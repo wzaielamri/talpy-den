@@ -979,6 +979,8 @@ export class Actions {
       // lines by how well their names match what you type and drops the
       // headings
       sortByLabel: false,
+      // (the app: its field in place of the title bar's search box, which opens it, as Ctrl+P and Ctrl+F do)
+      inTitleBar: true,
     });
     // (a line's identity across answers: the same thing found, as the list is made again)
     const foundId = (it: Item | undefined): string | undefined =>

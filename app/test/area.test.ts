@@ -625,10 +625,12 @@ test("the dashboard draws its own title bar: its icon, its title, the view switc
 });
 
 // (2026-12-09, the owner: "can the search field be shown on the title bar? Like in vscode?", Find a Chat) The title is
-// in VS Code's command centre, a search box in the bar: a click on it, or Ctrl+P, opens Find a Chat from 6 px down the
-// window, its field where the box was, the box hidden meanwhile (VS Code's quickPickTop with its command centre shown);
-// Enter on what it hasn't searched yet searches, and Find a Chat stays open; the toolbar has no search button of its own
-test("the title bar's search box opens Find a Chat over it, as VS Code's command centre opens Quick Open", skip, async () => {
+// in VS Code's command centre, a search box in the bar: a click on it, Ctrl+P, or Ctrl+F in the dashboard opens Find a
+// Chat with its field exactly where the box was, the box hidden meanwhile, and no title row above it (the owner, the
+// same day: "when i click on it the search field position changes it shifts thats not intuitive ... why not directly
+// show the search field in the same position?"); its Fold all / Unfold all in the field, at its end; Enter on what it
+// hasn't searched yet searches, and Find a Chat stays open; the toolbar has no search button of its own
+test("the title bar's search box opens Find a Chat in its place, its field where the box is", skip, async () => {
   const bar = page.locator("#titlebar .titlebar");
   await bar.waitFor({ timeout: 10000 });
   const box = bar.locator(".command-center");
@@ -639,13 +641,31 @@ test("the title bar's search box opens Find a Chat over it, as VS Code's command
   assert.equal(Math.round(b.height), 22);
   assert.ok(b.x > 35 && b.x + b.width < (await bar.locator(".titlebar-right").boundingBox())!.x, JSON.stringify(b));
   assert.equal(await page.locator(".app-toolbar button[aria-label^='Find a Chat']").count(), 0, "not in the toolbar too");
-  const find = page.locator(".quick-input", { has: page.locator(".quick-input-title", { hasText: "Find a Chat" }) });
-  for (const open of [() => box.click(), () => page.keyboard.press("Control+p")]) {
+  const find = page.locator(".quick-input[aria-label='Find a Chat']");
+  const field = find.locator(".quick-input-box");
+  const rect = (l: ReturnType<typeof page.locator>) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); });
+  const at = await rect(box);
+  for (const [how, open] of [["a click", () => box.click()], ["Ctrl+P", () => page.keyboard.press("Control+p")],
+                             ["Ctrl+F", () => page.keyboard.press("Control+f")]] as const) {
     await open();
     await find.waitFor({ timeout: 10000 });
-    assert.equal(Math.round((await find.boundingBox())!.y), 6, "from 6 px down, over the bar");
+    assert.deepEqual(await rect(field), at, `${how}: its field where the box is`);
+    assert.equal(await find.locator(".quick-input-titlebar").count(), 0, `${how}: no title row`);
+    assert.ok((await find.boundingBox())!.y >= 0, "inside the window");
     assert.equal(await regionOf(page, ".quick-input"), "no-drag");
     assert.equal(await box.evaluate((e) => getComputedStyle(e).visibility), "hidden", "the box hidden under it");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("quick-input-box")), true, "typing goes in");
+    if (how === "a click") {
+      // what's found under headings: Fold all / Unfold all in the field, at its end, its field still the box's
+      await page.keyboard.type("bench");
+      const fold = find.locator(".quick-input-filter .quick-input-button");
+      await fold.first().waitFor({ timeout: 20000 });
+      const [f, b] = [(await field.boundingBox())!, (await fold.first().boundingBox())!];
+      assert.ok(b.x > f.x + f.width / 2 && b.x + b.width <= f.x + f.width && b.y >= f.y - 1 && b.y + b.height <= f.y + f.height + 1, JSON.stringify([f, b]));
+      assert.deepEqual(await rect(field), at, "its field unmoved");
+      await page.keyboard.press("Control+a");
+      await page.keyboard.press("Backspace");
+    }
     // words, Enter at once: searched, and still open
     await page.keyboard.type("zzqq");
     await page.keyboard.press("Enter");
@@ -813,7 +833,7 @@ describe("tiles", () => {
     await rowOf("Bench short chat").locator("button.session-name").focus(); // (the keyboard in the dashboard: its row)
     // Ctrl+F: the dashboard's own Find a Chat, not a tile's find bar
     await dash.keyboard.press("Control+f");
-    const find = dash.locator(".quick-input", { has: dash.locator(".quick-input-title", { hasText: "Find a Chat" }) });
+    const find = dash.locator(".quick-input[aria-label='Find a Chat']");
     await find.waitFor({ timeout: 10000 });
     await dash.keyboard.press("Escape");
     assert.ok(await until(async () => (await find.count()) === 0, 5000), "Escape: gone");

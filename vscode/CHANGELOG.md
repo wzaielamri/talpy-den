@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Spinners (Projects, Permissions, a host being checked…) turn smoothly instead of in steps.
+
 ## 1.28.1
 
 ### Fixed

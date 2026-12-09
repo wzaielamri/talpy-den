@@ -350,12 +350,26 @@ export class ToastClock {
   }
 }
 
-// ---------------------------------------------------------------- moving in steps
+// ---------------------------------------------------------------- what moves, and where
 
 // VS Code's infinite progress bar (a pick list that's busy, a task's toast): a bit 2% wide crossing it in 4 s,
-// stretched three times midway (its keyframes: translateX 0 → 2500% scaleX 3 → 4900% scaleX 1), where it is ms in
-export function progressTransform(ms: number): string {
-  const t = ((ms % 4000) + 4000) % 4000 / 4000;
-  const [x, scale] = t < 0.5 ? [5000 * t, 1 + 4 * t] : [2500 + 4800 * (t - 0.5), 3 - 4 * (t - 0.5)];
-  return `translateX(${x.toFixed(1)}%) scaleX(${scale.toFixed(3)})`;
+// stretched three times midway (its keyframes, linear)
+export const PROGRESS_MS = 4000;
+export const PROGRESS_FRAMES: Keyframe[] = [
+  { transform: "translateX(0%) scaleX(1)" },
+  { transform: "translateX(2500%) scaleX(3)" },
+  { transform: "translateX(4900%) scaleX(1)" },
+];
+
+// Find a Chat in the app, in place of the title bar's search box (box: where that is, in the window's pixels): its
+// field exactly where the box is, as high and as wide, the box's room around it (pad above, 4 px at most, so the
+// list's box stays in the window; 4 px each side); the list under it as wide, centred under it, but never narrower
+// than the narrowest quick input (the window's width less 18 px, 358 px at most, and its 2 px border) nor out of the
+// window. left, top, width: the list's box (its 1 px border in); fieldX: the field from its inside's left edge
+export interface TitleBarPlace { left: number; top: number; width: number; pad: number; fieldX: number; fieldWidth: number; fieldHeight: number }
+export function titleBarPlace(box: { x: number; y: number; width: number; height: number }, windowWidth: number): TitleBarPlace {
+  const pad = Math.max(0, Math.min(4, box.y - 1));
+  const width = Math.min(windowWidth, Math.max(box.width + 10, Math.min(windowWidth - 18, 358) + 2));
+  const left = Math.max(0, Math.min(windowWidth - width, box.x + box.width / 2 - width / 2));
+  return { left, top: box.y - 1 - pad, width, pad, fieldX: box.x - left - 1, fieldWidth: box.width, fieldHeight: box.height };
 }

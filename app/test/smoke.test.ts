@@ -2482,7 +2482,7 @@ describe("end to end", skip, () => {
     await input.fill("find a chat");
     assert.equal(await dash.locator(".command-menu .quick-input-row").first().locator(".quick-input-label").innerText(), "Talpy Den: Find a Chat…");
     await dash.keyboard.press("Enter");
-    const find = dash.locator(".quick-input", { has: dash.locator(".quick-input-title", { hasText: "Find a Chat" }) });
+    const find = dash.locator(".quick-input[aria-label='Find a Chat']");
     await find.waitFor({ timeout: 10000 });
     assert.equal(await dash.locator(".command-menu .quick-input").count(), 0, "the command menu gave way to it");
     const box = find.locator(".quick-input-box");

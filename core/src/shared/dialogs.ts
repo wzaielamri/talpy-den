@@ -25,7 +25,7 @@ export type Dialog =
   // on); active and selected: indices into that version's items; ignoreFocusOut: a click outside doesn't dismiss it
   | { kind: "pick"; id: number; many: boolean; live: boolean; version: number; items: DialogItem[]; title?: string; placeHolder?: string;
       matchOnDescription?: boolean; matchOnDetail?: boolean; sortByLabel?: boolean; active?: number[]; selected?: number[];
-      buttons?: DialogButton[]; busy?: boolean; ignoreFocusOut?: boolean }
+      buttons?: DialogButton[]; busy?: boolean; ignoreFocusOut?: boolean; inTitleBar?: boolean }
   // validates: what's typed goes to the core (dialogValue), which answers its problem (dialogUpdate)
   | { kind: "input"; id: number; title?: string; prompt?: string; placeHolder?: string; value?: string; password?: boolean; validates: boolean;
       ignoreFocusOut?: boolean }

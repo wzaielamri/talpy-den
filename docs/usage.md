@@ -86,7 +86,7 @@
 | Ctrl+W | Close Talpy Chat's window |
 | Ctrl+Tab / Ctrl+Shift+Tab | Your other Talpy Chat windows, the last one in front first |
 | Ctrl+B | In the app's dashboard window: the dashboard, the dashboard beside the chat area, the chat area alone, in turn (VS Code's key for its side bar) |
-| Ctrl+P | In the app's dashboard window: Find a Chat, the search box in its title bar (VS Code's Quick Open key) |
+| Ctrl+P | In the app's dashboard window: Find a Chat, its field where the search box in its title bar is (VS Code's Quick Open key) |
 | Ctrl+F | In the app's dashboard (not in a tile): Find a Chat |
 | Ctrl+= / Ctrl+- / Ctrl+0 | In the app's dashboard (not in a tile): zoom every window of the app in, out, or back to 100% (the Zoom setting; in VS Code, Zoom sizes Talpy Den's text, and VS Code's own zoom sizes everything) |
 | Esc | Closes what's open first, one a press: a menu, the big picture, the `/` and `@` list, the find bar, the bookmarks, the list of keys, the grey completion; then, in an empty box while Claude works, **Stop** |

@@ -48,9 +48,12 @@ export interface InputOptions {
 // A button in a pick list's title bar; icon: a codicon id
 export interface PickButton { icon: string; tooltip: string }
 // many: several can be picked; sortByLabel false: the items keep the order given while you type, headings
-// too (VS Code otherwise sorts them by how well they match, and drops the separators)
+// too (VS Code otherwise sorts them by how well they match, and drops the separators); inTitleBar: the app draws
+// it in place of its title bar's search box (Find a Chat, which that box opens), its field where the box is, with
+// no title row (the title still names it to a screen reader); VS Code has no such box of ours, and ignores it
 export interface QuickPickOptions {
   title?: string; placeHolder?: string; many?: boolean; matchOnDescription?: boolean; matchOnDetail?: boolean; sortByLabel?: boolean;
+  inTitleBar?: boolean;
 }
 // A pick list that stays open while its caller changes it (VS Code's QuickPick: actions' findChat searches as
 // you type and folds headings, pickHosts reloads its hosts). Its items and buttons are the caller's own, and

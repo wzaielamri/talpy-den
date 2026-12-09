@@ -381,13 +381,15 @@ test("Talpy Chat's dot blinks as the CSS animation did: to a quarter and back in
   assert.ok(Math.abs(blink(300) - 0.625) < 1e-9);
 });
 
-test("nothing on the pages animates forever on the compositor's clock, but a spinner, in VS Code's steps", () => {
+test("nothing on the pages animates forever on the compositor's clock but what shows a wait, smoothly", () => {
   // An animation that never ends draws the whole page at every frame of the
   // screen (14% of a core here for a fading dot): what keeps moving moves on
-  // the beat, the small things in its steps. A spinner, there only while
-  // something is busy, turns on the compositor so a busy page doesn't stop
-  // it, in steps: a frame only when it moves (6% of a core), at most 20 a
-  // second, and every spinner on the page clock's phase (the same frames).
+  // the beat, the small things in its steps. What shows a wait (a spinner, a
+  // busy bar's bit), there only while something is busy, moves on the
+  // compositor, so a busy page doesn't stop it, smoothly, at every frame
+  // (the owner, 2026-12-09: a bar or spinner moving in steps looks slow, "so
+  // people will think that Talpy Den is slow"; it was 6% of a core in VS
+  // Code's steps), all through Spinner.tsx's useMoving.
   const css = ["webview/styles.css", "webview/pets/pets.css"].map((f) => readFileSync(path.join(repo, f), "utf8")).join("\n");
   const forever = [...css.matchAll(/animation[^;{}]*infinite[^;]*;/g)].map((m) => m[0]);
   assert.deepEqual(forever, []);
@@ -404,8 +406,12 @@ test("nothing on the pages animates forever on the compositor's clock, but a spi
              "webview/pets/beat.ts", "webview/util/unseen.ts"].every((f) => files.includes(f)), `(the scan reads them: ${files.length} files)`);
   const spinner = "webview/components/Spinner.tsx";
   const turn = readFileSync(path.join(repo, spinner), "utf8");
-  const [ms, steps] = [/SPIN_MS = (\d+)/, /SPIN_STEPS = (\d+)/].map((re) => Number(turn.match(re)?.[1]));
-  assert.ok(steps > 0 && (steps * 1000) / ms <= 20, `the spinner moves ${(steps * 1000) / ms} times a second`);
+  assert.match(turn, /easing: "linear"/, "smooth");
+  assert.doesNotMatch(turn, /steps\(/, "not in steps");
+  // (the busy bar, a pick list's or a task's toast's: through useMoving, not stepped from the page's clock)
+  const dialogs = readFileSync(path.join(repo, "webview/components/DialogLayer.tsx"), "utf8");
+  const bar = dialogs.slice(dialogs.indexOf("function BusyBar"), dialogs.indexOf("function Spin("));
+  assert.ok(bar.length > 0 && /useMoving\(/.test(bar) && !/nextStep|style\.transform/.test(bar), bar);
   for (const f of files) {
     const source = readFileSync(path.join(repo, f), "utf8");
     if (f !== spinner) assert.ok(!/iterations:\s*Infinity/.test(source), `${f} animates forever`);

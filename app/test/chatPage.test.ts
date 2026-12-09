@@ -801,14 +801,16 @@ describe("a spinner on the dashboard's page", () => {
 
   // Each SSH host being checked has one (?loading=1), as a tab's first read has. It was turned from the page's script, an
   // eighth of a turn four times a second: it stuttered, and stood still while the page was busy (a tab's answer drawn).
-  // The compositor turns it now, as VS Code turns its own (20 moves a second; a frame drawn only when it moves, where a
-  // smooth turn draws every frame of the screen), every spinner on the same frames. Bounds a CI machine holds.
-  test("it turns while the page is busy, twenty moves a second, and stands still while nobody sees it", skip, async (t) => {
+  // The compositor turns it, every spinner on the same frames; smoothly, at every frame of the screen (the owner,
+  // 2026-12-09: in VS Code's steps, 20 moves a second, it looked slow). Bounds a CI machine holds.
+  test("it turns smoothly while the page is busy, and stands still while nobody sees it", skip, async (t) => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=700&theme=dark&banner=0&loading=1`);
     await page.locator(".spinner[role=status]").first().waitFor({ timeout: 20000 });
     await awhile(1500);
     assert.ok((await turning()).every((n) => n === 1), "each spinner turns");
+    assert.deepEqual([...new Set(await page.evaluate(() => [...document.querySelectorAll(".spinner[role=status]")]
+      .map((e) => e.getAnimations()[0]?.effect?.getTiming().easing)))], ["linear"], "smoothly, not in steps");
     // (the page's thread busy for 3 s: what moves in its own steps stands still meanwhile, the pets, Talpy's glyph)
     await page.evaluate(() => void setTimeout(() => {
       const end = performance.now() + 3000;
@@ -824,7 +826,7 @@ describe("a spinner on the dashboard's page", () => {
     await page.evaluate(() => window.postMessage({ type: "visible", visible: true }, "*"));
     assert.ok((await turning()).every((n) => n === 1), "seen again, it turns");
     t.diagnostic(`frames in 2 s: busy ${busy}, unseen ${unseen}`);
-    assert.ok(busy >= 20 && busy <= 60, `${busy} frames in 2 s while the page was busy (40: twenty moves a second)`);
+    assert.ok(busy >= 70, `${busy} frames in 2 s while the page was busy (120 at 60 Hz: every frame; 40 in VS Code's steps)`);
     assert.equal(unseen, 0);
   });
 });

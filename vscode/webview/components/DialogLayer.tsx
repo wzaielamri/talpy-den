@@ -20,21 +20,21 @@
 // Ctrl+Home and Ctrl+End (with Alt too) to the first and the last, Alt+↑ ↓ and Ctrl+Alt+↑ ↓ from group to group (Shown's
 // moveGroup); Space ticks a row in a list of many (once ↓ took the keyboard there), Enter takes, Escape dismisses, Tab
 // goes round the box; keys pressed in a box never reach the page's own. In VS Code a page never gets one, and this draws
-// nothing. Nothing animates in or out; a busy bar moves in steps of the page's clock (pets/beat.ts nextStep) and a
-// spinner turns as VS Code's does (Spinner.tsx), only while they're shown.
+// nothing. Nothing animates in or out; a busy bar's bit and a spinner move smoothly on the compositor (Spinner.tsx
+// useMoving), only while they're shown. Find a Chat in the app (inTitleBar) shows its field where the title bar's search
+// box is, which opens it, with no title row (titleBarPlace).
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import { cancelBeat, nextStep, STEP_MS } from "../pets/beat";
-import { CODICONS, fuzzyMatch, inputMessage, modalButtons, progressTransform, shownText, visibleRows, wheelScrolls, WORDS } from "../util/dialogs";
+import { CODICONS, fuzzyMatch, inputMessage, modalButtons, PROGRESS_FRAMES, PROGRESS_MS, shownText, type TitleBarPlace, titleBarPlace, visibleRows,
+  wheelScrolls, WORDS } from "../util/dialogs";
 import { ariaAlert, ariaRegions } from "../util/aria";
 import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from "../util/dialogState";
 import { I, Icon, type IconName } from "../util/icons";
 import { quickInputOpened, quickInputShown } from "../util/quickInput";
-import { useReducedMotion } from "./BlinkDot";
 import { NewChatDialog } from "./NewChatDialog";
-import { Spinner } from "./Spinner";
+import { Spinner, useMoving } from "./Spinner";
 
 const LEVEL_ICON: Record<Of<"message">["level"], IconName> = { info: CODICONS.info, warning: CODICONS.warning, error: CODICONS.error };
 // (the codicons VS Code's own boxes draw: a checkbox's tick, a toast's chevron to unfold or fold it)
@@ -311,6 +311,47 @@ function modalKey(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
 
 // ---------------------------------------------------------------- the quick input
 
+// (a button in a field's end: 20 px, its field's 22 less its border)
+const INLINE_BUTTON = 20;
+
+// Where the title bar's search box is (the app's command centre: TitleBar.tsx), if the page has one shown
+function titleBox(): DOMRect | null {
+  if (!document.documentElement.classList.contains("app-titled")) return null;
+  const r = document.querySelector<HTMLElement>(".command-center")?.getBoundingClientRect();
+  return r && r.width > 0 && r.height > 0 ? r : null;
+}
+
+// Find a Chat's place: its field where the title bar's search box is, measured before it's first drawn (no shift),
+// again as that box moves or changes its size (the window resized); null: no box to take the place of (VS Code's
+// place, at the top)
+function useTitleBarPlace(on: boolean): TitleBarPlace | null {
+  const at = (): TitleBarPlace | null => {
+    const box = on ? titleBox() : null;
+    return box ? titleBarPlace(box, document.documentElement.clientWidth) : null;
+  };
+  const [place, setPlace] = useState(at);
+  useLayoutEffect(() => {
+    if (!on) return undefined;
+    const again = (): void => setPlace(at());
+    window.addEventListener("resize", again);
+    const box = document.querySelector(".command-center");
+    const sized = box && typeof ResizeObserver === "function" ? new ResizeObserver(again) : null;
+    if (box) sized?.observe(box);
+    return () => {
+      window.removeEventListener("resize", again);
+      sized?.disconnect();
+    };
+  }, [on]);
+  return place;
+}
+
+function placeStyle(p: TitleBarPlace): Record<string, string> {
+  return {
+    left: `${p.left}px`, top: `${p.top}px`, width: `${p.width}px`, transform: "none",
+    "--qi-pad": `${p.pad}px`, "--qi-field-x": `${p.fieldX}px`, "--qi-field-w": `${p.fieldWidth}px`, "--qi-field-h": `${p.fieldHeight}px`,
+  };
+}
+
 function QuickInput({ p, s, under }: { p: PickOpen | InputOpen; s: Shown; under: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -335,6 +376,18 @@ function QuickInput({ p, s, under }: { p: PickOpen | InputOpen; s: Shown; under:
   const d = p.d;
   const title = d.title;
   const buttons = d.kind === "pick" ? d.buttons ?? [] : [];
+  // (Find a Chat in the app: in the title bar's search box's place, its buttons in its field, no title row)
+  const inTitle = d.kind === "pick" && !!d.inTitleBar;
+  const place = useTitleBarPlace(inTitle);
+  const buttonsShown = buttons.map((b) => {
+    const icon = CODICONS[b.icon];
+    return (
+      <button type="button" class="quick-input-button" key={b.index} title={b.tooltip} aria-label={b.tooltip}
+        onClick={() => d.kind === "pick" && s.button(d, b.index)}>
+        {icon ? <Icon name={icon} /> : b.tooltip}
+      </button>
+    );
+  });
   const many = p.kind === "pick" && p.d.many;
   const problem = p.kind === "input" ? p.problem : null;
   const rows = p.kind === "pick" ? visibleRows(p.d.items, p.value, p.d) : [];
@@ -342,25 +395,16 @@ function QuickInput({ p, s, under }: { p: PickOpen | InputOpen; s: Shown; under:
   const allTicked = p.kind === "pick" && choices.length > 0 && choices.every((i) => p.ticked.includes(i));
   return (
     // (a press on what takes no keyboard keeps it where it is: in the box, or the list a row's press gives it to)
-    <div class="quick-input" role="dialog" aria-label={title ?? (d.kind === "pick" ? d.placeHolder : d.prompt)}
+    <div class={"quick-input" + (inTitle ? " in-title" : "") + (place ? " placed" : "")} role="dialog"
+      aria-label={title ?? (d.kind === "pick" ? d.placeHolder : d.prompt)} style={place ? placeStyle(place) : undefined}
       onMouseDown={(e) => {
         if (e.target instanceof Element && !e.target.closest("input, button, [tabindex]")) e.preventDefault();
       }}>
-      {title || buttons.length ? (
+      {!inTitle && (title || buttons.length) ? (
         <div class="quick-input-titlebar">
           <div class="quick-input-side" />
           <div class="quick-input-title">{title ?? ""}</div>
-          <div class="quick-input-side right">
-            {buttons.map((b) => {
-              const icon = CODICONS[b.icon];
-              return (
-                <button type="button" class="quick-input-button" key={b.index} title={b.tooltip} aria-label={b.tooltip}
-                  onClick={() => d.kind === "pick" && s.button(d, b.index)}>
-                  {icon ? <Icon name={icon} /> : b.tooltip}
-                </button>
-              );
-            })}
-          </div>
+          <div class="quick-input-side right">{buttonsShown}</div>
         </div>
       ) : null}
       <div class="quick-input-header">
@@ -374,12 +418,14 @@ function QuickInput({ p, s, under }: { p: PickOpen | InputOpen; s: Shown; under:
           <div class="quick-input-filter">
             <input ref={input} class={"quick-input-box" + (problem ? " problem" : "")} type={p.kind === "input" && p.d.password ? "password" : "text"}
               value={p.value} placeholder={d.placeHolder ?? ""} spellcheck={false} autocomplete="off" aria-invalid={!!problem}
+              style={inTitle && buttons.length ? { paddingRight: `${6 + INLINE_BUTTON * buttons.length}px` } : undefined}
               {...(p.kind === "pick"
                 ? { role: "combobox", "aria-expanded": choices.length > 0, "aria-autocomplete": "list", "aria-controls": partId(d, "list"),
                     "aria-activedescendant": p.active !== undefined && choices.includes(p.active) ? partId(d, `row-${p.active}`) : undefined }
                 : { "aria-describedby": partId(d, "message") })}
               onInput={(e) => s.typed(p, (e.currentTarget as HTMLInputElement).value)} />
             {many && p.kind === "pick" ? <span class="quick-input-count">{WORDS.selected(p.ticked.length)}</span> : null}
+            {inTitle && buttons.length ? <div class="quick-input-inline">{buttonsShown}</div> : null}
           </div>
           {p.kind === "input" ? (
             <div id={partId(d, "message")} class={"quick-input-message" + (problem ? " problem" : "")} aria-live="polite">{problem || inputMessage(p.d.prompt)}</div>
@@ -566,32 +612,10 @@ function StatusText({ text }: { text: string }) {
 
 // ---------------------------------------------------------------- what moves
 
-// VS Code's infinite progress bar: its bit moved in the page's steps, eight a second (half steps: on the same frames as
-// the rest, and between), while it's busy (still with less motion asked for)
+// VS Code's infinite progress bar: its bit crossing it smoothly from the left while it's busy (Spinner.tsx useMoving)
 function BusyBar({ busy }: { busy: boolean }) {
   const bit = useRef<HTMLDivElement>(null);
-  const still = useReducedMotion();
-  useEffect(() => {
-    const el = bit.current;
-    if (!el || !busy || still) return undefined;
-    const since = performance.now();
-    let wish = 0;
-    let stopped = false;
-    const step = (): void => {
-      wish = nextStep((now) => {
-        if (stopped) return;
-        el.style.transform = progressTransform(now - since);
-        step();
-      }, STEP_MS / 2);
-    };
-    el.style.transform = progressTransform(0);
-    step();
-    return () => {
-      stopped = true;
-      cancelBeat(wish);
-      el.style.transform = "";
-    };
-  }, [busy, still]);
+  useMoving(bit, PROGRESS_FRAMES, PROGRESS_MS, { on: busy, fromNow: true });
   return (
     <div class={"dialog-progress" + (busy ? " busy" : "")} aria-hidden="true">
       <div class="dialog-progress-bit" ref={bit} />

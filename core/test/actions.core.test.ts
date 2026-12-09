@@ -210,7 +210,7 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   };
   const finding = actions.findChat();
   const qp = fake.recorded.quickPicks[0];
-  assert.deepEqual([qp.shown, qp.options.title, qp.options.sortByLabel], [true, "Find a Chat", false]);
+  assert.deepEqual([qp.shown, qp.options.title, qp.options.sortByLabel, qp.options.inTitleBar], [true, "Find a Chat", false, true]);
   qp.type("parser");
   t.mock.timers.tick(300);
   await settle();

@@ -10259,6 +10259,41 @@ html.app-titled:has(.quick-input) .command-center {
   visibility: hidden;
 }
 
+/* (Find a Chat, which the box opens (Ctrl+P, Ctrl+F too): its field exactly where the box is, as high and as wide, in
+   its radius, no title row; the list's box around it, the box's room above it, 4 px each side, the list under it;
+   placed by DialogLayer's titleBarPlace, before it's first drawn: nothing shifts (the owner, 2026-12-09)) */
+.quick-input.in-title.placed .quick-input-header {
+  padding: var(--qi-pad) 0 4px;
+}
+
+.quick-input.in-title.placed .quick-input-and-message {
+  flex: none;
+  width: var(--qi-field-w);
+  margin-left: var(--qi-field-x);
+}
+
+.quick-input.in-title.placed .quick-input-box {
+  height: var(--qi-field-h);
+  padding: 0 6px;
+  border-radius: var(--vscode-cornerRadius-medium, 6px);
+}
+
+/* (its buttons (Fold all, Unfold all) in its field, at its end, as VS Code's quick input's inline actions) */
+.quick-input-inline {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+}
+
+.dialog-layer .quick-input-inline .quick-input-button {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+}
+
 html.window-inactive .command-center {
   border-color: var(--vscode-commandCenter-inactiveBorder, var(--vscode-commandCenter-border, transparent));
   color: var(--vscode-titleBar-inactiveForeground, inherit);

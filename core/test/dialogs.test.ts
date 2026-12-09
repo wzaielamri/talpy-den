@@ -563,6 +563,23 @@ test("statusMessage and progress go to the page without waiting for an answer", 
   dialogs.dispose();
 });
 
+// (2026-12-09) Find a Chat in the app: its field in place of the title bar's search box, with no title row; the page
+// is told so (inTitleBar), and the title still comes, to name it to a screen reader; a pick list without it isn't
+test("a pick list in the title bar's place says so to the page, its title kept", async () => {
+  const { page, dialogs } = setup();
+  const find = dialogs.quickPick({ title: "Find a Chat", inTitleBar: true });
+  find.show();
+  await turns();
+  assert.deepEqual([page.last("pick").inTitleBar, page.last("pick").title], [true, "Find a Chat"]);
+  find.dispose();
+  const other = dialogs.quickPick({ title: "Hosts" });
+  other.show();
+  await turns();
+  assert.equal("inTitleBar" in page.last("pick"), false);
+  other.dispose();
+  dialogs.dispose();
+});
+
 test("a dialog message tells itself apart", () => {
   assert.equal(isDialogPageMessage({ type: "dialogAnswer", id: 3, index: 0 }), true);
   assert.equal(isDialogPageMessage({ type: "dialogValue", id: 3, value: "a" }), true);

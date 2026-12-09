@@ -426,9 +426,10 @@ class DialogPickList<T extends PickItem> implements QuickPick<T> {
   }
 
   private dialog(id: number): Dialog {
-    const { title, placeHolder, matchOnDescription, matchOnDetail, sortByLabel } = this.options;
+    const { title, placeHolder, matchOnDescription, matchOnDetail, sortByLabel, inTitleBar } = this.options;
     return {
-      kind: "pick", id, many: this.options.many === true, live: true, version: this.version, ...defined({ title, placeHolder, matchOnDescription, matchOnDetail, sortByLabel }),
+      kind: "pick", id, many: this.options.many === true, live: true, version: this.version,
+      ...defined({ title, placeHolder, matchOnDescription, matchOnDetail, sortByLabel, inTitleBar }),
       items: this.shownItems.map(shownOf), active: this.indicesOf(this.active), selected: this.indicesOf(this.selected), buttons: this.wireButtons(), busy: this.isBusy,
     };
   }
