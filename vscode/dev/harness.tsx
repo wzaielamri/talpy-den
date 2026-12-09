@@ -326,7 +326,7 @@ function permsOf() {
   if (params.get("permsLong") !== "1") return data;
   const value = "Bash(grep -n -E '\\\\$64\\\\$|64 units|64-dim|128' content/split.tex content/background.tex content/symbols.tex content/conclusion.tex)";
   const where = "~/repos/thesis/.claude/settings.local.json";
-  return { ...data, granted: [{ id: "9e8d7c6b5a4f", kind: "allow", value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in thesis",
+  return { ...data, granted: [{ id: "9e8d7c6b5a4f", kind: "allow" as const, value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in thesis",
     where, shared: false, added: false, change: `takes ${value} out of permissions.allow in ${where}` }, ...data.granted] };
 }
 
