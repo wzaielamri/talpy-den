@@ -1225,6 +1225,13 @@ class HostTaskTests(TwoAccountHost):
         self.assertIn(f"--resume {self.CHAT}", found["openCommand"])
         self.assertNotIn("gizmo", self.calls()[-1][1])
         self.assertEqual(remote.find_replies("lab", "nothing like this")["results"], [])
+        # (2026-12-09 review F16) "-": the words on stdin here too, for both searches
+        for action in ("--find", "--find-replies"):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(remote.sys, "stdin", io.StringIO("gizmo flaky\n")):
+                remote.main([action, "lab", "-"])
+            answer = json.loads(out.getvalue())
+            self.assertEqual(([c["sessionId"] for c in answer["results"]], self.calls()[-1][1].count("gizmo")), ([self.CHAT] if action == "--find-replies" else [], 0), action)
 
     def test_a_task_in_the_background_there(self):
         answer = remote.task("lab", ".claude", str(self.folder), "fix it", "calm-red-owl", ".claude", background=True)

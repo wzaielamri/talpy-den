@@ -34,6 +34,16 @@ export type RepliesAnswers = readonly (FindAnswer | null | undefined)[];
 export const REPLIES_SHOWN = 3;
 const REPLIES_SEARCHING = "Searching Claude's replies…";
 const NOTHING = "Nothing with all of these words: no chat (its name, folder, your prompts or Claude's replies), project folder, plan or memory";
+// (where Claude's replies weren't all searched: their line says why)
+const NOTHING_DIRECT = "Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory";
+const REPLIES_PARTIAL = "Not all of Claude's replies were searched yet: search again to continue";
+
+// (what a source's search of Claude's replies has to say: it failed, or it ran out of time)
+function repliesNote(inReplies: FindAnswer | null | undefined): FoundLine | null {
+  if (inReplies && !inReplies.ok) return { note: `Couldn't search Claude's replies: ${inReplies.message}`, warning: true };
+  if (inReplies?.partial) return { note: REPLIES_PARTIAL, warning: false };
+  return null;
+}
 
 // (the indices of a source's chats found in Claude's replies, but those found directly too)
 function replyChats(answer: FindAnswer, replies: FindAnswer | null | undefined): number[] {
@@ -93,7 +103,8 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
       const searching = kind === "chats" && inReplies === null;
       if (!things.length && !extra.length) {
         if (searching) lines.push({ searching: REPLIES_SEARCHING });
-        if (kind === "chats" && inReplies && !inReplies.ok) lines.push({ note: `Couldn't search Claude's replies: ${inReplies.message}`, warning: true });
+        const note = kind === "chats" ? repliesNote(inReplies) : null;
+        if (note) lines.push(note);
         continue;
       }
       const open = shown(folds, host, kind, answer);
@@ -115,13 +126,14 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
       }
       if (moreInReplies && (first === extra.length || unfolded))
         lines.push({ note: "More chats have these words in Claude's replies: add a word to narrow it down", warning: false });
-      if (inReplies && !inReplies.ok) lines.push({ note: `Couldn't search Claude's replies: ${inReplies.message}`, warning: true });
+      const note = repliesNote(inReplies);
+      if (note) lines.push(note);
       if (searching) lines.push({ searching: REPLIES_SEARCHING });
     }
   });
   const none = (answer: FindAnswer | null, source: number) =>
     !!answer && KINDS.every(([kind]) => !found(answer, kind).length) && replies[source] !== null && !replyChats(answer, replies[source]).length;
-  if (answers.every(none)) lines.push({ note: NOTHING, warning: false });
+  if (answers.every(none)) lines.push({ note: replies.every((r) => !r || (r.ok && !r.partial)) ? NOTHING : NOTHING_DIRECT, warning: false });
   return lines;
 }
 

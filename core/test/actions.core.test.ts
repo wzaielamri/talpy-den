@@ -336,6 +336,64 @@ test("Find a Chat lists chats found in Claude's replies after the others, and op
   assert.deepEqual(opened, [], "not in Talpy Chat");
 });
 
+// (2026-12-09 review F14, F17) The search of Claude's replies stops as you type other words or close Find a Chat, and
+// its answer coming after is dropped; one coming before its source's chats waits for them; the busy bar stays till it
+// ends; the same words but for spaces or case search nothing again and stop nothing
+test("Find a Chat's search of Claude's replies: stopped as you type on or close, after the chats, busy till it ends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const now = Date.now();
+  const chat = (id: string, name: string, match: string, replyKey?: string) => ({
+    key: `.claude-work/${id}/chat`, sessionId: id, name, cwd: "/w/app", cwdShort: "~/app", lastActive: now, profile: "work",
+    profileDir: ".claude-work", groupId: "w", account: "work", shared: false, match, ...(replyKey ? { inReplies: true, replyKey } : {}) });
+  const answer = (...results: ReturnType<typeof chat>[]): FindAnswer => ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results });
+  const { fake, actions } = setup();
+  const direct: { q: string; done: (a: FindAnswer) => void }[] = [];
+  const asked: { q: string; signal?: AbortSignal; done: (a: FindAnswer) => void }[] = [];
+  const internals = actions as unknown as { backend: { find: (q: string) => Promise<FindAnswer>;
+                                                       findReplies: (q: string, h?: string, e?: string[], s?: AbortSignal) => Promise<FindAnswer> } };
+  internals.backend.find = (q) => new Promise((done) => direct.push({ q, done }));
+  internals.backend.findReplies = (q, _h, _e, signal) => new Promise((done) => asked.push({ q, signal, done }));
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  const lines = () => qp.items.map((i) => i.label);
+  const typeIn = async (words: string) => {
+    qp.type(words);
+    t.mock.timers.tick(300);
+    await settle();
+  };
+  await typeIn("release");
+  assert.deepEqual([direct.map((d) => d.q), asked.map((a) => a.q)], [["release"], ["release"]]);
+  // Claude's replies answer first: they wait for the chats found directly
+  asked[0].done(answer(chat("r1", "In a reply", "…the release…", "m1")));
+  await settle();
+  assert.ok(!lines().includes("In a reply"), lines().join(" | "));
+  direct[0].done(answer(chat("c1", "Release notes", "")));
+  await settle();
+  assert.deepEqual([lines(), qp.busy], [["$(chevron-down) Chats (2)", "Release notes", "In a reply"], false]);
+  // the chats first: the busy bar stays, a line says Claude's replies are still searched
+  await typeIn("release build");
+  direct[1].done(answer(chat("c1", "Release notes", "the release build")));
+  await settle();
+  assert.deepEqual([lines(), qp.busy], [["$(chevron-down) Chats (1)", "Release notes", "Searching Claude's replies…"], true]);
+  // the same words but for case and a space: nothing searched again, nothing stopped
+  await typeIn("Release build ");
+  assert.deepEqual([direct.length, asked.length, asked[1].signal?.aborted], [2, 2, false]);
+  // other words: the search out for the last ones stops, and its answer, coming after, is dropped
+  await typeIn("release builds");
+  assert.equal(asked[1].signal?.aborted, true);
+  asked[1].done(answer(chat("r9", "Too late", "…", "m9")));
+  direct[2].done(answer());
+  await settle();
+  assert.ok(!lines().includes("Too late"), lines().join(" | "));
+  // closed: the one out stops
+  qp.hide();
+  await finding;
+  assert.equal(asked[2].signal?.aborted, true);
+});
+
 // A running chat Find a Chat or the Recap found opens as a click on its row does: in Talpy Chat (Click opens' default),
 // else where it runs
 test("a running chat found opens where Click opens says, as its row's click does", async () => {

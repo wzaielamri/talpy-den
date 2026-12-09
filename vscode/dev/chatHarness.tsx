@@ -403,11 +403,19 @@ window.addEventListener("harness-post", (e: Event) => {
   const m = (e as CustomEvent).detail as { type: string };
   if (m.type === "ready") {
     send({ type: "chat", chat });
-    send({ type: "conversation", answer: { ok: true, items: fresh ? [] : items, more: !fresh, stamp: "1", ...turnEnd, ...marksOf(), ...sidesOfHarness(),
+    const first = () => send({ type: "conversation", answer: { ok: true, items: fresh ? [] : items, more: !fresh, stamp: "1", ...turnEnd, ...marksOf(), ...sidesOfHarness(),
       // (?recap=1: Claude's own recap, written when you came back: Since you last looked shows it)
       recap: params.get("recap") === "1" ? { text: "You asked to fix the week numbers in the date parser. It's fixed, the parser tests pass, and the next step is to decide whether to merge.", at: now } : null,
       // (what /model and /effort's lists mark: ?ultracode for a chat with it on)
       options: { model: "claude-opus-5-5", effort: params.has("ultracode") ? "xhigh" : "high", ultracode: params.has("ultracode"), next: false } } });
+    // ?findWords=…(&findKey=…): opened by Find a Chat, as a pane made for it says it at ready (chatPanes.ts): the box's
+    // focus, the words found, then the conversation, once it's read
+    const findWords = params.get("findWords");
+    if (findWords) {
+      send({ type: "focusReply", asking: false });
+      send({ type: "findWords", words: findWords, ...(params.get("findKey") ? { key: params.get("findKey")! } : {}) });
+      setTimeout(first, 300);
+    } else first();
     if (fresh === "task") setTimeout(() => send({ type: "startWith", text: "Fix the flaky date test in tests/parser.test.ts" }), 100);
     // ?away=seen|you|long: Since you last looked (pane.py --away), as the tab's first read answers it
     const awayOf = params.get("away");

@@ -6,7 +6,9 @@
 
 - Find a Chat searches Claude's replies too: after the chats found by their name, folder or your prompts, the chats
   with the words in one of Claude's replies (three, the rest behind *N more in Claude's replies*). A chat it found by
-  your prompts or Claude's replies opens in Talpy Chat with its find bar on the words, at that match.
+  your prompts or Claude's replies opens in Talpy Chat with its find bar on the words, at that match (read in first
+  when it's further back), the keyboard in the find bar: Enter goes to the next match. A first search of a long history
+  that runs out of time says so, and the next one goes on from there.
 
 ## 1.28.2
 

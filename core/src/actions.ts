@@ -1117,9 +1117,14 @@ export class Actions {
         ...hosts.map((h, i) => this.backend.findReplies(query, h, [], end.signal).then((a) => land(i + 1, a, true))),
       ]);
     };
+    // (the same words but for spaces or case: the searches out for them, or their answer, stand, as the searches see
+    // them so)
+    const same = (a: string, b: string) => a.trim().split(/\s+/).join(" ").toLowerCase() === b.trim().split(/\s+/).join(" ").toLowerCase();
     qp.onDidChangeValue((value) => {
       typed = value;
       clearTimeout(timer);
+      timer = undefined;
+      if (askedFor !== null ? same(value, askedFor) : answers.length > 0 && same(value, shownFor)) return;
       timer = setTimeout(() => void search(value), FIND_PAUSE_MS);
     });
     qp.onDidTriggerButton((button) => {
@@ -1136,8 +1141,8 @@ export class Actions {
         }
         // Enter on words the list isn't for yet (typed on since): it searches now and stays open, Enter again opens
         // what it found; on a line that opens nothing (a note), or none, it stays open too
-        if (typed !== shownFor) {
-          if (typed !== askedFor) void search(typed);
+        if (!same(typed, shownFor)) {
+          if (askedFor === null || !same(typed, askedFor)) void search(typed);
           return;
         }
         if (!it || !(it.found || it.project || it.plan || it.memory)) return;

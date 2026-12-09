@@ -36,6 +36,7 @@ import math
 import mmap
 import os
 import re
+import select
 import shlex
 import sys
 import time
@@ -8426,52 +8427,61 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
     return found
 
 
-# Find a Chat's second search: Claude's replies. Each transcript's reply text is kept in the cache folder's replies/
+# Find a Chat's second search: Claude's replies. Each transcript's reply text is kept in the cache folder's find-replies/
 # (ReplyTexts), so only the first search reads the transcripts, and later ones only what was appended since.
 REPLIES_SEP = "\x1e"  # after each reply in a chat's reply text
 REPLY_KEY_SEP = "\x1f"  # between a reply's key and its text
 REPLY_HEAD = 21  # a reply text file's first line: how much of its transcript it has read (b"%020d\n")
+# (a search of Claude's replies answers with what it read by then, "partial": the core waits 180 s for this computer's,
+# 170 s for an SSH host's, and the next search goes on from where this one stopped)
+FIND_REPLIES_BUDGET = 140
 
 
-def reply_texts(chunk):
-    """(key, text) of each of Claude's replies in chunk (whole lines of a transcript): its assistant entries' text
-    blocks (message_text), not what its tools did; its key Talpy Chat's for it (pane.py: its message's id, else its
-    entry's uuid), to go to it."""
+def reply_texts(lines):
+    """(key, text) of each of Claude's replies in lines (whole lines of a transcript, as bytes): its assistant entries'
+    text blocks (message_text), not what its tools did, nor Claude Code's own error entries (isApiErrorMessage: a usage
+    limit, an overloaded API, which Talpy Chat shows as notes); its key Talpy Chat's for it (pane.py: its message's id,
+    else its entry's uuid), to go to it, "" for one it couldn't go to (BOOKMARK_KEY's rule, which the core's checks)."""
+    clean = str.maketrans(REPLIES_SEP + REPLY_KEY_SEP, "  ")
     texts = []
-    for line in chunk.splitlines():
+    for line in lines:
         if not ASSISTANT_LINE.search(line):
             continue
         try:
             e = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(e, dict) and e.get("type") == "assistant" and not e.get("isSidechain"):
-            msg = e.get("message")
-            text = message_text(msg).strip()
-            if text:
-                mid = msg.get("id") if isinstance(msg, dict) else None
-                key = mid if isinstance(mid, str) else e.get("uuid") if isinstance(e.get("uuid"), str) else ""
-                clean = str.maketrans(REPLIES_SEP + REPLY_KEY_SEP, "  ")
-                texts.append((key.translate(clean), text.translate(clean)))
+        if not isinstance(e, dict) or e.get("type") != "assistant" or e.get("isSidechain") or e.get("isApiErrorMessage"):
+            continue
+        msg = e.get("message")
+        text = message_text(msg).strip()
+        if text:
+            mid = msg.get("id") if isinstance(msg, dict) else None
+            key = mid if isinstance(mid, str) else e.get("uuid") if isinstance(e.get("uuid"), str) else ""
+            texts.append((key if BOOKMARK_KEY.fullmatch(key) else "", text.translate(clean)))
     return texts
 
 
 class ReplyTexts:
     """The text of Claude's replies in each transcript (reply_texts: each one's key, REPLY_KEY_SEP, its text,
-    REPLIES_SEP), kept in folder/<chat id>_<inode>.txt: its first line how much of the transcript it has read
-    (REPLY_HEAD), then the text.
-    Only what was appended since is read (whole lines: never a half-written last one); a transcript that got shorter
-    (written anew) is read again from its start. A search that went through every transcript removes the text of those
-    that are gone (prune)."""
+    REPLIES_SEP), kept in folder/<chat id>_<inode>.txt (only your user can read them: the replies' text): its first line
+    how much of the transcript it has read (REPLY_HEAD), then the text. Only what was appended since is read, a line at
+    a time (whole lines: never a half-written last one); a transcript that got shorter (written anew) is read again from
+    its start. A search that went through every transcript removes the text of those that are gone (prune): each one
+    it saw is kept (keep), the chats the first search finds too, whose text it doesn't read."""
 
     def __init__(self, folder):
         self.folder = folder
         self.seen = set()
 
-    def text(self, path, st):
+    def keep(self, path, st):
         name = f"{path.stem}_{st.st_ino}.txt"
         self.seen.add(name)
-        cache = self.folder / name
+        return name
+
+    def _kept(self, cache, st):
+        """(how much of the transcript it has read, the text kept) of cache; (0, b"") for none, or for a transcript
+        that got shorter since."""
         done, body = 0, b""
         try:
             with open(cache, "rb") as f:
@@ -8480,37 +8490,59 @@ class ReplyTexts:
                     done, body = int(head), f.read()
         except OSError:
             pass
-        if done > st.st_size:
-            done, body = 0, b""
+        return (0, b"") if done > st.st_size else (done, body)
+
+    def cached(self, path, st):
+        """The text kept of the transcript, nothing read (a search out of time)."""
+        return self._kept(self.folder / self.keep(path, st), st)[1].decode("utf-8", "replace")
+
+    def text(self, path, st):
+        cache = self.folder / self.keep(path, st)
+        done, body = self._kept(cache, st)
         if done < st.st_size:
+            at = done
             try:
                 with open(path, "rb") as f:
                     f.seek(done)
-                    chunk = f.read(st.st_size - done)
+
+                    def whole_lines():
+                        nonlocal at
+                        while at < st.st_size:
+                            line = f.readline(st.st_size - at)
+                            if not line.endswith(b"\n"):
+                                return
+                            at += len(line)
+                            yield line
+
+                    added = "".join(k + REPLY_KEY_SEP + t + REPLIES_SEP for k, t in reply_texts(whole_lines()))
             except OSError:
-                chunk = b""
-            end = chunk.rfind(b"\n")
-            if end >= 0:
-                added = "".join(k + REPLY_KEY_SEP + t + REPLIES_SEP for k, t in reply_texts(chunk[:end + 1])).encode("utf-8", "replace")
+                added, at = "", done
+            if at > done:
+                data = added.encode("utf-8", "replace")
                 fresh = not done
-                done += end + 1
-                body += added
-                self._save(cache, done, body if fresh else added, fresh)
+                body += data
+                self._save(cache, at, body if fresh else data, fresh)
         return body.decode("utf-8", "replace")
 
     def _save(self, cache, done, text, fresh):
         head = b"%020d\n" % done
         try:
-            self.folder.mkdir(parents=True, exist_ok=True)
+            private_dir(self.folder)
             if fresh or not cache.exists():
                 part = cache.with_name(f".{cache.name}.{os.getpid()}.part")
-                with open(part, "wb") as f:
+                fd = os.open(str(part), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with open(fd, "wb") as f:
                     f.write(head + text)
                 os.replace(part, cache)
             else:  # (killed between the two writes: the text is read again next time, which only repeats it)
                 with open(cache, "r+b") as f:
-                    f.seek(0, os.SEEK_END)
-                    f.write(text)
+                    end = f.seek(0, os.SEEK_END)
+                    try:
+                        f.write(text)
+                        f.flush()
+                    except OSError:  # (a disk that's full: no cut record left behind, the head as it was)
+                        f.truncate(end)
+                        raise
                     f.seek(0)
                     f.write(head)
         except OSError:
@@ -8532,53 +8564,109 @@ class ReplyTexts:
                 pass
 
 
-def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
-    """{"ok", "results": [...], "more"}: Find a Chat's second search, of Claude's replies: the chats the first
-    (find_chats) doesn't find, whose words not in their name, folder or your prompts are all in one of Claude's replies
-    (not spread over several: in long chats, most words are somewhere); those with the words as typed in one reply
-    first, then the others, each newest first. Each one's match is from the newest reply that has them ("replyKey":
-    that reply's key in Talpy Chat, to go to it); "inReplies" says where it was found."""
+def reader_gone(fd=1):
+    """Whether what reads this process's answer has gone: the core stopped the search (you typed on, or closed Find a
+    Chat), or, on an SSH host, its ssh ended (with no terminal there, nothing tells the host's python3 otherwise)."""
+    try:
+        p = select.poll()
+        p.register(fd, select.POLLERR | select.POLLHUP)
+        return any(ev & (select.POLLERR | select.POLLHUP | select.POLLNVAL) for _, ev in p.poll(0))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+@contextlib.contextmanager
+def replies_lock(folder, deadline):
+    """One search of Claude's replies at a time reads transcripts into folder (a new one waits for the one before, which
+    stops as nobody reads its answer any more: reader_gone); yields whether it got the lock before deadline."""
+    fd = None
+    try:
+        private_dir(folder)
+        fd = os.open(str(folder / ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    except OSError:
+        yield True   # (no lock to be had: as before)
+        return
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                got = True
+                break
+            except OSError:
+                if time.monotonic() > deadline or reader_gone():
+                    got = False
+                    break
+                time.sleep(0.05)
+        yield got
+    finally:
+        os.close(fd)
+
+
+def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT, budget=FIND_REPLIES_BUDGET):
+    """{"ok", "results": [...], "more", "partial"}: Find a Chat's second search, of Claude's replies: the chats the
+    first (find_chats) doesn't find, nor a copy of one it finds (a chat Claude moved to the background goes on under a
+    new id), whose words not in their name, folder or your prompts are all in one of Claude's replies (not spread over
+    several: in long chats, most words are somewhere); those with the words as typed in one reply first, then the
+    others, each newest first. Each one's match is from the newest reply that has them, around the words as typed
+    where it has them so ("replyKey": that reply's key in Talpy Chat, to go to it); "inReplies" says where it was
+    found. partial: not every transcript was read within budget seconds (a first search of a long history), or the one
+    who asked has gone (reader_gone): the next search goes on from there."""
     words = [w.casefold() for w in query.split()]
     if not words:
         return {"ok": True, "results": [], "more": False}
     phrase = " ".join(words)
+    deadline = time.monotonic() + budget
     fc = FindContext(home, cache_root, extra_dirs)
     ctx = fc.ctx
-    texts = ReplyTexts(cache_root / "replies")
-    found, firsts = [], set()
-    for t, p, f, st, sid, name, cwd, said in fc.chats():
-        known = "\n".join([name, cwd, *said]).casefold()
-        rest = [w for w in words if w not in known]
-        if not rest:  # (the first search's)
-            continue
-        text = texts.text(f, st)
-        low = text.casefold()
-        if not all(w in low for w in rest):
-            continue
-        best = None
-        for record in reversed(text.split(REPLIES_SEP)[:-1]):  # (the newest first)
-            key, _, reply = record.rpartition(REPLY_KEY_SEP)
-            flat = " ".join(reply.casefold().split())
-            if all(w in flat for w in rest):
-                rank = 0 if phrase in flat else 1
-                if best is None or rank < best[0]:
-                    best = (rank, reply, key)
-                if rank == 0:
-                    break
-        if best is None:
-            continue
-        # of a chat and its copies (Claude's forks start with its entries), the newest
-        first = ctx.links.first_uuid(f)
-        if first and first in firsts:
-            continue
-        firsts.add(first)
-        found.append((best[0], -t, dict(fc.row(t, p, st, sid, name, cwd, snippet(best[1], rest)), replyKey=best[2])))
-    texts.prune()
+    folder = cache_root / "find-replies"   # (not replies/: the suggested replies keep theirs there, replies.py)
+    texts = ReplyTexts(folder)
+    found, firsts, direct, partial = [], set(), set(), False
+    with replies_lock(folder, deadline) as locked:
+        partial = not locked
+        for t, p, f, st, sid, name, cwd, said in fc.chats():
+            known = "\n".join([name, cwd, *said]).casefold()
+            rest = [w for w in words if w not in known]
+            if not rest:  # (the first search's, and its copies)
+                texts.keep(f, st)
+                direct.add(ctx.links.first_uuid(f))
+                continue
+            if not partial and time.monotonic() > deadline:
+                partial = True   # (out of time: what's kept is still searched, no transcript read any more)
+            if reader_gone():
+                partial = True   # (nobody's waiting for the answer any more)
+                break
+            text = texts.cached(f, st) if partial else texts.text(f, st)
+            low = text.casefold()
+            if not all(w in low for w in rest):
+                continue
+            best = None
+            for record in reversed(text.split(REPLIES_SEP)[:-1]):  # (the newest first)
+                key, _, reply = record.rpartition(REPLY_KEY_SEP)
+                flat = " ".join(reply.casefold().split())
+                if all(w in flat for w in rest):
+                    rank = 0 if phrase in flat else 1
+                    if best is None or rank < best[0]:
+                        best = (rank, reply, key)
+                    if rank == 0:
+                        break
+            if best is None:
+                continue
+            # of a chat and its copies (Claude's forks start with its entries), the newest
+            first = ctx.links.first_uuid(f)
+            if first and first in firsts:
+                continue
+            firsts.add(first)
+            key = best[2] if BOOKMARK_KEY.fullmatch(best[2]) else ""
+            row = dict(fc.row(t, p, st, sid, name, cwd, snippet(best[1], [phrase] if best[0] == 0 else rest)), replyKey=key)
+            found.append((best[0], -t, first, row))
+        if not partial:
+            texts.prune()
+    found = [c for c in found if not c[2] or c[2] not in direct]
     found.sort(key=lambda c: (c[0], c[1]))
-    results = [dict(row, inReplies=True) for _, _, row in found[:limit]]
+    results = [dict(row, inReplies=True) for _, _, _, row in found[:limit]]
     ctx.links.save()
-    return {"ok": True, "results": results, "more": len(found) > limit, "generatedAt": int(time.time() * 1000)}
-
+    return {"ok": True, "results": results, "more": len(found) > limit, **({"partial": True} if partial else {}),
+            "generatedAt": int(time.time() * 1000)}
 
 FIND_MORE_LIMIT = 10
 FIND_TEXT_BYTES = 200_000
@@ -15263,7 +15351,8 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
                     as "instructions")
   --find QUERY      the chats with every word of QUERY in their name, folder or your prompts
   --find-replies QUERY   the other chats with them in one of Claude's replies (the words not in their name, folder
-                    or your prompts), the words as typed first, newest first
+                    or your prompts), the words as typed first, newest first (QUERY -: on stdin); what it read in
+                    140 s at most ("partial": the next search goes on from there)
   --start-task F    start a background session in folder F with the prompt (and plan)
   --task-command F  the shell command that starts a chat in folder F with the prompt (and plan)
   --plan-text SLUG  a plan's Markdown
@@ -15476,8 +15565,9 @@ def main(argv=None):
         try:
             if find is not None:
                 result = find_chats(home, cache_root, config_dirs, find, find_limit)
-            else:
-                result = find_replies(home, cache_root, config_dirs, find_in_replies, find_limit)
+            else:   # ("-": the words on stdin, not in the process list)
+                words = sys.stdin.read().strip() if find_in_replies == "-" else find_in_replies
+                result = find_replies(home, cache_root, config_dirs, words, find_limit)
             if remote:
                 add_found_commands(result, home, config_dirs)
         except Exception as exc:

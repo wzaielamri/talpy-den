@@ -30,8 +30,8 @@
     python3 -I remote.py --continue HOST CHAT_ID PROFILE [--print-command]   share it with PROFILE there if needed,
                                                     and reopen it there in a terminal (or print the command)
     python3 -I remote.py --unshare HOST CHAT_ID PROFILE    keep a shared chat only on PROFILE there
-    python3 -I remote.py --find HOST QUERY          the chats there with every word of QUERY
-    python3 -I remote.py --find-replies HOST QUERY  the other chats there with them in one of Claude's replies
+    python3 -I remote.py --find HOST QUERY          the chats there with every word of QUERY (-: QUERY on stdin)
+    python3 -I remote.py --find-replies HOST QUERY  the other chats there with them in one of Claude's replies (-: too)
     python3 -I remote.py --task HOST PROFILE FOLDER [--prompt TEXT] [--plan SLUG PLAN_PROFILE] [--model M] [--effort E]
                          [--permission-mode MODE] [--bg | --print-command]
                                                     a new chat there with a task: in the background there,
@@ -1568,7 +1568,10 @@ def find(host, query):
 def find_replies(host, query):
     """Find a Chat's second search on host, of Claude's replies there
     (talpy_den.find_replies), each with the command that reopens it there;
-    its first one reads every transcript there, so it gets longer."""
+    its first one reads every transcript there, so it gets longer (what it
+    read by FIND_REPLIES_BUDGET there, "partial"). Stopped here (SIGTERM:
+    stop_on_term ends the ssh), the host's python3 stops too, at its next
+    transcript, as nobody reads its answer any more (reader_gone)."""
     answer = host_answer(host, ["--find-replies", query], timeout=FIND_REPLIES_TIMEOUT)
     return {**answer, "results": answer.get("results") or [], "more": bool(answer.get("more"))}
 
@@ -1982,10 +1985,10 @@ def main(argv=None):
             ok, message, command = continue_on(*[a for a in args if a not in ("--print-command", "--end-first")],
                                                open_it=not printing, end_first="--end-first" in args)
             out = {"ok": ok, "message": message, **({"command": command} if command and printing else {})}
-        elif action == "--find" and len(args) == 2:
-            out = find(*args)
-        elif action == "--find-replies" and len(args) == 2:
-            out = find_replies(*args)
+        elif action in ("--find", "--find-replies") and len(args) == 2:
+            # ("-": the words on stdin, not in this computer's process list; a host gets them on its python3's stdin)
+            words = sys.stdin.read().strip() if args[1] == "-" else args[1]
+            out = (find if action == "--find" else find_replies)(args[0], words)
         elif action == "--plan" and len([a for a in args if a != "--no-open"]) in (2, 3):
             ok, message, path = open_plan(*[a for a in args if a != "--no-open"], open_it="--no-open" not in args)
             out = {"ok": ok, "message": message, **({"file": path} if path else {})}

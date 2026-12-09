@@ -70,6 +70,7 @@ export interface FindAnswer {
   projects: FoundProject[];
   plans: FoundPlan[];
   memories: FoundMemory[];
+  partial?: boolean; // (the search of Claude's replies: not every chat's replies read in its time; the next goes on)
 }
 
 export interface Answer {
@@ -338,7 +339,7 @@ export class Backend {
   // host's through remote.py, each with the command that reopens it there)
   async find(query: string, host?: string, extra: string[] = []): Promise<FindAnswer> {
     let r: Record<string, any> | null;
-    if (host) r = await this.json(["remote.py", "--find", host, query], 60000);
+    if (host) r = await this.json(["remote.py", "--find", host, "-"], 60000, query);   // (the words on stdin: not in ps)
     // --remote: each with the command that reopens it, as for the status
     else r = afterMark(await this.talpyDen(["--find", query, "--remote", ...extra], 60000));
     return this.foundAnswer(r, host);
@@ -347,12 +348,17 @@ export class Backend {
   // Find a Chat's second search, of Claude's replies: the chats find doesn't find whose other words are in one of
   // Claude's replies (talpy_den.py --find-replies; an SSH host's through remote.py), ended at once when signal aborts
   // (words typed on, Find a Chat closed). Its first run reads every transcript (then only what they added), hence
-  // its time; never a worker's (one stopped mid-search would be lost to the checks)
+  // its time (what it read by then: "partial", as when it's out of time here); never a worker's (one stopped mid-search
+  // would be lost to the checks). The words on stdin, not in the process list
   async findReplies(query: string, host?: string, extra: string[] = [], signal?: AbortSignal): Promise<FindAnswer> {
     let r: Record<string, any> | null;
-    if (host) r = await this.json(["remote.py", "--find-replies", host, query], FIND_REPLIES_MS, undefined, signal);
-    else r = afterMark(await runProcess(this.python(), ["-I", this.pollScript(), "--find-replies", query, "--remote", ...extra],
-                                        { timeoutMs: FIND_REPLIES_MS, env: this.env, signal }));
+    if (host) r = await this.json(["remote.py", "--find-replies", host, "-"], FIND_REPLIES_MS, query, signal);
+    else {
+      const run = await runProcess(this.python(), ["-I", this.pollScript(), "--find-replies", "-", "--remote", ...extra],
+                                   { input: query, timeoutMs: FIND_REPLIES_MS, env: this.env, signal });
+      r = run.timedOut ? { ok: false, message: "timed out" } : afterMark(run);
+    }
+    if (r && !r.ok && r.message === "timed out") r = { ok: true, results: [], more: false, partial: true };
     return this.foundAnswer(r, host);
   }
 
@@ -366,6 +372,7 @@ export class Backend {
     return {
       ok: true, results: list<FoundChat>(r.results, "lastActive"), more: !!r.more, message: "",
       projects: list<FoundProject>(r.projects, "lastActive"), plans: list<FoundPlan>(r.plans, "updatedAt"), memories: list<FoundMemory>(r.memories, "updatedAt"),
+      ...(r.partial ? { partial: true } : {}),
     };
   }
 

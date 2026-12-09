@@ -128,8 +128,21 @@ test("Claude's replies: more than listed, a chat found both ways once, a search 
     "▾ Chats (2+)", "replies 0", "replies 1", "note: More chats have these words in Claude's replies: add a word to narrow it down"]);
   const both = { ...answer(1), results: [{ sessionId: "r1" }] } as unknown as FindAnswer;
   assert.deepEqual(foundLines([both], [], new Map(), [inReplies(3)]).map(text), ["▾ Chats (3)", "chats 0", "replies 0", "replies 2"]);
-  const failed = { ...inReplies(0), ok: false, message: "timed out" } as FindAnswer;
-  assert.deepEqual(foundLines([answer(1)], [], new Map(), [failed]).map(text), ["▾ Chats (1)", "chats 0", "warning: Couldn't search Claude's replies: timed out"]);
+  const failed = { ...inReplies(0), ok: false, message: "No space left on device" } as FindAnswer;
+  assert.deepEqual(foundLines([answer(1)], [], new Map(), [failed]).map(text), ["▾ Chats (1)", "chats 0", "warning: Couldn't search Claude's replies: No space left on device"]);
+});
+
+// (2026-12-09 review F12, F13) a search of Claude's replies out of time says the next search goes on, not that it
+// failed; and where Claude's replies weren't all searched, "nothing" doesn't claim they were
+test("Claude's replies not all searched yet: a note to search again; nothing found says only what was searched", () => {
+  const partial = { ...inReplies(1), partial: true } as FindAnswer;
+  assert.deepEqual(foundLines([answer(1)], [], new Map(), [partial]).map(text), [
+    "▾ Chats (2)", "chats 0", "replies 0", "note: Not all of Claude's replies were searched yet: search again to continue"]);
+  const direct = "note: Nothing with all of these words: no chat (its name, folder or your prompts), project folder, plan or memory";
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [{ ...inReplies(0), partial: true } as FindAnswer]).map(text), [
+    "note: Not all of Claude's replies were searched yet: search again to continue", direct]);
+  const failed = { ...inReplies(0), ok: false, message: "No space left on device" } as FindAnswer;
+  assert.deepEqual(foundLines([answer(0)], [], new Map(), [failed]).map(text), ["warning: Couldn't search Claude's replies: No space left on device", direct]);
 });
 
 test("Claude's replies on each SSH host: under its own Chats, counted in its heading; unfold all unfolds them too", () => {

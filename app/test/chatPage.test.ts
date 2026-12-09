@@ -589,6 +589,38 @@ describe("a chat Find a Chat found", () => {
     await awhile(300);
     assert.equal(await page.locator(".pane-info", { hasText: "isn't in the chat" }).count(), 0);
   });
+
+  // (2026-12-09 review F2, F3) A pane made for it hears the words before its chat is read: it goes once it's read, the
+  // keyboard in the find bar (Enter: the next match), not in the box its opening gave it to
+  test("its words said before the chat is read: at the newest match once it is, the keyboard in the find bar", skip, async () => {
+    await show("theme=light&long=30&findWords=week");
+    assert.ok(await until(newest, 5000), `the newest match: ${await count()}`);
+    assert.ok(await until(() => page.evaluate(() => document.activeElement?.classList.contains("pane-find-text") ?? false), 2000),
+              `the find bar: ${await page.evaluate(() => document.activeElement?.className)}`);
+  });
+
+  // (review F9) A prompt of yours further back than what's read: read further back, as Show earlier does, till it's there
+  test("a prompt of yours further back than what's read: read further back till it's there", skip, async () => {
+    await show("theme=light&earlier=4&findWords=year before");
+    assert.ok(await until(newest, 5000), `the newest match: ${await count()}`);
+    assert.deepEqual([await page.locator('.pane-list > [data-key^="E1-"]').count() > 0, await page.locator('.pane-list > [data-key^="E2-"]').count()],
+                     [true, 0], "read further back once");
+  });
+
+  // (review F10) Closed before the read back answers: nothing goes there later, not when the bar opens again
+  test("closed before it's read back to: not gone to later", skip, async () => {
+    await show("theme=light&long=30");
+    await listen();
+    await say({ type: "findWords", words: "an earlier message", key: "R9" });
+    assert.ok(await until(async () => (await posted("reach")).length === 1, 3000), "read back to it");
+    await page.locator(".pane-find-text").press("Escape");
+    await awhile(800);   // (its answer in: 400 ms)
+    await page.locator(".pane-reply").press("F3");   // (the bar closed: it opens, as Ctrl+F)
+    await page.locator(".pane-find-text").waitFor();
+    await awhile(500);
+    assert.ok(!/ of /.test(await count()), `not gone to: ${await count()}`);
+    assert.equal(await inView("R9"), false, "not at it");
+  });
 });
 
 // The side panel's edge beside the chat (the owner's ask: the side questions and an agent's chat, wider or narrower): a

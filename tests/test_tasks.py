@@ -742,16 +742,29 @@ class FindRepliesTests(Fixture):
 
     def test_read_once_then_only_what_was_appended(self):
         self.assertEqual(self.ids("libz zlib"), [])
-        cached = sorted(f.name for f in (self.cache / "replies").glob("*.txt"))
+        cached = sorted(f.name for f in (self.cache / "find-replies").glob("*.txt"))
         self.assertEqual(len(cached), 4)
         path = self.w / "projects/-d/ddd.jsonl"
         with open(path, "a") as f:
             f.write(lines(reply("Linked against zlib now.", self.t + 50, msg_id="m3", cwd="/srv/app")))
-        # (what it read before isn't read again: its text comes from the cache)
-        with mock.patch.object(td, "reply_texts", wraps=td.reply_texts) as read:
+        # (what it read before isn't read again: its text comes from the cache; read a line at a time)
+        real, fed = td.reply_texts, []
+
+        def feed(lines):
+            fed.append(list(lines))
+            return real(fed[-1])
+
+        with mock.patch.object(td, "reply_texts", side_effect=feed):
             self.assertEqual(self.ids("linked zlib"), ["ddd"])
-        self.assertEqual(len(read.call_args_list), 1)
-        self.assertNotIn(b"fix the build", read.call_args_list[0].args[0])
+        self.assertEqual([len(x) for x in fed], [1], "the one line appended")
+        self.assertIn(b"Linked against zlib", fed[0][0])
+        # a line still being written (no newline yet) waits for its end
+        with open(path, "a") as f:
+            f.write(json.dumps(reply("Now with brotli.", self.t + 60, msg_id="m4", cwd="/srv/app")))
+        self.assertEqual(self.ids("brotli"), [])
+        with open(path, "a") as f:
+            f.write("\n")
+        self.assertEqual(self.ids("brotli"), ["ddd"])
         # a transcript written anew (shorter): read again from its start
         write(path, lines(prompt("fix the build", self.t, cwd="/srv/app"), reply("Only this.", self.t + 1, cwd="/srv/app")))
         self.assertEqual(self.ids("linked zlib"), [])
@@ -759,10 +772,93 @@ class FindRepliesTests(Fixture):
 
     def test_a_gone_chats_text_goes(self):
         self.find("nothing like this")   # (every chat's replies read)
-        self.assertEqual(len(list((self.cache / "replies").glob("*.txt"))), 4)
+        self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 4)
         (self.w / "projects/-e/eee.jsonl").unlink()
         self.find("nothing like this")
-        self.assertEqual(len(list((self.cache / "replies").glob("*.txt"))), 3)
+        self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 3)
+
+    def test_the_cache_of_a_chat_found_directly_stays(self):
+        # (2026-12-09 review F1) a chat the first search finds isn't read, but its text isn't gone either
+        self.find("nothing like this")
+        self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 4)
+        self.find("linker")   # (ggg: in your prompt)
+        self.find("srv")      # (every chat: in its folder)
+        self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 4)
+
+    def test_only_your_user_can_read_the_replies_text(self):
+        # (F11) as the other caches of chats' text
+        self.find("nothing like this")
+        folder = self.cache / "find-replies"
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.assertEqual({f.stat().st_mode & 0o777 for f in folder.glob("*.txt")}, {0o600})
+
+    def test_a_copy_of_a_chat_found_directly_isnt_listed_again(self):
+        # (F5) Claude moved old1 to the background under a new id, new1: the same entries, then more; your prompt in
+        # history.jsonl is old1's
+        entries = [{**prompt("rotate the signing key", self.t + 40, cwd="/srv/k"), "uuid": "first-1"},
+                   reply("I rotated the signing key and updated the docs.", self.t + 41, cwd="/srv/k")]
+        write(self.w / "projects/-k/old1.jsonl", lines(*entries))
+        write(self.w / "projects/-k/new1.jsonl", lines(*entries, prompt("thanks", self.t + 42, cwd="/srv/k")))
+        with open(self.w / "history.jsonl", "a") as f:
+            f.write(lines({"display": "rotate the signing key", "sessionId": "old1", "timestamp": (self.t + 40) * 1000}))
+        direct = [c["sessionId"] for c in td.find_chats(self.home, self.cache, [], "signing key")["results"]]
+        self.assertEqual(len(direct), 1, "one of the two, found directly")
+        self.assertEqual(self.ids("signing key"), [], "and not the other in Claude's replies")
+
+    def test_claude_codes_error_entries_arent_replies(self):
+        # (F6) a usage limit's or an overloaded API's entry: Talpy Chat shows it as a note
+        with open(self.w / "projects/-d/ddd.jsonl", "a") as f:
+            f.write(lines({"type": "assistant", "timestamp": iso(self.t + 70), "isApiErrorMessage": True, "uuid": "err-entry",
+                           "message": {"id": "err", "role": "assistant", "content": [{"type": "text", "text": "You've hit your limit"}]}}))
+        self.assertEqual(self.ids("hit your limit"), [])
+
+    def test_the_words_as_typed_shown_in_the_match(self):
+        # (F7) the reply ranked first for the phrase shows it, not just the first of its words
+        write(self.w / "projects/-d/ddd.jsonl", lines(
+            prompt("fix the build", self.t, cwd="/srv/app"),
+            reply("The token is cached. " + "Filler words here. " * 12 + "Then the auth token refresh runs.", self.t + 1, cwd="/srv/app")))
+        ddd = [c for c in self.find("auth token")["results"] if c["sessionId"] == "ddd"][0]
+        self.assertIn("auth token", ddd["match"])
+
+    def test_a_key_talpy_chat_cant_go_to_is_left_out(self):
+        # (F15) only keys the core's reach takes
+        write(self.w / "projects/-d/ddd.jsonl", lines(
+            prompt("fix the build", self.t, cwd="/srv/app"),
+            reply("The zlib headers are gone.", self.t + 1, msg_id="m 1\x1fodd", cwd="/srv/app")))
+        ddd = self.find("zlib headers")["results"]
+        self.assertEqual([(c["sessionId"], c["replyKey"]) for c in ddd], [("ddd", "")])
+
+    def test_out_of_time_what_was_read_still_counts_and_the_next_search_goes_on(self):
+        # (F4) a first search of a long history: what it read by its budget, "partial"; nothing pruned then
+        found = td.find_replies(self.home, self.cache, [], "linker release", budget=0)
+        self.assertEqual((found["results"], found.get("partial")), ([], True))
+        self.assertEqual(list((self.cache / "find-replies").glob("*.txt")), [])
+        self.assertEqual(self.ids("linker release"), ["fff", "ddd"])   # (read now)
+        self.assertNotIn("partial", self.find("linker release"))
+        # out of time again: what was kept is still searched
+        found = td.find_replies(self.home, self.cache, [], "linker release", budget=0)
+        self.assertEqual(([c["sessionId"] for c in found["results"]], found["partial"]), (["fff", "ddd"], True))
+
+    def test_stopped_when_nobody_waits_for_the_answer(self):
+        # (F4) an SSH host's python3 whose ssh ended (you typed on, or closed Find a Chat): it reads no more
+        with mock.patch.object(td, "reader_gone", return_value=True):
+            found = td.find_replies(self.home, self.cache, [], "linker")
+        self.assertEqual((found["results"], found["partial"]), ([], True))
+        self.assertEqual(list((self.cache / "find-replies").glob("*.txt")), [])
+
+    def test_one_search_reads_at_a_time(self):
+        # (F4) a search still reading (an older one on a host, till it sees nobody waits): the next one waits for it,
+        # and out of time, searches what's kept
+        folder = self.cache / "find-replies"
+        folder.mkdir(parents=True)
+        fd = os.open(str(folder / ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        try:
+            td.fcntl.flock(fd, td.fcntl.LOCK_EX)
+            found = td.find_replies(self.home, self.cache, [], "linker", budget=0.2)
+            self.assertEqual((found["results"], found["partial"]), ([], True))
+        finally:
+            os.close(fd)
+        self.assertEqual(self.ids("linker"), ["fff", "eee", "ddd"])
 
     def test_limit(self):
         found = self.find("linker", limit=2)
@@ -776,6 +872,13 @@ class FindRepliesTests(Fixture):
         answer = json.loads(out.getvalue().split(td.REMOTE_MARK)[1])
         self.assertEqual([c["sessionId"] for c in answer["results"]], ["eee"])
         self.assertIn("--resume eee", answer["results"][0]["openCommand"])
+        # (F16) "-": the words on stdin, not in the process list
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(td.Path, "home", return_value=self.home), \
+                mock.patch.object(td, "cache_dir", return_value=self.cache), mock.patch.object(td.sys, "stdin", io.StringIO("crashed\n")):
+            td.main(["--find-replies", "-", "--remote"])
+        answer = json.loads(out.getvalue().split(td.REMOTE_MARK)[1])
+        self.assertEqual([c["sessionId"] for c in answer["results"]], ["eee"])
 
 FAKE_CLAUDE = """#!{python}
 import json, os, sys

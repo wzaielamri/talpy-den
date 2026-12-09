@@ -421,6 +421,10 @@ function FindBar({ query, count, input, onQuery, onStep, onClose }: {
 // in one highlight of the page's (scope.ts setFindMarks). A row's text as it shows, without what isn't
 // its words (a code block's language and Copy, a fold's button, line numbers, the gutter's marks, "Sending…")
 const FIND_SKIP = ".pane-gutter, .md-code-head, .pane-fold-more, .cv-no, .cv-prompt, .pane-you-state, .pane-you-queue, .pane-you-pics, .pane-asked-toggle, .pane-asked-mark";
+// A chat Find a Chat found: how many times it reads further back for a prompt of yours it hasn't read yet (each twice
+// as far, chatRead.ts: to its most, 2000 items), and how long a read back to a reply of Claude's may take (a host's: 60 s)
+const FIND_MORES = 5;
+const FIND_REACH_MS = 65000;
 function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
   const k = CSS.escape(key);
   return [...list.querySelectorAll<HTMLElement>(`:scope > [data-key="${k}"], :scope > [data-of="${k}"]`)];
@@ -1477,6 +1481,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setLoadError(a.message || "Can't read this chat");
           setLoadMissing(!!a.missing);
           setGoing("");   // (a read further back for a bookmark: it didn't)
+          if (findReaching.current) {   // (nor Find a Chat's)
+            findReaching.current = "";
+            if (findTo.current?.asked && !findTo.current.reached) findToNewest();
+          }
           earlierFrom.current = null;
           laterFrom.current = null;
         }
@@ -2092,12 +2100,32 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (close) closeMarks();
   };
   // A chat Find a Chat found (findWords): the words for the find bar, and the message to go to (key; reached: read back
-  // to it, or that failed), till it's gone to
-  const findTo = useRef<(ChatFind & { asked?: boolean; reached?: boolean }) | null>(null);
+  // to it, or that failed; mores: Show earlier read for a prompt of yours further back), till it's gone to, or the bar
+  // closed or on other words
+  const findTo = useRef<(ChatFind & { asked?: boolean; reached?: boolean; mores?: number }) | null>(null);
   const [findToAgain, setFindToAgain] = useState(0);
+  const findReachTimer = useRef(0);
+  // (the key its read back is for, till its answer: an answer the bar no longer waits for goes nowhere, as no bookmark's)
+  const findReaching = useRef("");
+  // (not gone to: the bar closed, on other words, or a bookmark gone to since; an answer of its read back on its way
+  // then goes nowhere, findReaching)
+  const dropFindTo = () => {
+    findTo.current = null;
+    window.clearTimeout(findReachTimer.current);
+  };
+  // (its message not gone to: the newest match instead)
+  const findToNewest = () => {
+    const f = findTo.current;
+    window.clearTimeout(findReachTimer.current);
+    if (!f) return;
+    findTo.current = { words: f.words, mores: FIND_MORES };
+    setFindToAgain((n) => n + 1);
+  };
   // One further back than what's shown: the chat read back far enough (pane.py --reach), then gone to
   const closeAfterReach = useRef("");
   const reachMark = (key: string, close = false) => {
+    dropFindTo();   // (Find a Chat's message: you go to the bookmark instead; to the same one, its answer is the bookmark's)
+    if (findReaching.current === key) findReaching.current = "";
     setGoing(key);
     closeAfterReach.current = close ? key : "";
     post({ type: "reach", key });
@@ -2105,9 +2133,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const reachedNow = useRef((_key: string, _reached: Conversation["reached"], _error?: string) => {});
   reachedNow.current = (key, reached, error) => {
     setGoing((g) => (g === key ? "" : g));
-    const f = findTo.current;
-    if (f?.key === key) {   // (Find a Chat's message: gone to once found there; not read, the newest match)
-      findTo.current = reached === "here" ? { ...f, reached: true } : { words: f.words };
+    if (findReaching.current === key) {   // (Find a Chat's message: gone to once found there; not read, the newest match)
+      findReaching.current = "";
+      const f = findTo.current;
+      if (f?.key !== key || !f.asked) return;   // (not waited for any more: dropFindTo)
+      if (reached !== "here") return findToNewest();
+      window.clearTimeout(findReachTimer.current);
+      findTo.current = { ...f, reached: true };
       setFindToAgain((n) => n + 1);
       return;
     }
@@ -2447,7 +2479,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       findInput.current?.select();
     });
   };
+  const findQuery = (query: string) => {
+    if (findTo.current && query !== findTo.current.words) dropFindTo();   // (other words typed: Find a Chat's aren't gone to)
+    setFind({ open: true, query });
+  };
   const closeFind = () => {
+    dropFindTo();   // (Find a Chat's words: not gone to once you've closed the bar)
     setFind((f) => ({ ...f, open: false }));
     findHit.current = null;
     setFindAt(-1);
@@ -2459,7 +2496,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // match, once the conversation is read and searched
   const findWordsNow = useRef((_f: ChatFind) => {});
   findWordsNow.current = (f) => {
-    findTo.current = { ...f };
+    window.clearTimeout(findReachTimer.current);
+    // (a key Talpy Chat can't read back to: none, the newest match)
+    findTo.current = f.key && !canBookmark({ kind: "claude", key: f.key }) ? { words: f.words } : { ...f };
     if (scope.width() < SIDE_WIDE) {   // (as Ctrl+F: the find bar is under side questions or an agent's chat)
       setSideOpen(false);
       closeAgent(false);
@@ -2468,25 +2507,47 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setFindAt(-1);
     setFind({ open: true, query: f.words });
     setFindToAgain((n) => n + 1);
+    // (the keyboard in the find bar, as Ctrl+F's: Enter goes through the matches. After the box's focus its opening
+    // asked for just before, focusReply's)
+    window.setTimeout(() => {
+      findInput.current?.focus();
+      findInput.current?.select();
+    }, 0);
   };
   useEffect(() => {
     const f = findTo.current;
-    if (!f || !conversation || onSteps || !find.open || find.query !== f.words || !found.done || found.query !== f.words || found.of !== shownItems) return;
+    if (!f || !conversation || onSteps || !loaded || loadError || !find.open || find.query !== f.words || !found.done || found.query !== f.words
+        || found.of !== shownItems) return;
     if (f.key && !f.reached && !shownItems.some((it) => String(it.key) === f.key)) {
-      if (!f.asked) {
+      if (!f.asked) {   // (read back to it: a bookmark's read back on its way gives way, chatRead.ts keeps one)
         findTo.current = { ...f, asked: true };
+        setGoing("");
+        closeAfterReach.current = "";
         post({ type: "reach", key: f.key });
+        findReaching.current = f.key;
+        window.clearTimeout(findReachTimer.current);
+        findReachTimer.current = window.setTimeout(findToNewest, FIND_REACH_MS);   // (no answer: given up for another read)
       }
+      return;
+    }
+    // (a prompt of yours further back than what's read: further back, as Show earlier, up to its most)
+    if (!f.key && !found.hits.length && more && (f.mores ?? 0) < FIND_MORES) {
+      findTo.current = { ...f, mores: (f.mores ?? 0) + 1 };
+      earlierFrom.current = String(itemsNow.current[0]?.key ?? "");
+      post({ type: "more" });
       return;
     }
     findTo.current = null;
     const i = f.key ? found.hits.findIndex((h) => h.key === f.key) : -1;
     if (i >= 0) goToHit(i);
     else if (found.hits.length) goToHit(found.hits.length - 1);   // (the newest)
-  }, [found, conversation, findToAgain]);
+  }, [found, conversation, loaded, loadError, findToAgain]);
   const findKeyNow = useRef((_back: boolean) => {});
   findKeyNow.current = (back) => (find.open && conversation ? stepFind(back) : openFind());
-  useEffect(() => () => clearFindMarks(scope.id), []);
+  useEffect(() => () => {
+    clearFindMarks(scope.id);
+    window.clearTimeout(findReachTimer.current);
+  }, []);
 
   // (Ask from here: a line above the message side questions see the chat from, whenever a part is picked,
   // the panel open or not: over a narrow view's chat, the open panel hid it)
@@ -3561,7 +3622,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           >
             {find.open ? (
               <FindBar query={find.query} count={!find.query ? "" : found.query ? findCount(found.hits.length, findAt, found.done) : "…"} input={findInput}
-                onQuery={(q) => setFind({ open: true, query: q })} onStep={stepFind} onClose={closeFind} />
+                onQuery={findQuery} onStep={stepFind} onClose={closeFind} />
             ) : null}
             {/* (room for the bar above the first row, so Show earlier isn't under it: it's above what you read, which stays put) */}
             {find.open ? <div class="pane-find-room" aria-hidden="true" /> : null}
