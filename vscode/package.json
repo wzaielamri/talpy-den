@@ -1067,7 +1067,7 @@
                 "Open the chat itself: its terminal, or its Claude Code panel; a chat that isn't running reopens in a Claude Code panel, in the VS Code window that has the chat's folder."
               ],
               "default": "talpyChat",
-              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with **Open in**.",
+              "markdownDescription": "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. **Talpy Chat**: its conversation as it goes, a box to reply, what it asks for (Allow / Deny) and what it changed. **Terminal**: the chat itself, where it runs; a chat that isn't running reopens in a terminal (claude --resume). **Claude Code panel**: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with **Open in**.",
               "order": 2
             },
             "talpyDen.reopenIn": {

@@ -381,8 +381,8 @@ export class Actions {
     this.report(answer, "Couldn't open the chat");
   }
 
-  // A recent chat, reopened in a Claude Code panel (the switch above the recent
-  // chats). This window does it when it has the chat's folder open, on the
+  // A recent chat, reopened in a Claude Code panel (Click opens, or its menu's
+  // Open in ▸ Claude Code Panel). This window does it when it has the chat's folder open, on the
   // chat's machine and account; else VS Code opens that folder (the window
   // that has it, or a new one; a host's through Remote-SSH) and the chat
   // there (jump.py, which also refuses an account Claude Code isn't on). The
@@ -889,8 +889,8 @@ export class Actions {
   }
 
   // The chat that made a plan, to change the plan with Claude: its row's
-  // chat comes up, or it reopens (in a terminal or a Claude Code panel, as the
-  // switch of Recent chats says)
+  // chat comes up, or it reopens where Click opens says (Talpy Chat, a terminal
+  // or a Claude Code panel)
   async continuePlanChat(plan: PlanItem, group: Group): Promise<void> {
     if (this.demoOnly() || !plan.chatId) return;
     const host = group.host;
@@ -995,6 +995,9 @@ export class Actions {
     let shownFor = ""; // (the words the list shows the answers for)
     let askedFor: string | null = null; // (the words a search is out for)
     let typed = ""; // (the words in the box)
+    // (the line render put the cursor on, none: the first; what the cursor is on till the list says it's elsewhere, as
+    // its activeItems are the list before till then)
+    let placed: Item | undefined;
     // keep: the heading just picked, which stays where it is; held: the line with the cursor, kept where it is as more
     // answers come in (another host's after this computer's)
     const render = (keep?: string, held?: string) => {
@@ -1044,7 +1047,8 @@ export class Actions {
       qp.items = items;
       qp.buttons = items.some((it) => it.fold) ? [allShown(answers, answerHosts, folds) ? foldAll : unfoldAll] : [];
       const heading = keep === undefined ? undefined : items.find((it) => it.fold === keep);
-      if (heading ?? kept) qp.activeItems = [(heading ?? kept)!];
+      placed = heading ?? kept;
+      if (placed) qp.activeItems = [placed];
     };
     // Each source's answer shown as it comes: this computer's at once, each SSH host's as it answers (its line says
     // it's searching till then), the list as it was until the first one
@@ -1070,7 +1074,8 @@ export class Actions {
       const land = (source: number, answer: FindAnswer) => {
         if (closed || mine !== asked) return; // closed, or you typed on meanwhile
         next[source] = answer;
-        const held = first ? undefined : foundId(qp.activeItems[0]);
+        const on = qp.activeItems[0];
+        const held = first ? undefined : foundId(on && qp.items.includes(on) ? on : placed);
         first = false;
         answers = next.slice();
         answerHosts = hosts;
@@ -1143,8 +1148,8 @@ export class Actions {
   }
 
   // A chat the search (or the Recap) found: its row's chat when it's listed (opened as a click on the row opens it),
-  // else reopened (in a terminal or a Claude Code panel, as the switch of Recent
-  // chats says) with the command its account's recent or starred chats have
+  // else reopened (where Click opens says: Talpy Chat, a terminal or a Claude
+  // Code panel) with the command its account's recent or starred chats have
   // for it, or the one the search found, else as open() does without one
   private async openFound(found: FoundChat, host?: string): Promise<void> {
     const machine = machineStatus(this.dash.state(), host);

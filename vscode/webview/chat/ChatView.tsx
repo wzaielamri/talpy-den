@@ -3221,7 +3221,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <IconButton
             icon={I.openWindow}
             label="Open its window"
-            title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't open reopens in a terminal or a Claude Code panel, as the switch of Recent chats says."}
+            title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't running reopens in a terminal, or in a Claude Code panel where Click opens says so."}
             onClick={() => post({ type: "openWindow" })}
           />
         )

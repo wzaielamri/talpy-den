@@ -142,15 +142,17 @@ export class FakeSurface implements PaneSurface {
   readonly onDidDispose = this.gone.event;
 
   moves: ChatWhere[] = []; // (moveTo's, in order: VS Code moves it and loads its page there again)
+  droppedOn: (string | undefined)[] = []; // (the dropped tab each open or moveTo named, in order: a tab VS Code made for it)
   side = false; // (in the side bar's view: FakeSurfaces.open, moveTo)
 
   // shown: on screen as it opens (a tab: yes; the side bar's view: as that is); where: as open was asked
   constructor(readonly key: string, public title: string, readonly page: ChatPage, private shown = true, readonly where?: ChatWhere) {}
 
   // (moved: shown there, as VS Code's surface is once moved)
-  moveTo(where: ChatWhere): void {
+  moveTo(where: ChatWhere, dropped?: string): void {
     if (this.disposed) return;
     this.moves.push(where);
+    this.droppedOn.push(dropped);
     this.side = where === "sideBar";
     this.visible = true;
   }
@@ -258,9 +260,10 @@ export class FakeSurfaces implements PaneSurfaces {
   }
 
   // (the side bar its place but not made yet, or a tab asked: a tab of its own, as VS Code's ChatSurfaces opens)
-  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere, dropped?: string): PaneSurface {
     const inSide = !this.later && (where === "sideBar" ? this.sideCan : this.side && where !== "tab");
     const surface = new FakeSurface(key, title, page, page.tile && !this.tilesShown ? false : inSide ? this.sideOn : true, where);
+    surface.droppedOn.push(dropped);
     if (inSide) {
       if (this.closesSideLater) this.closesSideLater(this.inSide);
       else this.inSide?.dispose();

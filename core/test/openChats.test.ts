@@ -10,6 +10,7 @@ import type { Backend } from "../src/agents/claudeCode/backend";
 import { runChatAct, type ChatActDeps } from "../src/chatActs";
 import { ChatPanes } from "../src/chatPanes";
 import { Dashboard } from "../src/dashboard";
+import { Emitter } from "../src/events";
 import { DashboardPages } from "../src/dashboardPages";
 import type { Notifier } from "../src/notify";
 import { chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
@@ -21,6 +22,9 @@ import { FakeEditor, fakePorts, type FakeSurface, FakeSurfaces, FakeTerminals } 
 
 const NOW = 1_800_000_000_000;
 const tick = () => new Promise((r) => setTimeout(r, 10));
+const until = async (what: () => boolean, ms: number) => {
+  for (const end = Date.now() + ms; !what() && Date.now() < end;) await tick();
+};
 
 const account = (id: string, p: Partial<Group> = {}): Group => ({
   id, name: id, plan: "Max", title: `${id} · Max`, profiles: [id], profileKeys: [`.claude-${id}`], sessions: [], chatProfile: `.claude-${id}`,
@@ -72,6 +76,8 @@ test("a chat Talpy Chat has open that Claude doesn't run is a row of its account
   const both = withoutListed(work, more, listed);
   assert.deepEqual(both.more!.recent.map((c) => c.sessionId), ["other", "third"]);
   assert.equal(both.more!.asked, 2);
+  // (how many of its Recent lines it leaves out, what the next page asks more for: not the machine's open count)
+  assert.deepEqual([less.gone, both.gone, listed.size], [1, 2, 3]);
   assert.deepEqual(recentPage(both.group, both.more, 1, 5).all.map((c) => c.sessionId), ["other", "third"]);
   assert.equal(withoutListed(work, more, new Set()).group, work, "nothing open: as it was");
 });
@@ -88,6 +94,12 @@ test("a Not running row says so, can be hidden and deleted, and reopens where it
   assert.deepEqual([facts.hide, facts.remove, facts.notRunning, facts.stop, facts.rename], [true, true, true, null, true]);
   const items = chatMenu(facts, "row", "vscode").flat().map((i) => i.id);
   assert.ok(items.includes("hide") && items.includes("delete"), items.join());
+  // where it reopens (Open in ▸'s second group, what a click opens): as its Recent line's, with Claude Code here too
+  const code = { ...state, claudeCode: { available: true, profileKey: ".claude-work" } } as ViewState;
+  const lineFacts = chatMenuFacts({ recent: line("old") }, work, undefined, code);
+  const rowFacts = chatMenuFacts({ session: s }, work, undefined, code);
+  assert.deepEqual([rowFacts.go, rowFacts.clicks], [lineFacts.go, lineFacts.clicks]);
+  assert.deepEqual(rowFacts.go!.map((g) => g.act), ["terminal", "claudeCode"]);
 });
 
 test("Hide: a row of Claude's is hidden and its Talpy Chat closes; a Not running one just closes there", async () => {
@@ -246,5 +258,47 @@ test("the dashboard's page: a Not running row's acts reach its chat; Delete clos
     assert.deepEqual(page.of("closeTile"), [{ type: "closeTile", key: "|far" }]);
   } finally {
     pages.dispose();
+  }
+});
+
+// A new chat started in Talpy Chat isn't a Not running row while it starts: it's told as open once a check lists its
+// row (it runs: that row is its place in the list)
+test("a chat started in Talpy Chat is told as open only once a check lists it", async () => {
+  const NEW = "e0000000-0000-4000-8000-000000000001";
+  const fake = new FakeHost({ client: "vscode" });
+  const surfaces = new FakeSurfaces();
+  const backend = {
+    pane: async (args: string[]) => (args[0] === "--start" ? { ok: true, chat: NEW, profileDir: ".claude-work" }
+      : args.includes("--wait") ? { ok: true, unchanged: true } : { ok: true, items: [], more: false, stamp: "s1" }),
+  } as unknown as Backend;
+  let state = demoState(NOW);
+  const changed = new Emitter<void>();
+  const told: OpenChat[][] = [];
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: changed.event, onLive: () => ({ dispose() {} }), liveHook: false, moreRecentChat: () => null,
+    setOpenChats: (o: OpenChat[]) => void told.push(o),
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const group = state.status!.groups[0];
+  const openNow = () => (told.at(-1) ?? []).map((o) => o.chatId);
+  try {
+    panes.openNew(group, { path: "/home/alice/app", short: "~/app" });
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    await tick();
+    surface.say({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false });
+    await until(() => surface.of("result").some((m) => m.kind === "send"), 2000);
+    await tick();
+    assert.deepEqual(openNow(), [], "started, not listed yet: not a Not running row");
+    // the check lists it, running
+    const row = { ...group.sessions.find((s) => s.state !== "waiting")!, key: `.claude-work/${NEW}/live`, sessionId: NEW, chatId: NEW, name: "Fix the tests" };
+    state = { ...state, status: { ...state.status!, groups: [{ ...group, sessions: [row, ...group.sessions] }, ...state.status!.groups.slice(1)] } };
+    changed.fire();
+    await tick();
+    assert.deepEqual(openNow(), [NEW], "its row listed: told as open (the dashboard lists it as its row)");
+  } finally {
+    panes.dispose();
   }
 });

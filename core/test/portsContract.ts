@@ -154,6 +154,17 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       assert.equal(seen.length, 2);
     });
 
+    // (a tab VS Code made where a chat was dropped, named by the chat's id then: the window takes it by that, chatTab)
+    test("chats: a dropped tab's key reaches the window, as a chat opens in a tab and as one open moves there", async () => {
+      const { ports, fakes, settle } = make();
+      const surface = ports.chats.open("|new", "Fix the parser", PAGE, "tab", "|old");
+      await settle();
+      surface.moveTo?.("tab", "|older");
+      surface.moveTo?.("sideBar");
+      await settle();
+      assert.deepEqual(fakes.chats.opened[0].droppedOn, ["|old", "|older", undefined]);
+    });
+
     test("chats: open, post, reveal, title, receive, view changes, closed by the user, disposed by the core", async () => {
       const { ports, fakes, settle } = make();
       const surface = ports.chats.open("|abc", "Fix the parser", PAGE);

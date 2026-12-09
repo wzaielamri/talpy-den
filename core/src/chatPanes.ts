@@ -869,6 +869,9 @@ class Pane implements Disposable, ReadPlace {
   private terminalHere = false;
   private starting: Promise<{ ok: boolean; message: string; went?: boolean }> | null = null; // (a new chat's first message, on its way)
   startedAt = 0; // (it started: its transcript may not be there for a moment)
+  // (started here, and no check has listed it yet: not told as open meanwhile, or it would be a Not running row while
+  // it runs; told once its row is there)
+  private rowAwaited = false;
   private startedNote = ""; // (it started, or may have, but its chat wasn't found: pane.py --start's "started", "maybe")
   // Bookmarks: written one at a time, in click order (the last write on its way)
   private bookmarkChain: Promise<unknown> = Promise.resolve();
@@ -1125,6 +1128,10 @@ class Pane implements Disposable, ReadPlace {
     else if (recent) this.chat = recentRef(recent, this.host || undefined);
     if (movedTo) this.follow(movedTo);
     this.agentListed(session);
+    if (this.rowAwaited && (session || recent)) {
+      this.rowAwaited = false;
+      this.owner.openChanged();
+    }
     this.terminalHere = session ? await this.owner.routeHere(session, this.host) : false;
     if (this.disposed) return; // (closed meanwhile)
     const item = session ?? (recent ? { ...recent, chatId: recent.sessionId, state: "done" as const } : undefined);
@@ -1219,9 +1226,9 @@ class Pane implements Disposable, ReadPlace {
   }
 
   // What the dashboard lists of it while it's open (ViewState.open): its chat now, as it knows it; none for a new chat
-  // that hasn't started (nothing to list yet)
+  // that hasn't started (nothing to list yet), nor for one that started here till a check lists its row
   get openChat(): OpenChat | null {
-    if (this.fresh || this.disposed) return null;
+    if (this.fresh || this.disposed || this.rowAwaited) return null;
     const cwd = this.chat.cwd ?? "";
     // (a host's command reopens the chat it opened with: not one it moved on from)
     const reopens = this.host && this.chat.openCommand && (this.chat.chatId || this.chat.sessionId) === this.chatId ? this.chat.openCommand : null;
@@ -1314,10 +1321,11 @@ class Pane implements Disposable, ReadPlace {
       const from = this.chatId;
       this.fresh = null;
       this.startedAt = Date.now();
+      this.rowAwaited = true;
       this.owner.moved(this, `${this.host}|${from}`, `${this.host}|${r.chat}`);
       this.chatId = r.chat;
       this.chat = { ...this.chat, key: r.chat, chatId: r.chat, sessionId: r.chat, profileDir: typeof r.profileDir === "string" ? r.profileDir : this.chat.profileDir };
-      this.owner.openChanged();   // (started: listed now)
+      this.owner.openChanged();   // (started: its new chat's place in the list is its row's, once a check lists it)
       this.rejoin();
       this.owner.refresh(this.host);
       if (r.hooked === false) return { ok: true, message: unhookedText(r.hookWhy), went: true, warn: true };

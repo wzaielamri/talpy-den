@@ -169,7 +169,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
       clicks: clicksOf(view),
     };
   }
-  // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where the switch above them says, when it can
+  // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where Click opens says, when it can
   const c = row.recent;
   const mark = chatMark(view.status, c.sessionId, host);
   const kept = keptChat(view.status, c.sessionId, host);

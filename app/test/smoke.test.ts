@@ -317,7 +317,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
       description: [style(".setting-item-description").color === color("--vscode-foreground"), style(".setting-item-description").opacity],
     };
   }), { label: true, category: [true, "0.9"], description: [true, "0.9"] });
-  assert.equal(await row.locator(".setting-item-description").innerText(), "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat. Talpy Chat: its conversation as it goes,"
+  assert.equal(await row.locator(".setting-item-description").innerText(), "What a click on a chat opens: its name, its Talpy, a notification, Find a Chat, the Recap. Talpy Chat: its conversation as it goes,"
     + " a box to reply, what it asks for (Allow / Deny) and what it changed. Terminal: the chat itself, where it runs; a chat that isn't "
     + "running reopens in a terminal (claude --resume). Claude Code panel: the same, but a chat that isn't running reopens in a Claude Code panel. A chat's menu (⋯, or a right-click) opens it in any of these with Open in.");
   assert.equal(await page.locator('.setting-item[data-key="openIn"]').count(), 0, "VS Code's only: not here");

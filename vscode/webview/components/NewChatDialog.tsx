@@ -362,7 +362,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   );
 }
 
-// Where it opens, by its icon: Talpy Chat's own (in colour, as the Open in switch shows it), a terminal, a window
+// Where it opens, by its icon: Talpy Chat's own (in colour, as the Open in ▸ menu shows it), a terminal, a window
 function PlaceIcon({ place }: { place: NewChatPlace }) {
   if (place === "talpy") return <TalpyChatLogo />;
   return <Icon name={place === "terminal" ? I.terminal : I.openWindow} />;

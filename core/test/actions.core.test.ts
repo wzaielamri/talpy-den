@@ -323,6 +323,16 @@ test("Find a Chat shows this computer's answer at once and each host's as it com
   assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here one", "Here two", "$(chevron-down) lab · 1 chat",
                              "$(chevron-down) Chats (1)", "On lab"]);
   assert.deepEqual([qp.busy, qp.activeItems.map((i) => i.label), qp.keepScrollPosition], [false, ["Here two"], true]);
+  // new words, both machines answering at once: the old list's line isn't held (the cursor isn't on the new list yet:
+  // its first line, as the list is new)
+  internals.backend.find = (_q, host) => Promise.resolve(host ? answer(chat("c8", "Lab two")) : answer(chat("c3", "Here three"), chat("c2", "Here two")));
+  qp.type("here t");
+  t.mock.timers.tick(150);
+  await settle();
+  assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here three", "Here two", "$(chevron-down) lab · 1 chat",
+                             "$(chevron-down) Chats (1)", "Lab two"]);
+  assert.equal(qp.keepScrollPosition, false);
+  assert.ok(!qp.activeItems.some((i) => qp.items.includes(i)), "no line of the new list held");
   qp.hide();
   await finding;
 });

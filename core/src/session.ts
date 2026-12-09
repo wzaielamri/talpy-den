@@ -393,9 +393,24 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
 // A chat by its id (chatTab's): its row, its Recent line, the one Talpy Chat has open, or one a bigger check or the
 // Projects tab listed (a name dragged from Show more or Projects). Before its machine's first check came (a tab VS Code
 // brings back as the window starts, a host's listed only once the first check found Python), that check is waited for,
-// waitMs at most; a host that isn't shown, or one whose check failed, isn't waited for
-export type ChatByIdDash = Pick<Dashboard, "state" | "onState" | "openChatById" | "moreChatById" | "shownHosts">;
-export function chatById(dash: ChatByIdDash, host: string, id: string, waitMs = CHAT_TAB_WAIT_MS): Promise<ChatRef | null> {
+// waitMs at most; a host that isn't shown, or one whose check failed, isn't waited for. None of those lists has it (an
+// older chat, or one gone off the Recent page since, its tab brought back before Show more or the Projects tab was
+// read): the Projects tab's listing, which has every chat whose transcript is there, is read for it, of a machine that
+// answered its check
+export type ChatByIdDash = Pick<Dashboard, "state" | "onState" | "openChatById" | "moreChatById" | "shownHosts" | "projects" | "readHostProjects">;
+export async function chatById(dash: ChatByIdDash, host: string, id: string, waitMs = CHAT_TAB_WAIT_MS): Promise<ChatRef | null> {
+  const listed = await listedById(dash, host, id, waitMs);
+  if (listed) return listed;
+  const state = dash.state();
+  if (host ? !state.hosts.find((x) => x.name === host)?.result || !dash.shownHosts().includes(host) : !state.status) return null;
+  try {
+    await (host ? dash.readHostProjects(host) : dash.projects());
+  } catch {
+    return null;
+  }
+  return dash.moreChatById(host, id);
+}
+function listedById(dash: ChatByIdDash, host: string, id: string, waitMs: number): Promise<ChatRef | null> {
   const now = (): ChatRef | null => {
     const { session, recent } = findPaneRow(dash.state(), host, id);
     return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined)

@@ -249,7 +249,7 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     return { ...this.where };
   }
 
-  open(key: string, title: string, page: ChatPage, where?: ChatWhere): PaneSurface {
+  open(key: string, title: string, page: ChatPage, where?: ChatWhere, dropped?: string): PaneSurface {
     const id = this.nextId++;
     // (as the window's starts: a tab shown and in front; the side bar's view as it is, not in front)
     // (the side bar's view not made yet, or a tab asked: the window opens a tab of its own; the side bar asked: there,
@@ -258,7 +258,7 @@ class RemoteSurfaces implements PaneSurfaces, Disposable {
     const inSide = sideMade && (where === "sideBar" ? sideCan === true : sideBar && where !== "tab");
     const surface = new RemoteSurface(id, title, this.conn, () => this.surfaces.delete(id), inSide ? sideShown : true, !inSide, inSide);
     this.surfaces.set(id, surface); // (before it's told: the window's first answers may come as it is)
-    tell(this.conn, "chats.open", { id, key, title, page, ...(where ? { where } : {}) });
+    tell(this.conn, "chats.open", { id, key, title, page, ...(where ? { where } : {}), ...(dropped ? { dropped } : {}) });
     return surface;
   }
 
@@ -341,8 +341,8 @@ class RemoteSurface implements PaneSurface {
   }
 
   // (the window moves it, and says how it shows then: surface.view)
-  moveTo(where: ChatWhere): void {
-    if (!this.disposed) tell(this.conn, "surface.move", { id: this.id, where });
+  moveTo(where: ChatWhere, dropped?: string): void {
+    if (!this.disposed) tell(this.conn, "surface.move", { id: this.id, where, ...(dropped ? { dropped } : {}) });
   }
 
   dispose(): void {

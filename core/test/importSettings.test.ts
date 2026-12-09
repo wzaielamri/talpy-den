@@ -346,3 +346,22 @@ test("a Plasma default that differs from the app's default is written and counte
     w.done();
   }
 });
+
+// Click opens replaced Click opens pane and Reopen in: VS Code's comes over on the app's first import only; once the
+// app has imported before (its own choice then in the older two, carried over as its session starts), or has one of
+// the older two set, it isn't taken over that
+test("VS Code's Click opens comes over on the first import only, not over the app's own choice", () => {
+  for (const [before, appOwn, taken] of [[null, null, "terminal"], [["sshHosts"], null, undefined], [null, { reopenIn: "claudeCode" }, undefined]] as const) {
+    const w = world();
+    try {
+      if (before) w.write(statePath(w.env), JSON.stringify({ "app.imported": before }));
+      if (appOwn) w.write(settingsPath(w.env), JSON.stringify(appOwn));
+      w.vscode('{"talpyDen.clickOpens": "terminal"}');
+      w.run();
+      const file = fs.existsSync(settingsPath(w.env)) ? w.read(settingsPath(w.env)) : {};
+      assert.equal(file.clickOpens, taken, JSON.stringify([before, appOwn]));
+      const imported = w.read(statePath(w.env))["app.imported"] as string[];
+      assert.ok(imported.includes("clickOpens"), "handled: not looked at again");
+    } finally { w.done(); }
+  }
+});

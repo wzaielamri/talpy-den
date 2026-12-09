@@ -102,38 +102,44 @@ export class Settings {
     return this.values.get<string>("openIn", "vscode") === "system" ? "system" : "vscode";
   }
   // What a click on a chat opens: Talpy Chat (the default), or the chat itself, where it runs, one that isn't running
-  // reopening in a terminal or in a Claude Code panel. Where Click opens is set anywhere: its value (one it doesn't take:
-  // Talpy Chat); else what the two settings before it said (Click opens pane off: the chat itself, reopening where
-  // Reopen in said, a terminal for its Talpy Chat; on, its default: Talpy Chat)
+  // reopening in a terminal or in a Claude Code panel. Scope by scope, the user's then the workspace's: Click opens where
+  // it's set there (a value it doesn't take: Talpy Chat), else what the two settings before it say there, over what the
+  // broader scope gave (Click opens pane off: the chat itself, reopening where Reopen in says, a terminal for its Talpy
+  // Chat; on: Talpy Chat)
   clickOpens(): ReopenIn {
-    const set = this.values.inspect("clickOpens");
-    if (set && (set.global !== undefined || set.workspace !== undefined || set.workspaceFolder !== undefined)) {
-      const v = this.values.get<unknown>("clickOpens", "talpyChat");
-      return v === "terminal" || v === "claudeCode" ? v : "talpyChat";
-    }
-    if (this.values.get<unknown>("clickOpensPane", true) !== false) return "talpyChat";
-    return this.values.get<unknown>("reopenIn", "terminal") === "claudeCode" ? "claudeCode" : "terminal";
+    return this.clickOpensByScope().value;
   }
-  // Click opens written where the two settings before it were set, as they read there, and those two taken away there:
+  // Click opens written where the two settings before it are set, as they read there, and those two taken away there:
   // Settings then shows Click opens as it acts, and picking its default (which takes the key away) doesn't bring back
-  // what they said. The user's first, then the workspace's, written only where it differs from what the broader scope
-  // gives. Click opens set anywhere already: they weren't read, so only taken away. Once, as the session starts
+  // what they said. Written only where it differs from what the broader scope gives; where Click opens is set there
+  // already, they're only taken away (they weren't read). Once, as the session starts (another window's run first, or
+  // the user's carried before a workspace's: each scope as it reads then)
   async carryClickOpens(): Promise<void> {
+    for (const step of this.clickOpensByScope().steps)
+      await this.values.update(step.key, step.key === "clickOpens" ? step.value : undefined, step.scope);
+  }
+  private clickOpensByScope(): { value: ReopenIn; steps: { scope: (typeof SCOPES)[number]; key: string; value?: ReopenIn }[] } {
     const [pane, reopen, click] = (["clickOpensPane", "reopenIn", "clickOpens"] as const).map((k) => this.values.inspect(k));
-    const clickSet = SCOPES.some((s) => click?.[s] !== undefined);
+    const steps: { scope: (typeof SCOPES)[number]; key: string; value?: ReopenIn }[] = [];
+    let value: ReopenIn = "talpyChat";
+    // (what the two before it say so far: Click opens set in a broader scope says it as they would)
     let [paneThere, reopenThere]: unknown[] = [true, "terminal"];
-    let given: ReopenIn = "talpyChat";
     for (const scope of SCOPES) {
-      const [p, r] = [pane?.[scope], reopen?.[scope]];
-      if (p === undefined && r === undefined) continue;
+      const [p, r, c] = [pane?.[scope], reopen?.[scope], click?.[scope]];
       if (p !== undefined) paneThere = p;
       if (r !== undefined) reopenThere = r;
-      const was: ReopenIn = paneThere !== false ? "talpyChat" : reopenThere === "claudeCode" ? "claudeCode" : "terminal";
-      if (!clickSet && was !== given) await this.values.update("clickOpens", was, scope);
-      given = was;
-      if (p !== undefined) await this.values.update("clickOpensPane", undefined, scope);
-      if (r !== undefined) await this.values.update("reopenIn", undefined, scope);
+      if (c !== undefined) {
+        value = c === "terminal" || c === "claudeCode" ? c : "talpyChat";
+        [paneThere, reopenThere] = [value === "talpyChat", value === "claudeCode" ? "claudeCode" : "terminal"];
+      } else if (p !== undefined || r !== undefined) {
+        const was: ReopenIn = paneThere !== false ? "talpyChat" : reopenThere === "claudeCode" ? "claudeCode" : "terminal";
+        if (was !== value) steps.push({ scope, key: "clickOpens", value: was });
+        value = was;
+      }
+      if (p !== undefined) steps.push({ scope, key: "clickOpensPane" });
+      if (r !== undefined) steps.push({ scope, key: "reopenIn" });
     }
+    return { value, steps };
   }
   // Where a chat that isn't running opens when it's opened as itself (its row's click with Click opens on the chat
   // itself, Find a Chat, a plan's chat): as Click opens says, Talpy Chat included (model.ts openChatsIn, opensInTalpyChat)

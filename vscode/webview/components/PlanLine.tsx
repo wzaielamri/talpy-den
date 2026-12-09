@@ -144,7 +144,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
             label="Continue the chat that made it"
             disabled={!p.chatId}
             title={p.chatId
-              ? "Continue the chat that made it\nTo change the plan with Claude: it comes up, or reopens (in a terminal or a Claude Code panel, as the switch of Recent chats says)."
+              ? "Continue the chat that made it\nTo change the plan with Claude: it comes up, or reopens where Click opens says (Talpy Chat by default)."
               : "Continue the chat that made it\nThe chat that made it isn't here any more."}
             onClick={() => post({ type: "continuePlanChat", ...ref(p.key) })}
           />

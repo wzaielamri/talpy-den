@@ -121,6 +121,11 @@ function readSource(file: string, jsonc: boolean, log: (m: string) => void): Rec
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+// A setting that replaced older ones (Click opens: Click opens pane and Reopen in) comes over on the first import only:
+// after that, the app's own choice is in the older ones (carried over to it as the session starts: settings.ts
+// carryClickOpens), and VS Code's isn't taken over it; nor where the app has one of the older ones set
+const REPLACED: Readonly<Record<string, readonly string[]>> = { clickOpens: ["clickOpensPane", "reopenIn"] };
+
 export function importOnce(o: { settings: SettingsFile; state: StateFile; env: Env; log: (m: string) => void }): Imported {
   const { settings, state, env, log } = o;
   const none: Imported = { plasma: 0, vscode: 0, keys: [] };
@@ -197,6 +202,7 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
   };
   for (const [key, r] of offers) {
     if (done.has(key)) continue;
+    if (REPLACED[key] && (done.size > 0 || REPLACED[key].some((k) => settings.inspect(k) !== undefined))) { handled.push(key); continue; }
     const isState = key.startsWith("talpyDen.");
     const spec = isState ? undefined : specOf(key);
     const take: { from: "plasma" | "vscode"; value: unknown } | undefined =

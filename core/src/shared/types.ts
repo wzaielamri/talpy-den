@@ -751,7 +751,7 @@ export interface ViewSettings {
 export type ChatsOpenIn = "full" | "area" | "window";
 export const CHATS_OPEN_IN: readonly ChatsOpenIn[] = ["full", "area", "window"];
 
-// Where chats open (the Open in switch): Talpy Chat (in the background, in its tab), a terminal, a Claude Code panel
+// Where chats open (Click opens: talpyDen.clickOpens): Talpy Chat (in the background, in its tab), a terminal, a Claude Code panel
 export type ReopenIn = "talpyChat" | "terminal" | "claudeCode";
 
 // Plan usage on SSH hosts' accounts (shareUsage): once per account, on every host, or on none

@@ -7,11 +7,11 @@
 //   titleBar.activeBackground and activeForeground, the inactive ones while the window isn't focused (VS Code's
 //   .inactive, and 1.149's opacity .6 on what's in it), a 1 px titleBar.border under it where the theme sets one
 //   (styles.css .titlebar). VS Code's structure: .titlebar-container, its .titlebar-drag-region over all of it
-//   (-webkit-app-region: drag), the left part with the app's icon (.window-appicon, 35 px, its icon 16 px) and the
-//   window's title, the right part with what takes clicks (no-drag): the view switch (area/ViewSwitch.tsx, moved up here
-//   from the dashboard's toolbar and the chat area's bar, which goes: a bar fewer over the tiles), then the window's
-//   buttons (WindowControls.tsx). Its title is "Talpy Den", with the chat area shown "· Chat area ·" and how many chats
-//   it holds, as the area's bar said it.
+//   (-webkit-app-region: drag), the left part with the app's icon (.window-appicon, 35 px, its icon 16 px), the
+//   window's title in the middle (in the search box: next), the right part with what takes clicks (no-drag): the view
+//   switch (area/ViewSwitch.tsx, moved up here from the dashboard's toolbar and the chat area's bar, which goes: a bar
+//   fewer over the tiles), then the window's buttons (WindowControls.tsx). Its title is "Talpy Den", with the chat area
+//   shown "· Chat area ·" and how many chats it holds, as the area's bar said it.
 // - (2026-12-09, the owner: "can the search field be shown on the title bar? Like in vscode?") The title is in VS Code's
 //   command centre: a search box between the icon and the right part, in the middle of the room there (1.149's
 //   .command-center-center: 22 px high, 38vw wide at most 600 px, a 1 px border, its corners cornerRadius-medium, in

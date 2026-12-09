@@ -1715,7 +1715,6 @@ export function pageSizeOf(recentChats: number): number {
   return recentChats > 0 ? Math.round(recentChats) : 5;
 }
 
-// An account's recent chats as a check that listed more has them: asked, how many it was asked for
 // ---------------------------------------------------------------- chats Talpy Chat has open
 //
 // The dashboard lists every chat Talpy Chat has open (its windows, its tabs and side bar in VS Code, the app's tiles:
@@ -1767,10 +1766,11 @@ export function openListed(open: readonly OpenChat[] | undefined, groups: readon
 }
 
 // An account's Recent chats, what a bigger check listed of them (more) and its ★ Starred chats, without the ones listed
-// above (openListed); its count one less for each it had
+// above (openListed); its count one less for each it had. gone: how many of its Recent lines (its own and more's) it
+// left out, what a bigger check is asked for more by
 export function withoutListed(group: Pick<Group, "recent" | "recentCount" | "starred">, more: RecentMore | null | undefined, listed: ReadonlySet<string>):
-    { group: Pick<Group, "recent" | "recentCount" | "starred">; more: RecentMore | null | undefined } {
-  if (!listed.size) return { group, more };
+    { group: Pick<Group, "recent" | "recentCount" | "starred">; more: RecentMore | null | undefined; gone: number } {
+  if (!listed.size) return { group, more, gone: 0 };
   const keep = (c: RecentChat) => !listed.has(c.sessionId);
   const recent = group.recent ?? [];
   const extra = more ? more.recent.filter((c) => !recent.some((r) => r.sessionId === c.sessionId)) : [];
@@ -1780,9 +1780,11 @@ export function withoutListed(group: Pick<Group, "recent" | "recentCount" | "sta
              ...(group.starred ? { starred: group.starred.filter(keep) } : {}) },
     // (a bigger check that listed fewer than it was asked for has them all: asked for as many fewer as it lists)
     more: more ? { recent: more.recent.filter(keep), asked: Math.max(0, more.asked - more.recent.filter((c) => !keep(c)).length) } : more,
+    gone,
   };
 }
 
+// An account's recent chats as a check that listed more has them: asked, how many it was asked for
 export interface RecentMore {
   recent: RecentChat[];
   asked: number;

@@ -19,6 +19,8 @@ function stub(state: Partial<ViewState>, o: { more?: (host: string, id: string) 
     openChatById: () => null,
     moreChatById: o.more ?? (() => null),
     shownHosts: () => o.shown ?? [],
+    projects: async () => ({}),
+    readHostProjects: async () => undefined,
   };
   return { dash, set(s: Partial<ViewState>) { now = { ...now, ...s }; changed.fire(); } };
 }
@@ -28,7 +30,7 @@ test("chatById finds a chat only Show more or the Projects tab lists", async () 
   const { dash } = stub({ status: { groups: [] } as never }, { more: (host, id) => (asked.push([host, id]), id === ID ? ref() : null) });
   assert.equal((await chatById(dash, "", ID))?.name, "More chat");
   assert.equal(await chatById(dash, "", "d0000000-0000-4000-8000-000000000002"), null);
-  assert.deepEqual(asked.map((a) => a[0]), ["", ""]);
+  assert.deepEqual(asked.map((a) => a[0]), ["", "", ""], "the one no list has: looked for again once the Projects tab's listing is read");
 });
 
 test("chatById waits for a shown host listed only later (its first check), not for a host that isn't shown", async () => {
@@ -53,4 +55,28 @@ test("chatById waits for a shown host listed only later (its first check), not f
   set({ hosts: [{ name: "lab", error: "unreachable" }] as never });
   listed = false;
   assert.equal(await chatById(dash, "lab", ID, 5000), null);
+});
+
+// An older chat no list read so far has (its tab brought back before the Projects tab or Show more was read): the
+// Projects tab's listing is read for it, this computer's or its host's; not for a host that isn't shown or didn't answer
+test("chatById reads the Projects listing for a chat no list has yet", async () => {
+  const read: string[] = [];
+  let projectsRead = false;
+  const { dash } = stub({ status: { groups: [] } as never, hosts: [{ name: "lab", result: { groups: [] } }, { name: "down", error: "unreachable" }] as never },
+                             { shown: ["lab", "down"], more: (host) => (projectsRead ? ref(host || undefined) : null) });
+  Object.assign(dash, {
+    projects: async () => (read.push(""), (projectsRead = true), {}),
+    readHostProjects: async (host: string) => { read.push(host); projectsRead = true; },
+  });
+  assert.equal((await chatById(dash, "", ID))?.name, "More chat");
+  projectsRead = false;
+  assert.equal((await chatById(dash, "lab", ID))?.host, "lab");
+  projectsRead = false;
+  assert.equal(await chatById(dash, "down", ID), null);
+  assert.equal(await chatById(dash, "elsewhere", ID), null);
+  assert.deepEqual(read, ["", "lab"], "only this computer's and lab's");
+  // nothing there either: none
+  Object.assign(dash, { projects: async () => (read.push(""), {}) });
+  projectsRead = false;
+  assert.equal(await chatById(dash, "", ID), null);
 });

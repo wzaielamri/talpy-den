@@ -15,8 +15,8 @@ import { I, Icon, T } from "../util/icons";
 import { shell } from "../util/shell";
 
 // Where an account's chats that no Claude has open reopen: in Talpy Chat, in
-// a terminal, or in a Claude Code panel (the switch above Recent chats, kept
-// in talpyDen.reopenIn), and whether they can at all (Talpy Chat on an SSH
+// a terminal, or in a Claude Code panel (Click opens: talpyDen.clickOpens),
+// and whether they can at all (Talpy Chat on an SSH
 // host, no claude command on the chat's machine, Claude Code not here or on
 // another account); what reopening one says (its menu's item, its name's tooltip)
 export interface Reopen {
@@ -32,9 +32,9 @@ export interface Reopen {
   codeHint: string;
   reopen: string;
   // no claude command on the chat's machine: what it brings and how to get it (claudeCommandHint), for what's greyed
-  // out for it (the switch's Terminal half, a line that can't reopen); "" when it's there
+  // out for it (Open in ▸ Terminal, a line that can't reopen); "" when it's there
   cliHint: string;
-  // the claude found is the Claude Code extension's (bundledClaudeNote), for the switch's tooltips; "" otherwise
+  // the claude found is the Claude Code extension's (bundledClaudeNote), for the tooltips; "" otherwise
   cliNote: string;
 }
 
@@ -74,7 +74,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const goingOn = queuedChat(view.status, c.sessionId, group.host);
   const kept = keptChat(view.status, c.sessionId, group.host);
   const canKeep = !kept && !goingOn && goOn > 0;
-  // a click opens its tab (else the chat itself, as the switch above says)
+  // a click opens its tab (else the chat itself, as Click opens says)
   const paneFirst = view.settings.clickOpensPane !== false;
   const reopenIt = () => post(inCode ? { type: "openInClaudeCode", chat } : inTalpy ? { type: "openPane", chat } : { type: "openWindow", chat });
   const toReview = reviewPending({ ...c, chatId: c.sessionId, state: "done" }, view.status, group.host);

@@ -126,14 +126,14 @@ export interface WindowEvents {
   "editor.clearPlanComments": { path: string };
   // A chat's surface the core opened (id: the core's number for it; where "tab": a tab of its own, asked), and what it
   // does with it (move: to the window's other place, PaneSurface.moveTo)
-  "chats.open": { id: number; key: string; title: string; page: ChatPage; where?: ChatWhere };
+  "chats.open": { id: number; key: string; title: string; page: ChatPage; where?: ChatWhere; dropped?: string }; // (dropped: PaneSurfaces.open's)
   // what waits for the place chats show in (id: the core's number for it): chats.ready once it's made
   "chats.openLater": { id: number; where?: ChatWhere };
   "surface.post": { id: number; message: PaneHostMessage };
   "surface.reveal": { id: number };
   "surface.dispose": { id: number };
   "surface.title": { id: number; title: string };
-  "surface.move": { id: number; where: ChatWhere };
+  "surface.move": { id: number; where: ChatWhere; dropped?: string };
   // A dashboard's page, by the window's id for it
   "page.post": { id: string; message: HostMessage };
   "window.show": { view: WindowView };

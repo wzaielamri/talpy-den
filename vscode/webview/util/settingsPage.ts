@@ -137,9 +137,8 @@ export function foundText(count: number): string {
   return count === 0 ? "No Settings Found" : count === 1 ? "1 Setting Found" : `${count} Settings Found`;
 }
 
-// The setting a search names by its id ("talpyDen.oldChats": Open Settings on one setting, a link of the dashboard's),
-// else undefined
-// else undefined; "@id:" with ids, the first's
+// The setting a search names by its id ("talpyDen.oldChats": Open Settings on one setting, a link of the dashboard's;
+// "@id:" with ids: the first one's), else undefined
 export function queriedKey(query: string): string | undefined {
   const named = idsOf(query)?.[0] ?? query.trim();
   return named.startsWith(PREFIX) && named.length > PREFIX.length && !/\s/.test(named) ? named.slice(PREFIX.length) : undefined;

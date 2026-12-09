@@ -166,6 +166,23 @@ test("carryClickOpens writes Click opens where the two settings before it were, 
   assert.deepEqual(written, [["clickOpens", "terminal", "global"], ["clickOpensPane", undefined, "global"],
                              ["clickOpens", "talpyChat", "workspace"], ["clickOpensPane", undefined, "workspace"], ["reopenIn", undefined, "workspace"]]);
   assert.equal(s.clickOpens(), "talpyChat");
+
+  // the user's carried already (another window's run, before this workspace was opened): the workspace's own still
+  // counts over it, and is carried to the workspace's Click opens, as the user's Click opens says the two would
+  at.global = { clickOpens: "terminal" };
+  at.workspace = { reopenIn: "claudeCode" };
+  written.length = 0;
+  assert.equal(s.clickOpens(), "claudeCode", "read before it's carried: as it acts");
+  await s.carryClickOpens();
+  assert.deepEqual(written, [["clickOpens", "claudeCode", "workspace"], ["reopenIn", undefined, "workspace"]]);
+  assert.equal(s.clickOpens(), "claudeCode");
+  // Click opens set in the workspace too: the workspace's older two only taken away
+  at.global = { clickOpens: "terminal" };
+  at.workspace = { clickOpens: "talpyChat", clickOpensPane: false };
+  written.length = 0;
+  await s.carryClickOpens();
+  assert.deepEqual(written, [["clickOpensPane", undefined, "workspace"]]);
+  assert.equal(s.clickOpens(), "talpyChat");
 });
 
 test("cacheDir follows the environment's XDG_CACHE_HOME", () => {

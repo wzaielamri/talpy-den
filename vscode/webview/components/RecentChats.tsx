@@ -33,10 +33,11 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
   const less = withoutListed(group, colors.length || !open ? null : more[key], listed);
   const recent = recentPage(colors.length ? { recent: (less.group.recent ?? []).filter(shown) } : less.group, less.more,
     pagesShown(shownPages, key + "|recent"), size);
-  // (the next page: asked for as the one before it shows; as many more as it leaves out, listed above)
+  // (the next page: asked for as the one before it shows; as many more as this account's list leaves out, listed above)
+  const gone = colors.length ? withoutListed(group, more[key], listed).gone : less.gone;
   useEffect(() => {
-    if (open && recent.fetch) askRecentMore(group, recent.fetch + listed.size);
-  }, [open, recent.fetch, key, listed.size]);
+    if (open && recent.fetch) askRecentMore(group, recent.fetch + gone);
+  }, [open, recent.fetch, key, gone]);
   const starred = colors.length ? (less.group.starred ?? []).filter(shown) : less.group.starred ?? [];
   const starredOpen = !!ui.starred[`${key}|chats`];
   const starredShown = Math.min(starred.length, size * pagesShown(shownPages, key + "|chats"));

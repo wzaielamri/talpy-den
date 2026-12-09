@@ -124,11 +124,11 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     if (surface && message?.type === "picture" && typeof message.id === "string")
       surface.post({ type: "picture", id: message.id, path: "", error: PICTURE_TOO_BIG });
   };
-  const openSurface = ({ id, key, title, page, where }: WindowEvents["chats.open"]) => {
+  const openSurface = ({ id, key, title, page, where, dropped }: WindowEvents["chats.open"]) => {
     if (surfaces.has(id)) return;
     let surface: PaneSurface;
     try {
-      surface = ports.chats.open(key, title, page, where === "tab" || where === "sideBar" ? where : undefined);
+      surface = ports.chats.open(key, title, page, where === "tab" || where === "sideBar" ? where : undefined, typeof dropped === "string" ? dropped : undefined);
     } catch (err) {
       send("surface.closed", { id }); // (it didn't open: the core's is closed, not left open with nothing behind it)
       throw err;
@@ -214,8 +214,8 @@ export function servePorts(conn: Connection, ports: SessionPorts, host: HostServ
     }),
     hear(conn, "surface.reveal", ({ id }) => surfaces.get(id)?.surface.reveal()),
     // (the window's place for it: its view as it is then is told, surface.view)
-    hear(conn, "surface.move", ({ id, where }) => {
-      if (where === "tab" || where === "sideBar") surfaces.get(id)?.surface.moveTo?.(where);
+    hear(conn, "surface.move", ({ id, where, dropped }) => {
+      if (where === "tab" || where === "sideBar") surfaces.get(id)?.surface.moveTo?.(where, typeof dropped === "string" ? dropped : undefined);
     }),
     hear(conn, "surface.title", ({ id, title }) => {
       const served = surfaces.get(id);

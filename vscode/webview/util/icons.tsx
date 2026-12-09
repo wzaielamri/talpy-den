@@ -376,7 +376,7 @@ const shapes: Record<IconName, JSX.Element> = {
 };
 
 // Talpy Chat's own icon, in colour (icons.mjs talpyChatLogo: Plasma's talpy-chat.svg), where the
-// Open in switch names it: an image, so its shading stays its own
+// Open in ▸ menu names it: an image, so its shading stays its own
 export function TalpyChatLogo({ class: cls }: { class?: string }) {
   return <img class={"icon" + (cls ? " " + cls : "")} src={talpyChatSvg} width={16} height={16} alt="" aria-hidden="true" />;
 }
