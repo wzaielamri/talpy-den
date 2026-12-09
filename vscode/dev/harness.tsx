@@ -238,7 +238,8 @@ setTimeout(() => {
     limitsAsked.set("|0");
     send({ type: "limits", account: "", data: demoLimits(Date.now()), error: "" });
   }
-  if (params.get("perms") === "1") send({ type: "perms", data: demoPerms(Date.now()), error: "" });
+  if (params.get("perms") === "1") send({ type: "perms", data: permsOf(), error: "" });
+  if (params.get("tab") === "perms") setTab("perms");   // (?tab=perms: the Permissions tab)
   // ?tab=projects: that tab (&project=webapp: that project opened)
   if (params.get("tab") === "projects") {
     setTab("projects");
@@ -318,10 +319,20 @@ if (params.get("dialog") === "1")
     send({ type: "dialog", dialog: { kind: "status", id: 5, text: "$(check) The card is copied: paste it anywhere", ms: 60_000 } });
   }, 300);
 
-// The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones
+// The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones (&permsLong=1: first, a
+// rule with a long command of no spaces to break it at, as one a chat approved can be)
+function permsOf() {
+  const data = demoPerms(Date.now());
+  if (params.get("permsLong") !== "1") return data;
+  const value = "Bash(grep -n -E '\\\\$64\\\\$|64 units|64-dim|128' content/split.tex content/background.tex content/symbols.tex content/conclusion.tex)";
+  const where = "~/repos/thesis/.claude/settings.local.json";
+  return { ...data, granted: [{ id: "9e8d7c6b5a4f", kind: "allow", value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in thesis",
+    where, shared: false, added: false, change: `takes ${value} out of permissions.allow in ${where}` }, ...data.granted] };
+}
+
 window.addEventListener("harness-post", (event) => {
   const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all"; machine?: string };
-  if (m.type === "perms") send({ type: "perms", data: demoPerms(Date.now()), error: "" });
+  if (m.type === "perms") send({ type: "perms", data: permsOf(), error: "" });
   if (m.type === "projects") send({ type: "projects", data: demoProjects(Date.now()), error: "", hosts: demoHostProjects(Date.now()) });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
   // (Move to project…: a made-up answer, as jump.py --move-plan --describe gives one)

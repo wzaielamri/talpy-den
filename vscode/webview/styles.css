@@ -3419,8 +3419,10 @@ body.vscode-high-contrast .top.scrolled {
   overflow-wrap: anywhere;
 }
 
+/* (what's at its end, Revoke, Allow, "In git"…, keeps its width; not its text, last while its question is open: a long
+   rule's line then ran off the tab, its question's buttons with it) */
 .week-rule > .btn,
-.week-rule > span:last-child {
+.week-rule > span:last-child:not(.week-rule-text) {
   flex: none;
 }
 

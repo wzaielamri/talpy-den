@@ -2168,6 +2168,15 @@ class GrantedTests(Projects):
         self.assertEqual(json.loads(self.user.read_text()), {"model": "opus", "permissions": {"defaultMode": "default"}})
         self.assertTrue((self.home / ".claude-work/settings.json").is_symlink())
 
+    def test_a_rule_of_quotes_backslashes_and_bars_is_revoked_as_it_is(self):
+        # (2026-12-09: the owner's, a chat's approved grep)
+        rule = "Bash(grep -n -E '\\\\$64\\\\$|64 units|64-dim|128' content/split.tex content/background.tex)"
+        data = json.loads(self.settings.read_text())
+        data["permissions"]["allow"].append(rule)
+        td.write_json_atomic(self.settings, data)
+        self.assertTrue(self.revoke("allow", rule)[0])
+        self.assertNotIn(rule, json.loads(self.settings.read_text())["permissions"]["allow"])
+
     def test_what_it_never_revokes(self):
         shared = self.app / ".claude/settings.json"
         before = shared.read_text()

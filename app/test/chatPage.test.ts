@@ -861,6 +861,37 @@ describe("a working chat's new step", () => {
   });
 });
 
+// (2026-12-09, the owner: Revoke didn't work) A permission with a long command of no spaces (a grep's pattern and four
+// files): its question, "This takes … out of …", ran off the tab's right edge with its Revoke and Cancel, so nothing
+// could be revoked. In the dashboard's usual 440 px, its words wrap, and its buttons are there to click
+describe("Revoke on the Permissions tab", () => {
+  test("a long permission's question wraps, its Revoke in sight, and it's revoked", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(440, 800));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=420&theme=dark&banner=0&perms=1&permsLong=1&tab=perms`);
+    const row = page.locator(".week-rule").first();
+    await row.waitFor({ timeout: 20000 });
+    await page.evaluate(() => {
+      const w = window as unknown as { posted: unknown[] };
+      w.posted = [];
+      window.addEventListener("harness-post", (e) => void w.posted.push((e as CustomEvent).detail));
+    });
+    await row.getByRole("button", { name: "Revoke" }).click();
+    const sure = row.locator(".week-rule-ask").getByRole("button", { name: "Revoke" });
+    await sure.waitFor();
+    const fits = () => page.evaluate(() => {
+      const right = document.documentElement.clientWidth;
+      const box = (el: Element | null) => el?.getBoundingClientRect().right ?? Infinity;
+      const ask = document.querySelector(".week-rule-ask")!;
+      return { buttons: [...ask.querySelectorAll("button")].map((b) => box(b) <= right), title: box(document.querySelector(".week-rule-text > span")) <= right,
+               page: document.documentElement.scrollWidth <= right };
+    });
+    assert.deepEqual(await fits(), { buttons: [true, true], title: true, page: true });
+    await sure.click();
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { posted: { type: string; id?: string }[] }).posted
+      .filter((m) => m.type === "weekRevoke").map((m) => m.id)), ["9e8d7c6b5a4f"]);
+  });
+});
+
 describe("a spinner on the dashboard's page", () => {
   // (the frames the window drew in ms, timed in the main process: the page's own thread may be busy meanwhile)
   const paintsFor = (ms: number): Promise<number> => app.evaluate(async (_electron, t) => {

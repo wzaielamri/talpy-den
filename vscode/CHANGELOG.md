@@ -10,6 +10,11 @@
   when it's further back), the keyboard in the find bar: Enter goes to the next match. A first search of a long history
   that runs out of time says so, and the next one goes on from there.
 
+### Fixed
+
+- Permissions: Revoke works for a permission with a long command and no spaces (a grep's pattern and its files, say):
+  its question's Revoke and Cancel were past the tab's right edge. The question wraps now; Allow's too.
+
 ## 1.28.2
 
 ### Changed
