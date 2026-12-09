@@ -209,6 +209,16 @@ html[data-theme="dark"] {
   --vscode-titleBar-inactiveBackground: #1f1f1f;
   --vscode-titleBar-inactiveForeground: #9d9d9d;
   --vscode-titleBar-border: #2b2b2b;
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #cccccc; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #cccccc; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-background: rgba(255, 255, 255, 0.05); /* registry: transparent(Color.white, 0.05) */
+  --vscode-commandCenter-activeBackground: rgba(255, 255, 255, 0.08); /* registry: transparent(Color.white, 0.08) */
+  --vscode-commandCenter-border: rgba(204, 204, 204, 0.2); /* registry: transparent(titleBar.activeForeground, 0.2) */
+  /* registry: transparent(titleBar.activeForeground, 0.3) */
+  --vscode-commandCenter-activeBorder: rgba(204, 204, 204, 0.3);
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(157, 157, 157, 0.25);
 }
 
 html[data-theme="light"] {
@@ -387,6 +397,16 @@ html[data-theme="light"] {
   --vscode-titleBar-inactiveBackground: #f8f8f8;
   --vscode-titleBar-inactiveForeground: #8b949e;
   --vscode-titleBar-border: #e5e5e5;
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #1e1e1e; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #1e1e1e; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-background: rgba(0, 0, 0, 0.05); /* registry: transparent(Color.black, 0.05) */
+  --vscode-commandCenter-activeBackground: rgba(0, 0, 0, 0.08); /* registry: transparent(Color.black, 0.08) */
+  --vscode-commandCenter-border: rgba(30, 30, 30, 0.2); /* registry: transparent(titleBar.activeForeground, 0.2) */
+  /* registry: transparent(titleBar.activeForeground, 0.3) */
+  --vscode-commandCenter-activeBorder: rgba(30, 30, 30, 0.3);
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(139, 148, 158, 0.25);
 }
 
 html[data-theme="dark-2026"] {
@@ -569,6 +589,15 @@ html[data-theme="dark-2026"] {
   --vscode-titleBar-inactiveBackground: #121314;
   --vscode-titleBar-inactiveForeground: #8c8c8c;
   --vscode-titleBar-border: #2a2b2c;
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #bfbfbf;
+  --vscode-commandCenter-activeForeground: #bfbfbf;
+  --vscode-commandCenter-background: #191a1b;
+  --vscode-commandCenter-activeBackground: rgba(255, 255, 255, 0.06);
+  --vscode-commandCenter-border: #2e3031;
+  --vscode-commandCenter-activeBorder: #333536;
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(140, 140, 140, 0.25);
 }
 
 html[data-theme="light-2026"] {
@@ -750,6 +779,15 @@ html[data-theme="light-2026"] {
   --vscode-titleBar-inactiveBackground: #fafafd;
   --vscode-titleBar-inactiveForeground: #606060;
   --vscode-titleBar-border: #f0f1f2;
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #202020;
+  --vscode-commandCenter-activeForeground: #202020;
+  --vscode-commandCenter-background: #ffffff;
+  --vscode-commandCenter-activeBackground: rgba(218, 218, 218, 0.31);
+  --vscode-commandCenter-border: rgba(216, 216, 216, 0.67);
+  --vscode-commandCenter-activeBorder: #d8d8d8;
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(96, 96, 96, 0.25);
 }
 
 html[data-theme="dark-plus"] {
@@ -922,6 +960,16 @@ html[data-theme="dark-plus"] {
   --vscode-titleBar-inactiveBackground: #323233; /* dark_vs.json */
   /* registry: transparent(titleBar.activeForeground, 0.6) */
   --vscode-titleBar-inactiveForeground: rgba(204, 204, 204, 0.6);
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #cccccc; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #cccccc; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-background: rgba(255, 255, 255, 0.05); /* registry: transparent(Color.white, 0.05) */
+  --vscode-commandCenter-activeBackground: rgba(255, 255, 255, 0.08); /* registry: transparent(Color.white, 0.08) */
+  --vscode-commandCenter-border: rgba(204, 204, 204, 0.2); /* registry: transparent(titleBar.activeForeground, 0.2) */
+  /* registry: transparent(titleBar.activeForeground, 0.3) */
+  --vscode-commandCenter-activeBorder: rgba(204, 204, 204, 0.3);
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(204, 204, 204, 0.15);
 }
 
 html[data-theme="light-plus"] {
@@ -1098,6 +1146,16 @@ html[data-theme="light-plus"] {
   --vscode-titleBar-inactiveBackground: #e5e5e5; /* light_vs.json */
   /* registry: transparent(titleBar.activeForeground, 0.6) */
   --vscode-titleBar-inactiveForeground: rgba(51, 51, 51, 0.6);
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #333333; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #333333; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-background: rgba(0, 0, 0, 0.05); /* registry: transparent(Color.black, 0.05) */
+  --vscode-commandCenter-activeBackground: rgba(0, 0, 0, 0.08); /* registry: transparent(Color.black, 0.08) */
+  --vscode-commandCenter-border: rgba(51, 51, 51, 0.2); /* registry: transparent(titleBar.activeForeground, 0.2) */
+  /* registry: transparent(titleBar.activeForeground, 0.3) */
+  --vscode-commandCenter-activeBorder: rgba(51, 51, 51, 0.3);
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(51, 51, 51, 0.15);
 }
 
 html[data-theme="dark-vs"] {
@@ -1270,6 +1328,16 @@ html[data-theme="dark-vs"] {
   --vscode-titleBar-inactiveBackground: #323233;
   /* registry: transparent(titleBar.activeForeground, 0.6) */
   --vscode-titleBar-inactiveForeground: rgba(204, 204, 204, 0.6);
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #cccccc; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #cccccc; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-background: rgba(255, 255, 255, 0.05); /* registry: transparent(Color.white, 0.05) */
+  --vscode-commandCenter-activeBackground: rgba(255, 255, 255, 0.08); /* registry: transparent(Color.white, 0.08) */
+  --vscode-commandCenter-border: rgba(204, 204, 204, 0.2); /* registry: transparent(titleBar.activeForeground, 0.2) */
+  /* registry: transparent(titleBar.activeForeground, 0.3) */
+  --vscode-commandCenter-activeBorder: rgba(204, 204, 204, 0.3);
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(204, 204, 204, 0.15);
 }
 
 html[data-theme="light-vs"] {
@@ -1446,6 +1514,16 @@ html[data-theme="light-vs"] {
   --vscode-titleBar-inactiveBackground: #e5e5e5;
   /* registry: transparent(titleBar.activeForeground, 0.6) */
   --vscode-titleBar-inactiveForeground: rgba(51, 51, 51, 0.6);
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #333333; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #333333; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-background: rgba(0, 0, 0, 0.05); /* registry: transparent(Color.black, 0.05) */
+  --vscode-commandCenter-activeBackground: rgba(0, 0, 0, 0.08); /* registry: transparent(Color.black, 0.08) */
+  --vscode-commandCenter-border: rgba(51, 51, 51, 0.2); /* registry: transparent(titleBar.activeForeground, 0.2) */
+  /* registry: transparent(titleBar.activeForeground, 0.3) */
+  --vscode-commandCenter-activeBorder: rgba(51, 51, 51, 0.3);
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(51, 51, 51, 0.15);
 }
 
 html[data-theme="hc-black"] {
@@ -1595,6 +1673,11 @@ html[data-theme="hc-black"] {
   --vscode-titleBar-activeForeground: #ffffff; /* registry: "#FFFFFF" */
   --vscode-titleBar-inactiveBackground: #000000;
   --vscode-titleBar-border: #6fc3df; /* registry: contrastBorder */
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #ffffff; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #ffffff; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-border: #6fc3df; /* registry: contrastBorder */
+  --vscode-commandCenter-activeBorder: #ffffff; /* registry: titleBar.activeForeground */
 }
 
 html[data-theme="hc-light"] {
@@ -1751,6 +1834,13 @@ html[data-theme="hc-light"] {
   --vscode-titleBar-inactiveBackground: #ffffff;
   --vscode-titleBar-inactiveForeground: #292929; /* registry: "#292929" */
   --vscode-titleBar-border: #0f4a85; /* registry: contrastBorder */
+  /* (the title bar's search box, VS Code's command centre: Find a Chat) */
+  --vscode-commandCenter-foreground: #292929; /* registry: titleBar.activeForeground */
+  --vscode-commandCenter-activeForeground: #292929; /* registry: menubar.selectionForeground */
+  --vscode-commandCenter-border: #0f4a85; /* registry: contrastBorder */
+  --vscode-commandCenter-activeBorder: #292929; /* registry: titleBar.activeForeground */
+  /* registry: transparent(titleBar.inactiveForeground, 0.25) */
+  --vscode-commandCenter-inactiveBorder: rgba(41, 41, 41, 0.25);
 }
 
 /* (VS Code's sizes, which its webviews get in every theme: its size registry's, registerSize) */

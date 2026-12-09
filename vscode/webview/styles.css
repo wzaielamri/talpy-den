@@ -10195,8 +10195,81 @@ html.window-inactive :is(.titlebar, .chat-bar.titlebar) > * {
 }
 
 .titlebar-left {
+  flex: 0 0 auto;
+}
+
+/* (the search box, VS Code 1.149's command centre (.command-center-center and
+   its .command-center-quick-pick): in the middle of the room between the icon
+   and the right part; 22 px high, 38vw wide at most 600 px, shrinking with the
+   room; a 1 px border, cornerRadius-medium; commandCenter's colours, the active
+   ones hovered, the inactive border and the title bar's inactive text while the
+   window isn't focused; the search icon 14 px at .8, 3 px each side; the title
+   cut with …; no-drag) */
+.titlebar-center {
+  display: flex;
   flex: 1 1 0%;
   min-width: 0;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.command-center {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  width: 38vw;
+  max-width: 600px;
+  min-width: 0;
+  height: 22px;
+  margin: 0 6px;
+  padding: 0 6px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--vscode-commandCenter-border, transparent);
+  border-radius: var(--vscode-cornerRadius-medium, 6px);
+  background: var(--vscode-commandCenter-background, transparent);
+  color: var(--vscode-commandCenter-foreground, inherit);
+  font: inherit;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.command-center:hover {
+  border-color: var(--vscode-commandCenter-activeBorder, var(--vscode-commandCenter-border, transparent));
+  background: var(--vscode-commandCenter-activeBackground, transparent);
+  color: var(--vscode-commandCenter-activeForeground, inherit);
+}
+
+.command-center:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+/* (a quick input shows over it, from 6 px down the window, as VS Code's does
+   with its command centre shown (its layout's quickPickTop: 6), its field
+   where the box was; the box hidden meanwhile, as VS Code's (.command-center.hide)) */
+html.app-titled .quick-input {
+  top: 6px;
+  -webkit-app-region: no-drag; /* (over the title bar's drag region: its clicks are its own, not a move of the window) */
+}
+
+html.app-titled:has(.quick-input) .command-center {
+  visibility: hidden;
+}
+
+html.window-inactive .command-center {
+  border-color: var(--vscode-commandCenter-inactiveBorder, var(--vscode-commandCenter-border, transparent));
+  color: var(--vscode-titleBar-inactiveForeground, inherit);
+}
+
+.command-center .search-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: auto 3px;
+  opacity: 0.8;
 }
 
 .titlebar-right {

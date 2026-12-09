@@ -70,6 +70,8 @@ import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProjec
 import { asPaste, attachClients, localAncestors, type Place } from "./terminal";
 
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
+// (Find a Chat: the pause after a key before it searches; a key typed within it searches once, for all of it)
+export const FIND_PAUSE_MS = 150;
 const NO_ACCOUNT = "No Claude Code account found yet: run `claude` once in a terminal.";
 // (where the app's New chat dialog opened its last chat: it opens there again)
 const NEW_CHAT_PLACE = "talpyDen.newChat.place";
@@ -978,22 +980,31 @@ export class Actions {
       // headings
       sortByLabel: false,
     });
+    // (a line's identity across answers: the same thing found, as the list is made again)
+    const foundId = (it: Item | undefined): string | undefined =>
+      !it ? undefined : it.fold ? `fold ${it.fold}` : it.found ? `chat ${it.host ?? ""}|${it.found.key}` : it.project ? `folder ${it.host ?? ""}|${it.project.folder}`
+        : it.plan ? `plan ${it.host ?? ""}|${it.plan.key}` : it.memory ? `memory ${it.host ?? ""}|${it.memory.key}` : undefined;
     const unfoldAll: PickButton = { icon: "expand-all", tooltip: "Unfold all" };
     const foldAll: PickButton = { icon: "collapse-all", tooltip: "Fold all" };
     let asked = 0;
     let closed = false;
     let timer: NodeJS.Timeout | undefined;
-    let answers: FindAnswer[] = [];
+    let answers: (FindAnswer | null)[] = []; // (null: that host still searching)
     let answerHosts: string[] = [];
     let folds = new Map<string, boolean>();
-    // keep: the heading just picked, which stays where it is
-    const render = (keep?: string) => {
+    let shownFor = ""; // (the words the list shows the answers for)
+    let askedFor: string | null = null; // (the words a search is out for)
+    let typed = ""; // (the words in the box)
+    // keep: the heading just picked, which stays where it is; held: the line with the cursor, kept where it is as more
+    // answers come in (another host's after this computer's)
+    const render = (keep?: string, held?: string) => {
       const now = Date.now();
       const items = foundLines(answers, answerHosts, folds).map((line): Item => {
+        if ("searching" in line) return { label: line.searching, alwaysShow: true }; // (the box's busy bar moving meanwhile)
         if ("fold" in line)
           return { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${line.title}`, alwaysShow: true, fold: line.fold, open: line.open };
         if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true };
-        const answer = answers[line.source];
+        const answer = answers[line.source]!;
         const host = line.source ? answerHosts[line.source - 1] : undefined;
         if (line.kind === "projects") {
           const p = answer.projects[line.index];
@@ -1028,37 +1039,57 @@ export class Actions {
           host,
         };
       });
-      qp.keepScrollPosition = keep !== undefined;
+      const kept = held === undefined ? undefined : items.find((it) => foundId(it) === held);
+      qp.keepScrollPosition = keep !== undefined || kept !== undefined;
       qp.items = items;
       qp.buttons = items.some((it) => it.fold) ? [allShown(answers, answerHosts, folds) ? foldAll : unfoldAll] : [];
       const heading = keep === undefined ? undefined : items.find((it) => it.fold === keep);
-      if (heading) qp.activeItems = [heading];
+      if (heading ?? kept) qp.activeItems = [(heading ?? kept)!];
     };
+    // Each source's answer shown as it comes: this computer's at once, each SSH host's as it answers (its line says
+    // it's searching till then), the list as it was until the first one
     const search = async (query: string) => {
       if (closed) return;
       const mine = ++asked;
+      clearTimeout(timer);
+      timer = undefined;
       if (query.trim().length < 2) {
         answers = [];
+        shownFor = query;
+        askedFor = null;
         render();
         qp.busy = false;
         return;
       }
       qp.busy = true;
+      askedFor = query;
       // (the hosts whose last check answered: one out of reach would hold up every answer, as in the Recap)
       const hosts = this.dash.answeringHosts();
-      const found = await Promise.all([
-        this.backend.find(query, undefined, this.settings.configDirArgs()),
-        ...hosts.map((h) => this.backend.find(query, h)),
+      const next: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
+      let first = true;
+      const land = (source: number, answer: FindAnswer) => {
+        if (closed || mine !== asked) return; // closed, or you typed on meanwhile
+        next[source] = answer;
+        const held = first ? undefined : foundId(qp.activeItems[0]);
+        first = false;
+        answers = next.slice();
+        answerHosts = hosts;
+        shownFor = query;
+        render(undefined, held);
+        if (next.every((a) => a !== null)) {
+          qp.busy = false;
+          askedFor = null;
+        }
+      };
+      await Promise.all([
+        this.backend.find(query, undefined, this.settings.configDirArgs()).then((a) => land(0, a)),
+        ...hosts.map((h, i) => this.backend.find(query, h).then((a) => land(i + 1, a))),
       ]);
-      if (closed || mine !== asked) return; // closed, or you typed on meanwhile
-      answers = found;
-      answerHosts = hosts;
-      render();
-      qp.busy = false;
     };
     qp.onDidChangeValue((value) => {
+      typed = value;
       clearTimeout(timer);
-      timer = setTimeout(() => void search(value), 300);
+      timer = setTimeout(() => void search(value), FIND_PAUSE_MS);
     });
     qp.onDidTriggerButton((button) => {
       folds = showAll(answers, answerHosts, folds, button === unfoldAll);
@@ -1072,7 +1103,14 @@ export class Actions {
           render(it.fold);
           return;
         }
-        if (it?.memory && it.host && it.host !== this.dash.currentHost && !this.app) return;
+        // Enter on words the list isn't for yet (typed on since): it searches now and stays open, Enter again opens
+        // what it found; on a line that opens nothing (a note), or none, it stays open too
+        if (typed !== shownFor) {
+          if (typed !== askedFor) void search(typed);
+          return;
+        }
+        if (!it || !(it.found || it.project || it.plan || it.memory)) return;
+        if (it.memory && it.host && it.host !== this.dash.currentHost && !this.app) return;
         resolve(it);
         qp.hide();
       });

@@ -236,6 +236,84 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   assert.deepEqual(fake.recorded.messages, []);
 });
 
+// (2026-12-09, the owner: "Clicking enter close it also which is not intuitive") Enter on words the list isn't for yet
+// searches now, and Find a Chat stays open; Enter on a line that opens nothing (a note), or on none, keeps it open too;
+// Enter on a chat opens it
+test("Find a Chat: Enter on words not searched yet searches now and stays open; on a note too; on a chat it opens it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const now = Date.now();
+  const chat = { key: ".claude-work/c1/chat", sessionId: "c1", name: "Fix the parser", cwd: "/w/app", cwdShort: "~/app", lastActive: now, profile: "work",
+                 profileDir: ".claude-work", groupId: "w", account: "work", shared: false, match: "the parser" };
+  const answer = (q: string): FindAnswer => ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results: q.includes("parser") ? [chat] : [] });
+  const { fake, actions, opened } = setup();
+  const asked: string[] = [];
+  (actions as unknown as { backend: { find: (q: string) => Promise<FindAnswer> } }).backend.find = async (q) => (asked.push(q), answer(q));
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  const lines = () => qp.items.map((i) => i.label);
+  // Enter before the pause is over: the search, now; open still, nothing opened
+  qp.type("zz");
+  qp.accept();
+  await settle();
+  assert.deepEqual([asked, qp.shown, opened], [["zz"], true, []]);
+  assert.match(lines()[0], /^Nothing with all of these words/);
+  t.mock.timers.tick(300);
+  await settle();
+  assert.deepEqual(asked, ["zz"], "not searched again after the pause");
+  // Enter on its note: still open, not searched again
+  qp.accept(qp.items[0]);
+  await settle();
+  assert.deepEqual([asked, qp.shown], [["zz"], true]);
+  // typed on, Enter at once on the old list's line: the new words searched, nothing opened
+  qp.type("parser");
+  qp.accept(qp.items[0]);
+  await settle();
+  assert.deepEqual([asked, qp.shown], [["zz", "parser"], true]);
+  assert.deepEqual(lines(), ["$(chevron-down) Chats (1)", "Fix the parser"]);
+  // Enter on the chat: it opens (in Talpy Chat, Click opens' default), and Find a Chat closes
+  qp.accept(qp.items[1]);
+  await finding;
+  assert.equal(qp.shown, false);
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as { sessionId: string }).sessionId]), [["open", "c1"]]);
+});
+
+// (the owner: "searching is somehow slow") This computer's answer shows as soon as it comes; each SSH host's after it,
+// as it answers, a line saying it's searching till then; the line with the cursor stays the one it's on
+test("Find a Chat shows this computer's answer at once and each host's as it comes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const now = Date.now();
+  const chat = (id: string, name: string) => ({ key: `.claude-work/${id}/chat`, sessionId: id, name, cwd: "/w/app", cwdShort: "~/app", lastActive: now,
+                                               profile: "work", profileDir: ".claude-work", groupId: "w", account: "work", shared: false, match: "" });
+  const answer = (...results: ReturnType<typeof chat>[]): FindAnswer => ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results });
+  const { fake, actions } = setup();
+  let labAnswers: (a: FindAnswer) => void = () => undefined;
+  const internals = actions as unknown as { backend: { find: (q: string, host?: string) => Promise<FindAnswer> }; dash: { answeringHosts: () => string[] } };
+  internals.dash.answeringHosts = () => ["lab"];
+  internals.backend.find = (_q, host) => (host ? new Promise<FindAnswer>((r) => (labAnswers = r)) : Promise.resolve(answer(chat("c1", "Here one"), chat("c2", "Here two"))));
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  const lines = () => qp.items.map((i) => i.label);
+  qp.type("here");
+  t.mock.timers.tick(150);
+  await settle();
+  assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here one", "Here two", "lab · searching…"]);
+  assert.equal(qp.busy, true, "lab still searching");
+  qp.activeItems = [qp.items[3]]; // (the cursor on Here two)
+  labAnswers(answer(chat("c9", "On lab")));
+  await settle();
+  assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here one", "Here two", "$(chevron-down) lab · 1 chat",
+                             "$(chevron-down) Chats (1)", "On lab"]);
+  assert.deepEqual([qp.busy, qp.activeItems.map((i) => i.label), qp.keepScrollPosition], [false, ["Here two"], true]);
+  qp.hide();
+  await finding;
+});
+
 // Where the app has words of its own (clientWords.ts), VS Code's stay as they were, word for word: a host's plan or
 // memory opens from a VS Code window connected to it, and a task queued for later starts as soon as VS Code or Talpy
 // Den runs again

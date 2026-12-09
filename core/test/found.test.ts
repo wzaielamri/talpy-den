@@ -21,6 +21,7 @@ function answer(chats: number, rest: { projects?: number; plans?: number; memori
 function text(line: FoundLine): string {
   if ("fold" in line) return `${line.open ? "▾" : "▸"} ${line.title}`;
   if ("note" in line) return `${line.warning ? "warning" : "note"}: ${line.note}`;
+  if ("searching" in line) return `… ${line.searching}`;
   return `${line.kind} ${line.source ? `@${line.source} ` : ""}${line.index}`;
 }
 
@@ -64,6 +65,23 @@ test("with SSH hosts shown, each source folds under its own heading", () => {
   ]);
   const folded = foundLines(answers, hosts, new Map([["/source", false], ["gpu/chats", false]])).map(text);
   assert.deepEqual(folded, ["▸ This computer · 1 chat, 1 plan", "▾ lab", "warning: Couldn't reach lab", "▾ gpu · 2 chats", "▸ Chats (2)"]);
+});
+
+// Each source as it answers: this computer's at once, a host still searching says so on a line of its own (nothing to
+// fold, nor to say nothing was found, till every one answered)
+test("a host that hasn't answered yet has a line saying it's searching", () => {
+  const hosts = ["lab", "gpu"];
+  assert.deepEqual(foundLines([answer(1), null, answer(0)], hosts, new Map()).map(text), [
+    "▾ This computer · 1 chat",
+    "▾ Chats (1)",
+    "chats 0",
+    "… lab · searching…",
+    "▾ gpu · 0 chats",
+  ]);
+  assert.deepEqual(foundLines([answer(0), null], ["lab"], new Map()).map(text), ["▾ This computer · 0 chats", "… lab · searching…"], "nothing found yet: not said");
+  assert.deepEqual(foundLines([null], [], new Map()).map(text), ["… This computer · searching…"]);
+  assert.deepEqual([allShown([answer(1), null], ["lab"], new Map()), [...showAll([answer(1), null], ["lab"], new Map(), true).keys()]],
+                   [true, ["/source", "/chats"]]);
 });
 
 test("nothing found anywhere says so; no answers yet, no lines", () => {

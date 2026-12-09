@@ -241,6 +241,7 @@ export function keyParts(binding: string): string[] {
 export function appKeyOf(id: string, inChat: boolean, dashboard = !inChat): string | null {
   if (id === "talpyDen.openSettings") return bindingsOf("settings", "app")[0] ?? null;
   if (id === "talpyDen.app.switchView") return dashboard ? bindingsOf("area", "app")[0] ?? null : null;
+  if (id === "talpyDen.findChat") return dashboard ? bindingsOf("findChat", "app")[0] ?? null : null;
   if (!inChat) return null;
   const key = KEYS.find((k) => k.app && k.commands?.some(([command]) => command === id));
   return key?.commands?.find(([command]) => command === id)?.[1] ?? null;

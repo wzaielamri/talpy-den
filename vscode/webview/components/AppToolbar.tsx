@@ -27,6 +27,8 @@ import { ViewSwitch } from "../area/ViewSwitch";
 import { titleBar } from "../util/shell";
 
 const SWITCH = "talpyDen.app.switchView";
+// (Find a Chat: the title bar's search box, where the window has the app's own title bar: TitleBar.tsx)
+const FIND = "talpyDen.findChat";
 
 // VS Code's words: the … button's tooltip (its toolbar's), and its gear menu's way to the command palette
 const MORE_ACTIONS = "More Actions...";
@@ -63,7 +65,7 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
   return (
     <>
     <div class="header-actions app-toolbar" role="toolbar" aria-label={TOOLBAR_LABEL} ref={bar.ref} {...bar.props}>
-      {told.toolbar.filter((c) => c.id !== SWITCH).map((c) => {
+      {told.toolbar.filter((c) => c.id !== SWITCH && !(titleBar && c.id === FIND)).map((c) => {
         const title = titleAndKey(c.title, appKeyOf(c.id, false));
         return (
           <button key={c.id} type="button" class="icon-btn" title={title} aria-label={title} onClick={() => run(c.id)}>

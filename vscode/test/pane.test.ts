@@ -2462,9 +2462,10 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
       assert.ok(b, `${command} has a key`);
       assert.equal(b!.key, key);
       assert.equal(b!.mac, key.replace(/ctrl\+/g, "cmd+"));
-      // (a chat's tab with the focus, or Talpy Chat's view in the side bar with it: talpyDen.chatPlace)
+      // (a chat's tab with the focus, its own or one dropped on the editor area (chatEditor.ts), or Talpy Chat's view in
+      // the side bar with it: talpyDen.chatPlace)
       if (command.startsWith("talpyDen.chat."))
-        assert.equal(b!.when, "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'", command);
+        assert.equal(b!.when, "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'", command);
     }
   }
   // (each of the tab's commands is in the table, but Stop and the list itself: Esc and ? are the page's)
@@ -2473,7 +2474,11 @@ test("the keys table: each command's key is its default keybinding, in a chat ta
   const palette: { command: string; when: string }[] = manifest.contributes.menus.commandPalette;
   for (const c of commands)
     if (c.startsWith("talpyDen.chat."))
-      assert.equal(palette.find((m) => m.command === c)?.when, "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible", c);
+      assert.equal(palette.find((m) => m.command === c)?.when, "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible", c);
+  // (a chat's tab VS Code made where a chat was dropped is a custom editor's: every clause for a chat's tab names it too)
+  const clauses = JSON.stringify(manifest.contributes).match(/"when":"[^"]*"/g) ?? [];
+  for (const w of clauses.filter((c) => c.includes("activeWebviewPanelId == 'talpyDen.chat'")))
+    assert.ok(w.includes("activeCustomEditorId == 'talpyDen.chatEditor'"), w);
   // Talpy Chat's view in the secondary side bar: shown only where the extension says the bar is there
   // (an older VS Code would list a view of a container it doesn't know under Explorer)
   assert.deepEqual(manifest.contributes.viewsContainers.secondarySidebar.map((c: { id: string }) => c.id), ["talpyDenChat"]);

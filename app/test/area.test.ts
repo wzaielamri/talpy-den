@@ -624,6 +624,41 @@ test("the dashboard draws its own title bar: its icon, its title, the view switc
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
 });
 
+// (2026-12-09, the owner: "can the search field be shown on the title bar? Like in vscode?", Find a Chat) The title is
+// in VS Code's command centre, a search box in the bar: a click on it, or Ctrl+P, opens Find a Chat from 6 px down the
+// window, its field where the box was, the box hidden meanwhile (VS Code's quickPickTop with its command centre shown);
+// Enter on what it hasn't searched yet searches, and Find a Chat stays open; the toolbar has no search button of its own
+test("the title bar's search box opens Find a Chat over it, as VS Code's command centre opens Quick Open", skip, async () => {
+  const bar = page.locator("#titlebar .titlebar");
+  await bar.waitFor({ timeout: 10000 });
+  const box = bar.locator(".command-center");
+  assert.equal(await box.getAttribute("aria-label"), "Find a Chat… (Ctrl+P)");
+  assert.equal(await box.locator(".window-title").innerText(), await bar.locator(".window-title").innerText(), "the window's title in it");
+  assert.equal(await regionOf(page, "#titlebar .command-center"), "no-drag");
+  const b = (await box.boundingBox())!;
+  assert.equal(Math.round(b.height), 22);
+  assert.ok(b.x > 35 && b.x + b.width < (await bar.locator(".titlebar-right").boundingBox())!.x, JSON.stringify(b));
+  assert.equal(await page.locator(".app-toolbar button[aria-label^='Find a Chat']").count(), 0, "not in the toolbar too");
+  const find = page.locator(".quick-input", { has: page.locator(".quick-input-title", { hasText: "Find a Chat" }) });
+  for (const open of [() => box.click(), () => page.keyboard.press("Control+p")]) {
+    await open();
+    await find.waitFor({ timeout: 10000 });
+    assert.equal(Math.round((await find.boundingBox())!.y), 6, "from 6 px down, over the bar");
+    assert.equal(await regionOf(page, ".quick-input"), "no-drag");
+    assert.equal(await box.evaluate((e) => getComputedStyle(e).visibility), "hidden", "the box hidden under it");
+    // words, Enter at once: searched, and still open
+    await page.keyboard.type("zzqq");
+    await page.keyboard.press("Enter");
+    await find.locator(".quick-input-list").getByText(/Nothing with all of these words/).waitFor({ timeout: 20000 });
+    await page.keyboard.press("Enter");
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(await find.count(), 1, "Enter on its note: still open");
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await find.count()) === 0, 5000), "Escape: gone");
+    assert.equal(await box.evaluate((e) => getComputedStyle(e).visibility), "visible");
+  }
+});
+
 test("a chat window's Talpy Chat bar is its title bar: its buttons act, the desktop's right-click on it adds the window's items", skip, async () => {
   // (the made-up chats are recent ones, listed once Recent chats is open)
   const name = page.locator("button.recent-name", { hasText: "Bench short chat" });
@@ -2177,7 +2212,7 @@ describe("a click opens a chat in the chat area", () => {
     const row = dash.locator('.setting-item[data-key="chatOpensIn"]');
     await row.waitFor({ timeout: 10000 });
     assert.ok(await until(async () => (await dash.locator(".settings-search-input").inputValue()) === "@id:talpyDen.clickOpens,talpyDen.chatOpensIn", 5000));
-    assert.deepEqual(await dash.locator(".setting-item").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.key)), ["clickOpens", "chatOpensIn"]);
+    assert.deepEqual(await dash.locator(".setting-item:visible").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.key)), ["clickOpens", "chatOpensIn"]);
     assert.ok(await until(() => dash.locator('.setting-item[data-key="clickOpens"]').evaluate((e) => e.classList.contains("focused")), 5000), "highlighted");
     const select = row.locator("select.setting-select");
     assert.deepEqual(await select.locator("option").allInnerTexts(), ["Chat area", "Chat area, side by side", "Its own window"]);

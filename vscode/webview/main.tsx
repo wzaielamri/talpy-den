@@ -54,6 +54,7 @@ import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, project
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 const AREA_KEYS = bindingsOf("area", "app"); // (Ctrl+B)
+const FIND_KEYS = bindingsOf("findChat", "app"); // (Ctrl+P)
 
 // (while nobody sees the page, the state and the live views are kept, not drawn: nothing on it changes; the chat area
 // reads newestState, never held)
@@ -391,7 +392,7 @@ function start(): void {
     const bar = document.createElement("div");
     bar.id = "titlebar";
     document.body.prepend(bar);
-    render(<TitleBar />, bar);
+    render(<TitleBar onFind={() => post({ type: "findChat" })} />, bar);
   }
   // (the dashboard's narrow rules by its width now, before it's first drawn, so the first frame is as the media rules
   // drew it; then as it changes)
@@ -421,6 +422,12 @@ function start(): void {
       if (e.isComposing || e.defaultPrevented) return;
       // (Ctrl+W, Ctrl+Tab: the tile with the keyboard's; in the dashboard's part, nothing of the tiles')
       if (tileKeys(e)) return e.preventDefault();
+      // (Ctrl+P anywhere in the window: Find a Chat, the title bar's search box, as VS Code's Quick Open)
+      if (FIND_KEYS.some((b) => bindingMatches(b, e, MAC))) {
+        e.preventDefault();
+        if (!e.repeat) post({ type: "findChat" });
+        return;
+      }
       // (the dashboard's part, not a tile's, whose Talpy Chat has its own: Ctrl+F finds a chat, Ctrl+= Ctrl+- Ctrl+0 zoom)
       if (e.ctrlKey && !e.altKey && !e.metaKey && focusedTile() === null) {
         const zoom = e.key === "=" || e.key === "+" ? 1 : e.key === "-" ? -1 : e.key === "0" ? 0 : null;

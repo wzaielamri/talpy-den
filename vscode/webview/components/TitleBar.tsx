@@ -11,8 +11,13 @@
 //   window's title, the right part with what takes clicks (no-drag): the view switch (area/ViewSwitch.tsx, moved up here
 //   from the dashboard's toolbar and the chat area's bar, which goes: a bar fewer over the tiles), then the window's
 //   buttons (WindowControls.tsx). Its title is "Talpy Den", with the chat area shown "· Chat area ·" and how many chats
-//   it holds, as the area's bar said it; left, after the icon, where VS Code centres its title (beside a dashboard 440 px
-//   wide there's no middle to spare).
+//   it holds, as the area's bar said it.
+// - (2026-12-09, the owner: "can the search field be shown on the title bar? Like in vscode?") The title is in VS Code's
+//   command centre: a search box between the icon and the right part, in the middle of the room there (1.149's
+//   .command-center-center: 22 px high, 38vw wide at most 600 px, a 1 px border, its corners cornerRadius-medium, in
+//   commandCenter's colours, their active ones hovered; the search icon at 14 px, .8), no-drag; a click opens Find a
+//   Chat, as Ctrl+P does (VS Code's Quick Open key; Ctrl+F too in the dashboard), so the toolbar has no search button
+//   of its own here (AppToolbar.tsx).
 // - VS Code's .resizer: 4 px across its top that aren't the drag region while the window isn't maximized, so the
 //   window's top edge resizes it.
 // - A right-click on it (the desktop's on its drag region: the app says where; on its switch and its buttons, the
@@ -28,7 +33,9 @@ import { useEffect } from "preact/hooks";
 import { type AreaView, tilesOf } from "../../../core/src/shared/area";
 import { areaLayout, areaView } from "../area/areaStore";
 import { showView, VIEW_NAMES, ViewSwitch } from "../area/ViewSwitch";
-import { TalpyDenLogo } from "../util/icons";
+import { bindingsOf } from "../../vendor/keys.mjs";
+import { titleAndKey } from "../util/commandMenu";
+import { I, Icon, TalpyDenLogo } from "../util/icons";
 import { createStore, type Store, useStore } from "../util/store";
 import type { MenuAt } from "./ContextMenu";
 import { onWindowMenu, openBarMenu, WindowControls, windowItems } from "./WindowControls";
@@ -63,7 +70,10 @@ function openMenu(at: MenuAt): void {
     windowItems()]);
 }
 
-export function TitleBar(): JSX.Element {
+// (its search box's tooltip and name: Find a Chat's, with its key)
+export const FIND_TITLE = titleAndKey("Find a Chat…", bindingsOf("findChat", "app")[0] ?? null);
+
+export function TitleBar({ onFind }: { onFind: () => void }): JSX.Element {
   countChats(); // (before its first frame: the count right from the start)
   const view = useStore(areaView);
   const count = useStore(areaCount);
@@ -78,7 +88,12 @@ export function TitleBar(): JSX.Element {
         <div class="titlebar-drag-region" />
         <div class="titlebar-left">
           <div class="window-appicon"><TalpyDenLogo /></div>
-          <div class="window-title">{dashboardTitle(view, count)}</div>
+        </div>
+        <div class="titlebar-center">
+          <button type="button" class="command-center" title={FIND_TITLE} aria-label={FIND_TITLE} onClick={onFind}>
+            <Icon name={I.search} class="search-icon" />
+            <span class="window-title">{dashboardTitle(view, count)}</span>
+          </button>
         </div>
         <div class="titlebar-right">
           <ViewSwitch />

@@ -29,7 +29,8 @@ test("every Plasma key has an app key, equal to it", () => {
 test("the app's own keys are free in Plasma's and VS Code's tables", () => {
   const own = KEYS.filter((k) => !k.plasma && k.app);
   assert.deepEqual(own.map((k) => [k.id, k.app, k.plasma, k.vscode]), [["commands", "Ctrl+Shift+P", "", ""], ["settings", "Ctrl+,", "", ""],
-    ["area", "Ctrl+B", "", ""]]);
+    ["findChat", "Ctrl+P", "", ""], ["area", "Ctrl+B", "", ""]]);
+  assert.deepEqual(bindingsOf("findChat", "app"), ["ctrl+p"]);
   assert.equal(KEYS.find((k) => k.id === "area")?.what, "Dashboard, both, chat area (the dashboard's window)");
   assert.deepEqual(bindingsOf("area", "app"), ["ctrl+b"]);
   const press = (key: string, shift = false) => ({ key, code: "KeyB", ctrlKey: true, shiftKey: shift, altKey: false, metaKey: false });

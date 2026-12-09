@@ -479,151 +479,151 @@
         "command": "talpyDen.chat.sendNow",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.sendWhenTurnEnds",
         "key": "alt+enter",
         "mac": "alt+enter",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.sendInBackground",
         "key": "ctrl+shift+enter",
         "mac": "cmd+shift+enter",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.clear",
         "key": "ctrl+l",
         "mac": "cmd+l",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.reply1",
         "key": "alt+1",
         "mac": "alt+1",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.reply2",
         "key": "alt+2",
         "mac": "alt+2",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.reply3",
         "key": "alt+3",
         "mac": "alt+3",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.reply4",
         "key": "alt+4",
         "mac": "alt+4",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.allow",
         "key": "alt+y",
         "mac": "alt+y",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.alwaysAllow",
         "key": "alt+a",
         "mac": "alt+a",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.deny",
         "key": "alt+n",
         "mac": "alt+n",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.previousPrompt",
         "key": "ctrl+up",
         "mac": "cmd+up",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.nextPrompt",
         "key": "ctrl+down",
         "mac": "cmd+down",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.showChat",
         "key": "ctrl+1",
         "mac": "cmd+1",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.showSteps",
         "key": "ctrl+2",
         "mac": "cmd+2",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.showReview",
         "key": "ctrl+3",
         "mac": "cmd+3",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.toggleTasks",
         "key": "ctrl+t",
         "mac": "cmd+t",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.copyLastReply",
         "key": "ctrl+shift+c",
         "mac": "cmd+shift+c",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.find",
         "key": "ctrl+f",
         "mac": "cmd+f",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.foldAll",
         "key": "ctrl+o",
         "mac": "cmd+o",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.toggleBookmark",
         "key": "ctrl+d",
         "mac": "cmd+d",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.bookmarks",
         "key": "ctrl+shift+b",
         "mac": "cmd+shift+b",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.previousBookmark",
         "key": "alt+up",
         "mac": "alt+up",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.nextBookmark",
         "key": "alt+down",
         "mac": "alt+down",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       },
       {
         "command": "talpyDen.chat.openWindow",
         "key": "ctrl+shift+o",
         "mac": "cmd+shift+o",
-        "when": "(activeWebviewPanelId == 'talpyDen.chat' && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
+        "when": "((activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && editorAreaFocus) || focusedView == 'talpyDen.chatView'"
       }
     ],
     "submenus": [
@@ -815,7 +815,7 @@
         {
           "command": "talpyDen.chatMoveToSideBar",
           "group": "navigation",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' && talpyDen.chatSideBar"
+          "when": "(activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && talpyDen.chatSideBar"
         },
         {
           "command": "talpyDen.sendPlanFeedback",
@@ -844,115 +844,115 @@
         },
         {
           "command": "talpyDen.chatMoveToSideBar",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' && talpyDen.chatSideBar"
+          "when": "(activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor') && talpyDen.chatSideBar"
         },
         {
           "command": "talpyDen.chat.sendNow",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.sendWhenTurnEnds",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.sendInBackground",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.clear",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.stop",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.reply1",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.reply2",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.reply3",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.reply4",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.allow",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.alwaysAllow",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.deny",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.previousPrompt",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.nextPrompt",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.showChat",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.showSteps",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.showReview",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.toggleTasks",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.copyLastReply",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.find",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.foldAll",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.toggleBookmark",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.bookmarks",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.previousBookmark",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.nextBookmark",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.openWindow",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.chat.keys",
-          "when": "activeWebviewPanelId == 'talpyDen.chat' || view.talpyDen.chatView.visible"
+          "when": "activeWebviewPanelId == 'talpyDen.chat' || activeCustomEditorId == 'talpyDen.chatEditor' || view.talpyDen.chatView.visible"
         },
         {
           "command": "talpyDen.planComment.add",

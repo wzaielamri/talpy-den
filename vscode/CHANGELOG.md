@@ -4,6 +4,9 @@
 
 ### New
 
+- Find a Chat shows this computer's results as soon as they're found and each SSH host's as it
+  answers, instead of waiting for the slowest host. Enter on words not searched yet searches, and
+  Enter on a message line no longer closes it.
 - A click on a chat's Talpy (or the big Talpy's *… needs you*) opens it as a click on its name
   does: in Talpy Chat by default.
 - **Click opens** (`talpyDen.clickOpens`: Talpy Chat, Terminal or Claude Code panel) replaces

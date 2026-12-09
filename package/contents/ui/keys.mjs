@@ -79,6 +79,8 @@ export const KEYS = [
     { id: "commands", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+Shift+P",
       what: "Talpy Den's and Talpy Chat's commands, by name" },
     { id: "settings", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+,", what: "Talpy Den's settings" },
+    // (the app's dashboard window: Find a Chat, the title bar's search box; VS Code's Quick Open key, its command centre's)
+    { id: "findChat", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+P", what: "Find a chat, a project folder, a plan or a memory (the dashboard's window)" },
     // (the app's dashboard window: the dashboard, the dashboard beside the chat area, the chat area, in turn; VS
     // Code's Toggle Primary Side Bar Visibility's key)
     { id: "area", group: "Moving around", plasma: "", vscode: "", app: "Ctrl+B", what: "Dashboard, both, chat area (the dashboard's window)" },
