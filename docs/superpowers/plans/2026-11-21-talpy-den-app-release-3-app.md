@@ -199,6 +199,48 @@ Kept current after every task (the owner's rule: "always save and update the pla
 
   Each number goes in this plan's notes, and the chat area's in the chat-area plan's notes too (its "Task 22's numbers" table gets a "laptop" column).
 
+- **Step 3's numbers (2026-12-10, 1.29.0, for 2.0's step 4.5).** Not on your session after all: your installed app
+  was running, and a second copy on the same session bus would share its KWin script, its bus name and its
+  shortcuts. So two kinds of run:
+  - **your own app, as it runs** (1.29.0 from the rpm, your chats, the dashboard shown at 1920×1200, this chat
+    working), read only from `/proc` (each process's and its reaped children's CPU over 120 s, PSS) and a KWin script
+    counting its window's repaints (loaded, then unloaded);
+  - **scripted scenarios**: the installed rpm's app and core (`/opt/talpy-den`) in `tools/kwin/nested.sh`'s KWin on
+    the laptop's GPU, a made-up home (`fake_chats.py --extra 10`, twelve chats running, three of them at work and
+    one writing a turn every 4 s), its core under `activate.py`, a stand-in tray watcher and screen saver on the
+    private bus, the pages driven over `--remote-debugging-port` (the fuses leave it on; `--inspect` is off), each
+    window's repaints and its added, opacity and first-frame times from a KWin script in that KWin. The machine was
+    busy (load 5–20 from containers of the fresh-machine check): the CPU is each process's own, unaffected; the
+    times are on the slow side.
+
+  | scenario | measured | target | |
+  |---|---|---|---|
+  | the core, chats at work (your data) | 13–20 % (Python worker 5.5 %, `pane.py --conversation` reads of a working chat in view 3–7 %, other helpers 1–2 %, the core itself 0.7 %); PSS 127 MB | under 1 %, ~150 MB | **over** |
+  | the core, chats at work (made-up) | 2.1 % (B), 2.4 % (C), 4.1 % (F) | under 1 % | over |
+  | the core, none at work / every window hidden / locked | 0.6 % / 0.5 % / 0.46 % | near 0 | ok |
+  | the app, every window hidden (tray only), chats at work | 0.31 %, no repaint | ~0 %, none | ok |
+  | the app, locked (the dashboard shown before) | 0.08 %, no repaint | ~0 %, none | ok |
+  | the dashboard with the pets moving | 39.7 % with no chat at work, 39.7 % with three (30 repaints a second; the GPU process ~22 %, the page ~14 %); your own app: 40.6 %, 34 a second | under 10 % | **over** (Q7's known miss) |
+  | the same at each Talpy level (60 s, three at work) | Playful 34 %, Quiet 32 % (both 30 a second), Still 0.5 % (none), the pet hidden 3.6 % (4 a second: the stepped spinners) | | for the owner |
+  | an idle chat window, the dashboard hidden | 1.46 % for the whole app; the window 1.7 repaints a second (its box's caret: a focused window's only) | under 1 % | just over |
+  | a chat window while a tool runs | 5.6 repaints a second; the app 4.1 % | at most 32 a second | ok |
+  | opening a chat, ten chat windows open | shown 157, 156, 170 ms after the click (KWin had the window 149–165 ms in); its content still drawing until ~0.8 s | ~150 ms | at the limit |
+  | opening the first chat window of a run | shown 224–641 ms (a new renderer; the busiest moment of the machine), 255 ms on a quiet machine (added at 156, then the place's see-through hold) | ~150 ms | over |
+  | the dashboard and one chat window's memory | 287 MB made-up; your own dashboard alone 400 MB | under ~400 MB | ok / at the limit |
+  | the dashboard and ten chat windows' memory | 537 MB | under ~600 MB | ok |
+
+  Not measured this round: the chat area's tiles (drag, sash, scroll, typing), a VS Code window on the same core,
+  a window minimized from Plasma's task manager. **Where the core's CPU goes on real data:** a check costs about
+  0.13 s of CPU, and runs at about every 2 s while a chat changes; it reads ~430 JSON files (memories through
+  links ~276, parked background jobs 45, the token cache) and writes back the caches that changed, ~4 MB of JSON
+  on your data (`tokens-<profile>.json` 2.7 MB, `agent-details.json`, `chats.json`, `agents.json`). Their writer
+  used `json.dump` into the file, which runs the encoder in small chunks: `write_json_atomic` now makes the text in
+  one pass (158 → 22 ms for the token cache, the same bytes). Further levers, for the owner: the worker keeping
+  those caches in memory between checks (checked against the file's stat, as `_COMPACT_SETTINGS` is) and writing
+  them at most every few seconds; a working chat in view re-read incrementally from its last offset instead of
+  whole. **The dashboard's pets** are the app's cost whenever it shows (Still: 0.5 %): Q7's lever, `BEAT_MS` (15
+  a second would about halve it), or the pets holding still while no chat works.
+
 **Step 7, the owner's check: a checklist.** With your go-ahead: it installs into your system. Anything that differs from the Plasma widget or from VS Code is a bug of this release, unless it's listed as 3b or in either plan's Differences.
 
 - [ ] `sudo dnf install ./app/release/talpy-den-1.23.0.x86_64.rpm` (it's unsigned: dnf says it skipped the OpenPGP checks; a later build installs over it with `sudo dnf reinstall`). Then Talpy Den from the menu.
