@@ -14,16 +14,21 @@ import { apply, type Change, plan } from "./statusline";
 
 export type UsageBarsResult = "done" | "already" | "skipped" | "unavailable" | "failed";
 
+const YES = { title: "Yes" };
+const NO = { title: "No", isCloseAffordance: true };
+
 // snippet: statusline-snippet.sh's text, or how to read it (read once jq is there, as VS Code read the one it vendors);
 // settings: the window's (the profiles' extra folders); remove: take the
-// snippet out again; showChanges: each change shown before and after, where the host can (none: no Show Changes).
+// snippet out again; showChanges: each change shown before and after, where the host can (none: no Show Changes);
+// yesNo: asked with Yes and No, No closing it in Cancel's place, as the app's setup asks its other questions
+// (firstStart.ts), not with Apply and Cancel.
 // The profiles, the wrapper and the ~ in what's listed are the window's (its environment's HOME, XDG_DATA_HOME,
 // CLAUDE_CONFIG_DIR), not this process's: a core serves windows of other environments than its own
 export async function setUpUsageBars(
   host: HostServices,
   snippet: string | (() => string),
   settings: Settings,
-  o: { remove?: boolean; showChanges?: (changes: Change[]) => Promise<void> } = {},
+  o: { remove?: boolean; showChanges?: (changes: Change[]) => Promise<void>; yesNo?: boolean } = {},
 ): Promise<UsageBarsResult> {
   const remove = o.remove === true;
   const env = host.environment.variables;
@@ -54,7 +59,7 @@ export async function setUpUsageBars(
     changes.map((c) => `• ${c.why}\n   ${c.file.replace(homeOf(env), "~")}`).join("\n") +
     (notes.length ? "\n\n" + notes.join("\n") : "") +
     "\n\nA backup of each changed file is saved next to it (.bak.<time>).";
-  const actions = o.showChanges ? ["Apply", "Show Changes"] : ["Apply"];
+  const actions: (string | { title: string; isCloseAffordance?: boolean })[] = o.yesNo ? [YES, NO] : o.showChanges ? ["Apply", "Show Changes"] : ["Apply"];
   for (;;) {
     const choice = await host.message(
       "info",
@@ -66,7 +71,7 @@ export async function setUpUsageBars(
       await o.showChanges(changes);
       continue;
     }
-    if (choice !== "Apply") return "skipped";
+    if (choice !== "Apply" && choice !== YES) return "skipped";
     break;
   }
   try {

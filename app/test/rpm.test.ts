@@ -197,7 +197,7 @@ test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? fal
 
 // ---------------------------------------------------------------- a built rpm
 
-// The rpm's units, its desktop file, its Electron and its licences, taken out of its payload once (into a folder of the
+// The rpm's units, its desktop file, its AppStream file, its Electron and its licences, taken out of its payload once (into a folder of the
 // test's: path.join(it, file))
 let unpacked: string | undefined;
 function payload(rpm: string): string {
@@ -205,7 +205,7 @@ function payload(rpm: string): string {
   const into = path.join(temp, "payload");
   fs.rmSync(into, { recursive: true, force: true }); // (a try that failed: the next test's says why again)
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" ./opt/talpy-den/talpy-den "./opt/talpy-den/resources/licenses/*"',
+  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" "./usr/share/metainfo/*" ./opt/talpy-den/talpy-den "./opt/talpy-den/resources/licenses/*"',
     "sh", into, rpm]);
   return (unpacked = into);
 }
@@ -250,9 +250,12 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
     "/usr/share/icons/hicolor/48x48/apps/talpy-den.png",
     `/usr/lib/systemd/user/${SOCKET}`,
     `/usr/lib/systemd/user/${SERVICE}`,
+    "/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml",
   ]) {
     assert.ok(files.includes(file), `the rpm has ${file}`);
   }
+  // its AppStream file is the app's build's
+  assert.equal(fileOf("/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml"), read(path.join(APP, "build", "metainfo", "org.wzaielamri.talpyden.app.metainfo.xml")));
   // its units are the app's build's, and ExecStart's paths are the rpm's own files
   assert.equal(fileOf(`/usr/lib/systemd/user/${SERVICE}`), read(path.join(BUILT, SERVICE)));
   assert.equal(fileOf(`/usr/lib/systemd/user/${SOCKET}`), read(path.join(RELEASE_2, SOCKET)));
@@ -268,7 +271,7 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.deepEqual(folders.map((l) => l.slice(l.indexOf(" /") + 1)).sort(), [...below].sort());
   assert.deepEqual(folders.filter((l) => !l.startsWith("drwxr-xr-x root:root /opt/talpy-den")), []);
   // only the app's own places: nothing under the widget's, GNOME Shell's or a home, and no update feed
-  const own = ["/opt/talpy-den/", "/usr/share/applications/", "/usr/share/icons/hicolor/", "/usr/lib/systemd/user/", "/usr/lib/.build-id/"];
+  const own = ["/opt/talpy-den/", "/usr/share/applications/", "/usr/share/icons/hicolor/", "/usr/share/metainfo/", "/usr/lib/systemd/user/", "/usr/lib/.build-id/"];
   assert.deepEqual(files.filter((f) => !own.some((dir) => f.startsWith(dir) || `${f}/` === dir)), []);
   assert.deepEqual(files.filter((f) => /^\/(home|root)\/|\/plasma|gnome-shell|\/\.local\//.test(f)), []);
   assert.deepEqual(files.filter((f) => /\/(app-update\.yml|package-type)$/.test(f)), []);

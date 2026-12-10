@@ -298,7 +298,7 @@ test("the status line's change is shown before it's made, and nothing changes on
   w.answer(setUpAnd({ [SET_UP_BARS]: undefined }));
   assert.equal((await firstStart(w.deps))?.statusLine, "skipped");
   const asked = w.host.recorded.messages.find((m) => m.text === SET_UP_BARS);
-  assert.deepEqual([asked?.options?.modal, asked?.actions], [true, ["Apply"]]);
+  assert.deepEqual([asked?.options?.modal, asked?.actions], [true, ["Yes", "No"]], "Yes and No, as setup's other questions");
   assert.equal(asked?.options?.detail,
     "• the wrapper script\n   ~/.local/share/talpy-den/statusline.sh\n" +
     "• ~/.claude: a status line that only saves the usage (shows nothing)\n   ~/.claude/settings.json\n" +
@@ -307,8 +307,8 @@ test("the status line's change is shown before it's made, and nothing changes on
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
   assert.ok(w.last()?.detail?.split("\n").includes("• Plan usage bars were not added. To add them later, choose Set Up Plan Usage Bars…"));
 
-  // Apply: changed, each file backed up; and set up already the next time
-  w.answer(setUpAnd({ [SET_UP_BARS]: "Apply" }));
+  // Yes: changed, each file backed up; and set up already the next time
+  w.answer(setUpAnd({ [SET_UP_BARS]: "Yes" }));
   assert.equal((await firstStart(w.deps, true))?.statusLine, "done");
   assert.ok(fs.readFileSync(script, "utf8").includes(MARK_START));
   assert.ok(fs.readdirSync(path.dirname(script)).some((f) => f.startsWith("statusline.sh.bak.")));
@@ -554,7 +554,7 @@ test("it runs once; again runs it again", async () => {
   const w = world();
   appUnitsIn(w);
   w.show(path.join(w.appUnits, "talpy-den-core.socket"), "disabled", "inactive");
-  w.answer(setUpAnd({ [SET_UP_BARS]: "Apply", [RELAY]: "Yes", [LIVE]: "Yes", [LOGIN]: "Yes", [UPDATES]: "Yes" }));
+  w.answer(setUpAnd({ [SET_UP_BARS]: "Yes", [RELAY]: "Yes", [LIVE]: "Yes", [LOGIN]: "Yes", [UPDATES]: "Yes" }));
   const report = await firstStart(w.deps);
   assert.deepEqual(report, { core: "done", statusLine: "done", relay: "done", live: "done", login: "done", updates: "done" });
   assert.equal(w.deps.state.get("app.setUp", undefined), "test", "the version that ran it");

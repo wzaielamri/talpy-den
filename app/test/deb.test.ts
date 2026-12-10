@@ -22,6 +22,7 @@ import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStar
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
 const BUILT = path.join(APP, "build", "systemd");
+const METAINFO = path.join(APP, "build", "metainfo");
 const TEMPLATES = path.join(APP, "node_modules", "app-builder-lib", "templates", "linux");
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
@@ -281,6 +282,34 @@ test("the deb needs python3, jq, gdbus, systemd and the libraries Electron links
   assert.match(deb, /^ {2}recommends: \[\]$/m, "recommends: []");
   // the copyright file Debian's policy asks for (esbuild.mjs writes it from LICENSE, 0644)
   assert.match(deb, /^ {4}- build\/doc\/copyright=\/usr\/share\/doc\/talpy-den\/copyright$/m);
+  // the AppStream file, in the deb and the rpm alike
+  const appstream = /^ {4}- build\/metainfo\/org\.wzaielamri\.talpyden\.app\.metainfo\.xml=\/usr\/share\/metainfo\/org\.wzaielamri\.talpyden\.app\.metainfo\.xml$/gm;
+  assert.equal(read(path.join(APP, "electron-builder.yml")).match(appstream)?.length, 2, "in the rpm's and the deb's fpm mappings");
+});
+
+// The AppStream file (GNOME Software, Discover), as every build writes it (esbuild.mjs, from build/metainfo.xml and
+// CHANGELOG.md): the desktop file's id, the latest releases newest first with their notes, each release's page; and
+// valid, pedantic notes too, where this system has appstreamcli (CI's deb job installs it)
+const appstreamcli = ["/usr/bin/appstreamcli"].find((p) => fs.existsSync(p));
+test("its AppStream file: the desktop file's id, CHANGELOG.md's releases, valid", () => {
+  const file = path.join(METAINFO, "org.wzaielamri.talpyden.app.metainfo.xml");
+  const xml = read(file);
+  const desktop = JSON.parse(read(path.join(APP, "package.json"))).desktopName as string;
+  assert.equal(/<id>([^<]*)<\/id>/.exec(xml)?.[1], desktop.replace(/\.desktop$/, ""));
+  assert.equal(/<launchable type="desktop-id">([^<]*)<\/launchable>/.exec(xml)?.[1], desktop);
+  assert.doesNotMatch(xml, /@[A-Z]+@/, "every placeholder filled in");
+  const released = [...read(path.join(ROOT, "CHANGELOG.md")).matchAll(/^## (\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)$/gm)].slice(0, 10);
+  assert.deepEqual([...xml.matchAll(/<release version="([^"]*)" date="([^"]*)">/g)].map((m) => [m[1], m[2]]), released.map((m) => [m[1], m[2]]));
+  assert.ok(xml.includes(`<url type="details">https://github.com/wzaielamri/talpy-den/releases/tag/v${released[0][1]}</url>`));
+  // (the latest release's Highlights, as plain text: no Markdown left)
+  const notes = /<release version="[^"]*" date="[^"]*">\s*<description>([\s\S]*?)<\/description>/.exec(xml)?.[1] ?? "";
+  assert.match(notes, /<li>[^<]+<\/li>/);
+  assert.doesNotMatch(notes, /\*|`|\]\(/);
+  if (appstreamcli) {
+    const r = run(appstreamcli, ["validate", "--pedantic", "--no-net", file], toolEnv);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.doesNotMatch(r.stdout, /^[EWIP]: /m, r.stdout);
+  }
 });
 
 // ---------------------------------------------------------------- a built deb
@@ -348,9 +377,11 @@ test("the deb carries the app, the core, its units and the AppArmor profile, in 
     `/usr/lib/systemd/user/${SOCKET}`,
     `/usr/lib/systemd/user/${SERVICE}`,
     "/usr/share/doc/talpy-den/copyright",
+    "/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml",
   ]) {
     assert.ok(files.includes(file), `the deb has ${file}`);
   }
+  assert.equal(read(path.join(payload(deb), "usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml")), read(path.join(METAINFO, "org.wzaielamri.talpyden.app.metainfo.xml")), "its AppStream file is the build's");
   // root's, and readable by every user (the app, its core and its units run as the user), whatever the checkout's modes
   assert.deepEqual(entries.filter((e) => e.owner !== "0/0" || !/^[-d]r..r..r..$/.test(e.mode)).map((e) => `${e.mode} ${e.owner} ${e.file}`), []);
   // and writable by root alone: a checkout made with umask 002 must not give the group or everyone a root-run file
@@ -359,7 +390,7 @@ test("the deb carries the app, the core, its units and the AppArmor profile, in 
   assert.equal(entries.find((e) => e.file === "/opt/talpy-den/chrome-sandbox")?.mode, "-rwxr-xr-x");
   // only the app's own places (and their parent folders), nothing under the widget's, GNOME Shell's or a home; no
   // update feed. (/usr/share/doc/talpy-den: fpm's changelog.gz)
-  const own = ["/opt/talpy-den", "/usr/share/applications/", "/usr/share/icons/hicolor/", "/usr/lib/systemd/user/", "/usr/share/doc/talpy-den"];
+  const own = ["/opt/talpy-den", "/usr/share/applications/", "/usr/share/icons/hicolor/", "/usr/share/metainfo/", "/usr/lib/systemd/user/", "/usr/share/doc/talpy-den"];
   const parents = new Set(own.flatMap((dir) => { const out: string[] = []; for (let d = path.dirname(dir.replace(/\/$/, "")); d !== "/"; d = path.dirname(d)) out.push(d); return out; }));
   const strays = files.filter((f) => f !== "/" && !parents.has(f) && !own.some((dir) => f === dir.replace(/\/$/, "") || f.startsWith(dir.endsWith("/") ? dir : `${dir}/`)));
   assert.deepEqual(strays, []);

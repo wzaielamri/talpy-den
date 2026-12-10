@@ -358,7 +358,7 @@ async function statusLineStep(d: SetupDeps): Promise<Step> {
   };
   let result: Awaited<ReturnType<typeof setUpUsageBars>>;
   try {
-    result = await setUpUsageBars(d.host, read, d.settings);
+    result = await setUpUsageBars(d.host, read, d.settings, { yesNo: true });
   } catch (error) {
     if (unreadable === undefined) throw error;
     d.host.log.warn(`First start: the status-line snippet couldn't be read: ${unreadable}`);

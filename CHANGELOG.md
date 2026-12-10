@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **Signed releases:** each release's `SHA256SUMS` is signed with the Talpy Den Packages key (`SHA256SUMS.asc`), and so is its rpm, so `rpm -K` and `dnf install --setopt=localpkg_gpgcheck=1` check it once the key is imported; each file also has a GitHub attestation of the workflow run that built it from the release's tag. [Checking a download](docs/install.md#checking-a-download) says how to check one, and the new SECURITY.md has the key's fingerprint, how it's kept and how to report a security problem.
+- **A chat in its own window beside a wide dashboard opens at its width:** where neither side of the dashboard has room for two thirds of it, the window takes its usual width over the dashboard's edge, instead of a narrow strip beside it (the app, KDE Plasma).
+- **Setup's plan usage question answers with Yes or No,** as its other questions do; Set Up Plan Usage Bars… keeps Apply.
+- **GNOME Software and Discover show the app with its description, screenshots and release notes:** its packages now carry an AppStream file.
+- **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
 
 ## 1.30.0 (2026-12-10)
 

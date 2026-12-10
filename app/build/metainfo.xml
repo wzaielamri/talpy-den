@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Talpy Den's AppStream file, as GNOME Software and Discover read it: esbuild.mjs writes it to
+     build/metainfo/org.wzaielamri.talpyden.app.metainfo.xml with the releases (CHANGELOG.md's latest) and the
+     screenshots' tag (or main) filled in; electron-builder.yml installs it in /usr/share/metainfo. -->
+<component type="desktop-application">
+  <id>org.wzaielamri.talpyden.app</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Talpy Den</name>
+  <summary>Every Claude Code chat you have running, at a glance</summary>
+  <developer id="io.github.wzaielamri">
+    <name>wzaielamri</name>
+  </developer>
+  <description>
+    <p>
+      Talpy Den shows which of your Claude Code chats are working, which need you and how much of your plan is left,
+      across all your accounts, SSH hosts and containers. Talpy, an animated pet, acts out what each chat is doing.
+    </p>
+    <ul>
+      <li>Every chat in one place: terminal chats, background chats and VS Code's Claude tabs, on this computer, your SSH hosts and your Docker or Podman containers</li>
+      <li>Talpy Chat: reply to a chat, answer its permission prompts and questions, stop it and see what it changed, in a window of its own or side by side with others</li>
+      <li>Start chats in a terminal, in VS Code or in the background, now, later, or once a usage limit resets</li>
+      <li>Find any chat by its words, and continue a chat on another account when one reaches its limit</li>
+      <li>A recap of your day or week with Claude, and every permission you gave, to revoke</li>
+      <li>Notifications when a chat needs you or finishes, and a tray icon</li>
+    </ul>
+    <p>
+      Talpy Den needs Claude Code. It is an independent project, not affiliated with or endorsed by Anthropic.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.wzaielamri.talpyden.app.desktop</launchable>
+  <provides>
+    <binary>talpy-den</binary>
+  </provides>
+  <url type="homepage">https://github.com/wzaielamri/talpy-den</url>
+  <url type="bugtracker">https://github.com/wzaielamri/talpy-den/issues</url>
+  <url type="help">https://github.com/wzaielamri/talpy-den/blob/main/docs/features.md</url>
+  <url type="vcs-browser">https://github.com/wzaielamri/talpy-den</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The dashboard: each account's chats, their pets and plan usage</caption>
+      <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/dashboard-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The dashboard in a light theme</caption>
+      <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/dashboard-light.png</image>
+    </screenshot>
+  </screenshots>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1" />
+  <releases>
+@RELEASES@
+  </releases>
+</component>

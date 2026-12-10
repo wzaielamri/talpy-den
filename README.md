@@ -71,7 +71,7 @@ Then start **Talpy Den** from your apps menu. Its first start asks a few things,
 
 **Updating:** install the newer release's rpm or deb the same way, then quit the app from its tray icon and start it again (**About Talpy Den**, in the dashboard's **⋯** menu, shows the version you have); if you said yes at its first start, the app tells you when a new version is out. VS Code from the Marketplace updates by itself; a downloaded `.vsix` needs the newer release's.
 
-**The Plasma widget and the GNOME extension** are on hold: [1.24.1](https://github.com/wzaielamri/talpy-den/releases/tag/v1.24.1) is their last release for now (its page has the widget's `.plasmoid` and the extension's `.zip`), and one that's installed keeps working. They come back in a 2.x release as thin, light add-ons of the app. Until then the app's tray icon is in their place; on a GNOME that shows no tray icons (Fedora's), start the app from its menu entry. [On GNOME](docs/gnome.md) and [Installing](docs/install.md) still describe them.
+**The Plasma widget and the GNOME extension** are on hold: [1.24.1](https://github.com/wzaielamri/talpy-den/releases/tag/v1.24.1) is their last release for now (its page has the widget's `.plasmoid` and the extension's `.zip`), and one that's installed keeps working. They come back in a later release as thin, light add-ons of the app. Until then the app's tray icon is in their place; on a GNOME that shows no tray icons (Fedora's), start the app from its menu entry. [On GNOME](docs/gnome.md) and [Installing](docs/install.md) still describe them.
 
 ## Documentation
 

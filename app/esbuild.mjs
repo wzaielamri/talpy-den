@@ -20,7 +20,9 @@
 //   ../vscode/media/icon.svg -o build/hicolor/<n>x<n>.png, made again when the icon changes), which electron-builder
 //   installs in hicolor as talpy-den.png, each in its size's folder (notification servers and panels take the size
 //   nearest theirs); and build/doc/copyright, the deb's /usr/share/doc/talpy-den/copyright (Debian's machine-readable
-//   format, from LICENSE);
+//   format, from LICENSE); and build/metainfo/, the AppStream file GNOME Software and Discover read
+//   (/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml), build/metainfo.xml with CHANGELOG.md's latest
+//   releases (each one's Highlights as its notes) and the screenshots of this version's tag (main before it's released);
 // - dist/licenses/: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files (its
 //   main process, preload and core, and VS Code's page bundles: an esbuild pass over their entries as
 //   vscode/esbuild.mjs builds them, for its metafile) with its version, licence and licence text from its node_modules
@@ -92,6 +94,41 @@ function backend(folder) {
 const INSTALLED_ELECTRON = "/opt/talpy-den/talpy-den";
 const INSTALLED_CORE = "/opt/talpy-den/resources/core";
 
+// build/metainfo.xml filled in (see above): the 10 latest releases CHANGELOG.md has (## <version> (<date>)), newest
+// first, each with its Highlights as plain text, and the screenshots of this version's tag once it's one of them
+function metainfo() {
+  const xml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // (Markdown to plain text: links' words, no **, * or `)
+  const plain = (t) => t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|`/g, "").replace(/\*([^*]+)\*/g, "$1").trim();
+  const releases = [];
+  let notes = null;
+  for (const line of readFileSync(join("..", "CHANGELOG.md"), "utf8").replace(/\r/g, "").split("\n")) {
+    const heading = /^## (\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)$/.exec(line);
+    if (heading) {
+      if (releases.length === 10) break;
+      releases.push({ version: heading[1], date: heading[2], notes: [] });
+      notes = null;
+    } else if (/^## /.test(line)) notes = null;
+    else if (/^### /.test(line)) notes = line === "### Highlights" && releases.length ? releases[releases.length - 1].notes : null;
+    else if (notes && /^- /.test(line)) notes.push(plain(line.slice(2)));
+  }
+  if (!releases.length) throw new Error("CHANGELOG.md: no release (## <version> (<date>))");
+  const version = JSON.parse(readFileSync("package.json", "utf8")).version;
+  const entries = releases.map((r) => [
+    `    <release version="${r.version}" date="${r.date}">`,
+    ...(r.notes.length ? ["      <description>", "        <ul>", ...r.notes.map((n) => `          <li>${xml(n)}</li>`), "        </ul>", "      </description>"] : []),
+    `      <url type="details">https://github.com/wzaielamri/talpy-den/releases/tag/v${r.version}</url>`,
+    "    </release>",
+  ].join("\n"));
+  const template = readFileSync(join("build", "metainfo.xml"), "utf8");
+  if ((template.match(/^@RELEASES@$/gm) ?? []).length !== 1 || !template.includes("@REF@")) {
+    throw new Error("build/metainfo.xml: no @RELEASES@ line, or no @REF@");
+  }
+  return template
+    .replace(/^@RELEASES@$/m, () => entries.join("\n"))
+    .replace(/@REF@/g, releases.some((r) => r.version === version) ? `v${version}` : "main");
+}
+
 // build/systemd and build/icons, made anew (see above), each file 0644 whatever the checkout's modes (fpm packs them
 // as they are, and every user's manager reads the units)
 function rpmFiles() {
@@ -134,6 +171,9 @@ function rpmFiles() {
     ...license.slice(license.indexOf(notice) + 1).join("\n").trim().split("\n").map((l) => (l.trim() ? ` ${l}` : " .")),
     "",
   ].join("\n"));
+  rmSync(join("build", "metainfo"), { recursive: true, force: true });
+  mkdirSync(join("build", "metainfo"), { recursive: true });
+  write(join("build", "metainfo", "org.wzaielamri.talpyden.app.metainfo.xml"), metainfo());
   rmSync(join("build", "icons"), { recursive: true, force: true });
   mkdirSync(join("build", "icons"), { recursive: true });
   write(join("build", "icons", "256x256.png"), readFileSync(join("..", "vscode", "media", "icon.png")));

@@ -238,6 +238,8 @@ Each step is a working state; the owner's steps are marked **(owner)**.
    only a dearmored keyring.
 6. **The packages** (me): the AppStream file; the deb's question, postinst and postrm; the rpm's repository and key
    files; the pin. Tested in containers against a local test repository with a throwaway key (step 8's matrix).
+   **The AppStream file was built 2026-12-10**, ahead of the rest: `app/build/metainfo.xml`, filled in by every
+   build (the latest releases from `CHANGELOG.md`), in both packages, checked in CI's deb job with `appstreamcli`.
 7. **The repositories** (me): the publish and verify jobs, the index builder, the monthly check, then a first
    publish of the current version to the real address, checked from outside.
 8. **The tests** (me; in CI on every change of the packaging):

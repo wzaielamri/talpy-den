@@ -46,3 +46,4 @@ app/release
 app/build/icons
 app/build/systemd
 app/build/doc
+app/build/metainfo/

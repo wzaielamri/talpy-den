@@ -9,6 +9,8 @@
 #   the id Electron gives its windows), and VS Code's icon (build/icons, esbuild.mjs's copy: 256 px, and 128, 64 and
 #   48 px from build/hicolor) in hicolor as talpy-den.png, the name its notifications give (core's notifications.ts);
 # - the core's units in /usr/lib/systemd/user (build/systemd, which esbuild.mjs writes from core/systemd);
+# - its AppStream file in /usr/share/metainfo, for GNOME Software and Discover (build/metainfo, which esbuild.mjs writes
+#   from build/metainfo.xml and CHANGELOG.md);
 # - resources/licenses: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files with
 #   its licence text (dist/licenses, which esbuild.mjs writes from the bundles' metafiles); Electron's own are its
 #   LICENSE.electron.txt and LICENSES.chromium.html.
@@ -100,6 +102,7 @@ rpm:
     - _rpmformat 4
     - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
     - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service
+    - build/metainfo/org.wzaielamri.talpyden.app.metainfo.xml=/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml
 # The deb (`npm run deb`: release/talpy-den_<version>_amd64.deb), for Ubuntu 24.04 and later: the rpm's files in the
 # rpm's places (dpkg owns every folder it unpacks, so a removal leaves none of /opt/talpy-den), and resources/
 # apparmor-profile, which every fpm package of electron-builder's carries (its apparmor-profile.tpl: userns for
@@ -140,8 +143,10 @@ deb:
   # (no Recommends: electron-builder's default, libappindicator3-1, isn't in Ubuntu 24.04 or later, and Electron's tray
   # speaks StatusNotifierItem over D-Bus itself)
   recommends: []
-  # the units, and the copyright file Debian's policy asks for (build/doc, which esbuild.mjs writes from LICENSE)
+  # the units, the copyright file Debian's policy asks for (build/doc, which esbuild.mjs writes from LICENSE) and the
+  # AppStream file, as the rpm's
   fpm:
     - build/systemd/talpy-den-core.socket=/usr/lib/systemd/user/talpy-den-core.socket
     - build/systemd/talpy-den-core.service=/usr/lib/systemd/user/talpy-den-core.service
     - build/doc/copyright=/usr/share/doc/talpy-den/copyright
+    - build/metainfo/org.wzaielamri.talpyden.app.metainfo.xml=/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml

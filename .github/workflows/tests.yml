@@ -155,10 +155,10 @@ jobs:
           cache-dependency-path: |
             vscode/package-lock.json
             app/package-lock.json
-      - name: The tools (ar, binutils', for the deb; Xvfb to start the app), which the runner may lack
+      - name: The tools (ar, binutils', for the deb; Xvfb to start the app; appstreamcli to check its AppStream file), which the runner may lack
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq binutils xvfb xauth
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq binutils xvfb xauth appstream
       - run: npm ci --ignore-scripts
         working-directory: vscode
       - name: Install, with Electron's binary (deb.test.ts compares the deb's fuses with it)
