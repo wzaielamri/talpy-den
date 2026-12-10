@@ -5,6 +5,8 @@
 ### Every change
 
 - **Find a Chat's headings stand out:** each kind of thing found (Folders, Plans, Memories, Chats) is headed in small bold capitals, as VS Code's view sections are, with a line over it; a machine's heading (This computer, an SSH host) shows its name a little bigger and in bold, what it found after it. VS Code's own list draws the line over each heading.
+- **A chat's ±N opens its Review tab in Talpy Chat:** the files it changed, each with its diff, Undo and Diff; **Open all in VS Code** at the tab's top compares them all side by side, as a click on ±N did. ±N works for a chat on an SSH host or in a container too, and recent chats show theirs. It's highlighted until you mark the changes reviewed.
+- **No To review or tests tag on the dashboard:** ±N takes their place; the Review tab's head still says whether tests ran and passed after the last edit.
 
 ## 1.29.0 (2026-12-09)
 

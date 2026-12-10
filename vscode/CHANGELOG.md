@@ -6,6 +6,9 @@
 
 - Find a Chat: a line over each heading (a machine, and each kind of thing found under it), so the kinds stand out
   from the rows.
+- A chat's ±N opens its Review tab in Talpy Chat (on an SSH host or in a container too; recent chats show theirs),
+  highlighted until you mark it reviewed; Open all in VS Code at the tab's top compares every file side by side, as a
+  click on ±N did. The To review and tests tags are gone from the view: the Review tab's head says whether tests ran.
 
 ## 1.29.0
 

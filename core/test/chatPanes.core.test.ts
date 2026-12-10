@@ -46,8 +46,9 @@ const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string
     onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
   } as unknown as Dashboard;
   const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
-  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
-  return { fake, surfaces, panes, state, backend };
+  const editor = new FakeEditor();
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), editor);
+  return { fake, surfaces, panes, state, backend, editor };
 };
 
 // ---------------------------------------------------------------- sending, where a message could start another chat
@@ -590,6 +591,30 @@ test("the review: compared ahead for a chat on screen at rest, kept till a file,
   } finally {
     panes.dispose();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (2026-12-10, the owner: "open all diff in vscode at once as a button in top", as the dashboard's ±N did) The Review
+// tab's Open all in VS Code (diff "*"): every file of the chat's comparison at once; a file's Diff: that file alone
+test("the Review tab's Open all in VS Code compares every file at once; a file's Diff, that file", async () => {
+  const { surfaces, panes, state, backend, editor } = setup();
+  const item = (label: string) => ({ label, path: `/w/app/${label}`, original: `/tmp/before/${label}`, created: false, deleted: false });
+  const comparison = { title: "Fix the parser", folder: "/w/app", items: [item("a.ts"), item("b.ts")] };
+  (backend as unknown as { changes: unknown }).changes = async () => ({ comparison, message: "" });
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "working" && (s.changes?.count ?? 0) > 0)!;
+  try {
+    panes.open(chatRefOf(row));
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    const compared = () => editor.calls.filter((c) => c.name === "openComparison").map((c) => c.args[0] as typeof comparison);
+    surface.say({ type: "diff", path: "*" });
+    await until(() => compared().length === 1, 2000);
+    assert.deepEqual(compared()[0], comparison, "every file, as the comparison is");
+    surface.say({ type: "diff", path: "/w/app/b.ts" });
+    await until(() => compared().length === 2, 2000);
+    assert.deepEqual([compared()[1].title, compared()[1].items.map((i) => i.label)], ["Fix the parser: b.ts", ["b.ts"]]);
+  } finally {
+    panes.dispose();
   }
 });
 

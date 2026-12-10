@@ -3865,6 +3865,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                     {plural(review.files.length, "file")} changed since the chat started +{sums[0]} −{sums[1]}
                   </strong>
                   {tests ? <TestsTag tests={tests} /> : null}
+                  {/* (every file side by side in VS Code's changes view, as the dashboard's ±N did; a host's chat: its files
+                      are there, as each file's Diff) */}
+                  {config.local ? (
+                    <button type="button" class="btn secondary small" title="Every file as it was before the chat and now, side by side, in VS Code's changes view"
+                      onClick={() => post({ type: "diff", path: "*" })}>
+                      Open all in VS Code
+                    </button>
+                  ) : null}
                   <IconButton icon={I.sideBySide} label="Side by side" pressed={split}
                     title="Side by side: each change as before | after, where the tab is wide enough; else removed and added lines one after the other."
                     onClick={() => sideBySide(!split)} />
@@ -3955,7 +3963,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <button
               type="button"
               class="btn"
-              title={marked ? "Click to mark it not reviewed." : "Its row stops saying “to review”, until it changes files again."}
+              title={marked ? "Click to mark it not reviewed." : "Its ±N on the dashboard is no longer highlighted, until it changes files again."}
               onClick={() => post({ type: "reviewed", on: !marked })}
             >
               {marked ? <Icon name={I.reviewed} tone={T.reviewed} /> : <Icon name={I.markReviewed} />}

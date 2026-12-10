@@ -81,6 +81,7 @@ const ALLOWED: Record<string, string[]> = {
     "It runs in a terminal of VS Code",
   ],
   "vscode/webview/chat/ChatView.tsx": ["In VS Code's diff editor", // (a file's change, handed to VS Code: jump.py --open-comparison in the app)
+    "Open all in VS Code", "in VS Code's changes view", // (the Review tab's every file at once, handed to VS Code as a file's Diff)
     "VS Code's Claude panel can"], // (Go on in Talpy Chat: a chat last open in VS Code's Claude Code panel opens there again)
   "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
   "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)

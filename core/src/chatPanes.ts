@@ -2045,12 +2045,13 @@ class Pane implements Disposable, ReadPlace {
   private async diff(file: string): Promise<void> {
     const { backend, editor } = this.owner.ext;
     const answer = await backend.changes(this.chatId, this.chat.profileDir, false, this.settings.configDirArgs());
-    const item = answer.comparison?.items.find((i) => i.path === file);
-    if (!answer.comparison || !item) {
-      this.result("diff", { ok: false, message: answer.message || "No earlier version of that file to compare with" });
+    // ("*": every file, the Review tab's Open all in VS Code, as the dashboard's ±N did: actions' compareChanges)
+    const item = file === "*" ? undefined : answer.comparison?.items.find((i) => i.path === file);
+    if (!answer.comparison || (file !== "*" && !item)) {
+      this.result("diff", { ok: false, message: answer.message || (file === "*" ? "No changed files to compare" : "No earlier version of that file to compare with") });
       return;
     }
-    const error = await editor.openComparison({ ...answer.comparison, title: `${answer.comparison.title}: ${item.label}`, items: [item] });
+    const error = await editor.openComparison(item ? { ...answer.comparison, title: `${answer.comparison.title}: ${item.label}`, items: [item] } : answer.comparison);
     if (error) this.result("diff", { ok: false, message: error });
   }
 

@@ -32,7 +32,7 @@ import {
   usageLevel,
   workflowTag,
 } from "../../../core/src/shared/model";
-import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewPending, shownAsk, testsText, whereTag } from "../../../core/src/shared/pane";
+import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewPending, shownAsk, whereTag } from "../../../core/src/shared/pane";
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
@@ -53,7 +53,7 @@ import { words } from "../util/words";
 import { Elided } from "./Elided";
 import { IconButton } from "./IconButton";
 import { PeekPanel } from "./PeekPanel";
-import { KeptTag, SharedTag, Tag, TestsTag } from "./Tag";
+import { KeptTag, SharedTag, Tag } from "./Tag";
 
 // The color class of a chat's state; a failed chat stands out from done ones
 export function stateClass(state: string, reason: string): string {
@@ -144,9 +144,8 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const resetsAt = s.stopped?.kind === "limit" && !s.stopped.over && s.stopped.resetsAt ? s.stopped.resetsAt : 0;
   // a click on its name opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
-  // it changed files and is done: to review until you mark it reviewed
+  // it changed files and is done: its ±N highlighted until you mark it reviewed (its Review tab's Mark reviewed)
   const toReview = reviewPending(s, view.status, host);
-  const tests = testsText(s.review);
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
   // you put it aside while it needed you (its menu's Mark as done, Snooze): it says so in words, Marked done or
   // Snoozed till … (muted), till it changes or its time comes (the core's: held)
@@ -254,22 +253,16 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               onClick={() => post({ type: "sendPlanFeedback", chat })}
             />
           ) : null}
+          {/* (the files it changed: a click opens its Review tab in Talpy Chat, whose Open all in VS Code compares them
+              side by side; To review and the tests' tag were dropped, the owner 2026-12-10: "users aren't using them") */}
           {changes ? (
             <Tag
               text={changesTag(changes)}
-              title={changesTitle(changes, host)}
-              onClick={host ? undefined : () => post({ type: "compareChanges", chat, turn: false })}
-            />
-          ) : null}
-          {toReview ? (
-            <Tag
-              text="To review"
-              active
-              title="It changed files and its turn is over. Click to see what it changed, against how the files were before the chat: undo it, commit only its files, or mark it reviewed."
+              active={toReview}
+              title={changesTitle(changes, host, toReview)}
               onClick={() => post({ type: "openPane", chat, tab: "review" })}
             />
           ) : null}
-          {toReview && tests ? <TestsTag tests={tests} /> : null}
           <span class="state-text" title={stateText(s, now) + (resetsAt ? `\n${resetAtText(resetsAt, now)}` : "") + heldTitle + (s.notRunning ? `\n${NOT_RUNNING_TIP}` : "")}>
             {stateText(s, now)}
           </span>

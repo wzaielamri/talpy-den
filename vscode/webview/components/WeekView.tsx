@@ -51,7 +51,6 @@ import {
   doneText,
   doneTip,
   commitsShown,
-  listedChatRef,
   type Currency,
   dayMoment,
   dayPlace,
@@ -88,11 +87,9 @@ import {
   limitWeekPct,
   limitWeekTip,
 } from "../../../core/src/shared/week";
-import { reviewPending, testsText } from "../../../core/src/shared/pane";
 import { post } from "../env";
 import { I, Icon } from "../util/icons";
 import { useView } from "./context";
-import { Tag, TestsTag } from "./Tag";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
 import { limitsAnswer, limitsAsked, limitsRound, useReadAgain, weekAnswer } from "../util/stores";
@@ -740,24 +737,11 @@ function Done({ recap }: { recap: WeekRecap }) {
 // its tooltip) and its commits' subjects, the newest three and how many more
 // (with its share of your week in its tooltip)
 function DoneChat({ c, cur, recap }: { c: WeekChat; cur: Currency; recap: WeekRecap }) {
-  const view = useView();
-  const listed = c.review ? listedChatRef(view.status, view.hosts, c.chatId, c.host) : null;
-  const toReview = !!c.review && reviewPending({ review: c.review, chatId: c.chatId, sessionId: c.chatId, state: listed?.state ?? "done" },
-    view.status, c.host || undefined);
-  const tests = toReview ? testsText(c.review) : null;
   const { shown, more } = commitsShown(c);
   return (
     <li class="week-done-chat">
       <div class="week-done-line">
         <ChatLine c={c} cur={cur} where={doneText(c)} sub bare tip={weekShareTip(c, recap)} />
-        <span class="week-done-tags">
-          {toReview ? (
-            <Tag text="To review" active
-              title="It changed files. Click to see what it changed, against how the files were before the chat: undo it, commit only its files, or mark it reviewed."
-              onClick={listed ? () => post({ type: "openPane", chat: listed, tab: "review" }) : undefined} />
-          ) : null}
-          {tests ? <TestsTag tests={tests} /> : null}
-        </span>
       </div>
       {c.recap?.text ? <div class="week-done-recap small muted" title={`Claude's recap\n${c.recap.text}`}>{c.recap.text}</div> : null}
       {shown.map(([hash, subject], i) => (

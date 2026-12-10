@@ -3072,11 +3072,6 @@ body.vscode-high-contrast .top.scrolled {
   grid-column: 1 / 4;
 }
 
-.week-done-tags {
-  display: flex;
-  gap: 4px;
-}
-
 .week-done-recap,
 .week-done-commit {
   grid-column: 1 / -1;

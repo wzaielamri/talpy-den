@@ -1,6 +1,6 @@
-import { ago, bundledClaudeNote, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { ago, bundledClaudeNote, changesTag, changesTitle, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
-import { reviewPending, testsText } from "../../../core/src/shared/pane";
+import { reviewPending } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { dragSource } from "../area/drag";
@@ -10,7 +10,7 @@ import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { useView } from "./context";
 import { askDelete, DeleteAsk } from "./DeleteAsk";
 import { Elided } from "./Elided";
-import { Tag, TestsTag } from "./Tag";
+import { Tag } from "./Tag";
 import { I, Icon, T } from "../util/icons";
 import { shell } from "../util/shell";
 
@@ -78,7 +78,6 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const paneFirst = view.settings.clickOpensPane !== false;
   const reopenIt = () => post(inCode ? { type: "openInClaudeCode", chat } : inTalpy ? { type: "openPane", chat } : { type: "openWindow", chat });
   const toReview = reviewPending({ ...c, chatId: c.sessionId, state: "done" }, view.status, group.host);
-  const tests = testsText(c.review);
   // (in a project: only the part of its folder below the project's)
   const folder = project !== undefined ? folderIn(c.cwd, project, c.cwdShort || "~") : c.cwdShort || "~";
   const askKey = `chat|${group.host ?? ""}|${c.profileDir}/${c.sessionId}`; // (Delete?'s line: the same chat in two lists asks once)
@@ -148,15 +147,15 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           onClick={() => post({ type: "queueContinue", chat, keep: true })}
         />
       ) : null}
-      {toReview ? (
+      {/* (the files it changed, as a running chat's row has them: a click opens its Review tab in Talpy Chat) */}
+      {c.changes?.count ? (
         <Tag
-          text="To review"
-          active
-          title="It changed files. Click to see what it changed, against how the files were before the chat: undo it, commit only its files, or mark it reviewed."
+          text={changesTag(c.changes)}
+          active={toReview}
+          title={changesTitle(c.changes, group.host, toReview)}
           onClick={() => post({ type: "openPane", chat, tab: "review" })}
         />
       ) : null}
-      {toReview && tests ? <TestsTag tests={tests} /> : null}
       {accountTag ? <Tag text={accountTag} /> : null}
       {folder ? <Elided text={folder} class="recent-folder small muted" title={c.cwd} /> : <span class="recent-folder" title={c.cwd} />}
       {/* starred: its ★ right before the time (every line keeps its room, so the times line up); hidden while its buttons show */}

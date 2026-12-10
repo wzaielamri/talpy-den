@@ -48,10 +48,12 @@ test("task and changed-file tooltips list them", () => {
     { subject: "Write", status: "completed" }, { subject: "Test", status: "in_progress" }, { subject: "Ship", status: "pending" }] };
   assert.equal(tasksTitle(t), "Tasks: 1 of 3 done · now: Testing\n✓ Write\n▸ Test\n○ Ship");
   const c = { count: 14, files: ["a.ts", "b.ts"] };
-  assert.match(changesTitle(c), /^14 files changed:\na\.ts\nb\.ts\n…and 12 more\nClick to compare/);
+  assert.match(changesTitle(c), /^14 files changed:\na\.ts\nb\.ts\n…and 12 more\nClick to review them in Talpy Chat: .*VS Code's changes view\.$/);
   assert.match(changesTitle({ count: 1, files: ["a.ts"] }), /^1 file changed:\na\.ts\n/);
   assert.equal(changesTag(c), "±14");
-  assert.match(changesTitle(c, "lab"), /They're on lab/);
+  // (a host's chat: reviewed in Talpy Chat too, its files compared there; not marked reviewed yet: said)
+  assert.doesNotMatch(changesTitle(c, "lab"), /VS Code/);
+  assert.match(changesTitle(c, "lab", true), /\nNot marked reviewed yet \(the Review tab's Mark reviewed\)\.$/);
 });
 
 function win(partial: Partial<LimitWindow>): LimitWindow {

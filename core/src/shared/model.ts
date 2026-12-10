@@ -1902,12 +1902,15 @@ export function changesTag(c: ChangeSummary): string {
   return `±${c.count}`;
 }
 
-export function changesTitle(c: ChangeSummary, host?: string): string {
+// (a click opens its Review tab in Talpy Chat; pending: not marked reviewed since it last changed files, the tag
+// highlighted)
+export function changesTitle(c: ChangeSummary, host?: string, pending = false): string {
   const more = c.count > c.files.length ? `\n…and ${c.count - c.files.length} more` : "";
   const what = host
-    ? `\nThey're ${hostWhere(host)}: compare them there.`
-    : "\nClick to compare them with what they were before the chat, side by side (VS Code's changes view).";
-  return `${plural(c.count, "%1 file changed", "%1 files changed")}:\n${c.files.join("\n")}${more}${what}`;
+    ? "\nClick to review them in Talpy Chat: each file's changes against how it was before the chat, to undo or commit."
+    : "\nClick to review them in Talpy Chat: each file's changes against how it was before the chat, to undo or commit, or all of them in VS Code's changes view.";
+  const seen = pending ? "\nNot marked reviewed yet (the Review tab's Mark reviewed)." : "";
+  return `${plural(c.count, "%1 file changed", "%1 files changed")}:\n${c.files.join("\n")}${more}${what}${seen}`;
 }
 
 // ---------------------------------------------------------------- usage forecast

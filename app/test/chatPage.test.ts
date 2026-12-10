@@ -892,6 +892,43 @@ describe("Revoke on the Permissions tab", () => {
   });
 });
 
+// (2026-12-10, the owner: "remove the tag to review and to test… keep ±1 … it opens the review tab in the quick chat …
+// and open all diff in vscode at once as a button in top") A chat's ±N opens its Review tab; no To review or tests tag on
+// the dashboard; the Review tab's Open all in VS Code compares every file at once (a host's chat: its files are there)
+describe("a chat's changes: ±N opens its Review tab", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
+
+  test("the dashboard: ±N opens its Review tab in Talpy Chat; no To review, no tests tag", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(440, 900));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=420&theme=dark&banner=0&open=1`);
+    const changes = page.getByRole("button", { name: "±3", exact: true }).first();
+    await changes.waitFor({ timeout: 20000 });
+    await listen();
+    await changes.click();
+    assert.deepEqual((await posted("openPane")).map((m) => (m as unknown as { tab?: string }).tab), ["review"]);
+    assert.deepEqual(await posted("compareChanges"), [], "not VS Code's changes view");
+    for (const gone of ["To review", "Not tested"]) assert.equal(await page.getByText(gone, { exact: true }).count(), 0, gone);
+  });
+
+  test("the Review tab: Open all in VS Code at its top, every file at once; not for a host's chat", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
+    const chat = (query: string) => `${pathToFileURL(path.join(root, "dev", "chat.html")).href}?width=700&agents=0&tasks=0&review=1${query}`;
+    await page.goto(chat(""));
+    const all = page.locator(".review-head").getByRole("button", { name: "Open all in VS Code" });
+    await all.waitFor({ timeout: 20000 });
+    await listen();
+    await all.click();
+    assert.deepEqual(await posted("diff"), [{ type: "diff", path: "*" }]);
+    await page.goto(chat("&host=lab"));
+    await page.locator(".review-head").waitFor({ timeout: 20000 });
+    assert.equal(await all.count(), 0, "a host's chat: its files are there");
+  });
+});
+
 // (2026-12-10, the owner: the kinds "look like the chat name and memory name") Find a Chat's headings stand out from the
 // rows under them: a machine's name 14px in 600, a kind's in capitals, 11px 700; a line over each but the first
 describe("Find a Chat's headings", () => {
