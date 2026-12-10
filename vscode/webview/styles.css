@@ -7689,7 +7689,8 @@ button.pane-side-from:hover {
 }
 
 /* (a row that heads the rows under it, PickItem heading (Find a Chat's, which fold): 4 px more room over it, under the
-   line over it; a machine's (1) its name in 600, what it found after it as any description; a kind of thing under it
+   line over it; a machine's (1) its name a little bigger (14px) in 600, so it's spotted at once (the owner), what it
+   found after it as any description; a kind of thing under it
    (2) as VS Code's view section titles (.pane-header h3.title: 11px, 700, uppercase), so neither reads as a row it
    heads (the owner, 2026-12-10)) */
 .quick-input-row.heading-1,
@@ -7698,6 +7699,7 @@ button.pane-side-from:hover {
 }
 
 .quick-input-row.heading-1 .quick-input-label {
+  font-size: 14px;
   font-weight: 600;
 }
 

@@ -893,7 +893,7 @@ describe("Revoke on the Permissions tab", () => {
 });
 
 // (2026-12-10, the owner: the kinds "look like the chat name and memory name") Find a Chat's headings stand out from the
-// rows under them: a machine's name in 600, a kind's in capitals, 11px 700; a line over each but the first
+// rows under them: a machine's name 14px in 600, a kind's in capitals, 11px 700; a line over each but the first
 describe("Find a Chat's headings", () => {
   test("a machine's and each kind's heading drawn as headings, a line over each but the first", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900));
@@ -902,11 +902,11 @@ describe("Find a Chat's headings", () => {
     const rows = await page.locator(".quick-input-row").evaluateAll((all) => all.map((r) => {
       const label = getComputedStyle(r.querySelector(".quick-input-label")!);
       const level = r.classList.contains("heading-1") ? 1 : r.classList.contains("heading-2") ? 2 : 0;
-      return `${level} ${label.fontWeight} ${label.textTransform} ${getComputedStyle(r).borderTopWidth}`;
+      return `${level} ${label.fontSize} ${label.fontWeight} ${label.textTransform} ${getComputedStyle(r).borderTopWidth}`;
     }));
-    assert.deepEqual(rows.filter((r) => !r.startsWith("0 ")), ["1 600 none 0px", "2 700 uppercase 1px", "2 700 uppercase 1px", "2 700 uppercase 1px",
-                                                              "1 600 none 1px", "2 700 uppercase 1px"]);
-    assert.ok(rows.filter((r) => r.startsWith("0 ")).every((r) => r === "0 400 none 0px"), rows.join(" | "));
+    const kind = "2 11px 700 uppercase 1px";
+    assert.deepEqual(rows.filter((r) => !r.startsWith("0 ")), ["1 14px 600 none 0px", kind, kind, kind, "1 14px 600 none 1px", kind]);
+    assert.ok(rows.filter((r) => r.startsWith("0 ")).every((r) => r === "0 13px 400 none 0px"), rows.join(" | "));
   });
 });
 
