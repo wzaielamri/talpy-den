@@ -52,8 +52,7 @@ jobs:
 
   # (No job for the Plasma widget or the GNOME extension: they're held after
   # 1.24.1, not published and not kept up, until they come back as thin
-  # add-ons of the app; docs/superpowers/specs/2026-11-20-talpy-den-app-design.md,
-  # "Releases, in order")
+  # add-ons of the app)
 
   # The core (core/): type check (it also fails on a vscode or electron
   # import), its tests; no VS Code, no vendor/ folder

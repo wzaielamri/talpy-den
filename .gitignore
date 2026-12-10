@@ -18,8 +18,7 @@ __pycache__/
 /*.png
 *.log
 
-# Claude Code config/state of any profile (~/.claude, ~/.claude-work,
-# ~/.claude-personal, ...) and local-only instructions
+# Claude Code's config and state, of any profile folder, and local-only instructions
 .claude/
 .claude-*/
 .claude_*/
@@ -28,9 +27,6 @@ CLAUDE.local.md
 
 # GNOME extension build output (gnome/build.sh)
 gnome/build/
-
-# Plan execution scratch (superpowers subagent-driven development: ledger, briefs, reviews)
-.superpowers/
 
 # The core (core/): installed packages and build output
 core/node_modules
