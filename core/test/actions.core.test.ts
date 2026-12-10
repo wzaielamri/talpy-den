@@ -295,20 +295,20 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   qp.type("parser");
   t.mock.timers.tick(300);
   await settle();
-  const lines = () => qp.items.map((i) => i.label);
+  const lines = () => qp.items.map((i) => (i.separator ? "——" : i.label)); // (a separator: a line over the heading under it, ——)
   const button = () => qp.buttons.map((b) => b.tooltip);
   // (the chats show; the folders, with chats found, fold)
-  assert.deepEqual(lines(), ["$(chevron-right) Folders (1)", "$(chevron-down) Chats (1)", "Fix the parser"]);
+  assert.deepEqual(lines(), ["$(chevron-right) Folders (1)", "——", "$(chevron-down) Chats (1)", "Fix the parser"]);
   assert.deepEqual(button(), ["Unfold all"]);
   qp.press(qp.buttons[0]);
-  assert.deepEqual(lines(), ["$(chevron-down) Folders (1)", "$(folder) ~/app", "$(chevron-down) Chats (1)", "Fix the parser"]);
+  assert.deepEqual(lines(), ["$(chevron-down) Folders (1)", "$(folder) ~/app", "——", "$(chevron-down) Chats (1)", "Fix the parser"]);
   assert.deepEqual(button(), ["Fold all"]);
   qp.press(qp.buttons[0]);
-  assert.deepEqual(lines(), ["$(chevron-right) Folders (1)", "$(chevron-right) Chats (1)"]);
+  assert.deepEqual(lines(), ["$(chevron-right) Folders (1)", "——", "$(chevron-right) Chats (1)"]);
   assert.deepEqual(button(), ["Unfold all"]);
   // a heading picked unfolds, and stays where it is
-  qp.accept(qp.items[1]);
-  assert.deepEqual(lines(), ["$(chevron-right) Folders (1)", "$(chevron-down) Chats (1)", "Fix the parser"]);
+  qp.accept(qp.items[2]);
+  assert.deepEqual(lines(), ["$(chevron-right) Folders (1)", "——", "$(chevron-down) Chats (1)", "Fix the parser"]);
   assert.deepEqual([qp.activeItems.map((i) => i.label), qp.keepScrollPosition], [["$(chevron-down) Chats (1)"], true]);
   // closed: nothing opens
   qp.hide();
@@ -503,17 +503,18 @@ test("Find a Chat shows this computer's answer at once and each host's as it com
   };
   const finding = actions.findChat();
   const qp = fake.recorded.quickPicks[0];
-  const lines = () => qp.items.map((i) => i.label);
+  // (a heading: its level, its label and what it found; a separator: a line, ——)
+  const lines = () => qp.items.map((i) => (i.separator ? "——" : i.heading ? `${i.heading} ${[i.label, i.description].filter(Boolean).join(" · ")}` : i.label));
   qp.type("here");
   t.mock.timers.tick(150);
   await settle();
-  assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here one", "Here two", "lab · searching…"]);
+  assert.deepEqual(lines(), ["1 $(chevron-down) This computer · 2 chats", "——", "2 $(chevron-down) Chats (2)", "Here one", "Here two", "lab · searching…"]);
   assert.equal(qp.busy, true, "lab still searching");
-  qp.activeItems = [qp.items[3]]; // (the cursor on Here two)
+  qp.activeItems = [qp.items[4]]; // (the cursor on Here two)
   labAnswers(answer(chat("c9", "On lab")));
   await settle();
-  assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here one", "Here two", "$(chevron-down) lab · 1 chat",
-                             "$(chevron-down) Chats (1)", "On lab"]);
+  assert.deepEqual(lines(), ["1 $(chevron-down) This computer · 2 chats", "——", "2 $(chevron-down) Chats (2)", "Here one", "Here two",
+                             "——", "1 $(chevron-down) lab · 1 chat", "——", "2 $(chevron-down) Chats (1)", "On lab"]);
   assert.deepEqual([qp.busy, qp.activeItems.map((i) => i.label), qp.keepScrollPosition], [false, ["Here two"], true]);
   // new words, both machines answering at once: the old list's line isn't held (the cursor isn't on the new list yet:
   // its first line, as the list is new)
@@ -521,8 +522,8 @@ test("Find a Chat shows this computer's answer at once and each host's as it com
   qp.type("here t");
   t.mock.timers.tick(150);
   await settle();
-  assert.deepEqual(lines(), ["$(chevron-down) This computer · 2 chats", "$(chevron-down) Chats (2)", "Here three", "Here two", "$(chevron-down) lab · 1 chat",
-                             "$(chevron-down) Chats (1)", "Lab two"]);
+  assert.deepEqual(lines(), ["1 $(chevron-down) This computer · 2 chats", "——", "2 $(chevron-down) Chats (2)", "Here three", "Here two",
+                             "——", "1 $(chevron-down) lab · 1 chat", "——", "2 $(chevron-down) Chats (1)", "Lab two"]);
   assert.equal(qp.keepScrollPosition, false);
   assert.ok(!qp.activeItems.some((i) => qp.items.includes(i)), "no line of the new list held");
   qp.hide();

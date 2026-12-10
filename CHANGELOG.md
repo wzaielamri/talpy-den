@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Every change
+
+- **Find a Chat's headings stand out:** each kind of thing found (Folders, Plans, Memories, Chats) is headed in small bold capitals, as VS Code's view sections are, with a line over it; a machine's heading (This computer, an SSH host) shows its name in bold, what it found after it. VS Code's own list draws the line over each heading.
+
 ## 1.29.0 (2026-12-09)
 
 ### Highlights

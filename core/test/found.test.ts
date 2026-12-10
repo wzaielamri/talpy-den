@@ -20,7 +20,7 @@ function answer(chats: number, rest: { projects?: number; plans?: number; memori
 
 // a line as text: "▾ Chats (2)", "chats 0", "note: …"
 function text(line: FoundLine): string {
-  if ("fold" in line) return `${line.open ? "▾" : "▸"} ${line.title}`;
+  if ("fold" in line) return `${line.open ? "▾" : "▸"} ${line.title}${line.about ? ` · ${line.about}` : ""}`;
   if ("note" in line) return `${line.warning ? "warning" : "note"}: ${line.note}`;
   if ("searching" in line) return `… ${line.searching}`;
   return `${line.kind} ${line.source ? `@${line.source} ` : ""}${line.index}`;
@@ -155,6 +155,10 @@ test("Claude's replies on each SSH host: under its own Chats, counted in its hea
   const open = showAll(answers, ["lab"], new Map(), true, replies);
   assert.equal(allShown(answers, ["lab"], open, replies), true);
   assert.ok(foundLines(answers, ["lab"], open, replies).map(text).includes("▾ 1 more in Claude's replies"));
+  // (the headings: each machine's and each kind's (the app draws them so); the line of the rest of Claude's replies
+  // isn't one, a line in Chats)
+  const levels = foundLines(answers, ["lab"], new Map(), replies).flatMap((l) => ("fold" in l ? [`${l.title}: ${l.level}`] : []));
+  assert.deepEqual(levels, ["This computer: source", "Chats (5): kind", "1 more in Claude's replies: more", "lab: source", "Chats (2): kind"]);
 });
 
 test("unfold all shows every source and kind; fold all folds the kinds and leaves the sources open", () => {

@@ -892,6 +892,24 @@ describe("Revoke on the Permissions tab", () => {
   });
 });
 
+// (2026-12-10, the owner: the kinds "look like the chat name and memory name") Find a Chat's headings stand out from the
+// rows under them: a machine's name in 600, a kind's in capitals, 11px 700; a line over each but the first
+describe("Find a Chat's headings", () => {
+  test("a machine's and each kind's heading drawn as headings, a line over each but the first", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?theme=dark&banner=0&dialog=find`);
+    await page.locator(".quick-input-row").first().waitFor({ timeout: 20000 });
+    const rows = await page.locator(".quick-input-row").evaluateAll((all) => all.map((r) => {
+      const label = getComputedStyle(r.querySelector(".quick-input-label")!);
+      const level = r.classList.contains("heading-1") ? 1 : r.classList.contains("heading-2") ? 2 : 0;
+      return `${level} ${label.fontWeight} ${label.textTransform} ${getComputedStyle(r).borderTopWidth}`;
+    }));
+    assert.deepEqual(rows.filter((r) => !r.startsWith("0 ")), ["1 600 none 0px", "2 700 uppercase 1px", "2 700 uppercase 1px", "2 700 uppercase 1px",
+                                                              "1 600 none 1px", "2 700 uppercase 1px"]);
+    assert.ok(rows.filter((r) => r.startsWith("0 ")).every((r) => r === "0 400 none 0px"), rows.join(" | "));
+  });
+});
+
 describe("a spinner on the dashboard's page", () => {
   // (the frames the window drew in ms, timed in the main process: the page's own thread may be busy meanwhile)
   const paintsFor = (ms: number): Promise<number> => app.evaluate(async (_electron, t) => {

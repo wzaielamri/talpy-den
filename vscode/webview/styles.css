@@ -7688,6 +7688,25 @@ button.pane-side-from:hover {
   color: inherit;
 }
 
+/* (a row that heads the rows under it, PickItem heading (Find a Chat's, which fold): 4 px more room over it, under the
+   line over it; a machine's (1) its name in 600, what it found after it as any description; a kind of thing under it
+   (2) as VS Code's view section titles (.pane-header h3.title: 11px, 700, uppercase), so neither reads as a row it
+   heads (the owner, 2026-12-10)) */
+.quick-input-row.heading-1,
+.quick-input-row.heading-2 {
+  padding-top: 4px;
+}
+
+.quick-input-row.heading-1 .quick-input-label {
+  font-weight: 600;
+}
+
+.quick-input-row.heading-2 .quick-input-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
 /* The command menu's (CommandMenu.tsx): a command's key, as VS Code's keybinding label (.monaco-keybinding), and its
    Remove from Recently Used, shown on the row's hover or under the cursor, as VS Code's row actions */
 .command-menu .quick-input-row-lines {

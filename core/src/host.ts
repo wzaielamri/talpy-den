@@ -33,10 +33,12 @@ export type NoticeAnswer = { action: number } | { reply: string } | null;
 // The button a reply field stands in for: it asks for the reply in an input box
 export const REPLY_ACTION = "Reply…";
 
-// A row of a pick list; separator: a heading line, not a choice; icon: a codicon id
+// A row of a pick list; separator: a heading line, not a choice; icon: a codicon id; heading: a choice that heads the
+// rows under it (Find a Chat's, which fold), 1 a machine's, 2 a kind of thing under it: the app draws it as a heading
+// (DialogLayer), VS Code's quick pick as any row
 export interface PickItem {
   label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean;
-  separator?: boolean; icon?: string;
+  separator?: boolean; icon?: string; heading?: 1 | 2;
 }
 export interface PickOptions { title?: string; placeHolder?: string; matchOnDescription?: boolean; matchOnDetail?: boolean; ignoreFocusOut?: boolean }
 export interface InputOptions {

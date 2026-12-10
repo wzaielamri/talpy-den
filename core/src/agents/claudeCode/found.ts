@@ -17,7 +17,9 @@ import { hostLabel } from "../../shared/model";
 export type FoundKind = "projects" | "plans" | "memories" | "chats";
 
 export type FoundLine =
-  | { fold: string; title: string; open: boolean; source: boolean } // a heading: picking it folds or unfolds what's under it
+  // a heading: picking it folds or unfolds what's under it; level: a machine's (its title the machine, about what it
+  // found), a kind of thing found, or the chats found in Claude's replies past the first ones (a line in Chats)
+  | { fold: string; title: string; about?: string; open: boolean; level: "source" | "kind" | "more" }
   | { kind: FoundKind; source: number; index: number } // one thing found: answers[source], its kind, index
   | { kind: "replies"; source: number; index: number } // a chat found in Claude's replies: replies[source].results[index]
   | { note: string; warning: boolean }
@@ -92,8 +94,8 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
     const inReplies = replies[source];
     if (hosts.length) {
       const open = shown(folds, host, "source", answer);
-      const title = (host ? hostLabel(host) : "This computer") + (answer.ok ? ` · ${summary(answer, inReplies)}` : "");
-      lines.push({ fold: `${host}/source`, title, open, source: true });
+      const title = host ? hostLabel(host) : "This computer";
+      lines.push({ fold: `${host}/source`, title, ...(answer.ok ? { about: summary(answer, inReplies) } : {}), open, level: "source" });
       if (!open) return;
     }
     if (!answer.ok) lines.push({ note: answer.message, warning: true });
@@ -110,7 +112,7 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
       const open = shown(folds, host, kind, answer);
       const more = kind === "chats" && answer.more;
       const moreInReplies = !!inReplies?.ok && inReplies.more;
-      lines.push({ fold: `${host}/${kind}`, title: `${label} (${things.length + extra.length}${more || moreInReplies ? "+" : ""})`, open, source: false });
+      lines.push({ fold: `${host}/${kind}`, title: `${label} (${things.length + extra.length}${more || moreInReplies ? "+" : ""})`, open, level: "kind" });
       if (!open) continue;
       things.forEach((_, index) => lines.push({ kind, source, index }));
       if (more) lines.push({ note: "More chats have these words: add a word to narrow it down", warning: false });
@@ -121,7 +123,7 @@ export function foundLines(answers: readonly (FindAnswer | null)[], hosts: reado
       for (const index of extra.slice(0, first)) lines.push({ kind: "replies", source, index });
       const unfolded = folds.get(`${host}/replies`) ?? false;
       if (first < extra.length) {
-        lines.push({ fold: `${host}/replies`, title: `${extra.length - first}${moreInReplies ? "+" : ""} more in Claude's replies`, open: unfolded, source: false });
+        lines.push({ fold: `${host}/replies`, title: `${extra.length - first}${moreInReplies ? "+" : ""} more in Claude's replies`, open: unfolded, level: "more" });
         if (unfolded) for (const index of extra.slice(first)) lines.push({ kind: "replies", source, index });
       }
       if (moreInReplies && (first === extra.length || unfolded))

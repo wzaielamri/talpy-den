@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Find a Chat: a line over each heading (a machine, and each kind of thing found under it), so the kinds stand out
+  from the rows.
+
 ## 1.29.0
 
 ### Added

@@ -1009,10 +1009,17 @@ export class Actions {
     // answers come in (another host's after this computer's)
     const render = (keep?: string, held?: string) => {
       const now = Date.now();
-      const items = foundLines(answers, answerHosts, folds, replies).map((line): Item => {
+      const items = foundLines(answers, answerHosts, folds, replies).flatMap((line, at): Item | Item[] => {
         if ("searching" in line) return { label: line.searching, alwaysShow: true }; // (the box's busy bar moving meanwhile)
-        if ("fold" in line)
-          return { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${line.title}`, alwaysShow: true, fold: line.fold, open: line.open };
+        if ("fold" in line) {
+          const row: Item = { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${line.title}`, description: line.about, alwaysShow: true,
+                              fold: line.fold, open: line.open };
+          if (line.level === "more") return row;
+          // (a machine's heading and each kind's: a line over it, but the first (VS Code's quick pick draws an empty
+          // separator as a line over the row under it, as the app does); the app draws it as a heading, so it stands
+          // out from the rows (the owner, 2026-12-10))
+          return [...(at ? [{ label: "", separator: true }] : []), { ...row, heading: line.level === "source" ? 1 : 2 }];
+        }
         if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true };
         const host = line.source ? answerHosts[line.source - 1] : undefined;
         if (line.kind === "replies") {

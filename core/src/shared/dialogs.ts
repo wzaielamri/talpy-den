@@ -10,8 +10,11 @@
 
 import type { NewChatAnswer, NewChatForm } from "./newChat";
 
-// A row of a pick list (host.ts PickItem as it shows): separator, a heading line, not a choice; icon, a codicon id
-export interface DialogItem { label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean; separator?: boolean; icon?: string }
+// A row of a pick list (host.ts PickItem as it shows): separator, a heading line, not a choice; icon, a codicon id;
+// heading, a choice drawn as a heading (1 a machine's, 2 a kind of thing under it)
+export interface DialogItem {
+  label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean; separator?: boolean; icon?: string; heading?: 1 | 2;
+}
 
 // A button in a pick list's title bar: icon, a codicon id; index, the number Dialogs gave the caller's button the first
 // time it was set (the same each time it's set again), which dialogButton names

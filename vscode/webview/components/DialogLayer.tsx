@@ -470,7 +470,8 @@ function Row({ p, s, index, heading, border }: { p: PickOpen; s: Shown; index: n
   const description = item.description ? shownText(item.description).text : "";
   const detail = item.detail ? shownText(item.detail).text : "";
   return (
-    <div class={"quick-input-row" + (active ? " active" : "") + (detail ? " with-detail" : "") + (border ? " heading-border" : "")}
+    <div class={"quick-input-row" + (active ? " active" : "") + (detail ? " with-detail" : "") + (border ? " heading-border" : "")
+      + (item.heading ? ` heading-${item.heading}` : "")}
       id={partId(p.d, `row-${index}`)} data-index={index} role="option" aria-selected={p.d.many ? ticked : active}
       onClick={() => s.clicked(p, index)}>
       {p.d.many ? <span class={"quick-input-check" + (ticked ? " on" : "")} aria-hidden="true">{ticked ? <Icon name={TICK} /> : null}</span> : null}
