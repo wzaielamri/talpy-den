@@ -25,6 +25,10 @@ __pycache__/
 .claude.json
 CLAUDE.local.md
 
+# Planning notes written by local tools (superpowers' specs, plans and brainstorming files): they stay local
+docs/superpowers/
+.superpowers/
+
 # GNOME extension build output (gnome/build.sh)
 gnome/build/
 
