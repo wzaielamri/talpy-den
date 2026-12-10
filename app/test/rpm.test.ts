@@ -22,7 +22,7 @@ import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStar
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
-const RELEASE_2 = path.join(ROOT, "core", "systemd"); // (core/systemd's units, install.sh's templates)
+const CORE_UNITS = path.join(ROOT, "core", "systemd"); // (core/systemd's units, install.sh's templates)
 const BUILT = path.join(APP, "build", "systemd"); // (the rpm's, as the app's build wrote them)
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
@@ -127,8 +127,8 @@ test("the build puts the poses beside the core's code", () => {
 });
 
 test("the units are core/systemd's but for ExecStart's paths and the Environment line", () => {
-  assert.equal(read(path.join(BUILT, SOCKET)), read(path.join(RELEASE_2, SOCKET)), "the socket unit is core/systemd's as it is");
-  const template = read(path.join(RELEASE_2, SERVICE)).split("\n");
+  assert.equal(read(path.join(BUILT, SOCKET)), read(path.join(CORE_UNITS, SOCKET)), "the socket unit is core/systemd's as it is");
+  const template = read(path.join(CORE_UNITS, SERVICE)).split("\n");
   const built = read(path.join(BUILT, SERVICE)).split("\n");
   // the Environment line, under [Service], is the one line more
   const added = built.indexOf("Environment=ELECTRON_RUN_AS_NODE=1");
@@ -258,7 +258,7 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.equal(fileOf("/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml"), read(path.join(APP, "build", "metainfo", "org.wzaielamri.talpyden.app.metainfo.xml")));
   // its units are the app's build's, and ExecStart's paths are the rpm's own files
   assert.equal(fileOf(`/usr/lib/systemd/user/${SERVICE}`), read(path.join(BUILT, SERVICE)));
-  assert.equal(fileOf(`/usr/lib/systemd/user/${SOCKET}`), read(path.join(RELEASE_2, SOCKET)));
+  assert.equal(fileOf(`/usr/lib/systemd/user/${SOCKET}`), read(path.join(CORE_UNITS, SOCKET)));
   for (const file of execStart(fileOf(`/usr/lib/systemd/user/${SERVICE}`))) assert.ok(files.includes(file), `ExecStart's ${file} is in the rpm`);
   // each file readable by every user (the app, its core and its units run as the user), whatever the modes were
   const entries = ok("rpm", ["-qp", "--queryformat", "[%{FILEMODES:perms} %{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES}\n]", rpm]).split("\n").filter(Boolean);

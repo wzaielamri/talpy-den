@@ -1,4 +1,4 @@
-// The app's global shortcut (release 3b), as the Plasma widget's keyboard shortcut: the setting Shortcut key
+// The app's global shortcut, as the Plasma widget's keyboard shortcut: the setting Shortcut key
 // (Notifications; Ctrl+Alt+Shift+C unless set, VS Code's key for Go to the Chat That Needs You; "" none) registered
 // with Electron's globalShortcut once the dashboard has first shown and the app's first start is over, its summary
 // closed (main.ts: at once for a start that shows it, done already; for one in the tray, the autostart entry's at login,

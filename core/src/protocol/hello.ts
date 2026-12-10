@@ -5,7 +5,7 @@
 // What a client subscribes to: each kind of client gets a session, the whole state through its pages, then the
 // changes. Its hello says so with subscribe: ["session"], so later subscriptions aren't a PROTOCOL bump. client is
 // the kind of window: "vscode" or "app" (the desktop app), the protocol the same
-// for both; the summary-only desktop parts come in there too.
+// for both.
 
 import type { Disposable } from "../events";
 import type { WindowFolder } from "../host";

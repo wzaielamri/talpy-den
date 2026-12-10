@@ -29,24 +29,24 @@
 // has first shown (a start in the tray: once you bring it up, so Plasma's question isn't
 // asked at login), again as the setting changes, and let go first as the app quits; pressed, it goes to the chat that
 // needs you through the tray's runner, or shows or hides the dashboard as a tray click (Shortcut goes to chat off).
-// The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
+// The app's colours follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
 // VS Code's settings and is told each change of the desktop (nativeTheme's "updated", read as VS Code reads it on Linux:
-// desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark, release 4); each change re-themes every
+// desktopOf) and of the Color theme setting (colorTheme: Default, Light or Dark); each change re-themes every
 // open window (setAppTheme) and tells the pages (the host's appTheme). The tray's icon is in its state's colour (the
 // Tray icon setting's Colored, the default: the Plasma style's), as the Plasma widget's, or with Plain the panel's
 // colours' (the core's PanelWatch: the Plasma style's on KDE, tray.ts); Talpy glances there while a chat works, not
 // while the screen is locked.
 // The app's windows draw their own title bar, in the app's theme, unless the Title bar setting says the desktop's
-// (titleBar.ts, release 4): read before any window, and each change taken by the windows made after it (the
+// (titleBar.ts): read before any window, and each change taken by the windows made after it (the
 // dashboard's, the next time it opens: AppPages.restyled).
 // On KDE a KWin script (the core's windowPlaces.ts) tells the app which of its windows nobody sees, through the app's
-// own name on the session bus (release 3b, kwin.ts: minimized by KWin, on another desktop, Show Desktop, covered all
+// own name on the session bus (kwin.ts: minimized by KWin, on another desktop, Show Desktop, covered all
 // over), and those draw nothing; on Plasma's Wayland it also puts the app's windows back where they were as they show
-// again (release 4): the dashboard brought back from the tray, and a window show() maps anew. Loaded as the app starts
+// again: the dashboard brought back from the tray, and a window show() maps anew. Loaded as the app starts
 // (the bus name first: none on GNOME, nor on X11 without the bus), again when KWin comes back (the tray's watch of the
 // bus says), unloaded as it quits.
-// The chat area (Task 19b) is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
-// size (AppPages.setView), from the start and on each change. Its tiles (Task 19c) are AppTiles' surfaces in the
+// The chat area is kept by the core's AreaKeeper in the app's state; its view sets the dashboard's window's
+// size (AppPages.setView), from the start and on each change. Its tiles are AppTiles' surfaces in the
 // dashboard's page, made with AppChats, which hands them a chat's tile page and shares a chat's draft between its places.
 // TALPY_DEN_APP_OFFSCREEN=1 (the smoke tests only): globalThis.talpyDenTest =
 // { session, tray, pages, chats, tiles, cancelled }.

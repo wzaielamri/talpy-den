@@ -139,9 +139,9 @@ function rpmFiles() {
   const units = join("build", "systemd");
   rmSync(units, { recursive: true, force: true });
   mkdirSync(units, { recursive: true });
-  const release2 = join("..", "core", "systemd");
-  write(join(units, "talpy-den-core.socket"), readFileSync(join(release2, "talpy-den-core.socket")));
-  const template = readFileSync(join(release2, "talpy-den-core.service"), "utf8");
+  const coreUnits = join("..", "core", "systemd");
+  write(join(units, "talpy-den-core.socket"), readFileSync(join(coreUnits, "talpy-den-core.socket")));
+  const template = readFileSync(join(coreUnits, "talpy-den-core.service"), "utf8");
   if ((template.match(/^ExecStart=.*@NODE@.*@CORE@.*$/gm) ?? []).length !== 1 || !/^\[Service\]$/m.test(template)) {
     throw new Error("core/systemd/talpy-den-core.service: no [Service] with one ExecStart naming @NODE@ and @CORE@");
   }

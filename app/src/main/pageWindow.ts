@@ -15,13 +15,13 @@
 //   minimize event there: electron.d.ts), so a window shown whose document is hidden counts as unseen too (a new
 //   document is seen till it says). In the smoke tests (OFFSCREEN) show() and hide() say what the window manager would:
 //   shown and focused, the window that had the focus told it lost it; or neither (an offscreen document isn't asked).
-// - And as KWin says (release 3b, Task 33: kwin.ts AppKWin, viewed's kwinSeen): a window KWin says nobody sees
+// - And as KWin says (kwin.ts AppKWin, viewed's kwinSeen): a window KWin says nobody sees
 //   (minimized by KWin, on another desktop, hidden by Show Desktop, covered all over by other windows) isn't visible,
 //   so its page draws nothing and nothing's read for it, as when it's hidden; null, KWin said nothing (or its word was
 //   lost): seen. A window shown is a new one for KWin (Chromium makes its toplevel anew as it shows it): seen till KWin
 //   says otherwise. Each window shown is told (windowsShown: AppKWin finds which of KWin's windows it is by its title),
 //   and the app's windows shown now are mappedWindows().
-// - Its place (release 3b, Task 36: WindowPlace, given by its owner: the dashboard's, a chat window's by its chat), kept
+// - Its place (WindowPlace, given by its owner: the dashboard's, a chat window's by its chat), kept
 //   across restarts in the app's state (core's placesKept.ts, one per state file: placesOf): on Wayland AppKWin answers
 //   KWin's script with it as KWin gets the window, and keeps where KWin says it went (kwin.ts); a chat window with none
 //   goes beside the dashboard (dashboardBounds: the dashboard's window while it's shown, not minimized, maximized or
@@ -33,8 +33,8 @@
 //   app hid and shows again where KWin had it, the dashboard brought back from the tray too). While one of the app's
 //   windows has the focus (Open side by side from a chat's window, a
 //   chat opened from the dashboard), focus() alone: Chromium asks the compositor by xdg-activation, with the token of
-//   that focused window's last input, which KWin grants; and the window stays where it is (release 4, the owner: "keep
-//   the main app in its place"). Should it not be granted, the window stays where it is, unfocused, never moved
+//   that focused window's last input, which KWin grants; and the window stays where it is.
+//   Should it not be granted, the window stays where it is, unfocused, never moved
 //   (remapsOnShow). A window minimized by its own title bar (GNOME: Electron knows it), restored and mapped anew: Wayland
 //   has no request to unminimize. On X11, restore() and focus() do.
 // - On GNOME with Wayland (useActivation), a show that comes from a click on the tray (its icon or a menu item:

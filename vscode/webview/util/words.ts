@@ -2,8 +2,7 @@
 // editor tabs, its terminals): VS Code's are today's, word for word, and the app's never name VS Code as where you
 // are (a host's memory or plan names it as the program it's handed to) nor what only VS Code has. What VS Code is
 // to both, a program a chat or a comparison is handed to, stays in the pages as it is (vscode/test/words.test.ts
-// lists those). The core's words are core/src/clientWords.ts's. (The app's status item may bring the
-// default account's usage back into defaultTip and defaultChange.)
+// lists those). The core's words are core/src/clientWords.ts's.
 
 import type { Shell } from "./shell";
 

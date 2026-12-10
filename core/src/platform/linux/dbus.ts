@@ -1,6 +1,5 @@
 // The session bus's wire, with no dependency: a Unix socket, D-Bus's login and its messages, as much of them as the
-// app's own name on the bus needs (appBus.ts; a later D-Bus interface for the panel icon and GNOME can build on
-// it), and a desktop notification with KDE's reply field (notifications.ts). The rest of the core reaches the bus
+// app's own name on the bus needs (appBus.ts), and a desktop notification with KDE's reply field (notifications.ts). The rest of the core reaches the bus
 // through gdbus (notifications.ts, lock.ts, trayWatch.ts): this is for a name the app owns and answers on, and for a
 // call whose answers come to the connection that made it, after it (Plasma sends a notification's reply to the
 // connection that showed it alone), which a gdbus process can't do.
