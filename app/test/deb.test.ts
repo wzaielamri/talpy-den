@@ -320,7 +320,8 @@ function payload(deb: string): string {
   if (unpacked) return unpacked;
   const into = path.join(temp, "payload");
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'dpkg-deb --fsys-tarfile "$2" | tar -x -C "$1" ./opt/talpy-den/talpy-den ./opt/talpy-den/resources/apparmor-profile ./usr/lib/systemd/user ./usr/share/applications',
+  ok("sh", ["-c", 'dpkg-deb --fsys-tarfile "$2" | tar -x -C "$1" ./opt/talpy-den/talpy-den ./opt/talpy-den/resources/apparmor-profile ./usr/lib/systemd/user ./usr/share/applications' +
+    ' ./usr/share/metainfo',
     "sh", into, deb]);
   return (unpacked = into);
 }
