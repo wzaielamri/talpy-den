@@ -332,7 +332,7 @@ def raise_window_gnome(want):
 def find_session(home, extra_dirs, session_id, profile_dir=None):
     """(profile, live session entry or None, job record or None, job id or None).
 
-    profile_dir (e.g. ".claude-work") limits the search to one profile: a chat
+    profile_dir (e.g. ".claude-NAME") limits the search to one profile: a chat
     shared across profiles has the same id in each."""
     every = td.discover_profiles(home, extra_dirs)
     profiles = [p for p in every if not profile_dir or td.matches_profile(p, profile_dir)]
@@ -1521,7 +1521,7 @@ NO_TASK = Task()
 
 def new_chat(home, extra_dirs, dirname, folder=None, task=NO_TASK):
     """Open a terminal with a new interactive chat on one profile (e.g.
-    .claude-work); with a task, that's its first prompt, sent at once."""
+    .claude-NAME); with a task, that's its first prompt, sent at once."""
     profiles = td.discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if td.matches_profile(p, dirname)), None)
     if profile is None:

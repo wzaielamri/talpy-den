@@ -1452,7 +1452,7 @@ Window {
     property var seenKeys: null
     property int unseen: 0
 
-    // Since you last looked (A9): what the chat did since a Talpy Chat window last showed it, or since
+    // Since you last looked: what the chat did since a Talpy Chat window last showed it, or since
     // your last message (pane.py --away: turns.Away), one line over the list's bottom (AwayLine.qml:
     // made only then) when the window shows it, at first or again. pane.py keeps how far a window
     // showed each chat (--seen: the newest item time it took, with each read, before its wait); the

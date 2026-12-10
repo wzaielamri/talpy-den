@@ -3157,7 +3157,7 @@ def place_hook(home, kind="relay", source=None):
 # Claude's ends asking you something, and Talpy Chat shows it as the first
 # chip. Off by default for many accounts (a flag of Claude's own, and off
 # near a usage limit): this turns it on for that chat alone (Claude Code
-# 2.1.318, live-checked: research Q4)
+# 2.1.318, live-checked)
 PREDICT_ENV = {"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "true"}
 
 

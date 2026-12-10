@@ -120,7 +120,7 @@ AWAY_FILES = 8            # file names an answer lists (fileCount says how many)
 
 
 class Away:
-    """What a chat did since you last looked (A9, pane.py --conversation
+    """What a chat did since you last looked (pane.py --conversation
     --away), followed entry by entry in conversation_items: since a Talpy
     Chat window last showed it (seen: talpy_den.seen_mark, ms on the clock
     of the computer it runs on; 0 if never), or since your last message when

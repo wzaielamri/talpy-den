@@ -15,7 +15,7 @@ started anywhere:
   the turn;
 - picture paths a reply names that are there.
 
-(ExitPlanMode's plan is A11's card: AskedCard, already shown in the Chat tab.)
+(ExitPlanMode's plan is AskedCard's card, already shown in the Chat tab.)
 
 Folded, only a name and a size are known: from the transcript, else one stat
 per file at each read (Collector.place; the same file once). Unfolded, the

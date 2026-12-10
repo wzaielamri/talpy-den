@@ -1,5 +1,5 @@
 // Deep Dig: Talpy digs straight down through the ground, what's buried comes
-// up at him, and you steer him round it (design: 2026-11-19-deep-dig-design).
+// up at him, and you steer him round it.
 // A scored game (Scored, scored.mjs): the stage grows (STAGE_GU), the first
 // touch with something ends it (how deep, the best, a press digs again), a
 // cookie is worth BONUS metres more.
@@ -83,7 +83,7 @@ const ROCKS = { topsoil: ['pebble', 'stone'], clay: ['pebble', 'bottle', 'stone'
 const LONG = { topsoil: ['root'], clay: ['pipe', 'root'], rock: [] };
 const DECORS = { topsoil: ['speck', 'speck', 'worm'], clay: ['speck', 'worm'], rock: ['speck', 'crystal'] };
 const POSES = {
-    // (happy at it, the owner's wish: his eyes open, an open smile, rosy cheeks)
+    // (happy at it: his eyes open, an open smile, rosy cheeks)
     dig: () => ({ depth: 'out', hole: 0, arms: 'scoop', eyes: 'open', mouth: 'open', blush: 1, plume: 'bob', tail: 'wag' }),
     bump: () => ({ depth: 'out', hole: 0, body: 'shake', eyes: 'squint', mouth: 'o', plume: 'wild', tail: 'droop',
                    fx: [['sparkle', 26, 14, { dy: -6 }], ['sparkle', 38, 12, { dy: -6, delay: 0.15 }]] })
