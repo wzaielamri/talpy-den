@@ -1,8 +1,8 @@
 // The session bus's wire, with no dependency: a Unix socket, D-Bus's login and its messages, as much of them as the
-// app's own name on the bus needs (appBus.ts), and a desktop notification with KDE's reply field (notifications.ts). The rest of the core reaches the bus
-// through gdbus (notifications.ts, lock.ts, trayWatch.ts): this is for a name the app owns and answers on, and for a
-// call whose answers come to the connection that made it, after it (Plasma sends a notification's reply to the
-// connection that showed it alone), which a gdbus process can't do.
+// app's own name on the bus needs (appBus.ts), and a desktop notification with KDE's reply field (notifications.ts).
+// The rest of the core reaches the bus through gdbus (notifications.ts, lock.ts, trayWatch.ts): this is for a name
+// the app owns and answers on, and for a call whose answers come to the connection that made it, after it (Plasma
+// sends a notification's reply to the connection that showed it alone), which a gdbus process can't do.
 // - busAddress: the first unix:path= or unix:abstract= entry of DBUS_SESSION_BUS_ADDRESS's ;-list (its guid= and other
 //   keys ignored, %XX undone); unset, $XDG_RUNTIME_DIR/bus, as libdbus and GDBus have it. Any other transport (tcp:,
 //   nonce-tcp:, unixexec:, …) is never used: the app opens no network port and runs nothing to reach the bus.
