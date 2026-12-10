@@ -7,6 +7,11 @@
 - Find a Chat: under a machine's heading (its icon after the chevron), the kinds are a step in and what's found under
   each kind two, so each machine's part stands apart.
 - A chat's ±N stays highlighted while it works, until you mark its changes reviewed.
+- Talpy Chat's find (Ctrl+F) searches the whole chat: its count has the matches further back than what's loaded, and
+  Enter loads back to each one.
+- Coming back to a chat that did more than 120 items since you last looked: Talpy Chat loads back to where you left
+  off (up to 2000 items), so the New since line and every step since show without Show earlier.
+- The tasks and agents lines under Talpy Chat's header sit closer together.
 
 ### Added
 

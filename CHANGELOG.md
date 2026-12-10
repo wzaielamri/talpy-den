@@ -6,6 +6,9 @@
 - **The title bar's search box is in the window's middle:** Find a Chat opens where every other pick list does, and as wide, so they line up (the app).
 - **±N stays highlighted while a chat works:** until you mark its changes reviewed, not only once it has finished.
 - **A chat's changes on an SSH host or in a container open in VS Code too:** the Review tab's **Open all in VS Code** and each file's **Diff** compare them on that machine and show them in the VS Code window connected to it, where the files are, so you can edit them there. That window comes up, or one opens in the chat's folder once you say yes.
+- **Find in a chat searches the whole chat:** Ctrl+F counts the matches in what isn't loaded yet too, further back than **Show earlier**, and Enter goes on to them, loading back to each one. Before, it searched only what was loaded.
+- **Coming back to a long run shows all of it:** when a chat did more than the 120 newest items since you last looked, Talpy Chat loads back to where you left off (up to 2000 items), so the *New since* line and every step since are there without **Show earlier**.
+- **The tasks and agents lines sit closer together** under Talpy Chat's header.
 
 ## 1.29.1 (2026-12-10)
 

@@ -1393,6 +1393,53 @@ test("a chat in a tile and in its window is read once for both, while either sho
   }
 });
 
+// (the owner, 2026-12-10: "when it is longer than 120 it got hidden and i need to click on show all to find that thin
+// line") Shown again after more than LIMIT items: pane.py --away reads back to where you left it, and that place wants
+// the longer read from then on (its answer's stamp is for it), till Latest
+test("a chat shown again after more than the first read's items: read back to where you left it, till Latest", async () => {
+  const fake = new FakeHost({ client: "app" });
+  fake.set("chatOpensIn", "window");
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => {
+      asked.push(args);
+      if (args.includes("--wait")) return { ok: true, unchanged: true };
+      const limit = args.includes("--away") ? 480 : Number(args[args.indexOf("--limit") + 1]);
+      return { ok: true, items: [{ kind: "you", key: "u1", text: "go", at: NOW }], more: true, stamp: `${asked.length}:1/${limit}`,
+               ...(args.includes("--away") ? { away: { since: NOW - 600000, stepKey: "t50" }, limit } : {}) };
+    },
+  } as unknown as Backend;
+  const state = demoState(NOW);
+  const live = new Emitter<{ changed: string[] }>();
+  const dash = {
+    opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: live.event, liveHook: true, moreRecentChat: () => null,
+  } as unknown as Dashboard;
+  const actions = { canMoveToClaudeCode: () => false, demoOnly: () => false } as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+  const reads = () => asked.filter((a) => a[0] === "--conversation" && !a.includes("--wait"));
+  const limitOf = (a: string[]) => a[a.indexOf("--limit") + 1];
+  try {
+    panes.open(chatRefOf(row));
+    const window = surfaces.opened[0];
+    window.say({ type: "ready" });
+    await tick();
+    assert.deepEqual([reads()[0].includes("--away"), reads()[0].includes("--catch-up"), limitOf(reads()[0])], [true, true, "120"]);
+    assert.deepEqual(window.of("conversation").map((m) => (m.answer as { stamp?: string }).stamp), ["1:1/480"], "shown: read for it");
+    assert.equal(window.of("away").length, 1);
+    live.fire({ changed: [row.sessionId] });
+    await tick();
+    assert.equal(limitOf(reads().at(-1)!), "480", "read that far back from then on");
+    window.say({ type: "latest" });
+    await tick();
+    assert.equal(limitOf(reads().at(-1)!), "120", "till Latest");
+  } finally {
+    panes.dispose();
+  }
+});
+
 // (the 22 review) Each place keeps its own scroll: a bookmark one of them reaches for (--reach) goes there alone, the
 // other getting the same conversation without where to go, and so does a place that opens after it; Show earlier is
 // read for both, but Latest in one leaves the history the other still shows (each place wants its own length, read at

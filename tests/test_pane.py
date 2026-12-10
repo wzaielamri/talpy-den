@@ -4653,6 +4653,41 @@ class AwayTests(PaneFixture):
             td.mark_seen(self.cache, new, "", 4000)
         self.assertEqual(set(td.load_seen(self.cache)), {td.review_key(SID, "gpu"), new})
 
+    def test_back_to_where_you_left_it(self):
+        # (the owner, 2026-12-10: "when it is longer than 120 it got hidden and i need to click on show all to find
+        # that thin line") More than PANE_ITEMS since a window last showed it: read back to there, the limit grown
+        # as Show earlier grows it, the first step since with REACH_ABOVE above it
+        t = self.now - 10000
+        steps = [e for k in range(300) for e in (tool_use(f"t{k}", "Read", {"file_path": f"/x{k}"}, t + k, f"m{k}"),
+                                                 tool_result(f"t{k}", t + k + 0.5))]
+        self.chat(dict(prompt("go", t - 1, cwd=str(self.folder)), uuid="u0"), *steps,
+                  text_reply("Done.", t + 400, "m-end", "end_turn"))
+        td.mark_seen(self.cache, SID, "", int((t + 49.7) * 1000))
+        # (Plasma's Talpy Chat, which doesn't take another limit: as ever)
+        plasma = self.cli("--conversation", SID, "--away")
+        self.assertEqual((plasma["away"]["stepKey"], "limit" in plasma, len(plasma["items"])), ("t50", False, 120))
+        with mock.patch.object(pane, "PANE_TAIL_BYTES", 20000):   # (not in the first read)
+            got = self.cli("--conversation", SID, "--away", "--catch-up")
+        self.assertEqual((got["away"]["stepKey"], got["away"]["partial"], got["limit"], len(got["items"])), ("t50", False, 480, 302))
+        self.assertTrue(got["stamp"].endswith("/480"))
+        keys = [i["key"] for i in got["items"]]
+        self.assertGreaterEqual(keys.index("t50"), pane.REACH_ABOVE)
+        # (the next look, at that limit, is the same answer)
+        self.assertEqual(self.cli("--conversation", SID, "--limit", "480", "--if-changed", got["stamp"]),
+                         {"ok": True, "unchanged": True})
+        # where it was shown, or without --away: as ever
+        self.assertEqual(self.cli("--conversation", SID, "--away", "--catch-up", "--limit", "480")["limit"], 480)
+        self.assertNotIn("limit", self.cli("--conversation", SID, "--catch-up"))
+        td.mark_seen(self.cache, SID, "", int((t + 250.7) * 1000))
+        got = self.cli("--conversation", SID, "--away", "--catch-up")
+        self.assertEqual((got["away"]["stepKey"], got["limit"]), ("t251", 120))
+        # further back than the most it shows: as ever (Since you last looked's click goes there)
+        (self.cache / td.SEEN).unlink()
+        td.mark_seen(self.cache, SID, "", int((t + 9.7) * 1000))
+        with mock.patch.object(pane, "PANE_ITEMS_MAX", 200), mock.patch.object(pane, "PANE_TAIL_BYTES", 20000):
+            got = self.cli("--conversation", SID, "--away", "--catch-up")
+        self.assertEqual((got["away"]["partial"], got["limit"], len(got["items"])), (True, 120, 120))
+
     def test_read_from_further_on(self):
         away = turns.Away(1000)
         away.entry(5000)
@@ -4667,7 +4702,7 @@ class AwayTests(PaneFixture):
         self.assertFalse(away.result(10 ** 9, whole=False)["partial"])
 
     def test_the_usage_says_so(self):
-        self.assertIn("[--suggest] [--reach KEY] [--seen MS] [--away]", pane.__doc__)
+        self.assertIn("[--suggest] [--reach KEY] [--seen MS] [--away] [--catch-up]", pane.__doc__)
 
 
 class ContextAndTurnTests(PaneFixture):

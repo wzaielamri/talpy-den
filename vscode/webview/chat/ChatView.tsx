@@ -1380,6 +1380,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setAway(m.away);
         setNewSince((was) => newSinceOf(m.away, was));
       }
+      else if (m.type === "findAll") {   // (the find bar's matches in what it doesn't show: the newest ask's alone)
+        if (m.id === farAsk.current) setFar((was) => (was ? { ...was, before: m.before, after: m.after, done: m.done } : was));
+      }
       else if (m.type === "prefill") {   // (a new chat's box: Continue in a new chat's note, to read and send)
         setText(m.text);
         window.setTimeout(() => reply.current?.focus(), 0);
@@ -2403,20 +2406,33 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
   // Search (Ctrl+F): what the tab shows, found a slice at a time (find.mjs findIn: at most ~4 ms
   // at once), again as the chat is read again (Show earlier: more to search), its count in the bar;
-  // the list moves only when you go to a match, and a match in what's folded unfolds it first
+  // the list moves only when you go to a match, and a match in what's folded unfolds it first.
+  // The whole chat (2026-12-10, the owner: "i would expect it to go beyond the shown messages and go
+  // also before"): the matches in what it doesn't show, before its first item (and in the past view
+  // after its last), found by the core (chatFind.ts: read as the past view reads, searched the same),
+  // counted with these in the chat's order; one of them gone to: read back to it, as a bookmark is
   const [find, setFind] = useState({ open: false, query: "" });
   // (of: the items searched, as shown then)
   const [found, setFound] = useState<{ hits: FindHit[]; done: boolean; query: string; of?: PaneItem[] }>({ hits: [], done: true, query: "" });
-  const [findAt, setFindAt] = useState(-1);
+  const [findOn, setFindOn] = useState<FindHit | null>(null);   // (the one gone to)
   const [findGo, setFindGo] = useState(0);         // (a step: the list goes to it once it's drawn)
   const [markAgain, setMarkAgain] = useState(0);   // (scrolled: the rows near the view now)
   const findHit = useRef<FindHit | null>(null);    // (the one gone to: found again as the chat is read again)
   const findInput = useRef<HTMLInputElement>(null);
   const markTimer = useRef(0);
   const onSteps = tab === "steps";
+  // (the whole chat's: the core's answer to the newest ask, farAsk; farTo: one in what isn't shown, gone to)
+  const [far, setFar] = useState<{ query: string; steps: boolean; before: FindHit[]; after: FindHit[]; done: boolean } | null>(null);
+  const farAsk = useRef(0);
+  const farLive = useRef(false);   // (asked, not let go since)
+  const farTo = useRef<FindHit | null>(null);
+  const goFind = (h: FindHit | null) => {
+    findHit.current = h;
+    setFindOn(h);
+  };
   useEffect(() => {
-    findHit.current = null;
-    setFindAt(-1);
+    goFind(null);
+    farTo.current = null;
   }, [find.query]);
   useEffect(() => {
     if (!find.open || !find.query) {
@@ -2436,36 +2452,78 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         timer = window.setTimeout(slice, 0);
         return;
       }
-      const was = findHit.current;
-      const at = was ? hits.findIndex((h) => h.key === was.key && h.n === was.n) : -1;
-      if (at < 0) findHit.current = null;
       setFound({ hits, done: true, query: find.query, of: shownItems });
-      setFindAt(at);
+      // (one further back gone to, read back to now: to it)
+      const to = farTo.current, there = to ? hits.find((h) => h.key === to.key && h.n === to.n) : undefined;
+      if (there) {
+        farTo.current = null;
+        toHit(there);
+      }
     };
     timer = window.setTimeout(slice, 0);
     return () => window.clearTimeout(timer);
   }, [find.open, find.query, shownItems, onSteps]);
+  // (what it doesn't show: before the first item it has, when there's more before it; after the last, in the past view
+  // with more after it. The core's search asked a moment after the words or what's shown change; none: let go)
+  const findable = (it: PaneItem | undefined) => !!it && it.kind !== "made";
+  const farFirst = more ? String(items.find(findable)?.key ?? "") : "";
+  const farLast = past?.later ? String([...items].reverse().find(findable)?.key ?? "") : "";
+  useEffect(() => {
+    if (!find.open || !find.query || !conversation || (!farFirst && !farLast)) {
+      setFar(null);
+      if (farLive.current) post({ type: "findAll", id: ++farAsk.current, query: "" });
+      farLive.current = false;
+      return undefined;
+    }
+    farLive.current = true;
+    const id = ++farAsk.current, query = find.query, steps = onSteps;
+    setFar((was) => (was && was.query === query && was.steps === steps ? { ...was, done: false } : { query, steps, before: [], after: [], done: false }));
+    const t = window.setTimeout(() => post({ type: "findAll", id, query, steps, first: farFirst, last: farLast }), 200);
+    return () => window.clearTimeout(t);
+  }, [find.open, find.query, onSteps, farFirst, farLast, conversation]);
+  // (every match: those before what it shows, its own, those after, each once)
+  const shownKeys = useMemo(() => new Set(shownItems.map((it) => String(it.key))), [shownItems]);
+  const farOn = !!far && far.query === find.query && far.steps === onSteps;
+  const farBefore = useMemo(() => (farOn ? far!.before.filter((h) => !shownKeys.has(h.key)) : []), [farOn, far, shownKeys]);
+  const hitsAll = useMemo(() => {
+    const after = farOn ? far!.after.filter((h) => !shownKeys.has(h.key)) : [];
+    return farBefore.length || after.length ? [...farBefore, ...found.hits, ...after] : found.hits;
+  }, [farOn, far, farBefore, found.hits, shownKeys]);
+  const findAt = useMemo(() => (findOn ? hitsAll.findIndex((h) => h.key === findOn.key && h.n === findOn.n) : -1), [findOn, hitsAll]);
+  const findDone = found.done && (!farOn || far!.done);
   const stepFind = (back: boolean) => {
     const el = list.current;
-    if (!el || !found.hits.length) return;
-    let i = findStep(found.hits, findAt, back, viewOf(el, shownItems));
-    if (findAt < 0) {   // (the first step, in a long item at the view's edge: from the first match below its top, or going
-      const hits = found.hits, key = hits[i].key;   // back, the last one above its end; one folded away counts as below)
-      const ranges = rangesIn(rowsOf(el, key), find.query, 2000), view = el.getBoundingClientRect();
-      let k = i;
-      for (; k >= 0 && k < hits.length && hits[k].key === key; k += back ? -1 : 1) {
-        const r = hits[k].hidden ? null : ranges[hits[k].n]?.getBoundingClientRect();
-        if (back ? !!r && r.top <= view.bottom : !r || r.bottom >= view.top) break;
-      }
-      i = k >= 0 && k < hits.length && hits[k].key === key ? k : (k + hits.length) % hits.length;
+    if (!el || !hitsAll.length) return;
+    if (findAt >= 0) return toHit(hitsAll[findStep(hitsAll, findAt, back, viewOf(el, shownItems))]);
+    // (the first step: from where you read, among what it shows; past its first or last match, on to those it doesn't
+    // show that way, else round)
+    const hits = found.hits, view = viewOf(el, shownItems), index = (key: string) => view.order.get(key) ?? -1;
+    let i = -1;
+    if (back) for (let k = hits.length - 1; k >= 0 && i < 0; k--) i = index(hits[k].key) <= view.last ? k : -1;
+    else i = hits.findIndex((h) => index(h.key) >= view.first);
+    const nb = farBefore.length;
+    if (i < 0) return toHit(hitsAll[back ? (nb > 0 ? nb - 1 : hitsAll.length - 1) : (nb + hits.length < hitsAll.length ? nb + hits.length : 0)]);
+    // (in a long item at the view's edge: from the first match below its top, or going back, the last one above its
+    // end; one folded away counts as below)
+    const key = hits[i].key;
+    const ranges = rangesIn(rowsOf(el, key), find.query, 2000), box = el.getBoundingClientRect();
+    let k = i;
+    for (; k >= 0 && k < hits.length && hits[k].key === key; k += back ? -1 : 1) {
+      const r = hits[k].hidden ? null : ranges[hits[k].n]?.getBoundingClientRect();
+      if (back ? !!r && r.top <= box.bottom : !r || r.bottom >= box.top) break;
     }
-    goToHit(i);
+    toHit(k >= 0 && k < hits.length && hits[k].key === key ? hits[k] : hitsAll[(nb + k + hitsAll.length) % hitsAll.length]);
   };
-  // (to that match: unfolded first if it's in what's folded; the list goes there once it's drawn)
-  const goToHit = (i: number) => {
-    const h = found.hits[i];
-    findHit.current = h;
-    setFindAt(i);
+  // (to that match: unfolded first if it's in what's folded; the list goes there once it's drawn. One in what it
+  // doesn't show: read back to it (or on to it, in the past view), then to it once it's searched there)
+  const toHit = (h: FindHit) => {
+    goFind(h);
+    if (!shownKeys.has(h.key)) {
+      farTo.current = h;
+      reachMark(h.key);
+      return;
+    }
+    farTo.current = null;
     if (h.hidden) setOpen((was) => ({ ...was, [h.key]: true, [`${h.key}/out`]: true }));
     setFindGo((n) => n + 1);
   };
@@ -2488,8 +2546,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const closeFind = () => {
     dropFindTo();   // (Find a Chat's words: not gone to once you've closed the bar)
     setFind((f) => ({ ...f, open: false }));
-    findHit.current = null;
-    setFindAt(-1);
+    goFind(null);
+    farTo.current = null;
     clearFindMarks(scope.id);
     reply.current?.focus();
   };
@@ -2505,8 +2563,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       setSideOpen(false);
       closeAgent(false);
     }
-    findHit.current = null;
-    setFindAt(-1);
+    goFind(null);
+    farTo.current = null;
     setFind({ open: true, query: f.words });
     setFindToAgain((n) => n + 1);
     // (the keyboard in the find bar, as Ctrl+F's: Enter goes through the matches. After the box's focus its opening
@@ -2541,8 +2599,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     }
     findTo.current = null;
     const i = f.key ? found.hits.findIndex((h) => h.key === f.key) : -1;
-    if (i >= 0) goToHit(i);
-    else if (found.hits.length) goToHit(found.hits.length - 1);   // (the newest)
+    if (i >= 0) toHit(found.hits[i]);
+    else if (found.hits.length) toHit(found.hits[found.hits.length - 1]);   // (the newest)
   }, [found, conversation, loaded, loadError, findToAgain]);
   const findKeyNow = useRef((_back: boolean) => {});
   findKeyNow.current = (back) => (find.open && conversation ? stepFind(back) : openFind());
@@ -2666,8 +2724,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   useEffect(() => {
     const el = list.current;
     if (!find.open || !find.query || !found.hits.length || !el || !conversation) clearFindMarks(scope.id);
-    else markFound(el, found.hits, findAt >= 0 ? found.hits[findAt] : null, find.query, scope.id);
-  }, [find.open, find.query, found, findAt, steps, markAgain, conversation, card]);
+    else markFound(el, found.hits, findAt >= 0 ? hitsAll[findAt] : null, find.query, scope.id);
+  }, [find.open, find.query, found, findAt, hitsAll, steps, markAgain, conversation, card]);
   useLayoutEffect(() => {   // (a step: to its match, if it isn't in view, a third down the list)
     const el = list.current, h = findHit.current;
     if (!findGo || !el || !h) return;
@@ -3623,7 +3681,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             }}
           >
             {find.open ? (
-              <FindBar query={find.query} count={!find.query ? "" : found.query ? findCount(found.hits.length, findAt, found.done) : "…"} input={findInput}
+              <FindBar query={find.query} count={!find.query ? "" : found.query ? findCount(hitsAll.length, findAt, findDone) : "…"} input={findInput}
                 onQuery={findQuery} onStep={stepFind} onClose={closeFind} />
             ) : null}
             {/* (room for the bar above the first row, so Show earlier isn't under it: it's above what you read, which stays put) */}

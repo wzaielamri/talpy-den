@@ -499,7 +499,7 @@ window.addEventListener("harness-post", (e: Event) => {
     const reached = key.startsWith("gone") ? "gone" : "here";
     if (reached === "here" && !items.some((it) => it.key === key)) {
       const was = marks.find((x) => x.key === key);
-      items.unshift({ kind: was?.kind ?? "you", key, text: was?.text ?? "An earlier message", at: was?.at ?? now - 3 * 86_400_000 });
+      items.unshift({ kind: was?.kind ?? "you", key, text: was?.text ?? (key === FAR_FIND ? FAR_FIND_TEXT : "An earlier message"), at: was?.at ?? now - 3 * 86_400_000 });
     }
     setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: true,
       stamp: `r${Date.now()}`, ...turnEnd, ...marksOf(), limit: 240, reach: key, reached } }), 400);
@@ -520,6 +520,14 @@ window.addEventListener("harness-post", (e: Event) => {
     }));
     setTimeout(() => send({ type: "conversation", answer: { ok: true, items: [...items], more: earlierReads < all, stamp: `e${earlierReads}`, ...turnEnd, ...marksOf() } }),
                Number(params.get("earlierMs") ?? 300));
+  } else if (m.type === "findAll") {
+    // (the core's search of what the page doesn't show, chatFind.ts: FAR_FIND_TEXT further back than what it shows,
+    // read in at the top when it's gone to, as a bookmark further back is)
+    const f = m as unknown as { id: number; query: string };
+    if (!f.query) return;
+    const before = FAR_FIND_TEXT.toLowerCase().includes(f.query.toLowerCase()) && !items.some((it) => it.key === FAR_FIND)
+      ? [{ key: FAR_FIND, n: 0, hidden: false }] : [];
+    setTimeout(() => send({ type: "findAll", id: f.id, before, after: [], done: true }), 150);
   } else if (m.type === "later" && pastItems.length) {
     // (Show later in the past view: four more after its last, twice, then it reaches the newest part's start)
     const last = pastItems.at(-1)!;
@@ -561,6 +569,7 @@ window.addEventListener("harness-post", (e: Event) => {
 // one clicked in the list (&then=later|latest: the past view's Show later or Back to latest clicked after);
 // ?long=N: N more made-up messages first, to go up and down in
 let marks: Bookmark[] = [];
+const FAR_FIND = "far-find", FAR_FIND_TEXT = "An earlier message about the lighthouse";   // (find in the whole chat)
 let marksV = 0;
 let earlierReads = 0;
 let pastItems: PaneItem[] = [], pastLater = 0;   // (the past view's items, and how many Show later clicks it has)

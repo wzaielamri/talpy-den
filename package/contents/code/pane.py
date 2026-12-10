@@ -4,7 +4,7 @@ its permission prompt and its review.
 
     python3 -I pane.py ACTION [--host HOST] [--config-dir DIR]... [--remote] [--pretty]
 
-  --conversation CHAT [--profile P] [--limit N] [--if-changed STAMP [--wait S]] [--suggest] [--reach KEY] [--seen MS] [--away]
+  --conversation CHAT [--profile P] [--limit N] [--if-changed STAMP [--wait S]] [--suggest] [--reach KEY] [--seen MS] [--away] [--catch-up]
   --conversation CHAT --slice KEY [--profile P] [--above N] [--below N]
         the chat as the pane shows it: your prompts, Claude's replies
         (markdown), each tool call as one line with how it went, and notes
@@ -41,7 +41,10 @@ its permission prompt and its review.
         since what a window last showed of it (the mark before this read's),
         or since your last message, "away" (turns.Away.result: its steps,
         the files it changed, its newest test run, what it waits for; null:
-        nothing to tell)
+        nothing to tell). --catch-up with it: read back to where you left
+        it, the limit grown to show it as --reach grows it (up to
+        PANE_ITEMS_MAX), "limit" in the answer (Talpy Chat's core asks so;
+        Plasma's, which doesn't take another limit, not)
   --conversation CHAT --agent ID [--profile P] [--limit N] [--if-changed STAMP [--wait S]]
         one of the chat's subagents (a workflow's agents too), as Talpy
         Chat's agent panel shows it: its own conversation, its task ("task"),
@@ -983,7 +986,8 @@ def reach_limit(limit, need):
     return n
 
 
-def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, reach=None, away=None, agent=False):
+def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, reach=None, away=None, agent=False,
+                 catch_up=False):
     """(items, more) of a chat: its newest limit items (conversation_items,
     pasted pictures saved in pictures; ends: how its last turn ended; so_far:
     its turn so far, and where the lines read start, "start"), and whether
@@ -992,12 +996,17 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
     so_far "reached": "here", "far" (more than PANE_ITEMS_MAX items back, or
     further than PANE_TAIL_MAX bytes) or "gone"; so_far "whole": whether
     it read the transcript from its start. away: a turns.Away, followed in
-    what was read (conversation_items). agent: path is a subagent's own
+    what was read (conversation_items); catch_up: read back to where you
+    left it (Away.since: the first item since and REACH_ABOVE above it
+    shown, the limit grown as for reach, so_far "limit"), no further than
+    PANE_ITEMS_MAX items: further back, Since you last looked's click goes
+    there (Talpy Chat's past view). agent: path is a subagent's own
     transcript (conversation_items' agent), read no further back than
     AGENT_TAIL_MAX (more: its earlier steps aren't in it)."""
     size = path.stat().st_size
     nbytes = PANE_TAIL_BYTES
     furthest = AGENT_TAIL_MAX if agent else PANE_TAIL_MAX
+    back = not catch_up   # (away: read back to where you left it, once)
     import made
     while True:
         lines, whole, start = tail_lines(path, size, nbytes)
@@ -1019,6 +1028,21 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
             if so_far is not None:
                 so_far.update(reached=reached, **({"limit": limit} if reached == "here" else {}))
             reach = None
+        if away is not None and not back:
+            # (where you left it, before what was read: further back, while there are fewer than the most it shows)
+            since = away.since()
+            if since > 0 and not whole and nbytes < furthest and len(items) < PANE_ITEMS_MAX + REACH_ABOVE \
+                    and (away.first is None or away.first > since):
+                nbytes *= 4
+                continue
+            key = away.first_key()
+            at = next((n for n, item in enumerate(items) if item.get("key") == key), -1) if key else -1
+            need = len(items) - at + REACH_ABOVE
+            if at >= 0 and limit < need <= PANE_ITEMS_MAX:
+                limit = reach_limit(limit, need)
+                if so_far is not None:
+                    so_far["limit"] = limit
+            back = True
         if whole or len(items) > limit or nbytes >= furthest:
             # (what was made, placed in the items listed only: their replies alone are looked at)
             shown = found.place(items, max(0, len(items) - limit))
@@ -1155,7 +1179,7 @@ def find_transcript(home, extra_dirs, chat_id, profile_key=None):
 
 
 def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_ITEMS, if_changed=None, wait=0, pictures=None,
-                      suggest=False, reach=None, away=None, marks=None):
+                      suggest=False, reach=None, away=None, marks=None, catch_up=False):
     """--conversation. "options": the model and effort it uses now
     (chatpick.options_now). "context": how full its context is (turns.context_left),
     "turn": Claude's turn so far, while it's going on (turns.TurnSoFar.now:
@@ -1197,8 +1221,9 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
     import turns
     ends, so_far = {} if suggest or away is not None else None, {}
     gone = turns.Away(away) if away is not None else None
-    items, more = conversation(path, max(1, min(PANE_ITEMS_MAX, limit)), pictures, ends, so_far, reach or None, gone)
-    limit = so_far.get("limit", limit)   # (grown to show what --reach goes to)
+    items, more = conversation(path, max(1, min(PANE_ITEMS_MAX, limit)), pictures, ends, so_far, reach or None, gone,
+                               catch_up=catch_up and gone is not None)
+    limit = so_far.get("limit", limit)   # (grown to show what --reach goes to, or where you left it: --catch-up)
     name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     peek = td.chat_peek(path) or {}
     turn = so_far["turn"]
@@ -1215,6 +1240,8 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
     result["shells"] = shells.running(home, profile, chat_id, path, record)
     if reach:   # (the front end takes the limit before the stamp: an answer read for another limit isn't taken)
         result.update(limit=limit, reach=reach, reached=so_far.get("reached"))
+    if catch_up and away is not None:   # (for the windows that showed it again, likewise)
+        result["limit"] = limit
     if gone is not None:
         if not gone.prompt and so_far.get("start"):   # (your message further back than what was read: a long turn's)
             before = turns.turn_before(path, so_far["start"], td.cache_dir(home) / "turns" / f"{chat_id}.json")
@@ -3441,7 +3468,7 @@ def main(argv=None):
     osd, suggest, no_copy, keep_copy, as_file, made_path, step = False, False, False, False, False, None, None
     cwd, model, effort, mode, plan, plan_profile, key = None, None, None, None, None, None, None
     mark_kind, mark_at, reach = "", 0, None   # (--bookmark's --kind and --at; --conversation's --reach)
-    seen, away, since = 0, False, None   # (--conversation's --seen MS, --away and, on a host, --since)
+    seen, away, since, catch_up = 0, False, None, False   # (--conversation's --seen MS, --away, --catch-up and, on a host, --since)
     side_remove, history = None, []   # (--side-question's --remove ID, and --history, on a host)
     side_from, part_key, side_fold = None, None, None   # (--side-question's --from KEY, --part KEY, --fold ID)
     if_turn_over = False   # (--send's --if-turn-over: a message queued for when the turn ends, jump.py's)
@@ -3538,6 +3565,8 @@ def main(argv=None):
             seen = int(args.pop(0))
         elif arg == "--away":
             away = True
+        elif arg == "--catch-up":
+            catch_up = True
         elif arg == "--wait" and args:
             try:
                 wait = max(0.0, float(args.pop(0)))
@@ -3683,7 +3712,7 @@ def main(argv=None):
             result = chat_conversation(home, config_dirs, target, profile, limit, stamp, wait,
                                        None if remote else td.images_dir(home), suggest, reach,
                                        (since or 0) if away else None,
-                                       None if remote else (lambda: td.marks_stamp(cache_root, target)))
+                                       None if remote else (lambda: td.marks_stamp(cache_root, target)), catch_up)
             if not remote and result.get("ok") and not result.get("unchanged"):   # (a host's: kept here, above)
                 td.bookmarks_answer(result, cache_root, target)
                 td.sides_answer(result, cache_root, target)

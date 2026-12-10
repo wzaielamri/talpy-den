@@ -359,6 +359,19 @@ describe("the strip under a chat's header", () => {
     .map((e) => (e.classList.contains("pane-agents") ? "agents" : e.classList.contains("pane-workflows") ? "workflows" : "tasks")));
   const agentsLine = ".pane-agents > .pane-tasks-line";
 
+  // (the owner, 2026-12-10: "maybe we reduce slightly the gap between the two progress bars of tasks and agents … still have
+  // space but maybe less than that") One line under another: 4 px apart, not the view's 8 px between its parts and more
+  test("its lines sit closer to each other than the view's parts, still apart", skip, async () => {
+    await show("theme=dark&tasks=1&agents=1&wf=1");
+    const gaps = await page.evaluate(() => {
+      const strip = [...document.querySelectorAll(".pane-tasks, .pane-workflows")].map((e) => e.getBoundingClientRect());
+      const head = document.querySelector(".pane-folder")!.getBoundingClientRect();
+      return { lines: strip.slice(1).map((r, i) => Math.round((r.top - strip[i].bottom) * 10) / 10), head: Math.round(strip[0].top - head.bottom) };
+    });
+    assert.deepEqual(gaps.lines, [4, 4], "tasks → workflows → agents");
+    assert.equal(gaps.head, 10, "under the header as before");
+  });
+
   test("its tasks, its workflows, then its subagents, each a line of its own when it has them", skip, async () => {
     for (const [query, want] of [["tasks=1&agents=1&wf=1", ["tasks", "workflows", "agents"]], ["tasks=1&agents=1", ["tasks", "agents"]],
       ["agents=1&wf=1", ["workflows", "agents"]], ["tasks=1&wf=1", ["tasks", "workflows"]], ["agents=1", ["agents"]]] as const) {
@@ -858,6 +871,39 @@ describe("a working chat's new step", () => {
     assert.ok(await page.evaluate(() => getSelection()!.anchorNode!.isConnected && getSelection()!.focusNode!.isConnected));
     assert.equal(await marks(), marked, "the marks too, in the rows drawn");
     assert.equal(await more.getAttribute("aria-expanded"), "true", "and the fold as it was");
+  });
+});
+
+// (2026-12-10, the owner: "i would expect it to go beyond the shown messages and go also before … shouldnt be working
+// on all the chat?") The find bar counts the matches in what the page doesn't show too (the core's: chatFind.ts), and
+// Enter goes to one, read back to it as a bookmark further back is; closed, the core lets go of what it read
+describe("find in the whole chat", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: Record<string, unknown>[] }).posts.filter((p) => p.type === t), type);
+
+  test("a match further back than what's shown is counted, and gone to", skip, async () => {
+    await show("theme=dark");
+    await listen();
+    await page.evaluate(() => window.postMessage({ type: "key", key: "find" }, "*"));
+    await page.locator(".pane-find-text").fill("lighthouse");
+    const count = page.locator(".pane-find-count");
+    assert.ok(await until(async () => (await count.textContent()) === "1 match", 3000), `${await count.textContent()}`);
+    const first = await page.locator(".pane-list > [data-key]").first().getAttribute("data-key");
+    const asked = (await posted("findAll")).at(-1)!;
+    assert.deepEqual([asked.query, asked.steps, asked.first, asked.last], ["lighthouse", false, first, ""]);
+    await page.locator(".pane-find-text").press("Enter");
+    assert.ok(await until(async () => (await count.textContent()) === "1 of 1", 5000), `${await count.textContent()}`);
+    assert.equal((await posted("reach")).at(-1)!.key, "far-find");
+    const row = page.locator('.pane-list > [data-key="far-find"]');
+    assert.ok(await until(async () => {
+      const [r, l] = await Promise.all([row.boundingBox(), page.locator(".pane-list").boundingBox()]);
+      return !!r && !!l && r.y >= l.y && r.y + r.height <= l.y + l.height;
+    }, 3000), "in view");
+    await page.getByRole("button", { name: "Close", exact: true }).first().click();
+    assert.ok(await until(async () => (await posted("findAll")).at(-1)!.query === "", 2000), "let go");
   });
 });
 

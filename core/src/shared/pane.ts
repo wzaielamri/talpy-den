@@ -9,7 +9,7 @@ import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 import { costNote, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, SIDE_MIN_WIDTH, sideWarm, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
-import { plainOf as plainText } from "../../../package/contents/ui/find.mjs";
+import { plainOf as plainText, type FindHit } from "../../../package/contents/ui/find.mjs";
 
 // A chat Find a Chat found, opened in Talpy Chat: its find bar (Ctrl+F) open on words, at the match in the message
 // with that key (a reply of Claude's the search found them in; read back to it if it's further back than what's
@@ -480,6 +480,8 @@ export type PaneHostMessage =
   | { type: "chat"; chat: PaneChat }
   | { type: "conversation"; answer: Conversation }
   | { type: "away"; away: Away | null } // since you last looked: the answer of the read that asked (--away)
+  // the find bar's matches in what the page doesn't show (findAll's, its id): before its first item, after its last
+  | { type: "findAll"; id: number; before: FindHit[]; after: FindHit[]; done: boolean }
   | { type: "prefill"; text: string } // a new chat's box filled in, not sent (Continue in a new chat's note)
   | { type: "focusReply"; asking: boolean } // the chat opened, or its tab brought up again: the cursor in its reply box, or (asking: it asks you something) out of it
   | { type: "review"; answer: ReviewAnswer | null; error: string }
@@ -574,6 +576,9 @@ export type PaneMessage =
   | { type: "bookmark"; id: number; key: string; on: boolean; kind: "you" | "claude"; at: number; text: string }
   | { type: "reach"; key: string } // the chat read far enough back to show that message (a bookmark further back than what's shown)
   | { type: "later" } // Show later (the past view's): newer items too
+  // the find bar's words searched in the whole chat (chatFind.ts): in what's before first (the first item the page
+  // shows, when there's more before it) and after last (the past view's last); no query: the bar closed
+  | { type: "findAll"; id: number; query: string; steps?: boolean; first?: string; last?: string }
   | { type: "latest" } // back at the newest (↓ Latest, the past view's Back to latest): read further back, it's read as at first again
   // a side question about the chat (pane.py --side-question, answered with side, id): several at once,
   // each on its own (from: about the part from that message's turn on, --from); one removed, or all of them

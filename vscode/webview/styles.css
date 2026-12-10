@@ -954,6 +954,13 @@ button.pane-ctx[aria-expanded="true"] {
   margin: 2px 0 0;
 }
 
+/* (one line under another: 4 px apart, closer than the view's 8 px between its parts) */
+.pane-tasks + .pane-tasks,
+.pane-tasks + .pane-workflows,
+.pane-workflows + .pane-tasks {
+  margin-top: -4px;
+}
+
 .pane-tasks-line {
   display: flex;
   align-items: center;

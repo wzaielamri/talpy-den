@@ -223,10 +223,7 @@ export class ChatRead implements Disposable {
   private async slice(place: ReadPlace, key: string, above: number, below: number, reach?: string): Promise<void> {
     const ask = (this.pastAsks.get(place) ?? 0) + 1;
     this.pastAsks.set(place, ask);
-    const r = await this.deps.backend.pane([
-      "--conversation", this.chatId, "--slice", key, "--above", String(above), "--below", String(below),
-      ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
-    ], this.host ? 60000 : 30000);
+    const r = await this.sliceOf(key, above, below);
     if (this.disposed || !this.places.has(place) || this.pastAsks.get(place) !== ask) return;
     const base = this.answer?.ok ? this.answer : { ok: true, chatId: this.chatId };
     if (!r.ok || !r.found || !Array.isArray(r.items)) {
@@ -244,6 +241,15 @@ export class ChatRead implements Disposable {
       }
     }
     place.show({ ...this.shownTo(place, base), ...(reach ? { reach, reached: "here" } : {}) });
+  }
+
+  // The items around key (pane.py --conversation --slice): the past view's, and what a search of the whole chat reads
+  // (chatFind.ts) of what a place doesn't show
+  sliceOf(key: string, above: number, below: number): Promise<Record<string, any>> {
+    return this.deps.backend.pane([
+      "--conversation", this.chatId, "--slice", key, "--above", String(above), "--below", String(below),
+      ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
+    ], this.host ? 60000 : 30000);
   }
 
   // What a place is shown of an answer: the newest part's, or its past view's items with the newest part's rest
@@ -360,13 +366,18 @@ export class ChatRead implements Disposable {
       const r = await this.deps.backend.pane([
         "--conversation", this.chatId, "--limit", String(this.limit),
         ...(this.reaching ? ["--reach", this.reaching.key] : this.stamp ? ["--if-changed", this.stamp] : []),
-        ...(this.deps.suggest() ? ["--suggest"] : []), ...this.seenArgs(), ...(away.length ? ["--away"] : []),
+        ...(this.deps.suggest() ? ["--suggest"] : []), ...this.seenArgs(), ...(away.length ? ["--away", "--catch-up"] : []),
         ...this.profileArgs(), ...(this.host ? ["--host", this.host] : this.deps.configDirArgs()),
       ], this.host ? 60000 : 30000);
       if (this.disposed) return;
       for (const p of away) {   // (asked once: what it did since, or nothing new since it showed)
         this.awayFor.delete(p);
-        if (r.ok && !r.unchanged && this.places.has(p)) p.away(r.away ?? null);
+        if (!r.ok || r.unchanged || !this.places.has(p)) continue;
+        p.away(r.away ?? null);
+        // (read back to where you left it, more than the newest LIMIT items ago: what it wants now, taken first, so
+        // its stamp is one to show, as a reach's)
+        if (r.away && typeof r.limit === "number" && r.limit > (this.wants.get(p) ?? LIMIT) && !this.pasts.has(p))
+          this.wants.set(p, Math.min(LIMIT_MAX, r.limit));
       }
       if (r.ok && r.unchanged) return void this.watch(); // (seen again, nothing new: it waits on it again)
       // (a chat just started has no transcript for a moment: your message shows meanwhile)

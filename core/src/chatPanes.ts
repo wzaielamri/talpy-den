@@ -18,6 +18,7 @@ import { type Actions, paneAsked, tildeFolder } from "./actions";
 import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
+import { ChatFinder } from "./chatFind";
 import { ChatRead, type ReadPlace } from "./chatRead";
 import type { Backend } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
@@ -904,6 +905,7 @@ class Pane implements Disposable, ReadPlace {
   private agentRead: AgentRead | null = null;
   private agentToShow = "";
   private findToShow: ChatFind | null = null; // (the words Find a Chat found, for its find bar once its page is ready)
+  private finder: ChatFinder | null = null; // (its find bar's search of what its page doesn't show: chatFind.ts)
   // (its window's settings and environment)
   private readonly settings: Settings;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
@@ -1278,6 +1280,10 @@ class Pane implements Disposable, ReadPlace {
   private rejoin(): void {
     const was = this.read;
     this.read = this.owner.readFor(this, was);
+    if (this.read !== was) {   // (another chat's, or its own under a new id: what its search read was the one before's)
+      this.finder?.stop();
+      this.finder = null;
+    }
   }
 
   // What the read reads for it (ReadPlace): its page's, for this place; a new chat has nothing to read till it starts
@@ -1564,6 +1570,22 @@ class Pane implements Disposable, ReadPlace {
         // Show later (the past view's): further toward the newest (chatRead.ts)
         if (!this.fresh) await this.read.later(this);
         break;
+      case "findAll": {
+        // the find bar's words in what the page doesn't show, found as the past view reads it (chatFind.ts); none:
+        // the bar closed, what was read let go
+        if (typeof m.id !== "number") break;
+        const first = typeof m.first === "string" ? m.first : "", last = typeof m.last === "string" ? m.last : "";
+        if (typeof m.query !== "string" || !m.query || this.fresh || (!first && !last)) {
+          this.finder?.stop();
+          if (typeof m.query === "string" && m.query) this.post({ type: "findAll", id: m.id, before: [], after: [], done: true });
+          break;
+        }
+        const read = this.read;
+        this.finder ??= new ChatFinder((key, above, below) => read === this.read ? read.sliceOf(key, above, below) : Promise.resolve({ ok: false }),
+          (found) => !this.disposed && this.post({ type: "findAll", ...found }));
+        this.finder.find(m.id, m.query, m.steps === true, first, last);
+        break;
+      }
       case "latest":
         // back at the newest (the tab's ↓ Latest, the past view's Back to latest, or a key past the last message): it
         // wants it read as at first again
@@ -2109,6 +2131,8 @@ class Pane implements Disposable, ReadPlace {
     for (const h of this.held.values()) this.owner.sendHeld(this.chat, h.text, h.how, h.until);
     this.held.clear();
     this.owner.leaveRead(this, this.read); // (its chat's read goes on for its other pane; with none, it ends)
+    this.finder?.stop();
+    this.finder = null;
     this.agentRead?.dispose();
     this.agentRead = null;
     for (const d of this.disposables) d.dispose();

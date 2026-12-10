@@ -169,6 +169,16 @@ class Away:
             command = td.short_text(inp["command"].split("\n", 1)[0], 120)
             self.events.append((at or 0, "test", {"command": command, "ok": bool(ok)}))
 
+    def since(self):
+        """When it counts from (ms): when a window last showed it, or your last message when that's later; 0: never."""
+        return max(self.seen, self.prompt)
+
+    def first_key(self):
+        """The key of its first step or reply since (result's stepKey), as far as it was followed; "": none."""
+        since = self.since()
+        return next((value for at, what, value in self.events if at > since and what in ("step", "reply")), "") \
+            if since > 0 else ""
+
     def result(self, now_ms, whole, asks=""):
         """{"from", "since", "key" (Claude's first reply since: where you
         left, on the Chat tab), "stepKey" (the first item since, on Steps),
@@ -179,7 +189,7 @@ class Away:
         "partial" (what was read starts after since: the counts are at
         least)}, or None: nothing to tell (less than AWAY_MIN_MS ago,
         nothing done since; since your last message, its reply alone)."""
-        since, by = (self.seen, "seen") if self.seen >= self.prompt else (self.prompt, "you")
+        since, by = self.since(), "seen" if self.seen >= self.prompt else "you"
         if since <= 0 or now_ms - since < AWAY_MIN_MS:
             return None
         steps = replies = 0
