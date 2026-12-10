@@ -8,6 +8,7 @@
 - **GNOME Software and Discover show the app with its description, screenshots and release notes:** its packages now carry an AppStream file.
 - **GNOME: no question about the global shortcut at every start:** on GNOME with Wayland the shortcut is off until you enter a key in Settings → Notifications → Shortcut key; one you already added in GNOME is kept.
 - **GNOME: a minimized dashboard comes back where it was** when you open it from the tray (Open Talpy Den or a chat), instead of at the top left (Ubuntu 24.04) or in the middle of the screen.
+- **The desktop's shortcut question names the app:** on Wayland, Plasma's *Global Shortcuts Requested* and GNOME's *Add Keyboard Shortcuts* show *Talpy Den shortcut: Ctrl+Alt+Shift+C*, not *talpy-den shortcut: …*; a shortcut the desktop has already keeps its text.
 - **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
 
 ## 1.30.0 (2026-12-10)
