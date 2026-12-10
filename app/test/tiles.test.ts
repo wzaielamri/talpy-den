@@ -127,7 +127,7 @@ test("what the page says of a tile goes to its surface, never the session", asyn
   assert.equal(two.disposed, 1, "the tiles go with AppTiles");
 });
 
-// (release 4) A tile the page moved to its chat's new id (a new chat that started, one Claude moved: tileKey): its
+// A tile the page moved to its chat's new id (a new chat that started, one Claude moved: tileKey): its
 // surface under that key from then on, both ways, its view as it was; told (AppChats' draft and window follow). One of
 // that key there already isn't taken over
 test("a tile that follows its chat to a new id: its surface under that key, both ways", async () => {
@@ -193,7 +193,7 @@ test("visible: the window shown, not locked, and the page sees it; active: the w
   w.tiles.dispose();
 });
 
-// (Task 22) Nobody sees a tile in the dashboard alone, under another maximized (the page says which it shows), in a
+// Nobody sees a tile in the dashboard alone, under another maximized (the page says which it shows), in a
 // hidden or minimized window, or with the screen locked: its surface isn't visible then, so the core reads nothing for
 // it (core/src/chatRead.ts); seen again, it is, each change told once
 test("a tile nobody sees isn't visible to the core; seen again, it is", async () => {
@@ -235,7 +235,7 @@ test("a tile nobody sees isn't visible to the core; seen again, it is", async ()
   w.tiles.dispose();
 });
 
-// (the 19c review) The app's session lost (the core gone, its pages' messages held for the next): the page is told,
+// The app's session lost (the core gone, its pages' messages held for the next): the page is told,
 // once, so what it asked for and hasn't had (openPane, its tileOpen never coming) is asked for again
 test("the session lost: the page is told what it asked for won't come", async () => {
   const w = await world();
@@ -330,7 +330,7 @@ test("a tile opened while the window has no page is the next page's, the window 
   pages.dispose();
 });
 
-// (the final review) Each dashboard page loaded (a reload, the renderer gone, the window made again) is watched while
+// Each dashboard page loaded (a reload, the renderer gone, the window made again) is watched while
 // it's there and let go once it closes: none is kept till the app quits
 test("the pages the tiles watched are let go as they close", async () => {
   const w = await world();

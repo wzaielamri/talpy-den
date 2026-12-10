@@ -1,4 +1,4 @@
-// KWin's word on the app's windows (release 3b, Task 33): on KDE, KWin's script (core's windowPlaces.ts) tells the
+// KWin's word on the app's windows: on KDE, KWin's script (core's windowPlaces.ts) tells the
 // app, through the app's own name on the session bus (core's appBus.ts, which hears KWin's connection only), which of
 // its windows nobody sees: minimized by KWin (its task bar, a shortcut, the title bar), on another desktop or activity,
 // hidden by Show Desktop, or covered all over by other windows. Such a window draws nothing and nothing is read for it,
@@ -9,7 +9,7 @@
 //   makes a window's toplevel as it shows it, so KWin's window comes a moment after the app's show. Two such windows of
 //   one title (two chats of one name opened at once): neither is taken, as either could be it; both stay seen. None
 //   shown that recently: the one window with that title and no KWin id that AppKWin never saw shown, when it's alone
-//   (Task 36: the dashboard shown as the app starts is shown before AppKWin is there, the app's name on the bus coming a
+//   (the dashboard shown as the app starts is shown before AppKWin is there, the app's name on the bus coming a
 //   moment later, so its show isn't heard). One AppKWin saw shown is never taken so: KWin's word for it may be on its
 //   way still, and the window KWin means another of that title's.
 //   "existing" (a window already there as the script starts: the app's shown before it loaded) is the one window
@@ -21,7 +21,7 @@
 // - The word from KWin lost (the bus's connection closed: onDidLose) or void (org.kde.KWin's owner changed: KWin gone
 //   or restarted, onDidChangeKWin, heard on the bus in order with the new KWin's calls): every window counts as seen
 //   again, and no KWin id is kept. A word for a window the app doesn't know (closed meanwhile) changes nothing.
-// - Places (release 3b, Task 36; on Wayland, where KWin's script puts the app's windows): "added" is answered with
+// - Places (on Wayland, where KWin's script puts the app's windows): "added" is answered with
 //   where that window goes (its WindowPlace, pageWindow.ts: the place kept for its key, the dashboard's or its chat's;
 //   a chat window with none, beside the dashboard), unless it was there already as the script started (existing: {});
 //   a window the script's own memory placed doesn't wait for the answer. "gone" and "moved" (a move or resize ended,

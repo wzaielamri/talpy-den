@@ -1,4 +1,4 @@
-// The chat area's tiles (Task 19c): a chat in a tile of the dashboard's window is a Talpy Chat view on the dashboard's
+// The chat area's tiles: a chat in a tile of the dashboard's window is a Talpy Chat view on the dashboard's
 // page (vscode/webview/area/tiles.ts), not a window. Each is a PaneSurface for the session's ChatPanes (its Pane, beside
 // the one of the chat's window if that's open too: AppChats hands it a page whose config says tile), in the dashboard's
 // page (AppPages):
@@ -16,9 +16,9 @@
 // - visible: the window shown and not minimized, the screen not locked, and the page shows the tile (tileView.seen:
 //   not in the dashboard alone, nor under another maximized); active: the window shown with the focus, and the tile has
 //   the keyboard. onDidChangeView on each change of either, and nothing else. A tile nobody sees isn't visible, so the
-//   core reads nothing for it (Task 22).
+//   core reads nothing for it.
 // - The app's session lost (the core gone, AppPages holding what the page says for the next): the page is told
-//   (tileSessionLost), so a tile it asked for that the core never opened is asked for again (the 19c review).
+//   (tileSessionLost), so a tile it asked for that the core never opened is asked for again.
 // - Each surface is in the page it was told to (tileOpen): a page loaded again (a reload, the renderer gone) or gone
 //   (the window closed for real) closes the surfaces that were in it, telling the page nothing: the new page asks for
 //   its tiles from the layout it keeps. A tile opened while the window has no page (the app started hidden, the window

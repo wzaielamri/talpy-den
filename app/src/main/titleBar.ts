@@ -1,9 +1,9 @@
-// The app's own title bar (release 4; the owner: "why the upper windowbar isnt also dark in dark mode?"): KDE draws a
-// window's title bar from the desktop's colour scheme, which Electron can't give a palette on Wayland, so with the
-// Title bar setting's "Talpy Den's own" (the default) the app's windows have no frame of the desktop's and their pages
-// draw the bar, in the app's theme, as VS Code does on Linux. The setting's "The desktop's" gives them the desktop's
-// frame back. What's taken from VS Code (1.149 as installed, /usr/share/code: out/mainImpl.js, the window's options;
-// out/vs/workbench/workbench.desktop.main.js and .css, its title bar part):
+// The app's own title bar: KDE draws a window's title bar from the desktop's colour scheme, which Electron can't give a
+// palette on Wayland, so with the Title bar setting's "Talpy Den's own" (the default) the app's windows have no frame
+// of the desktop's and their pages draw the bar, in the app's theme, as VS Code does on Linux. The setting's "The
+// desktop's" gives them the desktop's frame back. What's taken from VS Code (1.149 as its package installs it,
+// /usr/share/code: out/mainImpl.js, the window's options; out/vs/workbench/workbench.desktop.main.js and .css, its
+// title bar part):
 // - The window's options (frameOptions): VS Code's for its custom title bar off macOS, `titleBarStyle: "hidden"` and
 //   `frame: false`. Not its Window Controls Overlay (`titleBarOverlay`: Chromium drawing the window's buttons over the
 //   page), which VS Code uses on Linux unless it's a snap under Wayland: Electron 45.4.1 crashes as such a window is made

@@ -8,7 +8,7 @@
 //   desktop's.
 // - What the main process sends ("talpy:message") is posted to the page's window (window.postMessage), so the pages'
 //   message listeners take it as they take VS Code's.
-// - The app's theme (your VS Code theme, Task 23): html[data-theme] its palette's key (theme.css), before the first
+// - The app's theme (your VS Code theme): html[data-theme] its palette's key (theme.css), before the first
 //   paint, and the body's classes and attributes as VS Code's webview sets them for the theme (VS Code's
 //   src/vs/workbench/contrib/webview/browser/pre/index.html applyStyles: the four theme classes off, the theme's type's
 //   on, vscode-high-contrast too for a light high-contrast theme; data-vscode-theme-kind, -name and -id), at

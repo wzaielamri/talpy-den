@@ -2,8 +2,8 @@
 // the SSH host lab picked; its check fails, ssh being the world's stand-in, but its section shows all the same): with a
 // host shown, this computer gets a heading with an eye that hides it; hidden, only its running chat and its queued tasks
 // show, alone under that heading, and the dashboard's … menu, the eye, the Projects tab's line and the hosts list's This computer show it
-// again; taking the last host off the dashboard yourself (its Disconnect) shows it again too. The owner: "Focusing on SSH
-// shouldn't make you miss a chat that's waiting for you."
+// again; taking the last host off the dashboard yourself (its Disconnect) shows it again too. Focusing on SSH
+// shouldn't make you miss a chat that's waiting for you.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -65,7 +65,7 @@ async function hostsList(click: string[] | null): Promise<[string, boolean][]> {
 }
 
 test("Hide This Computer: its running chat alone under its heading; the … menu, the eye and the hosts list show it again; the last host gone shows it", { ...skip, timeout: 300000 }, async () => {
-  // (review H2) two tasks queued on this computer's account (talpy_den.py queue_entry's fields): one waiting for its
+  // two tasks queued on this computer's account (talpy_den.py queue_entry's fields): one waiting for its
   // time, then one whose start failed, which waits for you (no due task: nothing starts)
   const now = Date.now();
   const task = (id: string, prompt: string, startAt: number, error: string) => ({
@@ -96,7 +96,7 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   await eye("Hide This Computer").click();
   assert.ok(await until(hidden, 20000), "the eye hides it");
   assert.deepEqual(await runningRows(), ["Bench turn chat"]);
-  // (review H2) its queued tasks under its rows, the one that didn't start first: they wait for you
+  // its queued tasks under its rows, the one that didn't start first: they wait for you
   const queued = page.locator("#root .here-running li.queued-item");
   assert.deepEqual(await queued.locator(".queued-what").allInnerTexts(), ["Write the release notes", "Tidy the README"]);
   assert.deepEqual(await queued.evaluateAll((all) => all.map((e) => e.classList.contains("failed"))), [true, false]);
@@ -106,7 +106,7 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   // (the heading first, its row right under it, then lab's section)
   const order = await page.locator("#root .this-computer, #root .here-running, #root section.host").evaluateAll((all) => all.map((e) => e.className.split(" ")[0] + (e.classList.contains("this-computer") ? ".this-computer" : "")));
   assert.deepEqual(order, ["host.this-computer", "here-running", "host"]);
-  // (review H10) the Projects tab says it's hidden, with the way back, never "No projects yet" for it
+  // the Projects tab says it's hidden, with the way back, never "No projects yet" for it
   await page.locator(".tab-btn", { hasText: "Projects" }).click();
   const hiddenLine = page.locator(".projects .here-hidden-line");
   await hiddenLine.waitFor({ timeout: 20000 });

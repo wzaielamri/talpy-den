@@ -252,8 +252,8 @@ test("the menu offers the chat that needs you only when one does", async () => {
   t.pages.dispose();
 });
 
-// Task 26: the Plasma widget's right-click items (main.qml contextualActions), in its order, but with the games, Talpy's
-// level and the usage page under More (the owner's answer to Q5), each running what its command does: Refresh; Show
+// The Plasma widget's right-click items (main.qml contextualActions), in its order, but with the games, Talpy's
+// level and the usage page under More, each running what its command does: Refresh; Show
 // Hidden … Again (n) for each kind with some hidden; the games in a Games submenu, as the … menu has them (play: the
 // dashboard shown first); Talpy's levels, radio items under a heading; Open Usage Page on claude.ai
 test("the menu has the widget's items in its order, each running its call; the games, Talpy's level and the usage page under More", async () => {
@@ -491,7 +491,7 @@ test("the icon is made once the desktop has a tray, one that comes later too, an
   t.pages.dispose();
 });
 
-// What the shell (and the command menu's `when`, Task 12) reads as the window's view is the tray's last; Set Up Usage
+// What the shell (and the command menu's `when`) reads as the window's view is the tray's last; Set Up Usage
 // Bars is the flow given (core/src/usageBars.ts, as main.ts gives it)
 test("the view is the last the tray showed, and Set Up Usage Bars is the given flow", () => {
   const t = tray();
@@ -588,7 +588,7 @@ test("every Overall state has its icons, and the glance its poses", () => {
   }
 });
 
-// Q14: after "Go to the Chat That Needs You", the chats that need you and those at work: "name — waiting", "name — working",
+// After "Go to the Chat That Needs You", the chats that need you and those at work: "name — waiting", "name — working",
 // each with its colour: where the panel draws a menu item's icon (KDE), as that, else as a ● before the name
 test("a coloured chat in the tray menu has its dot icon on KDE, and ● before its name elsewhere", () => {
   nativeTheme.shouldUseDarkColors = false;
@@ -622,7 +622,7 @@ test("a coloured chat in the tray menu has its dot icon on KDE, and ● before i
   }
 });
 
-// Task 23: the pages take your VS Code theme's colours (setAppTheme), but the tray's icon and its menu's dots sit in the
+// The pages take your VS Code theme's colours (setAppTheme), but the tray's icon and its menu's dots sit in the
 // desktop's panel: they stay the desktop's dark or light
 test("the tray's icons follow the desktop's dark or light, not VS Code's theme", () => {
   nativeTheme.shouldUseDarkColors = true;
@@ -646,7 +646,7 @@ test("the tray's icons follow the desktop's dark or light, not VS Code's theme",
   }
 });
 
-// Release 4: the owner's panel is dark (Breeze Dark's Plasma style) over light apps (Breeze Light's colour scheme): the
+// A panel can be dark (Breeze Dark's Plasma style) over light apps (Breeze Light's colour scheme): the
 // icon follows the panel (the core's PanelWatch), not the apps; it's painted in the panel's own text colour where that
 // isn't the one it's drawn in, as the Plasma widget's panel icon is. The menu's dots stay the apps' (the menu is drawn in
 // the colour scheme)
@@ -763,7 +763,7 @@ test("a chat's name in the menu has its & doubled and is capped at 60 characters
   t.tray.dispose();
 });
 
-// (the final review) The label a failure names the item by is the chat's name as it reads ("R&D — working"), not the
+// The label a failure names the item by is the chat's name as it reads ("R&D — working"), not the
 // menu's escaped one ("R&&D")
 test("a chat item's failure names it as it reads, not with its & doubled", () => {
   const t = tray();
@@ -773,7 +773,7 @@ test("a chat item's failure names it as it reads, not with its & doubled", () =>
   t.tray.dispose();
 });
 
-// (the final review) The app's start that throws (a disk error in the import's writes, say): said, shown in an error box,
+// The app's start that throws (a disk error in the import's writes, say): said, shown in an error box,
 // and the app exits, so the single-instance lock goes with it and the next start starts
 test("a start that throws is said, shown, and the app exits", () => {
   const said: string[] = [];

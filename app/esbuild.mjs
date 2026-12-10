@@ -13,7 +13,7 @@
 //   doesn't stay);
 // - the rpm's files that aren't committed (electron-builder.yml takes them; build/systemd, build/icons and build/doc
 //   are git-ignored), written by every build, so the tests read what the rpm gets: build/systemd/, the core's units from
-//   release 2's (core/systemd: the socket unit as it is; the service's ExecStart naming the app's Electron and its
+//   core/systemd (the socket unit as it is; the service's ExecStart naming the app's Electron and its
 //   core, /opt/talpy-den/talpy-den and /opt/talpy-den/resources/core, and Environment=ELECTRON_RUN_AS_NODE=1 under
 //   [Service]: test/rpm.test.ts checks nothing else differs), and build/icons/256x256.png, VS Code's icon
 //   (vscode/media/icon.png), with its smaller sizes (build/hicolor/<n>x<n>.png, committed: rsvg-convert -w <n> -h <n>
@@ -33,7 +33,7 @@
 //
 // --themes writes theme.css's palettes (vscode/webview/theme.css, between its markers), one for each of VS Code's own ten
 // colour themes, from the VS Code installed here: it bundles build/themes.ts (with build/vscodeTheme.ts, which reads VS
-// Code) into out/build and runs it on theme.css (Task 23; docs/development.md says when).
+// Code) into out/build and runs it on theme.css (docs/development.md says when).
 //
 // --tests bundles test/*.test.ts into out/test for `node --test`, electron replaced by test/electron-stub.ts, except
 // the tests that drive real Electron, listed once in ELECTRON_TESTS (electron and playwright-core stay external:
@@ -50,8 +50,8 @@ import { buildCommit, buildId } from "../core/build/buildId.mjs";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
 // The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; the
-// context menu's page, Task 17a; the tray's badge for a chat that finishes unseen, release 4; Hide This Computer):
-// every other test gets the Electron stub. budgets.test.ts comes with Task 22.
+// context menu's page; the tray's badge for a chat that finishes unseen; Hide This Computer): every other test gets the
+// Electron stub.
 const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "trayBadge.test.ts", "thisComputer.test.ts"];
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");

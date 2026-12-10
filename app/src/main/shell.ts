@@ -9,7 +9,7 @@
 //   dashboard's.
 // - post: the app's messages to every page, the dashboard's and each chat window's; onDidOpenPage: each page that begins
 //   loading, the dashboard's and each chat window's (what the host posts to it waits till it's ready).
-// - view: the window's last view (the tray's from Task 9), for the command menu's context (Task 12).
+// - view: the window's last view (the tray's), for the command menu's context.
 
 import { type BrowserWindow, clipboard as systemClipboard, dialog, shell } from "electron";
 import type { AppShell, AppTarget } from "../../../core/src/app/appShell";
@@ -23,7 +23,7 @@ import type { AppPages } from "./dashboard";
 import type { Log, LogLevel } from "./log";
 import type { AppPage } from "./pageWindow";
 
-// What the shell reads the window's view from (main.ts's window port; Task 9: the tray)
+// What the shell reads the window's view from (main.ts's window port: the tray)
 export interface ViewSource { readonly view: WindowView | undefined; readonly onDidChangeView: Event<void> }
 
 // Talpy Chat's windows, as the shell sees them (chats.ts AppChats)
@@ -157,7 +157,7 @@ export class ElectronShell implements AppShell, Disposable {
 
   readonly onDidChangeDashboardShown: Event<void> = (listener) => this.pages.onDidChangeVisible(listener);
 
-  // Where the view comes from (main.ts's window port, until Task 9's tray)
+  // Where the view comes from (main.ts's window port: the tray)
   followView(source: ViewSource): void {
     this.following?.dispose();
     this.source = source;

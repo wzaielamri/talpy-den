@@ -1,7 +1,7 @@
 // The dashboard's window and its chat area in the real app, in real Electron (support/world.ts: a home with made-up
 // chats, tools/bench/fake_chats.py; the app's core under activate.py), driven through Playwright's _electron as the
-// smoke tests drive it. Task 19b: the window shows the dashboard, both or the chat area, one after the other on the
-// toolbar's first button and Ctrl+B (Q12), each view at its own window size (Q13), the view and the sizes kept across a
+// smoke tests drive it. The window shows the dashboard, both or the chat area, one after the other on the toolbar's
+// first button and Ctrl+B, each view at its own window size, the view and the sizes kept across a
 // restart; beside the chat area the dashboard's narrow rules follow its own width, which VS Code's side bar's sash
 // sets. Every window is offscreen and never shown (TALPY_DEN_APP_OFFSCREEN=1): the window's size is read from
 // AppPages (globalThis.talpyDenTest).
@@ -124,14 +124,14 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
   assert.equal(await page.locator("#area").count(), 0, "no chat area drawn while it isn't shown");
   // (the window takes the size it's asked for a moment later, as a window manager may: 150 ms, so the frames between
   // the page's switch and the window's resize are there to see, well inside the page's SWITCH_WAIT_MS (500) even on a
-  // loaded machine (19b's deferred item: 300 ms could flake); the headless platform's would come at once)
+  // loaded machine (300 ms could flake); the headless platform's would come at once)
   await app.evaluate(() => {
     const win = (globalThis as { talpyDenTest?: { pages: { window?: { setBounds(b: unknown): void } } } }).talpyDenTest!.pages.window!;
     const set = win.setBounds.bind(win);
     win.setBounds = (b: unknown) => void setTimeout(() => set(b), 150);
   });
   // the button: both, the dashboard at its first width beside the empty area, the window widened by a chat window's
-  // width (Q13: 1200 × 860 the first time); meanwhile the dashboard keeps its width, never squeezed beside the area
+  // width (1200 × 860 the first time); meanwhile the dashboard keeps its width, never squeezed beside the area
   // into the window it had alone: the window growing shows the area
   const pressed = () => page.locator(".view-switch:visible > button[aria-pressed=true]").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
   assert.deepEqual(await pressed(), ["Dashboard"], "the view shown, pressed");
@@ -140,7 +140,7 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
     assert.ok(await until(async () => (await view()) === "both", 10000), await view());
     assert.ok(await sizeIs(1200, 860), JSON.stringify(await windowSize()));
   });
-  // (release 4) the view switch, beside the dashboard: the window's own title bar's, at its top right, before the
+  // the view switch, beside the dashboard: the window's own title bar's, at its top right, before the
   // window's three buttons (138 px); the toolbar's none
   assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the dashboard's toolbar has none beside the area");
   const atTopRight = async (name: "Dashboard" | "Dashboard and chats" | "Chats", width: number) => {
@@ -214,9 +214,9 @@ test("Ctrl+B and the view switch go through dashboard, both and the chat area, a
   await page.locator("#area .area-empty").waitFor({ timeout: 10000 });
 });
 
-// (release 4, the owner: the switch "near the chat options … no one will think about that") A right-click on the chat
-// area's ground, its bar, or the dashboard's empty space gives the three views as one choice, the one shown checked; a
-// row's right-click is still its chat's menu
+// A right-click on the chat area's ground, its bar, or the dashboard's empty space gives the three views as one choice,
+// the one shown checked (a switch only near the chat options is easily missed); a row's right-click is still its
+// chat's menu
 test("a right-click on the area's ground, its bar or the dashboard's empty space offers the three views", skip, async () => {
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
   const menuRows = () => page.locator(".toolbar-menu [role=menuitemcheckbox]").evaluateAll((all) => all.map((b) => [b.textContent, b.getAttribute("aria-checked")]));
@@ -256,7 +256,7 @@ test("a right-click on the area's ground, its bar or the dashboard's empty space
 
 // Beside the area the dashboard's … menu and its submenus draw over the area: the toolbar is in the dashboard's sticky
 // top bar, a layer of its own (z-index 2 in the page), so what of them went past the dashboard's edge was under the
-// area (35): a submenu beside the … menu, and at a narrow dashboard the … menu's own right side (the owner's, 2026-12-05)
+// area: a submenu beside the … menu, and at a narrow dashboard the … menu's own right side
 test("beside the area the dashboard's … menu and its submenus draw over it", skip, async () => {
   for (let i = 0; i < 3 && (await view()) !== "both"; i++) await page.keyboard.press("Control+B");
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
@@ -461,10 +461,10 @@ test("two quick switches: a resize that lands late never ends the next switch's 
   assert.ok(frames.some((f) => f.window === 800 && f.root >= 785), "then the dashboard alone's width");
 });
 
-// The final review's 4a Minor 6: a window that won't take the view's size (maximized; a tiling window manager): the app
+// A window that won't take the view's size (maximized; a tiling window manager): the app
 // says so (viewSwitchFixed, from its AppPages.setView) and the page ends the switch at once, the layout the window's as
 // it is, rather than holding the dashboard as a column SWITCH_WAIT_MS (500 ms) and then snapping. Meanwhile the strip
-// the held dashboard leaves is the shell's ground, as beside the area (19b's deferred item: it was the page's), seen in
+// the held dashboard leaves is the shell's ground, as beside the area (it was the page's), seen in
 // Dark+, where the two differ
 test("a switch the window won't resize for ends at once on the app's word; the strip beside it meanwhile the shell's", skip, async () => {
   for (let i = 0; i < 3 && (await view()) !== "area"; i++) await page.keyboard.press("Control+B");
@@ -550,12 +550,12 @@ test("the page starts in the view kept, its first frame the view's, before any a
   assert.ok(both.root >= 425 && both.root <= 440, `the dashboard ${both.root} wide`);
 });
 
-// ---------------------------------------------------------------- the app's own title bar (release 4)
+// ---------------------------------------------------------------- the app's own title bar
 
 // The app draws its windows' title bars (src/main/titleBar.ts, vscode/webview/components/TitleBar.tsx and
 // WindowControls.tsx), as VS Code's custom title bar on Linux: the Title bar setting's default. Its drag regions are the
 // page's (Chromium's -webkit-app-region), which only a desktop drags the window by: moving, snapping and a double-click's
-// maximize are the owner's to try on the desktop. Here: what the page draws and where, what it says the window is, what
+// maximize can only be tried on a real desktop. Here: what the page draws and where, what it says the window is, what
 // the window does for its buttons and its menu (offscreen, the window manager's part said as PageWindow says it), and
 // the desktop's right-click on the drag region (Electron's system-context-menu, emitted as Electron would)
 const regionOf = (p: Page, selector: string) => p.evaluate((s) => {
@@ -624,14 +624,11 @@ test("the dashboard draws its own title bar: its icon, its title, the view switc
   assert.ok(await until(async () => (await view()) === "both", 10000), await view());
 });
 
-// (2026-12-09, the owner: "can the search field be shown on the title bar? Like in vscode?", Find a Chat) The title is
-// in VS Code's command centre, a search box in the bar: a click on it, Ctrl+P, or Ctrl+F in the dashboard opens Find a
-// Chat with its field exactly where the box was, the box hidden meanwhile, and no title row above it (the owner, the
-// same day: "when i click on it the search field position changes it shifts thats not intuitive ... why not directly
-// show the search field in the same position?"); its Fold all / Unfold all in the field, at its end; Enter on what it
-// hasn't searched yet searches, and Find a Chat stays open; the toolbar has no search button of its own. The box in
-// the window's middle, so Find a Chat's list is where every other pick list is, and as wide (the owner, 2026-12-10:
-// "all things coming from up should be the same pos so they blend into each other")
+// The title is in VS Code's command centre, a search box in the bar: a click on it, Ctrl+P, or Ctrl+F in the dashboard
+// opens Find a Chat with its field exactly where the box was (nothing shifts), the box hidden meanwhile, and no title
+// row above it; its Fold all / Unfold all in the field, at its end; Enter on what it hasn't searched yet searches, and
+// Find a Chat stays open; the toolbar has no search button of its own. The box in the window's middle, so Find a
+// Chat's list is where every other pick list is, and as wide (all that comes down from the top in one place)
 test("the title bar's search box opens Find a Chat in its place, its field where the box is", skip, async () => {
   const was = await page.evaluate(() => [innerWidth, innerHeight]);
   await setSize(1000, 780);
@@ -746,7 +743,7 @@ test("a chat window's Talpy Chat bar is its title bar: its buttons act, the desk
   }
 });
 
-// ---------------------------------------------------------------- tiles (Task 19c)
+// ---------------------------------------------------------------- tiles
 
 // Talpy Chat in the dashboard's window: Add to the chat area (any chat's ⋯) puts the chat in a tile beside the dashboard,
 // a Talpy Chat view on the dashboard's page (vscode/webview/area/tiles.ts), its Pane the core's second one for that chat
@@ -808,7 +805,7 @@ describe("tiles", () => {
       return kept?.root?.tile?.key === `|${SHORT}` && !("pid" in kept.root.tile.chat) && !("state" in kept.root.tile.chat);
     }, 5000), "kept in ui.area, by its id");
     // its own ⋯ has no Add to the chat area (it's there), but Open in its own window; its Talpy Chat's header has no ⋯ of
-    // its own (Task 21: the frame's is the chat's menu there)
+    // its own (the frame's is the chat's menu there)
     await tile(SHORT).locator(".area-frame .chat-menu-button").click();
     await dash.getByRole("menuitem", { name: "Open in its own window" }).waitFor({ timeout: 5000 });
     assert.equal(await dash.getByRole("menuitem", { name: "Open in", exact: true }).count(), 0);
@@ -947,7 +944,7 @@ describe("tiles", () => {
     // cleared in the window (sent, or Ctrl+K): the tile's box empty too
     await box(chat.locator("body")).fill("");
     assert.ok(await until(async () => (await box(tile(LONG)).inputValue()) === "", 5000));
-    // (release 4) Add to the chat area from the window's own ⋯: its tile there already, the window closes; the tile stays
+    // Add to the chat area from the window's own ⋯: its tile there already, the window closes; the tile stays
     const closed = chat.waitForEvent("close", { timeout: 15000 });
     await chat.locator(".chat-menu-button").first().click();
     await chat.getByRole("menuitem", { name: "Open in", exact: true }).click();
@@ -1044,7 +1041,7 @@ describe("tiles", () => {
   });
 });
 
-// ---------------------------------------------------------------- the tree of splits (Task 20)
+// ---------------------------------------------------------------- the tree of splits
 
 // The chat area as VS Code's editor grid: a chat dragged in from the dashboard (a row, pressed anywhere but its buttons)
 // fills an empty area or splits a tile on the side it's dropped (VS Code's drop overlay, its half-tile places, shows
@@ -1425,7 +1422,7 @@ describe("the tree of splits", () => {
   });
 });
 
-// ---------------------------------------------------------------- the frame and the card (Task 21)
+// ---------------------------------------------------------------- the frame and the card
 
 // A tile's frame is VS Code 1.147's editor group title as a fresh VS Code draws it (its modern UI's connected tabs:
 // 32 px, its strip, the chat its one tab on the editor's ground): the chat's name, its state in its row's words and
@@ -1654,7 +1651,7 @@ describe("the frame and the card", () => {
     const row = card.locator(".card-row div.session");
     assert.equal((await row.locator("button.session-name").innerText()).trim(), "Bench long chat");
     assert.match(await row.locator(".state-text").innerText(), /^Working/);
-    // its summary (release 4): your last message, one line; Claude's last reply rendered as in full, from its start
+    // its summary: your last message, one line; Claude's last reply rendered as in full, from its start
     // (faded where it's cut); what it does now
     assert.ok((await card.locator(".card-you-text").innerText()).trim().length > 0, "your last message");
     assert.equal((await card.locator(".card-reply-body .md > p").last().innerText()).trim(), lastWords, "its reply, rendered");
@@ -1783,10 +1780,10 @@ describe("the frame and the card", () => {
     }
   });
 
-  // (release 4, the owner: in the chat area alone the switch was a tile's first button, found only by chance) In the chat
-  // area alone the view switch is the window's own title bar's, across its top, at the window's top right: in no tile's
-  // frame, over no tile's control, one tile or a split; its Dashboard goes to the dashboard alone. Beside the dashboard,
-  // the same place; the dashboard's toolbar has none then
+  // In the chat area alone the view switch is the window's own title bar's (as a tile's first button it was found only
+  // by chance), across its top, at the window's top right: in no tile's frame, over no tile's control, one tile or a
+  // split; its Dashboard goes to the dashboard alone. Beside the dashboard, the same place; the dashboard's toolbar has
+  // none then
   test("in the chat area alone, the view switch is the title bar's: in no tile's frame, over no tile's control", { ...skip, timeout: 120000 }, async () => {
     // (what lies under it: a tile's control, or anything of a tile's at its centre)
     const under = () => dash.evaluate(() => {
@@ -1826,7 +1823,7 @@ describe("the frame and the card", () => {
 
   const twoFrames = () => dash.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
-  // The final review's 4a Important 1: the switch to the dashboard alone hides the tile with the keyboard, and its keys
+  // The switch to the dashboard alone hides the tile with the keyboard, and its keys
   // with it: Alt+Y and Alt+N answer nothing, Ctrl+W closes nothing, the command menu lists no Talpy Chat command (its
   // focused box was blurred with no relatedTarget, which its view's focusout left be)
   test("a tile hidden by the switch to the dashboard alone keeps no keyboard: Alt+Y and Ctrl+W do nothing", { ...skip, timeout: 120000 }, async () => {
@@ -1851,7 +1848,7 @@ describe("the frame and the card", () => {
     assert.equal(await tile(SHORT).count(), 1);
   });
 
-  // 4a Minor 9: a tile dragged out of the window opens its chat in its own window and closes the tile, as VS Code 1.147
+  // A tile dragged out of the window opens its chat in its own window and closes the tile, as VS Code 1.147
   // moves a group dragged out of its window into a window of its own (workbench.editor.dragToOpenWindow, true by default)
   test("a tile dragged out of the window opens its chat in its own window, the tile closed", { ...skip, timeout: 120000 }, async () => {
     await ready({ [SHORT]: "full", [LONG]: "full" });
@@ -1872,7 +1869,7 @@ describe("the frame and the card", () => {
     await chat.close();
   });
 
-  // 4a Minor 9: a row's name (a button) is a handle as the rest of its row is, as a VS Code list row drags by its label;
+  // A row's name (a button) is a handle as the rest of its row is, as a VS Code list row drags by its label;
   // let go, it was a drag, not a click on the name
   test("a row's name starts a drag as the rest of the row does", { ...skip, timeout: 120000 }, async () => {
     await ready({ [SHORT]: "full" });
@@ -1892,7 +1889,7 @@ describe("the frame and the card", () => {
     assert.ok(await until(async () => (await tile(TURN).count()) === 0, 10000));
   });
 
-  // 4a Minor 8: the dashboard's sash dragged while the layout changes (a tile turned into a card by its frame's button,
+  // The dashboard's sash dragged while the layout changes (a tile turned into a card by its frame's button,
   // from the keys, mid-drag): the dashboard as wide as the drag has it, no frame snapped back to its kept width
   test("the dashboard's sash dragged while the layout changes keeps the drag's width", { ...skip, timeout: 120000 }, async () => {
     await ready({ [SHORT]: "full" });
@@ -1923,7 +1920,7 @@ describe("the frame and the card", () => {
   });
 });
 
-// Task 22: a tile nobody sees draws nothing (the view "dashboard", another tile maximized, the window hidden or the
+// A tile nobody sees draws nothing (the view "dashboard", another tile maximized, the window hidden or the
 // screen locked): what comes for it is kept and drawn once it's seen again, its surface isn't visible (the core reads
 // nothing for it), and a card draws once, then nothing till its chat changes. Paints are the dashboard window's
 // offscreen paint events, each with the rectangle it drew again: in the window's own views only those meeting the chat
@@ -2174,11 +2171,11 @@ describe("tiles nobody sees", () => {
   });
 });
 
-// (2026-12-06, the owner: by default a click opens a chat in the chat area, "open full like vscode", and a right-click
-// offers the other places, the default among them, so it isn't missed; 2026-12-07: one menu, no word Click) Open chats
-// in's default, in the real app: a click shows the chat in the chat area, in place of the one shown there, no window of
-// its own; its menu's Open in ▸ has the places, Chat area marked Default, opens it side by side, and its Change
-// default… sets the default, in settings.json
+// By default a click opens a chat in the chat area, in full as VS Code opens an editor, and a right-click offers the
+// other places, the default among them, so it isn't missed (one menu, no word Click). Open chats in's default, in the
+// real app: a click shows the chat in the chat area, in place of the one shown there, no window of its own; its menu's
+// Open in ▸ has the places, Chat area marked Default, opens it side by side, and its Change default… sets the default,
+// in settings.json
 describe("a click opens a chat in the chat area", () => {
   const SHORT = "b0000000-0000-4000-8000-000000000001"; // ("Bench short chat")
   const LONG = "b0000000-0000-4000-8000-000000000002"; // ("Bench long chat")
@@ -2259,9 +2256,9 @@ describe("a click opens a chat in the chat area", () => {
     assert.ok(await until(() => written().chatOpensIn === "window", 10000), JSON.stringify(written()));
   });
 
-  // (2026-12-07, the owner's screenshots: "Chat ar…" beside Default, "there is enough space"; the empty area's line with
-  // its ⋯ and >: "make it professional") At 110 % (the CI image's font cut both there, a menu sized to the pixel losing a
-  // fraction of one to rounding) no label of the menu nor of Open in is cut; the empty area says what a click does
+  // (A label was once cut there, "Chat ar…" beside Default, with room to spare; the empty area's line named its ⋯ and
+  // > glyphs.) At 110 % (the CI image's font cut both there, a menu sized to the pixel losing a fraction of one to
+  // rounding) no label of the menu nor of Open in is cut; the empty area says what a click does
   test("at 110 % no label of the menu or of Open in is cut; the empty area says how to open a chat there", skip, async () => {
     await dash.getByRole("button", { name: "Back", exact: true }).click(); // (from the settings page: the dashboard)
     const cut = () => dash.evaluate(() => [...document.querySelectorAll<HTMLElement>(".toolbar-menu-label")].filter((l) => {
@@ -2490,7 +2487,7 @@ describe("the frame and the card, on a page of their own", () => {
     const stops = () => frameEl().locator(".area-frame-actions button").evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), (b as HTMLElement).tabIndex]));
     assert.deepEqual(await stops(), [["Smaller text", 0], ["Larger text", -1], ["Open its window", -1], ["Show as a Card", -1], ["Maximize Tile", -1],
                                      ["Open in its own window", -1], ["More Actions...", -1], ["Close", -1]], "one Tab stop: the first");
-    // (the area's bar first: its view switch, one Tab stop; release 4)
+    // (the area's bar first: its view switch, one Tab stop)
     await hp.keyboard.press("Tab");
     assert.equal(await on(), "Dashboard", "the first Tab stop of the page: the view switch");
     await hp.keyboard.press("Tab");
@@ -2606,7 +2603,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok(await until(async () => (await viewSaid("answer")).length === 1, 5000), "in full: allowed");
   });
 
-  // (agentpanel-R2, R3) A card draws no agent panel: a tile with one open turned into its card ends its read (agentClose)
+  // A card draws no agent panel: a tile with one open turned into its card ends its read (agentClose)
   // and asks for it again once in full (agentOpen); Open its chat on the dashboard for a chat whose tile is a card (its
   // pane says agentShow) shows the tile in full with the panel, where it did nothing
   test("an agent's panel in a tile: its card reads none of it; Open its chat on a card shows the tile in full with it", hskip, async () => {
@@ -2683,8 +2680,7 @@ describe("the frame and the card, on a page of their own", () => {
     const gone = tileEl().locator(".area-tile-body > .tile-gone");
     await gone.waitFor({ timeout: 5000 });
     assert.equal((await gone.locator("span").innerText()).trim(), "This chat is gone.");
-    // (said through VS Code's polite status region, not by a region inserted with its text: the final review's 4b
-    // Minor 8)
+    // (said through VS Code's polite status region, not by a region inserted with its text)
     assert.equal(await gone.getAttribute("role"), null, "no region of its own");
     assert.ok(await until(async () => (await hp.locator(".monaco-aria-container .monaco-status").allTextContents()).includes("This chat is gone."), 5000), "said");
     assert.equal(await tileEl().locator(".chat-view").count(), 0, "its view closed");
@@ -2693,7 +2689,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok(await until(async () => (await hp.locator("#area .area-tile").count()) === 0, 5000), "the tile closed");
   });
 
-  // Task 22 (the 19c and 20 reviews): a layout that changes draws only the tiles whose place or size changed, never a
+  // A layout that changes draws only the tiles whose place or size changed, never a
   // tile's view (its Talpy Chat: the same element while it is), and a drag draws only what moves with it each frame:
   // the sash's split (the tiles beside it), or for a tile dragged by its frame, the drop overlay and the label alone
   test("a sash moved between two tiles draws neither the third tile nor any view; a tile dragged draws no tile", hskip, async () => {
@@ -2747,7 +2743,7 @@ describe("the frame and the card, on a page of their own", () => {
   });
 
   // A tile nobody sees (another maximized; its window hidden or locked: its pane says it isn't visible) asks for no
-  // frame: its tool call's blinking dot holds still, as its working Talpy does (19c's review: BlinkDot by "shown")
+  // frame: its tool call's blinking dot holds still, as its working Talpy does (BlinkDot by "shown")
   test("a tile nobody sees asks for no frame: its blinking dot holds still", hskip, async () => {
     await fresh(1000, 600);
     const [a, b] = await hp.evaluate(() => {
@@ -2798,7 +2794,7 @@ describe("the frame and the card, on a page of their own", () => {
   });
 
   // A tile nobody sees keeps what comes and draws none of it (its frame's chat, its card's row from the page's newest
-  // state: the 21 review's card rows), drawing it once it's seen again; a seen one draws it at once
+  // state), drawing it once it's seen again; a seen one draws it at once
   test("a tile nobody sees draws none of what comes, its card's row neither; seen again, it shows it", hskip, async () => {
     await fresh(1000, 600);
     const [a, b] = await hp.evaluate(() => {
@@ -2837,7 +2833,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok(await until(async () => (await card.locator(".card-row .session-name").innerText()).trim() === "Renamed in sight", 5000));
   });
 
-  // Task 22's sharp text: every scroller a tile has (whether it overflows now or not) scrolls on an opaque ground, for a
+  // Sharp text: every scroller a tile has (whether it overflows now or not) scrolls on an opaque ground, for a
   // see-through one scrolls its text soft: what it asks (its ask box), a reply's code block and table, its bookmarks
   // list. Its colour's alpha as a canvas paints it, whatever its form (rgba(), color(srgb … / a), a color-mix())
   test("every scroller of a tile scrolls on an opaque ground, in Dark Modern and Dark+", hskip, async () => {
@@ -2847,7 +2843,7 @@ describe("the frame and the card, on a page of their own", () => {
       const t = (window as unknown as Win).tiles;
       const [one, two] = t.LOCAL_CHATS;
       t.start({ tiles: [{ chat: one, card: false }, { chat: two, card: true }], theme: th });
-      // (a card beside it: its row's peek, its last reply a scroller; the final review's 5 Minor 2)
+      // (a card beside it: its row's peek, its last reply a scroller)
       t.open(two);
       const reply = "Here it is:\n\n```python\ndef holdout(score):\n    return round(score, 3) + 0.000000000000000000000000000000000000001\n```\n\n"
         + "| Model | Holdout | Recall | Precision | Notes on the run, long enough to scroll sideways in a narrow tile |\n|---|---|---|---|---|\n| new | 0.912 | 0.89 | 0.93 | trained on last week's data, every feature |\n";
@@ -2899,7 +2895,7 @@ describe("the frame and the card, on a page of their own", () => {
    }
   });
 
-  // The residual's Important 1: a tool call's detail block keeps the block ground (--pane-block-bg, opaque), as VS Code's
+  // A tool call's detail block keeps the block ground (--pane-block-bg, opaque), as VS Code's
   // own Talpy Chat tab draws it; only a command's code block (.ask-command) is laid over the ground
   test("a tool call's detail block keeps the block ground", hskip, async () => {
     await fresh(1000, 600);
@@ -2929,8 +2925,8 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(got, want);
   });
 
-  // The final review's 5 Important 1: the reply box's textarea, on the box's input ground, keeps clear of its round
-  // right corners (the box's radius less its border), as release 2's did with no ground of its own
+  // The reply box's textarea, on the box's input ground, keeps clear of its round right corners (the box's radius less
+  // its border), as it did when it had no ground of its own
   test("the reply box's right corners stay round", hskip, async () => {
     await fresh(1000, 600);
     await hp.evaluate(() => {
@@ -2948,7 +2944,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.deepEqual(inner, [0, outer.radius - outer.border, outer.radius - outer.border, 0]);
   });
 
-  // 5 Important 2: a table in a plan sits on the plan's own ground, not the editor's (an answered plan's block, a plan
+  // A table in a plan sits on the plan's own ground, not the editor's (an answered plan's block, a plan
   // to approve's tint)
   test("a table in an answered plan sits on the plan's ground", hskip, async () => {
     await fresh(1000, 600);
@@ -2970,7 +2966,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(ground, plan, "the plan's ground under its table");
   });
 
-  // 5 Minor 1: a card's summary gives way as its tile gets lower (Claude's reply first), its row, its reply box and its
+  // A card's summary gives way as its tile gets lower (Claude's reply first), its row, its reply box and its
   // buttons staying in it
   test("a card's last lines give way, its buttons staying in it", hskip, async () => {
     await fresh(500, 250 + 32); // (the area's bar over it: area/layout.ts AREA_BAR)
@@ -3024,7 +3020,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.ok(await host.evaluate((e) => e.getClientRects().length > 0), "but while its watcher can't reach it");
   });
 
-  // 5 Minor 6: a tile's menu (its right-click menu, placed in the window) closes as the tile scrolls (a tile under its
+  // A tile's menu (its right-click menu, placed in the window) closes as the tile scrolls (a tile under its
   // least size scrolls, its view moving under the menu), as it does for a scroll in its view
   test("a tile's menu closes as the tile scrolls", hskip, async () => {
     await fresh(260, 150);
@@ -3047,7 +3043,7 @@ describe("the frame and the card, on a page of their own", () => {
   });
 
   // A tile nobody sees for hours keeps what comes in order, at most so much of it (WAITING_MAX: 1000): full, the oldest
-  // goes, so what's drawn once it's seen is the newest (the 22 review)
+  // goes, so what's drawn once it's seen is the newest
   test("a tile nobody sees long keeps the newest of what comes", hskip, async () => {
     await fresh(1000, 600);
     const [a, b] = await hp.evaluate(() => {
@@ -3071,7 +3067,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(await view.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--pane-font").trim()), "monospace", "the newest kept");
   });
 
-  // (the 19c review) A tile asked for when the core went (openPane on its way, its tileOpen never coming): once the
+  // A tile asked for when the core went (openPane on its way, its tileOpen never coming): once the
   // session's lost, the page drops what it asked for, and asks again at the next state, as a restore does
   test("a tile asked for as the core went is asked for again once the session's back", hskip, async () => {
     await fresh();
@@ -3137,7 +3133,7 @@ describe("the frame and the card, on a page of their own", () => {
     return views.length ? (views[views.length - 1].m as { focused: string | null }).focused : "none told";
   });
 
-  // The final review's 4a Important 2: a press on what takes no focus (another tile's frame buttons, as VS Code's action
+  // A press on what takes no focus (another tile's frame buttons, as VS Code's action
   // items stop their mousedown; a sash) leaves the keyboard where it is, and the tile that has it keeps its keys: Close
   // on another tile closes that one, the typing stays in its box; a sash dragged, Ctrl+W still the tile's
   test("a press that takes no focus leaves the keyboard where it is: another tile's Close, a sash", hskip, async () => {
@@ -3171,7 +3167,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.notEqual(a, c);
   });
 
-  // 20's deferred item: a press on a tile's frame bar takes no focus of its own (its mousedown's default is kept from
+  // A press on a tile's frame bar takes no focus of its own (its mousedown's default is kept from
   // selecting its name), so where the keyboard stays (it's in that tile already) it cleared no selection; it does now,
   // as any press does
   test("a press on a tile's frame clears a selection", hskip, async () => {
@@ -3190,7 +3186,7 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(await hp.evaluate(() => document.activeElement?.closest("[data-tile]")?.getAttribute("data-tile") ?? null), a, "the keyboard still in A");
   });
 
-  // 4a Minor 9: where a split's sash starts or ends on its parent's, VS Code's sash has an orthogonal drag handle
+  // Where a split's sash starts or ends on its parent's, VS Code's sash has an orthogonal drag handle
   // (.monaco-sash > .orthogonal-drag-handle, workbench.desktop.main.css: twice the sash's size, all-scroll, over the
   // meeting point): hovered, both sashes show (Sash.onMouseEnter of the orthogonal one); dragged, both move
   // (onPointerStart's __orthogonalSashEvent)

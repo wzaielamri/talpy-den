@@ -64,7 +64,7 @@ test("the dashboard window opens and draws the state", skip, async () => {
   }), { config: { editorTab: false, shell: "app", area: { v: 1, view: "dashboard", dashWidth: 440, root: null, maximized: null, active: null },
                   bothSize: { width: 1200, height: 860 }, titleBar: { focused: true, maximized: false } },
     api: "function", require: "undefined", process: "undefined" },
-    "and the chat area as the app keeps it (Task 19b), with both's window size (19c), and the window as it is: it draws its own title bar");
+    "and the chat area as the app keeps it, with both's window size, and the window as it is: it draws its own title bar");
   // the content security policy is the page's: an inline script doesn't run (a script the page adds, as an injection
   // would), and the refusal is said
   assert.equal(await page.evaluate(() => {
@@ -93,7 +93,7 @@ test("a second start brings up the first one's dashboard", skip, async () => {
   assert.deepEqual(await dashboard(), { visible: true, focused: true, ready: true });
 });
 
-// (the final review) A second start with --hidden (the autostart entry's) never shows anything (Task 7)
+// A second start with --hidden (the autostart entry's) never shows anything
 test("a second start with --hidden shows nothing", skip, async () => {
   await app.evaluate(() => (globalThis as { talpyDenTest?: { pages: { hide(): void } } }).talpyDenTest!.pages.hide());
   const second = world!.start(["--hidden"]);
@@ -112,7 +112,7 @@ test("a second start with --hidden shows nothing", skip, async () => {
   assert.ok(await until(async () => (await dashboard()).visible, 10000));
 });
 
-// (the final review) A world that can't be made leaves nothing behind: no folder, no process
+// A world that can't be made leaves nothing behind: no folder, no process
 test("a test world that can't be made leaves no folder", async () => {
   // (its worlds made in a folder of this test's own: another run's come and go in /tmp meanwhile)
   const os = require("node:os") as typeof import("node:os");
@@ -164,7 +164,7 @@ test("no request leaves for the network", skip, async () => {
   assert.deepEqual(engines().filter((l) => !LISTINGS.includes(l)), []);
 });
 
-// (no VS Code settings in this world: VS Code's default theme for the desktop's type, as a fresh VS Code's, Task 23)
+// (no VS Code settings in this world: VS Code's default theme for the desktop's type, as a fresh VS Code's)
 test("the theme follows the system", skip, async () => {
   await app.evaluate(({ nativeTheme }) => {
     nativeTheme.themeSource = "light";
@@ -454,7 +454,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
 });
 
-// The settings page's sections (release 4: "where is the setting tabs"): VS Code's table of contents at the page's left
+// The settings page's sections: VS Code's table of contents at the page's left
 // when it's wide, a strip of tabs under the search box at the dashboard's 440 px; a click shows a section, its heading
 // at the top under what stays there; the one at the top is marked as the page scrolls; ↑ ↓ go through them, Enter goes
 // to a section's first setting
@@ -554,8 +554,8 @@ test("a broken settings file: the page says so and changes nothing", skip, async
 // The app's toolbar, in the dashboard's header (AppToolbar.tsx): VS Code's view title buttons, its icons, its commands'
 // titles as tooltips (with the app's key for one, as VS Code's "Title (Key)"), in its order; then More Actions..., VS
 // Code's … menu of the view, its groups shown by their when; its keys VS Code's: ↑ ↓ round its items, Enter runs one, the
-// keyboard then back on the …; the view switch (release 4: the dashboard, the dashboard and chats, the chats, the one
-// shown pressed), Switch Dashboard and Chat Area's place (Task 19b), in the window's own title bar
+// keyboard then back on the …; the view switch (the dashboard, the dashboard and chats, the chats, the one shown
+// pressed), Switch Dashboard and Chat Area's place, in the window's own title bar
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
 const moreButton = () => page.locator(".app-toolbar").getByRole("button", { name: "More Actions...", exact: true }); // (a row's ⋯ has its name too)
 const keyboardOn = () => page.evaluate(() => {
@@ -665,7 +665,7 @@ test("the toolbar is VS Code's view title over the dashboard's header, and the t
   assert.deepEqual([...new Set(buttons.map((b) => JSON.stringify([b.size, b.radius])))], [JSON.stringify([[22, 22], "4px"])]);
   assert.deepEqual(buttons.slice(1).map((b, i) => b.left - buttons[i].left), [26, 26, 26], "4 px apart");
   assert.equal(buttons.at(-1)!.right, 440 - 4, "the last 4 px from the edge");
-  // (release 4) the view switch in the window's own title bar, at its top right: its three, 2 px apart, 8 px before the
+  // the view switch in the window's own title bar, at its top right: its three, 2 px apart, 8 px before the
   // window's buttons (VS Code's three, 46 px each)
   const views = await page.locator("#titlebar .view-switch > button").evaluateAll((all) => all.map((b) => {
     const r = b.getBoundingClientRect();
@@ -774,7 +774,7 @@ test("Ctrl+Shift+P opens the menu; Toggle Demo Data turns the demo on and says s
   const input = page.locator(".command-menu .quick-input-box");
   assert.equal(await input.getAttribute("placeholder"), "Type the name of a command to run.");
   assert.ok(await until(() => input.evaluate((e) => document.activeElement === e), 5000), "what's typed goes to it");
-  // the hints' titles (Task 6): by these, in the menu
+  // the hints' titles: by these, in the menu
   await input.fill("answer permission");
   assert.equal(await menuRows().first().locator(".quick-input-label").innerText(), "Talpy Den: Answer Permission Prompts from Talpy Den…");
   await input.fill("toggle demo");
@@ -862,7 +862,7 @@ const demo = async (on: boolean) => {
   await (on ? page.locator(".session").first() : page.locator(".empty-title")).waitFor({ timeout: 30000 });
 };
 
-// The row keeps only the one button its state calls for (spec, "The chat menu"): Stop while its chat works, then its
+// The row keeps only the one button its state calls for: Stop while its chat works, then its
 // ⋯ (More Actions..., VS Code's), which has everything else. The demo's chats: one at work, one waiting for you, one
 // done (its story moves on every 8 s: each row is read as it is at one moment)
 test("the row keeps only Stop while the chat works", skip, async () => {
@@ -889,7 +889,7 @@ test("the row keeps only Stop while the chat works", skip, async () => {
   }
 });
 
-// A chat's colour on the dashboard (Task 18a): a 3 px stripe on its row's very left edge, left of its pet's bar, and VS
+// A chat's colour on the dashboard: a 3 px stripe on its row's very left edge, left of its pet's bar, and VS
 // Code's circle-filled after its name, 8 px, in its colour (the theme's terminal colour: colorVar), titled with its
 // name; an SSH host's chat's too. Filter by Color (VS Code's filter codicon in the Chats tab's header, beside Focus):
 // only the chats of the colours picked, in the Focus view too (its heading naming the filter, and the other chats that
@@ -1040,8 +1040,8 @@ test("Set Up Talpy Den Again… asks the first start's steps again", skip, async
 // The page's dialogs (DialogLayer.tsx) as VS Code 1.147 draws its own with its modern UI on (a fresh VS Code's
 // .monaco-workbench has modern-ui and modern-ui-notifications-dialogs): each drawn from a dialog message posted to the
 // dashboard's page, as the core posts one (its answer goes to the core, which has no such dialog). The values are
-// VS Code's as measured in a running VS Code 1.147 (Task 15's side-by-side, and fix round 1), their CSS named where
-// DialogLayer's styles are
+// VS Code's as measured in a running VS Code 1.147 side by side with the app, their CSS named where DialogLayer's
+// styles are
 const drawDialog = (d: Record<string, unknown>) => page.evaluate((dialog) => window.postMessage({ type: "dialog", dialog }, "*"), d);
 const rectOf = (l: Locator) => l.evaluate((e) => {
   const r = e.getBoundingClientRect();
@@ -1109,7 +1109,7 @@ test("the quick input is VS Code 1.147's: its box, its field, its rows; Ctrl+↓
     await page.keyboard.press("Escape");
     await box.waitFor({ state: "detached", timeout: 5000 });
     // Find a Chat (inTitleBar) where there's no title bar search box to take the place of (the desktop's title bar): a
-    // pick list as any, its title row and its buttons there (the 2026-12-09 review's R1)
+    // pick list as any, its title row and its buttons there
     const unfold = { index: 0, icon: "expand-all", tooltip: "Unfold all" };
     const titled = await page.evaluate(() => document.documentElement.classList.contains("app-titled"));
     await page.evaluate(() => document.documentElement.classList.remove("app-titled"));
@@ -1125,7 +1125,7 @@ test("the quick input is VS Code 1.147's: its box, its field, its rows; Ctrl+↓
     } finally {
       if (titled) await page.evaluate(() => document.documentElement.classList.add("app-titled"));
     }
-    // in the box's place: Enter on its button in the field presses the button, and takes no row (R4)
+    // in the box's place: Enter on its button in the field presses the button, and takes no row
     if (titled) {
       await app.evaluate(({ ipcMain }) => {
         const g = globalThis as unknown as { dialogPosts: unknown[] };
@@ -1224,7 +1224,7 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
   }
 });
 
-// The final review's 4b Important 1: one quick input at a time, as VS Code's (a new one replaces the one shown), and
+// One quick input at a time, as VS Code's (a new one replaces the one shown), and
 // a modal over everything (VS Code's .monaco-dialog-modal-block at z-index 2575, its quick input at 2550): a host's
 // pick, or a modal, coming while the command menu is open closes it, the keyboard in the new box; the command menu
 // opened over an ignoreFocusOut pick dismisses that pick; a modal shown, the command menu (asked by the host) lies under
@@ -1271,7 +1271,7 @@ test("a host's pick or modal takes the command menu's place; the command menu ta
   }
 });
 
-// 4b Minor 2: the window losing the focus closes the command menu and a host's pick or input box (VS Code's quick
+// The window losing the focus closes the command menu and a host's pick or input box (VS Code's quick
 // input hides as its focus tracker blurs, unless ignoreFocusOut: workbench.quickOpen.closeOnFocusLost, on by default),
 // a pick with ignoreFocusOut stays
 test("the window's blur closes the command menu and a host's pick, not one that ignores the focus going", skip, async () => {
@@ -1296,7 +1296,7 @@ test("the window's blur closes the command menu and a host's pick, not one that 
   await pickBox.waitFor({ state: "detached", timeout: 5000 });
 });
 
-// 4b Minor 8: what a toast says is said through VS Code's live regions, as its notifications are (aria.ts: one
+// What a toast says is said through VS Code's live regions, as its notifications are (aria.ts: one
 // .monaco-aria-container, its two alert and two status regions there from the start; NotificationsAlerts' alert,
 // "Info: …", "Warning: …", "Error: …"), not by a region inserted with its text (often not announced)
 test("a toast is said through VS Code's alert region, there before it", skip, async () => {
@@ -1313,7 +1313,7 @@ test("a toast is said through VS Code's alert region, there before it", skip, as
   await toast.waitFor({ state: "detached", timeout: 5000 });
 });
 
-// 4b Minor 9: in the command menu Tab reaches what VS Code's quick input reaches (it has no Tab handler of its own: the
+// In the command menu Tab reaches what VS Code's quick input reaches (it has no Tab handler of its own: the
 // page's order; its active row shows its buttons, .monaco-list-row.focused .quick-input-list-entry-action-bar): the
 // list, then the active row's Remove from Recently Used, then round to the box; Enter there removes it
 test("Tab in the command menu reaches the list and the active row's Remove from Recently Used", skip, async () => {
@@ -1348,7 +1348,7 @@ test("Tab in the command menu reaches the list and the active row's Remove from 
   }
 });
 
-// 4b Minor 5: the toolbar is VS Code's view title action bar: a toolbar, one Tab stop, ← → round, Home End, and a
+// The toolbar is VS Code's view title action bar: a toolbar, one Tab stop, ← → round, Home End, and a
 // press on a button takes no focus (its action items stop their mousedown), as the tile's frame's
 test("the toolbar is VS Code's action bar to the keys", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
@@ -1375,7 +1375,7 @@ test("the toolbar is VS Code's action bar to the keys", skip, async () => {
   assert.notEqual(await keyboardOn(), "Refresh", "a press takes no focus");
 });
 
-// 4b Minors 3 and 4: the row's gear menu is VS Code's context menu (its keys: Tab held; its look), the gear titled
+// The row's gear menu is VS Code's context menu (its keys: Tab held; its look), the gear titled
 // "More Actions... (Shift+F9)", Shift+F9 on a row opening it at its gear; Escape closes the page where a click left the
 // keyboard on its text
 test("the settings row's menu is VS Code's context menu, Shift+F9 opens it; Escape from the page's text closes the page", skip, async () => {
@@ -1650,7 +1650,7 @@ describe("Talpy Chat's windows", skip, () => {
   const chatMenuOn = (p: Page) => p.locator(".toolbar-menu");
   const menuLabels = (p: Page) => p.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
   // (one account: no Share… nor Move to another account…; a recent chat: no Stop nor Hide; the app: Open in ▸, its
-  // places, Task 19c, Change default…, 2026-12-07, and where it reopens, 2026-12-09)
+  // places, Change default… and where it reopens)
   const MENU = ["Reset to default", "Star", "Notify me for this chat", "Open in", "Rename…", "Delete this chat…"];
   const starred = (on: boolean) => line().locator("button.star-mark").waitFor({ state: on ? "visible" : "detached", timeout: 30000 });
   // The menu at a point or at a row, as VS Code's context view places it (util/menuPlace.ts: noe and U2e): below it where
@@ -1720,7 +1720,7 @@ describe("Talpy Chat's windows", skip, () => {
     await open.waitFor({ state: "detached", timeout: 5000 });
   });
 
-  // The final review's 4b Minor 7: a row's ⋯ stays shown while its own menu is open (the pointer on the menu, off the
+  // A row's ⋯ stays shown while its own menu is open (the pointer on the menu, off the
   // row), as the settings gear's does, so the menu doesn't look detached
   test("a row's ⋯ stays shown while its menu is open", async () => {
     await noMenu(dash);
@@ -1839,9 +1839,9 @@ describe("Talpy Chat's windows", skip, () => {
     await closed;
   });
 
-  // A chat's colour (Task 18a), given in its menu: a 3 px stripe on its line's very left edge, and VS Code's
+  // A chat's colour, given in its menu: a 3 px stripe on its line's very left edge, and VS Code's
   // circle-filled after its name, 8 px, in its colour (the theme's terminal colour), titled with its name; in its Talpy
-  // Chat window, its bar in the colour (release 4: its ground, not a dot). Black on a dark theme (White on a light one)
+  // Chat window, its bar in the colour (its ground, not a dot). Black on a dark theme (White on a light one)
   // gets an edge in the text's colour, as the menu's swatches, so every colour reads
   const giveColor = async (p: Page, more: Locator, label: string) => {
     await noMenu(p);
@@ -1944,7 +1944,7 @@ describe("Talpy Chat's windows", skip, () => {
     await closed;
   });
 
-  // Filter by Color (the Chats tab's header, beside Focus; Task 18a): VS Code's filter codicon, its filter-filled and
+  // Filter by Color (the Chats tab's header, beside Focus): VS Code's filter codicon, its filter-filled and
   // pressed while a filter is on; its menu VS Code's eight colours as check items (more than one at once), a line, then
   // VS Code's Clear Filters, greyed with none picked. Only the chats of those colours show; an account with none left
   // says so in one line, its usage line kept. Kept in the page's state (ui.colors), as Focus is
@@ -1996,7 +1996,7 @@ describe("Talpy Chat's windows", skip, () => {
     await line().locator(".chat-dot").waitFor({ state: "detached", timeout: 30000 });
   });
 
-  // Nothing drawn that nobody sees (the plan's performance rule). Offscreen, each frame Chromium draws of a page is a
+  // Nothing drawn that nobody sees. Offscreen, each frame Chromium draws of a page is a
   // paint event of its window. With the demo's pets moving the dashboard's page draws all the time; hidden or
   // minimized (AppPages) or with the screen locked (the screen saver's ActiveChanged, which the core's DashboardPages
   // hears), it's told it isn't visible, its beat stops, and it draws nothing once a moment's gone by. A chat window's
@@ -2154,7 +2154,7 @@ describe("Talpy Chat's windows", skip, () => {
   });
 });
 
-// Task 23: the app's colours follow your VS Code theme, and the desktop's dark or light (the owner's rule). A world of
+// The app's colours follow your VS Code theme, and the desktop's dark or light. A world of
 // its own, with made-up chats, whose VS Code settings (its XDG_CONFIG_HOME/Code/User/settings.json, the test's) name
 // Dark+: on a dark desktop the pages take Dark+'s palette (theme.css's, as VS Code gives its webviews); a change of VS
 // Code's settings, and of the desktop, re-colours the open windows at once, with no reload (what the page keeps stays),
@@ -2232,7 +2232,7 @@ describe("your VS Code theme", skip, () => {
     await themed("dark-2026", "dark");
     // VS Code's sizes too: the context menu's rounding is VS Code's 8 px (cornerRadius.large)
     assert.equal(await dash.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--vscode-cornerRadius-large").trim()), "8px");
-    // the Color theme setting (release 4): Dark on a light desktop keeps the app dark, at once, the line saying so;
+    // the Color theme setting: Dark on a light desktop keeps the app dark, at once, the line saying so;
     // Default follows the desktop again
     await desktop("light");
     await themed("light-2026", "light");
@@ -2402,7 +2402,7 @@ describe("first start", skip, () => {
   });
 });
 
-// End to end (the plan's Task 15): what you'd do with the app from its start at login to its Quit, in one world, each
+// End to end: what you'd do with the app from its start at login to its Quit, in one world, each
 // step asserting what you'd see. A home of made-up chats (fake_chats.py: one account, three chats), one of them at work
 // (a sleep its session file names); the first start not run yet; a desktop with a tray and a notification server (the
 // world's gdbus: it notes each Notify and says what's clicked), the screen's lock (the screen saver's signals) and a

@@ -37,7 +37,7 @@ extraResources:
     to: licenses
 # The packaged Electron's fuses (the tests' npm Electron keeps its own: Playwright needs its inspector). RunAsNode
 # stays on for the core's service. Off: --inspect and NODE_OPTIONS, which would open a debugger's TCP port (no port,
-# the privacy rules say) or change how the core runs; file: URLs' extra privileges (the pages are talpy:'s). The app
+# as docs/privacy.md says) or change how the core runs; file: URLs' extra privileges (the pages are talpy:'s). The app
 # loads from its app.asar alone. The rest stay as Electron has them. test/rpm.test.ts reads them from the rpm's binary.
 electronFuses:
   runAsNode: true

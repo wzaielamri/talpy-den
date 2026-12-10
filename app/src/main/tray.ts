@@ -1,15 +1,16 @@
 // The app's tray icon: its part of VS Code's status bar item (vscode/src/statusBar.ts), as the session's WindowPort
 // (core/src/ports.ts: the window outside its pages), and what the shell reads the window's view from (shell.ts
-// ViewSource; the command menu's `when`, Task 12). A panel's icon shows no text, so it follows the item as closely as
+// ViewSource; the command menu's `when`). A panel's icon shows no text, so it follows the item as closely as
 // it can:
 // - the icon: Talpy in the pose for view.status.overall, the glyph VS Code's item shows (build/tray/<pose>-<light|dark>.png,
 //   and -2x.png at twice the scale, drawn by build/trayIcons.mjs from vscode/media/talpy-glyphs.woff; at work, the
 //   Plasma widget's own glyph), the -dark glyph on a dark panel, the -light one on a light one. Its colour, by the
 //   setting trayIcon (Appearance): Plain, the panel's own text colour, as the icons beside it: the panel's
 //   colours are the core's to read (core/src/platform/linux/panelColors.ts: on KDE the Plasma style's, which can be dark
-//   over light apps, release 4; GNOME's top bar dark), the glyph painted in the panel's exact text colour where that's
+//   over light apps; GNOME's top bar dark), the glyph painted in the panel's exact text colour where that's
 //   known and isn't Breeze's or Breeze Dark's, which they're drawn in (tinted); where the panel isn't known, by the apps'
-//   theme (nativeTheme), as before. Colored (the default, release 3b), the state's colour, as the widget's panel icon (main.qml stateColor): at work
+//   theme (nativeTheme), as before. Colored (the default), the state's colour, as the widget's panel icon
+//   (main.qml stateColor): at work
 //   the style's focus colour (blue), a chat that needs you its neutral one (orange), your turn its positive one (green),
 //   none running its inactive text (grey); a colour the panel doesn't give, Breeze's (stateColor). Set again only when it
 //   changes (as the tooltip and the menu: each is a D-Bus signal to the panel);
@@ -38,11 +39,11 @@
 //   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup; it and each menu item's
 //   click note the activation token the tray's host gives with it (pageWindow.ts activationGiven: on GNOME, a window
 //   it brings up comes up where it is);
-// - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items (release 3b): Open Talpy
+// - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items: Open Talpy
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
-//   Projects Again (n), each only while some are hidden (view.menu.hidden); then More, a submenu (the owner's answer to
-//   Q5: the widget lists these flat): Games, a submenu of its own as in the dashboard's … menu, with Play Peekaboo with
+//   Projects Again (n), each only while some are hidden (view.menu.hidden); then More, a submenu (the
+//   widget lists these flat): Games, a submenu of its own as in the dashboard's … menu, with Play Peekaboo with
 //   Talpy, Run with Talpy and Dig with Talpy (view.menu.games: with the pets shown and Talpy playful), Talpy's level as
 //   radio items, Playful, Quiet and Still, the one now checked,
 //   under a heading of its own (view.menu.level: with the pets shown), and Open Usage Page on claude.ai, always (so More
@@ -55,7 +56,7 @@
 //   Open Settings: the app's host's openSettings, which shows the dashboard with its settings). Electron marks a check
 //   or radio item as it's clicked, so the menu is made again from the view after one: it shows what the core says,
 //   never a switch that was refused or cancelled.
-//   After Go to the Chat That Needs You, the chats that need you, then those at work, ten at most (view.chats; Q14):
+//   After Go to the Chat That Needs You, the chats that need you, then those at work, ten at most (view.chats):
 //   "name — waiting" or "name — working", a click running {call: "openChat"}; each with its colour as a dot: the
 //   icon dot-<color>-<light|dark>.png (and -2x) where the panel draws a menu item's icon (trayMenuIcons: KDE), else a
 //   "● " before the name; no colour, no dot. The dots follow the apps' dark or light (nativeTheme), never VS Code's
@@ -188,7 +189,7 @@ export function clicksGiveActivation(items: MenuItemConstructorOptions[]): MenuI
   });
 }
 
-// Quit (the tray's; the command menu's, Task 12): the session ends first (its connection closed), then the app quits
+// Quit (the tray's; the command menu's): the session ends first (its connection closed), then the app quits
 // (its windows closed: the dashboard's too, as AppPages.quitting lets it)
 export function quitApp(session: Disposable): void {
   session.dispose();

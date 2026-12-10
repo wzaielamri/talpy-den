@@ -1,4 +1,4 @@
-// The app's own title bar (src/main/titleBar.ts, release 4) on the Electron stub: the window's options for each Title bar
+// The app's own title bar (src/main/titleBar.ts) on the Electron stub: the window's options for each Title bar
 // setting (VS Code's for its custom title bar on Linux: no frame of the desktop's), what the page starts with, the
 // window's focus and maximized state told to the page once each change, what the page's bar asks of the window (its
 // buttons, its menu), the desktop's right-click on the bar's drag region, and the dashboard's window taking a changed

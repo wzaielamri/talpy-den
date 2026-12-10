@@ -1,4 +1,4 @@
-// KWin's word on the app's windows (src/main/kwin.ts AppKWin, release 3b Task 33) on the Electron stub: which of the
+// KWin's word on the app's windows (src/main/kwin.ts AppKWin) on the Electron stub: which of the
 // app's windows (PageWindow) each of KWin's is, by its title and when it was shown; what KWin says of it (seen or not,
 // gone); and every window seen again once the word is lost. The app's bus name is a stand-in (its own tests are the
 // core's appBus.test.ts, on a bus of their own); the script's are the core's windowPlaces.test.ts.
@@ -98,7 +98,6 @@ test("added maps KWin's id to the window shown under that title", async () => {
   t.seen("{2}", false);
   assert.deepEqual([late.visible, since.visible], [true, false]);
   // alone with its title and shown before AppKWin was there (the dashboard as the app starts: its show unheard): it
-  // (Task 36)
   const before = window("Before — Talpy Chat");
   before.show();
   const t2 = kwin();
@@ -277,7 +276,7 @@ test("windows up before the script loaded are mapped as it starts", async () => 
   hidden.show();
   assert.equal(hidden.visible, true);
   // shown before AppKWin was there and said as added, not existing (the dashboard as the app starts: the script loaded
-  // before KWin got it): taken when it's alone with its title; two of one title: neither (Task 36)
+  // before KWin got it): taken when it's alone with its title; two of one title: neither
   const old = window("Old — Talpy Chat"), same1 = window("Same old — Talpy Chat"), same2 = window("Same old — Talpy Chat");
   for (const w of [old, same1, same2]) w.show();
   const t2 = kwin();
@@ -350,7 +349,7 @@ test("a word the app doesn't know is said once, and changes nothing", async () =
   t.k.dispose();
 });
 
-// ---------------------------------------------------------------- places (Task 36)
+// ---------------------------------------------------------------- places
 
 test("two chats with one name: each window comes back at its own place", async () => {
   const state = new StateFile(stateFile(), () => undefined);
@@ -394,7 +393,7 @@ test("two chats with one name: each window comes back at its own place", async (
 
 // show() on Wayland maps a window anew (hides and shows it at once: brought up from the tray, a notification or the
 // shortcut while another app is in front): KWin's word that its old window went comes after the show, and the new one
-// comes back where the old one was (Task 36's review)
+// comes back where the old one was
 test("a window mapped anew comes back where it was: KWin's word that its old one went comes after the show", async () => {
   const state = new StateFile(stateFile(), () => undefined);
   const t = kwin();

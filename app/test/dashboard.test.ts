@@ -200,7 +200,7 @@ test("the window's bounds: 440×780 the first time; those kept where they're on 
   assert.deepEqual(d.state.writes.map((w) => w.key), ["ui.dashboardBounds"]);
 });
 
-// The dashboard's window shows the dashboard, both or the chat area (Task 19b), each view at its own size (Q13): the
+// The dashboard's window shows the dashboard, both or the chat area, each view at its own size: the
 // dashboard alone as before (ui.dashboardBounds), beside the chat area or the area alone each its own (ui.viewSizes;
 // the first time both is the dashboard's width and a chat window's, 860 high, and the area alone both's as it was);
 // the window stays where it is, its place in ui.dashboardBounds whatever the view
@@ -355,7 +355,7 @@ function themeValue(key: string, name: string): string {
   return new RegExp(`--vscode-${name}: ([^;]+);`).exec(block)![1];
 }
 
-// (the app's theme: your VS Code theme, Task 23, which main.ts follows and sets)
+// (the app's theme: your VS Code theme, which main.ts follows and sets)
 test("the window's background is its page's, as theme.css has it, and follows the app's theme", async () => {
   useTheme(THEME);
   setAppTheme({ id: "Dark Modern", key: "dark", kind: "dark", name: "Dark Modern" });
@@ -426,9 +426,9 @@ test("show on Wayland maps anew a window that's mapped but not focused; on X11 i
   }
 });
 
-// (release 4, the owner: "keep the main app in its place") ... but while a window of the app's has the focus (Add to the
-// chat area from a chat's window), the request is the focused app's own, which KWin's xdg-activation grants: focus()
-// alone, the window left where it is, never mapped anew (KWin would place it again, beside the chat's window)
+// But while a window of the app's has the focus (Add to the chat area from a chat's window), the request is the
+// focused app's own, which KWin's xdg-activation grants: focus() alone, the window left where it is, never mapped anew
+// (KWin would place it again, beside the chat's window)
 test("show on Wayland while another window of the app's has the focus: focused where it is, not mapped anew", async () => {
   app.commandLine.switches.set("ozone-platform", "wayland");
   try {
@@ -545,7 +545,7 @@ test("remapsOnShow: only on Wayland, mapped, unfocused, and no window of the app
 });
 
 // GNOME's Mutter maps a hidden window at the size it had, dropping one asked meanwhile (the chat area opened from the
-// tray while the dashboard was hidden stayed at 440 px, and that was kept: the fresh-machine check, Ubuntu 26.04): asked
+// tray while the dashboard was hidden stayed at 440 px, and that was kept, on Ubuntu 26.04): asked
 // again as it shows, no view's size kept till then; and never a size larger than every screen
 test("on Wayland a view's size asked while hidden is asked again as it shows, and none larger than the screen", async () => {
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: 3_000_000 });

@@ -89,7 +89,7 @@ test("a chat opens in a window of its own with its page", () => {
   const start = one.begin();
   assert.deepEqual([start.page, start.config], ["chat", { ...PAGE, shell: "app" }]);
   // shown once it's drawn (ready-to-show), in front; seen from the start (a window opened to be shown: its chat read as
-  // its page is ready, not once it shows: Task 22's review), with no keyboard till then
+  // its page is ready, not once it shows), with no keyboard till then
   assert.deepEqual([one.surface.visible, one.surface.active], [true, false]);
   one.win.emit("ready-to-show");
   assert.deepEqual([one.win.shown, one.surface.visible, one.surface.active], [true, true, true]);
@@ -117,7 +117,7 @@ test("a chat opens in a window of its own with its page", () => {
   assert.equal(two.heard.length, 2);
 });
 
-// (Task 22's review) A chat window opened to be shown is seen from its creation, so its chat is read as its page is
+// A chat window opened to be shown is seen from its creation, so its chat is read as its page is
 // ready, as before tiles; hidden or minimized before it shows, or with the screen locked, it isn't
 test("a chat window is seen as it opens, unless it's hidden, minimized or locked before it shows", () => {
   const c = chats();
@@ -325,7 +325,7 @@ test("a chat window is not visible while the screen is locked", () => {
 
 // A link clicked on the page starts a navigation that will-navigate cancels (security.ts): the page stays. A reload
 // is a new page: the dialogs drawn on the old one close with it (its target's onDidClose), and the new one is a
-// target once it's ready, as the dashboard's (Task 7)
+// target once it's ready, as the dashboard's
 test("a reload closes its dialogs' target; the page that loads is the target once ready", () => {
   const c = chats();
   const one = c.open("|r-1");
@@ -431,7 +431,7 @@ test("place: a window of its own, now; nothing waits", () => {
   assert.ok(BrowserWindow.made.slice(-2).every((w) => w.destroyed));
 });
 
-// Task 36: on X11 the app places its chat windows itself (on Wayland it's KWin's script, kwin.test.ts and the core's
+// On X11 the app places its chat windows itself (on Wayland it's KWin's script, kwin.test.ts and the core's
 // windowPlaces.test.ts)
 test("on X11 a chat's window opens at its kept bounds, or beside the dashboard", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -501,8 +501,8 @@ test("on X11 a chat's window opens at its kept bounds, or beside the dashboard",
 });
 
 // On Wayland (KDE's) a chat's window is made at its kept size, KWin's script placing it: the window's own size, the
-// title bar KWin draws (the desktop's title bar) left out, so it doesn't grow by it each time it opens (Task 36's
-// review); a place kept before KWin told that size: its frame's
+// title bar KWin draws (the desktop's title bar) left out, so it doesn't grow by it each time it opens; a
+// place kept before KWin told that size: its frame's
 test("on Wayland a chat's window is made at its kept size, its title bar left out", () => {
   electronApp.commandLine.switches.set("ozone-platform", "wayland");
   try {
@@ -520,7 +520,7 @@ test("on Wayland a chat's window is made at its kept size, its title bar left ou
   }
 });
 
-// One draft (Task 19c): a chat can be in its own window and in a tile of the dashboard's chat area at once; what you
+// One draft: a chat can be in its own window and in a tile of the dashboard's chat area at once; what you
 // type in one (the page says draftChanged, 150 ms after the last key, at once on a send or a clear) is put in the
 // other's box, by AppChats, never told to the session. A chat window opened later starts with it
 test("a draft typed in a tile reaches the chat's window, and back; never the session", async () => {

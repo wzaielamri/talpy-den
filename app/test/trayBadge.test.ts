@@ -2,9 +2,9 @@
 // (support/world.ts: a home of made-up chats, one of them running, a desktop with a tray and a notification server).
 // The icon itself isn't made on the headless platform (tray.ts), so what's checked is the view the core sends the tray
 // (talpyDenTest.tray.view): the badge's count of the chats that finished unseen (green), and the count of turns that
-// did, whose growth pulses the icon (tray.test.ts draws both). Release 4, the owner: "the tray doesn't show any
-// notifications when something finishes": with a Talpy Chat window focused and the dashboard open behind it, every
-// finish counted as seen, and each move between the app's windows cleared what was unseen.
+// did, whose growth pulses the icon (tray.test.ts draws both). It keeps a past bug away: with a Talpy Chat window
+// focused and the dashboard open behind it, every finish counted as seen, and each move between the app's windows
+// cleared what was unseen.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
