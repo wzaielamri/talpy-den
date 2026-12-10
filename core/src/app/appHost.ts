@@ -21,8 +21,9 @@
 //   VS Code's Settings editor. Its rows (appSettings) go to each page as it opens, and to every page after each change
 //   of what the file says (a page's, another program's, a key set or unset with no value changed, the file broken or
 //   fixed: one post a turn, whatever came in it) and as the page is shown. A page's value is written as VS Code's Settings editor writes one: refused with why where the setting
-//   doesn't take it, and the setting reset where it's the default (===: a list never is). A row of KDE Plasma's alone
-//   (kdeOnly) is shown there only; a system row's value is the desktop's, which the page asks the session for
+//   doesn't take it, and the setting reset where it's the default (===: a list never is). Defaults and words are those
+//   where the app runs (desktop: schema.ts specIn; on GNOME with Wayland, Shortcut key's is none). A row of KDE Plasma's
+//   alone (kdeOnly) is shown there only; a system row's value is the desktop's, which the page asks the session for
 //   (settingRows.ts), so none is sent here and a page's is refused.
 // - The app's commands: what the pages are told of them, the command menu's history and a command run are
 //   appCommands.ts's (AppCommands); runCommand is the app's (commands.ts runAppCommand).
@@ -59,7 +60,7 @@ import type { SessionCall } from "../session";
 import type { Running } from "./commands";
 import { Dialogs, type DialogTarget } from "./dialogs";
 import { safeExternal } from "./links";
-import { defaultFor, problemWith, SETTINGS, specOf, type SettingSpec } from "./schema";
+import { type AppDesktop, defaultFor, problemWith, SETTINGS, specIn, specOf, type SettingSpec } from "./schema";
 import type { SettingsFile } from "./settingsFile";
 import type { StateFile } from "./stateFile";
 
@@ -72,6 +73,7 @@ export interface AppHostOptions {
   area: AreaKeeper; // the chat area, as the app keeps it
   runCommand?: (id: string) => Running;
   theme?: { readonly theme: AppTheme; readonly onDidChange: Event<AppTheme> }; // the app's colours' (followTheme.ts ThemeFollower)
+  desktop?: AppDesktop; // where the app runs: its settings' defaults and words there (schema.ts specIn), as its settings file's
 }
 
 const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button, for New chat's Choose a folder…)
@@ -154,6 +156,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly commands: AppCommands;
   private readonly logView: AppLogView;
   private readonly area: AreaKeeper;
+  private readonly desktop: AppDesktop | undefined;
   private dashboardPage: AppTarget | undefined; // (the dashboard's page, from as it opens till it goes)
   private disposed = false;
 
@@ -162,6 +165,7 @@ export class AppHost implements HostServices, Disposable {
     this.state = o.state;
     this.notifications = o.notifications;
     this.area = o.area;
+    this.desktop = o.desktop;
     this.commands = new AppCommands({ shell, state: o.state, settings: o.settings, message: (level, text, options) => this.message(level, text, options) });
     this.commands.run = o.runCommand;
     this.logView = new AppLogView(shell, o.lock);
@@ -473,7 +477,7 @@ export class AppHost implements HostServices, Disposable {
       : value === undefined && !spec.system ? null : problemWith(spec, value);
     if (problem === null) {
       try {
-        await this.settings.update(key, spec && value === defaultFor(spec, "app") ? undefined : value);
+        await this.settings.update(key, spec && value === defaultFor(specIn(spec, this.desktop), "app") ? undefined : value);
       } catch (error) {
         problem = (error as Error).message;
       }
@@ -500,10 +504,10 @@ export class AppHost implements HostServices, Disposable {
   // value isn't the file's: none is sent (the page asks the core for it, settingRows.ts), nor is it ever set
   private appSettings(problems: Record<string, string>): AppHostMessage {
     const broken = this.settings.broken; // (first: the file read again, if it changed)
-    const settings = SETTINGS.filter((spec) => shownInApp(spec, this.environment.variables));
+    const settings = SETTINGS.filter((spec) => shownInApp(spec, this.environment.variables)).map((spec) => specIn(spec, this.desktop));
     const filed = settings.filter((spec) => !spec.system);
     const values = Object.fromEntries(filed.map((spec) => [spec.key, this.settings.get<unknown>(spec.key, undefined)]));
     const set = filed.filter((spec) => this.settings.inspect(spec.key) !== undefined).map((spec) => spec.key);
-    return { type: "appSettings", settings: [...settings], values, set, broken, problems };
+    return { type: "appSettings", settings, values, set, broken, problems };
   }
 }

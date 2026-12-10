@@ -24,8 +24,9 @@
 // The pages' commands (their command menu, the dashboard's toolbar and … menu) run through the host's runCommand: each
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
-// The global shortcut (shortcut.ts, release 3b: Shortcut key, Ctrl+Alt+Shift+C unless set) is taken once the session
-// has started and the dashboard has first shown (a start in the tray: once you bring it up, so Plasma's question isn't
+// The global shortcut (shortcut.ts: Shortcut key, Ctrl+Alt+Shift+C unless set; on GNOME with Wayland none
+// unless set, whose portal asks at each start till it's added) is taken once the session has started and the dashboard
+// has first shown (a start in the tray: once you bring it up, so Plasma's question isn't
 // asked at login), again as the setting changes, and let go first as the app quits; pressed, it goes to the chat that
 // needs you through the tray's runner, or shows or hides the dashboard as a tray click (Shortcut goes to chat off).
 // The app's colours (Task 23) follow your VS Code theme by the desktop's dark or light: the core's ThemeFollower reads
@@ -64,12 +65,14 @@ import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
+import type { AppDesktop } from "../../../core/src/app/schema";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { UpdateCheck } from "../../../core/src/app/updateCheck";
 import { picturesDir } from "../../../core/src/chatPanes";
 import type { KeptSession } from "../../../core/src/client/coreClient";
 import { type Disposable, Emitter } from "../../../core/src/events";
+import { isGnome } from "../../../core/src/platform/linux/desktop";
 import { DesktopEditor } from "../../../core/src/platform/linux/handoff";
 import { LockWatch } from "../../../core/src/platform/linux/lock";
 import { DesktopNotifications } from "../../../core/src/platform/linux/notifications";
@@ -90,7 +93,7 @@ import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { ElectronShell } from "./shell";
-import { AppShortcut, shortcutPress } from "./shortcut";
+import { AppShortcut, gnomeShortcutKeys, keepGnomeShortcut, shortcutPress } from "./shortcut";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
 import { AppTray, quitApp, startOrExit, trayIconOf } from "./tray";
 import { OFFSCREEN, onWayland, setAppTheme, setAppZoom, useTheme } from "./windows";
@@ -138,7 +141,10 @@ if (!app.requestSingleInstanceLock()) {
     hardenSession(defaultSession);
     servePages(defaultSession, path.join(__dirname, "ui"), () => picturesDir(env));
     useTheme(path.join(__dirname, "ui", "theme.css")); // (the windows' backgrounds, as their pages have them)
-    const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"));
+    // (where the app runs, for its settings' defaults: on GNOME with Wayland, Shortcut key is none unless set, schema.ts
+    // specIn; the settings file and the settings page go by it)
+    const desktop: AppDesktop = { gnomeWayland: onWayland() && isGnome(env) };
+    const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"), desktop);
     // (the app's colours: your VS Code theme, by the desktop's dark or light or the Color theme setting's Light or Dark,
     // before any window; then each change of any of them)
     const colorMode = () => colorModeOf(settingsFile.get<unknown>("colorTheme", "default"));
@@ -205,7 +211,7 @@ if (!app.requestSingleInstanceLock()) {
       chats.quitting();
     });
     const shellPort = new ElectronShell(dashboard, chats, log);
-    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env, area, theme: themes });
+    const host = new AppHost(shellPort, { settings: settingsFile, state: stateFile, notifications, lock, variables: env, area, theme: themes, desktop });
     route = host;
     const settings = settingsOf(host);
     const backend = new Backend(codeDir, () => settings.python(), env);
@@ -299,11 +305,13 @@ if (!app.requestSingleInstanceLock()) {
     host.runCommand = (id) => runAppCommand(id, (call) => session?.run(call), actions);
     // (first start, once the dashboard has first shown: at once, or once you open it from the tray; the shortcut taken
     // once it's over, its summary closed: the desktop's question for it (Plasma's Global Shortcuts Requested, GNOME's
-    // Add Keyboard Shortcuts) came up over setup's questions, the fresh-machine check, 2026-12-10)
+    // Add Keyboard Shortcuts) would come up over setup's questions. On GNOME with Wayland, a shortcut GNOME keeps
+    // already is set first: keepGnomeShortcut)
     const firstShown = dashboard.onDidShow(() => {
       firstShown.dispose();
       void setUp(false).catch(() => undefined) // (said in the log: appSetUp)
         .then(() => summary).catch(() => undefined)
+        .then(() => desktop.gnomeWayland ? keepGnomeShortcut({ settings: settingsFile, state: stateFile, kept: () => gnomeShortcutKeys(env), log: (level, m) => log.line(level, m) }) : undefined)
         .finally(() => setUpOver.fire());
     });
     const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));

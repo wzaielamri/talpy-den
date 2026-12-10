@@ -62,3 +62,11 @@ export function acceleratorProblem(key: string): string | null {
   }
   return null;
 }
+
+// The keys of the app's global shortcuts GNOME keeps (GNOME 48 and later keep them once you add them in its question,
+// Add Keyboard Shortcuts, and forget a Cancel), from `gsettings get` of the app's shortcuts there: each one's id is
+// Electron's, 32 hex digits, "-", then its key as Electron writes it ([('3244…733A-Ctrl+Alt+Shift+C', {'shortcuts':
+// <['<Shift><Control><Alt>c']>, …})], "@a(sa{sv}) []" for none). A key the setting doesn't take is left out
+export function gnomeKeptKeys(gsettings: string): string[] {
+  return [...gsettings.matchAll(/\('[0-9A-Fa-f]{32}-([^']+)'/g)].map((m) => m[1]).filter((key) => acceleratorProblem(key) === null);
+}

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import type { AppDesktop } from "../src/app/schema";
 import { SettingsFile, settingsPath } from "../src/app/settingsFile";
 import { Emitter } from "../src/events";
 import type { DesktopFontKey } from "../src/platform/linux/fonts";
@@ -14,12 +15,12 @@ const tempRoot = () => {
   roots.push(root);
   return root;
 };
-const setup = (client: "app" | "vscode" = "app", initial?: string) => {
+const setup = (client: "app" | "vscode" = "app", initial?: string, desktop?: AppDesktop) => {
   const dir = path.join(tempRoot(), "talpy-den");
   const file = path.join(dir, "settings.json");
   if (initial !== undefined) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(file, initial); }
   const lines: string[] = [];
-  const settings = new SettingsFile(file, client, (m) => lines.push(m));
+  const settings = new SettingsFile(file, client, (m) => lines.push(m), desktop);
   made.push(settings);
   return { dir, file, lines, settings };
 };
@@ -46,6 +47,23 @@ test("a setting never set reads the schema's default for its client", () => {
   assert.equal(settings.get("markdownApp", "x"), "auto");
   assert.equal(settings.get("notASetting", "fallback"), "fallback");
   assert.equal(settings.broken, null);
+});
+
+// Where the app runs (schema.ts specIn): on GNOME with Wayland, Shortcut key unset reads as none, so setting it to
+// Ctrl+Alt+Shift+C is a change of its value (the global shortcut binds then), and unsetting it one back
+test("on GNOME with Wayland, Shortcut key unset is none, and setting Ctrl+Alt+Shift+C is a change", async () => {
+  assert.equal(setup("app", undefined, { gnomeWayland: false }).settings.get("shortcutKey", "x"), "Ctrl+Alt+Shift+C", "elsewhere: the schema's");
+  const { settings } = setup("app", undefined, { gnomeWayland: true });
+  assert.equal(settings.get("shortcutKey", "x"), "", "GNOME with Wayland: none");
+  assert.equal(settings.get("recentChats", 99), 5, "any other setting: the schema's");
+  const set = nextChange(settings);
+  await settings.update("shortcutKey", "Ctrl+Alt+Shift+C");
+  assert.deepEqual(await set, ["shortcutKey"]);
+  assert.equal(settings.get("shortcutKey", "x"), "Ctrl+Alt+Shift+C");
+  const unset = nextChange(settings);
+  await settings.update("shortcutKey", undefined);
+  assert.deepEqual(await unset, ["shortcutKey"]);
+  assert.equal(settings.get("shortcutKey", "x"), "");
 });
 
 test("update writes the file 0600 in a 0700 folder, keys in the schema's order, unknown keys kept", async () => {

@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { HostSettings, SettingScope } from "../host";
 import type { DesktopFontKey, DesktopFonts } from "../platform/linux/fonts";
-import { defaultFor, problemWith, SETTINGS, type SettingClient, specOf } from "./schema";
+import { type AppDesktop, defaultFor, problemWith, SETTINGS, type SettingClient, specIn, specOf } from "./schema";
 import { xdgDir } from "../settings";
 import { readObjectFile, updateObjectFile } from "./stateFile";
 
@@ -51,7 +51,9 @@ export class SettingsFile implements HostSettings, Disposable {
   private fonts: DesktopFontSource | undefined; // (the desktop's, once taken: useDesktopFonts)
   private readonly othersChanged = new Emitter<string[]>();
 
-  constructor(private readonly file: string, private readonly client: SettingClient, private readonly log: (m: string) => void) {
+  // (desktop: where the app runs, whose defaults it reads: schema.ts specIn; none, the schema's own)
+  constructor(private readonly file: string, private readonly client: SettingClient, private readonly log: (m: string) => void,
+              private readonly desktop?: AppDesktop) {
     this.load();
     this.said = JSON.stringify([this.values, this.problem]);
     try {
@@ -166,12 +168,13 @@ export class SettingsFile implements HostSettings, Disposable {
     return key === "terminal.integrated.fontFamily" ? this.fonts.terminal() : this.fonts.ui();
   }
 
-  // The value a key reads as: the file's when valid, else the schema's default for this client; unknown keys as set; a
-  // system row's never the file's (its default: the core asks the desktop for what it is)
+  // The value a key reads as: the file's when valid, else the schema's default for this client (where the app runs:
+  // specIn); unknown keys as set; a system row's never the file's (its default: the core asks the desktop for what it is)
   private effective(key: string): unknown {
     const set = this.problem === null && Object.prototype.hasOwnProperty.call(this.values, key) ? this.values[key] : undefined;
-    const spec = specOf(key);
-    if (!spec) return set;
+    const known = specOf(key);
+    if (!known) return set;
+    const spec = specIn(known, this.desktop);
     if (spec.system) return defaultFor(spec, this.client);
     return set !== undefined && problemWith(spec, set) === null ? set : defaultFor(spec, this.client);
   }
