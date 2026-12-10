@@ -35,10 +35,11 @@ export const REPLY_ACTION = "Reply…";
 
 // A row of a pick list; separator: a heading line, not a choice; icon: a codicon id; heading: a choice that heads the
 // rows under it (Find a Chat's, which fold), 1 a machine's, 2 a kind of thing under it: the app draws it as a heading
-// (DialogLayer), VS Code's quick pick as any row
+// (DialogLayer), VS Code's quick pick as any row; indent: how many steps in it's drawn (the app: 16 px a step; VS
+// Code's quick pick: a blank icon a step, its rows having no indent of their own)
 export interface PickItem {
   label: string; description?: string; detail?: string; picked?: boolean; alwaysShow?: boolean;
-  separator?: boolean; icon?: string; heading?: 1 | 2;
+  separator?: boolean; icon?: string; heading?: 1 | 2; indent?: number;
 }
 export interface PickOptions { title?: string; placeHolder?: string; matchOnDescription?: boolean; matchOnDetail?: boolean; ignoreFocusOut?: boolean }
 export interface InputOptions {

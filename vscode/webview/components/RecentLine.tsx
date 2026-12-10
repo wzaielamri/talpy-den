@@ -1,6 +1,6 @@
 import { ago, bundledClaudeNote, changesTag, changesTitle, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
-import { reviewPending } from "../../../core/src/shared/pane";
+import { reviewSeen } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { dragSource } from "../area/drag";
@@ -77,7 +77,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   // a click opens its tab (else the chat itself, as Click opens says)
   const paneFirst = view.settings.clickOpensPane !== false;
   const reopenIt = () => post(inCode ? { type: "openInClaudeCode", chat } : inTalpy ? { type: "openPane", chat } : { type: "openWindow", chat });
-  const toReview = reviewPending({ ...c, chatId: c.sessionId, state: "done" }, view.status, group.host);
+  const toReview = !reviewSeen({ ...c, chatId: c.sessionId }, view.status, group.host); // (its ±N highlighted till marked reviewed)
   // (in a project: only the part of its folder below the project's)
   const folder = project !== undefined ? folderIn(c.cwd, project, c.cwdShort || "~") : c.cwdShort || "~";
   const askKey = `chat|${group.host ?? ""}|${c.profileDir}/${c.sessionId}`; // (Delete?'s line: the same chat in two lists asks once)

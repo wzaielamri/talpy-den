@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Find a Chat: under a machine's heading (its icon after the chevron), the kinds are a step in and what's found under
+  each kind two, so each machine's part stands apart.
+- A chat's ±N stays highlighted while it works, until you mark its changes reviewed.
+
 ## 1.29.1
 
 ### Changed

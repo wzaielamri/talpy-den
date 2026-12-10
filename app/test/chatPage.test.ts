@@ -930,9 +930,11 @@ describe("a chat's changes: ±N opens its Review tab", () => {
 });
 
 // (2026-12-10, the owner: the kinds "look like the chat name and memory name") Find a Chat's headings stand out from the
-// rows under them: a machine's name 14px in 600, a kind's in capitals, 11px 700; a line over each but the first
+// rows under them: a machine's name 14px in 600, a kind's in capitals, 11px 700; a line over each but the first. (The
+// owner, the same day: "still not clear the separation" between This computer and an SSH host, "a small indentation") A
+// machine's on a shaded band, its icon after the chevron; the kinds a step in, what's under a kind two
 describe("Find a Chat's headings", () => {
-  test("a machine's and each kind's heading drawn as headings, a line over each but the first", skip, async () => {
+  test("a machine's and each kind's heading drawn as headings, a line over each but the first, what's under them indented", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?theme=dark&banner=0&dialog=find`);
     await page.locator(".quick-input-row").first().waitFor({ timeout: 20000 });
@@ -944,6 +946,16 @@ describe("Find a Chat's headings", () => {
     const kind = "2 11px 700 uppercase 1px";
     assert.deepEqual(rows.filter((r) => !r.startsWith("0 ")), ["1 14px 600 none 0px", kind, kind, kind, "1 14px 600 none 1px", kind]);
     assert.ok(rows.filter((r) => r.startsWith("0 ")).every((r) => r === "0 13px 400 none 0px"), rows.join(" | "));
+    // (16 px a step; a machine's: its chevron and its icon, on a band the rows under it don't have)
+    const looks = await page.locator(".quick-input-row").evaluateAll((all) => all.map((r) => ({
+      level: r.classList.contains("heading-1") ? 1 : r.classList.contains("heading-2") ? 2 : 0,
+      pad: getComputedStyle(r).paddingLeft, icons: r.querySelectorAll(".quick-input-icon").length,
+      band: getComputedStyle(r).backgroundColor !== "rgba(0, 0, 0, 0)" })));
+    const machine = looks.filter((r) => r.level === 1);
+    assert.deepEqual(machine.map((r) => [r.pad, r.icons]), [["9px", 2], ["9px", 2]]);
+    assert.ok(machine[1].band, "a machine's band");
+    assert.deepEqual([...new Set(looks.filter((r) => r.level === 2).map((r) => r.pad))], ["25px"]);
+    assert.deepEqual([...new Set(looks.filter((r) => r.level === 0).map((r) => `${r.pad} ${r.band}`))], ["41px false"]);
   });
 });
 

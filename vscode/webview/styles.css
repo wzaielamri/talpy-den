@@ -7643,7 +7643,7 @@ button.pane-side-from:hover {
   display: flex;
   align-items: center;
   height: 22px;
-  padding: 0 4px 0 9px;
+  padding: 0 4px 0 calc(9px + var(--qi-indent, 0) * 16px); /* (PickItem indent: 16 px a step, as VS Code's blank icon) */
   border-radius: var(--vscode-cornerRadius-small, 4px);
   cursor: pointer;
   overflow: hidden;
@@ -7696,6 +7696,16 @@ button.pane-side-from:hover {
 .quick-input-row.heading-1 .quick-input-label {
   font-size: 14px;
   font-weight: 600;
+}
+
+/* (a machine's heading, This computer or an SSH host's: on a shaded band, with room over it but the first, so each
+   machine's part of the list reads as its own (the owner, 2026-12-10: "still not clear the separation")) */
+.quick-input-row.heading-1:not(:hover):not(.active) {
+  background: color-mix(in srgb, var(--vscode-foreground, #ccc) 7%, transparent);
+}
+
+.quick-input-row.heading-1.heading-border {
+  margin-top: 6px;
 }
 
 .quick-input-row.heading-2 .quick-input-label {
@@ -10239,20 +10249,25 @@ html.window-inactive :is(.titlebar, .chat-bar.titlebar) > * {
   align-items: center;
 }
 
+/* (the room either side of the search box shared alike, so the box is in the window's middle, where every pick list
+   opens (the owner, 2026-12-10: "all things coming from up should be the same pos"); a side whose things need more
+   takes it, the box moving over; each side 16 px from it, alike, as a side's padding counts in its share) */
 .titlebar-left {
-  flex: 0 0 auto;
+  flex: 1 1 0%;
+  padding-right: 16px;
 }
 
 /* (the search box, VS Code 1.149's command centre (.command-center-center and
-   its .command-center-quick-pick): in the middle of the room between the icon
-   and the right part; 22 px high, 38vw wide at most 600 px, shrinking with the
-   room; a 1 px border, cornerRadius-medium; commandCenter's colours, the active
+   its .command-center-quick-pick): in the window's middle (the title bar's
+   sides share the room alike); 22 px high, 38vw wide at most 588 px (a pick
+   list's field: Find a Chat's list under it then as wide as every other pick
+   list, and where they are), shrinking with the room; a 1 px border, cornerRadius-medium; commandCenter's colours, the active
    ones hovered, the inactive border and the title bar's inactive text while the
    window isn't focused; the search icon 14 px at .8, 3 px each side; the title
    cut with …; no-drag) */
 .titlebar-center {
   display: flex;
-  flex: 1 1 0%;
+  flex: 0 1 auto;
   min-width: 0;
   height: 100%;
   align-items: center;
@@ -10264,7 +10279,7 @@ html.window-inactive :is(.titlebar, .chat-bar.titlebar) > * {
   display: flex;
   box-sizing: border-box;
   width: 38vw;
-  max-width: 600px;
+  max-width: 588px;
   min-width: 0;
   height: 22px;
   margin: 0 6px;
@@ -10354,7 +10369,8 @@ html.window-inactive .command-center {
 }
 
 .titlebar-right {
-  flex: 0 0 auto;
+  flex: 1 1 0%;
+  justify-content: flex-end;
   padding-left: 16px;
 }
 

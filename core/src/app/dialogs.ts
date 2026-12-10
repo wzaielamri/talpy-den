@@ -54,8 +54,8 @@ function defined<T extends object>(fields: T): T {
 
 // What a pick list shows of an item (the caller's own fields stay here)
 function shownOf(item: PickItem): DialogItem {
-  const { label, description, detail, picked, alwaysShow, separator, icon, heading } = item;
-  return defined({ label, description, detail, picked, alwaysShow, separator, icon, heading });
+  const { label, description, detail, picked, alwaysShow, separator, icon, heading, indent } = item;
+  return defined({ label, description, detail, picked, alwaysShow, separator, icon, heading, indent });
 }
 
 // A page's answer that dismisses (null, or nothing given)

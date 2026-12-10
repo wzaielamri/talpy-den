@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Find a Chat: each machine's part stands apart:** a machine's heading (This computer, an SSH host, a container) sits on a shaded band with its icon, with room above it; the kinds under it are a step in, and what's under each kind one more (VS Code's own list indents them too).
+- **The title bar's search box is in the window's middle:** Find a Chat opens where every other pick list does, and as wide, so they line up (the app).
+- **±N stays highlighted while a chat works:** until you mark its changes reviewed, not only once it has finished.
+
 ## 1.29.1 (2026-12-10)
 
 ### Highlights

@@ -32,7 +32,7 @@ import {
   usageLevel,
   workflowTag,
 } from "../../../core/src/shared/model";
-import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewPending, shownAsk, whereTag } from "../../../core/src/shared/pane";
+import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewSeen, shownAsk, whereTag } from "../../../core/src/shared/pane";
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
@@ -144,8 +144,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const resetsAt = s.stopped?.kind === "limit" && !s.stopped.over && s.stopped.resetsAt ? s.stopped.resetsAt : 0;
   // a click on its name opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
-  // it changed files and is done: its ±N highlighted until you mark it reviewed (its Review tab's Mark reviewed)
-  const toReview = reviewPending(s, view.status, host);
+  // it changed files: its ±N highlighted until you mark them reviewed (its Review tab's Mark reviewed), also while it
+  // works (the owner, 2026-12-10: "not marked as reviewed but the tag is still plain")
+  const toReview = !reviewSeen(s, view.status, host);
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
   // you put it aside while it needed you (its menu's Mark as done, Snooze): it says so in words, Marked done or
   // Snoozed till … (muted), till it changes or its time comes (the core's: held)

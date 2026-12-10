@@ -320,26 +320,28 @@ if (params.get("dialog") === "1")
   }, 300);
 
 // ?dialog=find: Find a Chat's list as the core gives it (actions' findChat) for "parser": a machine's
-// heading, the kinds under it, an SSH host's, each heading but the first under a line (an empty separator)
+// heading (its icon after the chevron), the kinds under it a step in, what's under a kind two, an SSH host's, each
+// heading but the first under a line (an empty separator)
 if (params.get("dialog") === "find")
   setTimeout(() => {
     const fold = (label: string, heading: 1 | 2, description?: string) => [
-      { label: "", separator: true }, { label: `$(chevron-down) ${label}`, description, alwaysShow: true, heading }];
+      { label: "", separator: true }, { label: `$(chevron-down) ${label}`, description, alwaysShow: true, heading, indent: heading === 2 ? 1 : undefined }];
+    const row = (label: string, description: string, detail?: string) => ({ label, description, detail, alwaysShow: true, indent: 2 });
     const items = [
-      ...fold("This computer", 1, "3 chats, 2 plans, 2 memories").slice(1),
+      ...fold("$(device-desktop) This computer", 1, "3 chats, 2 plans, 2 memories").slice(1),
       ...fold("Plans (2)", 2),
-      { label: "$(checklist) Rewrite the parser's error messages", description: "work · 2d ago", alwaysShow: true },
-      { label: "$(checklist) Parser speed-ups for big files", description: "work · 9d ago", alwaysShow: true },
+      row("$(checklist) Rewrite the parser's error messages", "work · 2d ago"),
+      row("$(checklist) Parser speed-ups for big files", "work · 9d ago"),
       ...fold("Memories (2)", 2),
-      { label: "$(note) The parser keeps comments as tokens", description: "work · ~/projects/webapp", alwaysShow: true },
-      { label: "$(note) Run the parser tests with npm test -- parser", description: "work · every folder", alwaysShow: true },
+      row("$(note) The parser keeps comments as tokens", "work · ~/projects/webapp"),
+      row("$(note) Run the parser tests with npm test -- parser", "work · every folder"),
       ...fold("Chats (3)", 2),
-      { label: "Fix the parser", description: "work · ~/projects/webapp · 3h ago", detail: "…the parser drops the last token when…", alwaysShow: true },
-      { label: "Parser benchmarks", description: "work · ~/projects/bench · 1d ago", alwaysShow: true },
-      { label: "Release notes for 2.0", description: "work · ~/projects/webapp · 5d ago", detail: "…mention the parser fix in…", alwaysShow: true },
-      ...fold("gpu-lab", 1, "1 chat"),
+      row("Fix the parser", "work · ~/projects/webapp · 3h ago", "…the parser drops the last token when…"),
+      row("Parser benchmarks", "work · ~/projects/bench · 1d ago"),
+      row("Release notes for 2.0", "work · ~/projects/webapp · 5d ago", "…mention the parser fix in…"),
+      ...fold("$(server) gpu-lab", 1, "1 chat"),
       ...fold("Chats (1)", 2),
-      { label: "Train the parser model", description: "lab · ~/models · 6h ago", alwaysShow: true },
+      row("Train the parser model", "lab · ~/models · 6h ago"),
     ];
     send({ type: "dialog", dialog: { kind: "pick", id: 1, many: false, live: true, version: 1, title: "Find a Chat", buttons: [{ icon: "collapse-all", tooltip: "Fold all", index: 0 }],
       placeHolder: "Search chats, project folders, plans and memories", matchOnDescription: true, matchOnDetail: true, sortByLabel: false, items } });

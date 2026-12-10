@@ -1010,23 +1010,26 @@ export class Actions {
     const render = (keep?: string, held?: string) => {
       const now = Date.now();
       const items = foundLines(answers, answerHosts, folds, replies).flatMap((line, at): Item | Item[] => {
-        if ("searching" in line) return { label: line.searching, alwaysShow: true }; // (the box's busy bar moving meanwhile)
+        const indent = line.depth || undefined;
+        if ("searching" in line) return { label: line.searching, alwaysShow: true, indent }; // (the box's busy bar moving meanwhile)
         if ("fold" in line) {
-          const row: Item = { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${line.title}`, description: line.about, alwaysShow: true,
-                              fold: line.fold, open: line.open };
+          // (a machine's: its icon after the chevron, the dashboard's for it: this computer's, an SSH host's, a container's)
+          const machine = line.level !== "source" ? "" : `$(${!line.fold.startsWith("/") ? (containerOf(line.fold.slice(0, -"/source".length)) ? "package" : "server") : "device-desktop"}) `;
+          const row: Item = { label: `$(${line.open ? "chevron-down" : "chevron-right"}) ${machine}${line.title}`, description: line.about, alwaysShow: true,
+                              fold: line.fold, open: line.open, indent };
           if (line.level === "more") return row;
           // (a machine's heading and each kind's: a line over it, but the first (VS Code's quick pick draws an empty
           // separator as a line over the row under it, as the app does); the app draws it as a heading, so it stands
           // out from the rows (the owner, 2026-12-10))
           return [...(at ? [{ label: "", separator: true }] : []), { ...row, heading: line.level === "source" ? 1 : 2 }];
         }
-        if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true };
+        if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true, indent };
         const host = line.source ? answerHosts[line.source - 1] : undefined;
         if (line.kind === "replies") {
           // (found in one of Claude's replies: its words there)
           const c = replies[line.source]!.results[line.index];
           return { label: (c.shared ? "$(link) " : "") + c.name, description: `${c.account} · ${c.cwdShort || "~"} · ${ago(now - c.lastActive)}`,
-                   detail: `Claude: ${c.match}`, alwaysShow: true, found: c, host };
+                   detail: `Claude: ${c.match}`, alwaysShow: true, found: c, host, indent };
         }
         const answer = answers[line.source]!;
         if (line.kind === "projects") {
@@ -1038,11 +1041,12 @@ export class Actions {
             alwaysShow: true,
             project: p,
             host,
+            indent,
           };
         }
         if (line.kind === "plans") {
           const p = answer.plans[line.index];
-          return { label: `$(checklist) ${p.title}`, description: `${p.account} · ${ago(now - p.updatedAt)}`, alwaysShow: true, plan: p, host };
+          return { label: `$(checklist) ${p.title}`, description: `${p.account} · ${ago(now - p.updatedAt)}`, alwaysShow: true, plan: p, host, indent };
         }
         if (line.kind === "memories") {
           const m = answer.memories[line.index];
@@ -1050,7 +1054,8 @@ export class Actions {
           // nothing; the app's opens in VS Code connected to it, openMemory)
           const elsewhere = !!host && host !== this.dash.currentHost && !this.app;
           return { label: `$(note) ${m.description || m.name}`, description: `${m.account} · ${m.folderShort || "every folder"}`,
-                   detail: elsewhere ? `Open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host };
+                   detail: elsewhere ? `Open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.` : undefined, alwaysShow: true, memory: m, host,
+                   indent };
         }
         const c = answer.results[line.index];
         return {
@@ -1060,6 +1065,7 @@ export class Actions {
           alwaysShow: true,
           found: c,
           host,
+          indent,
         };
       });
       const kept = held === undefined ? undefined : items.find((it) => foundId(it) === held);

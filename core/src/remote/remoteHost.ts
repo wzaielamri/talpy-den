@@ -142,8 +142,8 @@ function noticeAnswerOf(answer: unknown, count: number): NoticeAnswer {
 
 // What a pick list shows of an item (the caller's own fields stay here)
 function shownOf(item: PickItem): PickItem {
-  const { label, description, detail, picked, alwaysShow, separator, icon } = item;
-  return { label, description, detail, picked, alwaysShow, separator, icon };
+  const { label, description, detail, picked, alwaysShow, separator, icon, heading, indent } = item;
+  return { label, description, detail, picked, alwaysShow, separator, icon, heading, indent };
 }
 
 export class RemoteHost implements HostServices, Disposable {

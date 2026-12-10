@@ -503,18 +503,20 @@ test("Find a Chat shows this computer's answer at once and each host's as it com
   };
   const finding = actions.findChat();
   const qp = fake.recorded.quickPicks[0];
-  // (a heading: its level, its label and what it found; a separator: a line, ——)
-  const lines = () => qp.items.map((i) => (i.separator ? "——" : i.heading ? `${i.heading} ${[i.label, i.description].filter(Boolean).join(" · ")}` : i.label));
+  // (a heading: its level, its label and what it found; a separator: a line, ——; > each step it's indented)
+  const lines = () => qp.items.map((i) => (i.separator ? "——"
+    : ">".repeat(i.indent ?? 0) + (i.heading ? `${i.heading} ${[i.label, i.description].filter(Boolean).join(" · ")}` : i.label)));
   qp.type("here");
   t.mock.timers.tick(150);
   await settle();
-  assert.deepEqual(lines(), ["1 $(chevron-down) This computer · 2 chats", "——", "2 $(chevron-down) Chats (2)", "Here one", "Here two", "lab · searching…"]);
+  assert.deepEqual(lines(), ["1 $(chevron-down) $(device-desktop) This computer · 2 chats", "——", ">2 $(chevron-down) Chats (2)", ">>Here one", ">>Here two",
+                             "lab · searching…"]);
   assert.equal(qp.busy, true, "lab still searching");
   qp.activeItems = [qp.items[4]]; // (the cursor on Here two)
   labAnswers(answer(chat("c9", "On lab")));
   await settle();
-  assert.deepEqual(lines(), ["1 $(chevron-down) This computer · 2 chats", "——", "2 $(chevron-down) Chats (2)", "Here one", "Here two",
-                             "——", "1 $(chevron-down) lab · 1 chat", "——", "2 $(chevron-down) Chats (1)", "On lab"]);
+  assert.deepEqual(lines(), ["1 $(chevron-down) $(device-desktop) This computer · 2 chats", "——", ">2 $(chevron-down) Chats (2)", ">>Here one", ">>Here two",
+                             "——", "1 $(chevron-down) $(server) lab · 1 chat", "——", ">2 $(chevron-down) Chats (1)", ">>On lab"]);
   assert.deepEqual([qp.busy, qp.activeItems.map((i) => i.label), qp.keepScrollPosition], [false, ["Here two"], true]);
   // new words, both machines answering at once: the old list's line isn't held (the cursor isn't on the new list yet:
   // its first line, as the list is new)
@@ -522,8 +524,8 @@ test("Find a Chat shows this computer's answer at once and each host's as it com
   qp.type("here t");
   t.mock.timers.tick(150);
   await settle();
-  assert.deepEqual(lines(), ["1 $(chevron-down) This computer · 2 chats", "——", "2 $(chevron-down) Chats (2)", "Here three", "Here two",
-                             "——", "1 $(chevron-down) lab · 1 chat", "——", "2 $(chevron-down) Chats (1)", "Lab two"]);
+  assert.deepEqual(lines(), ["1 $(chevron-down) $(device-desktop) This computer · 2 chats", "——", ">2 $(chevron-down) Chats (2)", ">>Here three", ">>Here two",
+                             "——", "1 $(chevron-down) $(server) lab · 1 chat", "——", ">2 $(chevron-down) Chats (1)", ">>Lab two"]);
   assert.equal(qp.keepScrollPosition, false);
   assert.ok(!qp.activeItems.some((i) => qp.items.includes(i)), "no line of the new list held");
   qp.hide();

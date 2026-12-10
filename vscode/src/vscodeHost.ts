@@ -322,7 +322,8 @@ class VsCodeQuickPick<T extends PickItem> implements QuickPick<T> {
 function quickItems<T extends PickItem>(items: readonly T[]): { item: vscode.QuickPickItem; source: T }[] {
   return items.map((source) => {
     const { label, description, detail, picked, alwaysShow } = source;
-    const item: vscode.QuickPickItem = { label, description, detail, picked, alwaysShow };
+    // (indented: a blank icon a step, as its rows have no indent of their own: Find a Chat's under their headings)
+    const item: vscode.QuickPickItem = { label: "$(blank) ".repeat(source.indent ?? 0) + label, description, detail, picked, alwaysShow };
     if (source.separator) item.kind = vscode.QuickPickItemKind.Separator;
     if (source.icon) item.iconPath = new vscode.ThemeIcon(source.icon);
     return { item, source };

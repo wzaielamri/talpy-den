@@ -27,7 +27,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import { CODICONS, fuzzyMatch, inputMessage, modalButtons, PROGRESS_FRAMES, PROGRESS_MS, shownText, type TitleBarPlace, titleBarPlace, visibleRows,
+import { CODICONS, fuzzyMatch, inputMessage, modalButtons, PROGRESS_FRAMES, PROGRESS_MS, shownLabel, shownText, type TitleBarPlace, titleBarPlace, visibleRows,
   wheelScrolls, WORDS } from "../util/dialogs";
 import { ariaAlert, ariaRegions } from "../util/aria";
 import { type InputOpen, type Of, type PickOpen, Shown, type ToastOpen } from "../util/dialogState";
@@ -465,20 +465,21 @@ function Row({ p, s, index, heading, border }: { p: PickOpen; s: Shown; index: n
   const query = p.value.trim();
   const active = p.active === index;
   const ticked = p.ticked.includes(index);
-  const label = shownText(item.label);
+  const label = shownLabel(item.label);
   const own = item.icon ? CODICONS[item.icon] : undefined;
   const description = item.description ? shownText(item.description).text : "";
   const detail = item.detail ? shownText(item.detail).text : "";
   return (
     <div class={"quick-input-row" + (active ? " active" : "") + (detail ? " with-detail" : "") + (border ? " heading-border" : "")
       + (item.heading ? ` heading-${item.heading}` : "")}
+      style={item.indent ? { "--qi-indent": String(item.indent) } : undefined}
       id={partId(p.d, `row-${index}`)} data-index={index} role="option" aria-selected={p.d.many ? ticked : active}
       onClick={() => s.clicked(p, index)}>
       {p.d.many ? <span class={"quick-input-check" + (ticked ? " on" : "")} aria-hidden="true">{ticked ? <Icon name={TICK} /> : null}</span> : null}
       <div class="quick-input-row-lines">
         <div class="quick-input-row-line">
           {own ? <Icon name={own} class="quick-input-icon" /> : null}
-          {label.icon ? <Icon name={label.icon} class={"quick-input-icon" + (label.turned ? " turned" : "")} /> : null}
+          {label.icons.map((l, i) => <Icon key={i} name={l.icon} class={"quick-input-icon" + (l.turned ? " turned" : "")} />)}
           <span class="quick-input-label"><Highlighted text={label.text} query={query} /></span>
           {description ? (
             <span class="quick-input-description">{p.d.matchOnDescription ? <Highlighted text={description} query={query} /> : description}</span>

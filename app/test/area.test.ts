@@ -629,8 +629,13 @@ test("the dashboard draws its own title bar: its icon, its title, the view switc
 // Chat with its field exactly where the box was, the box hidden meanwhile, and no title row above it (the owner, the
 // same day: "when i click on it the search field position changes it shifts thats not intuitive ... why not directly
 // show the search field in the same position?"); its Fold all / Unfold all in the field, at its end; Enter on what it
-// hasn't searched yet searches, and Find a Chat stays open; the toolbar has no search button of its own
+// hasn't searched yet searches, and Find a Chat stays open; the toolbar has no search button of its own. The box in
+// the window's middle, so Find a Chat's list is where every other pick list is, and as wide (the owner, 2026-12-10:
+// "all things coming from up should be the same pos so they blend into each other")
 test("the title bar's search box opens Find a Chat in its place, its field where the box is", skip, async () => {
+  const was = await page.evaluate(() => [innerWidth, innerHeight]);
+  await setSize(1000, 780);
+  await page.waitForFunction(() => innerWidth === 1000);
   const bar = page.locator("#titlebar .titlebar");
   await bar.waitFor({ timeout: 10000 });
   const box = bar.locator(".command-center");
@@ -640,6 +645,7 @@ test("the title bar's search box opens Find a Chat in its place, its field where
   const b = (await box.boundingBox())!;
   assert.equal(Math.round(b.height), 22);
   assert.ok(b.x > 35 && b.x + b.width < (await bar.locator(".titlebar-right").boundingBox())!.x, JSON.stringify(b));
+  assert.ok(Math.abs(b.x + b.width / 2 - 500) <= 1, `in the window's middle: ${JSON.stringify(b)}`);
   assert.equal(await page.locator(".app-toolbar button[aria-label^='Find a Chat']").count(), 0, "not in the toolbar too");
   const find = page.locator(".quick-input[aria-label='Find a Chat']");
   const field = find.locator(".quick-input-box");
@@ -651,7 +657,10 @@ test("the title bar's search box opens Find a Chat in its place, its field where
     await find.waitFor({ timeout: 10000 });
     assert.deepEqual(await rect(field), at, `${how}: its field where the box is`);
     assert.equal(await find.locator(".quick-input-titlebar").count(), 0, `${how}: no title row`);
-    assert.ok((await find.boundingBox())!.y >= 0, "inside the window");
+    const list = (await find.boundingBox())!;
+    assert.ok(list.y >= 0, "inside the window");
+    // (every other pick list: in the middle, min(600, 62vw) + 2 wide, as VS Code's quick input)
+    assert.ok(Math.abs(list.x + list.width / 2 - 500) <= 1 && Math.abs(list.width - 602) <= 1, `${how}: where every pick list is: ${JSON.stringify(list)}`);
     assert.equal(await regionOf(page, ".quick-input"), "no-drag");
     assert.equal(await box.evaluate((e) => getComputedStyle(e).visibility), "hidden", "the box hidden under it");
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("quick-input-box")), true, "typing goes in");
@@ -677,6 +686,8 @@ test("the title bar's search box opens Find a Chat in its place, its field where
     assert.ok(await until(async () => (await find.count()) === 0, 5000), "Escape: gone");
     assert.equal(await box.evaluate((e) => getComputedStyle(e).visibility), "visible");
   }
+  await setSize(was[0], was[1]);
+  await page.waitForFunction((width) => innerWidth === width, was[0]);
 });
 
 test("a chat window's Talpy Chat bar is its title bar: its buttons act, the desktop's right-click on it adds the window's items", skip, async () => {

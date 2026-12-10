@@ -98,6 +98,19 @@ export function shownText(text: string): { icon?: IconName; turned?: boolean; te
   return icon ? { icon: CODICONS[icon], turned: icon === "chevron-down", text: words } : { text: words };
 }
 
+// A row's label as a page shows it: each of its leading icons (Find a Chat's machine heading: its chevron, then the
+// machine's), and the words
+export function shownLabel(text: string): { icons: { icon: IconName; turned: boolean }[]; text: string } {
+  const icons: { icon: IconName; turned: boolean }[] = [];
+  let rest = text;
+  for (let lead = LEAD.exec(rest); lead && known(lead[1]); lead = LEAD.exec(rest)) {
+    icons.push({ icon: CODICONS[lead[1]], turned: lead[1] === "chevron-down" });
+    rest = rest.slice(lead[0].length);
+  }
+  return { icons, text: rest.replace(MARKUP, "") };
+}
+const LEAD = /^\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)\s*/;
+
 // ---------------------------------------------------------------- matching what's typed
 
 export interface Match { start: number; end: number }
