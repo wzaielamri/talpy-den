@@ -292,7 +292,7 @@ if (params.get("dialog") === "1")
     const input = params.get("input") === "1";
     if (input)
       send({ type: "dialog", dialog: { kind: "input", id: 1, title: "New chat on work · Max", prompt: "What should Claude do? The chat starts with it.",
-        placeHolder: "e.g. Fix the flaky test in tests/test_jump.py", validates: false } });
+        placeHolder: "e.g. Fix the flaky test in tests/test_parser.py", validates: false } });
     else
       send({ type: "dialog", dialog: { kind: "pick", id: 1, many, live: false, version: 1, title: many ? "Show Claude on SSH hosts" : "New chat on work · Max",
         placeHolder: many ? "Key-based login and python3 needed there; nothing is installed" : "Where the chat runs, and in which folder",
@@ -352,9 +352,9 @@ if (params.get("dialog") === "find")
 function permsOf() {
   const data = demoPerms(Date.now());
   if (params.get("permsLong") !== "1") return data;
-  const value = "Bash(grep -n -E '\\\\$64\\\\$|64 units|64-dim|128' content/split.tex content/background.tex content/symbols.tex content/conclusion.tex)";
-  const where = "~/repos/thesis/.claude/settings.local.json";
-  return { ...data, granted: [{ id: "9e8d7c6b5a4f", kind: "allow" as const, value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in thesis",
+  const value = "Bash(grep -n -E 'parseIsoWeek|weeksInYear|week 53|isoWeek' src/date/parse.ts src/date/week.ts src/date/format.ts test/date.test.ts)";
+  const where = "~/projects/date-parser/.claude/settings.local.json";
+  return { ...data, granted: [{ id: "9e8d7c6b5a4f", kind: "allow" as const, value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in date-parser",
     where, shared: false, added: false, change: `takes ${value} out of permissions.allow in ${where}` }, ...data.granted] };
 }
 

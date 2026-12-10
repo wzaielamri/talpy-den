@@ -177,13 +177,13 @@ class MadeItemsTests(MadeFixture):
     def test_a_picture_a_command_named_then_claude_read_shows_once(self):
         # (a screenshot made and listed (ls -l) by a command, then read: one line, under the command,
         # that unfolds to what Claude saw; a picture made anew and read again: its own)
-        shot = self.folder / "kp/shot.png"
+        shot = self.folder / "shots/shot.png"
         shot.parent.mkdir()
         shot.write_bytes(PNG)
         os.utime(shot, (self.at(2), self.at(2)))
         items = self.items(
-            tool_use("b1", "Bash", {"command": "firefox --screenshot kp/shot.png && ls -l kp/shot.png"}, self.at(1), "m1"),
-            tool_result("b1", self.at(3), text=f"-rw-------. 1 me me 149949 Nov 13 14:11 {shot}"),
+            tool_use("b1", "Bash", {"command": "firefox --screenshot shots/shot.png && ls -l shots/shot.png"}, self.at(1), "m1"),
+            tool_result("b1", self.at(3), text=f"-rw-r--r--. 1 me me 2048 Jan  1 12:00 {shot}"),
             tool_use("r1", "Read", {"file_path": str(shot)}, self.at(4), "m2"),
             result("r1", self.at(5), [image_block()], toolUseResult={"type": "image", "file": {"type": "image/png", "originalSize": 999}}),
             tool_use("r2", "Read", {"file_path": str(shot)}, self.at(6), "m3"),

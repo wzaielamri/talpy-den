@@ -5,12 +5,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aboutDetail, showAbout } from "../src/app/about";
 
-const FACTS = { electron: "39.2.7", chromium: "142.0.7444.235", node: "22.21.1", os: "Linux x64 7.3.6-300.fc45.x86_64" };
+const FACTS = { electron: "39.2.7", chromium: "142.0.7444.235", node: "22.21.1", os: "Linux x64 6.8.0-generic" };
 
 test("About's lines: the version, the commit, the core's build, and what it runs on, as VS Code's About lists them", () => {
   assert.equal(aboutDetail("1.27.0+0123456789ab", FACTS, "21614cf4a1b2"), [
     "Version: 1.27.0", "Commit: 21614cf4a1b2", "Core build: 0123456789ab", "Electron: 39.2.7", "Chromium: 142.0.7444.235",
-    "Node.js: 22.21.1", "OS: Linux x64 7.3.6-300.fc45.x86_64"].join("\n"));
+    "Node.js: 22.21.1", "OS: Linux x64 6.8.0-generic"].join("\n"));
   // (the core's build is a hash over what the core runs only: the commit tells two builds of the app apart; a build
   // that didn't know it leaves it out)
   assert.equal(aboutDetail("1.27.0+0123456789ab", { os: "Linux x64 7" }), "Version: 1.27.0\nCore build: 0123456789ab\nOS: Linux x64 7");

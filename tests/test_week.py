@@ -999,8 +999,8 @@ class LocalHourTests(Home):
 
     def test_whole_hour_zones_keep_their_keys_across_dst(self):
         # Berlin and New York leave summer time on 2026-10-25 and 2026-11-01, enter it on 2026-03-29 and 2026-03-08
-        for name, utc in (("UTC", (2026, 10, 24, 22)), ("Europe/Berlin", (2026, 10, 24, 22)),
-                          ("Europe/Berlin", (2026, 3, 28, 22)), ("America/New_York", (2026, 11, 1, 3)),
+        for name, utc in (("UTC", (2026, 10, 24, 22)), ("Europe/Paris", (2026, 10, 24, 22)),
+                          ("Europe/Paris", (2026, 3, 28, 22)), ("America/New_York", (2026, 11, 1, 3)),
                           ("America/New_York", (2026, 3, 8, 4))):
             start = int(datetime(*utc, tzinfo=timezone.utc).timestamp() * 1000)
             with time_zone(self, name), self.subTest(name=name, at=utc):
@@ -1102,7 +1102,7 @@ class WeekRowClockTests(unittest.TestCase):
         return day_hours(spans[0]), json.loads(out.stdout)
 
     def test_a_day_the_clock_changes_has_its_times_under_its_hours(self):
-        for name, day, hours in (("Europe/Berlin", "2026-10-25", 25), ("Europe/Berlin", "2026-03-29", 23),
+        for name, day, hours in (("Europe/Paris", "2026-10-25", 25), ("Europe/Paris", "2026-03-29", 23),
                                  ("America/New_York", "2026-03-08", 23), ("UTC", "2026-10-25", 24)):
             with time_zone(self, name):
                 y, m, d = map(int, day.split("-"))
@@ -2144,7 +2144,7 @@ class GrantedTests(Projects):
         super().setUp()
         # one user settings file for both accounts (a link from each), and
         # the folders Claude ran in, as each account's .claude.json lists them
-        self.user = self.home / ".claude-shared/settings.json"
+        self.user = self.home / ".claude-common/settings.json"
         self.user.parent.mkdir()
         td.write_json_atomic(self.user, {"model": "opus", "permissions": {"allow": ["Bash(npm test *)"], "defaultMode": "default"}})
         for name in ("work", "personal"):
@@ -2168,7 +2168,7 @@ class GrantedTests(Projects):
 
     def test_every_rule_that_lets_chats_go_without_asking(self):
         self.assertEqual([(g["kind"], g["value"], g["title"], g["place"], g["where"]) for g in self.granted()], [
-            ("allow", "Bash(npm test *)", "Run “npm test *”", "every chat of personal, work", "~/.claude-shared/settings.json"),
+            ("allow", "Bash(npm test *)", "Run “npm test *”", "every chat of personal, work", "~/.claude-common/settings.json"),
             ("mode", "acceptEdits", "Accept file edits without asking", "chats started in app", "~/repos/app/.claude/settings.local.json"),
             ("dir", str(self.lib), "Use files in ~/repos/lib (read; edit too when chats accept edits)", "chats started in app", "~/repos/app/.claude/settings.local.json"),
             ("allow", "Bash(git status *)", "Run “git status *”", "chats started in app", "~/repos/app/.claude/settings.local.json"),
@@ -2194,7 +2194,7 @@ class GrantedTests(Projects):
 
     def test_a_rule_of_quotes_backslashes_and_bars_is_revoked_as_it_is(self):
         # (an approved grep with quotes, backslashes and bars)
-        rule = "Bash(grep -n -E '\\\\$64\\\\$|64 units|64-dim|128' docs/intro.tex docs/notes.tex)"
+        rule = "Bash(grep -n -E '\\\\$x\\\\$|TODO|to-do|v2' docs/intro.md docs/notes.md)"
         data = json.loads(self.settings.read_text())
         data["permissions"]["allow"].append(rule)
         td.write_json_atomic(self.settings, data)

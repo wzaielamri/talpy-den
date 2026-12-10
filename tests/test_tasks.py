@@ -100,11 +100,11 @@ class PeekTests(Fixture):
 
     def test_what_stopped_it(self):
         t = self.now - 600
-        p = self.peek(prompt("go on", t), limit_error("You've hit your session limit · resets 7:10pm (Europe/Berlin)", t + 2))
+        p = self.peek(prompt("go on", t), limit_error("You've hit your session limit · resets 7:10pm (UTC)", t + 2))
         self.assertEqual(p["stopped"], {"kind": "limit", "window": "five_hour", "at": int((t + 2) * 1000),
-                                        "text": "You've hit your session limit · resets 7:10pm (Europe/Berlin)"})
+                                        "text": "You've hit your session limit · resets 7:10pm (UTC)"})
         # (Claude Code 2.1.312 and later name it the 5-hour limit)
-        p = self.peek(prompt("go on", t), limit_error("You've hit your 5-hour limit · resets 7:10pm (Europe/Berlin)", t + 2))
+        p = self.peek(prompt("go on", t), limit_error("You've hit your 5-hour limit · resets 7:10pm (UTC)", t + 2))
         self.assertEqual(p["stopped"]["window"], "five_hour")
         p = self.peek(prompt("go on", t), limit_error("You've hit your weekly limit · resets Oct 24, 9am", t + 2))
         self.assertEqual(p["stopped"]["window"], "seven_day")
@@ -201,7 +201,7 @@ class LimitStopTests(unittest.TestCase):
         limits = {"windows": [{"key": "five_hour", "reset": True, "resetsAt": None, "endedAt": self.NOW - 60_000}]}
         self.assertTrue(td.limit_stop(self.stop(self.NOW - 600_000), limits, self.NOW)["over"])
         # numbers from before the chat stopped say nothing about it: the time in its message does
-        text = "You've hit your session limit · resets 7:10pm (Europe/Berlin)"
+        text = "You've hit your session limit · resets 7:10pm (UTC)"
         at = int(datetime(2026, 10, 20, 15, 0).timestamp() * 1000)
         limits = {"windows": [{"key": "five_hour", "reset": True, "resetsAt": None, "endedAt": at - 3600_000}]}
         s = td.limit_stop(self.stop(at, text=text), limits, at + 60_000)
@@ -209,12 +209,12 @@ class LimitStopTests(unittest.TestCase):
 
     def test_time_in_the_message(self):
         at = int(datetime(2026, 10, 20, 23, 0).timestamp() * 1000)
-        self.assertEqual(td.reset_from_text("… · resets 5:10am (Europe/Berlin)", at),
+        self.assertEqual(td.reset_from_text("… · resets 5:10am (UTC)", at),
                          int(datetime(2026, 10, 21, 5, 10).timestamp() * 1000))
         self.assertEqual(td.reset_from_text("resets 12am", at), int(datetime(2026, 10, 21, 0, 0).timestamp() * 1000))
         self.assertIsNone(td.reset_from_text("You've hit your monthly spend limit.", at))
         # more than a day out, Claude names the day (and the year, if it isn't this one)
-        self.assertEqual(td.reset_from_text("You've hit your Sonnet limit · resets Oct 30, 7pm (Europe/Berlin)", at),
+        self.assertEqual(td.reset_from_text("You've hit your Sonnet limit · resets Oct 30, 7pm (UTC)", at),
                          int(datetime(2026, 10, 30, 19, 0).timestamp() * 1000))
         self.assertEqual(td.reset_from_text("… · resets Jan 2, 2027, 9:30am", at),
                          int(datetime(2027, 1, 2, 9, 30).timestamp() * 1000))
@@ -335,7 +335,7 @@ class RowTests(Fixture):
         write(w / "projects/-tmp-x/limited.jsonl",
               lines(prompt("plan it", t, slug="calm-red-owl", cwd="/tmp/x"),
                     reply("Planned.", t + 5, slug="calm-red-owl", cwd="/tmp/x"),
-                    limit_error("You've hit your session limit · resets 7:10pm (Europe/Berlin)", t + 60)))
+                    limit_error("You've hit your session limit · resets 7:10pm (UTC)", t + 60)))
         write(w / "plans/calm-red-owl.md", "# Calm plan\n\n1. Do it\n")
         snap = self.cache / "statusline/.claude-work/limited.json"
         write(snap, {"session_id": "limited", "rate_limits": {
@@ -355,14 +355,14 @@ class RowTests(Fixture):
         # Claude marks it "blocked" ("rate limited — wait and retry"), as if it
         # needed you: it's stopped by the limit instead
         w = self.home / ".claude-work"
-        sid = "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee"
-        write(w / "sessions/31.json", session(sid, kind="bg", jobId="e3de1242", cwd="/tmp/x"))
-        write(w / "jobs/e3de1242/state.json", {
+        sid = "e5e5e5e5-0000-4000-8000-000000000001"
+        write(w / "sessions/31.json", session(sid, kind="bg", jobId="e5e5e5e5", cwd="/tmp/x"))
+        write(w / "jobs/e5e5e5e5/state.json", {
             "state": "blocked", "tempo": "blocked", "sessionId": sid, "cwd": "/tmp/x",
-            "detail": "You've hit your session limit · resets 10:40am (Europe/Berlin)",
-            "needs": "rate limited — wait and retry · You've hit your session limit · resets 10:40am (Europe/Berlin)"})
+            "detail": "You've hit your session limit · resets 10:40am (UTC)",
+            "needs": "rate limited — wait and retry · You've hit your session limit · resets 10:40am (UTC)"})
         write(w / f"projects/-tmp-x/{sid}.jsonl",
-              lines(prompt("test", self.now - 60), limit_error("You've hit your session limit · resets 10:40am (Europe/Berlin)", self.now - 59)))
+              lines(prompt("test", self.now - 60), limit_error("You've hit your session limit · resets 10:40am (UTC)", self.now - 59)))
         g = self.group(self.collect(with_tokens=False), "work")
         row = next(s for s in g["sessions"] if s["sessionId"] == sid)
         self.assertEqual((row["state"], row["detail"], row["stopped"]["kind"]), ("idle", "", "limit"))
@@ -375,17 +375,17 @@ class RowTests(Fixture):
         # Claude marks a Cloudflare 403 "blocked" ("login required — run /login"), as if it needed
         # you to log in: it's stopped by the network, and a too old Claude Code by that
         w = self.home / ".claude-work"
-        sid = "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee"
+        sid = "e5e5e5e5-0000-4000-8000-000000000001"
         cloudflare = "Please run /login · API Error: 403 Attention Required! | Cloudflare"
         old = "API Error: Claude Code 2.1.168 does not support this model; version 2.1.280 or newer is required"
-        write(w / "jobs/e3de1242/state.json", {
+        write(w / "jobs/e5e5e5e5/state.json", {
             "state": "blocked", "tempo": "blocked", "sessionId": sid, "cwd": "/tmp/x",
             "needs": "login required — run /login · API Error: 403 Attention Required! | Cloudflare"})
         path = w / f"projects/-tmp-x/{sid}.jsonl"
         row = lambda: next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == sid)
         for live in (False, True):
             if live:  # (its process still there, or the service let it go)
-                write(w / "sessions/31.json", session(sid, kind="bg", jobId="e3de1242", cwd="/tmp/x"))
+                write(w / "sessions/31.json", session(sid, kind="bg", jobId="e5e5e5e5", cwd="/tmp/x"))
             for text, kind in ((cloudflare, "network"), (old, "update")):
                 write(path, lines(prompt("test", self.now - 60), limit_error(text, self.now - 59)))
                 s = row()
@@ -398,17 +398,17 @@ class RowTests(Fixture):
     def test_a_chat_that_went_on_by_itself_keeps_its_name(self):
         # Claude names the background session after the message it went on with
         w = self.home / ".claude-work"
-        sid = "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee"
-        write(w / "sessions/32.json", session(sid, kind="bg", jobId="e3de1242", cwd="/tmp/x", name=td.CONTINUE_PROMPT))
-        write(w / "jobs/e3de1242/state.json", {"state": "working", "tempo": "active", "sessionId": sid})
-        write(w / f"projects/-tmp-x/{sid}.jsonl", lines(prompt("fix the thesis build", self.now - 60), {"type": "ai-title", "aiTitle": "Thesis build fix"},
+        sid = "e5e5e5e5-0000-4000-8000-000000000001"
+        write(w / "sessions/32.json", session(sid, kind="bg", jobId="e5e5e5e5", cwd="/tmp/x", name=td.CONTINUE_PROMPT))
+        write(w / "jobs/e5e5e5e5/state.json", {"state": "working", "tempo": "active", "sessionId": sid})
+        write(w / f"projects/-tmp-x/{sid}.jsonl", lines(prompt("fix the docs build", self.now - 60), {"type": "ai-title", "aiTitle": "Docs build fix"},
                                                      prompt(td.CONTINUE_PROMPT, self.now - 10)))
         row = next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == sid)
-        self.assertEqual(row["name"], "Thesis build fix")
+        self.assertEqual(row["name"], "Docs build fix")
         # (also when it went on after a turn that broke off)
-        write(w / "sessions/32.json", session(sid, kind="bg", jobId="e3de1242", cwd="/tmp/x", name=td.RETRY_PROMPT))
+        write(w / "sessions/32.json", session(sid, kind="bg", jobId="e5e5e5e5", cwd="/tmp/x", name=td.RETRY_PROMPT))
         row = next(s for s in self.group(self.collect(with_tokens=False), "work")["sessions"] if s["sessionId"] == sid)
-        self.assertEqual(row["name"], "Thesis build fix")
+        self.assertEqual(row["name"], "Docs build fix")
 
     def test_ultracode_stays_on_after_a_big_turn(self):
         # Claude notes it again only every 10th prompt: past a turn with big
@@ -470,11 +470,11 @@ class RowTests(Fixture):
     def test_starring_and_an_ssh_hosts_stars(self):
         home = self.home
         with mock.patch.object(jump.Path, "home", return_value=home):
-            self.assertEqual(jump.star(home, "chats", "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee"), (True, ""))
+            self.assertEqual(jump.star(home, "chats", "e5e5e5e5-0000-4000-8000-000000000001"), (True, ""))
             self.assertEqual(jump.star(home, "plans", "calm-red-owl", "lab"), (True, ""))
             self.assertFalse(jump.star(home, "plans", "../etc/passwd")[0])
         stars = td.load_stars(td.cache_dir(home))
-        self.assertEqual(stars, {"chats": [{"id": "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee", "host": ""}],
+        self.assertEqual(stars, {"chats": [{"id": "e5e5e5e5-0000-4000-8000-000000000001", "host": ""}],
                                  "plans": [{"id": "calm-red-owl", "host": "lab"}]})
         # the host's status run gets them from here
         import remote
@@ -1506,14 +1506,14 @@ class PictureTests(TaskFixture):
 class ContinueAfterResetTests(TaskFixture):
     """A chat a usage limit stopped, queued to go on once the limit resets."""
 
-    SID = "e3de1242-7bc8-40a5-938f-aadb5f5aa9ee"
+    SID = "e5e5e5e5-0000-4000-8000-000000000001"
     queue, cache_root = QueueTests.queue, QueueTests.cache_root
 
     def stopped_chat(self, *more):
         t = self.now - 120
         write(self.home / f".claude-work/projects/-repos-app/{self.SID}.jsonl",
               lines(prompt("fix it", t, cwd=str(self.folder)),
-                    limit_error("You've hit your session limit · resets 10:40am (Europe/Berlin)", t + 1), *more))
+                    limit_error("You've hit your session limit · resets 10:40am (UTC)", t + 1), *more))
 
     def test_queue_then_go_on_in_the_background(self):
         self.stopped_chat()
@@ -1567,7 +1567,7 @@ class ContinueAfterResetTests(TaskFixture):
         self.assertTrue(td.continue_chat(self.home, [], ".claude-work", self.SID, None, "", str(self.bin / "claude"))["ok"])
         self.assertEqual(self.calls()[-1]["argv"], ["--bg", "--resume", self.SID, "--model", "claude-opus-5-5",
                                                     "--effort", "xhigh", td.CONTINUE_PROMPT])
-        self.assertEqual(td.chat_model(self.home, self.profile, "e3de1242-0000-4000-8000-000000000000"), (None, None))
+        self.assertEqual(td.chat_model(self.home, self.profile, "e5e5e5e5-0000-4000-8000-000000000000"), (None, None))
 
     def test_a_background_chat_of_it_wakes_with_its_own_options_and_what_they_lack(self):
         # (the options its job saved are Claude's own, rewritten on /model, /effort and a mode
@@ -1655,8 +1655,8 @@ class ContinueAfterResetTests(TaskFixture):
         write(state, {"sessionId": self.SID, "respawnFlags": ["--permission-mode", "auto", "--model", "claude-opus-5-5",
                                                               "--effort", "xhigh"]})
         write(self.bin / "claude", FAKE_CLAUDE.format(python=sys.executable, log=str(self.log)) + (
-            "sys.stderr.write('note: session e3de1242 is already running in the background, so this started a copy '\n"
-            "                 'as 1a2b3c4d. `claude attach e3de1242` opens the original.\\n')\n"))
+            "sys.stderr.write('note: session e5e5e5e5 is already running in the background, so this started a copy '\n"
+            "                 'as 1a2b3c4d. `claude attach e5e5e5e5` opens the original.\\n')\n"))
         answer = td.continue_chat(self.home, [], ".claude-work", self.SID, None, "", str(self.bin / "claude"))
         self.assertEqual(answer["message"], "Went on in the background on work (Opus 5.5 · xhigh), as a copy (1a2b3c4d)")
 
@@ -1709,13 +1709,13 @@ class ContinueAfterResetTests(TaskFixture):
         # (with no background service to take the go-on in: see BackgroundServiceTests)
         self.stopped_chat()
         stops = []
-        entry = {"sessionId": self.SID, "kind": "bg", "jobId": "e3de1242", "status": "idle"}
+        entry = {"sessionId": self.SID, "kind": "bg", "jobId": "e5e5e5e5", "status": "idle"}
         with mock.patch.object(td, "stop_background", side_effect=lambda *a, **k: stops.append(a[1]) or (True, "stopped")), \
                 mock.patch.object(td, "live_entries_all",
                                   side_effect=lambda profiles: [] if stops else [(entry, self.profile, self.profile)]):
             answer = td.continue_chat(self.home, [], ".claude-work", self.SID, None, "", str(self.bin / "claude"))
         self.assertTrue(answer["ok"], answer)
-        self.assertEqual(stops, ["e3de1242"])
+        self.assertEqual(stops, ["e5e5e5e5"])
         self.assertEqual(self.calls()[0]["argv"][:3], ["--bg", "--resume", self.SID])
 
     def test_its_folder_must_be_trusted_and_ssh_hosts_go_through_ssh(self):
@@ -1774,7 +1774,7 @@ class MovedChatTests(TaskFixture):
     go-on, its row, its star and its name follow it."""
 
     OLD = ContinueAfterResetTests.SID
-    NEW = "5def6803-dbca-4a13-8ca4-4331fb6ce1f4"
+    NEW = "5a6b7c8d-0000-4000-8000-000000000002"
     queue, cache_root = QueueTests.queue, QueueTests.cache_root
 
     def setUp(self):
@@ -1783,15 +1783,15 @@ class MovedChatTests(TaskFixture):
         self.project = self.home / ".claude-work/projects/-repos-app"
         attach = lambda sid, ts: {"type": "attachment", "uuid": "a-" + str(ts), "timestamp": iso(ts), "sessionId": sid,
                                   "session_id": sid, "attachment": {"type": "date"}}
-        stop = limit_error("You've hit your session limit · resets 10:40am (Europe/Berlin)", t + 2)
+        stop = limit_error("You've hit your session limit · resets 10:40am (UTC)", t + 2)
         write(self.project / f"{self.OLD}.jsonl",
-              lines({"type": "ai-title", "aiTitle": "talpy-den-64", "sessionId": self.OLD},
+              lines({"type": "ai-title", "aiTitle": "fix parser", "sessionId": self.OLD},
                     prompt("fix it", t, cwd=str(self.folder), sessionId=self.OLD, uuid="u1"), attach(self.OLD, t + 1),
                     dict(stop, sessionId=self.OLD, uuid="u2")))
         # the copy: its entries' sessionId is the new id, the copied attachments keep the old one
         copy = lambda e: dict(e, sessionId=self.NEW)
         write(self.project / f"{self.NEW}.jsonl",
-              lines({"type": "ai-title", "aiTitle": "shared creature code tug", "sessionId": self.NEW},
+              lines({"type": "ai-title", "aiTitle": "port the importer", "sessionId": self.NEW},
                     copy(prompt("fix it", t, cwd=str(self.folder), uuid="u1")), copy(attach(self.OLD, t + 1)),
                     copy(dict(stop, uuid="u2"))))
         os.utime(self.project / f"{self.OLD}.jsonl", (t + 2, t + 2))
@@ -1851,10 +1851,10 @@ class MovedChatTests(TaskFixture):
         self.assertEqual(td.moved_chat(newer, {newer: self.OLD, self.OLD: newer}), self.OLD)  # (no loop)
 
     def test_the_go_on_goes_on_with_the_new_id_never_the_old(self):
-        td.keep_chat(self.cache_root(), ".claude-work", self.OLD, "talpy-den-64", str(self.folder))
+        td.keep_chat(self.cache_root(), ".claude-work", self.OLD, "fix parser", str(self.folder))
         at = int(time.time() * 1000) - 1000
         self.assertTrue(self.queue("--queue-continue", self.OLD, "--profile", ".claude-work", "--at", str(at),
-                                   "--name", "talpy-den-64")["ok"])
+                                   "--name", "fix parser")["ok"])
         (task,) = td.load_queue(self.cache_root())
         answer = self.queue("--start-queued", task["id"])
         self.assertEqual(answer, {"ok": True, "message": "Went on in the background on work (1a2b3c4d)"})
@@ -1909,17 +1909,17 @@ class MovedChatTests(TaskFixture):
                 self.assertEqual(old_rows(), [self.OLD])
 
     def test_its_row_star_bookmarks_keep_and_queued_go_on_follow_it(self):
-        td.keep_chat(self.cache_root(), ".claude-work", self.OLD, "talpy-den-64", str(self.folder))
+        td.keep_chat(self.cache_root(), ".claude-work", self.OLD, "fix parser", str(self.folder))
         td.change_stars(self.cache_root(), "chats", self.OLD)
         td.change_bookmark(self.cache_root(), self.OLD, "", "u1", True, "you", 1000, "fix it")  # (a key the copy keeps)
         at = int(time.time() * 1000) + 3600_000
         self.assertTrue(self.queue("--queue-continue", self.OLD, "--profile", ".claude-work", "--at", str(at),
-                                   "--name", "talpy-den-64")["ok"])
+                                   "--name", "fix parser")["ok"])
         status = self.status()
         self.assertEqual(status["moved"], {self.OLD: self.NEW})
         # one row, the new id's: a kept chat with no process stays listed, with what stopped it
         (row,) = [s for s in self.rows(status) if self.OLD in (s["sessionId"], s["chatId"]) or s["chatId"] == self.NEW]
-        self.assertEqual((row["chatId"], row["kind"], row["pid"], row["name"]), (self.NEW, "chat", None, "shared creature code tug"))
+        self.assertEqual((row["chatId"], row["kind"], row["pid"], row["name"]), (self.NEW, "chat", None, "port the importer"))
         self.assertEqual(row["stopped"]["kind"], "limit")
         self.assertTrue(row["starred"])
         self.assertNotIn(self.OLD, [r["sessionId"] for g in status["groups"] for r in g["recent"]])
@@ -1930,15 +1930,15 @@ class MovedChatTests(TaskFixture):
         # the keep engine moves keep.json and the queue over, named as it's called now
         td.look_after_kept(self.home, self.cache_root(), [], status["groups"], int(self.now * 1000), 0, status["moved"])
         (kept,) = td.kept_chats(self.cache_root())
-        self.assertEqual((kept["chat"], kept["name"]), (self.NEW, "shared creature code tug"))
+        self.assertEqual((kept["chat"], kept["name"]), (self.NEW, "port the importer"))
         (task,) = td.load_queue(self.cache_root())
-        self.assertEqual((task["chat"], task["name"]), (self.NEW, "shared creature code tug"))
+        self.assertEqual((task["chat"], task["name"]), (self.NEW, "port the importer"))
 
     def test_its_row_says_it_moved_and_a_hide_follows_it(self):
         # (its background job's start is when it moved)
         write(self.home / f".claude-work/jobs/{self.NEW[:8]}/state.json",
               {"sessionId": self.NEW, "createdAt": "2026-11-01T15:01:12.738Z", "template": "bg"})
-        td.keep_chat(self.cache_root(), ".claude-work", self.OLD, "talpy-den-64", str(self.folder))
+        td.keep_chat(self.cache_root(), ".claude-work", self.OLD, "fix parser", str(self.folder))
         (row,) = [s for s in self.rows(self.status()) if s["chatId"] == self.NEW]
         self.assertEqual(row["movedFrom"], {"id": self.OLD, "at": td.to_ms("2026-11-01T15:01:12.738Z")})
         # the same on an SSH host or in a container (its status: talpy_den.py --remote there)
@@ -2303,8 +2303,8 @@ class BackgroundServiceTests(TaskFixture):
                                    "--at", str(int(time.time() * 1000) - 1000), "--name", "Fix it")["ok"])
         (task,) = td.load_queue(self.cache_root())
         self.assertEqual(self.queue("--start-queued", task["id"]),
-                         {"ok": True, "message": "Went on in its background chat on work (e3de1242)"})
-        self.assertEqual(service.requests, [{"op": "reply", "short": "e3de1242", "text": td.CONTINUE_PROMPT,
+                         {"ok": True, "message": "Went on in its background chat on work (e5e5e5e5)"})
+        self.assertEqual(service.requests, [{"op": "reply", "short": "e5e5e5e5", "text": td.CONTINUE_PROMPT,
                                              "auth": FakeService.KEY, "proto": 1}])
         self.assertEqual(self.calls(), [], "no claude stop, no claude --bg --resume")
         self.assertEqual(td.load_queue(self.cache_root()), [])
@@ -2315,8 +2315,8 @@ class BackgroundServiceTests(TaskFixture):
         service = FakeService(self, self.profile, self.takes_it)
         self.live("busy")
         answer = self.go_on(text="go on with step 2", ends_at=int(time.time() * 1000) + 60_000)
-        self.assertEqual(answer, {"ok": True, "message": "Went on in its background chat on work (e3de1242)",
-                                  "id": "e3de1242"})
+        self.assertEqual(answer, {"ok": True, "message": "Went on in its background chat on work (e5e5e5e5)",
+                                  "id": "e5e5e5e5"})
         self.assertEqual([r["text"] for r in service.ops("reply")], ["go on with step 2"])
         # one at work on more than that (its newest turn isn't the limit's) isn't typed into
         write(self.home / f".claude-work/projects/-repos-app/{self.SID}.jsonl",
@@ -2365,25 +2365,25 @@ class BackgroundServiceTests(TaskFixture):
                 mock.patch.object(td, "start_background", side_effect=lambda *a, **k: starts.append(held["n"]) or start(*a, **k)):
             answer = self.go_on()
         self.assertEqual(answer, {"ok": True, "message": "Went on in the background on work (1a2b3c4d)", "id": "1a2b3c4d"})
-        self.assertEqual((stops, starts), (["e3de1242"], [0]))
-        self.assertEqual([r["short"] for r in service.ops("has")], ["e3de1242"] * 3)
+        self.assertEqual((stops, starts), (["e5e5e5e5"], [0]))
+        self.assertEqual([r["short"] for r in service.ops("has")], ["e5e5e5e5"] * 3)
         self.assertEqual(self.calls()[-1]["argv"], ["--bg", "--resume", self.SID, td.CONTINUE_PROMPT])
 
     def test_no_service_no_key_or_no_answer_is_as_before(self):
-        self.assertEqual(td.reply_to_background(self.profile, "e3de1242", "hi"),
+        self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"),
                          (False, "Claude's background service can't be asked"))  # (no key)
         service = FakeService(self, self.profile, lambda r: {"ok": False, "error": "unknown op: reply", "code": "EUNKNOWN"})
-        self.assertEqual(td.reply_to_background(self.profile, "e3de1242", "hi"),
+        self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"),
                          (False, "Claude's background service didn't take it: unknown op: reply"))
         self.assertEqual(td.reply_to_background(self.profile, "../x", "hi"), (False, "Claude's background service can't be asked"))
         with mock.patch.object(td, "service_config_dir", return_value=None):
-            self.assertEqual(td.reply_to_background(self.profile, "e3de1242", "hi"),
+            self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"),
                              (False, "Claude's background service didn't answer"))
-            self.assertFalse(td.daemon_holds([self.profile], ["e3de1242"]))
+            self.assertFalse(td.daemon_holds([self.profile], ["e5e5e5e5"]))
         # (a service of another user, who made that folder in /tmp first: never told your message or the key)
         asked = len(service.requests)
         with mock.patch.object(td, "peer_uid", return_value=os.getuid() + 1):
-            self.assertEqual(td.reply_to_background(self.profile, "e3de1242", "hi"),
+            self.assertEqual(td.reply_to_background(self.profile, "e5e5e5e5", "hi"),
                              (False, "Claude's background service didn't answer"))
         self.assertEqual(len(service.requests), asked)
         import socket
@@ -2416,7 +2416,7 @@ class KeepGoingTests(TaskFixture):
         write(self.path, lines(*self.entries))
 
     def limit(self, ts):
-        return limit_error("You've hit your session limit · resets 10:40am (Europe/Berlin)", ts)
+        return limit_error("You've hit your session limit · resets 10:40am (UTC)", ts)
 
     def look(self, now_ms, rows=(), pct=100, cap=0):
         groups = [{"profileKeys": [".claude-work"], "sessions": list(rows),
@@ -2761,7 +2761,7 @@ class KeepGoingTests(TaskFixture):
         # a limit with no window on record whose message names the day it resets: on after that
         day = datetime.fromtimestamp(self.now + 3 * 86400)
         sonnet = {"kind": "limit", "window": "seven_day_sonnet", "at": at, "ended": True,
-                  "text": f"You've hit your Sonnet limit · resets {day:%b} {day.day}, {day.year}, 7pm (Europe/Berlin)"}
+                  "text": f"You've hit your Sonnet limit · resets {day:%b} {day.day}, {day.year}, 7pm (UTC)"}
         k = {"chat": self.SID, "profile": ".claude-work", "since": at - 60_000, "wentOnAt": None, "tries": 3}
         reset = int(day.replace(hour=19, minute=0, second=0, microsecond=0).timestamp() * 1000)
         self.assertEqual(td.kept_step(k, sonnet, row, False, limits, self.now_ms), ("go on", reset + 60_000, "", ""))
@@ -2823,7 +2823,7 @@ class KeepGoingTests(TaskFixture):
         self.say(reply("On it.", self.now - 30, msg_id="m2"))
         td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 60_000)
         rows = [{"sessionId": self.SID, "chatId": self.SID, "pid": 4242, "state": "working", "kind": "interactive"},
-                {"sessionId": "other", "chatId": "other", "pid": 4343, "state": "working", "kind": "bg", "jobId": "e3de1242"},
+                {"sessionId": "other", "chatId": "other", "pid": 4343, "state": "working", "kind": "bg", "jobId": "e5e5e5e5"},
                 {"sessionId": "calm", "chatId": "calm", "pid": 4444, "state": "idle", "kind": "interactive"}]
         stopped = []
         with mock.patch.object(td, "in_background", side_effect=lambda task: task()), \
@@ -3643,20 +3643,20 @@ class MemoryTests(Fixture):
         folder = self.home / "repos/my_app.v2"
         folder.mkdir(parents=True)
         mem = w / "projects" / td.mangle(str(folder)) / "memory"
-        write(mem / "MEMORY.md", "- [Release notes](release-notes.md) — short notes for each release\n")
-        write(mem / "release-notes.md", '---\nname: release-notes\ndescription: "Keep \\"short\\" notes per release"\n'
+        write(mem / "MEMORY.md", "- [Test names](test-names.md) — name tests after what they check\n")
+        write(mem / "test-names.md", '---\nname: test-names\ndescription: "Name tests after \\"what\\" they check"\n'
                                          "metadata:\n  node_type: memory\n  type: feedback\n---\n\nNoted in a chat.\n")
         write(mem / "plain.md", "No header here.\n")
         os.utime(mem / "plain.md", (self.now - 3600, self.now - 3600))
         write(w / "projects/-gone-folder/memory/old.md", "---\nname: old\ntype: user\n---\n")
         os.utime(w / "projects/-gone-folder/memory/old.md", (self.now - 7200, self.now - 7200))
         g = self.group(self.collect(with_tokens=False), "work")
-        self.assertEqual([m["name"] for m in g["memories"]], ["release-notes", "plain", "old"])  # (no CLAUDE.md yet)
+        self.assertEqual([m["name"] for m in g["memories"]], ["test-names", "plain", "old"])  # (no CLAUDE.md yet)
         # the account's own CLAUDE.md, a link to one file for all accounts: first
         write(self.home / "shared/CLAUDE.md", "# My instructions\n\nUse tabs in Makefiles.\n")
         (w / "CLAUDE.md").symlink_to(self.home / "shared/CLAUDE.md")
         g = self.group(self.collect(with_tokens=False), "work")
-        self.assertEqual([m["name"] for m in g["memories"]], ["CLAUDE.md", "release-notes", "plain", "old"])
+        self.assertEqual([m["name"] for m in g["memories"]], ["CLAUDE.md", "test-names", "plain", "old"])
         self.assertEqual((g["memories"][0]["type"], g["memories"][0]["path"]), ("account", str(w / "CLAUDE.md")))
         self.assertIn("shared with other accounts", g["memories"][0]["description"])
         self.assertEqual(g["instructions"], g["memories"][:1])
@@ -3670,7 +3670,7 @@ class MemoryTests(Fixture):
         g["memories"].pop(0)
         first = g["memories"][0]
         self.assertEqual((first["description"], first["type"], first["folder"], first["profileDir"]),
-                         ('Keep "short" notes per release', "feedback", str(folder), ".claude-work"))
+                         ('Name tests after "what" they check', "feedback", str(folder), ".claude-work"))
         self.assertEqual((g["memories"][1]["type"], first["folderShort"], first["folderGone"]), ("", "~/repos/my_app.v2", False))
         # a folder that isn't there any more: its name read back, and said so
         self.assertEqual({k: g["memories"][2][k] for k in ("folder", "folderShort", "folderGone")},
@@ -4061,24 +4061,24 @@ class DeleteTests(Fixture):
         folder = self.home / "repos/app"
         folder.mkdir(parents=True)
         mem = self.w / "projects" / td.mangle(str(folder)) / "memory"
-        index = (b"# Memories\r\n- [Release notes](release-notes.md) \xe2\x80\x94 short notes\r\n"
-                 b"- [Other](other.md) \xe2\x80\x94 stays\n- [Notes again](./release-notes.md)\n  not a link: release-notes.md")
+        index = (b"# Memories\r\n- [Test names](test-names.md) \xe2\x80\x94 what they check\r\n"
+                 b"- [Other](other.md) \xe2\x80\x94 stays\n- [Names again](./test-names.md)\n  not a link: test-names.md")
         write(mem / "MEMORY.md", "")
         (mem / "MEMORY.md").write_bytes(index)
         (mem / "MEMORY.md").chmod(0o640)
-        write(mem / "release-notes.md", "---\nname: Release notes\ntype: feedback\n---\nShort notes.\n")
+        write(mem / "test-names.md", "---\nname: Test names\ntype: feedback\n---\nWhat they check.\n")
         write(mem / "other.md", "---\nname: other\n---\n")
-        key = f".claude-work/{mem.parent.name}/release-notes/memory"
+        key = f".claude-work/{mem.parent.name}/test-names/memory"
         td.hide_item(self.cache, "memories", key)
         asked = self.delete("memory", key, describe=True)
-        self.assertEqual(asked["question"], "Delete the memory “Release notes”? It goes to the Trash, and Claude stops "
+        self.assertEqual(asked["question"], "Delete the memory “Test names”? It goes to the Trash, and Claude stops "
                                             "reading it in new chats in ~/repos/app.")
         self.assertEqual(self.delete("memory", key)["message"], "Moved to the Trash")
-        self.assertFalse((mem / "release-notes.md").exists())
+        self.assertFalse((mem / "test-names.md").exists())
         self.assertEqual((mem / "MEMORY.md").read_bytes(),
-                         b"# Memories\r\n- [Other](other.md) \xe2\x80\x94 stays\n  not a link: release-notes.md")
+                         b"# Memories\r\n- [Other](other.md) \xe2\x80\x94 stays\n  not a link: test-names.md")
         self.assertEqual(stat.S_IMODE((mem / "MEMORY.md").stat().st_mode), 0o640)
-        self.assertEqual(self.trashed(), ["release-notes.md"])
+        self.assertEqual(self.trashed(), ["test-names.md"])
         self.assertEqual(td.load_hidden(self.cache)["memories"], {})
         # the account's CLAUDE.md isn't deleted this way
         write(self.w / "CLAUDE.md", "# Mine\n")

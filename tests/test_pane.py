@@ -1775,7 +1775,7 @@ class SendTests(SendFixture):
         job = self.home / ".claude-work/jobs/bgjob1/state.json"
         write(job, {"state": "working", "tempo": "idle", "sessionId": SID,
                     "inFlight": {"tasks": 3, "kinds": ["local_bash", "local_agent"]}})
-        ended = [prompt("rerun the six", self.now - 100), text_reply("Two of six run; I'll check back.", self.now - 90, "m1", "end_turn")]
+        ended = [prompt("rerun the checks", self.now - 100), text_reply("Two of six run; I'll check back.", self.now - 90, "m1", "end_turn")]
         sent = 0
         # idle with its tasks in flight; "busy" with a subagent at work after its turn (Claude Code
         # 2.1.330 says busy then too: the transcript tells, its turn ended); a shell after it
@@ -1808,7 +1808,7 @@ class SendTests(SendFixture):
         self.assertEqual(len(service.ops("reply")), sent + 1)
 
     def test_a_message_for_when_the_turn_ends_in_tmux_goes_once_its_turn_is_over(self):
-        self.chat(prompt("rerun the six", self.now - 100), tool_use("t1", "Bash", {"command": "make"}, self.now - 90))
+        self.chat(prompt("rerun the checks", self.now - 100), tool_use("t1", "Bash", {"command": "make"}, self.now - 90))
         self.live(tmux="main:1.%3", status="busy")
         with mock.patch.object(pane, "tmux_type", return_value=(True, "")) as typed:
             self.assertIs(self.queued().get("turnRuns"), True)
@@ -1816,7 +1816,7 @@ class SendTests(SendFixture):
             self.live(tmux="main:1.%3", status="shell")   # (its turn is over, a background shell runs on)
             self.assertEqual(self.queued()["how"], "typed")
             # busy with a subagent at work after its turn: the transcript says it ended
-            self.chat(prompt("rerun the six", self.now - 100), text_reply("Started them.", self.now - 90, "m1", "end_turn"))
+            self.chat(prompt("rerun the checks", self.now - 100), text_reply("Started them.", self.now - 90, "m1", "end_turn"))
             self.live(tmux="main:1.%3", status="busy")
             self.assertEqual(self.queued()["how"], "typed")
         self.assertEqual((typed.call_count, typed.call_args[0][1]), (2, "/compact"))
@@ -1850,7 +1850,7 @@ class SendTests(SendFixture):
                  ("shell", {"state": "working", "tempo": "idle"}),
                  ("busy", {"state": "working", "tempo": "active", "inFlight": {"tasks": 1, "kinds": ["local_agent"]}}),
                  ("busy", {"state": "working", "tempo": "active",
-                           "fan": [{"id": "b1", "kind": "shell", "label": "watch_cluster.sh 600"}]}),
+                           "fan": [{"id": "b1", "kind": "shell", "label": "watch_build.sh 600"}]}),
                  ("busy", {"state": "working", "tempo": "idle", "inFlight": {"tasks": 0}}))
         for status, record in cases:
             write(job, dict(record, sessionId=SID))
@@ -3718,10 +3718,10 @@ class AsksTests(unittest.TestCase):
             self.assertIsNone(replies.asks_of(reply), reply)
 
     def test_options(self):
-        reply = ("Two ways to go:\n\n1. Run the screening first\n2. Start the rename on a branch (Recommended)\n"
+        reply = ("Two ways to go:\n\n1. Run the linter first\n2. Start the rename on a branch (Recommended)\n"
                  "3. Leave it as it is\n\nWhich one?")
         self.assertEqual(chips(replies.asks_of(reply)), ("options", [
-            ("1 · Run the screening first", "1. Run the screening first", False),
+            ("1 · Run the linter first", "1. Run the linter first", False),
             ("2 · Start the rename on a branch", "2. Start the rename on a branch", True),
             ("3 · Leave it as it is", "3. Leave it as it is", False)]))
         # the one Claude names, a letter list, bold numbers, an option's details after a dash
@@ -3748,8 +3748,8 @@ class AsksTests(unittest.TestCase):
         self.assertIsNone(replies.asks_of(seven))
 
     def test_either_or(self):
-        self.assertEqual(chips(replies.asks_of("The tests are slow.\n\nShould I run the screening first, or start the rename on a branch?")),
-                         ("either", [("Run the screening first", "Run the screening first", False),
+        self.assertEqual(chips(replies.asks_of("The tests are slow.\n\nShould I run the linter first, or start the rename on a branch?")),
+                         ("either", [("Run the linter first", "Run the linter first", False),
                                      ("Start the rename on a branch", "Start the rename on a branch", False)]))
         self.assertEqual(chips(replies.asks_of("Soll ich zuerst testen oder gleich mergen?"))[1][1][0], "Gleich mergen")
         # the question's start that no either/or start takes isn't part of the first half (seen live, 2.1.322)
@@ -4842,7 +4842,7 @@ class ContextAndTurnTests(PaneFixture):
 
 class RelayTests(PaneFixture):
     def test_on_and_off(self):
-        shared = self.home / ".claude-shared/settings.json"
+        shared = self.home / ".claude-common/settings.json"
         mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}
         write(shared, {"model": "opus", "hooks": {
             "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "guard"}]}],
@@ -5334,8 +5334,8 @@ class NoSideScrollTests(unittest.TestCase):
 
     @NEEDS_PYSIDE6
     def test_right_through_a_padded_line_leaves_the_text_where_it_is(self):
-        lines = ["it's running unit tests and reviewing the", "", "cache sizes, so the on-screen check", "after the old build"]
-        text = "\n".join(line.ljust(90) for line in lines * 3) + "\nthe run to finish."
+        lines = ["the parser reads each file once and then", "", "checks the schema, so the second pass", "is quicker than it was"]
+        text = "\n".join(line.ljust(90) for line in lines * 3) + "\nthat is all."
         with tempfile.TemporaryDirectory() as tmp:
             pages = []
             for name, fix in (("qt", ""), ("fixed", "Ui.NoSideScroll { view: sv }")):
@@ -5388,7 +5388,7 @@ class BackgroundShellTests(PaneFixture):
     def test_the_shells_still_running_with_their_whole_command(self):
         t = self.now - 600
         self.chat(prompt("watch the job", t, cwd=str(self.folder)),
-                  *bg_start("u1", "bwatch01", t + 1, "while squeue -h -j 124694 | grep -q .; do\n  sleep 30\ndone", "Wait for the job"),
+                  *bg_start("u1", "bwatch01", t + 1, "while squeue -h -j 12345 | grep -q .; do\n  sleep 30\ndone", "Wait for the job"),
                   *bg_start("u2", "bstop002", t + 2, "sleep 60"),
                   *bg_start("u3", "bdone003", t + 3, "make test"),
                   # (the words in what a command printed are not Claude's: they end nothing, start nothing)
@@ -5400,7 +5400,7 @@ class BackgroundShellTests(PaneFixture):
         # (a chat in a terminal: its process, started before them, runs them)
         write(self.home / ".claude-work/sessions/30.json", session(SID, cwd=str(self.folder), status="shell", startedAt=(t - 60) * 1000))
         answer = self.cli("--conversation", SID)
-        self.assertEqual(answer["shells"], [{"id": "bwatch01", "command": "while squeue -h -j 124694 | grep -q .; do\n  sleep 30\ndone",
+        self.assertEqual(answer["shells"], [{"id": "bwatch01", "command": "while squeue -h -j 12345 | grep -q .; do\n  sleep 30\ndone",
                                              "description": "Wait for the job", "started": int((t + 1) * 1000)}])
         # read once: then only what's written after it (the kept place is the file's end, whole lines)
         kept = json.loads(self.kept().read_text())

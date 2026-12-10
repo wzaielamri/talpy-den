@@ -53,7 +53,7 @@ test("no digest for a short absence, for nothing new, or for time spent in anoth
 });
 
 test("chats a usage limit or the login stopped are said so, also when the limit showed a poll or two late", () => {
-  const limit = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (Europe/Berlin)", at: NOW };
+  const limit = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (UTC)", at: NOW };
   const login = { ...limit, kind: "login" as const, window: null, text: "Login expired" };
   const tracker = new TransitionTracker();
   const away = new AwayTracker();

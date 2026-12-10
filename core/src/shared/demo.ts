@@ -668,8 +668,8 @@ export function demoPerms(now: number): PermsData {
     ok: true, generatedAt: now, from: week.from, to: week.to, prompts: week.prompts,
     granted: [
       { id: "1a2b3c4d5e6f", kind: "allow", value: "Bash(npm test *)", title: "Run “npm test *”", place: "every chat of personal, work",
-        where: "~/.claude-shared/settings.json", shared: false, added: false,
-        change: "takes Bash(npm test *) out of permissions.allow in ~/.claude-shared/settings.json" },
+        where: "~/.claude/settings.json", shared: false, added: false,
+        change: "takes Bash(npm test *) out of permissions.allow in ~/.claude/settings.json" },
       { id: "0f1e2d3c4b5a", kind: "allow", value: "Bash(git status *)", title: "Run “git status *”", place: "chats started in date-parser",
         where: "~/projects/date-parser/.claude/settings.local.json", shared: false, added: true,
         change: "takes Bash(git status *) out of permissions.allow in ~/projects/date-parser/.claude/settings.local.json" },

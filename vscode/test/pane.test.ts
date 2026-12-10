@@ -3001,7 +3001,7 @@ test("the side questions panel's pick and whether it's open are kept for every T
 test("what a chat runs in the background, under its working line: a line each, the whole command folded on the Steps tab", () => {
   const shell = (command: string, description = ""): BackgroundShell => ({ id: "b1", command, description, started: 1 });
   // (the Chat tab: the command's first line that says something; a nameless one by what Claude called it)
-  assert.equal(shellLine(shell("\n  while squeue -h -j 124694 | grep -q .; do\n  sleep 30\ndone")), "while squeue -h -j 124694 | grep -q .; do");
+  assert.equal(shellLine(shell("\n  while squeue -h -j 12345 | grep -q .; do\n  sleep 30\ndone")), "while squeue -h -j 12345 | grep -q .; do");
   assert.equal(shellLine(shell("", "Wait for the job")), "Wait for the job");
   assert.equal(shellLine(shell("")), "A background shell");
   // (the Steps tab: whole, unless it's longer than SHELL_FOLD lines and a bit)

@@ -11,7 +11,7 @@ import { TransitionTracker, type Changes, type Finished } from "../src/transitio
 
 const NOW = 1_800_000_000_000;
 const MIN = 60000;
-const LIMIT = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (Europe/Berlin)", at: NOW };
+const LIMIT = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (UTC)", at: NOW };
 const LOGIN = { kind: "login" as const, window: null, text: "Login expired · Please run /login", at: NOW };
 const RULES: PhoneRules = { on: true, finished: true, away: true, minMs: 30000 };
 
@@ -33,7 +33,7 @@ test("the texts are the widget's", () => {
   assert.equal(phoneFinishedText(finished(chat("fix parser", { reason: "failed" }), 75 * MIN)), "Claude: fix parser failed · took 1h 15m");
   assert.equal(phoneFinishedText(finished(chat("fix parser", { reason: "stopped" }), MIN)), "Claude: fix parser was stopped · took 1m");
   assert.equal(phoneFinishedText(finished(chat("fix parser", { stopped: LIMIT, detail: "Running tests" }), 2 * MIN, "limit")),
-               "Claude: fix parser hit the usage limit (You've hit your session limit · resets 4am (Europe/Berlin)) · took 2m");
+               "Claude: fix parser hit the usage limit (You've hit your session limit · resets 4am (UTC)) · took 2m");
   assert.equal(phoneFinishedText(finished(chat("fix parser", { stopped: LOGIN }), 2 * MIN, "login")),
                "Claude: fix parser stopped, the login expired (Login expired · Please run /login) · took 2m");
   const network = { ...LOGIN, kind: "network" as const, text: "API Error: 403 Attention Required! | Cloudflare" };

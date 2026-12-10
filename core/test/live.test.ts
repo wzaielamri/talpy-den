@@ -46,8 +46,8 @@ test("a working chat's line: its live step when that's newer than its transcript
 });
 
 test("a working background chat's line: Claude's own words for what it's on, first", () => {
-  const s = chat({ sessionId: "s1", pid: 42, state: "working", peek, workingOn: "tracing how talpy shows agents" });
-  assert.equal(doingText(s, view({ doing: "Reading a.py", at: NOW + 1 })), "tracing how talpy shows agents");
+  const s = chat({ sessionId: "s1", pid: 42, state: "working", peek, workingOn: "tracing where week 53 gets lost" });
+  assert.equal(doingText(s, view({ doing: "Reading a.py", at: NOW + 1 })), "tracing where week 53 gets lost");
   assert.equal(doingText({ ...s, workingOn: "" }, null), "Bash: npm test");
 });
 
@@ -62,7 +62,7 @@ test("a chat whose turn is over says what its agents or workflows do, never its 
     ({ done: tree.filter((a) => a.status === "done").length, running: tree.filter((a) => a.status === "running").length,
        stopped: 0, failed: 0, total: tree.length, tree });
   const over = chat({ sessionId: "s1", pid: 42, state: "working", peek, turnOver: true,
-                      workingOn: "Then I'll run the budgets once more", agents: agents([agent("a", NOW - 5000, "Bash: sed -n 1,9p x")]) });
+                      workingOn: "Then I'll run the date tests once more", agents: agents([agent("a", NOW - 5000, "Bash: sed -n 1,9p x")]) });
   assert.equal(doingText(over, view({ doing: "Reading a.py", at: NOW + 1 })), "Agent a: Bash: sed -n 1,9p x");
   const three = { ...over, agents: agents([agent("a", NOW - 5000, "Bash: sed -n 1,9p x"), agent("b", NOW - 1000, "Read: b.py"),
                                           agent("c", NOW, "", "done"), agent("d", NOW - 9000, "Grep: y")]) };
@@ -72,7 +72,7 @@ test("a chat whose turn is over says what its agents or workflows do, never its 
   const flow = { ...over, agents: agents([]), workflows: { running: 1, total: 1, runs: [run] } };
   assert.equal(doingText(flow, null), "review-changes · Verify · 2/3");
   assert.equal(doingText({ ...over, agents: agents([]) }, null), "");   // (its commands, or nothing it can say)
-  assert.equal(doingText({ ...over, turnOver: false }, null), "Then I'll run the budgets once more");   // (its turn goes on)
+  assert.equal(doingText({ ...over, turnOver: false }, null), "Then I'll run the date tests once more");   // (its turn goes on)
 });
 
 test("a live view counts for its own process only, and not once it ended", () => {

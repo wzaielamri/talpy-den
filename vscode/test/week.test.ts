@@ -569,7 +569,7 @@ test("a day the clock changes on draws its times by its own clock: 18:00 under t
   const { dayMoment, dayPlace } = await import("../../core/src/shared/week");
   const was = process.env.TZ;
   try {
-    for (const [tz, y, m, d, hours] of [["Europe/Berlin", 2026, 9, 25, 25], ["Europe/Berlin", 2026, 2, 29, 23], ["America/New_York", 2026, 2, 8, 23], ["UTC", 2026, 9, 25, 24]] as const) {
+    for (const [tz, y, m, d, hours] of [["Europe/Paris", 2026, 9, 25, 25], ["Europe/Paris", 2026, 2, 29, 23], ["America/New_York", 2026, 2, 8, 23], ["UTC", 2026, 9, 25, 24]] as const) {
       process.env.TZ = tz;
       const day = { start: new Date(y, m, d).getTime(), end: new Date(y, m, d + 1).getTime() };
       assert.equal((day.end - day.start) / 3600000, hours, `${tz}: the day's length`);

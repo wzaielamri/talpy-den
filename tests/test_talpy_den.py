@@ -229,7 +229,7 @@ class SessionTests(Fixture):
         write(w / "sessions/21.json", session("bgquiet", kind="bg", status="busy", jobId="job6"))
         write(w / "jobs/job6/state.json", job("working", 4 * 60))
         rows = {s["sessionId"]: s for s in self.group(self.collect(with_tokens=False), "work")["sessions"]}
-        self.assertEqual(rows["bgworking"]["workingOn"], "tracing how talpy shows agents")
+        self.assertEqual(rows["bgworking"]["workingOn"], "tracing where week 53 gets lost")
         self.assertEqual((rows["bgstale"]["workingOn"], rows["bgquiet"]["workingOn"]), ("", ""))
         self.assertEqual((rows["busy"]["workingOn"], rows["bgdone"]["workingOn"]), ("", ""))
         self.assertEqual(rows["bgworking"]["detail"], "")  # (detail stays what it needs or its result)
@@ -248,10 +248,10 @@ class SessionTests(Fixture):
         # (a finished reply, nothing after it); one whose newest entry calls a tool is at work on its turn
         agents = {"state": "working", "tempo": "idle", "updatedAt": iso(self.now - 60),
                   "inFlight": {"tasks": 1, "kinds": ["local_agent"]}}
-        ask = {"type": "user", "timestamp": iso(self.now - 90), "message": {"role": "user", "content": "rerun the six"}}
+        ask = {"type": "user", "timestamp": iso(self.now - 90), "message": {"role": "user", "content": "rerun the checks"}}
         said = lambda stop, content: {"type": "assistant", "timestamp": iso(self.now - 80), "message": {
             "id": "m1", "role": "assistant", "stop_reason": stop, "content": content}}
-        for sid, job, last in (("bgagents", "job7", said("end_turn", [{"type": "text", "text": "Two of six run."}])),
+        for sid, job, last in (("bgagents", "job7", said("end_turn", [{"type": "text", "text": "Two of three run."}])),
                                ("bgturn", "job8", said("tool_use", [{"type": "tool_use", "id": "t1", "name": "Agent",
                                                                      "input": {}}]))):
             write(w / f"sessions/{23 if sid == 'bgagents' else 24}.json", session(sid, kind="bg", status="busy", jobId=job))
@@ -466,7 +466,7 @@ class TranscriptTurnEndedTests(unittest.TestCase):
             return td.transcript_turn_ended(path)
 
     def test_what_comes_after_the_final_reply(self):
-        ask = {"type": "user", "message": {"role": "user", "content": "rerun the six"}}
+        ask = {"type": "user", "message": {"role": "user", "content": "rerun the checks"}}
         done = {"type": "assistant", "message": {"id": "m1", "role": "assistant", "stop_reason": "end_turn",
                                                  "content": [{"type": "text", "text": "Started them."}]}}
         self.assertTrue(self.ended(ask, done))
@@ -3019,14 +3019,14 @@ class RemoteControlTests(Fixture):
     Den marks Disconnect with ↑ (read from what the session shows) before it
     presses Enter, never anything else (Claude 2.1.327, checked live)."""
 
-    LINK = "https://claude.ai/code/session_01GdtYtxBqv61sD4rBNn4YNK"
+    LINK = "https://claude.ai/code/session_01AbCdEfGhIjKlMnOpQrSt"
     TYPED = b"/remote-control\r"
 
     def setUp(self):
         super().setUp()
         self.profile = next(p for p in td.discover_profiles(self.home) if p.label == "work")
         self.entry = session("bgrc", kind="bg", status="idle", jobId="job7", version="2.1.327")
-        self.on = dict(self.entry, bridgeSessionId="session_01GdtYtxBqv61sD4rBNn4YNK")
+        self.on = dict(self.entry, bridgeSessionId="session_01AbCdEfGhIjKlMnOpQrSt")
         self.off = dict(self.entry, bridgeSessionId=None)
         for p in (mock.patch.object(td, "tty_size", side_effect=lambda pid: (120, 40) if pid == PID else None),
                   mock.patch.object(td, "cache_dir", return_value=self.cache),
@@ -4526,8 +4526,8 @@ class ModeTests(unittest.TestCase):
 
     def test_named_once_then_kept(self):
         first = {"type": "user", "permissionMode": "auto", "origin": {"kind": "human"},
-                 "message": {"role": "user", "content": [{"type": "text", "text": "<ide_opened_file>The user opened a.tex</ide_opened_file>"},
-                                                         {"type": "text", "text": "tidy the abstract"}]}}
+                 "message": {"role": "user", "content": [{"type": "text", "text": "<ide_opened_file>The user opened a.md</ide_opened_file>"},
+                                                         {"type": "text", "text": "tidy the README"}]}}
         later = {"type": "user", "message": {"role": "user", "content": "and the intro"}}
         self.assertEqual(td.names_mode(first), "auto")
         self.assertIsNone(td.names_mode(later))
@@ -4633,7 +4633,7 @@ class TerminalTests(unittest.TestCase):
         self.assertIsNone(rows["bgdone"]["attached"])
 
     def test_the_title_without_its_marks(self):
-        self.assertEqual(td.TITLE_MARKS.sub("", "🏠 ◐ Minor version 1.16.2 tag").strip(), "Minor version 1.16.2 tag")
+        self.assertEqual(td.TITLE_MARKS.sub("", "🏠 ◐ Release 9.9.9 tag").strip(), "Release 9.9.9 tag")
         self.assertEqual(td.TITLE_MARKS.sub("", "✳ (draft) notes").strip(), "(draft) notes")
 
 

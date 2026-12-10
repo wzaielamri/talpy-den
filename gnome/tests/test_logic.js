@@ -524,7 +524,7 @@ test('hotkey: unseen finished turns come from the tracker', () => {
 });
 
 test("a turn a usage limit or the login broke off isn't finished", () => {
-    const limit = {kind: 'limit', window: 'five_hour', text: "You've hit your session limit · resets 4am (Europe/Berlin)"};
+    const limit = {kind: 'limit', window: 'five_hour', text: "You've hit your session limit · resets 4am (UTC)"};
     const login = {kind: 'login', window: null, text: 'Login expired · Please run /login'};
     const t = new L.Tracker();
     const at = (since, rows) => [group(rows.map(([k, state, extra]) => session(k, state, {since, ...extra})))];

@@ -1668,17 +1668,17 @@ class RemoteShowTests(unittest.TestCase):
 
     def test_ssh_target(self):
         cases = {
-            ("ssh", "labserver"): "labserver",
-            ("ssh", "-v", "-T", "-D", "33023", "-o", "ConnectTimeout=15", "labserver", "-T"): "labserver",
-            ("ssh", "-t", "alice@labserver.uni.example", "claude"): "labserver.uni.example",
+            ("ssh", "devbox"): "devbox",
+            ("ssh", "-v", "-T", "-D", "33023", "-o", "ConnectTimeout=15", "devbox", "-T"): "devbox",
+            ("ssh", "-t", "alice@devbox.example", "claude"): "devbox.example",
             ("ssh", "-l", "me", "-p", "2222", "box"): "box",
             ("ssh", "-p2222", "-tt", "box:22"): "box",
             ("ssh", "-Xp", "2222", "gpu"): "gpu",   # a group whose last flag takes the next word
             ("ssh", "-vp2222", "gpu"): "gpu",
             ("ssh", "jdoe@corp.example.com@gpu"): "gpu",   # ssh splits at the last @
-            ("ssh", "-W", "[labserver]:22", "bastion"): None,       # a ProxyJump helper, not the session
+            ("ssh", "-W", "[devbox]:22", "bastion"): None,       # a ProxyJump helper, not the session
             ("ssh", "-o", "X=1"): None,
-            ("bash", "labserver"): None,
+            ("bash", "devbox"): None,
             ("/usr/bin/ssh", "--", "host"): "host",
         }
         for argv, want in cases.items():
@@ -1686,7 +1686,7 @@ class RemoteShowTests(unittest.TestCase):
 
     def procs(self, tree, names, argvs):
         return dict(process_children=lambda: tree, proc_name=lambda pid: names.get(pid, "bash"),
-                    proc_cmdline=lambda pid: argvs.get(pid, []), host_names=lambda host: {host} | ({"labserver.uni.example"} if host == "labserver" else set()))
+                    proc_cmdline=lambda pid: argvs.get(pid, []), host_names=lambda host: {host} | ({"devbox.example"} if host == "devbox" else set()))
 
     def test_a_reply_link_opens_in_the_window_that_runs_the_chat(self):
         # (VS Code opens a link in the window focused last: the chat's is raised first)
@@ -1706,23 +1706,23 @@ class RemoteShowTests(unittest.TestCase):
         raised, opened = [], []
         tree = {100: [110], 110: [120]}
         names = {100: "code", 120: "ssh"}
-        argvs = {100: ["/usr/share/code/code"], 120: ["ssh", "-T", "-D", "1", "labserver"]}
+        argvs = {100: ["/usr/share/code/code"], 120: ["ssh", "-T", "-D", "1", "devbox"]}
         fake = type("S", (), {"Popen": staticmethod(lambda args, **k: opened.append(args)), "DEVNULL": None})
         with Patch(vscode_main_pids=lambda: [100], raise_window=lambda *a, **k: raised.append((a, k)) or True,
                    subprocess=fake, shutil=type("W", (), {"which": staticmethod(lambda n: "/usr/bin/" + n)}),
                    time=type("T", (), {"sleep": staticmethod(lambda s: None)}), **self.procs(tree, names, argvs)):
-            ok, msg = jump.jump_remote_vscode("labserver", "abc-123", "/home/me/proj")
-        self.assertEqual((ok, msg), (True, "Opened the conversation in VS Code (labserver)"))
-        self.assertEqual(raised, [(([100], "[SSH: labserver]"), {"require": True, "prefer": "proj"})])
+            ok, msg = jump.jump_remote_vscode("devbox", "abc-123", "/home/me/proj")
+        self.assertEqual((ok, msg), (True, "Opened the conversation in VS Code (devbox)"))
+        self.assertEqual(raised, [(([100], "[SSH: devbox]"), {"require": True, "prefer": "proj"})])
         self.assertEqual(opened, [["/usr/bin/xdg-open", "vscode://anthropic.claude-code/open?session=abc-123"]])
         # a window connected by the host's HostName: its title has that name
         raised.clear()
-        argvs[120] = ["ssh", "-T", "-D", "1", "labserver.uni.example"]
+        argvs[120] = ["ssh", "-T", "-D", "1", "devbox.example"]
         with Patch(vscode_main_pids=lambda: [100], raise_window=lambda *a, **k: raised.append((a, k)) or True,
                    subprocess=fake, shutil=type("W", (), {"which": staticmethod(lambda n: "/usr/bin/" + n)}),
                    time=type("T", (), {"sleep": staticmethod(lambda s: None)}), **self.procs(tree, names, argvs)):
-            self.assertTrue(jump.jump_remote_vscode("labserver", "abc-123", "/home/me/proj")[0])
-        self.assertEqual(raised, [(([100], "[SSH: labserver.uni.example]"), {"require": True, "prefer": "proj"})])
+            self.assertTrue(jump.jump_remote_vscode("devbox", "abc-123", "/home/me/proj")[0])
+        self.assertEqual(raised, [(([100], "[SSH: devbox.example]"), {"require": True, "prefer": "proj"})])
 
     def test_a_window_of_user_at_host_is_found(self):
         # (2026-11-03) its ssh goes to lab.example, which host_names("me@lab.example") didn't hold
@@ -1738,30 +1738,30 @@ class RemoteShowTests(unittest.TestCase):
         # (2026-11-03) its window's exec into it runs on lab: the window is the one connected to lab named (web)
         raised, shown = [], []
         tree, names = {100: [110], 110: [120]}, {100: "code", 120: "ssh"}
-        argvs = {100: ["/usr/share/code/code"], 120: ["ssh", "-T", "-D", "1", "labserver"]}
+        argvs = {100: ["/usr/share/code/code"], 120: ["ssh", "-T", "-D", "1", "devbox"]}
         with Patch(vscode_main_pids=lambda: [100], proc_env_value=lambda pid, name: None,
                    vscode_in_container=lambda ident: ([], "(web)"), raise_window=lambda *a, **k: raised.append(a) or True,
                    show_vscode_terminal=lambda *a: shown.append(a) or True, **self.procs(tree, names, argvs)):
-            self.assertTrue(jump.jump_remote_vscode_terminal("docker:web@labserver", 4242)[0])
-        self.assertEqual((raised, shown), ([([100], "(web)")], [("code", 4242, "docker:web@labserver")]))
+            self.assertTrue(jump.jump_remote_vscode_terminal("docker:web@devbox", 4242)[0])
+        self.assertEqual((raised, shown), ([([100], "(web)")], [("code", 4242, "docker:web@devbox")]))
 
     def test_an_ssh_typed_in_a_vscode_terminal_isnt_remote_ssh(self):
         # VS Code's terminals give their shells TERM_PROGRAM=vscode; Remote-SSH's
         # ssh (the extension host's, with its -D) has VS Code's own environment
         tree = {100: [110, 130], 110: [120], 130: [131]}
         names = {100: "code", 120: "ssh", 131: "ssh"}
-        argvs = {100: ["/usr/share/code/code"], 120: ["ssh", "labserver"], 131: ["ssh", "-T", "-D", "1", "gpu"]}
+        argvs = {100: ["/usr/share/code/code"], 120: ["ssh", "devbox"], 131: ["ssh", "-T", "-D", "1", "gpu"]}
         env = {120: "vscode", 131: None, 100: None}
         with Patch(vscode_main_pids=lambda: [100], proc_env_value=lambda pid, name: env.get(pid),
                    **self.procs(tree, names, argvs)):
-            self.assertEqual(jump.vscode_connected_to("labserver"), ([], "[SSH: labserver]"))
+            self.assertEqual(jump.vscode_connected_to("devbox"), ([], "[SSH: devbox]"))
             self.assertEqual(jump.vscode_connected_to("gpu"), ([100], "[SSH: gpu]"))
             # Remote-SSH's own, shown in a terminal (its -D says it's the connection)
             env[131] = "vscode"
             self.assertEqual(jump.vscode_connected_to("gpu")[0], [100])
             # a VS Code started from such a terminal: no telling, so it counts
             env[100] = "vscode"
-            self.assertEqual(jump.vscode_connected_to("labserver")[0], [100])
+            self.assertEqual(jump.vscode_connected_to("devbox")[0], [100])
 
     def test_vscode_opened_on_the_host_when_not_connected(self):
         opened = []
@@ -1772,23 +1772,23 @@ class RemoteShowTests(unittest.TestCase):
                    scope_prefix=lambda name: ["systemd-run", f"--unit={name}", "--"], later=later.append,
                    **self.procs({100: []}, {100: "code"}, {100: ["code"]})), \
                 mock.patch("remote.vscode_allowed", return_value=True):  # (you said yes for it: test_containers)
-            ok, msg = jump.jump_remote_vscode("labserver", "abc-123", "/home/me/proj")
+            ok, msg = jump.jump_remote_vscode("devbox", "abc-123", "/home/me/proj")
         self.assertTrue(ok, msg)
         # VS Code gets a scope of its own: restarting plasmashell mustn't stop it
         self.assertEqual(opened, [["systemd-run", "--unit=code", "--", "/usr/bin/code", "--folder-uri",
-                                   "vscode-remote://ssh-remote+labserver/home/me/proj"]])
+                                   "vscode-remote://ssh-remote+devbox/home/me/proj"]])
         self.assertEqual(len(later), 1)  # (the link once that window is connected: open_remote_vscode_chat)
 
     def test_terminal_tab_with_the_ssh_session(self):
         tabs = {300: [("1", 11, 11, "~ : bash"), ("2", 12, 22, "🏠 ✳ other chat"), ("3", 13, 23, "🏠 ◐ fix parser")]}
         tree = {11: [], 12: [22], 13: [23]}
         names = {22: "ssh", 23: "ssh"}
-        argvs = {22: ["ssh", "labserver"], 23: ["ssh", "labserver.uni.example"]}
+        argvs = {22: ["ssh", "devbox"], 23: ["ssh", "devbox.example"]}
         shown = []
         with Patch(konsole_pids=lambda: [300], konsole_tabs=lambda k: tabs[k],
                    show_konsole_tab=lambda k, s: shown.append((k, s)) or True, **self.procs(tree, names, argvs)):
-            self.assertEqual(jump.jump_remote_terminal("labserver", "fix parser")[0], True)
-            self.assertEqual(jump.jump_remote_terminal("labserver", "")[0], True)
+            self.assertEqual(jump.jump_remote_terminal("devbox", "fix parser")[0], True)
+            self.assertEqual(jump.jump_remote_terminal("devbox", "")[0], True)
             ok, msg = jump.jump_remote_terminal("buildbox", "fix parser")
         self.assertEqual(shown, [(300, "3"), (300, "2")])
         self.assertFalse(ok)
@@ -1881,19 +1881,19 @@ class VscodeTerminalTests(unittest.TestCase):
 
     def test_a_chat_on_an_ssh_host_in_a_remote_ssh_window(self):
         procs = RemoteShowTests.procs(None, {100: [110], 110: [120]}, {100: "code", 120: "ssh"},
-                                      {100: ["/usr/share/code/code"], 120: ["ssh", "-T", "-D", "1", "labserver"]})
+                                      {100: ["/usr/share/code/code"], 120: ["ssh", "-T", "-D", "1", "devbox"]})
         self.extension("1.11.0")
         with Patch(**self.desktop, **procs, vscode_main_pids=lambda: [100],
                    konsole_pids=lambda: self.fail("it's in VS Code, not in a terminal tab")), mock_home(self.home):
-            ok, message = jump.jump_remote_terminal("labserver", "fix parser", 4321, "/home/me/proj")
-            self.assertEqual((ok, message), (True, "Switched to the VS Code terminal running this chat on labserver"))
+            ok, message = jump.jump_remote_terminal("devbox", "fix parser", 4321, "/home/me/proj")
+            self.assertEqual((ok, message), (True, "Switched to the VS Code terminal running this chat on devbox"))
             # no window connected to the host
             ok, message = jump.jump_remote_terminal("buildbox", "fix parser", 4321, "/home/me/proj")
             self.assertEqual((ok, message), (False, "This chat runs in a VS Code terminal on buildbox, "
                                                     "and no VS Code window here is connected to it"))
-        self.assertEqual(self.raised, [(([100], "[SSH: labserver]"), {"require": True, "prefer": "proj"})])
+        self.assertEqual(self.raised, [(([100], "[SSH: devbox]"), {"require": True, "prefer": "proj"})])
         self.assertEqual(self.opened, [["/usr/bin/xdg-open",
-                                        "vscode://wzaielamri.talpy-den/terminal?pid=4321&host=labserver"]])
+                                        "vscode://wzaielamri.talpy-den/terminal?pid=4321&host=devbox"]])
 
     def test_command_line(self):
         calls = []
@@ -1980,7 +1980,7 @@ class JobIdTests(unittest.TestCase):
 
     def test_job_hands_it_to_talpy_den(self):
         job_id = f".claude-work/{self.UUID}/job"
-        self.named({job_id: "display chat list ordering"})
+        self.named({job_id: "sort the chat list"})
         self.wait_for_taker(2.0)
         took = self.taker()
         self.assertEqual(self.job(job_id), (True, "Opened in Talpy Den"))
@@ -1990,8 +1990,8 @@ class JobIdTests(unittest.TestCase):
     def test_job_goes_to_talpy_den_first_even_with_its_window_open(self):
         # (the widget brings its window up itself, with the cursor in its reply box: KWin only when it can't)
         job_id = f".claude-work/{self.UUID}/job"
-        self.named({job_id: "display chat list ordering"})
-        self.kwin("display chat list ordering \u2014 Talpy Chat")
+        self.named({job_id: "sort the chat list"})
+        self.kwin("sort the chat list \u2014 Talpy Chat")
         self.wait_for_taker(2.0)
         took = self.taker()
         self.assertEqual(self.job(job_id), (True, "Opened in Talpy Den"))
@@ -2106,8 +2106,8 @@ class JobIdTests(unittest.TestCase):
 
     def test_job_raises_its_open_talpy_chat_window(self):
         job_id = f".claude-work/{self.UUID}/job"
-        self.named({job_id: "display chat list ordering"})
-        self.kwin("recap tab critique — Talpy Chat", "display chat list ordering — Talpy Chat")
+        self.named({job_id: "sort the chat list"})
+        self.kwin("update the docs — Talpy Chat", "sort the chat list — Talpy Chat")
         self.assertEqual(self.job(job_id), (True, "Switched to its Talpy Chat window"))
         self.assertEqual(self.ran, ["0_{00000001-0000-0000-0000-000000000000}"])
         self.assertEqual(self.calls, [])  # (no terminal: the window you read it in)
@@ -2468,7 +2468,7 @@ class PhoneTests(unittest.TestCase):
         cli = self.bin / "kdeconnect-cli"
         cli.write_text(f"""#!/bin/sh
 case "$*" in
-  "-l --id-name-only") printf 'aaa Pixel 9\\nbbb Old tablet\\n' ;;
+  "-l --id-name-only") printf 'aaa Phone\\nbbb Old tablet\\n' ;;
   "-a --id-only") cat "{self.bin}/reachable" 2>/dev/null; echo "$(cat "{self.bin}/reachable" 2>/dev/null | wc -l) devices found" >&2 ;;
   -d*) echo "$2|$4" >> "{self.log}" ;;
 esac
@@ -2493,12 +2493,12 @@ esac
         self.reachable("aaa")
         ok, _, devices = self.call(jump.phone_devices)
         self.assertTrue(ok)
-        self.assertEqual(devices, [{"id": "aaa", "name": "Pixel 9", "reachable": True},
+        self.assertEqual(devices, [{"id": "aaa", "name": "Phone", "reachable": True},
                                    {"id": "bbb", "name": "Old tablet", "reachable": False}])
 
     def test_every_reachable_phone_or_the_one_picked(self):
         self.reachable("aaa")
-        self.assertEqual(self.call(jump.send_to_phone, "fix-parser needs you"), (True, "Sent to Pixel 9"))
+        self.assertEqual(self.call(jump.send_to_phone, "fix-parser needs you"), (True, "Sent to Phone"))
         self.assertEqual(self.pings(), ["aaa|fix-parser needs you"])
         ok, msg = self.call(jump.send_to_phone, "hi", "bbb")
         self.assertEqual((ok, msg), (False, "Old tablet isn't reachable (is it on the same network?)"))

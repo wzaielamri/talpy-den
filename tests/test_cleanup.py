@@ -45,8 +45,8 @@ class Home(unittest.TestCase):
                                  for k, v in saved.items()])
         self.cache = td.cache_dir(self.home)
         td.private_dir(self.cache)
-        (self.home / ".claude-shared").mkdir(parents=True)
-        self.shared_settings = self.home / ".claude-shared/settings.json"
+        (self.home / ".claude-common").mkdir(parents=True)
+        self.shared_settings = self.home / ".claude-common/settings.json"
         self.shared_settings.write_text(json.dumps({"theme": "dark"}))
         for name in ("work", "personal"):
             d = self.home / (".claude-" + name)

@@ -20,7 +20,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     folders: params.get("folders") === "0" ? [] : [
       folder("/home/alice/projects/webapp"), folder("/home/alice/projects/api"),
       folder("/home/alice/Documents/notes", { talpy: "Opens in a terminal: Claude doesn't trust this folder yet", background: false }),
-      folder("/home/alice/projects/talpy-den-display"),
+      folder("/home/alice/projects/dashboard"),
     ],
     home: { path: "/home/alice", short: "~", talpy: "Opens in a terminal, where Claude asks whether to trust it", background: false },
     other: "choose", homeDir: "/home/alice", otherTalpy: "", otherBackground: true,

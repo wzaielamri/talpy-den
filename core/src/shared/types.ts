@@ -137,7 +137,7 @@ export interface LiveView {
 export interface Stop {
   kind: "limit" | "login" | "network" | "update";
   window: string | null;
-  text: string; // Claude's message, e.g. "You've hit your session limit · resets 7:10pm (Europe/Berlin)"
+  text: string; // Claude's message, e.g. "You've hit your session limit · resets 7:10pm (UTC)"
   at: number | null;
   resetsAt?: number | null; // when that limit resets
   over?: boolean; // it has reset since: the chat can go on

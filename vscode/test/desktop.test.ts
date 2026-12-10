@@ -87,7 +87,7 @@ test("the GNOME Shell extension runs when GNOME Shell has its D-Bus object", asy
 test("on GNOME without the GNOME Shell extension, a chat in another window says where it runs", async () => {
   // (a chat in a VS Code terminal on an SSH host, in another window than this one)
   const chat = {
-    host: "lab", key: "lab|s1", sessionId: "s1", profileDir: ".claude", name: "long-covid", entrypoint: "cli",
+    host: "lab", key: "lab|s1", sessionId: "s1", profileDir: ".claude", name: "train-ranker", entrypoint: "cli",
     pid: 4242, cwd: "/home/me/project", kind: "interactive", openCommand: null, vscodeTerminal: 4200,
   } as ChatRef;
   const helpers: string[][] = [];
@@ -112,7 +112,7 @@ test("on GNOME without the GNOME Shell extension, a chat in another window says 
     }
     assert.deepEqual(helpers, [], "not jump.py: nothing raises the window");
     assert.deepEqual(errors, [
-      "long-covid runs in a terminal of a VS Code window connected to lab. Bringing it up on GNOME needs the Talpy Den GNOME Shell extension, and it isn't running.",
+      "train-ranker runs in a terminal of a VS Code window connected to lab. Bringing it up on GNOME needs the Talpy Den GNOME Shell extension, and it isn't running.",
     ]);
     gdbus = fakeGdbus({ code: 0, stdout: RAISER_INTROSPECTION });
     try {
@@ -120,7 +120,7 @@ test("on GNOME without the GNOME Shell extension, a chat in another window says 
     } finally {
       gdbus.restore();
     }
-    assert.deepEqual(helpers, [["--remote-terminal", "lab", "--name", "long-covid", "--vscode-terminal", "4200", "--cwd", "/home/me/project"]], "with it, jump.py raises that window");
+    assert.deepEqual(helpers, [["--remote-terminal", "lab", "--name", "train-ranker", "--vscode-terminal", "4200", "--cwd", "/home/me/project"]], "with it, jump.py raises that window");
   } finally {
     if (desktop === undefined) delete process.env.XDG_CURRENT_DESKTOP;
     else process.env.XDG_CURRENT_DESKTOP = desktop;

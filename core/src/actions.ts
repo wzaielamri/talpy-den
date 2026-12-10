@@ -1297,7 +1297,7 @@ export class Actions {
       const text = await this.host.input({
         title: `New chat on ${where}`,
         prompt: "What should Claude do? The chat starts with it.",
-        placeHolder: "e.g. Fix the flaky test in tests/test_jump.py",
+        placeHolder: "e.g. Fix the flaky test in tests/test_parser.py",
         value: this.unsentTask,
         ignoreFocusOut: true,
       });

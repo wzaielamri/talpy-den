@@ -196,7 +196,7 @@ test("finished turns are reported with how long they took", () => {
 });
 
 test("a turn a usage limit or the login broke off isn't finished", () => {
-  const limit = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (Europe/Berlin)", at: NOW };
+  const limit = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (UTC)", at: NOW };
   const login = { ...limit, kind: "login" as const, window: null, text: "Login expired · Please run /login" };
   const t = new TransitionTracker();
   const g = demoState(NOW).status!.groups[0];
@@ -280,7 +280,7 @@ test("a chat waiting on its plan says so, as Plasma's notification", () => {
 // Its pet still reacts, and its finished turn still waits for you (the badge, the chat that needs you), marked quiet so
 // the away digest leaves it out (vscode/test/away.test.ts)
 const QUIET = { ...OPTS, quiet: (chat: string) => chat !== "loud" };
-const LIMIT = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (Europe/Berlin)", at: NOW };
+const LIMIT = { kind: "limit" as const, window: "five_hour", text: "You've hit your session limit · resets 4am (UTC)", at: NOW };
 function rows(since: number, list: [string, SessionState, object?][]): Group[] {
   const g = demoState(NOW).status!.groups[0];
   return [{ ...g, sessions: list.map(([id, state, extra]) => ({ ...g.sessions[0], key: id, chatId: id, sessionId: id, name: id, state, since, reason: "", stopped: null, permission: null, overlaps: [], ...extra })) }];

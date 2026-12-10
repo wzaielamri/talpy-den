@@ -21,7 +21,7 @@ sys.path.insert(0, str(CODE))
 import live  # noqa: E402
 import pane  # noqa: E402
 
-SID = "9462af8a-86f1-4200-8aad-f8c6ee7fec6b"
+SID = "9a9a9a9a-0000-4000-8000-000000000001"
 CWD = "/home/me/repos/app"
 
 

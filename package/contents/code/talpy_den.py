@@ -2736,7 +2736,7 @@ def agent_run(home, extra_dirs, chat_id, agent_id, profile_key=None):
 #     ultra_effort_exit (off), which Claude adds with your next prompt.
 #   - the chat's slug: its plan, if it made one, is <cfg>/plans/<slug>.md.
 #   - what stopped it: a reply that is an API error saying a usage limit was
-#     hit ("You've hit your session limit · resets 7:10pm (Europe/Berlin)",
+#     hit ("You've hit your session limit · resets 7:10pm (UTC)",
 #     the limit named as Claude names each plan window), the login expired,
 #     the request was blocked before it reached Anthropic's API (a network
 #     block) or Claude Code is too old for the model (stopped_by).
@@ -5606,7 +5606,7 @@ MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 
 
 def reset_from_text(text, at_ms):
-    """When "… · resets 7:10pm (Europe/Berlin)" (or "resets Oct 30, 7pm") in
+    """When "… · resets 7:10pm (UTC)" (or "resets Oct 30, 7pm") in
     Claude's message is (taken as this machine's local time), after at_ms
     when it names no day; None if it names no time of day."""
     m = RESET_IN_TEXT.search(text or "")

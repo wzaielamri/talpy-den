@@ -475,10 +475,10 @@ class ClearedJobTests(World):
     J, R = "11111111-aaaa", "22222222-bbbb"
 
     def cleared(self, age=600, **kw):
-        self.transcript("work", self.J, [user("j-u", self.now - 90000, self.J, "fix the mesh"),
+        self.transcript("work", self.J, [user("j-u", self.now - 90000, self.J, "fix the parser"),
                                          reply("j-a", self.now - 89990, self.J, "the old reply")])
         # (the process writing it started as the job's first id: Claude's session_id)
-        path = self.transcript("work", self.R, [user("r-u", self.now - 3000, self.R, "is it standalone?"),
+        path = self.transcript("work", self.R, [user("r-u", self.now - 3000, self.R, "is it done?"),
                                                 reply("r-a", self.now - 2990, self.R, "the new reply", session_id=self.J)])
         return self.job("work", self.J, age=age, state="blocked", tempo="blocked",
                         needs=kw.pop("needs", "login required — run /login"), resumeSessionId=self.R, linkScanPath=str(path), **kw)
@@ -505,7 +505,7 @@ class ClearedJobTests(World):
         # of its own: a sweep of Claude Code's service gives it a new updatedAt, nothing else changes; it
         # was listed beside R's own job, both rows R's conversation and its since, the old one waiting for a login)
         self.cleared(age=600, needs="login required — run /login · API Error: 403 Attention Required! | Cloudflare")
-        self.job("work", self.R, age=200, state="blocked", tempo="blocked", needs="Which venue?",
+        self.job("work", self.R, age=200, state="blocked", tempo="blocked", needs="Which branch?",
                  createdAt=iso(self.now - 300))
         path = self.dir("work") / "jobs" / self.J[:8] / "state.json"
         rec = json.loads(path.read_text())
@@ -513,7 +513,7 @@ class ClearedJobTests(World):
         r = self.collect()
         self.assertEqual(self.ids(r), [self.R])
         s = self.row(r, self.R)
-        self.assertEqual((s["chatId"], s["state"], s["detail"]), (self.R, "waiting", "Which venue?"))
+        self.assertEqual((s["chatId"], s["state"], s["detail"]), (self.R, "waiting", "Which branch?"))
 
     def test_a_job_started_before_the_records_own_doesnt_take_its_place(self):
         # (R's own job, from before the one that went on in R: that one's record is the chat's, R's the old one)
@@ -540,12 +540,12 @@ class WaitingOrderTests(World):
     chat asked (its transcript's newest entry), so two such rows don't swap
     places at each check."""
 
-    A, B = "aaaaaaaa-mesh", "bbbbbbbb-disp"
+    A, B = "aaaaaaaa-test", "bbbbbbbb-docs"
 
     def asking(self, sid, asked):
         self.transcript("work", sid, [user(sid + "-u", self.now - asked - 100, sid, "go"),
-                                      reply(sid + "-a", self.now - asked, sid, "Which mesh should I fix first?")])
-        self.job("work", sid, age=asked, state="blocked", tempo="blocked", needs="Which mesh should I fix first?")
+                                      reply(sid + "-a", self.now - asked, sid, "Which test should I fix first?")])
+        self.job("work", sid, age=asked, state="blocked", tempo="blocked", needs="Which test should I fix first?")
 
     def rewrite(self, sid, age):
         path = self.dir("work") / "jobs" / sid[:8] / "state.json"
@@ -569,8 +569,8 @@ class WaitingOrderTests(World):
     def test_news_in_a_waiting_chat_moves_it(self):
         self.asking(self.A, 3000)
         self.asking(self.B, 2000)
-        self.append("work", self.A, [user(self.A + "-u2", self.now - 10, self.A, "the left one"),
-                                     reply(self.A + "-a2", self.now - 5, self.A, "And the right one?")])
+        self.append("work", self.A, [user(self.A + "-u2", self.now - 10, self.A, "the first one"),
+                                     reply(self.A + "-a2", self.now - 5, self.A, "And the second one?")])
         self.assertEqual(self.waiting(), [(self.B, td.to_ms(iso(self.now - 2000))), (self.A, td.to_ms(iso(self.now - 5)))])
 
     def test_a_prompt_its_process_shows_keeps_its_status_time(self):
@@ -1045,7 +1045,7 @@ class RecurringTests(unittest.TestCase):
 
 class TranscriptFileTests(World):
     def test_follows_linked_folders_and_marks_them_shared(self):
-        store = self.home / ".claude-shared/chats" / PROJECT / "T"
+        store = self.home / ".claude-common/chats" / PROJECT / "T"
         write(store / "subagents/agent-a1.jsonl", jl([reply("sub-1", self.now - 5, "T")]))
         target = self.dir("work") / "projects" / PROJECT / "T"
         target.parent.mkdir(parents=True, exist_ok=True)

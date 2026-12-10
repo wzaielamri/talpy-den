@@ -229,7 +229,7 @@ test("a queued reply that couldn't be sent is notified while the view is hidden"
   const backend = { action: async () => ({ ok: false, message: "its terminal is gone" }), status: async () => ({ status: null }) } as unknown as Backend;
   const dash = new Dashboard(host, editor, backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
   try {
-    await dash.startQueued({ id: "q5", afterTurn: true, chat: "e3de1242", name: "fix", host: "", profile: ".claude-work", account: "work", prompt: "then run the tests" } as never);
+    await dash.startQueued({ id: "q5", afterTurn: true, chat: "e5e5e5e5", name: "fix", host: "", profile: ".claude-work", account: "work", prompt: "then run the tests" } as never);
     assert.deepEqual(shown, ["Couldn't send your reply to fix: then run the tests — its terminal is gone"]);
     assert.equal(dash.state().actionError, "Couldn't send your reply to fix: its terminal is gone");
   } finally {
@@ -278,7 +278,7 @@ test("a go-on that waits for a chat's background commands is told once, and when
   const answers: Record<string, unknown>[] = [];
   const backend = { action: async () => answers.shift(), status: async () => ({ status: null }) } as unknown as Backend;
   const dash = new Dashboard(host, editor, backend, { handle() {}, isLeader: () => true } as unknown as Notifier);
-  const task = { id: "q3", chat: "e3de1242", name: "Fix it", host: "", profile: ".claude-work", account: "work", prompt: "" } as never;
+  const task = { id: "q3", chat: "e5e5e5e5", name: "Fix it", host: "", profile: ".claude-work", account: "work", prompt: "" } as never;
   const waits = "Waits for its background command “npm run dev” to finish before it goes on; at 01:55 it ends it";
   try {
     answers.push({ ok: true, message: "“Fix it” waits for its background command “npm run dev” to finish before it goes on; at 01:55 it ends it", waits, notify: true });

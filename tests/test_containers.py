@@ -209,7 +209,7 @@ class IdTests(unittest.TestCase):
 
     def test_short_image_and_users(self):
         self.assertEqual(td.short_image("docker.io/library/node:20"), "node:20")
-        self.assertEqual(td.short_image("docker.io/osrf/ros:humble"), "osrf/ros:humble")
+        self.assertEqual(td.short_image("docker.io/grafana/grafana:11"), "grafana/grafana:11")
         self.assertEqual(td.short_image("localhost/mine:latest"), "mine:latest")
         self.assertEqual(td.short_image("sha256:" + "ab" * 32), "ab" * 6)
         self.assertEqual(td.devcontainer_user(DEV_LABELS), "vscode")  # (the last one wins)

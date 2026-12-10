@@ -234,7 +234,7 @@ if (params.get("open") === "1" && !params.get("bookmarks"))
 // ?pics=1: your last message with two pictures (thumbnails; ?pics=big: the first one opened big)
 if (params.get("pics")) {
   const pic = "/home/alice/.cache/talpy-den/images/20261103-162501.png";
-  items.push({ kind: "you", key: "p1", text: `[Image: ${pic}] [Image: ${pic.replace("01.png", "14.png")}] the stars show in the pane`, at: now,
+  items.push({ kind: "you", key: "p1", text: `[Image: ${pic}] [Image: ${pic.replace("01.png", "14.png")}] the badge looks cut off here`, at: now,
                thumbs: [{ path: pic, src: "../media/icon.png" }, { path: pic.replace("01.png", "14.png"), src: "../media/talpy.svg" }] });
   if (params.get("pics") === "big")
     setTimeout(() => document.querySelector<HTMLButtonElement>(".pane-you-pic")?.click(), 900);
@@ -365,7 +365,7 @@ const chipsOf = params.get("chips");
 const asks: Record<string, Asks> = {
   yesno: { kind: "yesno", choices: [{ label: "Yes", send: "Yes", recommended: false }, { label: "No", send: "No", recommended: false }] },
   options: { kind: "options", choices: [
-    { label: "1 · Run the screening first", send: "1. Run the screening first", recommended: false },
+    { label: "1 · Run the linter first", send: "1. Run the linter first", recommended: false },
     { label: "2 · Start the rename on a branch", send: "2. Start the rename on a branch", recommended: true },
     { label: "3 · Leave it as it is", send: "3. Leave it as it is", recommended: false }] },
   either: { kind: "either", choices: [{ label: "Fix the parser first", send: "Fix the parser first", recommended: false },
@@ -545,7 +545,7 @@ window.addEventListener("harness-post", (e: Event) => {
     // (?new=task&unhooked=1: a new chat on an SSH host that started without Talpy Den's permission hook there)
     const s = m as unknown as { id?: number };
     setTimeout(() => send({ type: "result", kind: "send", ok: true, went: true, warn: true, id: s.id,
-                            message: unhookedText("Talpy Den couldn't put its permission hook in place: others may write in /shared/data/talpy-den") }), 600);
+                            message: unhookedText("Talpy Den couldn't put its permission hook in place: others may write in /srv/shared/talpy-den") }), 600);
   } else if (m.type === "send" && route === "vscode") {
     // (?route=vscode: a chat open in VS Code's Claude panel, answered as chatPanes.ts does, &sendMs=N later (600):
     // Take over here and Continue as a copy went, and say how; the others are in the clipboard for the panel)
