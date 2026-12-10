@@ -2,7 +2,7 @@
 // extension and sees the same changes, so only one of them speaks up: the
 // window focused last (it notes itself in a small file in the cache folder:
 // its process and its session, as one core process can serve several windows).
-// The app's session shares that lead (Ruling R3-P2): the file also says which
+// The app's session shares that lead: the file also says which
 // kind of window leads and whether it is focused now, and the app notes that
 // it's there (app-notify.json, kept fresh). While it is, a VS Code window
 // nobody looks at leaves the notifications to it, and the app takes the lead
@@ -121,9 +121,9 @@ function sweepAside(dir: string): void {
 // of each (two hosts can share an id), each counted from its notifier's start until it's disposed
 const sessionsHere = new Map<string, number>();
 
-// The lead file (vscode-notify.json): the window that leads, by its process and session; client and focused (from
-// release 3): which kind of window it is, and whether it has the focus now (it keeps the lead when it loses it). A
-// file of release 1 names the process alone ({pid}); one of release 2 has no client or focused (a VS Code window's)
+// The lead file (vscode-notify.json): the window that leads, by its process and session; client and focused (in a
+// newer file): which kind of window it is, and whether it has the focus now (it keeps the lead when it loses it). The
+// oldest files name the process alone ({pid}); later ones may have no client or focused (a VS Code window's)
 interface Lead { pid?: unknown; session?: unknown; client?: unknown; focused?: unknown; at?: unknown }
 
 // The app's session says it's there (app-notify.json: {pid, session, at}), written anew this often while it runs; a
@@ -256,9 +256,9 @@ export class Notifier implements Disposable {
   }
 
   // This window speaks for all: it was focused last, or the one that was is gone. The file names a process
-  // and, in it, a window (its session); a file of release 1 names the process alone ({pid}), its one window
+  // and, in it, a window (its session); an older file names the process alone ({pid}), its one window
   // (a closed window's never: a check of it that answers after it closed takes no lead for it). The app's session
-  // also takes the lead from a VS Code window that isn't focused (Ruling R3-P2)
+  // also takes the lead from a VS Code window that isn't focused
   isLeader(): boolean {
     if (this.disposed) return false;
     // (a VS Code window nobody looks at, with the app there: the app notifies, on the desktop, and takes the lead
@@ -284,7 +284,7 @@ export class Notifier implements Disposable {
   }
 
   // Whether this window takes the lead from the live window the file names: the app's session, from a VS Code window
-  // that says it isn't focused (a lead file before release 3 never says so: VS Code's windows keep it); a VS Code
+  // that says it isn't focused (an older lead file never says so: VS Code's windows keep it); a VS Code
   // window, from the app's session once it isn't there (it hangs with its connection open: its note gone stale)
   private takesOver(lead: Lead): boolean {
     if (this.isApp) return lead.client !== "app" && lead.focused === false;

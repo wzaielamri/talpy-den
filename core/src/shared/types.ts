@@ -1319,7 +1319,7 @@ export type WebviewMessage =
   | { type: "ready" }
   | { type: "shareCard"; how: "save" | "copy"; name: string; png: string } // the Recap's card (base64 PNG)
   | { type: "open"; chat: ChatRef }
-  | { type: "openPane"; chat: ChatRef; tab?: "chat" | "review"; tile?: boolean; restore?: boolean } // the chat's tab: its conversation, a reply box, its review (tile: in a tile of the app's chat area, Task 19c; restore: a tile the page keeps, asked for again, not brought up if it's there: Task 22)
+  | { type: "openPane"; chat: ChatRef; tab?: "chat" | "review"; tile?: boolean; restore?: boolean } // the chat's tab: its conversation, a reply box, its review (tile: in a tile of the app's chat area; restore: a tile the page keeps, asked for again, not brought up if it's there)
   | { type: "openWindow"; chat: ChatRef } // its own terminal or Claude Code panel, whatever a click does
   | { type: "answerPermission"; chat: ChatRef; decision: Decision; note?: string; answers?: Answers; shown: AskShown | null } // what a waiting chat asks (shown: the prompt you answer)
   | { type: "openInClaudeCode"; chat: ChatRef }
@@ -1401,9 +1401,9 @@ export interface SettingChoice { value: string; label: string }
 
 // One Claude account, as accounts.py --list says (this computer's, or an SSH host's through remote.py --accounts)
 export interface AccountInfo {
-  key: string; // its profile folder's name (.claude-work)
+  key: string; // its profile folder's name (.claude-NAME)
   label: string;
-  folder: string; // ~/.claude-work
+  folder: string; // ~/.claude-NAME
   main: boolean; // plain claude runs on it (~/.claude, or what ~/.claude links to)
   account: string | null; // the account's display name
   plan: string | null;
@@ -1414,8 +1414,8 @@ export interface AccountInfo {
   chats: number; // running on it now
   vscode: boolean; // VS Code's Claude runs on it
   default: boolean; // the default account (listed first; VS Code's Claude and plain claude run on it)
-  commandName: string | null; // claude-work
-  command: boolean; // ~/.local/bin/claude-work is there (made by Talpy Den)
+  commandName: string | null; // claude-NAME
+  command: boolean; // ~/.local/bin/claude-NAME is there (made by Talpy Den)
   notRemovable: string; // why it can't be removed, or ""
   handOver?: string; // what Remove moves to the other accounts first (they link to it), in a sentence, or ""
   hidden?: boolean; // left out of what Talpy Den shows (--hide; never the default). Older backends leave it out.

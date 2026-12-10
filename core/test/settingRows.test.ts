@@ -1,7 +1,7 @@
 // The app's settings page's rows the core fills in (core/src/settingRows.ts), with the repository's own jump.py and
 // pane.py: KDE Connect's kdeconnect-cli and gdbus (pane.py's calls to Plasma's KGlobalAccel) are stand-ins first on a
 // PATH of the test's own, which has nothing else but python3, in a made-up home. Nothing reaches a phone, a bus or
-// the owner's desktop.
+// the desktop the tests run on.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

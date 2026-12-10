@@ -1,8 +1,8 @@
-// The chat menu (spec, "The chat menu"): one ⋯ per chat, on its dashboard row, a card, a tile's frame and Talpy Chat's
+// The chat menu: one ⋯ per chat, on its dashboard row, a card, a tile's frame and Talpy Chat's
 // header, and a right-click on its row, with everything you can do to that chat. What it offers is reckoned here from
 // the chat's row (chatMenuFacts: the same rules the row's buttons had, the facts a page and Talpy Chat's header are
 // given), and drawn by the page in that order (chatMenu): VS Code's context menu, a line between its groups, its
-// colours VS Code's group colours (Q11: the palette in the menu, with VS Code's words). What each act does is the
+// colours VS Code's group colours (the palette in the menu, with VS Code's words). What each act does is the
 // core's (chatActs.ts runChatAct); a page only says which act, for which chat. A chat is its id and host, never its
 // name: two chats of one name have their own facts and menu.
 
@@ -18,7 +18,7 @@ export type ChatAct =
   | { act: "window" }        // Open in ▸ Its own window (the app) / Open in Talpy Chat (VS Code): openPane
   | { act: "tab" }           // Open in ▸ Editor Tab (VS Code's): its pane in a tab of its own, one in the side bar moved there
   | { act: "sideBar" }       // Open in ▸ Side Bar (VS Code's): its pane in Talpy Chat's view in the side bar, one in a tab moved there
-  | { act: "tile" }          // Open in ▸ Chat area, side by side (the app's: openPane in a tile beside the area's others, Task 19c)
+  | { act: "tile" }          // Open in ▸ Chat area, side by side (the app's: openPane in a tile beside the area's others)
   | { act: "full" }          // Open in ▸ Chat area (the app's: in a tile, in place of the chat of the one you were in last)
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel); older pages' (Open in ▸ has the two below)
   | { act: "terminal" }      // Open in ▸ Terminal: a running chat's terminal; one that isn't running reopens in one (claude --resume)

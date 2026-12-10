@@ -1,13 +1,13 @@
 // Joining Talpy Den's core (src/client/coreClient.ts) as any kind of client: connectCore says which kind the window is
 // in its hello, and keepSession keeps the window's session whatever happens (the core's when it can, else one run in
-// the window's process), release 2's policy, VS Code's and the app's alike. A window here is a FakeHost and fake ports;
+// the window's process), VS Code's and the app's alike. A window here is a FakeHost and fake ports;
 // VS Code's own window over the same code is vscode/test/coreClient.test.ts's.
 //
 // - The core is the real one where one is needed (support/coreProcess.ts): out/test/talpy-den-core.js under
 //   support/activate.py (a stand-in for systemd's socket activation) on a runtime folder (0700) of the test's own, in
 //   the test environment (a made-up home with three made-up chats, its own XDG folders, no session bus, a claude that
 //   fails first on PATH), with a gdbus of the tests' own first on PATH too (the screen is never locked).
-// - The owner's core is never reached: each window's environment names a runtime folder of the test's own. A core is
+// - The real core is never reached: each window's environment names a runtime folder of the test's own. A core is
 //   killed by its pid only, and so is an activate.py.
 
 import assert from "node:assert/strict";
@@ -231,7 +231,7 @@ test("keepSession with afterMiss: the log says it connects first, and that it ru
     `Couldn't join Talpy Den's core (no core socket (${path.join(later, "talpy-den")} isn't there)): trying once more`,
     CONNECTED,
   ]);
-  // VS Code's window (no afterMiss) says what it said in release 2
+  // VS Code's window (no afterMiss) says what it always said: one line
   const code = newWindow("vscode");
   const alone = keepSession({ ...options(code, newRuntime()), inProcess: () => recording() });
   t.after(() => alone.dispose());

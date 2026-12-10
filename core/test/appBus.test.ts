@@ -1,5 +1,5 @@
 // The app's own name on the session bus (core/src/platform/linux/appBus.ts): owned, answering KWin's owner only, on
-// a dbus-daemon of the test's own (support/privateBus.ts; skipped where there's none), never the owner's bus. KWin
+// a dbus-daemon of the test's own (support/privateBus.ts; skipped where there's none), never your own bus. KWin
 // is a SessionBus of the test's that owns org.kde.KWin; a stranger, one that doesn't. The connection's end is tried
 // on a Unix socket of the test's own, since dbus-daemon never passes a malformed message on.
 

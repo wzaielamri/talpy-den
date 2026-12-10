@@ -2,7 +2,7 @@
 // (platform/linux/trayWatch.ts trayShown: the session bus asked at that moment, so a panel that came or went since the
 // app started counts):
 // - a tray: closing the dashboard hides it; it comes back from the icon (a click, or Open Talpy Den in its menu) or by
-//   starting the app again, and the app quits from the icon's Quit Talpy Den (or the command menu's, Task 12). With
+//   starting the app again, and the app quits from the icon's Quit Talpy Den (or the command menu's). With
 //   no window left (the dashboard never made: the autostart's --hidden; the last chat window closed), the app stays,
 //   in the tray;
 // - none (GNOME without the AppIndicator extension, a desktop with only an XEmbed tray; or the bus couldn't be asked):

@@ -1,4 +1,4 @@
-// The app's update check (the plan's release 4, item 4): 2.0's rpm and deb are files on the GitHub release, with no
+// The app's update check: its rpm and deb are files on the GitHub release, with no
 // repository to bring a new version, so the app tells you of one if you want it to. Its first start asks (firstStart.ts,
 // "New versions"), and the setting updateCheck says it from then on: off, its default, means never, not one request.
 // Only the installed app looks (the rpm's or the deb's /opt/talpy-den/talpy-den: a checkout is updated with git). While

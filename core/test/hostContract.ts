@@ -1,5 +1,5 @@
 // What every HostServices does as the core relies on it (host.ts), run on the worlds a test file makes: in-process
-// (FakeHost itself, as release 1 runs) and connected (RemoteHost in the core, serveHost(FakeHost) in the window,
+// (FakeHost itself, with no core) and connected (RemoteHost in the core, serveHost(FakeHost) in the window,
 // over connectionPair: hostConnection.test.ts). fake is what a test drives as the user would, and reads what the
 // window was asked; host is what the core is given; settle() lets what's on its way arrive (in-process: a turn;
 // connected: one round trip). prepare sets the window up before the host is made from it (its settings,

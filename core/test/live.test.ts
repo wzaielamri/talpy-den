@@ -51,7 +51,7 @@ test("a working background chat's line: Claude's own words for what it's on, fir
   assert.equal(doingText({ ...s, workingOn: "" }, null), "Bash: npm test");
 });
 
-// The owner's report (2026-12-03): a background chat whose own turn was over, its subagents still at work, said the end
+// A background chat whose own turn was over, its subagents still at work, once said the end
 // of Claude's last reply on its working line (its job's line, which Claude leaves at that), the same words as the reply
 // right above it. Its line says what runs now: the agent whose step is newest, else a workflow, else nothing (Talpy
 // Chat says its commands, or that its background work goes on)

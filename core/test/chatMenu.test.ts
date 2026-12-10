@@ -153,8 +153,8 @@ test("Remote Control is shown disabled with why while it can't switch", () => {
   assert.equal(chatMenuFacts({ session: row() }, personal, undefined, view()).remote, null);
 });
 
-// (2026-12-09, the owner: a click on a chat, its name or its Talpy, opens Talpy Chat; "in case someone wants to open it in
-// terminal or claude code extension we add that in the ... Menu as a submenu", one submenu, "with separator within") An
+// A click on a chat, its name or its Talpy, opens Talpy Chat; the other places it can open in, a terminal or Claude
+// Code's panel, are one submenu of the ⋯ menu, with a separator within. An
 // older VS Code, with tabs only: Open in ▸ Talpy Chat (not in its header, which is it), where it runs, Change default…
 test("VS Code without the side bar's view: Open in ▸ Talpy Chat, where it runs, then Change default…", () => {
   const facts = chatMenuFacts({ session: row() }, personal, undefined, view());
@@ -170,8 +170,7 @@ test("VS Code without the side bar's view: Open in ▸ Talpy Chat, where it runs
   assert.deepEqual(labels(chatMenu(facts, "row", "app", NOW)), labels(chatMenu(facts, "row", "vscode", NOW)), "the rest the same");
 });
 
-// Open in ▸ in VS Code (2026-12-08, the owner: "choose to open a chat in side bar or code area? With a default? … Like now
-// in Talpy Den app"): with Talpy Chat's view in the side bar (the view's settings say where chats open by default:
+// Open in ▸ in VS Code: with Talpy Chat's view in the side bar (the view's settings say where chats open by default:
 // chatPlace, from the window's place), Side Bar and Editor Tab, the default marked Default, then Change default…; on a
 // row, a card and Talpy Chat's own header (where it moves the chat); an older VS Code, with tabs only: Open in Talpy Chat
 test("VS Code's Open in ▸: Side Bar and Editor Tab, the default one marked, then Change default…", () => {
@@ -198,11 +197,10 @@ test("VS Code's Open in ▸: Side Bar and Editor Tab, the default one marked, th
   assert.deepEqual([isChatAct({ act: "tab" }), isChatAct({ act: "sideBar" })], [true, true]);
 });
 
-// (2026-12-07, the owner, of five open items and Click opens in: "too much cluttered options… how about one menu", and
-// the word Click "is confusing… make it intuitive like how anyone would expect it") The app's places are one submenu,
-// Open in ▸: Chat area (Task 19c's chat area, in place of the chat you were in last), Chat area, side by side, and Its
+// The app's places are one submenu,
+// Open in ▸: Chat area (in place of the chat you were in last), Chat area, side by side, and Its
 // own window, the one a chat opens in by default (Open chats in) marked Default, then, a line above it, Change default…,
-// which opens Settings there (2026-12-07, the owner: "so we don't do config in many places"); then, on its own, where it
+// which opens Settings there (so the setting is in one place); then, on its own, where it
 // runs. A tile's own menu and its card's (in the chat area already) have
 // just Open in its own window; Talpy Chat's header has no Its own window (it's in it); VS Code has no chat area
 test("the app's Open in: the places, the default one marked Default, then Change default…", () => {

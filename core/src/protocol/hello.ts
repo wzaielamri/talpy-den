@@ -4,8 +4,8 @@
 //
 // What a client subscribes to: each kind of client gets a session, the whole state through its pages, then the
 // changes. Its hello says so with subscribe: ["session"], so later subscriptions aren't a PROTOCOL bump. client is
-// the kind of window: "vscode" (release 2's one kind) or "app" (release 3's, the desktop app), the protocol the same
-// for both; the summary-only desktop parts (release 4) come in there too.
+// the kind of window: "vscode" or "app" (the desktop app), the protocol the same
+// for both; the summary-only desktop parts come in there too.
 
 import type { Disposable } from "../events";
 import type { WindowFolder } from "../host";
@@ -102,7 +102,7 @@ export function clientHello(conn: Connection, hello: Omit<Hello, "t" | "protocol
 // Why the core refuses this hello, if it does
 function refusal(f: Hello, build: string): string | undefined {
   if (f.protocol !== PROTOCOL) return `protocol ${shown(f.protocol)} (the core's is ${PROTOCOL})`;
-  // (release 2: a window of exactly the core's build only)
+  // (a window of exactly the core's build only)
   if (f.build !== build) return `another build (the core's ${build}, the client's ${shown(f.build)})`;
   if (!CLIENTS.includes(f.client)) return `an unknown client ${JSON.stringify(shown(f.client))}`;
   const subscribe: unknown = f.subscribe;

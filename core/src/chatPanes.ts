@@ -116,7 +116,7 @@ export function openPlace(tile: boolean | undefined, opensIn: ChatsOpenIn, hasWi
 
 export class ChatPanes implements Disposable, ChatPanesPort {
   private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
-  // ... -> its tile of the app's chat area (Task 19c): a pane per place, so a chat can be in its own window and in a tile
+  // ... -> its tile of the app's chat area: a pane per place, so a chat can be in its own window and in a tile
   // at once, each told what it does, each its own surface (its page a tile's: ChatPage.tile)
   private tiles = new Map<string, Pane>();
   // ... and their chats' conversations, each read once for its panes (chatRead.ts), by "<host>|<chat id>"
@@ -193,7 +193,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // its own window (its menu's Open in its own window); none given (a click on its row, Find a Chat, a notification, the
   // tray's chats, the chat that needs you), where Open chats in says (openPlace). restore: the page asks again for a
   // tile it keeps (the session gone and back, the page loaded again: area/tiles.ts tilesOnState), which, there already,
-  // stays as it is, not brought up (an ask that crossed the core's loss can come twice: the 22 review). A chat dropped
+  // stays as it is, not brought up (an ask that crossed the core's loss can come twice). A chat dropped
   // in the area (tile, not a restore) leaves its own window: it closes once its tile is made (windowToTile)
   open(chat: ChatRef, tab: "chat" | "review" = "chat", tile?: boolean, restore = false): void {
     const place = openPlace(tile, this.opensIn(), this.panes.has(this.keyOf(chat)), this.tilesHere);
@@ -463,7 +463,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // A message held a moment in a tab that closed before it went (sent while
   // Claude works, to be taken back): it goes when its moment is up all the
   // same, as if the tab were open; one that doesn't go is said, with its text
-  // (its window closing first takes it along, as the window's own process did in release 1; its session cut off
+  // (its window closing first takes it along, as the window's own process did without a core; its session cut off
   // while the window lives sends it at once: dispose)
   sendHeld(chat: ChatRef, text: string, how: HeldHow, until: number): void {
     const timer = setTimeout(() => {
@@ -698,7 +698,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // Rename… (the chat's menu): the name asked, then Claude Code's /rename <name> sent to the chat as Talpy Chat sends
   // that command (commandRun on what its box offers there): by its route, once its turn is over ("here"); into its
   // terminal for you to press Enter there ("terminal"); where its route can't take it, it says why and sends nothing.
-  // Claude Code keeps the name in the chat, so every list and client shows it; Talpy Den keeps none of its own (spec)
+  // Claude Code keeps the name in the chat, so every list and client shows it; Talpy Den keeps none of its own
   async rename(chat: ChatRef): Promise<void> {
     const id = chat.chatId || chat.sessionId;
     const was = chat.name || id.slice(0, 8);
@@ -808,7 +808,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // end: how the window's session ends (session.ts SessionEnd). Its window closed: what its tabs held a moment goes
-  // with it, as the window's own process took it along in release 1. Cut off while the window lives: it's sent at
+  // with it, as the window's own process took it along without a core. Cut off while the window lives: it's sent at
   // once (sendWithoutWindow), done once each is on its way or couldn't go
   dispose(end: SessionEnd = "window closed"): Promise<void> {
     this.ending = true; // (what's open isn't told any more)

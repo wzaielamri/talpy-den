@@ -3,7 +3,7 @@
 // id, title and category, word for word (core/test/commands.test.ts reads them there), shown by VS Code's when clauses,
 // in VS Code's groups and order, each running what extension.ts runs for it: the session's call (SESSION_COMMANDS,
 // which extension.ts registers from), or what VS Code's extension does itself, done the app's way (appActions). Then
-// four of the app's own: Switch Dashboard and Chat Area (the dashboard's window's three views, Task 19b: the toolbar's
+// four of the app's own: Switch Dashboard and Chat Area (the dashboard's window's three views: the toolbar's
 // first button, VS Code's layout-sidebar-left, where VS Code has its side bar's toggle in its title bar's layout
 // controls; its key Ctrl+B, keys.mjs's "area", in the dashboard's window), Set Up Talpy Den Again…, Show Talpy Den
 // and Quit Talpy Den. Six stay VS Code's (VSCODE_ONLY).
@@ -204,7 +204,7 @@ export const APP_SUBMENUS: readonly AppSubmenu[] = [
   { id: "talpyDen.games", label: "Games", menuWhen: PLAYFUL, menu: "1_view@8",
     items: [{ id: "talpyDen.playPeekaboo", menu: "1_games@1" }, { id: "talpyDen.runWithTalpy", menu: "1_games@2" },
             { id: "talpyDen.digWithTalpy", menu: "1_games@3" }] },
-  // (the accounts' three under one, as Games: the owner's "why three things concerning accounts?")
+  // (the accounts' three under one, as Games)
   { id: "talpyDen.accountsMenu", label: "Accounts", menu: "3_accounts@1",
     items: [{ id: "talpyDen.accounts", menu: "1_accounts@1" }, { id: "talpyDen.addAccount", menu: "1_accounts@2" },
             { id: "talpyDen.switchAccount", menu: "1_accounts@3" }] },

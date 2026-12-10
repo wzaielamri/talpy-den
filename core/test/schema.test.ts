@@ -79,7 +79,7 @@ test("every Plasma setting is mapped, and a mapped key names a schema setting or
       assert.ok(m.not.length > 0);
     }
   }
-  assert.equal(used.size, 45 + 5 /* the phone's and the shortcut's (3b) */ + 1 /* the side panel's width */, "each target once");
+  assert.equal(used.size, 45 + 5 /* the phone's and the shortcut's */ + 1 /* the side panel's width */, "each target once");
   assert.equal(entries.filter((e) => { const m = PLASMA_KEYS[e.name]; return "setting" in m && m.setting === e.name && !m.convert; }).length, 32 + 1 /* markdownApp */ + 5);
   assert.equal(PLASMA_KEYS.paneTextPercent && "convert" in PLASMA_KEYS.paneTextPercent && PLASMA_KEYS.paneTextPercent.convert, "percentToScale");
   assert.equal(Object.values(PLASMA_KEYS).filter((m) => !("setting" in m) && !("state" in m) && !("not" in m)).length, 0, "no key is left for later");
@@ -117,9 +117,9 @@ test("problemWith refuses a wrong type, an enum value not listed, and a number o
   assert.equal(problemWith(spec("recentChats"), NaN), "recentChats must be a number");
 });
 
-// Release 3b's rows: the phone, the global shortcut and keyboard answers, the app's only, in the sections the widget's
+// The rows of the phone, the global shortcut and keyboard answers: the app's only, in the sections the widget's
 // pages have them in, with the widget's defaults (main.xml's, for the five it has)
-test("the 3b rows: app only, in their sections, with the widget's defaults", () => {
+test("the phone, shortcut and keyboard answers rows: app only, in their sections, with the widget's defaults", () => {
   const rows: [string, string, string, unknown][] = [
     ["phoneWhileAway", "Notifications", "boolean", false],
     ["phoneFinished", "Notifications", "boolean", false],

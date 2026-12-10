@@ -6,7 +6,7 @@
 // Claude's: the extension never sees it.
 //
 // Two ways in: Claude Accounts… and Add Account… (quick picks: VS Code's, and the app's command menu), and the app's
-// settings page's Accounts section (release 3b: listOn, act and addNamed, which page() runs for it), as the Plasma
+// settings page's Accounts section (listOn, act and addNamed, which page() runs for it), as the Plasma
 // widget's Accounts page. Both run the same flows: Make Default (this computer's), Log out… and Remove… ask first with
 // a modal message, and what accounts.py says is said the same way; Make Default on an SSH host or container the window
 // isn't on runs at once (accounts.py --default there), as the widget's does.

@@ -3,7 +3,7 @@
 // ViewHost, VsCodeWindow), does what the core's events say, and tells the core what changes in the window, so
 // remotePorts' mirror of it stays current.
 //
-// Order at connect (Task 11), as serveHost's: servePorts is built first and answers requests at once, but holds
+// Order at connect, as serveHost's: servePorts is built first and answers requests at once, but holds
 // its events till start(). The window sends its hello with snapshot()'s part (the editor's Claude Code members,
 // whether a chat waits for its place, the pages open) and calls start() on the welcome. What changed between the
 // snapshot and the welcome is sent after the hello, in order; what was held before the snapshot is in it already.
@@ -23,7 +23,7 @@
 //   that's too big to send is answered here, as the backend answers one too big to save.
 // - Pages: those open now are in the snapshot, each one that opens after is told (page.open), then what it says,
 //   its visibility and its close.
-// - closeSurfaces(): the chats' surfaces this connection opened, closed (Task 11: the core was lost). They stay
+// - closeSurfaces(): the chats' surfaces this connection opened, closed (the core was lost). They stay
 //   open otherwise, also once the connection closes or this is disposed.
 // Nothing here is logged: what crosses carries chat text and paths.
 

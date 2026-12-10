@@ -1,6 +1,6 @@
 // The chat area as the app keeps it (core/src/app/areaState.ts): its layout and view in the app's state file
-// (ui.area), what validArea takes and nothing else, written at most once a second; and each view's window size (Q13:
-// the dashboard alone narrow, beside the chat area as wide as it and a chat window together, each then its own).
+// (ui.area), what validArea takes and nothing else, written at most once a second; and each view's window size (the
+// dashboard alone narrow, beside the chat area as wide as it and a chat window together, each then its own).
 
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
@@ -80,7 +80,7 @@ test("AreaKeeper keeps what validArea takes, written at most once a second; a ba
 test("viewSize: each view's own; both's first is the dashboard's width and 760, and 860 high", () => {
   assert.equal(VIEW_SIZES_KEY, "ui.viewSizes");
   // the first time: the dashboard alone 440 × 780 (as before); beside the chat area a chat window's width more, and
-  // a chat window's height (Q13: 1200 × 860); the chat area alone, as both were
+  // a chat window's height (1200 × 860); the chat area alone, as both were
   assert.deepEqual(viewSize("dashboard", {}, 440), { width: 440, height: 780 });
   assert.deepEqual(viewSize("both", {}, 440), { width: 1200, height: 860 });
   assert.deepEqual(viewSize("both", {}, 520), { width: 1280, height: 860 }, "a dashboard made wider: as wide");

@@ -1,7 +1,6 @@
 // What KWin does for the app's windows, through a script of the app's (on KDE only, Wayland or X11): on Plasma's
-// Wayland it puts them back where they were (release 4; the owner, after the tray hid the dashboard and brought it back
-// elsewhere: "isn't it more intuitive to bring it back exactly where it was?"), and it tells the app which of them
-// nobody sees (release 3b, Task 33), so those draw nothing.
+// Wayland it puts them back where they were (the dashboard the tray hid comes back exactly where it was, not
+// elsewhere), and it tells the app which of them nobody sees, so those draw nothing.
 // - Why KWin: a window the app hides (the dashboard to the tray; show()'s re-map for focus, app/src/main/pageWindow.ts)
 //   is gone for KWin, as Chromium ends a window's toplevel as it hides it on Wayland and makes a new one as it shows
 //   it, which KWin places as a new window. A window can't place itself on Wayland (Electron's place is always 0,0
@@ -23,14 +22,14 @@
 //   brought it up), unless it was on all of them. What a nested KWin 6.8 (kwin_wayland --virtual) showed with
 //   Electron 45: a hidden window is KWin's windowRemoved (its frame still there), a shown one windowAdded at KWin's own
 //   place, and the move there lands before it's drawn.
-// - The places the app keeps (release 3b, Task 36; with want.place and want.bus, Wayland's): a window the script's own
+// - The places the app keeps (with want.place and want.bus, Wayland's): a window the script's own
 //   memory doesn't place (the dashboard the first time in this KWin, every chat window) waits for the app's answer to
 //   its "added" (KWinAnswer: the place the app kept for its chat, by the chat's id, or for the dashboard, across
 //   restarts; beside the dashboard, BESIDE_JS, for a chat with none), moved as it comes (callDBus's reply callback),
 //   inside its screen's work area and no larger than it (the screen may have changed since); no answer (the app gone),
 //   or {}: KWin's own place. It's held unseen (opacity 0) till it's there: KWin draws a new window where it placed it,
-//   on the screen you're on, and the answer comes a few ms later, maybe for another screen (the owner, with two
-//   screens: "it first pops on the main screen and quickly changes to the other"); shown once it's where it was put
+//   on the screen you're on, and the answer comes a few ms later, maybe for another screen (with two screens, it
+//   would first show on the screen you're on, then jump to the other); shown once it's where it was put
 //   (moved, or maximized on its screen), at once when the answer is KWin's own place, and HOLD_MS after it came at
 //   most (KWin's QTimer; none, as in a KWin without it: not held). A place told has the window's own size too (client: its frame
 //   less the title bar KWin draws), which the app makes the window at. The script tells the app where a

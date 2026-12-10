@@ -3,7 +3,7 @@
 // VS Code's are today's, word for word (clientWords.test.ts); the app's never name VS Code as where you are, nor its
 // status bar (hiddenFrom names VS Code as one of the programs that hide an account too). What VS Code is to the app,
 // a program it hands a chat, a plan or a comparison to ("Open in VS Code", VS Code's changes view), isn't here: it's
-// said the same in both (vscode/test/words.test.ts lists those). (Task 9: the app's status item may bring the
+// said the same in both (vscode/test/words.test.ts lists those). (A status item of the app's may bring the
 // account's usage back into usage, usageShows and hiddenFrom.)
 
 import type { HostServices } from "./host";

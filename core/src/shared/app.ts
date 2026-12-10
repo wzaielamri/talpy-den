@@ -23,17 +23,17 @@ export type AppHostMessage = DialogHostMessage
   // the app's log, every line it keeps; more: lines that came after those (each new one, once Show Log was asked)
   | { type: "appLog"; lines: string[]; more?: boolean }
   // the theme the app's colours follow (core/src/app/followTheme.ts: your VS Code theme, or why not): to each page as it
-  // opens and to every page on each change, for the settings page's line (Task 23)
+  // opens and to every page on each change, for the settings page's line
   | { type: "appTheme"; theme: AppTheme }
   // the chat area as the app keeps it (core/src/app/areaState.ts): to the dashboard's page as it opens, and after the
-  // toolbar's Switch Dashboard and Chat Area (Task 19b); a chat window's page never gets it
+  // toolbar's Switch Dashboard and Chat Area; a chat window's page never gets it
   | { type: "appArea"; area: AreaState }
   // the dashboard's window took a new view and won't be resized for it (maximized, full screen, or at the view's size
   // already: app/src/main/dashboard.ts setView), so no resize will end the page's switch: it ends it now
   | { type: "viewSwitchFixed" }
   | WindowHostMessage;
 
-// The app's own title bar (release 4: the Title bar setting's "Talpy Den's own", app/src/main/titleBar.ts): a window
+// The app's own title bar (the Title bar setting's "Talpy Den's own", app/src/main/titleBar.ts): a window
 // drawn without the desktop's frame tells its page how it is, once each change (focused, maximized: what its bar
 // shows), and where the desktop's right-click on its bar's drag region was (the page's point), for the bar's menu
 export type WindowHostMessage =

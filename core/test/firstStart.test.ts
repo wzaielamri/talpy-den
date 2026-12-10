@@ -1,7 +1,7 @@
 // The app's first start (core/src/app/firstStart.ts): install.sh's steps and words, each asked in a modal message
 // (FakeHost answers each by its text), each undoable. Every test runs in a world of its own inside the test
 // environment: a made-up home with its XDG folders, a folder of the "system's" units (appUnits), the state file, and
-// a PATH that is only the test's stubs, so nothing here can reach the owner's systemd user manager, autostart folder
+// a PATH that is only the test's stubs, so nothing here can reach the real systemd user manager, autostart folder
 // or profiles: a systemctl that answers `show` from a file the test writes and notes every call, a jq that answers
 // its version, and a pane.py of the test's own (run by the real python3) that notes its calls and keeps each hook
 // on or off in a file.
@@ -348,7 +348,7 @@ test("the status line's step is skipped unasked while every account's plan usage
 });
 
 // Not wanted for want of a Claude plan account (Claude Code not started yet, or API keys only): skipped unasked as
-// well, and the summary says why, not that plan usage comes in (the fresh-machine check, 2026-12-10)
+// well, and the summary says why, not that plan usage comes in
 test("with no Claude plan account yet, the skipped status line's step says so", async () => {
   const w = world();
   w.deps.usageBarsWanted = () => false;

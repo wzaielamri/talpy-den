@@ -1,5 +1,5 @@
 // The app's own name on the session bus, org.wzaielamri.talpyden.app.Windows, where KWin's script tells the app of its
-// windows and asks it things (release 3b; its use is windowPlaces.ts's script and app/src/main/kwin.ts). On a
+// windows and asks it things (its use is windowPlaces.ts's script and app/src/main/kwin.ts). On a
 // connection of the app's own (dbus.ts: a Unix socket, no dependency, no network port).
 // - Its object, APP_BUS.path, has two methods on APP_BUS.iface:
 //   - Tell(s): a word from KWin, JSON; the app hears it (onTell), and it's answered with nothing;

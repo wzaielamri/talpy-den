@@ -1,6 +1,6 @@
 // The session bus's wire (core/src/platform/linux/dbus.ts), with no bus: its messages against bytes captured from
-// real implementations, and its address. Every fixture was captured once on a private dbus-daemon 1.16.4 (the plan's
-// config) through a recording proxy that refused fd passing, from GLib 2.90's GDBus: the gdbus tool, and GDBus
+// real implementations, and its address. Every fixture was captured once on a private dbus-daemon 1.16.4
+// through a recording proxy that refused fd passing, from GLib 2.90's GDBus: the gdbus tool, and GDBus
 // through PyGObject for what the tool can't send (a method's return; a call written big-endian and little-endian,
 // by GDBusMessage.to_blob). Bus names are made up (org.example.*) or the app's; unique names are the private bus's.
 

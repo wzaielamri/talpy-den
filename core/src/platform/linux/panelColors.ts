@@ -1,6 +1,6 @@
 // The colours of the desktop's panel, where the app's tray icon sits (app/src/main/tray.ts): the icon is drawn in the
 // panel's own text colour, as the Plasma widget's panel icon is (the Plasma style's text colour), whatever colours the
-// apps have. They can differ: Breeze Dark's panel over Breeze Light's apps (the owner's desktop, release 4), where an
+// apps have. They can differ: Breeze Dark's panel over Breeze Light's apps, where an
 // icon in the apps' colours (Electron's nativeTheme) was dark on a dark panel.
 // - KDE (XDG_CURRENT_DESKTOP names it): the Plasma style is plasmarc's [Theme] name ("default", Breeze, when none is
 //   set), read as KConfig cascades it: $XDG_CONFIG_HOME's file first, then $XDG_CONFIG_DIRS' (/etc/xdg), unless one of

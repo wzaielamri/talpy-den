@@ -62,7 +62,7 @@ interface Connected {
 }
 
 // A window (fakePorts, served) and the core's ports of it, joined in the order a VS Code window and the core join
-// (Task 11): servePorts first, the hello from its snapshot, remotePorts from the hello, then start(). fakes and
+// servePorts first, the hello from its snapshot, remotePorts from the hello, then start(). fakes and
 // fake: a window's ports and host of a test's own (another connection to them: the core lost, then the next one)
 function connect(options: { prepare?: (fakes: FakePorts) => void; fakes?: FakePorts; fake?: FakeHost; logs?: string[]; sent?: Frame[] } = {}): Connected {
   const fakes = options.fakes ?? fakePorts();
@@ -447,7 +447,7 @@ test("what the ports carry never reaches a log", { timeout: 30000 }, async () =>
   assert.deepEqual(logs.filter((l) => l.includes(SECRET)), []);
 });
 
-// A tile of the app's chat area (Task 19c): the core opens it as any chat's surface, its page saying it's a tile
+// A tile of the app's chat area: the core opens it as any chat's surface, its page saying it's a tile
 // (ChatPage.tile), which the window's AppChats hands to its tiles; a window's page says nothing of it
 test("a tile's page config crosses the connection", async () => {
   const { ports, fakes, settle } = connect();

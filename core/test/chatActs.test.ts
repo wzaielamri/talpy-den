@@ -136,7 +136,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
   }
 });
 
-// A tile dragged out of the window closes only when its window act took (the residual's Minor 2): a made-up chat's
+// A tile dragged out of the window closes only when its window act took: a made-up chat's
 // window isn't opened, and says it didn't take
 test("the window act says it didn't take where it opens nothing (a made-up chat)", async () => {
   const opened: unknown[] = [];
@@ -166,7 +166,7 @@ test("color and notify are one jump.py --mark each", async () => {
   ]);
 });
 
-// Release 4: Mark as done and Snooze put a chat that waits for you aside, with what it had said then (holdSaid) and
+// Mark as done and Snooze put a chat that waits for you aside, with what it had said then (holdSaid) and
 // the prompt it asks (its tool use), a snooze's end from this computer's clock; back with --hold none; a chat that
 // doesn't wait (any more) is refused; hidden, a chat put aside loses its hold too
 test("Mark as done, Snooze and back are jump.py --mark --hold, for a chat that waits for you", async () => {
@@ -246,7 +246,7 @@ test("rename asks the name, then /rename goes after the turn; a route that can't
   } finally {
     left.chats.dispose();
   }
-  // the commands couldn't be read: it says so (not that its route can't take it: the final review), and nothing goes
+  // the commands couldn't be read: it says so (not that its route can't take it), and nothing goes
   // (Talpy Den writes no name of its own)
   const unread = panesOf(null);
   unread.fake.answer.input = () => "Parser fix";
@@ -415,7 +415,7 @@ test("a renamed chat (its name changed in the state) opens, resumes, queues and 
   for (const [, args] of helpers) for (const [i, a] of args.entries()) if (a === "Parser fix" || a === "Fix it") assert.equal(args[i - 1], "--name");
 });
 
-// (the final review) What an action said of itself is read as it says it: anything that isn't an ActResult is no
+// What an action said of itself is read as it says it: anything that isn't an ActResult is no
 // answer, not ok (a switch flips back), never taken as done
 test("an action's answer that isn't an ActResult isn't taken as done", async () => {
   const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
@@ -426,7 +426,7 @@ test("an action's answer that isn't an ActResult isn't taken as done", async () 
   for (let i = 0; i < 4; i++) assert.deepEqual(await runChatAct(deps, chat, { act: "notify", on: false }), { ok: false, message: "" }, String(i));
 });
 
-// (the final review) An act from a pane's header (a chat window's, a tile's ⋯) that fails says why under that pane's box:
+// An act from a pane's header (a chat window's, a tile's ⋯) that fails says why under that pane's box:
 // with the dashboard out of sight, not in a message box too; one from elsewhere still is
 test("a header act's failure isn't said in a message box too, with the dashboard out of sight", async () => {
   const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
@@ -440,7 +440,7 @@ test("a header act's failure isn't said in a message box too, with the dashboard
   assert.deepEqual(r.fake.recorded.messages.map((m) => m.text), ["Couldn't star it: jump.py: no such chat"], "from elsewhere: a message");
 });
 
-// (the final review) Remote Control switched from a pane's header and failing says so as the row's does: "Remote
+// Remote Control switched from a pane's header and failing says so as the row's does: "Remote
 // Control: …"
 test("Remote Control's failure from a pane says Remote Control: first, as the row's", async () => {
   const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", remoteSwitch: true } as unknown as ChatRef;

@@ -148,7 +148,7 @@ test("a new prompt the minute's quiet held back is alerted once its request come
   assert.deepEqual(asks("waiting", NOW + 14000, "r2"), [1, "", [], 0], "r2, alerted already");
 });
 
-// (the security review, SEC-1) A prompt told through its hook (no tool use id), then another of the same line read from
+// A prompt told through its hook (no tool use id), then another of the same line read from
 // the transcript (no request), or the other way round: the line alone said it was the same prompt, so its buttons stayed
 // those of the first. Their keys (the exact call) tell them apart: a new key is a new prompt, told with its own buttons
 test("a prompt asked the other way with another key is a new prompt, the same call isn't", () => {

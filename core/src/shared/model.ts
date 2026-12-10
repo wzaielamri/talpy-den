@@ -450,7 +450,7 @@ export function claudeCodeReopenHint(g: Pick<Group, "host" | "vscodeHere" | "pro
   if (!claudeCodeHere(g, info)) {
     const on = groups.find((o) => !o.host && !!info.profileKey && (o.profileKeys ?? []).includes(info.profileKey));
     // (the app has no status bar: its Default Claude Account… is in the dashboard toolbar's … menu and the command
-    // menu, as VS Code's view title and palette have it; Task 12)
+    // menu, as VS Code's view title and palette have it)
     return `Claude Code runs on ${on ? on.title : info.profileKey || "another account"}, not ${g.title}: switch it with ` +
       (client === "app" ? "Default Claude Account… (the toolbar's … menu, or the command menu: Ctrl+Shift+P)"
                         : "“Talpy Den: Default Claude Account…” (or the link in the hover of Talpy Den's status bar item)") +
@@ -849,7 +849,7 @@ export function maxFiveHour(groups: Group[]): number {
 
 // "work · Team", or "lab: work" for an SSH host's account
 // Why NAME can't be a new account (~/.claude-NAME; accounts.py says the same
-// and checks again), or "". folders: the accounts' folders now (~/.claude-work)
+// and checks again), or "". folders: the accounts' folders now (~/.claude-NAME)
 export function accountNameProblem(name: string, folders: string[]): string {
   if (!name) return "Give the account a name";
   if (name === "default" || name === "main") return `${name} is taken: main is what ~/.claude is called, default marks the default account`;
@@ -1478,7 +1478,7 @@ export function colorVar(c: ChatColor): string {
   return `var(--vscode-${CHAT_COLOR_OF[c].theme.replace(/\./g, "-")})`;
 }
 
-// The dashboard's colour filter (its Chats tab's Filter by Color, the page's ui.colors; spec: "only my red chats"):
+// The dashboard's colour filter (its Chats tab's Filter by Color, the page's ui.colors):
 // whether a chat (by its id, of host or this computer) shows. An empty filter shows every chat; else only the chats
 // given one of its colours (one with none never shows)
 export function colorShown(status: Pick<Status, "marks"> | null | undefined, chatId: string, host: string | undefined,

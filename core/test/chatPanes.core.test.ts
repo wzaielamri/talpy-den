@@ -594,8 +594,8 @@ test("the review: compared ahead for a chat on screen at rest, kept till a file,
   }
 });
 
-// (2026-12-10, the owner: "open all diff in vscode at once as a button in top", as the dashboard's ±N did) The Review
-// tab's Open all in VS Code (diff "*"): every file of the chat's comparison at once; a file's Diff: that file alone
+// The Review tab's Open all in VS Code (diff "*"), as the dashboard's ±N did: every file of the chat's comparison at
+// once; a file's Diff: that file alone
 test("the Review tab's Open all in VS Code compares every file at once; a file's Diff, that file", async () => {
   const { surfaces, panes, state, backend, editor } = setup();
   const item = (label: string) => ({ label, path: `/w/app/${label}`, original: `/tmp/before/${label}`, created: false, deleted: false });
@@ -618,8 +618,7 @@ test("the Review tab's Open all in VS Code compares every file at once; a file's
   }
 });
 
-// (2026-12-10, the owner: "in ssh we dont have open diff in vscode btw why not? we can actually connect to ssh to the
-// server and open diff") A host's chat: compared there (pane.py --compare, the copies in its cache), opened in the VS
+// A host's chat: compared there (pane.py --compare, the copies in its cache), opened in the VS
 // Code window connected to it: jump.py raises it, or opens one once you said yes (its question first); in a window
 // that is connected to it, here (the editor)
 test("a host's chat: its Diff and Open all in VS Code compare there and open in VS Code connected to it", async () => {
@@ -679,7 +678,7 @@ test("the review isn't compared ahead for a chat at work, nor one off screen", a
 
 // A message a chat's tab held a moment (sent while Claude works, to be taken back) still goes when its tab closes
 // first; its window's session closing first (the core outlives its windows) takes it along, as the window's
-// own process did in release 1
+// own process did
 test("a message held a moment goes after its tab closes, not after its window's session does", async () => {
   const sent: string[] = [];
   const held = (closeSession: boolean) => {
@@ -833,7 +832,7 @@ test("rename and the pane's completions read the commands the same way", async (
   }
 });
 
-// A pane per place (Task 19c): in the app a chat can be in its own window and in a tile of the dashboard's chat area at
+// A pane per place: in the app a chat can be in its own window and in a tile of the dashboard's chat area at
 // once, each with its own Pane and surface (the tile's page says it's one: ChatPage.tile), both told what the chat does.
 // The app's panes over FakeSurfaces; backend: what pane.py was asked, each answer ok
 const tileSetup = (client: "app" | "vscode" = "app") => {
@@ -934,7 +933,7 @@ test("open with tile again reveals its tile", async () => {
   }
 });
 
-// (agentpanel-R10) Open its chat on the dashboard or a card opens the chat's Talpy Chat where a click on its row would,
+// Open its chat on the dashboard or a card opens the chat's Talpy Chat where a click on its row would,
 // with that agent's panel open there only: a chat in its own window and in a tile has two panes, and each made a read of
 // the agent of its own
 test("Open its chat shows the agent's panel in the pane it brings up, not in the chat's other one", async () => {
@@ -1013,10 +1012,9 @@ test("closing the tile leaves the window", async () => {
   }
 });
 
-// (release 4, the owner: "when you add a chat to the chat area close that chat window") Put in the chat area (Add to
-// the chat area, a drop), a chat's own window closes once its tile is made: the page shows it (the app's tile is
-// unseen till then). One the page refused (no room: its surface closed) keeps its window; a tile asked for again (a
-// restore) is no add
+// Put in the chat area (Add to the chat area, a drop), a chat's own window closes once its tile is made: the page
+// shows it (the app's tile is unseen till then). One the page refused (no room: its surface closed) keeps its window;
+// a tile asked for again (a restore) is no add
 test("put in the chat area, a chat's own window closes once its tile is made, not when it's refused or restored", () => {
   const { surfaces, panes, state } = tileSetup();
   surfaces.tilesShown = false;
@@ -1056,9 +1054,8 @@ test("put in the chat area, a chat's own window closes once its tile is made, no
   }
 });
 
-// (release 4, the owner: "option to choose where to open a chat per default in talpy chat app or a window") Open chats
-// in: each way a chat opens without asking for a place (a click on its row, Find a Chat, a notification's Open, the
-// tray's chats, New Chat…: all of them ChatPanes.open with no tile, or openNew) goes where it says
+// Open chats in: each way a chat opens without asking for a place (a click on its row, Find a Chat, a notification's
+// Open, the tray's chats, New Chat…: all of them ChatPanes.open with no tile, or openNew) goes where it says
 test("openPlace: asked, there; else Open chats in's place, a chat with a window of its own brought up there; VS Code, its tab", () => {
   for (const opensIn of ["window", "area"] as const) {
     for (const hasWindow of [false, true]) {
@@ -1118,11 +1115,10 @@ test("Open chats in the chat area: a chat opens in a tile, shown; one in a tile 
   }
 });
 
-// (2026-12-06, the owner: "the default should be open full like vscode and right click offer the other options") The
-// app's default: a click shows the chat in the chat area, in place of the one you were in last (its page says full: the
-// page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open in ▸ Chat area and
-// Chat area, side by side say which, and close its own window once the tile's shown; its Change default… opens Settings
-// there, and what's set there is followed
+// The app's default: a click shows the chat in the chat area, in place of the one you were in last (its page says
+// full: the page's fullTile places it); a chat with a window of its own open comes up there; the menu's Open in ▸
+// Chat area and Chat area, side by side say which, and close its own window once the tile's shown; its Change
+// default… opens Settings there, and what's set there is followed
 test("Open chats in, by default: the chat area in full; the menu's Open in ▸ Chat area, side by side, Change default…", async () => {
   const { surfaces, panes, state, fake } = tileSetup();
   fake.set("chatOpensIn", undefined); // (the default)
@@ -1250,7 +1246,7 @@ test("a tile of a host's chat is told to its host's watcher, once beside its win
   }
 });
 
-// (review, 2026-11-22) live.py says a chat was written up to every 0.4 s while Claude works, and each read of a
+// (2026-11-22) live.py says a chat was written up to every 0.4 s while Claude works, and each read of a
 // host's chat sends ~216 KB there: a tab reads for "wrote" at most once per gap (5 s, or twice its last read),
 // the last change of a burst too; its state changing there still reads at once
 test("a host's tab reads for what was written at most once per gap, and the last change too", async () => {
@@ -1301,7 +1297,7 @@ test("a host's tab reads for what was written at most once per gap, and the last
   }
 });
 
-// (Task 22, the 19c review's ruling) A chat in its own window and in a tile has two panes, but the core reads its
+// A chat in its own window and in a tile has two panes, but the core reads its
 // conversation once while any of its surfaces shows, and both get the same answer: one read for an opening, one for
 // each step it takes, still one with either unseen (the one that shows reads for both), none with neither; seen again,
 // one, asking what it did meanwhile (--away), for the one shown again only. A tile opened beside a window that read it
@@ -1393,8 +1389,7 @@ test("a chat in a tile and in its window is read once for both, while either sho
   }
 });
 
-// (the owner, 2026-12-10: "when it is longer than 120 it got hidden and i need to click on show all to find that thin
-// line") Shown again after more than LIMIT items: pane.py --away reads back to where you left it, and that place wants
+// Shown again after more than LIMIT items: pane.py --away reads back to where you left it, and that place wants
 // the longer read from then on (its answer's stamp is for it), till Latest
 test("a chat shown again after more than the first read's items: read back to where you left it, till Latest", async () => {
   const fake = new FakeHost({ client: "app" });
@@ -1440,7 +1435,7 @@ test("a chat shown again after more than the first read's items: read back to wh
   }
 });
 
-// (the 22 review) Each place keeps its own scroll: a bookmark one of them reaches for (--reach) goes there alone, the
+// Each place keeps its own scroll: a bookmark one of them reaches for (--reach) goes there alone, the
 // other getting the same conversation without where to go, and so does a place that opens after it; Show earlier is
 // read for both, but Latest in one leaves the history the other still shows (each place wants its own length, read at
 // the longest); what a chat did meanwhile (--away) is asked only for a place that shows it
@@ -1706,7 +1701,7 @@ test("what a chat did meanwhile is asked only for a place that shows it", async 
   }
 });
 
-// (the 22 review) A tile the page asks for again (restore: after a lost core, or a page loaded again) is opened if it
+// A tile the page asks for again (restore: after a lost core, or a page loaded again) is opened if it
 // isn't there and left as it is if it is: an ask that crossed the core's loss can come twice, and the second mustn't
 // bring the dashboard's window up or take the keyboard; one you ask for (a drop, Add to the chat area) is brought up
 test("a tile asked for again as a restore isn't brought up when it's there", async () => {
@@ -1728,7 +1723,7 @@ test("a tile asked for again as a restore isn't brought up when it's there", asy
   }
 });
 
-// (the final review) A star from a pane's header (a chat window's, a tile frame's ⋯) reads the Projects tab again, as
+// A star from a pane's header (a chat window's, a tile frame's ⋯) reads the Projects tab again, as
 // one from the dashboard's menu does: ChatPanes tells its hook (DashboardPages sets it), with the chat's host
 test("a pane's Star tells the panes' starred hook, with its chat's host; other acts don't", async () => {
   const { surfaces, state, panes, dispose } = menuSetup();
@@ -1751,7 +1746,7 @@ test("a pane's Star tells the panes' starred hook, with its chat's host; other a
   }
 });
 
-// (the final review) A restore (the page asks for a tile it keeps: a reload while the area is hidden, the core back) is
+// A restore (the page asks for a tile it keeps: a reload while the area is hidden, the core back) is
 // no look at the chat: its Finished line stays and the tile doesn't ask for the keyboard
 test("a tile opened as a restore doesn't mark its chat looked at, nor take the keyboard", async () => {
   const { surfaces, panes, state } = tileSetup();
@@ -1771,7 +1766,7 @@ test("a tile opened as a restore doesn't mark its chat looked at, nor take the k
   }
 });
 
-// (the final review) Rename when the chat's commands can't be read (an SSH host slow, --complete timed out): it says
+// Rename when the chat's commands can't be read (an SSH host slow, --complete timed out): it says
 // that, not that the chat's route can't take /rename, and nothing goes
 test("Rename with the commands unread says they couldn't be read, and sends nothing", async () => {
   const { fake, surfaces, asked, panes, dispose } = menuSetup();
@@ -1790,7 +1785,7 @@ test("Rename with the commands unread says they couldn't be read, and sends noth
   }
 });
 
-// (the security review, SEC-3) A message typed into one of the window's terminals that runs the chat (VS Code's): the
+// A message typed into one of the window's terminals that runs the chat (VS Code's): the
 // chat's state was the last check's, then the paste, 300 ms, and "\r". Claude's permission dialog that came up in
 // between took the "\r" as its Yes. Its session file is read again right before each: nothing typed into a chat
 // that asks now, and no "\r" once it asks, the message left in its prompt
@@ -1829,7 +1824,7 @@ test("a message typed into a chat's terminal never presses Enter on a dialog tha
   }
 });
 
-// (the security review, SEC-1) A prompt the hook relays has no tool use id, one read from the transcript no request:
+// A prompt the hook relays has no tool use id, one read from the transcript no request:
 // shown one way and asked now the other, only their one line could be compared, and two calls share one ("Edit:
 // config.py"). An answer shown for A pressed B's keys, or allowed B's request (with "always"). The key is the exact
 // call (talpy_den.ask_key): an answer goes on only when it's the same; keys only for the tool use shown (--expect).

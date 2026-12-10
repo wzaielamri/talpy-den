@@ -194,7 +194,7 @@ test("this computer hidden: an account it shares with a host shows its usage the
   assert.ok(!labWork.limitsHidden);
   assert.deepEqual([labWork.limits!.windows[0].pct, labWork.limitsFrom], [80, ""], "this computer's newer numbers, on lab");
   assert.ok(shareUsage(status, hosts, "once").hosts[0].result!.groups[0].limitsHidden, "shown: on this computer's, as before");
-  // (review H4) once: this computer's copy has no numbers of its own then, as a host's copy; the status bar's account
+  // once: this computer's copy has no numbers of its own then, as a host's copy; the status bar's account
   // still finds them by its id ("work 80%")
   const here = shown.status!.groups[0];
   assert.deepEqual([here.limits, here.limitsHidden, here.accountLimits?.windows[0].pct], [null, true, 80]);
@@ -212,7 +212,7 @@ test("this computer hidden: its pages get the chats that run alone, with nothing
   const chat = (id: string, extra: Partial<Session>) => ({ sessionId: id, chatId: id, key: id, profileDir: ".claude-work", pid: null, state: "idle", ...extra }) as Session;
   const open = chat("open", { pid: 42 }), busy = chat("busy", { state: "working" }), asks = chat("asks", { state: "waiting" });
   const done = chat("done", { state: "done" }), seen = chat("seen", { state: "done" }), idle = chat("idle", {});
-  // (review H2: a background chat whose turn was broken off, an expired login or a limit a Keep going chat waits out)
+  // (a background chat whose turn was broken off, an expired login or a limit a Keep going chat waits out)
   const cut = chat("cut", { state: "done", stopped: { kind: "login", text: "", at: NOW } as Session["stopped"] });
   const kept = chat("kept", { state: "idle", stopped: { kind: "limit", window: "five_hour", text: "", at: NOW, resetsAt: NOW + 3600_000 } as Session["stopped"] });
   const finished = new Set([".claude-work/done"]);
@@ -224,7 +224,7 @@ test("this computer hidden: its pages get the chats that run alone, with nothing
   assert.equal(dashboardState(state), state, "shown: the state itself");
   const hidden = { ...state, thisComputerHidden: true };
   const sent = dashboardState(hidden);
-  // (review H1, H8: every account stays, personal with no row, so a row's menu and its account tag see both)
+  // (every account stays, personal with no row, so a row's menu and its account tag see both)
   assert.deepEqual(sent.status!.groups.map((g) => [g.id, g.sessions.map((s) => s.chatId)]), [["work", ["open", "done", "cut"]], ["personal", []]]);
   for (const g of sent.status!.groups) assert.deepEqual([g.recent, g.plans, g.memories, g.starred], [[], [], [], []]);
   assert.deepEqual([sent.status!.dismissed, sent.status!.hiddenPlans], [0, 0], "nothing of it to show again");
@@ -232,7 +232,7 @@ test("this computer hidden: its pages get the chats that run alone, with nothing
   assert.equal(sent.hosts, hidden.hosts);
 });
 
-// (review H1) A row that stays under This computer keeps its menu's account items: Share or move… and Move to another
+// A row that stays under This computer keeps its menu's account items: Share or move… and Move to another
 // account… go by the accounts of its machine, which the page still has
 test("this computer hidden: a row's menu still offers Share or move… and Move to another account…", () => {
   const base = demoState(NOW);

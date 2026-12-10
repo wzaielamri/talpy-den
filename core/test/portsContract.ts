@@ -1,5 +1,5 @@
 // What every window's ports do as the core relies on them (ports.ts), and its session as the window runs it
-// (session.ts run), on the worlds a test file makes: in-process (the fakes themselves, as release 1 runs) and
+// (session.ts run), on the worlds a test file makes: in-process (the fakes themselves) and
 // connected (remotePorts in the core, servePorts(fakePorts()) in the window, over connectionPair:
 // remotePorts.test.ts). fakes are what a test drives as the user would, and read what the window was asked; ports
 // are what the core is given; settle() lets what's on its way arrive; serve(session) is the session as the window
@@ -400,7 +400,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
     });
 
     // What the core's Talpy Chat and dashboard tell the window, with what the after-turn replies and Keep going
-    // added (main, 2026-11-22): a reply for when the turn ends that its chat's service refused, with why and when it's
+    // added: a reply for when the turn ends that its chat's service refused, with why and when it's
     // tried again (PaneChat.queued's refused and retryAt, worked out in the core: queuedRetryAt); in the view's state,
     // the queue's refused and refusals, a row whose turn is over while its background work runs (turnOver) and an
     // account's held cap. Only the few fields are compared (never the whole state: a failing diff of it is large)

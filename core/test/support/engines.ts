@@ -2,7 +2,7 @@
 // activate.test.ts home, the app's smoke world), so no test runs the real podman, docker or nerdctl. Every session's
 // dashboard lists this computer's containers as it starts (remote.py --hosts: talpy_den.py list_containers runs each
 // engine on PATH), and the real rootless podman, run with a test's own XDG_RUNTIME_DIR, takes it for a reboot: it
-// runs "system refresh" and leaves a pause process (catatonit) in the owner's systemd user manager, one per runtime
+// runs "system refresh" and leaves a pause process (catatonit) in the user's systemd user manager, one per runtime
 // folder. Each stand-in lists no container, answers --version, refuses anything else (exit 125), and notes each call
 // in log, a line each ("<engine> <arguments>").
 

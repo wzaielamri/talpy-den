@@ -1,6 +1,6 @@
 // The test environment (support/modes.ts testEnvironment) runs no real container engine: every session's dashboard
-// lists this computer's containers as it starts (remote.py --hosts), and the owner's rootless podman, run with a test's
-// own XDG_RUNTIME_DIR, took it for a reboot ("system refresh", a pause process left in the owner's user manager).
+// lists this computer's containers as it starts (remote.py --hosts), and the user's rootless podman, run with a test's
+// own XDG_RUNTIME_DIR, took it for a reboot ("system refresh", a pause process left in the user's systemd manager).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -30,7 +30,7 @@ test("a dashboard's container listing (remote.py --hosts) asks only the stand-in
   assert.deepEqual(fs.readFileSync(log, "utf8").split("\n").filter(Boolean).sort(), [...LISTINGS].sort());
 });
 
-// (the final review) No test reaches the owner's desktop: no display in the environment, and the desktop's programs a
+// No test reaches the user's desktop: no display in the environment, and the desktop's programs a
 // helper could start (xdg-open, VS Code's code, Okular, Konsole, the clipboard's wl-copy and xclip) are the test
 // environment's stand-ins first on PATH, which fail and note they ran (a test that brings its own puts it first)
 test("no display, and the desktop's programs are stand-ins that fail and note they ran", () => {

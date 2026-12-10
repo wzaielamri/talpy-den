@@ -2,7 +2,7 @@
 // answers the core's requests with the window's own HostServices (VS Code: VsCodeHost), and tells the core what
 // changes in the window, so RemoteHost's mirror of it stays current.
 //
-// Order at connect (Task 11): serveHost is built first and answers requests at once, but holds its events till
+// Order at connect: serveHost is built first and answers requests at once, but holds its events till
 // start(). The window sends its hello built from snapshot() and calls start() on the welcome; the core builds
 // RemoteHost from the hello before it welcomes. So nothing that changes between the snapshot and the welcome is
 // lost: it's sent after the hello, in order. Each event carries the values as they were when the change came.

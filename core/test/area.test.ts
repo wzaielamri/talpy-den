@@ -1,6 +1,6 @@
 // The app's chat area (core/src/shared/area.ts): its three views in the order the toolbar's button and Ctrl+B go
 // through them, a layout the app keeps only when it's a whole one, and a tile's key: its chat's host and id, never its
-// name (spec: a chat is its session id).
+// name (a chat is its session id).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -73,7 +73,7 @@ test("tileKey is the chat's host and id, never its name", () => {
   assert.notEqual(tileKey(chat("s-1")), tileKey(chat("s-1", { host: "build-box" })));
 });
 
-// ---------------------------------------------------------------- tiles (Task 19c)
+// ---------------------------------------------------------------- tiles
 
 // What a tile keeps of its chat (validArea, ui.area): its row's key, ids, profile, name and host; never what changes as
 // it runs (its process, state, folder…), which would rewrite the app's state with what's stale the moment it's kept
@@ -88,7 +88,7 @@ function sizesAt(a: AreaState, path: number[]): number[] {
   return (path.reduce<AreaNode>((n, i) => (n as Extract<AreaNode, { split: string }>).children[i], a.root!) as Extract<AreaNode, { split: string }>).sizes;
 }
 
-// (2026-12-06) The app's default for a click (Open chats in: the chat area), as VS Code opens a file in the editor group
+// The app's default for a click (Open chats in: the chat area), as VS Code opens a file in the editor group
 // you were in: in place of the chat of the tile you see whole or were in last, never beside it, so a click never runs
 // out of room; a tile with text you haven't sent keeps its chat
 test("fullTile: an empty area takes it whole; then it takes the place of the active tile's chat; one with a draft keeps it", () => {
@@ -271,11 +271,11 @@ test("a tile's chat Claude moved to a new id is found there, and its tile keeps 
   assert.deepEqual(tilesOf(movedTile(both, tileKey(a), chatRefOf(moved))).map((t) => t.key), [tileKey(chatRefOf(moved))]);
 });
 
-// ---------------------------------------------------------------- the tree of splits (Task 20)
+// ---------------------------------------------------------------- the tree of splits
 
 // A chat dropped in the area, a tile moved, a sash dragged, a tile maximized or expanded: VS Code's editor grid where it
-// does the same (its drop overlay's places, its splitview's sashes, Maximize Group, Expand Editor Group), the spec's
-// rules where it says more (one chat per tile, a drop on a centre swaps, no tile under 280 × 160)
+// does the same (its drop overlay's places, its splitview's sashes, Maximize Group, Expand Editor Group), the app's
+// own rules beyond it (one chat per tile, a drop on a centre swaps, no tile under 280 × 160)
 
 const SIZE = { width: 1200, height: 800 };
 const [A, B, C, D] = [chat("s-a"), chat("s-b"), chat("s-c"), chat("s-d")];
@@ -430,7 +430,7 @@ test("split sizing as VS Code's auto: an even split stays even; else the target 
   near(sizesAt(closeTile(uneven, tileKey(B), SIZE), []), [0.75, 0.25]);
   near(sizesAt(closeTile(uneven, tileKey(A), SIZE), []), [0.75, 0.25]);
   assert.deepEqual(tilesOf(closeTile(uneven, tileKey(A), SIZE)).map((t) => t.key), [tileKey(B), tileKey(C)]);
-  // the review's case: two even tiles, a third dropped on the right one's edge (thirds), the middle closed (halves)
+  // two even tiles, a third dropped on the right one's edge (thirds), the middle closed (halves)
   const dropped = dropChat(two, C, { tile: tileKey(B), edge: "right" }, SIZE).area;
   near(sizesAt(dropped, []), thirds);
   near(sizesAt(closeTile(dropped, tileKey(B), SIZE), []), [0.5, 0.5]);
@@ -674,11 +674,11 @@ test("sashes: one between each two neighbours", () => {
   assert.deepEqual(sashes({ ...layout, maximized: tileKey(B) }, size), []);
 });
 
-// ---------------------------------------------------------------- the frame and the card (Task 21)
+// ---------------------------------------------------------------- the frame and the card
 
-// A tile is the whole Talpy Chat or its card (spec, "The card"): the frame's Show as a Card / Show in Full changes that
+// A tile is the whole Talpy Chat or its card: the frame's Show as a Card / Show in Full changes that
 // one tile's form and nothing else of the layout (its place, its share, the active and maximized ones), kept with it.
-// A chat dropped or added starts full (the spec's: "A newly dropped chat starts full")
+// A chat dropped or added starts full
 test("setCard keeps the tile's place; a dropped chat starts full", () => {
   const two = area(row([0.4, 0.6], keptTile(A), column([0.5, 0.5], keptTile(B), keptTile(C))), { active: tileKey(B), maximized: tileKey(C) });
   const carded = setCard(two, tileKey(B), true);

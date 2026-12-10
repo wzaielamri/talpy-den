@@ -31,7 +31,7 @@ import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
 import { connectionPair } from "./support/pair";
 import { repoPath } from "./support/repo";
 
-// The hello's parts that aren't the host's (the ports', Task 8)
+// The hello's parts that aren't the host's (the ports')
 const PORTS_PART: Pick<WindowHello, "editor" | "chats" | "pages"> = {
   editor: { claudeCodeInstalled: false, localPanelConfigDir: "", localPanelProfileKey: "" }, chats: { openLater: false, sideBar: false, sideShown: false, sideMade: false }, pages: [],
 };
@@ -56,8 +56,8 @@ function settler(win: Connection, core: Connection): () => Promise<void> {
   };
 }
 
-// A window (FakeHost, served) and the core's host of it, joined in the order a VS Code window and the core join
-// (Task 11): serveHost first, the hello from its snapshot, RemoteHost from the hello, then start() (started:
+// A window (FakeHost, served) and the core's host of it, joined in the order a VS Code window and the core join:
+// serveHost first, the hello from its snapshot, RemoteHost from the hello, then start() (started:
 // false leaves that to the test)
 function connect(options: { prepare?: (fake: FakeHost) => void; shared?: SharedState; started?: boolean; client?: "app" } = {}): Connected {
   const fake = options.client === "app" ? new FakeHost({ client: "app", notices: true }) : new FakeHost();

@@ -1,5 +1,5 @@
 // The one-time import (core/src/app/importSettings.ts): every test runs in a temp home with its own XDG folders, so
-// nothing here reads or writes the owner's real Talpy Den, VS Code or Claude files.
+// nothing here reads or writes the real Talpy Den, VS Code or Claude files.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -130,7 +130,7 @@ test("each key is imported once: a key added later is imported then, one set sin
   try {
     w.plasma({ recentChats: 9, chatPets: 2 });
     w.run();
-    // (the owner changes recentChats in the app, Plasma changes again, and a key it didn't have comes)
+    // (the user changes recentChats in the app, Plasma changes again, and a key it didn't have comes)
     const { settings, state } = w.open();
     await settings.update("recentChats", 4);
     await settings.update("chatPets", undefined);
@@ -241,7 +241,7 @@ test("Plasma's defaults that are the app's own write nothing; one that isn't (th
 });
 
 // The widget's phone and shortcut settings (main.xml's phoneWhileAway, phoneFinished, phoneDevice, shortcutGoesToChat,
-// shortcutTalpyChat) waited for release 3b: a start before it took the rest and marked those it took, so the next start
+// shortcutTalpyChat) came later: a start before them took the rest and marked those it took, so the next start
 // takes these, once; the terminal's font and the not-the-app's never
 test("the widget's phone and shortcut settings are taken once the schema has them", async () => {
   const w = world();

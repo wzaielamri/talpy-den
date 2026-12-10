@@ -8,8 +8,8 @@
 //   notifications: none goes over Do Not Disturb. It expires after the time its toast would have (expireMs; 0 never).
 //   Its icon is the app's, by the name the rpm installs it under in hicolor (talpy-den, its desktop file's Icon), when
 //   an icon of that name is in a hicolor folder of the data folders (looked for once, as the first one is shown); else
-//   none (the app run from a checkout, with no rpm installed): a name no icon has shows as a blank page (release 4: the
-//   app's id, org.wzaielamri.talpyden.app, was given, which no icon is named). A notification given an icon of its own
+//   none (the app run from a checkout, with no rpm installed): a name no icon has shows as a blank page (as the app's
+//   id, org.wzaielamri.talpyden.app, once did, which no icon is named). A notification given an icon of its own
 //   (Notice.icon: Talpy in a pose, a picture's path) has it instead, as a file:// URI, as the Plasma widget's
 //   notifications have theirs. Its desktop-entry hint names the desktop file, which the server takes the app's name and
 //   its own small icon from.

@@ -1,4 +1,4 @@
-// The app's windows' places, kept across restarts (release 3b, Task 36; the owner's Q3): where each chat's window was,
+// The app's windows' places, kept across restarts: where each chat's window was,
 // by the chat (its host and id, never its name: two chats of one name each have their own, and a renamed chat keeps
 // its own), and the dashboard's, in the app's state file (ui.places). A place is where KWin had the window (its frame,
 // its screen by name, maximized, full screen, on all desktops or activities, kept above or below: KWin's script tells

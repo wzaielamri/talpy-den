@@ -1,8 +1,8 @@
 // The core service in this process (core/src/service/core.ts CoreService), its windows over a real Unix socket in a
 // private folder of the test's own, its backend a folder of Python stubs (a status that lists one chat, a pane.py
 // that notes what it was asked): what happens to a reply a chat's tab held a moment (sent while Claude works, to be
-// taken back) when its window's session ends. Its window closing takes it along, as release 1's window process
-// did; the core cutting the session off while the window lives (an event it can't send, its stop) sends it at once,
+// taken back) when its window's session ends. Its window closing takes it along, as a window's own session did;
+// the core cutting the session off while the window lives (an event it can't send, its stop) sends it at once,
 // through the backend, and a stop waits for that a bounded time. A chat that may run in the window's own terminal
 // isn't sent to then: one line in the journal says so, never what the reply said. (The process itself, under
 // socket activation: service.test.ts.)
@@ -56,7 +56,7 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>) {
     `    status["errors"] = ["x" * ${MAX_FRAME + 1}]`,
     'sys.stdout.write("\\n@@talpy-den@@" + json.dumps(status) + "\\n")',
   ].join("\n") + "\n");
-  // (its command line, then your words from its stdin: the security review's SEC-9, never in the command line)
+  // (its command line, then your words from its stdin: never in the command line)
   fs.writeFileSync(path.join(code, "pane.py"), [
     "import json, os, sys, time",
     "texts = json.loads(sys.stdin.read()) if '--stdin-texts' in sys.argv else {}",
@@ -189,7 +189,7 @@ test("a held reply whose sending hangs: the stop is done after its bound all the
   w.close();
 });
 
-test("a held reply, then its window closes: it goes with the window, as in release 1", { timeout: 60000 }, async (t) => {
+test("a held reply, then its window closes: it goes with the window", { timeout: 60000 }, async (t) => {
   const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "working" });
   const w = await windowOn(c.socket);
   await held(w, c.row.key as string);

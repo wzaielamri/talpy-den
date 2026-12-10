@@ -112,7 +112,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "titleBar", section: "Appearance", type: "string", default: "own", title: "Title bar", description: "The bar at the top of the app's windows. Talpy Den's own is in its colors, dark in Dark and light in Light, with the window's buttons in it; the desktop's is the one your desktop draws round every window. A window keeps the bar it was opened with: a change shows in each window once you close it and open it again.", enum: ["own", "desktop"], enumLabels: ["Talpy Den's own", "The desktop's"], clients: ["app"] },
   // (the tray's icon: app/src/main/tray.ts; Plain, the panel's text colour as the icons beside it; Colored, the widget's stateColor)
   { key: "trayIcon", section: "Appearance", type: "string", default: "colored", title: "Tray icon", description: "Talpy in the tray. Colored is in the color of what your chats do, as the Plasma widget's icon: blue while Claude works, orange when a chat needs you, green when it's your turn, gray when none runs; Plain is in the panel's text color, as the icons beside it. The badge and the blink are the same in both.", enum: ["colored", "plain"], enumLabels: ["Colored", "Plain"], clients: ["app"] },
-  // (release 3b: the Plasma widget's phone, global shortcut and keyboard answers, in its words; the phones' list, Send a
+  // (the Plasma widget's phone, global shortcut and keyboard answers, in its words; the phones' list, Send a
   // Test and keyboard answers' state are the core's: settingRows.ts)
   { key: "phoneWhileAway", section: "Notifications", type: "boolean", default: false, title: "Phone while away", description: "Send chats that need you to your phone while you're away: once the screen was locked for \"Away minutes\", through KDE Connect. The phone gets them while it's on the same network as this computer (pair it in System Settings → KDE Connect).", clients: ["app"] },
   { key: "phoneFinished", section: "Notifications", type: "boolean", default: false, title: "Phone finished", description: "With \"Phone while away\": chats that finish a turn go to your phone too.", clients: ["app"] },
@@ -151,7 +151,7 @@ function numberBreak(spec: SettingSpec, value: unknown): NumberBreak {
 
 // Why a value isn't one this setting takes, in VS Code's words where its settings editor has some (a number's: its
 // validation, "Value must be a number." … "Value must be less than or equal to 20."), the settings page's check (the
-// final review's 4b Minor 10: the page asks the core, which decides); else problemWith's
+// page asks the core, which decides); else problemWith's
 export function settingProblem(spec: SettingSpec, value: unknown): string | null {
   // (the global shortcut's key: the page's own words under its field, not the log's, which name the setting's id)
   if (spec.key === "shortcutKey" && typeof value === "string") return acceleratorProblem(value);

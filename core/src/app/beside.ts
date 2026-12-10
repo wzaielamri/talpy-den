@@ -1,4 +1,4 @@
-// A chat window beside the dashboard (release 3b, Task 36), as the Plasma widget puts its chat windows beside its popup
+// A chat window beside the dashboard, as the Plasma widget puts its chat windows beside its popup
 // (package/contents/ui/main.qml paneGeometry): on the side with more room, as wide as the chat window wants unless
 // that side has less (never under its smallest width), as tall as the dashboard (its bottom lined up with the
 // dashboard's when the dashboard is in the lower half of its screen, as under a bottom panel), and kept on the

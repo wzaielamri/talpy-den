@@ -125,7 +125,7 @@ const hostsList = (fake: FakeHost, actions: Actions) => async (choose: (items: r
   return listed;
 };
 
-// (review H6, H9) The choice is one for every window: only your own action takes it back, and only where it acts. OK in
+// The choice is one for every window: only your own action takes it back, and only where it acts. OK in
 // a window with no host shown, This computer left as it was, leaves another window's choice alone; unticked there it
 // says why; a host's Disconnect taking the last one off shows it again, not in a Remote-SSH window (its own host shows)
 test("Hide This Computer: the hosts list and Disconnect turn it off only when you take the last host off", async () => {
@@ -317,7 +317,7 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   assert.deepEqual(fake.recorded.messages, []);
 });
 
-// (2026-12-09, the owner: "Clicking enter close it also which is not intuitive") Enter on words the list isn't for yet
+// Enter on words the list isn't for yet
 // searches now, and Find a Chat stays open; Enter on a line that opens nothing (a note), or on none, keeps it open too;
 // Enter on a chat opens it
 test("Find a Chat: Enter on words not searched yet searches now and stays open; on a note too; on a chat it opens it", async (t) => {
@@ -361,7 +361,7 @@ test("Find a Chat: Enter on words not searched yet searches now and stays open; 
   assert.deepEqual(opened.map((o) => [o[0], (o[1] as { sessionId: string }).sessionId, o[2]]), [["openAt", "c1", { words: "parser" }]]);
 });
 
-// (2026-12-09, the owner: does Find a Chat search inside chats?) Claude's replies are searched too, a second pass whose
+// Claude's replies are searched too, a second pass whose
 // chats come after the ones found directly: 3 of them, the rest behind a line; a chat picked opens in Talpy Chat with its
 // find bar on the words, at the reply they're in (its key); where Click opens a terminal, as before
 test("Find a Chat lists chats found in Claude's replies after the others, and opens one at the reply", async (t) => {
@@ -414,7 +414,7 @@ test("Find a Chat lists chats found in Claude's replies after the others, and op
   assert.deepEqual(opened, [], "not in Talpy Chat");
 });
 
-// (2026-12-09 review F14, F17) The search of Claude's replies stops as you type other words or close Find a Chat, and
+// The search of Claude's replies stops as you type other words or close Find a Chat, and
 // its answer coming after is dropped; one coming before its source's chats waits for them; the busy bar stays till it
 // ends; the same words but for spaces or case search nothing again and stop nothing
 test("Find a Chat's search of Claude's replies: stopped as you type on or close, after the chats, busy till it ends", async (t) => {
@@ -485,7 +485,7 @@ test("a running chat found opens where Click opens says, as its row's click does
   assert.equal(opened.length, 1, "Terminal: the chat itself, not Talpy Chat");
 });
 
-// (the owner: "searching is somehow slow") This computer's answer shows as soon as it comes; each SSH host's after it,
+// This computer's answer shows as soon as it comes; each SSH host's after it,
 // as it answers, a line saying it's searching till then; the line with the cursor stays the one it's on
 test("Find a Chat shows this computer's answer at once and each host's as it comes", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -552,7 +552,7 @@ test("VS Code still says a host's plan or memory opens from a window connected t
     "The time it starts, e.g. 14:30. It starts in the background then (or as soon as VS Code or Talpy Den runs again).");
 });
 
-// A chat's colour and Notify me (its menu: Task 17b's chatAct): kept beside its star by jump.py --mark, which is
+// A chat's colour and Notify me (its menu's chatAct): kept beside its star by jump.py --mark, which is
 // given only what changed. They're in this computer's status whatever the chat's host (an SSH host's are kept here,
 // as its star): that's the check asked for after, never the host's
 test("mark: jump.py --mark with the chat's id, its host, and only what changed; this computer's status refreshed", async () => {
@@ -704,7 +704,7 @@ test("a task for later asks its day and time next, in the dialog's folder", asyn
   assert.deepEqual([none.helpers, none.errors.length], [[], 1]);
 });
 
-// No folder known yet (the owner's SSH host with no project folder): the dialog offers its home folder and a folder of
+// No folder known yet (an SSH host with no project folder): the dialog offers its home folder and a folder of
 // your own: chosen in the folder dialog on this computer, typed on a host, where it starts in a terminal there
 test("with no folder known, the dialog offers Home and Choose a folder… (Type a folder… on a host)", async () => {
   const app = setup({ client: "app", hostGroups: [work("lab")] });
@@ -761,7 +761,7 @@ test("the dialog keeps a cancelled task and where it opened last; its options ar
   assert.equal(app.helpers.length, 1, "nothing more started");
 });
 
-// (2026-12-02) Ultracode, right after Max, is an effort a new chat starts with: claude --effort ultracode (Extra high
+// Ultracode, right after Max, is an effort a new chat starts with: claude --effort ultracode (Extra high
 // with ultracode on, as Claude Code takes it), on every way one starts: the app's dialog (Talpy Chat, a terminal, a task
 // with no window, an SSH host's), VS Code's quick pick (its ⚙ line, then the newChatEffort setting); the setting's
 // choices and Plasma's new-chat boxes are the same list
