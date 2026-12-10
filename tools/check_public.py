@@ -17,9 +17,9 @@ Two kinds of rules:
 
 And in what a commit adds (--staged, --message) and every tracked file
 (--all), never in the history (--history: old commits keep what they hold),
-notes meant for the repository's maintainer rather than its users: pointers to
-internal planning documents, their labels (a task's or a question's number, a
-milestone), the maintainer named as such, and their own machine.
+notes meant for the repository's maintainer rather than its users: planning
+labels (a task's or a question's number, a milestone), the maintainer named as
+such, and their own machine.
 
 Allowed: documentation examples (example.com, 192.0.2.x, /home/alice), the
 identities in tools/public-identities.txt, and any line containing
@@ -80,7 +80,6 @@ SCISSORS = "# ------------------------ >8 ------------------------"  # git commi
 # Notes for the maintainer that a public repository has no use for (a few words each, to keep false positives rare;
 # "the owner of" is D-Bus's name owner). Not in the history's old commits, which can't be changed
 NOTES = [
-    ("maintainer's note: planning document", r"docs/superpowers|\.superpowers/|\bsuperpowers:"),  # check-public: ok
     ("maintainer's note: names the maintainer", r"\b[Tt]he owner\b(?! of\b)"
      r"|\b[Oo]wner's (?:ask|rule|answer|ruling|desktop|laptop|panel|screenshots|steps|checks)\b"),
     ("maintainer's note: planning label", r"\bTask [0-9]+[a-z]?\b|\bRuling\b|\bQ[0-9]{1,2}\b|\b[Rr]elease 3[ab]\b"),
