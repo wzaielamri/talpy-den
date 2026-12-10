@@ -21,7 +21,7 @@ import { AppPages } from "../src/main/dashboard";
 import { Log } from "../src/main/log";
 import { ElectronShell } from "../src/main/shell";
 import type { PanelColors } from "../../core/src/platform/linux/panelColors";
-import { AppTray, BREEZE_STATE, GLANCE, GLANCE_MS, menuName, quitApp, startOrExit, stateColor, tintBitmap, trayIconOf, type TrayIconStyle } from "../src/main/tray";
+import { AppTray, BREEZE_STATE, clicksGiveActivation, GLANCE, GLANCE_MS, menuName, quitApp, startOrExit, stateColor, tintBitmap, trayIconOf, type TrayIconStyle } from "../src/main/tray";
 import { badgeFill, badgeFile, BREEZE_BADGE, dimmed, trayBadge, withBadge } from "../src/main/trayBadge";
 import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, StubMenu, type StubMenuItem, Tray } from "./electron-stub";
@@ -1231,4 +1231,21 @@ test("while the icon blinks, the glance waits, and goes on after", () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+// The tray's menu as it's shown: each click (a submenu's too) notes the activation token the tray's host gives with it
+// (pageWindow.ts activationGiven, whose effect is dashboard.test.ts's), then does what it did
+test("the menu shown: each item's click, a submenu's too, does what it did, nothing else changed", () => {
+  const clicked: unknown[][] = [];
+  const items = clicksGiveActivation([
+    { label: "Open Talpy Den", click: (...args: unknown[]) => void clicked.push(["open", ...args]) },
+    { type: "separator" },
+    { label: "More", submenu: [{ label: "Refresh", click: () => void clicked.push(["refresh"]) }, { label: "Talpy", enabled: false }] },
+  ]);
+  assert.deepEqual(items.map((i) => [i.label, i.type, i.enabled]), [["Open Talpy Den", undefined, undefined], [undefined, "separator", undefined], ["More", undefined, undefined]]);
+  (items[0].click as (...a: unknown[]) => void)("item", "window", "event");
+  const more = items[2].submenu as { label?: string; click?: () => void; enabled?: boolean }[];
+  more[0].click!();
+  assert.deepEqual(clicked, [["open", "item", "window", "event"], ["refresh"]]);
+  assert.deepEqual([more[1].label, more[1].enabled, "click" in more[1]], ["Talpy", false, false]);
 });

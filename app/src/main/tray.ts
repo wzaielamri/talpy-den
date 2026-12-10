@@ -35,7 +35,9 @@
 //   account Claude runs on (with two accounts or more). No bold title, no rule and no link (Change the default
 //   account…): a tooltip has none;
 // - a click (StatusNotifierItem's Activate: KDE's left click) brings the dashboard up, as VS Code's item opens the
-//   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup;
+//   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup; it and each menu item's
+//   click note the activation token the tray's host gives with it (pageWindow.ts activationGiven: on GNOME, a window
+//   it brings up comes up where it is);
 // - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items (release 3b): Open Talpy
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
@@ -83,6 +85,7 @@ import type { SessionCall } from "../../../core/src/session";
 import { HIDDEN_NOUNS } from "../../../core/src/shared/model";
 import { type ChatColor, type GameName, type Overall, TALPY_LEVELS, type TalpyLevel } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
+import { activationGiven } from "./pageWindow";
 import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withBadge } from "./trayBadge";
 
 export interface AppTrayOptions {
@@ -170,6 +173,19 @@ export type DashboardToggle = Pick<AppPages, "visible" | "focused" | "hide" | "s
 export function toggleDashboard(pages: DashboardToggle): void {
   if (pages.visible && pages.focused) pages.hide();
   else void pages.show();
+}
+
+// A menu's items, each click first noting the activation token the tray's host gives with it (pageWindow.ts
+// activationGiven: a window brought up by it comes up where it is, on GNOME), its submenus' too
+export function clicksGiveActivation(items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
+  return items.map((item) => {
+    const click = item.click;
+    return {
+      ...item,
+      ...(click ? { click: (...args: Parameters<typeof click>) => { activationGiven(); click(...args); } } : {}),
+      ...(Array.isArray(item.submenu) ? { submenu: clicksGiveActivation(item.submenu) } : {}),
+    };
+  });
 }
 
 // Quit (the tray's; the command menu's, Task 12): the session ends first (its connection closed), then the app quits
@@ -282,7 +298,10 @@ export class AppTray implements WindowPort, Disposable {
     if (this.disposed || this.tray || !this.o.watcher.shown) return;
     this.tray = new Tray(this.picture(this.noneKey(), "none", this.look("none"), undefined, false));
     this.icon = this.noneKey();
-    this.tray.on("click", () => toggleDashboard(this.o.pages));
+    this.tray.on("click", () => {
+      activationGiven();
+      toggleDashboard(this.o.pages);
+    });
     nativeTheme.on("updated", this.themed);
     this.paint();
     this.blink();
@@ -439,7 +458,7 @@ export class AppTray implements WindowPort, Disposable {
                                  view?.menu ?? NO_MENU, this.dark()]);
     if (made === this.menuItems) return;
     this.menuItems = made;
-    this.tray.setContextMenu(Menu.buildFromTemplate(this.menuTemplate(view)));
+    this.tray.setContextMenu(Menu.buildFromTemplate(clicksGiveActivation(this.menuTemplate(view))));
   }
 
   // The menu made again from the view, once the click that marked a check or radio item is done (not from inside it:

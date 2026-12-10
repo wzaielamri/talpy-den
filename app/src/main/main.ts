@@ -92,6 +92,7 @@ import { Log, type LogLevel } from "./log";
 import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
+import { useActivation } from "./pageWindow";
 import { ElectronShell } from "./shell";
 import { AppShortcut, gnomeShortcutKeys, keepGnomeShortcut, shortcutPress } from "./shortcut";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
@@ -145,6 +146,9 @@ if (!app.requestSingleInstanceLock()) {
     // specIn; the settings file and the settings page go by it)
     const desktop: AppDesktop = { gnomeWayland: onWayland() && isGnome(env) };
     const settingsFile = new SettingsFile(settingsPath(env), "app", say("warn"), desktop);
+    // (and its windows: on GNOME with Wayland, one a tray's click brings up comes up where it is, by the activation token
+    // the click gave: pageWindow.ts)
+    useActivation(desktop.gnomeWayland);
     // (the app's colours: your VS Code theme, by the desktop's dark or light or the Color theme setting's Light or Dark,
     // before any window; then each change of any of them)
     const colorMode = () => colorModeOf(settingsFile.get<unknown>("colorTheme", "default"));
