@@ -361,12 +361,13 @@ describe("the strip under a chat's header", () => {
 
   // (the owner, 2026-12-10: "maybe we reduce slightly the gap between the two progress bars of tasks and agents … still have
   // space but maybe less than that") One line under another: 4 px apart, not the view's 8 px between its parts and more
+  // (to the pixel: the runner's fonts put a line's box at fractions of one, 3.9 there)
   test("its lines sit closer to each other than the view's parts, still apart", skip, async () => {
     await show("theme=dark&tasks=1&agents=1&wf=1");
     const gaps = await page.evaluate(() => {
       const strip = [...document.querySelectorAll(".pane-tasks, .pane-workflows")].map((e) => e.getBoundingClientRect());
       const head = document.querySelector(".pane-folder")!.getBoundingClientRect();
-      return { lines: strip.slice(1).map((r, i) => Math.round((r.top - strip[i].bottom) * 10) / 10), head: Math.round(strip[0].top - head.bottom) };
+      return { lines: strip.slice(1).map((r, i) => Math.round(r.top - strip[i].bottom)), head: Math.round(strip[0].top - head.bottom) };
     });
     assert.deepEqual(gaps.lines, [4, 4], "tasks → workflows → agents");
     assert.equal(gaps.head, 10, "under the header as before");
