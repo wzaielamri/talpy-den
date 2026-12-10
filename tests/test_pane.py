@@ -1775,7 +1775,7 @@ class SendTests(SendFixture):
         job = self.home / ".claude-work/jobs/bgjob1/state.json"
         write(job, {"state": "working", "tempo": "idle", "sessionId": SID,
                     "inFlight": {"tasks": 3, "kinds": ["local_bash", "local_agent"]}})
-        ended = [prompt("rerun the checks", self.now - 100), text_reply("Two of six run; I'll check back.", self.now - 90, "m1", "end_turn")]
+        ended = [prompt("rerun the checks", self.now - 100), text_reply("Two of three run; I'll check back.", self.now - 90, "m1", "end_turn")]
         sent = 0
         # idle with its tasks in flight; "busy" with a subagent at work after its turn (Claude Code
         # 2.1.330 says busy then too: the transcript tells, its turn ended); a shell after it

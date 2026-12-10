@@ -998,7 +998,7 @@ class LocalHourTests(Home):
         return range(start, start + hours * week.HOUR_MS, week.BUCKET_MS)
 
     def test_whole_hour_zones_keep_their_keys_across_dst(self):
-        # Berlin and New York leave summer time on 2026-10-25 and 2026-11-01, enter it on 2026-03-29 and 2026-03-08
+        # Paris and New York leave summer time on 2026-10-25 and 2026-11-01, enter it on 2026-03-29 and 2026-03-08
         for name, utc in (("UTC", (2026, 10, 24, 22)), ("Europe/Paris", (2026, 10, 24, 22)),
                           ("Europe/Paris", (2026, 3, 28, 22)), ("America/New_York", (2026, 11, 1, 3)),
                           ("America/New_York", (2026, 3, 8, 4))):
@@ -1081,7 +1081,7 @@ class LocalHourTests(Home):
 class WeekRowClockTests(unittest.TestCase):
     """The Recap's Week view (WeekView.qml) places a time on its day's row by
     that day's own clock, under the hours over the rows: on a day of 25 hours
-    (Berlin, Sun 25 Oct 2026) or 23 (New York, Sun 8 Mar 2026) 18:00 was
+    (Paris, Sun 25 Oct 2026) or 23 (New York, Sun 8 Mar 2026) 18:00 was
     drawn at 17:15 or 18:45 of the other rows."""
 
     def run_qml_functions(self, name, days, script):

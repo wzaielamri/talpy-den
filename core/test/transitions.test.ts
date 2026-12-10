@@ -212,7 +212,7 @@ test("a turn a usage limit or the login broke off isn't finished", () => {
   assert.deepEqual(r.notices.map((n) => [n.session.name, n.kind, n.title]), [["a", "stopped", "a hit the usage limit"],
     ["b", "done", "b finished"], ["c", "waiting", "c needs your input"], ["d", "done", "d finished"],
     ["e", "stopped", "e stopped: the login expired"]]);
-  assert.match(r.notices[0].body, /^You've hit your session limit · resets 4am \(Europe\/Berlin\) · It goes on by itself after the reset · Took 1m/);
+  assert.match(r.notices[0].body, /^You've hit your session limit · resets 4am \(UTC\) · It goes on by itself after the reset · Took 1m/);
   assert.deepEqual(r.petEvents.map((e) => e.kind), ["limit", "done", "waiting", "done", "stopped"]);
   assert.deepEqual(r.finished.map((f) => [f.session.name, f.stop]), [["a", "limit"], ["b", ""], ["d", ""], ["e", "login"]]);
   // a poll later b's and c's limits show: they're said so instead
