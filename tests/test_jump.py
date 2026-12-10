@@ -2778,10 +2778,9 @@ class DesktopHandOffTests(unittest.TestCase):
 
 
 class RemoteComparisonTests(unittest.TestCase):
-    """(2026-12-10, the owner: "we can actually connect to ssh to the server and open diff") jump.py --open-comparison
-    of an SSH host's chat (pane.py --compare made it there; its manifest here names the host): the Talpy Den
-    extension's link, in the VS Code window connected to the host, raised; with none, asked first (as a click on its
-    chat asks), then VS Code opened there in the chat's folder, the link once it's connected."""
+    """jump.py --open-comparison of an SSH host's chat (pane.py --compare made it there; its manifest here names the
+    host): the Talpy Den extension's link, in the VS Code window connected to the host, raised; with none, asked first
+    (as a click on its chat asks), then VS Code opened there in the chat's folder, the link once it's connected."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -2896,7 +2895,7 @@ class MarkTests(unittest.TestCase):
         self.assertFalse((td.state_dir(self.root) / "marks.json").exists())
 
     def test_hold_flags(self):
-        # (Release 4: Mark as done and Snooze, from the core: when it's put aside is noted here)
+        # (Mark as done and Snooze, from the core: when it's put aside is noted here)
         with mock.patch("time.time", return_value=1700000000.0):
             self.assertTrue(self.mark(self.ID, "--hold", "snooze", "--until", "1700003600000", "--said", "0123abcd",
                                       "--ask", "toolu_01X", "--host", "box")["ok"])

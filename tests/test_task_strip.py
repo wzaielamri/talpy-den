@@ -66,7 +66,7 @@ class PlasmaStripTests(unittest.TestCase):
         # (apart from it, in the working color: the call its one running subagent is on)
         self.assertIn('text: "▸ " + pane.agentsDoing', strip)
         self.assertIn('color: root.stateColor("working")', strip)
-        self.assertIn("Icons.plasma.unfolded : Icons.plasma.folded", strip)   # (the folds' arrows, A1)
+        self.assertIn("Icons.plasma.unfolded : Icons.plasma.folded", strip)   # (the folds' arrows)
         self.assertIn("activeFocusOnTab: true", strip)                        # (and the keyboard's)
         self.assertIn("onClicked: pane.toggleStrip()", strip)
         toggle = PANE[PANE.index("function toggleStrip() {"):]

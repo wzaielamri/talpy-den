@@ -906,7 +906,7 @@ for (const width of [380, 500, 900]) for (const seed of [1, 2, 3]) out.far.push(
     while (g.on && s.now() < o2 + 8000) s.tick();
     out.end.endedAfter = s.now() - o2;
 }
-// (the review's: the Run's ← and → do nothing)
+// (the Run's ← and → do nothing)
 {
     const t = new Talpy({});
     const state = { width: 500, px: 200, said: [], saved: [], grows: [], faced: [], asked: [] };
@@ -1017,9 +1017,8 @@ class DigTests(unittest.TestCase):
         cls.r = run_node(DIG)
 
     def test_he_is_happy_digging(self):
-        # (the owner: "make talpy happy when digging", then "with happy opening his eyes, not closing
-        # them": open eyes, an open smile, rosy cheeks; and still so after a minute and more: a game's
-        # pose is held as long as the game is on, not 60 s)
+        # (happy while he digs, his eyes open, not closed: open eyes, an open smile, rosy cheeks; and
+        # still so after a minute and more: a game's pose is held as long as the game is on, not 60 s)
         out = run_node("""
 import { pickGame } from %s;
 const t = new Talpy({});
@@ -1040,7 +1039,7 @@ console.log(JSON.stringify(at));
             self.assertEqual(when, {"state": "run", "eyes": "open", "mouth": "open", "blush": "1", "arms": "scoop", "depth": "out"})
 
     def test_his_words_go_as_play_begins_and_as_a_new_go_starts(self):
-        # (the owner: "Oof!" stayed into the new go, "Let's play!" too long: hushed as the game gets
+        # ("Oof!" stayed into the new go, "Let's play!" too long: hushed as the game gets
         # going, and as a new go starts after a bump)
         out = run_node("""
 import { pickGame } from %s;
@@ -1429,7 +1428,7 @@ class PlasmaRunTests(unittest.TestCase):
             self.assertIn(words, self.pet)
 
     def test_pictures_follow_the_theme(self):
-        # (Review Focus: the theme switched mid-game: every thing's picture drawn again for it)
+        # (the theme switched mid-game: every thing's picture drawn again for it)
         self.assertIn("function onGameDarkChanged() { sprite.relook() }", self.pet)   # (the theme's, or Deep Dig's earth)
         self.assertIn(": strip.darkTheme", self.pet[self.pet.index("readonly property bool gameDark:"):][:200])
         ts = (ROOT / "vscode/webview/pets/pet.ts").read_text()

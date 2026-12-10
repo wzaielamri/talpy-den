@@ -4,7 +4,7 @@ _KEPT_JSON: the accounts' .claude.json, the cache's links.json and the token cac
 own (tools/bench/fake_chats.py --many 60: three accounts, 40 project folders), its folders and account files dated
 an hour back, so what a check keeps is kept (one that changed in the last RACY_NS is read again each time).
 
-The cost itself (a check where nothing changed costs at most 20 ms of CPU, at the owner's scale: 1,200 transcripts)
+The cost itself (a check where nothing changed costs at most 20 ms of CPU, in a large home: 1,200 transcripts)
 is measured in real time, so it runs on its own, as the scroll tests and the app's budgets do:
 TALPY_DEN_REALTIME=1 python3 -m unittest discover -s tests -p test_status_cost.py (docs/development.md)."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)

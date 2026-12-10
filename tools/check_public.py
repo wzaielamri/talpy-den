@@ -15,10 +15,17 @@ Two kinds of rules:
   and every line of .git/info/private-patterns (git never commits that file).
   So this script names nothing personal itself.
 
+And in what a commit adds (--staged, --message) and every tracked file
+(--all), never in the history (--history: old commits keep what they hold),
+notes meant for the repository's maintainer rather than its users: pointers to
+internal planning documents, their labels (a task's or a question's number, a
+milestone), the maintainer named as such, and their own machine.
+
 Allowed: documentation examples (example.com, 192.0.2.x, /home/alice), the
 identities in tools/public-identities.txt, and any line containing
 "check-public: ok". Exit status 1, with one line per finding, when something
-is found; matches are masked so the output can go into CI logs.
+is found; matches are masked so the output can go into CI logs (a note's isn't:
+it names nothing private).
 """
 
 import getpass
@@ -70,6 +77,16 @@ COMMON = {"root", "git", "ubuntu", "admin", "user", "debian", "pi", "localhost",
           "lab", "work", "dev", "prod", "test", "home", "server", "remote", "local", "build", "staging", "backup",
           "desktop", "laptop", "office", "cloud", "box", "gpu", "nas", "web"}
 SCISSORS = "# ------------------------ >8 ------------------------"  # git commit -v: the diff follows it
+# Notes for the maintainer that a public repository has no use for (a few words each, to keep false positives rare;
+# "the owner of" is D-Bus's name owner). Not in the history's old commits, which can't be changed
+NOTES = [
+    ("maintainer's note: planning document", r"docs/superpowers|\.superpowers/|\bsuperpowers:"),  # check-public: ok
+    ("maintainer's note: names the maintainer", r"\b[Tt]he owner\b(?! of\b)"
+     r"|\b[Oo]wner's (?:ask|rule|answer|ruling|desktop|laptop|panel|screenshots|steps|checks)\b"),
+    ("maintainer's note: planning label", r"\bTask [0-9]+[a-z]?\b|\bRuling\b|\bQ[0-9]{1,2}\b|\b[Rr]elease 3[ab]\b"),
+    ("maintainer's note: the maintainer's machine", r"\b[Tt]he laptop\b"),
+]
+NOTE_RES = [(name, re.compile(rx)) for name, rx in NOTES]
 
 
 def mask(text):
@@ -170,6 +187,7 @@ class Checker:
         self.personal = [(s, re.compile(r"(?<![A-Za-z0-9])" + re.escape(s) + r"(?![A-Za-z0-9])", re.I))
                          for s in personal_strings()]
         self.findings = []
+        self.notes = False  # (what a commit adds and the tracked files: not the history, nor a built package's files)
 
     def email_ok(self, email):
         e = email.lower()
@@ -206,17 +224,29 @@ class Checker:
             for m in rx.finditer(line):
                 self.report(where, "personal (from this machine)", m.group(0))
 
-    def check_text(self, label, text):
+    def check_notes(self, where, line):
+        if not self.notes or SKIP_LINE in line:
+            return
+        for name, rx in NOTE_RES:
+            for m in rx.finditer(line):
+                self.report(where, name, m.group(0), masked=False)
+
+    def check_path(self, label):
         self.check_line(label + " (path)", label)
+        self.check_notes(label + " (path)", label)
+
+    def check_text(self, label, text):
+        self.check_path(label)
         for n, line in enumerate(text.splitlines(), 1):
             self.check_line(f"{label}:{n}", line)
+            self.check_notes(f"{label}:{n}", line)
 
     def check_bytes(self, label, data):
         if data.startswith((b"\xff\xfe", b"\xfe\xff")) and Path(label).suffix.lower() not in BINARY_SUFFIXES:
             self.check_text(label, data.decode("utf-16", errors="replace"))  # text, with NULs between its letters
             return
         if Path(label).suffix.lower() in BINARY_SUFFIXES or b"\0" in data[:8192]:
-            self.check_line(label + " (path)", label)
+            self.check_path(label)
             if Path(label).suffix.lower() in {".png", ".gif", ".jpg", ".jpeg", ".webp"}:
                 print(f"note: {label}: image — make sure it only shows demo data", file=sys.stderr)
             return
@@ -226,8 +256,8 @@ class Checker:
         if not self.email_ok(email):
             self.report(label, "commit identity not in tools/public-identities.txt", email)
 
-    def report(self, where, rule, match):
-        self.findings.append(f"{where}: {rule}: {mask(match)}")
+    def report(self, where, rule, match, masked=True):
+        self.findings.append(f"{where}: {rule}: {mask(match) if masked else match}")
 
 
 def git(*args, binary=False):
@@ -241,6 +271,7 @@ def main(argv):
         sys.exit(__doc__.split("\n\n")[1])
     mode = argv[0]
     if mode == "--staged":
+        checker.notes = True
         names = [n for n in git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").split("\0") if n]
         for name in names:
             checker.check_bytes(name, git("show", ":" + name, binary=True))
@@ -254,9 +285,11 @@ def main(argv):
         lines = text.splitlines()
         lines = lines[:lines.index(SCISSORS)] if SCISSORS in lines else lines  # (git drops what follows)
         text = "\n".join(l for l in lines if not l.startswith("#"))
+        checker.notes = True
         checker.check_text("commit message", text)
     elif mode in ("--all", "--history"):
         for m in argv:
+            checker.notes = m == "--all"
             if m == "--all":
                 for name in [n for n in git("ls-files", "-z").split("\0") if n]:
                     path = ROOT / name

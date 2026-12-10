@@ -166,7 +166,7 @@ console.log(JSON.stringify(out));""")
     def test_while_held_nothing_else_moves_it(self):
         # It was petted, then grabbed while the petting went on: the action
         # ending gave the brain its turn, and it dug a burrow in mid-air
-        # (seen on the design page, 2026-10-23). Held, it waits; dropped, it
+        # (2026-10-23). Held, it waits; dropped, it
         # lands and digs in where it landed. (Its depth is taken as the landing
         # ends: a while later its brain may well have taken it out again, at
         # random.)
@@ -265,8 +265,8 @@ console.log(JSON.stringify({ scoot: length('scoot'), dig: length('dig'),
         self.assertIn('react(quick ? "scoot" : "dig", () => dug(run))', pet)
 
     def test_a_chats_pet_ends_up_on_its_spot(self):
-        # (2026-11-02, the user: after another tab and back, the pets stood in the
-        # wrong places) Hidden, the list lost its scroll bar and the stage got
+        # After another tab and back, the pets stood in the wrong places.
+        # Hidden, the list lost its scroll bar and the stage got
         # wider: the pets' spots moved, and their digs waited (nothing moves
         # unseen); shown again, the spots came back to where the pets stood, so
         # digTo dropped the target, and the waiting dig took the big Talpy's
@@ -308,8 +308,8 @@ console.log(JSON.stringify({ scoot: length('scoot'), dig: length('dig'),
         self.assertIn("if (!this.lone) this.homing.restart();\n    if (this.lone && world.playWanted)", vscode)
 
     def test_the_hero_walks_anywhere_on_its_stage_over_the_headline(self):
-        # The user wanted the big Talpy free to go left too, not kept to the
-        # right half clear of the headline: it walks in front of the words
+        # The big Talpy is free to go left too, not kept to the right half
+        # clear of the headline: it walks in front of the words
         pet = (ROOT / "ui/Pet.qml").read_text()
         strip = (ROOT / "ui/PetStrip.qml").read_text()
         gnome = (ROOT.parent.parent / "gnome/extension/ui/pets.js").read_text()
@@ -319,8 +319,8 @@ console.log(JSON.stringify({ scoot: length('scoot'), dig: length('dig'),
         self.assertIn("z: pets.parent.hero ? 2 : 0", strip)
 
     def test_the_pets_stand_in_the_order_of_the_list(self):
-        # The user got confused when the pets stood in the order their chats
-        # came, not in the list's
+        # The pets stand in the list's order, not in the order their chats
+        # came (which was confusing)
         strip = (ROOT / "ui/PetStrip.qml").read_text()
         section = (ROOT / "ui/GroupSection.qml").read_text()
         self.assertIn("order: out.length", section)
@@ -2004,7 +2004,7 @@ class SeveralCopiesTests(unittest.TestCase):
 
 
 class UnderWindowsTests(unittest.TestCase):
-    """On the laptop screen a window over the middle of the dashboard left its
+    """A window over the middle of the dashboard left its
     top and bottom showing: the widget wasn't covered, so its pets went on
     moving under the window, and each of their pictures redrew the whole
     desktop (plasmashell at half a core all day, 2026-11-02). Now windows over
@@ -2210,7 +2210,7 @@ class NewChatTests(unittest.TestCase):
         self.assertTrue("running: pane.shown && pane.chaseUntil > 0 && !(pane.host && pane.hostWatched)" in pane)
 
     def test_a_host_windows_reads_for_what_was_written_are_paced(self):
-        # (review, 2026-11-22) live.py says a chat was written up to every 0.4 s while Claude works, and each
+        # (2026-11-22) live.py says a chat was written up to every 0.4 s while Claude works, and each
         # read sends ~216 KB there and brings ~266 KB back: a window reads for "wrote" at most once per gap
         # (5 s, or twice its last read), the last change of a burst too; its state changing or a request
         # still reads at once
@@ -2228,7 +2228,7 @@ class NewChatTests(unittest.TestCase):
         self.assertTrue("lastReadMs = Date.now() - loadingSince" in pane)
 
     def test_the_watcher_runs_anew_only_for_a_chat_it_doesnt_watch(self):
-        # (review: shown flips at each minimize; each new run kept an ssh channel and a python3 there for up to
+        # (shown flips at each minimize; each new run kept an ssh channel and a python3 there for up to
         # 50 s, toward sshd's MaxSessions) the run on its way goes on while its chats include every one wanted
         hub = (ROOT / "ui/hub/Hub.qml").read_text()
         run = hub[hub.index("function runWatch(host) {"):]
@@ -2237,7 +2237,7 @@ class NewChatTests(unittest.TestCase):
         self.assertTrue("watchRuns[host] = { line: line, at: Date.now(), chats: chats }" in run)
 
     def test_stop_is_made_only_for_a_chat_it_can_stop_and_keeps_the_line_still(self):
-        # Talpy Chat's Stop (A1): its button's QML is read and made only while a chat it can stop
+        # Talpy Chat's Stop: its button's QML is read and made only while a chat it can stop
         # works; the working line is as tall without it (nothing moves when it comes or goes), as
         # wide as the conversation's rows (not under the scroll bar), and a click goes to pane.py
         pane = (ROOT / "ui/ChatPane.qml").read_text()
@@ -2253,7 +2253,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("Icons.plasma.stopTurn", button)
 
     def test_context_left_and_the_turn_so_far_cost_nothing_while_idle(self):
-        # Talpy Chat's header tag (A7) and the working line's "8m 12s · 58 steps" (A8): the turn's QML is
+        # Talpy Chat's header tag and the working line's "8m 12s · 58 steps": the turn's QML is
         # read and made only while a chat works and its turn is known, its one clock ticks each second
         # only while the window shows that tab ("8m 12s · 58 steps"), and both say what VS Code's say
         pane = (ROOT / "ui/ChatPane.qml").read_text()
@@ -2292,7 +2292,7 @@ class NewChatTests(unittest.TestCase):
                                    "                implicitWidth: implicitContentWidth + leftPadding + rightPadding\n"), 3)
 
     def test_the_right_click_menu_is_one_for_the_window_made_on_first_use(self):
-        # Talpy Chat's right-click (6e): EditMenu.qml, read and made the first time the window is
+        # Talpy Chat's right-click: EditMenu.qml, read and made the first time the window is
         # right-clicked (nothing on a window's open path, nothing per message), on the conversation and
         # the reply box; its items name their keys, and Paste takes a picture as Ctrl+V does
         pane = (ROOT / "ui/ChatPane.qml").read_text()
@@ -2317,8 +2317,8 @@ class NewChatTests(unittest.TestCase):
             self.assertIn(f'"{words}"', chat)
 
     def test_times_copy_and_new_below_add_nothing_per_message(self):
-        # Talpy Chat's lines between days (A5), a message's time and Copy on hover (A4, A5) and "↓ Latest" /
-        # "↓ 3 new" (A2): each in a file of its own, read and made only when there's one to show (a day line is the
+        # Talpy Chat's lines between days, a message's time and Copy on hover, and "↓ Latest" /
+        # "↓ 3 new": each in a file of its own, read and made only when there's one to show (a day line is the
         # list's section header, the hovered message's tools one for the list, moved to the one
         # hovered), "Today" moves on with one timer that runs only while the window shows; nothing
         # takes the list's hover from it (no MouseArea); the same words as VS Code's
@@ -2350,7 +2350,7 @@ class NewChatTests(unittest.TestCase):
             self.assertIn(words, shared)
 
     def test_keys_take_no_shortcut_and_the_list_is_made_only_when_shown(self):
-        # Talpy Chat's keys (A10): one table (keys.mjs) for Plasma and VS Code; Plasma takes them at the
+        # Talpy Chat's keys: one table (keys.mjs) for Plasma and VS Code; Plasma takes them at the
         # ShortcutOverride on surface and the reply box (Kirigami gives every button an Alt+letter, so a
         # Shortcut on Alt+A would be one of two), never per message; what they do in a file of its own
         # (PaneKeys.qml) made once the window shows, the ? list (KeysHelp.qml) only while it shows: a
@@ -2391,7 +2391,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("PaneKeys.KEYS", help)
 
     def test_bookmarks_say_the_same_in_plasma_and_vs_code(self):
-        # Talpy Chat's bookmarks (6i) in both front ends: the same words (VS Code's keys come from keys.mjs,
+        # Talpy Chat's bookmarks in both front ends: the same words (VS Code's keys come from keys.mjs,
         # Cmd on a Mac), and nothing of them in VS Code's rows: the steps memo keeps its inputs, the ribbons
         # are one <style> rule (util/ribbons.ts), as Plasma's rows gain only their marks' names
         plasma = "".join((ROOT / "ui" / f).read_text() for f in (
@@ -2427,7 +2427,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("ribbonCss(", chat)
 
     def test_since_you_last_looked_says_the_same_in_plasma_and_vs_code(self):
-        # Since you last looked (6b, A9): one line under the conversation, made only when there's one to
+        # Since you last looked: one line under the conversation, made only when there's one to
         # show (AwayLine.qml: not per message, nothing in the delegate), the same words in both front ends;
         # each read says how far the window showed the chat (--seen), the first one asks (--away) and the
         # watcher waits for it, so it doesn't move what that read is asked against
@@ -2495,7 +2495,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("return recap && recap.at > a.since ? recap.text : \"\";", shared)
 
     def test_new_since_line_is_one_rule_in_both_front_ends(self):
-        # New since … (A9's line in the conversation): above the first item since you last looked, from
+        # New since … (a line in the conversation): above the first item since you last looked, from
         # newsince.mjs's rules in both front ends (vendored to VS Code). Since you last looked's answer puts it
         # where its click goes, the click keeps it there, a message you send, hiding the window or a new chat
         # takes it; seen on a tab once in view 400 ms with the list at rest (a glimpse doesn't count), then one
@@ -2928,7 +2928,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("enabled: from.missing\n        function onFrameSwapped()", line)
 
     def test_bookmarks_are_made_only_when_wanted(self):
-        # Talpy Chat's bookmarks (6i): what they do (Bookmarks.qml, with bookmarks.mjs), their list
+        # Talpy Chat's bookmarks: what they do (Bookmarks.qml, with bookmarks.mjs), their list
         # (BookmarkList.qml) and the tab row's count (BookmarkPill.qml) are files of their own, read and
         # made only for a chat with a bookmark, once you act or while they're listed, so a window opens as
         # quickly; the ribbons (BookmarkFlag.qml) are made on the bookmarked rows only, by Bookmarks.qml;
@@ -3003,7 +3003,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn('i18n("Copied: it\'s further back than the last 2000 steps Talpy Chat shows")', pane)
 
     def test_search_and_folds_are_made_only_when_wanted(self):
-        # Talpy Chat's search (A3) and folds (A6): the find bar (FindBar.qml), its marks (FindMarks.qml,
+        # Talpy Chat's search and folds: the find bar (FindBar.qml), its marks (FindMarks.qml,
         # made on matched rows near the view only), a fold's Show more (FoldMore.qml), find.mjs (read only
         # once a text may be long: FoldHelp.qml) and a step's details (ToolDetail.qml) are files of their
         # own, read and made only when wanted, so a window opens as quickly;
@@ -3044,7 +3044,7 @@ class NewChatTests(unittest.TestCase):
 
     def test_a_window_makes_only_what_its_first_frame_shows(self):
         # Talpy Chat's parts a window's first frame doesn't show are files of their own, read and made only
-        # when they show (each step measures the first window ever against step 0's): the Review tab (then
+        # when they show: the Review tab (then
         # kept), the / and @ list, the asks under the box, the big picture, a waiting message's queue line,
         # a message's pictures, Ctrl+O's turns
         pane = (ROOT / "ui/ChatPane.qml").read_text()
@@ -3060,7 +3060,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("text: pane.commitMessage", (ROOT / "ui/ReviewPage.qml").read_text())
 
     def test_suggested_replies_are_made_only_when_there_are_some(self):
-        # Talpy Chat's chips (B2 + B3): their list and words (ReplyChips.qml) and the grey completion
+        # Talpy Chat's chips: their list and words (ReplyChips.qml) and the grey completion
         # (ReplyGhost.qml) are read and made only while there are some, so a window opens as quickly;
         # nothing is read for them with Suggest replies off; the same rules and words as VS Code's
         pane = (ROOT / "ui/ChatPane.qml").read_text()
@@ -3092,7 +3092,7 @@ class NewChatTests(unittest.TestCase):
         self.assertIn('"suggestReplies"]', (ROOT / "ui/main.qml").read_text())   # (shared with the other copies)
 
     def test_commands_run_as_their_kind_and_their_output_is_made_only_when_there_is_some(self):
-        # Talpy Chat's commands (A12): what one printed is read and made only for a command that
+        # Talpy Chat's commands: what one printed is read and made only for a command that
         # printed something (CommandOutput.qml, with ansi.mjs: every other window opens as quickly);
         # a command for Claude's own panel opens in the chat's terminal (pane.py --type-in), never
         # sent; /permissions opens Talpy Den's tab; one that can't run on this chat is greyed, saying

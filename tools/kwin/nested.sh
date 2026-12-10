@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A KWin of its own, on a session bus of its own, for the KWin checks made by hand (release 3b: Task 33, the app's
-# windows nobody sees; Task 36, their places). Never the owner's KWin, session bus or display.
+# A KWin of its own, on a session bus of its own, for the KWin checks made by hand (the app's windows nobody sees,
+# and their places). Never your own KWin, session bus or display.
 #
 #   tools/kwin/nested.sh [--app] [--x11] [--outputs N] [--keep] [--] command [args…]
 #
@@ -8,12 +8,12 @@
 #   desktop's openers (xdg-open, kde-open, kde-open5, gio, kioclient, kioclient5, notify-send), each noting its call in
 #   stubs.log (a run that calls one fails), a claude that fails, the network's tools and the desktop's other programs
 #   (ssh, curl, kdeconnect-cli, systemctl, …: they refuse, noted in others.log) and the container engines listing no
-#   container (the real rootless podman takes a new runtime folder for a reboot and leaves a pause process in the
-#   owner's user manager); a HOME, XDG folders, TMPDIR and runtime folder
+#   container (the real rootless podman takes a new runtime folder for a reboot and leaves a pause process in your
+#   own user manager); a HOME, XDG folders, TMPDIR and runtime folder
 #   (0700) of the run's own, in a short /tmp folder (a Unix socket's path holds 108 bytes); no DISPLAY or
-#   WAYLAND_DISPLAY of the owner's, and no system bus; core dumps off (prlimit --core=1:1: with the kernel piping
+#   WAYLAND_DISPLAY of yours, and no system bus; core dumps off (prlimit --core=1:1: with the kernel piping
 #   crashes to systemd-coredump, 1 is the limit that keeps one from reaching it, and DrKonqi); its memory capped
-#   (systemd-run --user --scope, the only use of the owner's user manager).
+#   (systemd-run --user --scope, the only use of your user manager).
 # - The bus: dbus-run-session --config-file, with a session bus's config written into the run's folder: its socket
 #   there, EXTERNAL logins, the session bus's policy (dbus-daemon 1.16 refuses every message without one) and no
 #   service folder, so nothing can be started through it (no portal, no KDE Connect, no activity manager). The
@@ -28,14 +28,14 @@
 #   then started by the command itself, with TD_ELECTRON and TD_APP (its binary, the app's folder).
 # - --x11: KWin starts Xwayland too (--xwayland), whose display and Xauthority it gives the programs it starts: one of
 #   them writes both into the run's folder, and the command gets them as TD_X11_DISPLAY and TD_X11_XAUTHORITY (never
-#   guessed from /tmp/.X11-unix, where the owner's displays are too); --app then runs the app on X11 there
+#   guessed from /tmp/.X11-unix, where your own displays are too); --app then runs the app on X11 there
 #   (--ozone-platform=x11), as on KDE's X11 session.
 # - Then the command, in that environment, with TD_NESTED (the run's folder), TD_REPO, TD_KWIN_PID (the nested KWin's,
 #   for its CPU), WAYLAND_DISPLAY and DBUS_SESSION_BUS_ADDRESS (the nested ones) set. It loads its KWin scripts through
 #   gdbus, as the app does (org.kde.kwin.Scripting loadScript, then the script's run). The run ends with it: the app
 #   and KWin ended, then what's left in the run's scope and every process left with its runtime folder, then the folder
 #   removed (with --keep, kept and said).
-# Never eu-stack, gdb or a debugger here, nor on any process of the owner's.
+# Never eu-stack, gdb or a debugger here, nor on any process of yours.
 
 set -euo pipefail
 

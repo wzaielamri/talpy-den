@@ -529,7 +529,7 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn("upgraded and restarted", out.stdout)
         self.assertIn("Widget installed", out.stdout)  # (the widget went on)
 
-    # B12: what an interrupted run left beside the core, and a move into place that fails
+    # What an interrupted run left beside the core, and a move into place that fails
     def test_a_stage_left_by_an_interrupted_run_is_replaced(self):
         env = self.core_env()
         stage = Path(str(self.core) + ".new")
@@ -595,7 +595,7 @@ class InstallTests(unittest.TestCase):
                       "its units: once that's fixed, run ./install.sh --core again.", out.stderr)
         self.assertNotIn("units are in place", out.stderr)
 
-    # B9: node's path and the core's folder go into the unit quoted, \ and " escaped, % and $ doubled (systemd's
+    # Node's path and the core's folder go into the unit quoted, \ and " escaped, % and $ doubled (systemd's
     # specifiers and variables), & kept as it is (bash 5.2's patsub_replacement would put the match there)
     def test_paths_with_spaces_percent_and_ampersand_go_into_the_unit_as_they_are(self):
         env = self.core_env()
@@ -642,7 +642,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn("isn't an absolute path", out.stderr)
         self.assertFalse(self.core.exists())
 
-    # B1: the runtime folder the socket goes in, made earlier with the umask's mode (0755), is made private
+    # The runtime folder the socket goes in, made earlier with the umask's mode (0755), is made private
     def test_core_makes_an_open_runtime_folder_private(self):
         env = self.core_env()
         folder = Path(env["XDG_RUNTIME_DIR"]) / "talpy-den"
@@ -665,7 +665,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(elsewhere.stat().st_mode), 0o755)
         self.assertNotIn("private", out.stdout)
 
-    # B7: a full uninstall goes on to the widget when systemd's user manager isn't there
+    # A full uninstall goes on to the widget when systemd's user manager isn't there
     def test_uninstall_goes_on_when_daemon_reload_fails(self):
         env = self.core_env()
         self.install("--core", env=env)

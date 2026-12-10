@@ -10,7 +10,7 @@ compared with the ones before it. Nothing here is real data.
                                           b0000000-0000-4000-8000-0000000001NN, older
                                           than the three (N at most 99)
     python3 fake_chats.py HOME --many N   and N more of every size over three accounts (the
-                                          status check's cost at the owner's scale,
+                                          status check's cost at a large home's scale,
                                           status_cost.py): ~/.claude, ~/.claude-work and
                                           ~/.claude-home, in 40 project folders, 20 to
                                           400 KB each, ids c0000000-0000-4000-8000-00000000NNNN,
@@ -239,7 +239,7 @@ def make(home, extra=0, many=0):
 def make_many(home, n, before):
     """n transcripts of made-up work over three accounts (MANY_PROFILES: two more beside ~/.claude's), in 40 project
     folders, each 20 to 400 KB, the newest ending before the time before and each one after it older (0.5 to 2.5 hours
-    apart: the 1,200 of the owner's scale span about 100 days). The k-th is the same for any n (a seed of its own), so
+    apart: the 1,200 of a large home span about 100 days). The k-th is the same for any n (a seed of its own), so
     a home of 60 holds the first 60 of one of 1,200. Each account's .claude.json has its login and, as Claude keeps
     them, an entry for each of the 40 folders (trusted, with its last chat's numbers: about 1 KB each)."""
     home = Path(home)

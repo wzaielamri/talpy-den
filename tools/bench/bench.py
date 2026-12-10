@@ -117,7 +117,7 @@ def own_runtime():
 
 
 # (Talpy Chat's scroller asks for its screen's refresh rate, code/screen_rate.py: Plasma's kscreen-doctor, which
-# would ask your desktop. A render's is the bench's own: the owner's screen, eDP-1 at 60.03 a second)
+# would ask your desktop. A render's is the bench's own: a laptop's built-in screen, eDP-1 at 60.03 a second)
 SCREENS = {"outputs": [{"name": "eDP-1", "enabled": True, "connected": True, "currentModeId": "1",
                         "modes": [{"id": "1", "name": "1920x1080@60", "refreshRate": 60.033}]}]}
 _bin = []
@@ -303,7 +303,7 @@ def report_turn(lines, written):
     runs = [d for k, d in lines if k == "turn"]
     ins = [d["in"] - written[d["n"]] for d in runs if "in" in d and d["n"] in written]
     frames = [d["frame"] - written[d["n"]] for d in runs if d.get("frame", -1) > 0 and d["n"] in written]
-    # (Talpy Chat's chips for the reply's question: the frame they're drawn in; none before step 2)
+    # (Talpy Chat's chips for the reply's question: the frame they're drawn in; none in a package without them)
     chips = [d["frame"] - written[d["n"]] for k, d in lines if k == "chips" and d["n"] in written]
     return {"runs": len(runs), "timeouts": sum(1 for d in runs if d.get("timeout")),
             "in_ms": median(ins), "frame_ms": median(frames), "max_frame_ms": round(max(frames), 1) if frames else None,
@@ -542,7 +542,7 @@ def main(argv):
                 keep.mkdir(parents=True)
                 render(s, out, idle_s, keep)
             lines, written, sampler = render(s, out, idle_s, keep)
-            if not lines:   # (another session's render took plasmawindowed: once more, after it)
+            if not lines:   # (another render took plasmawindowed: once more, after it)
                 time.sleep(30)
                 lines, written, sampler = render(s, out, idle_s, keep)
             if keep:

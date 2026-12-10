@@ -2612,7 +2612,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   computer. What depends on it: "Manual" is only a name (an older Claude knows `default`, which Talpy Den
   sends); background Stop checks the version range on the host's `version` and `workerCliVersion`; `ultracode` needs
   2.1.312+; and the prompt rules below (a background chat's session file says `waiting` with
-  `permission prompt` while the hook waits) were checked on this computer's 2.1.31x only.
+  `permission prompt` while the hook waits) were checked only with a local 2.1.31x, not on a host.
   - Used in: talpy_den.py chat_options, bg_stop_known, note_permissions; remote.py status.
   - Check: `ssh HOST claude --version`, then the Sessions items' `jq` reads on the host's files
     (`ssh HOST 'jq -c "{status,waitingFor,version}" ~/.claude*/sessions/*.json'`) while a throwaway chat there
