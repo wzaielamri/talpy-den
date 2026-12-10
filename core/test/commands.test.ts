@@ -62,7 +62,7 @@ test("every command VS Code's palette shows is in the app, with its title and ca
     "talpyDen.chatOpenInEditor": "the app's chats have windows of their own and tiles of the chat area",
     "talpyDen.chatMoveToSideBar": "the app's chats have windows of their own and tiles of the chat area",
   });
-  // the hints of the app's pages name these (Task 6): by these titles, in the command menu and the toolbar's … menu
+  // the hints of the app's pages name these: by these titles, in the command menu and the toolbar's … menu
   assert.equal(byId("talpyDen.toggleDemo").title.startsWith("Toggle Demo Data"), true);
   assert.equal(byId("talpyDen.answerPermissions").title, "Answer Permission Prompts from Talpy Den…");
   assert.equal(byId("talpyDen.switchAccount").title, "Default Claude Account…");
@@ -132,7 +132,7 @@ test("every APP_COMMANDS when parses with when()'s subset", () => {
     const menuWhen = entry?.when?.replace(/^view == talpyDen\.view( && )?/, "") || undefined;
     assert.equal(c.menuWhen, menuWhen, c.id);
     const group = entry?.group;
-    // (the app's own: in no view/title; Switch Dashboard and Chat Area is its toolbar's first button, 3b's layout control)
+    // (the app's own: in no view/title; Switch Dashboard and Chat Area is its toolbar's first button, its layout control)
     if (c.id === "talpyDen.app.switchView") assert.deepEqual([entry, c.toolbar, c.menu, c.icon], [undefined, 0, undefined, "layout-sidebar-left"], c.id);
     else if (group?.startsWith("navigation@")) assert.deepEqual([c.toolbar, c.menu], [Number(group.slice("navigation@".length)), undefined], c.id);
     else assert.deepEqual([c.toolbar, c.menu], [undefined, group], c.id);

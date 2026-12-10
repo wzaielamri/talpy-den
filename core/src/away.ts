@@ -124,7 +124,7 @@ export class AwayTracker {
 }
 
 // Follows this window's use and tells onBack when you come back to it. VS Code's windows share their marks of use
-// (vscode-active.json); the app's session neither writes one nor reads theirs (the Task 4 review's ruling 3): its
+// (vscode-active.json); the app's session neither writes one nor reads theirs: its
 // away is the screen locked, theirs no VS Code window in use, and the app in use (unlocked) mustn't keep VS Code from
 // holding finished chats for its digest
 export class AwayWatch implements Disposable {

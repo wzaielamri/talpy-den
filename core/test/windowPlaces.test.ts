@@ -420,7 +420,7 @@ test("a chat window shown again at once comes back where it was; one opened agai
   assert.deepEqual([dash.moves, chat.moves], [[{ x: 10, y: 20, width: 440, height: 780 }], [at]]);
 });
 
-// ---------------------------------------------------------------- the places the app keeps (Task 36)
+// ---------------------------------------------------------------- the places the app keeps
 
 // A place as the app answers it (and as KWin's script tells it): where a window was
 const where = (frame: Rect, screen = "HDMI-A-1", more: Partial<Where> = {}): Where => ({
@@ -614,7 +614,6 @@ test("a window KWin puts back where it had placed it is put where it was moved a
 // A maximize or a tile after the answered move is yours, even when its corner is where KWin first put the window
 // (ZeroCornered placement, or Smart on an empty screen: a nested KWin 6.8 put the maximized window back at its old
 // frame): the undo check compares the whole frame, and lets go once the window is maximized, tiled or goes elsewhere
-// (Task 36's review)
 test("a maximize after the answered move stays maximized", () => {
   const k = kwin(BOTH);
   const P = { x: 700, y: 200, width: 760, height: 780 };
@@ -641,7 +640,7 @@ test("a maximize after the answered move stays maximized", () => {
 
 // A window that waits for the app's answer is held unseen (opacity 0) till it's where the answer put it: KWin draws a
 // new window where it placed it, on the screen you're on, and the answer comes a few ms later, maybe for another screen
-// (the owner, with two screens: "it first pops on the main screen and quickly changes to the other")
+// (with two screens it showed on the main screen first, then quickly moved to the other)
 test("a window that waits for the app's answer is unseen till it's there; never for longer than HOLD_MS", () => {
   const k = kwin(BOTH);
   const P = where({ x: 2500, y: 120, width: 760, height: 860 });
@@ -720,7 +719,7 @@ test("a window that waits for the app's answer is unseen till it's there; never 
 });
 
 // A place the app kept, on a screen that has changed since (smaller, a panel moved): kept inside the screen's work area
-// and no larger than it, as fitScreen keeps a window on X11 (Task 36's review); the dashboard put back in this KWin by
+// and no larger than it, as fitScreen keeps a window on X11; the dashboard put back in this KWin by
 // the script's own memory keeps a place partly off the screen as you put it (the test above)
 test("a kept place partly past its screen's work area: moved inside it, its size fitted", () => {
   const k = kwin(BOTH);
@@ -736,7 +735,7 @@ test("a kept place partly past its screen's work area: moved inside it, its size
 
 // With the desktop's title bar KWin's frame is larger than the window: the place told has the window's own size too
 // (KWin's clientGeometry), which the app makes the window at: made at its frame's, it grew by its title bar each time
-// it was opened again (Task 36's review)
+// it was opened again
 test("a place told has the window's own size, its title bar left out", () => {
   const k = kwin(BOTH);
   const frame = { x: 1048, y: 120, width: 760, height: 826 };
@@ -776,7 +775,7 @@ test("the app's place on a screen that's gone: KWin places it", () => {
   assert.deepEqual([x11.moves, x11Gone.moves], [[{ x: 300, y: 1036 - 860, width: 760, height: 860 }], []]);
 });
 
-// ---------------------------------------------------------------- who sees the app's windows (Task 33)
+// ---------------------------------------------------------------- who sees the app's windows
 
 type SeenNow = { desktop(w: unknown): Desktop; activity: string; showingDesktop: boolean };
 const { seenOf, covers } = new Function(`${SEEN_JS}\nreturn { seenOf, covers };`)() as {

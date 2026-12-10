@@ -1,5 +1,5 @@
-// A session bus of the test's own: a dbus-daemon with a config written into the test's folder, never the owner's
-// bus (the plan's Global Constraints, "A private bus"). Its config is a session bus's: <type>session</type>, a socket
+// A session bus of the test's own: a dbus-daemon with a config written into the test's folder, never the user's
+// bus. Its config is a session bus's: <type>session</type>, a socket
 // in that folder, EXTERNAL logins, and the session bus's policy (with no policy, dbus-daemon 1.16 refuses every
 // message). It has no <servicedir> and no <standard_session_servicedirs/>, so nothing can be started through it (no
 // portal, no kdeconnect), and it logs nothing to the journal (--nosyslog). It runs in the test's environment (iso's).

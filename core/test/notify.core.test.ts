@@ -95,7 +95,7 @@ test("a leader that closed hands over", () => {
 
 // The core's windows share its one process with each other, and the cache with the in-process VS Code windows of
 // other processes: the core's leading window that closes frees the lead (its process lives on, so its file would
-// keep it), and only its own lead (Task 11's "the core's leading window closes: the in-process window takes over")
+// keep it), and only its own lead (the core's leading window closes: the in-process window takes over)
 test("a leading window's dispose frees the lead, only its own and only once its session has no window left here", () => {
   const [one, two, again] = windowsOfOneProcess("s1", "s2", "s1");
   one.fake.setFocused(true); // (s1 leads)
@@ -230,7 +230,7 @@ test("a window that doesn't lead never touches the lead file as it closes", () =
   two.notifier.dispose();
 });
 
-test("a lead file of release 1 ({pid} only) of another live process keeps its lead", () => {
+test("an old lead file ({pid} only) of another live process keeps its lead", () => {
   const [one] = windowsOfOneProcess("s1");
   fs.mkdirSync(path.dirname(one.lead), { recursive: true });
   fs.writeFileSync(one.lead, JSON.stringify({ pid: process.ppid, at: Date.now() }));
@@ -292,7 +292,7 @@ test("a question with an option named Open: its own Open button opens the chat, 
   notifier.dispose();
 });
 
-// The app and VS Code share one lead (Ruling R3-P2): the lead file says which kind of window leads and whether it's
+// The app and VS Code share one lead: the lead file says which kind of window leads and whether it's
 // focused, and the app's session says it's there (app-notify.json, kept fresh while it runs). A VS Code window nobody
 // looks at leaves the notifications to the app while the app is there (a toast in it is one nobody sees), whichever
 // session hears a change first; the app takes the lead from it. Setups of VS Code alone behave as before.
@@ -475,7 +475,7 @@ test("a window asking while another's unfocused note is written: exactly one not
   }
 });
 
-test("a live lead of release 2 ({pid, session}) beside the app: it keeps the lead, as before", () => {
+test("an older live lead ({pid, session}) beside the app: it keeps the lead, as before", () => {
   const { code, app, file, dispose } = appAndVsCode();
   try {
     fs.writeFileSync(file, JSON.stringify({ pid: process.ppid, session: "older-window", at: Date.now() }));
@@ -549,7 +549,7 @@ test("a window's unfocused note never writes over a claim made while it's writte
   one.notifier.dispose();
 });
 
-// The app's away is the screen locked, VS Code's a window in use (the Task 4 review's ruling 3): the app writes no mark
+// The app's away is the screen locked, VS Code's a window in use: the app writes no mark
 // of use that VS Code's windows read (vscode-active.json), and reads none of theirs
 test("the app's away is its own: VS Code unused for 45 min holds for its digest while the app runs unlocked, and back", () => {
   const { code, app, dispose } = appAndVsCode();

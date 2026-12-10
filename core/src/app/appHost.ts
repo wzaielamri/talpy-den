@@ -27,12 +27,12 @@
 // - The app's commands: what the pages are told of them, the command menu's history and a command run are
 //   appCommands.ts's (AppCommands); runCommand is the app's (commands.ts runAppCommand).
 // - Show Log shows the app's log in the dashboard (its log panel): appLog.ts (AppLogView).
-// - The chat area (Task 19b): kept by area (areaState.ts AreaKeeper) as the dashboard's page says it (appArea: from
+// - The chat area: kept by area (areaState.ts AreaKeeper) as the dashboard's page says it (appArea: from
 //   that page alone), and told to the dashboard's page as it opens; Switch Dashboard and Chat Area (switchView, the
 //   toolbar's first button) moves the view on: the dashboard's page told first, if it's there (it shows the view as its
 //   Ctrl+B does, and lays itself out before the window's resize lands), then kept, which sizes the window (main.ts:
 //   area.onDidChangeView). It never makes the dashboard's window: a page that opens later is told the area as it opens.
-// - The app's colours (Task 23): the theme they follow (theme: followTheme.ts ThemeFollower) goes to each page as it
+// - The app's colours: the theme they follow (theme: followTheme.ts ThemeFollower) goes to each page as it
 //   opens and to every page on each change (appTheme), so the settings page can say which it is.
 // What an app page posts that is the host's comes to receive (the shell routes it here, never to the session).
 

@@ -476,7 +476,7 @@ test("appSettings: to each page as it opens, and to every page after each change
   }
 });
 
-// Keyboard answers (release 3b) are Plasma's global shortcuts: the row is listed on KDE only (the page shows only the
+// Keyboard answers are Plasma's global shortcuts: the row is listed on KDE only (the page shows only the
 // rows it's told). Its value is the desktop's: never sent with the file's (the page asks the session: settingRows.ts),
 // never set, even written into the file by hand, and a page's value for it, or its reset, is refused
 test("a kdeOnly row isn't listed off KDE, and a system row's value isn't sent", async () => {
@@ -508,7 +508,7 @@ test("a kdeOnly row isn't listed off KDE, and a system row's value isn't sent", 
   }
 });
 
-// The app's colours (Task 23: followTheme.ts ThemeFollower): the theme they follow goes to each page as it opens, and to
+// The app's colours (followTheme.ts ThemeFollower): the theme they follow goes to each page as it opens, and to
 // every page on each change, so the settings page says which it is
 test("appTheme: to each page as it opens, and to every page on each change", async () => {
   const shell = new FakeShell();
@@ -925,7 +925,7 @@ test("a dialog answer from a page never reaches the session", () => {
   }
   for (const odd of [null, undefined, "appShow", { type: "appShow", what: "everything" }, { type: "appCommand" }, { type: "appCommand", id: "a", palette: 1 },
     { type: "appForget" }, { type: "appSetting", value: 1 }, { type: "dialogAnswer", id: "1" }, { type: "appArea" }, { type: "appArea", area: "both" },
-    // (a tile's: AppTiles', never the host's, Task 19c)
+    // (a tile's: AppTiles', never the host's)
     { type: "tile", key: "|c-1", m: { type: "ready" } }, { type: "tileView", seen: [], focused: null }, { type: "tileClose", key: "|c-1" }])
     assert.equal(isAppPageMessage(odd), false, JSON.stringify(odd));
 });
@@ -951,7 +951,7 @@ test("environment says the app, with no folders and no remote", () => {
   }
 });
 
-// The chat area's layout and view (Task 19b): kept by the app (AreaKeeper, in its state file) as the dashboard's page
+// The chat area's layout and view: kept by the app (AreaKeeper, in its state file) as the dashboard's page
 // says it; the dashboard's page told it as it opens (before the session's first state), a chat window's never
 test("appArea from the page is kept; the dashboard's page gets it as it opens", async () => {
   const { shell, area, logs, dispose } = setup();

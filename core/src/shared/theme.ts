@@ -1,14 +1,14 @@
-// The app's theme, as its windows, its pages' preload and its settings page take it (Task 23: core/src/app/followTheme.ts
+// The app's theme, as its windows, its pages' preload and its settings page take it (core/src/app/followTheme.ts
 // chooses it from your VS Code theme and the desktop's dark or light). Pure: the preload bundles it.
 
 // The key of a theme's palette in theme.css (html[data-theme="<key>"]): one for each of VS Code's own ten colour themes.
-// "dark" and "light" are Dark Modern's and Light Modern's, as before Task 23 (the dev pages and the fallback use them)
+// "dark" and "light" are Dark Modern's and Light Modern's (the dev pages and the fallback use them)
 export type ThemeKey = "dark-2026" | "light-2026" | "dark-plus" | "light-plus" | "dark" | "light" | "dark-vs" | "light-vs" | "hc-black" | "hc-light";
 
 // A theme's type: its uiTheme in VS Code (vs-dark, vs, hc-black, hc-light)
 export type ThemeKind = "dark" | "light" | "hc-dark" | "hc-light";
 
-// The desktop's mode a theme is chosen for: its dark or light (the owner's rule, and Auto Detect Color Scheme), or its
+// The desktop's mode a theme is chosen for: its dark or light (the app's rule, and Auto Detect Color Scheme), or its
 // high contrast (Auto Detect High Contrast), dark or light, as VS Code's getPreferredColorScheme names them
 export type ThemeScheme = "dark" | "light" | "hc-dark" | "hc-light";
 

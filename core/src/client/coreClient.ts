@@ -1,13 +1,13 @@
 // The window's session (core/src/session.ts), for any kind of client (VS Code's window, the app's): Talpy Den's
-// core's when its socket is there (release 2: the core runs as a background process, core/src/service, started by
-// its systemd socket), else the window's own, run in this process exactly as release 1 ran it (none installed, not
+// core's when its socket is there (the core runs as a background process, core/src/service, started by
+// its systemd socket), else the window's own, run in this process as before there was a core (none installed, not
 // running, refused, unreachable). Users see no difference: the same views, messages, commands, settings,
 // notifications and terminals either way.
 //
 // - The socket is $XDG_RUNTIME_DIR/talpy-den/core.sock (core/src/platform/linux/runtime.ts), only ever reached in
 //   a folder that's the user's own with no group or other bits. There's no other place: no XDG_RUNTIME_DIR, no
 //   core (never one in /tmp). TALPY_DEN_CORE=off in the window's environment: no core, without trying.
-// - connectCore joins the core in Task 7's order: the window's host and ports served first (serveHost,
+// - connectCore joins the core in this order: the window's host and ports served first (serveHost,
 //   servePorts: they answer at once and hold their events), the hello from their snapshots (naming the kind of
 //   client), start() on the welcome. No welcome within timeoutMs, a refusal, a socket missing or refusing: null, at
 //   once where it can be, and one line in the log says why.
@@ -245,7 +245,7 @@ export interface KeptSession extends Session {
 }
 
 export interface KeepOptions extends ConnectOptions {
-  inProcess: () => StartedSession; // the window's own session, as release 1 started it
+  inProcess: () => StartedSession; // the window's own session, run in this process
   // A miss (no core joined, also no socket to try): whether to try once more, once (the app: it restarted its core's
   // unit, when the miss was a core that refused it); told the miss (why, and a core's refusal). Never asked where that
   // can't help (coreSocket's fixable: TALPY_DEN_CORE=off, no XDG_RUNTIME_DIR, a folder that isn't private; env is read
@@ -281,7 +281,7 @@ class Kept implements KeptSession {
   constructor(private readonly options: KeepOptions) {
     const at = coreSocket(options.env);
     if ("why" in at && (!options.afterMiss || !at.fixable)) {
-      // nothing to try: the window's own at once, as release 1 started it
+      // nothing to try: the window's own at once
       options.log(OWN + at.why);
       this.current = Promise.resolve(this.startOwn());
     } else {

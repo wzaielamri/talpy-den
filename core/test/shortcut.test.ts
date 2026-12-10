@@ -1,4 +1,4 @@
-// The app's global shortcut (core/src/app/shortcut.ts, release 3b Task 34): what a press does, as the Plasma widget's
+// The app's global shortcut (core/src/app/shortcut.ts): what a press does, as the Plasma widget's
 // key (main.qml onActivated, goToNextChat; its settings' three choices), and which keys the setting takes (Electron's
 // accelerators, stricter: modifiers, then one key). The app's side (Electron's globalShortcut) is app/test/shortcut.test.ts.
 
@@ -51,7 +51,7 @@ test("the settings file takes no shortcut key Electron's grammar refuses", () =>
   assert.equal(settingProblem(spec, "Ctrl+Alt+Shift+C"), null);
   assert.match(problemWith(spec, 3) ?? "", /must be text/);
   assert.equal(problemWith(specOf("soundDone")!, "Ctrl+"), null, "only the shortcut's key is read as one");
-  // (the getter: unset, Ctrl+Alt+Shift+C, VS Code's key for Go to the Chat That Needs You, Q2; set empty, none)
+  // (the getter: unset, Ctrl+Alt+Shift+C, VS Code's key for Go to the Chat That Needs You; set empty, none)
   const fake = new FakeHost();
   const settings = settingsOf(fake);
   assert.equal(settings.shortcutKey(), "Ctrl+Alt+Shift+C");

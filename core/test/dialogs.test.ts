@@ -563,7 +563,7 @@ test("statusMessage and progress go to the page without waiting for an answer", 
   dialogs.dispose();
 });
 
-// (2026-12-09) Find a Chat in the app: its field in place of the title bar's search box, with no title row; the page
+// Find a Chat in the app: its field in place of the title bar's search box, with no title row; the page
 // is told so (inTitleBar), and the title still comes, to name it to a screen reader; a pick list without it isn't
 test("a pick list in the title bar's place says so to the page, its title kept", async () => {
   const { page, dialogs } = setup();
@@ -589,7 +589,7 @@ test("a dialog message tells itself apart", () => {
   assert.equal(isDialogPageMessage(null), false);
 });
 
-// The core's pages never act on one: a page's dialog* message is its host's (Task 4 keeps it from reaching them)
+// The core's pages never act on one: a page's dialog* message is its host's (kept from reaching them)
 test("a dialog message reaching the dashboard's pages or a chat's pane does nothing", async () => {
   const said: DialogPageMessage[] = [
     { type: "dialogAnswer", id: 1, index: 0 }, { type: "dialogAnswer", id: 1, indices: [0] }, { type: "dialogAnswer", id: 1, value: "x" },

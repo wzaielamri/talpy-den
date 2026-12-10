@@ -109,7 +109,7 @@ export interface ChatPanesPort {
 
 // What a chat's page starts with (shared/pane.ts, where the dashboard's page reads it too: a tile's tileOpen): its tab,
 // local, text size, side by side, font, suggested replies, side questions panel, fresh; tile: the app's chat area's
-// (Task 19c: the chat in a tile of the dashboard's page, not a window of its own)
+// (the chat in a tile of the dashboard's page, not a window of its own)
 export type { ChatPage } from "./shared/pane";
 
 // One chat's page, where the host shows it (VS Code: an editor tab, or Talpy Chat's view in the side bar).

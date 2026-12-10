@@ -28,7 +28,7 @@
 //    else asked: Yes sets the setting startAtLogin (off by default: it says whether the entry is there), then writes
 //    the autostart entry; No unsets the setting (its default, off), then removes the entry. A setting that can't be
 //    written fails the step. The app follows the setting from then on (followStartAtLogin).
-// 7. New versions (the plan's update check: 2.0's packages have no repository), only for the installed app, as 6: on
+// 7. New versions (the update check: the app's packages have no repository), only for the installed app, as 6: on
 //    already (the setting updateCheck), not asked; else asked: Yes sets it, No unsets it (its default, off: off means
 //    never). A setting that can't be written fails the step. The app follows it from then on (updateCheck.ts).
 // 8. The last message: what each step did, and how to undo it (or do it later).
@@ -61,7 +61,7 @@ export interface SetupDeps {
   snippet: string | (() => string); // the status-line snippet's text (dist/core/statusline-snippet.sh), or how to read it
   appUnits: string; // where the rpm puts the core's units: APP_UNITS
   execPath: string; // the app's binary, for the autostart entry
-  imported?: { plasma: number; vscode: number }; // the import's count (Task 13), said in the first message
+  imported?: { plasma: number; vscode: number }; // the import's count, said in the first message
   quitting?: AbortSignal; // aborted as the app quits (before its windows close): the flow ends there
   // whether the usage bars' snippet is wanted (the window's view: its context's talpyDen.usageBarsWanted, from
   // usageBarsWanted; undefined while not known): false, step 3 is skipped unasked

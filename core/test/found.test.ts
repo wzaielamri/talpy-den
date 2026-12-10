@@ -132,7 +132,7 @@ test("Claude's replies: more than listed, a chat found both ways once, a search 
   assert.deepEqual(foundLines([answer(1)], [], new Map(), [failed]).map(text), ["▾ Chats (1)", "chats 0", "warning: Couldn't search Claude's replies: No space left on device"]);
 });
 
-// (2026-12-09 review F12, F13) a search of Claude's replies out of time says the next search goes on, not that it
+// A search of Claude's replies out of time says the next search goes on, not that it
 // failed; and where Claude's replies weren't all searched, "nothing" doesn't claim they were
 test("Claude's replies not all searched yet: a note to search again; nothing found says only what was searched", () => {
   const partial = { ...inReplies(1), partial: true } as FindAnswer;

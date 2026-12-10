@@ -1,4 +1,4 @@
-// The app's global shortcut (release 3b), what the core decides of it: what a press does, as the Plasma widget's key
+// The app's global shortcut, what the core decides of it: what a press does, as the Plasma widget's key
 // (main.qml onActivated and goToNextChat, its settings' three choices: Opens the popup; Goes to the chat that needs
 // you, in its own window; or in Talpy Chat), and which keys the setting Shortcut key takes. The app registers the key
 // with Electron's globalShortcut (app/src/main/shortcut.ts: a key grab on X11; on Wayland the desktop's GlobalShortcuts

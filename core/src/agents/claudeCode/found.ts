@@ -17,7 +17,7 @@ import { hostLabel } from "../../shared/model";
 export type FoundKind = "projects" | "plans" | "memories" | "chats";
 
 // depth: how far in it's drawn: a machine's heading (and a machine still searching) 0; under it, the kinds (0 with no
-// machine headings, this computer alone); what's under a kind one more (the owner, 2026-12-10: "a small indentation")
+// machine headings, this computer alone); what's under a kind one more (a small indentation)
 export type FoundLine = (
   // a heading: picking it folds or unfolds what's under it; level: a machine's (its title the machine, about what it
   // found), a kind of thing found, or the chats found in Claude's replies past the first ones (a line in Chats)

@@ -147,8 +147,8 @@ function dataFolders(icon: boolean): NodeJS.ProcessEnv {
 }
 
 // The icon is the app's by the name it's installed under in hicolor (talpy-den, as the rpm has it); where no icon has
-// that name (the app run from a checkout, no rpm installed), none: a name no icon has shows a blank page (release 4: the
-// app's id was given, which no icon is named)
+// that name (the app run from a checkout, no rpm installed), none: a name no icon has shows a blank page (as the
+// app's id once did, which no icon is named)
 test("the notification's icon is the app's installed one, or none", linuxOnly, async () => {
   assert.equal(await appIcon(dataFolders(true)), "talpy-den");
   assert.equal(await appIcon(dataFolders(false)), "");
@@ -202,7 +202,7 @@ test("the body is escaped and the strings quoted for gdbus", linuxOnly, async ()
   }
 });
 
-// (the security review, SEC-7) A NUL in a chat's name or a command: no program's argument can hold one (gdbus never
+// A NUL in a chat's name or a command: no program's argument can hold one (gdbus never
 // ran: show() threw), nor a D-Bus string (the app's own connection refused it). Control characters show as spaces, as
 // the phone's texts have them (phone.ts plain), but a new line (which this gdbus's log can't hold: not tried here)
 test("control characters in a notification's words show as spaces, and it shows", linuxOnly, async () => {
@@ -219,7 +219,7 @@ test("control characters in a notification's words show as spaces, and it shows"
   }
 });
 
-// Expired isn't dismissed (the Task 4 review's ruling 2): it stays open, as VS Code's toast goes into its notification
+// Expired isn't dismissed: it stays open, as VS Code's toast goes into its notification
 // centre, and its action still answers (the desktop's history); closed by the user or by a program: null
 test("closed: null; expired: still open, and its action still answers", linuxOnly, async () => {
   const stub = stubGdbus();
@@ -415,7 +415,7 @@ test("an id given again: the older one answers null, the newer one keeps its own
   }
 });
 
-// (the security review, SEC-4) The notification server restarting (plasmashell restarted) sends no NotificationClosed
+// The notification server restarting (plasmashell restarted) sends no NotificationClosed
 // for what it showed: Talpy Den's sticky notifications stayed open, the new server gave their ids again, and another
 // program's notification clicked ("0", as notify-send -A gives its first) answered Talpy Den's "Allow once". gdbus
 // monitor says when the name's owner changes: what's open through gdbus answers null then, and a signal kept for a
@@ -837,7 +837,7 @@ test("each way ends a minute after its last notification, a show the other way n
   }
 });
 
-// On a private bus (never the owner's): a notification server of the test's own, which sends a reply as Plasma does,
+// On a private bus (never the real one): a notification server of the test's own, which sends a reply as Plasma does,
 // to the connection that called Notify alone. Its text comes back whole, quotes, backslashes and a new line too; and
 // one a server sends to all (swaync's) is taken too, for the notification open through that connection
 test("an inline reply comes back as its text, whole, from the server to the connection that showed it", { skip: linuxOnly.skip || noDbusDaemon }, async () => {

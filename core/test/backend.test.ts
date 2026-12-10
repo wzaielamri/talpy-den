@@ -162,7 +162,7 @@ test("an action's answer keeps how plan feedback reaches the chat", async () => 
   assert.equal((await backend.action("jump.py", ["something else"])).how, undefined);
 });
 
-// (the security review, SEC-9) Your words (a message, a note, a question's answers, a commit's message) go to pane.py
+// Your words (a message, a note, a question's answers, a commit's message) go to pane.py
 // on its stdin, never in its command line, which every user of the computer can read (/proc/<pid>/cmdline)
 test("pane.py gets your words on its stdin, never in its command line", async () => {
   const code = tempDir("talpy-den-code-");
@@ -269,7 +269,7 @@ test("helperEnv keeps VSCODE_EXTENSIONS and VSCODE_PORTABLE, and drops VS Code's
 });
 
 // Ended by whoever asked (an AbortSignal: HostWatch's run ended for a new one): SIGTERM, then SIGKILL after the grace
-// for a helper that stays, and its answer is what it gave by then (main's side fix: never an AbortError while the
+// for a helper that stays, and its answer is what it gave by then (never an AbortError while the
 // helper still runs)
 test("an aborted helper that ignores SIGTERM is killed after the grace, and answers with what it gave", { skip: !linux && "signals are POSIX" }, async () => {
   const dir = tempDir("talpy-den-abort-");

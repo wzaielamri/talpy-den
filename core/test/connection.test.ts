@@ -526,7 +526,7 @@ test("hello: another build → refused, naming both builds", async () => {
   assert.ok(win.closed && core.closed);
 });
 
-// (the app, release 3's, is the second kind of client: the same protocol, its own client)
+// (the app is the second kind of client: the same protocol, its own client)
 test("hello: an app client is welcomed", async () => {
   const [win, core] = connectionPair();
   const heard = coreHello(core, "b1", 5000);

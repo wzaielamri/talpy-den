@@ -241,7 +241,7 @@ test("the empty chat view offers the window's folders on its machine's default a
   assert.deepEqual(windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).emptyChat.folders, []);
 });
 
-// The tray's menu (Q14): the chats that need you (the one waiting longest first), then those at work, ten at most
+// The tray's menu: the chats that need you (the one waiting longest first), then those at work, ten at most
 test("the tray's chats: the ones that need you, then those at work, ten at most, each with its colour", () => {
   const { settings } = windowSettings();
   const chats = (state: ViewState) => windowView(state, { finished: 0, waiting: 0 }, null, settings, new Set(), []).chats;
@@ -276,7 +276,7 @@ test("the tray's chats: the ones that need you, then those at work, ten at most,
   void c;
 });
 
-// The tray's menu, the Plasma widget's right-click items (Task 26): Show Hidden … Again for each kind with some hidden
+// The tray's menu, the Plasma widget's right-click items: Show Hidden … Again for each kind with some hidden
 // (here or on a host shown), the games with the pets shown and Talpy playful, his level with the pets shown, and the Default Account radios as the widget's defaultChoices (canDefault, two accounts or more, each logged in
 // with a folder of its own; listed when more than one is), never the demo's
 test("the tray's menu: hidden counts, games with pets and playful, accounts only when more than one can be the default", () => {

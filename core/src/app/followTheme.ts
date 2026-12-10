@@ -1,21 +1,21 @@
-// The app's colours follow your VS Code theme (Task 23: the owner's answer to Q10, "follow my VS Code theme", and his
-// ruling of 2026-11-25: the app follows the desktop's dark or light too). Each of VS Code's own ten colour themes has
+// The app's colours follow your VS Code theme, and the desktop's dark or light too.
+// Each of VS Code's own ten colour themes has
 // its palette in theme.css (app/build/themes.ts writes them from an installed VS Code); the theme is chosen from VS
 // Code's settings.json, read only, never written, and the desktop's dark, light or high contrast.
 //
 // The choice (chooseTheme), as VS Code 1.147's theme service decides it (out/vs/workbench/workbench.desktop.main.js, its
 // ThemeConfiguration: getPreferredColorScheme, getColorThemeSettingId and the colorTheme getter; app/test/theme.test.ts
-// reads them there), then the owner's rule:
+// reads them there), then the app's own rule:
 // 1. High contrast: window.autoDetectHighContrast on and the desktop asking for high contrast. Then
 //    workbench.preferredHighContrastColorTheme on a dark desktop, else workbench.preferredHighContrastLightColorTheme.
 // 2. Auto detect: window.autoDetectColorScheme on. Then workbench.preferredDarkColorTheme on a dark desktop, else
 //    workbench.preferredLightColorTheme (getColorThemeSettingId: the setting of the preferred scheme).
-// 3. Else workbench.colorTheme, and (the owner's rule; VS Code keeps one theme whatever the desktop's mode) still by
+// 3. Else workbench.colorTheme, and (the app's own rule; VS Code keeps one theme whatever the desktop's mode) still by
 //    the desktop's dark or light: a theme of the desktop's type as it is; one of the other type, its partner from the
 //    same built-in family (THEME_PARTNERS); one that has no partner (an extension's, or one VS Code doesn't know), the
 //    preferred theme of the desktop's type (workbench.preferredDarkColorTheme or workbench.preferredLightColorTheme).
 // - A setting left out takes VS Code's registered default for it (SETTING_DEFAULTS), as a fresh VS Code does: no
-//   workbench.colorTheme, or no settings file at all, is Dark 2026, or by the owner's rule Light 2026 on a light
+//   workbench.colorTheme, or no settings file at all, is Dark 2026, or by the app's rule Light 2026 on a light
 //   desktop. An id goes through VS Code's renames of old ids first (migrateThemeId), as its findThemeBySettingsId
 //   takes it.
 // - The theme so chosen isn't one of VS Code's own ten (a preferred theme from an extension): VS Code's registered
@@ -23,8 +23,8 @@
 //   too falls back to its default of the type when it can't find the theme.
 // Each AppTheme says how it was chosen (how, scheme, partnerOf, why), for the settings page's line.
 // The desktop is read as VS Code's main process reads it on Linux (desktopOf: high contrast is a dark one).
-// The app's Color theme setting (colorTheme, release 4: the owner's desktop has a dark panel and a light colour scheme,
-// and the app was light): Default, all of the above; Light or Dark, the same choice made for that mode in place of the
+// The app's Color theme setting (colorTheme: a desktop may have a dark panel and a light colour scheme, and the app
+// is light there): Default, all of the above; Light or Dark, the same choice made for that mode in place of the
 // desktop's dark or light (VS Code's theme where it's of that type, else its partner, else the preferred theme of that
 // type, else VS Code's default for it; with Auto Detect Color Scheme on, the preferred theme of that type). High
 // contrast stays the desktop's: asked for, it wins, its light or dark the setting's (AppTheme.forced says which).

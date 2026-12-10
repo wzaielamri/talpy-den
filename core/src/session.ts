@@ -1,6 +1,6 @@
 // A window's session: everything the core runs for one window, started in one call (startSession) and stopped
 // in one (dispose), on the window's host (HostServices) and the ports it gives (SessionPorts). It builds what
-// the VS Code extension's activate built in release 1, in the same order: the backend, the notifier, the
+// the VS Code extension's activate built in-process, in the same order: the backend, the notifier, the
 // dashboard, the account switch, the actions and the accounts, the app's settings page's rows the core fills in
 // (settingRows.ts), the dashboard's pages, the Monday recap, what the
 // window shows outside its pages, Talpy Chat's panes and the watch for other programs' requests to open a chat.
@@ -85,7 +85,7 @@ export interface Session extends Disposable { run(call: SessionCall): Promise<vo
 
 // How a window's session ends. "window closed": its window closed (the other end closed the connection or reset it
 // as its process ended, or VS Code ended the window's own session), and what its chats' tabs held a moment to be
-// taken back goes with it, as the window's own process took it along in release 1. "cut off": its window lives on,
+// taken back goes with it, as when the session ran in the window's own process. "cut off": its window lives on,
 // but the core ended the session (it stops or restarts, or closed the connection itself: a window that reads too
 // slowly, an event it couldn't send, bytes that aren't frames, another failure of the stream), and what they held is
 // sent at once (ChatPanes.dispose)

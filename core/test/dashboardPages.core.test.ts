@@ -407,7 +407,7 @@ test("chatAct answers the page that asked by the act's id; a Star from a project
   assert.deepEqual(page.of("chatActDone").slice(1), [{ type: "chatActDone", id: 8, ok: false }, { type: "chatActDone", id: 9, ok: false }]);
 });
 
-// (the final review) A star from a pane's header reads the Projects tab again too: the pages hook it into the panes
+// A star from a pane's header reads the Projects tab again too: the pages hook it into the panes
 test("a Star from a chat window's or a tile's header reads the Projects tab again", async () => {
   const { pages, receive, page } = setup();
   const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -587,7 +587,7 @@ test("while locked, pages are told they're hidden and checks go on", () => {
   assert.equal(later.posts.length, before, "disposed: told nothing more");
 });
 
-// Add to the chat area and the tiles a page asks for again (Task 19c): openPane { tile: true } opens the chat in a tile
+// Add to the chat area and the tiles a page asks for again: openPane { tile: true } opens the chat in a tile
 // (ChatPanes.open's third parameter), for a chat the core knows. A tile is its chat's id, never its row's key, which
 // changes as the chat runs and ends ("…/chat", "…/recent"): a tile asked again by a key the state lists no more is found
 // by its id; one whose chat the core doesn't know, nothing
@@ -602,12 +602,12 @@ test("openPane with tile opens the chat in a tile, found by its id when its row'
   receive({ type: "openPane", chat: { key: local.key }, tile: true });
   receive({ type: "openPane", chat: { key: local.key } });
   receive({ type: "openPane", chat: { key: local.key }, tab: "review", tile: "yes" });
-  // (no tile asked: undefined, where Open chats in says, as a click on a row; release 4)
+  // (no tile asked: undefined, where Open chats in says, as a click on a row)
   assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, false], [chatRefOf(local), "chat", undefined, false], [chatRefOf(local), "review", undefined, false]]);
   // (a click on its row: no place asked either)
   receive({ type: "open", chat: { key: local.key } });
   assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat"]]);
-  // (a tile the page asks for again: a restore, not brought up if it's there (Task 22); only a tile is one)
+  // (a tile the page asks for again: a restore, not brought up if it's there; only a tile is one)
   receive({ type: "openPane", chat: { key: local.key }, tile: true, restore: true });
   receive({ type: "openPane", chat: { key: local.key }, restore: true });
   assert.deepEqual(opened.splice(0), [[chatRefOf(local), "chat", true, true], [chatRefOf(local), "chat", undefined, false]]);
@@ -622,7 +622,7 @@ test("openPane with tile opens the chat in a tile, found by its id when its row'
   assert.deepEqual(opened, []);
 });
 
-// A tile the layout keeps whose chat no list shows (an older chat, a hidden one, one deleted meanwhile: Task 20's
+// A tile the layout keeps whose chat no list shows (an older chat, a hidden one, one deleted meanwhile: the layout's
 // restore asks for every kept tile) opens by its bare id all the same, as the tile keeps its chat (keptChat): its
 // conversation then says whether it's there (a deleted one's "missing": the page drops it at a restart, else its tile
 // says so with Close). Its account's profile only when it's one the core knows, else this computer's own; never by an

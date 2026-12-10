@@ -1,5 +1,5 @@
-// Talpy Chat's search (Ctrl+F) in the whole chat, not only what its page shows (2026-12-10, the owner: "i would expect
-// it to go beyond the shown messages and go also before"). The page searches what it shows itself (find.mjs findIn);
+// Talpy Chat's search (Ctrl+F) in the whole chat, not only what its page shows: the messages beyond those shown too.
+// The page searches what it shows itself (find.mjs findIn);
 // this finds the matches in what it doesn't: the items before the first one it shows, and, in the past view (where it
 // doesn't show the newest), those after its last. They're read as the past view reads them (pane.py --slice: around
 // where a message is in the file, FIND_PAGE items at a time), searched as the page searches (findIn), and told to the

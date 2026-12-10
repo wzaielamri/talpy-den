@@ -7,7 +7,7 @@
 // answers works or waits. It also watches the chats of the tabs that show
 // there (setChats: --chats), and says which were written ("wrote"): a tab
 // reads its conversation then, not every few seconds in case, each read
-// sending the script there (2026-11-22). Other chats, or unwanted: the run
+// sending the script there. Other chats, or unwanted: the run
 // on its way ends (its ssh too), and with other chats it runs again at once.
 
 import * as crypto from "node:crypto";

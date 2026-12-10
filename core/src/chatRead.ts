@@ -1,7 +1,7 @@
 // A chat's conversation as Talpy Chat reads it (pane.py --conversation), for every place that shows the chat: its own
-// window (VS Code's tab or side bar view, the app's chat window) and, in the app, its tile in the chat area (Task 19c:
-// each a Pane of chatPanes.ts). One read for all of them (Task 22, the 19c review's ruling: "the core reads a chat's
-// conversation once while any of its surfaces is visible, and both surfaces get the same result"):
+// window (VS Code's tab or side bar view, the app's chat window) and, in the app, its tile in the chat area (each
+// a Pane of chatPanes.ts). One read for all of them: the core reads a chat's conversation once while any of its
+// surfaces is visible, and every surface gets the same result:
 // - While any place shows the chat (its page ready, its surface visible), it's read once for each change, and every
 //   place gets that answer: one that doesn't show it now too (its page keeps it, drawn once it's seen), one that opens
 //   after it at once, with no read of its own. While none shows it, nothing is read: no look, no wait.
@@ -10,7 +10,7 @@
 //   same answer; the stamp it has (--if-changed) and how far a window has shown it (--seen) are the chat's.
 // - A bookmark further back than what's shown (--reach) is the place's that asked: its answer's reach (where to go, or
 //   that it's gone) goes to that place alone; the others, and a place that opens later, get the conversation without it
-//   (each keeps its own scroll: the 22 review).
+//   (each keeps its own scroll).
 // - The past view, a place's own: a bookmark further back than the newest LIMIT_MAX items (pane.py's reach says "far"),
 //   or Show earlier past them, shows the items around a message instead (pane.py --slice: read around where it is in
 //   the file, once, as quick for a message 100,000 steps back as for one 100 back), PAST_ABOVE above a bookmark and
@@ -320,7 +320,7 @@ export class ChatRead implements Disposable {
 
   // How often it looks: with the watcher, only for what it can't see, a moment it wasn't running. An SSH host's chat:
   // every minute while its host's watcher says when it's written there (dash.onHostChanged; each read sends the
-  // script there, 2026-11-22), else every 5 s, and every second just after you sent it something, till that shows
+  // script there), else every 5 s, and every second just after you sent it something, till that shows
   // (chaseUntil)
   lookEvery(): number {
     if (this.host) return this.deps.dash.hostWatched?.(this.host, this.chatId) ? 60000 : Date.now() < this.chaseUntil ? 1000 : 5000;

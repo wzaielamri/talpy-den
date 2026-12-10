@@ -1020,7 +1020,7 @@ export class Actions {
           if (line.level === "more") return row;
           // (a machine's heading and each kind's: a line over it, but the first (VS Code's quick pick draws an empty
           // separator as a line over the row under it, as the app does); the app draws it as a heading, so it stands
-          // out from the rows (the owner, 2026-12-10))
+          // out from the rows)
           return [...(at ? [{ label: "", separator: true }] : []), { ...row, heading: line.level === "source" ? 1 : 2 }];
         }
         if ("note" in line) return { label: line.warning ? `$(warning) ${line.note}` : line.note, alwaysShow: true, indent };

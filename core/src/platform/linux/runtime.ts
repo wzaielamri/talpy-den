@@ -1,7 +1,7 @@
 // Where Talpy Den's core listens, and whether that place is private: $XDG_RUNTIME_DIR/talpy-den/core.sock, the
 // systemd user socket unit's (ListenStream=%t/talpy-den/core.sock), in a folder only this user can use. systemd
 // makes the folder (DirectoryMode=0700) and the socket; the core (service/main.ts) refuses to start in a folder
-// that isn't private, and VS Code (Task 11) never connects through one. Neither ever makes it or changes its mode,
+// that isn't private, and VS Code never connects through one. Neither ever makes it or changes its mode,
 // and there's no other place: no XDG_RUNTIME_DIR means no socket, never one in /tmp.
 
 import * as fs from "node:fs";

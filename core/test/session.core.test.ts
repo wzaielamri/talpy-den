@@ -392,7 +392,7 @@ for (const mode of MODES) {
     }
   });
 
-  // (release 4) the app's tray item with Open chats in the chat area: its tile (made and shown), not a window
+  // The app's tray item with Open chats in the chat area: its tile (made and shown), not a window
   test(`${mode}: the app's openChat opens the chat where Open chats in says`, linuxOnly, async () => {
     const world = newWorld("app");
     world.fake.values.set("chatOpensIn", "area");
@@ -409,7 +409,7 @@ for (const mode of MODES) {
     }
   });
 
-  // (the final review) the tray's item names a chat as its menu was built: it's found again in the core's own state, as
+  // The tray's item names a chat as its menu was built: it's found again in the core's own state, as
   // a page's click is (by its row's key, else its id), so a ref gone stale (another name, an old command) isn't acted
   // on; a chat no list has any more opens nothing
   test(`${mode}: openChat acts on the chat as the core knows it now, not on the ref it was given`, linuxOnly, async () => {
@@ -434,7 +434,7 @@ for (const mode of MODES) {
     }
   });
 
-  // (the final review) A pane's header act across the connection too: answered by its id (chatActDone), to that pane
+  // A pane's header act across the connection too: answered by its id (chatActDone), to that pane
   test(`${mode}: a pane's chatAct is answered by its id`, linuxOnly, async () => {
     const world = newWorld();
     const page = world.fakes.pages.open({ ready: true });
@@ -700,7 +700,7 @@ for (const mode of MODES) {
     }
   });
 
-  // The tray's Default Account radios (Task 26): a click makes that account the default, as the widget's Default
+  // The tray's Default Account radios: a click makes that account the default, as the widget's Default
   // Account does (accounts.py --default with its folder), through the account switch, which asks first as the app's
   // Default Claude Account… does; an account gone since the menu was made: nothing; the default one's radio (Electron
   // clicks a radio that's checked already): nothing, as the widget's, neither asked nor said
@@ -731,7 +731,7 @@ for (const mode of MODES) {
     }
   });
 
-  // Talpy's level in the tray's More (Task 26, levels since): the setting talpyLevel, as the … menu's Make Talpy Playful,
+  // Talpy's level in the tray's More: the setting talpyLevel, as the … menu's Make Talpy Playful,
   // Quiet and Still write it; the window's view follows (the tray's menu: no games unless he's playful, the level checked;
   // the context key the menus show by)
   test(`${mode}: setTalpyLevel sets talpyLevel`, linuxOnly, async () => {
@@ -753,7 +753,7 @@ for (const mode of MODES) {
     }
   });
 
-  // Open Usage Page on claude.ai in the tray's More (Task 26): the page, in the browser (the host's link opener)
+  // Open Usage Page on claude.ai in the tray's More: the page, in the browser (the host's link opener)
   test(`${mode}: openUsagePage opens claude.ai's usage page`, linuxOnly, async () => {
     const world = newWorld("app");
     const session = started(world, sessions);

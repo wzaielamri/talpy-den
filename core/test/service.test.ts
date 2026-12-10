@@ -3,7 +3,7 @@
 // (support/coreProcess.ts: support/modes.ts's made-up home with three made-up chats, its own XDG folders, no session
 // bus, a claude that fails first on PATH, and a gdbus of the tests' own first on PATH too: the screen never locked;
 // its monitor ends with its parent). So nothing here reaches the user's systemd, session bus, ~/.claude* or runtime
-// folder: each test has a runtime folder of its own (0700). A window is what VS Code's will be (Task 11):
+// folder: each test has a runtime folder of its own (0700). A window is what VS Code's is:
 // serveHost(FakeHost) and servePorts(fakePorts()) over a real socket, its session through RemoteSession; a raw
 // socket or Connection for the hello's cases. Each activator a test starts (startCore) is stopped (SIGTERM: it ends
 // its core) when the test is done.
@@ -53,7 +53,7 @@ interface Window {
 }
 
 // A window of its own (a FakeHost and fake ports, as setup leaves them) connected to the core at socket, as
-// Task 11's window connects: serveHost and servePorts first, the hello from their snapshots, start() on the welcome
+// a VS Code window connects: serveHost and servePorts first, the hello from their snapshots, start() on the welcome
 // (client: the kind of window it is, VS Code's unless said)
 let windows = 0;
 async function windowOn(socket: string, setup: (fake: FakeHost, fakes: FakePorts) => void = () => undefined, client: ClientKind = "vscode"): Promise<Window> {
@@ -94,7 +94,7 @@ function listed(posts: HostMessage[]): RecentChat[] {
 const withPage = (_fake: FakeHost, fakes: FakePorts) => void fakes.pages.open({ ready: true });
 const chatsListed = (w: Window) => until(() => listed(w.fakes.pages.pages[0].posts).length === 3, 30000);
 
-// The journal has only what Global Constraints allow: none of a chat's words, no chats' paths, no settings
+// The journal has nothing private: none of a chat's words, no chats' paths, no settings
 function privateJournal(journal: string[]): void {
   const text = journal.join("\n");
   for (const secret of [environment.home, "Bench", ".claude", "pythonPath"]) assert.ok(!text.includes(secret), `the journal names ${secret}:\n${text}`);

@@ -1,9 +1,9 @@
-// The app's chat area (spec, "The chat area, colours and the chat menu"): the dashboard's window shows the dashboard,
+// The app's chat area: the dashboard's window shows the dashboard,
 // the chat area beside it, or the chat area alone (either part can be hidden, never both: three views, a fourth can't
-// be). Chats you put there are tiles in a tree of splits, as VS Code's editor grid (Tasks 19c–21 fill it). Pure: the
+// be). Chats you put there are tiles in a tree of splits, as VS Code's editor grid. Pure: the
 // app's core keeps it (app/areaState.ts, the app's state file), the dashboard's page draws it
 // (vscode/webview/area/), and what one says to the other is an AreaState (shared/app.ts appArea).
-// - A tile is its chat's host and id (tileKey), never its name: a chat is its session id (spec, Rename), so two chats
+// - A tile is its chat's host and id (tileKey), never its name: a chat is its session id, so two chats
 //   of one name are two tiles, and a chat renamed keeps its tile.
 // - A layout is kept only when it's a whole one (validArea): a split has two children or more, their shares summing
 //   to 1; one tile per chat; maximized and active name a tile that's there.
@@ -14,10 +14,10 @@ import type { ChatRef, Group, RecentChat, Session, ViewState } from "./types";
 
 export type AreaView = "dashboard" | "both" | "area";
 
-// The views in the order the toolbar's Switch Dashboard and Chat Area and Ctrl+B go through them (Q12)
+// The views in the order the toolbar's Switch Dashboard and Chat Area and Ctrl+B go through them
 export const AREA_VIEWS: readonly AreaView[] = ["dashboard", "both", "area"];
 
-export interface AreaTile { key: string; chat: ChatRef; card: boolean } // card: the chat's card, else the whole Talpy Chat (Task 21)
+export interface AreaTile { key: string; chat: ChatRef; card: boolean } // card: the chat's card, else the whole Talpy Chat
 
 // sizes: each child's share of its split, summing to 1; two children or more
 export type AreaNode = { tile: AreaTile } | { split: "row" | "column"; sizes: number[]; children: AreaNode[] };
@@ -25,7 +25,7 @@ export type AreaNode = { tile: AreaTile } | { split: "row" | "column"; sizes: nu
 // dashWidth: the dashboard's width beside the area (its sash's); maximized, active: a tile's key
 export interface AreaState { v: 1; view: AreaView; dashWidth: number; root: AreaNode | null; maximized: string | null; active: string | null }
 
-// The dashboard alone (as before the area), 440 px wide beside an empty area, the first time (Q13: the dashboard
+// The dashboard alone (as before the area), 440 px wide beside an empty area, the first time (the dashboard
 // window's own first width)
 export const EMPTY_AREA: AreaState = { v: 1, view: "dashboard", dashWidth: 440, root: null, maximized: null, active: null };
 
@@ -36,11 +36,11 @@ export const DASH_MIN = 170;
 // The widest or tallest a window (and so the dashboard in it) is kept: larger than a screen could be
 export const SIZE_MAX = 16384;
 
-// spec: "a tile is at least about 280×160 px"
+// A tile is at least about 280×160 px
 export const TILE_MIN = { width: 280, height: 160 };
 export const AREA_FULL = "There's no room for another tile here: a tile is at least 280 × 160.";
 // A tile's chat that's gone (deleted: its conversation missing while the area runs; or the machine it runs on off the
-// list): the spec's "A tile's chat: it is gone (deleted): the tile says so, with a Close button" (Task 21's words)
+// list): the tile says so, with a Close button
 export const GONE_LINE = "This chat is gone.";
 
 export interface AreaSize { width: number; height: number }
@@ -141,7 +141,7 @@ export function keptChat(chat: ChatRef): ChatRef {
 }
 
 
-// ---------------------------------------------------------------- tiles (Task 19c)
+// ---------------------------------------------------------------- tiles
 
 // The tiles, in reading order: a row's left to right, a column's top to bottom, each split's children in turn
 export function tilesOf(a: AreaState): AreaTile[] {
@@ -362,7 +362,7 @@ export function closeTile(a: AreaState, key: string, size?: AreaSize, recent: re
   };
 }
 
-// ---------------------------------------------------------------- the tree of splits (Task 20)
+// ---------------------------------------------------------------- the tree of splits
 
 // Where a drop goes: into an empty area, or on a tile, on one of its edges (a split on that side) or its centre (the
 // two chats swapped)
@@ -427,7 +427,7 @@ function sharesOf(lengths: readonly number[]): number[] {
   return shares;
 }
 
-// A chat dropped in the area (spec, "Layout"; VS Code's grid where it does the same):
+// A chat dropped in the area (VS Code's grid where it does the same):
 // - into an empty area: it fills it;
 // - on a tile's edge: that tile splits on that side, the two sharing its place half and half (splitAt), refused with
 //   AREA_FULL when either half would be under TILE_MIN at the area's size now (the area as it was);
@@ -775,7 +775,7 @@ export function tileChatOf(state: Pick<ViewState, "status" | "hosts"> | null, ke
   return tileRow(state, key) ?? { key: id, sessionId: id, chatId: id, profileDir: "", name, ...(host ? { host } : {}) };
 }
 
-// ---------------------------------------------------------------- the frame and the card (Task 21)
+// ---------------------------------------------------------------- the frame and the card
 
 // A tile shown as its chat's card, or as the whole Talpy Chat again (its frame's Show as a Card and Show in Full): that
 // tile alone, in its place (nothing else of the layout changes: places, shares, the active and maximized ones), kept
@@ -791,7 +791,7 @@ export function setCard(a: AreaState, key: string, card: boolean): AreaState {
   return { ...a, root: change(a.root) };
 }
 
-// A card's row (spec, "The card": "the dashboard's own row for that chat"): its chat (the tile's key, "<host>|<chat
+// A card's row (the dashboard's own row for that chat): its chat (the tile's key, "<host>|<chat
 // id>": by its host and id, never its name) as state lists it, found as tileRow and Talpy Chat's panes find theirs
 // (findPaneRow: a running chat's row, else its recent or starred line; one Claude moved to a new id under that one),
 // with the account it's under (its group) and its machine (an SSH host's or a container's; none: this computer).

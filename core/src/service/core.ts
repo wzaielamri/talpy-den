@@ -1,5 +1,5 @@
 // Talpy Den's core as a background process (main.ts runs it under systemd's socket activation): each window that
-// connects (VS Code's, Task 11; the app's, release 3) gets a session of its own, release 1's object graph as it is
+// connects (VS Code's, the app's) gets a session of its own, the object graph the extension built in-process as it is
 // (startSession), reaching its window across the connection (RemoteHost, remotePorts; the window's commands through
 // serveSession). What the sessions share: one WorkerPool (the Python workers of the status check), one SharedState
 // per kind of client (what VS Code keeps for every window, globalState; the app's own, never mixed with VS Code's)

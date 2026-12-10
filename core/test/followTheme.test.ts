@@ -1,10 +1,10 @@
 // The app's colours follow your VS Code theme (core/src/app/followTheme.ts): the theme chosen from VS Code's settings
-// and the desktop's dark, light or high contrast, as VS Code's theme service chooses it, with the owner's rule on top
+// and the desktop's dark, light or high contrast, as VS Code's theme service chooses it, with the app's rule on top
 // (with Auto Detect Color Scheme off, the app still follows the desktop's dark or light: a theme of the other type
 // gives its partner, a theme of an extension the preferred theme of the desktop's type), and VS Code's defaults where
 // its settings give none, as a fresh VS Code has them; and ThemeFollower, which reads VS Code's settings.json (read only)
 // and follows it, the desktop, and a VS Code installed meanwhile. Every test runs in a temp home with its own XDG
-// folders: nothing here reads or writes the owner's VS Code settings.
+// folders: nothing here reads or writes the real VS Code settings.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -62,7 +62,7 @@ test('workbench.colorTheme "Dark+": Dark+\'s palette, following VS Code', () => 
   assert.equal(chooseTheme({ "workbench.colorTheme": "Default High Contrast" }, DARK).name, "Dark High Contrast");
 });
 
-// The owner's rule (2026-11-25): the app follows the desktop's dark or light, also with Auto Detect Color Scheme off
+// The app follows the desktop's dark or light, also with Auto Detect Color Scheme off
 test('"Dark+" on a light desktop gives Light+; on a dark desktop, Dark+', () => {
   assert.deepEqual(chooseTheme({ "workbench.colorTheme": "Dark+" }, LIGHT),
     { id: "Light+", key: "light-plus", kind: "light", name: "Light+", how: "partner", scheme: "light", partnerOf: "Dark+" });
@@ -74,7 +74,7 @@ test('"Dark+" on a light desktop gives Light+; on a dark desktop, Dark+', () => 
   assert.deepEqual(picked(chooseTheme({ "workbench.colorTheme": "Visual Studio Light" }, DARK)), { id: "Visual Studio Dark", key: "dark-vs", how: "partner", scheme: "dark" });
 });
 
-// The app's Color theme setting (release 4: the owner's desktop has a dark panel and a light colour scheme): Light or
+// The app's Color theme setting (for a desktop with a dark panel and a light colour scheme): Light or
 // Dark makes the same choice for that mode, whatever the desktop's; Default is the desktop's mode, as before. High
 // contrast stays the desktop's, its light or dark the setting's
 test("Color theme Dark or Light: the same choice for that mode, whatever the desktop's", () => {
@@ -202,7 +202,7 @@ test("the desktop as VS Code reads it on Linux: high contrast is dark", () => {
   assert.deepEqual(desktopOf({ shouldUseDarkColors: false, shouldUseHighContrastColors: true }), HC);
 });
 
-// As a fresh VS Code: workbench.colorTheme's registered default (Dark 2026), and by the owner's rule its partner, Light
+// As a fresh VS Code: workbench.colorTheme's registered default (Dark 2026), and by the app's rule its partner, Light
 // 2026, on a light desktop: VS Code's default theme of the desktop's type
 test("no colorTheme in the file: VS Code's own default theme, for the desktop's type", () => {
   assert.deepEqual(chooseTheme({}, DARK), { id: "Dark 2026", key: "dark-2026", kind: "dark", name: "Dark 2026", how: "default", scheme: "dark" });

@@ -1,8 +1,8 @@
 // The window's side of its session across the connection (the core's side: serveSession.ts): the Session a
 // window's commands run through when its session is the core's. run is answered once the core's run is done, and
 // rejects as it does. Once the connection has closed, a call does nothing, as one after dispose (the session it
-// reached is gone with the core; Task 11 makes the next one). dispose stops the calls; the connection is its
-// owner's to close (Task 11's CoreLink).
+// reached is gone with the core; CoreLink makes the next one). dispose stops the calls; the connection is its
+// owner's to close (coreClient.ts's CoreLink).
 
 import type { Connection } from "../protocol/connection";
 import type { Session, SessionCall } from "../session";

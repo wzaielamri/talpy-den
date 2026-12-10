@@ -1,4 +1,4 @@
-// (2026-11-06) Talpy Chat's watcher of an SSH host or a container (hostWatch.ts):
+// Talpy Chat's watcher of an SSH host or a container (hostWatch.ts):
 // remote.py --watch again and again while it's wanted, what changed handed on,
 // failures backed off, one that couldn't reach the host waiting for its next check.
 
@@ -75,7 +75,7 @@ test("the chats whose prompts only Talpy Den can show: the window that notifies 
   assert.equal(hookedAtWork({ hooked: false, state: "waiting", permission: { answer: "hook" } as never }), true, "the hook for every chat");
 });
 
-// (2026-11-22) The chats of the tabs that show there go along (--chats): it says when one was written ("wrote"),
+// The chats of the tabs that show there go along (--chats): it says when one was written ("wrote"),
 // so a tab reads its conversation then, not every few seconds in case. A chat it doesn't watch yet ends the run on
 // its way (it can't take it in) and it runs again with it at once, which isn't a failure; fewer chats (a tab hidden,
 // minimized) keep the run on its way: each run ended early left an ssh channel and a python3 there behind it

@@ -1,5 +1,5 @@
 // The worlds a session test runs in: a window's host and ports as a test drives them, "in-process" (the session
-// on the fakes themselves, as VS Code runs it in release 1) and "connected" (the session in a core that reaches
+// on the fakes themselves) and "connected" (the session in a core that reaches
 // the window through a connection: RemoteHost and remotePorts there, the fakes served from this side by serveHost
 // and servePorts, the session's calls through RemoteSession and serveSession). In each, fake and fakes are what a
 // test drives and reads, host and ports what startSession is given, serve(session) the session as the window
@@ -79,7 +79,7 @@ export async function helpersEnded(): Promise<void> {
   for (let i = 0; i < 20; i++) await turn(); // (their answers handled)
 }
 
-// The test environment (the plan's Global Constraints), once per test file: a made-up HOME with made-up chats
+// The test environment, once per test file: a made-up HOME with made-up chats
 // (tools/bench/fake_chats.py: three chats of one account, ~/.claude, a fixed seed), its own cache, data, config, state
 // and runtime folders (the runtime one private, 0700, as a real one is), no CLAUDE_CONFIG_DIR, a session bus that isn't
 // there (DBUS_SESSION_BUS_ADDRESS names a socket path nothing listens on), no display (DISPLAY, WAYLAND_DISPLAY and
@@ -89,7 +89,7 @@ export async function helpersEnded(): Promise<void> {
 // for podman, docker and nerdctl that list no container (engines.ts: every session's dashboard lists containers, and
 // the real rootless podman, given a runtime folder of the tests', would take it for a reboot). Set in process.env,
 // since core code still calls os.homedir() in places, so every FakeHost made after it carries the same. Nothing reaches
-// the owner's ~/.claude*, cache or runtime folder, and no real claude runs. Removed once the file's tests are done,
+// the user's ~/.claude*, cache or runtime folder, and no real claude runs. Removed once the file's tests are done,
 // after the helpers they started (ended by pid, if they don't on their own); a test that ran the guard's claude fails
 // the file then.
 export interface TestEnvironment {
@@ -148,7 +148,7 @@ export function testEnvironment(): TestEnvironment {
     SHELL: path.join(root, "login-shell"),
   });
   delete process.env.CLAUDE_CONFIG_DIR;
-  // (no display: nothing a test starts reaches the owner's)
+  // (no display: nothing a test starts reaches the user's)
   for (const name of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) delete process.env[name];
   const ran = () => fs.readFileSync(ranLog, "utf8").split("\n").filter(Boolean);
   const forget = () => fs.writeFileSync(ranLog, "");
@@ -209,7 +209,7 @@ export function sessionWorld(mode: Mode, window?: { fake: FakeHost; fakes: FakeP
   return connectedWorld(fake, fakes);
 }
 
-// The window and the core of a connected world, joined as Task 11's window and Task 9's core join: serveHost and
+// The window and the core of a connected world, joined as a VS Code window and the core join: serveHost and
 // servePorts first, the hello from their snapshots, RemoteHost and remotePorts from the hello, then start(). Joined
 // the first time host or ports is read (as a session starts), so the hello carries the window as the test set it up
 interface Joined { win: Connection; core: Connection; host: RemoteHost; ports: SessionPorts & Disposable; parts: Disposable[] }

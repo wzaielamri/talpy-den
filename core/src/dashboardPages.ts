@@ -225,7 +225,7 @@ export class DashboardPages implements Disposable {
     return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : null;
   }
 
-  // A tile's chat no list shows (an older chat, a hidden one, one deleted meanwhile: Task 20's restore asks for every
+  // A tile's chat no list shows (an older chat, a hidden one, one deleted meanwhile: the restore asks for every
   // tile the layout keeps), by its bare id, as the tile keeps it (keptChat: its ids, its account's profile, its name):
   // its conversation then says whether it's there. Only an id that's one (no path in it), on this computer or a host
   // the core knows; its profile only when it's one of that machine's accounts' (else the machine's own), so a page names
@@ -345,9 +345,9 @@ export class DashboardPages implements Disposable {
         else if (chat) void this.actions.open(chat);
         break;
       case "openPane": {
-        // (tile: in a tile of the app's chat area, Task 19c; one the page shows asked again, the session gone and back,
+        // (tile: in a tile of the app's chat area; one the page shows asked again, the session gone and back,
         // may name a row's key the chat has no more: a tile is its chat's id, so it's found by that; one no list shows,
-        // by its bare id, Task 20)
+        // by its bare id)
         // (restore: a tile the page keeps, asked for again: there already, it isn't brought up. No tile asked (a recent
         // chat's click, a review's button): where Open chats in says, as a click on a row)
         const tile = m.tile === true;

@@ -150,8 +150,8 @@ test("the Recap of one machine: this computer, or a host whose check answered; e
 
 // Hide This Computer: in force only while an SSH host or a container shows; the Recap's All machines are then the
 // hosts shown (--not-here), one machine asked for being one of them. The hosts going another way than by your own
-// action (a setting changed in another window, a failed listing) never turns the choice off: it's only not in force
-// (review H6); the state's flag goes by the hosts it sends, so none before the first syncHosts (review H3)
+// action (a setting changed in another window, a failed listing) never turns the choice off: it's only not in force;
+// the state's flag goes by the hosts it sends, so none before the first syncHosts
 test("this computer hidden: only with a host shown, the Recap without it; the hosts going leave the choice", async () => {
   const { fake, editor, notifier } = setup();
   const asked: string[][] = [];
@@ -324,7 +324,7 @@ test("what finished unseen is cleared once the window has the focus with the vie
 
 // The app's windows: you look at the dashboard only while its own window has the focus. A Talpy Chat window focused
 // with the dashboard open behind it (or on another screen) isn't looking at it: what finishes then counts, and moving
-// between the chat windows doesn't clear it; the dashboard's window focused does (the owner, release 4: no badge)
+// between the chat windows doesn't clear it; the dashboard's window focused does
 test("in the app, a chat window focused with the dashboard open isn't looking at the dashboard", () => {
   const { fake, editor, notifier } = setup();
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
@@ -953,7 +953,7 @@ test("a waiting notification is withdrawn once its chat stops waiting, at the po
 });
 
 // A chat you put aside (Snooze, Mark as done) leaves the notifications, as its hold says: its waiting notification is
-// withdrawn at the poll that sees the hold, though the chat itself still waits (Task 35's ruling)
+// withdrawn at the poll that sees the hold, though the chat itself still waits
 test("a hold put on a waiting chat withdraws its notice at the next poll", async () => {
   const fake = new FakeHost({ client: "app", notices: true });
   fake.answer.notice = () => new Promise(() => undefined); // (open, unanswered)

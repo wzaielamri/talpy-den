@@ -27,7 +27,7 @@ function write(file: string, text: string): void {
 }
 
 // A home of its own (the process's, as the profiles are read from it) with two profiles: ~/.claude with no status
-// line, ~/.claude-work with a status-line script; the window's PATH has a jq that answers, or none
+// line, a second one with a status-line script; the window's PATH has a jq that answers, or none
 function world(o: { jq?: boolean } = {}): { host: FakeHost; home: string; script: string } {
   const env = testEnvironment();
   const home = fs.mkdtempSync(path.join(env.root, "home-"));

@@ -296,7 +296,7 @@ export interface PaneChat {
   // the state its bar and its tile show: a chat you put aside (Mark as done, Snooze) as done or idle, as its row
   // (shared/model.ts shownState); its state stays what it is, so what it asks can still be answered
   shown?: SessionState;
-  reason?: string; // its row's reason (stateClass: a failed chat in the failed colour, as its row; a tile's frame, Task 21)
+  reason?: string; // its row's reason (stateClass: a failed chat in the failed colour, as its row; a tile's frame)
   stateText: string;
   ago?: string; // one no Claude runs (a recent or starred chat): when it was last active, as its dashboard line words it ("1h 0m ago"; a tile's frame)
   stateShort?: string; // the same without how long ("Working"): the header's while the working line says the turn's own time
@@ -430,7 +430,7 @@ export function whereTag(where: ChatWhere, terminalApp = "", account = ""): { ta
 // What a chat's page starts with (webview/chat.tsx's window.CLAUDE_CHAT, in this order): the tab it shows first,
 // whether its chat is this computer's (local), its text size, side by side changes, font and suggested replies as the
 // settings say, the side questions panel as kept (open, its pick, its width beside the chat), and whether it's a new chat (fresh); tile: the app's
-// chat area's (Task 19c: the chat in a tile of the dashboard's page, beside its own window if that's open too), else
+// chat area's (the chat in a tile of the dashboard's page, beside its own window if that's open too), else
 // not there (VS Code's tab, the app's chat window); column: the conversation in a readable column (talpyDen.chatWidth
 // "column"), else not there (it fills the view); still: Talpy still (talpyDen.talpyLevel "still": his working line's
 // glyph shows his state without moving), else not there; kept: where its page was as the chat moved to another place
@@ -530,7 +530,7 @@ export type PaneHostMessage =
   | { type: "agentShow"; agentId: string } // open the agent panel on that subagent (the dashboard's, a card's Open its chat)
   | ({ type: "findWords" } & ChatFind) // its find bar open on these words, at that match (a chat Find a Chat found)
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
-  // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both, Task 19c;
+  // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both;
   // never the core's, AppChats passes it on)
   | { type: "draftChanged"; text: string }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)
@@ -613,7 +613,7 @@ export type PaneMessage =
   | { type: "hideReply"; text: string } // a chip's Don't suggest this
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
   // (the app's: what's in its box, 150 ms after the last key, at once on a send or a clear, for the chat's other place:
-  // its window, its tile. AppChats passes it on, never to the core: Task 19c)
+  // its window, its tile. AppChats passes it on, never to the core)
   | { type: "draftChanged"; text: string }
   // (VS Code's: where the page is now, as it changes: its box, its tab, its place in the conversation. Its surface keeps it,
   // for the page it loads in another place: never the core's, chatPane.ts)
@@ -1422,7 +1422,7 @@ export function lastReply(items: readonly PaneItem[]): PaneItem | null {
   return null;
 }
 
-// A card's last lines (Task 21; spec, "The card": "the last few lines of the chat (usually Claude's latest reply)"):
+// A card's last lines (the last few lines of the chat, usually Claude's latest reply):
 // Claude's last reply (lastReply) as plain text (its Markdown's marks and fences out, as find.mjs reads it: plainOf),
 // its last CARD_LINES lines with words in them, "… " before the first of them when there were more. "": no reply yet
 export const CARD_LINES = 4;
