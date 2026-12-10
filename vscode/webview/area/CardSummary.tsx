@@ -1,5 +1,5 @@
-// A chat area card's summary, under its row (chat/ChatView.tsx's card; release 4, the owner: the card's last lines "feel
-// like just copied text"): the conversation's last exchange as Talpy Chat draws it, small, and what the chat does now.
+// A chat area card's summary, under its row (chat/ChatView.tsx's card): the conversation's last exchange as Talpy Chat
+// draws it, small, and what the chat does now.
 // - Your last message: one line, small and muted, after the › of yours (its whole text its tooltip).
 // - Claude's last reply: its Markdown rendered as in the chat (headings, lists, code, bold, links: util/markdown.tsx, no
 //   Copy buttons), after Claude's dot, from its start, in the room the card has; more than fits fades out at the foot

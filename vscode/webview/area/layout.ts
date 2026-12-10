@@ -11,10 +11,10 @@
 //     window shrinking ends at it;
 //   - to "area": the area takes the window as it is.
 //   The switch ends when the window's resize lands; at once when the app says the window won't resize for it
-//   (the app's viewSwitchFixed: a maximized window keeps its size, its AppPages.setView knows; the final review's 4a Minor 6);
+//   (the app's viewSwitchFixed: a maximized window keeps its size, its AppPages.setView knows);
 //   else after SWITCH_WAIT_MS where none comes (a window manager may refuse it): then the layout is the window's as it is.
 // - The dashboard's sash dragged: its width as the drag has it, whatever else changes the layout meanwhile (a tile
-//   opened, a restore dropping one; 4a Minor 8).
+//   opened, a restore dropping one).
 
 import { areaMinWidth, type AreaState, type AreaView, DASH_MIN, SIZE_MAX } from "../../../core/src/shared/area";
 
@@ -54,7 +54,7 @@ export interface ViewLayout {
 // window's width as the page last saw each view at rest (the app keeps each view's size).
 // - to the dashboard alone: once the window is no wider than the dashboard's column was, or than the dashboard alone was;
 //   the dashboard alone never seen at rest yet (the first such switch since the page began), once the window shrinks
-//   from where it began, when no switch was under way then (19b/20's deferred item: else a window the dashboard alone
+//   from where it began, when no switch was under way then (else a window the dashboard alone
 //   had wider than its column held the switch the whole SWITCH_WAIT_MS, then snapped);
 // - to both: once the window is as wide as both was;
 // - to the area alone: any (the area takes the window as it is).

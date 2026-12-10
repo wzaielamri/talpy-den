@@ -131,7 +131,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
       s.changed();
     };
     document.addEventListener("pointerdown", onPointer, true);
-    // Its focus gone: the window's, or to another element of the page (the final review's 4b Minor 2): dismissed, as
+    // Its focus gone: the window's, or to another element of the page: dismissed, as
     // VS Code's quick input hides when its focus tracker blurs (QuickInputController: `ee.onDidBlur(() => { !ui.
     // ignoreFocusOut && !options.ignoreFocusOut() && this.hide(1) })`, workbench.quickOpen.closeOnFocusLost on by
     // default); not with ignoreFocusOut, nor under a modal message (which takes the keyboard from it)

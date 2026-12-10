@@ -3,7 +3,7 @@
 // aria-atomic) and two status regions (aria-live polite, aria-atomic), there from the page's start. A message goes into
 // one region of a pair, the other emptied (the same message again into the other one, so it's said again), at most
 // 20000 characters, its visibility toggled so a screen reader reads it. What a page says goes there, not into a region
-// inserted with its text already in it, which a screen reader often doesn't announce (the final review's 4b Minor 8):
+// inserted with its text already in it, which a screen reader often doesn't announce:
 // a toast (DialogLayer.tsx, as VS Code's NotificationsAlerts says a notification: alert, "Error: …", "Warning: …",
 // "Info: …"), a tile's chat gone (GoneNote.tsx: status).
 

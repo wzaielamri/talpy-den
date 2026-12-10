@@ -278,8 +278,8 @@ test("the chat view's CSS goes by its own size: container units, the window's fo
   assert.ok(!drawn.named("recent-item") && !drawn.named("settings-page") && !drawn.named("week-readout"), "(not the dashboard's own)");
   const classesOf = (one: string) => one.split(/\s*[>+~]\s*|\s+/).filter((c) => !/^(body|html)\b/.test(c))
     .flatMap((c) => [...c.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map((m) => m[1]));
-  // (a rule's selectors, by its commas at the top level: not those inside :is(), :not() or :has(); 19a's deferred
-  // item, from the final review: a split on every comma cut ":is(.a, .b) .c" and could miss a rule)
+  // (a rule's selectors, by its commas at the top level: not those inside :is(), :not() or :has(); a split on
+  // every comma cut ":is(.a, .b) .c" and could miss a rule)
   const selectorsOf = (sel: string) => {
     const out: string[] = [];
     let depth = 0, from = 0;
@@ -320,7 +320,7 @@ test("the chat view's CSS goes by its own size: container units, the window's fo
   }
   assert.ok(media.length >= 1, "(the scan finds them: the dialogs' on a narrow page)");
   assert.deepEqual(media.flatMap((block) => [...block.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter(ofView)), []);
-  // (nor under the dashboard's narrow classes, which follow the dashboard's own width, Task 19b: html.dash-max-640 and
+  // (nor under the dashboard's narrow classes, which follow the dashboard's own width: html.dash-max-640 and
   // html.dash-max-480, the Recap's two that were media rules)
   const narrow = rules.filter((r) => /dash-max-/.test(r.sel));
   assert.ok(narrow.length >= 4, "(the scan finds them)");
@@ -428,7 +428,7 @@ test("the side questions over a tile's chat hear its size once, however often th
   }
 });
 
-// The final review's 5 Minor 3: nothing turns a text of the view (Task 22: no transform on a tile's text, which would
+// Nothing turns a text of the view (no transform on a tile's text, which would
 // blur it): the side question's fold is VS Code's chevron icon, turned as the view's other chevrons are (.icon.open),
 // not a "›" glyph turned
 test("the side question's fold turns an icon, not a text", () => {
@@ -441,7 +441,7 @@ test("the side question's fold turns an icon, not a text", () => {
   assert.doesNotMatch(fold, />\s*›\s*</, "no glyph");
 });
 
-// The final review's 5 Minor 8 (its split of ChatView.tsx deferred; this guard in its place): the card form returns
+// A guard while ChatView.tsx isn't split: the card form returns
 // early inside ChatView, so its conversation list (list.current) is a new element after card → full, and an effect
 // that binds to it (a listener or an observer on it) must run again then: its deps carry `card`
 // (the effects of the component `name` in `text` that bind to its list and whose deps lack `card`; an effect with no deps

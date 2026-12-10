@@ -1,4 +1,4 @@
-// The chat menu, drawn (spec, "The chat menu"; Q11): a chat's ⋯ (More Actions..., VS Code's words for it) on its
+// The chat menu, drawn: a chat's ⋯ (More Actions..., VS Code's words for it) on its
 // dashboard row, a card and Talpy Chat's header, and a right-click on its row (at the pointer; not in a text field,
 // nor over a selection: those keep the page's own menu) or Shift+F10 or the ContextMenu key on it (at the row, as VS
 // Code's lists open theirs). What it offers and in what order is the core's (shared/chatMenu.ts chatMenu, from the
@@ -11,7 +11,7 @@
 // failure itself is said where you are: the dashboard's error line, Talpy Chat's line under its box); never on time
 // alone, nor on another act's failure. One menu at a time, in a layer of its own over the page (rows move and
 // animate under it), kept current by the row or ⋯ that opened it while that shows, and closed once that's gone (its
-// chat moved to another list, a filter hiding it: the final review's 4b Minor 6), rather than showing old facts.
+// chat moved to another list, a filter hiding it), rather than showing old facts.
 
 import { render, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -131,7 +131,7 @@ export function ChatMenuButton(p: Props): JSX.Element | null {
   );
 }
 
-// A chat's colour, given in its menu, by its name (Task 18a: its row's, its line's, Talpy Chat's header): VS Code's
+// A chat's colour, given in its menu, by its name (its row's, its line's, Talpy Chat's header): VS Code's
 // circle-filled, 8 px, in the colour (the theme's terminal colour, colorVar), titled with VS Code's name for it. Black
 // on a dark theme and White on a light one get an edge, as the menu's swatches (styles.css [data-chat-color]). None
 // without a colour: a chat you never coloured looks as before

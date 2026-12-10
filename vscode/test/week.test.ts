@@ -687,11 +687,11 @@ test("your plan's limits over time: the demo's accounts, one estimate everywhere
   assert.match(limitTokensTip(max), /\nIn Opus 5\.5 output tokens alone: ≈ [\d.]+M a 5-hour window \(or ≈ [\d.]+M cache reads\); ≈ [\d.]+M a week\.$/);
   assert.equal(limitShown({ ok: true, generatedAt: NOW, since: null, accounts }).length, 2);
   assert.equal(demoLimits(NOW, team.id).accounts.length, 1);
-  // (review H7) this computer hidden: only the accounts the Recap lists (the hosts' accounts)
+  // (this computer hidden: only the accounts the Recap lists, the hosts' accounts)
   assert.deepEqual(limitShown({ ok: true, generatedAt: NOW, since: null, accounts }, [team.id]).map((a) => a.id), [team.id]);
 });
 
-// (review H5) An account picked that the Recap's answer no longer lists (one only this computer has, once it's
+// An account picked that the Recap's answer no longer lists (one only this computer has, once it's
 // hidden) goes back to All accounts; one listed, or no answer yet, stays
 test("the account picked stays only while the Recap lists it", () => {
   const recap = demoWeek(NOW, 0, "");

@@ -1,8 +1,8 @@
-// Dragging a chat into the chat area, and a tile within it (Task 20; the app's only: VS Code's page has no area, and
+// Dragging a chat into the chat area, and a tile within it (the app's only: VS Code's page has no area, and
 // its rows are no drag sources). What drags:
 // - a row of the dashboard (SessionRow, RecentLine: dragSource, a ref callback), pressed anywhere but a button, a link
 //   or a field (and its panels: its peek, its question, its subagents, whose text stays yours to select), its name
-//   included (a button, but the row's label: VS Code's list rows drag by theirs; 4a Minor 9), while the area shows (the
+//   included (a button, but the row's label: VS Code's list rows drag by theirs), while the area shows (the
 //   dashboard alone has nowhere to drop it); let go after a drag, its name isn't clicked;
 // - a tile, by its frame but its buttons (tileDragStart).
 // With pointer events, not HTML drag and drop, so the overlay follows at the screen's rate (Chromium fires dragover
@@ -22,7 +22,7 @@
 //   tile let go outside the window: its chat in its own window, the tile closed (tiles.ts tileToOwnWindow), as VS Code
 //   1.147's workbench.editor.dragToOpenWindow (true by default) moves a group let go outside its window into a window
 //   of its own (onGroupDragEnd: the pointer outside the window's bounds; isNewWindowOperation: not with Alt held as the
-//   drag began; 4a Minor 9).
+//   drag began).
 
 import { AREA_FULL, type DropAt, type DropEdge, dropChat, dropEdgeAt, moveTile, type Rect, rects } from "../../../core/src/shared/area";
 import type { ChatRef } from "../../../core/src/shared/types";
@@ -33,9 +33,9 @@ import { areaSizeNow, dropOnArea, moveTileTo, tileToOwnWindow } from "./tiles";
 
 // Where Chromium starts an HTML drag (the one VS Code's tabs and lists use: VS Code 1.147's workbench has no pointer
 // drag threshold of its own): once the pointer is more than 4 px from where it was pressed on either axis (Blink's
-// kDragThresholdX and kDragThresholdY, 4 and 4, in MouseEventManager::DragThresholdExceeded). Measured in the page with
-// Electron 45.4.1 where this was built: none of its displays here starts an HTML drag at all (Chromium's headless
-// Ozone platform, and Wayland on a private virtual KWin: a draggable element pressed, the pointer moved 1 to 20 px by
+// kDragThresholdX and kDragThresholdY, 4 and 4, in MouseEventManager::DragThresholdExceeded). Not measurable in the
+// page with Electron 45.4.1: none of the displays a test can use starts an HTML drag at all (Chromium's headless
+// Ozone platform, and Wayland on a nested KWin: a draggable element pressed, the pointer moved 1 to 20 px by
 // CDP's Input.dispatchMouseEvent and by webContents.sendInputEvent, never fires dragstart), so the value is Blink's
 // constant; app/test/area.test.ts holds the start to it (4 px: still a press; 5 px: a drag)
 export const DRAG_START = 4;

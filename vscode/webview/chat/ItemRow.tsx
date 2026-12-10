@@ -367,7 +367,7 @@ function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; op
 // What a command you ran printed (pane.py commands.py), under it as Claude's terminal shows it:
 // ⎿ and its output in the code font, with its colours (ansi.mjs: Plasma's CommandOutput.qml the same)
 function CommandOutput({ of, output, error, more }: { of: string; output: string; error: boolean; more?: ComponentChildren }) {
-  const light = useLightTheme(); // (followed: output on screen takes the other palette as the theme changes, Task 23)
+  const light = useLightTheme(); // (followed: output on screen takes the other palette as the theme changes)
   const parts = useMemo(() => ansiRuns(output, light ? LIGHT : DARK), [output, light]);
   return (
     <div data-of={of} class={`pane-command-out${error ? " bad" : ""}`}>

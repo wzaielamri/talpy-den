@@ -1,12 +1,12 @@
 // The dashboard's page's chat area (the app's only: VS Code's page never gets appArea, so it stays the dashboard alone):
 // - areaLayout: the layout and view as the page has it. The app's (appArea: as the page opens) is taken as it is, then
 //   only its view (after the toolbar's Switch Dashboard and Chat Area: areaTold); a change made here (Ctrl+B, the
-//   dashboard's sash, Tasks 19c–21's tiles) is posted to the app as appArea, which keeps it
+//   dashboard's sash, the tiles) is posted to the app as appArea, which keeps it
 //   (core/src/app/areaState.ts): changeArea; a drag draws its frames without telling them (drawArea) and tells where it
 //   ends. The page is the layout's only writer: a drop, a move, a sash, Maximize, Expand all go through changeArea.
 // - newestState: every state and live message the page gets, set before the dashboard's HeldView takes them (main.tsx).
 //   HeldView holds the dashboard's drawing while nobody sees it, and in the view "area" nobody sees the dashboard: what
-//   the area reads (19c's tiles asked again after a lost session, 20's restore check, 21's cards) is never held. Its
+//   the area reads (its tiles asked again after a lost session, the restore check, the cards) is never held. Its
 //   live views too (newestLive: what a card's row says its chat does now).
 
 import type { AppPageMessage } from "../../../core/src/shared/app";
@@ -29,7 +29,7 @@ export function tellAreaTo(post: (m: AppPageMessage) => void): void {
 }
 
 // The app's: as the page starts, its layout as the app keeps it (not told back). After that the page is the layout's
-// only writer (Task 19c: its tiles change it as you work, and a layout the app told before a change the page made
+// only writer (its tiles change it as you work, and a layout the app told before a change the page made
 // mustn't undo it): what the app says then is its view alone (the toolbar's Switch Dashboard and Chat Area, which the
 // app keeps first, for the window's size), taken into the page's own layout and told back whole
 let started = false;
@@ -54,7 +54,7 @@ export function changeArea(next: AreaState): void {
   tell({ type: "appArea", area: next });
 }
 
-// A drag's frame (a sash between tiles, Task 20): the layout drawn as the pointer has it, not told; changeArea tells
+// A drag's frame (a sash between tiles): the layout drawn as the pointer has it, not told; changeArea tells
 // where it ends
 export function drawArea(next: AreaState): void {
   if (next !== areaLayout.get()) areaLayout.set(next);

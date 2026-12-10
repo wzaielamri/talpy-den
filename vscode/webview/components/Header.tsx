@@ -121,15 +121,15 @@ export function Header(props: {
   );
 }
 
-// Filter by Color (spec: "only my red chats"): VS Code's filter codicon, its filter-filled and pressed while a filter
+// Filter by Color (only the red chats, say): VS Code's filter codicon, its filter-filled and pressed while a filter
 // is on (as VS Code shows its toggled filters: testing's Filter Coverage to Test, icon filter, toggled filterFilled);
 // its menu VS Code's context menu (ContextMenu.tsx, under the button, its end at the button's): VS Code's eight colours
 // as check items, by their names (more than one at once), a line, then VS Code's Clear Filters (markers/browser/
 // markersView clearFilter, also settingsEditor2's), greyed with none picked. Each colour's name has its dot before
 // it, the dot a chat's row shows (ContextMenu's entry dot: VS Code's group colour picker shows each colour so too). An item closes the menu, as VS Code's
 // menus' do. VS Code's views filter with "More Filters..." beside a text box (views/viewFilter): this one filters by
-// colour alone, so its button says so, as VS Code's Filter by Workspace and Filter by Inactivity say theirs (the
-// plan's Differences). Kept in the page's state, as Focus is (ui.colors: util/ui.ts); the lists keep only what
+// colour alone, so its button says so, as VS Code's Filter by Workspace and Filter by Inactivity say theirs.
+// Kept in the page's state, as Focus is (ui.colors: util/ui.ts); the lists keep only what
 // colorShown says (GroupSection, HostSection, RecentChats, FocusView)
 const FILTER_BY_COLOR = "Filter by Color";
 const CLEAR_FILTERS = "Clear Filters";

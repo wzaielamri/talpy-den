@@ -1,7 +1,7 @@
 // The status bar shows Talpy, held still in the panel icon's pose for the
 // state, from the extension's own icon font. Its spinner ($(loading~spin))
 // had VS Code redraw the window 60 times a second while a chat worked: about
-// 8% of a core, under other windows too (measured 2026-11-02). (What it says,
+// 8% of a core, under other windows too. (What it says,
 // worked out from the state: core/test/windowView.core.test.ts.)
 
 import assert from "node:assert/strict";

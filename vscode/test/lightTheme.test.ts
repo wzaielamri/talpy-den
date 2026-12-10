@@ -1,5 +1,5 @@
 // Whether the page's theme is a light one (webview/util/lightTheme.ts), followed as the body's classes change (VS
-// Code's theme, or the app's, switched live: Task 23), so a command's output already on screen in Talpy Chat takes the
+// Code's theme, or the app's, switched live), so a command's output already on screen in Talpy Chat takes the
 // other palette (chat/ItemRow.tsx CommandOutput, a row of the conversation). On a stand-in body and MutationObserver: one observer for the page,
 // on the body's class alone; a change told once, and only when it goes from light to dark or back.
 

@@ -1,6 +1,6 @@
 // VS Code's own webviews take VS Code's default stylesheet and its theme from VS Code: nothing the extension ships loads
-// theme.css (the app's copy of them, for the pages VS Code doesn't show). 3a Task 7's deferred item, from the final
-// review (4b): the app's pages.test.ts scans vscode/src alone, so an @import of theme.css in styles.css, which the
+// theme.css (the app's copy of them, for the pages VS Code doesn't show). The app's pages.test.ts scans vscode/src
+// alone, so an @import of theme.css in styles.css, which the
 // extension bundles into dist/webview-style.css, would have passed. Here the stylesheet the extension bundles is followed
 // through its imports, the webview entries are read, and the .vscodeignore whitelist is checked to ship no theme.css.
 

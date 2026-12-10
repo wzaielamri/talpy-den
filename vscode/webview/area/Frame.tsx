@@ -1,13 +1,11 @@
-// A tile's frame (Task 21; spec, "The chat area": "A tile's frame shows the chat's name, its state (working, waiting
-// for you, done), its host or container, and the time. A chat waiting for you gets a coloured frame, as its row does";
-// "Each frame has three buttons"). Release 4 (the owner's week with release 3: "it looks like a tab and you can stack
-// them which is not true"): one bar over the tile, Talpy Chat's bar (chat/ChatBar.tsx), the chat page's header the same:
+// A tile's frame: one bar over the tile (not a tab's look: tiles don't stack), Talpy Chat's bar (chat/ChatBar.tsx), the
+// chat page's header the same:
 // - What it says: Talpy Chat's icon, the chat's name, its state in its row's words with the time its state gives
 //   (PaneChat.stateText; one no Claude runs, "not running" and when it was last active, as its dashboard line words it:
 //   PaneChat.ago) in a pill of its row's colour (SessionRow's stateClass), and the machine it runs on (hostLabel: an SSH
 //   host, a container; its watcher out of reach: in the caution colour, its tooltip says why).
 // - Then the chat's tools, which its view draws into the bar (its slot, BAR_TOOLS: ChatView.tsx), and the tile's buttons:
-//   Show as a Card / Show in Full, Maximize Tile (Unmaximize Tile, checked, while it is: Task 20), Open in its own
+//   Show as a Card / Show in Full, Maximize Tile (Unmaximize Tile, checked, while it is), Open in its own
 //   window, the chat's ⋯ (where "tile"), and Close (Ctrl+W); first, where given (lead), the area's Switch Dashboard and
 //   Chat Area. The tools hide where the tile is narrow (the text size first), the tile's buttons never; its ⋯ then has
 //   them. The whole is VS Code's action bar to the keys (util/actionBar.ts: one Tab stop, ← and → round, Home and End,
@@ -22,7 +20,7 @@
 //   pointer (or at the bar), with the tile's own items after the chat's: its view's (Readable column, the tools its
 //   width hides), then Show as a Card, Maximize Tile and Close.
 // - A press on it (but its buttons) takes the keyboard into the tile, clears a selection elsewhere (as a press does), and
-//   can drag it; a double-click expands it (Task 20, kept). Dragged out of the window, its chat opens in its own window
+//   can drag it; a double-click expands it. Dragged out of the window, its chat opens in its own window
 //   and the tile closes (area/drag.ts).
 
 import type { JSX } from "preact";
@@ -46,7 +44,7 @@ export const CLOSE_TITLE = "Close (Ctrl+W)";
 export const MAXIMIZE_TITLE = "Maximize Tile";
 export const UNMAXIMIZE_TITLE = "Unmaximize Tile";
 export const OWN_WINDOW_TITLE = "Open in its own window";
-// The spec's full ↔ card, in the brief's words (VS Code's editors have no such form: the plan's Differences)
+// Full ↔ card (VS Code's editors have no such form)
 export const CARD_TITLE = "Show as a Card";
 export const FULL_TITLE = "Show in Full";
 
@@ -100,8 +98,8 @@ export function Frame(p: {
           // not the bar itself, which takes no focus, nor a text selection of its name)
           if (!onFrame(e)) return;
           e.preventDefault();
-          // (a selection elsewhere cleared, as a press's default clears it: kept from selecting the name, it didn't (20's
-          // deferred item); a text field's own selection is the field's, kept)
+          // (a selection elsewhere cleared, as a press's default clears it: kept from selecting the name, it didn't;
+          // a text field's own selection is the field's, kept)
           const at = document.activeElement;
           const sel = getSelection();
           if (sel && !sel.isCollapsed && !(at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement)) sel.removeAllRanges();

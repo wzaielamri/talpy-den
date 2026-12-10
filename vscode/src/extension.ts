@@ -7,7 +7,7 @@
 // links the widgets hand over); everything else is the window's session, the
 // core's (core/src/session.ts), which every command reaches through run. That
 // session is Talpy Den's core's, a process of its own, when its socket is there,
-// else this window's own, run here as release 1 did (core/src/client/coreClient.ts
+// else this window's own, run here (core/src/client/coreClient.ts
 // keepSession): the parts register at once, and what comes before the session
 // waits for it.
 

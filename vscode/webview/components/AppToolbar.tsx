@@ -44,8 +44,8 @@ export function AppToolbar({ post }: { post: (m: AppPageMessage) => void }) {
   const view = useStore(areaView);
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  // (VS Code's view title is an ActionBar: one Tab stop, ← → round, Home End, a press taking no focus; the final
-  // review's 4b Minor 5, as the tile's frame: util/actionBar.ts)
+  // (VS Code's view title is an ActionBar: one Tab stop, ← → round, Home End, a press taking no focus; as the
+  // tile's frame: util/actionBar.ts)
   const bar = useActionBar();
 
   if (!told) return null;

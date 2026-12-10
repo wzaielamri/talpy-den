@@ -131,7 +131,7 @@ test("a row's draft stays while its write is on its way; an unrelated post doesn
     { showUsageInStatusBar: { value: undefined, at: 1000 } });
 });
 
-// The line under the Color theme setting (Task 23; release 4): the theme the app's colours are (appTheme,
+// The line under the Color theme setting: the theme the app's colours are (appTheme,
 // core/src/app/followTheme.ts), and how it came, naming the desktop's mode or the one set here, never saying it follows
 // what it doesn't
 test("the settings page says which theme the colours are, and how it came", () => {
@@ -179,7 +179,7 @@ test("a row's problem goes once what it was about changes, or the host no longer
   assert.deepEqual(keptProblems(typed, told({ showUsageInStatusBar: true, recentChats: 7 })), {});
 });
 
-// The final review's 4b Minor 10: a number setting's bounds are decided once, in the core (core/src/app/schema.ts), and
+// A number setting's bounds are decided once, in the core (core/src/app/schema.ts), and
 // the page asks the core in VS Code's words (settingProblem), as its own check said them; the core's refusals keep
 // their own words (problemWith: the host's log and its tests'), from the same decision
 test("a number's bounds: the core's one check, in VS Code's words for the page", () => {
@@ -213,7 +213,7 @@ test("the shortcut's key is written only as its field is left, its problem in th
   assert.match(problemWith(key, "Ctrl+") ?? "", /^shortcutKey isn't a shortcut: /, "the log's and the import's words keep the id");
 });
 
-// 4b's deferred item (Task 11): a value set on the page shows till the host tells it back or refuses it, DRAFT_MS at
+// A value set on the page shows till the host tells it back or refuses it, DRAFT_MS at
 // most; a write that brings no post left its draft till the next post. The page asks again when the next one is due
 // (draftsDueIn: in how long; none, null)
 test("a draft is dropped when it's due even if no post comes", () => {
@@ -222,14 +222,14 @@ test("a draft is dropped when it's due even if no post comes", () => {
   assert.equal(draftsDueIn({ a: { value: 1, at: 0 } }, DRAFT_MS + 5), 0, "due already");
 });
 
-// 4b Minor 3: the row's gear is VS Code's settings toolbar's More Actions..., titled with the key of Show Setting Context
+// The row's gear is VS Code's settings toolbar's More Actions..., titled with the key of Show Setting Context
 // Menu (renderSettingToolbar: appendKeybinding(d(24950) "More Actions... ", "settings.action.showContextMenu"), Shift+F9:
 // primary 1091)
 test("the gear's title names Shift+F9, as VS Code's", () => {
   assert.equal(MORE_ACTIONS_TITLE, "More Actions... (Shift+F9)");
 });
 
-// Release 3b: rows the core fills in (core/src/settingRows.ts). Phone device's drop-down: the page asks the core for its
+// Rows the core fills in (core/src/settingRows.ts). Phone device's drop-down: the page asks the core for its
 // choices as the row comes into view, and draws the saved value alone, as "Loading…", till they come (the drop-down
 // waiting), then the core's
 test("a row with choices from the core shows them once told, the saved value kept while they come", () => {

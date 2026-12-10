@@ -46,7 +46,7 @@ export type MenuAt = { x: number; y: number } | { under: HTMLElement } | { row: 
 // A menu's width (the menu's or a submenu's, its height capped already): its widest row's, read at the window's top left
 // (where it was, the room to the window's edge could squeeze it), then a pixel more. Sized to the pixel, the widest row
 // lost a fraction of one to rounding at some zooms and fonts, and its label showed an ellipsis: "Chat ar…", "(claude
-// --resum…" (2026-12-07, the owner's screenshots; the CI image's font at 110 %)
+// --resum…" (the CI image's font at 110 %)
 function roomy(menu: HTMLElement): void {
   menu.style.width = "";
   menu.style.left = "0px";
@@ -106,7 +106,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   props.current = p;
   const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
   const under = "under" in p.at ? p.at.under : null;
-  // (its rows as drawn: they change while it's open, it's placed again; 4b Minor 6)
+  // (its rows as drawn: they change while it's open, it's placed again)
   const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("palette" in r ? r.palette.length : r.id || r.label))));
   const hadKeyboard = useRef(false); // (the menu had the keyboard as it was last drawn)
 

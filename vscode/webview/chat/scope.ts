@@ -62,7 +62,7 @@ const inPopup = (node: Node | null): boolean => {
 
 // What takes no focus from where it is as it's pressed: a tile frame's buttons (VS Code's action items stop their
 // mousedown: area/Frame.tsx) and a sash (VS Code's cancels its pointerdown). A press there leaves the keyboard, and the
-// view that has it, where they are (the final review's 4a Important 2: Close on another tile moved the keys there and
+// view that has it, where they are (else Close on another tile moved the keys there and
 // the typing to a neighbour; a sash press left no view the keys while the caret stayed in one)
 export const KEEPS_FOCUS = ".area-frame-actions, .sash";
 const keepsFocus = (node: Node | null): boolean => {

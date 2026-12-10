@@ -1,6 +1,6 @@
 // The chat area's tiles on the dashboard's page (webview/area/tiles.ts), under node: the area's active tile (the one
-// Add to the chat area splits, Task 19c) follows the keyboard, and keeps what an add, a reveal, a drop or a move made
-// it till the keyboard really goes to another tile (Task 20's carried item: the page used to write the tile the focus
+// Add to the chat area splits) follows the keyboard, and keeps what an add, a reveal, a drop or a move made
+// it till the keyboard really goes to another tile (the page used to write the tile the focus
 // was still in back over the one it had just made active). Over a made-up page: which tile each view is in, and which
 // view has the keyboard (chat/scope.ts activeView), set by hand.
 
@@ -97,7 +97,7 @@ test("a tile on a host the core no longer shows: dropped at a restart, else show
 });
 
 // One open, its SSH host taken off the list while the area shows it: the core keeps no pane working for a host it
-// doesn't show, so its view goes (its surface closed) and it says it's gone (Task 21's review: an open tile too), its
+// doesn't show, so its view goes (its surface closed) and it says it's gone (an open tile too), its
 // draft kept; the host back and answering, it's asked for again
 test("an open tile whose host leaves the list: its view closed, shown gone; the host back, asked for again", () => {
   const told: TilePageMessage[] = [];
@@ -128,7 +128,7 @@ test("an open tile whose host leaves the list: its view closed, shown gone; the 
 
 // The page keeps the tiles' order of being last active (VS Code's mostRecentActiveGroups): the active tile closed, the
 // one most recently active before it takes its place (doRemoveEmptyGroup: getGroups(MOST_RECENTLY_ACTIVE)[1]), not its
-// neighbour in reading order (the review's case: you work in R, click into Q, Ctrl+W: back to R)
+// neighbour in reading order (you work in R, click into Q, Ctrl+W: back to R)
 test("closing the active tile goes back to the one most recently active before it", () => {
   tilesTalkTo(() => undefined, () => undefined);
   const [P, Q, R] = [chat("s-p"), chat("s-q"), chat("s-r")];
@@ -149,7 +149,7 @@ test("closing the active tile goes back to the one most recently active before i
 const tileOf = (c: ChatRef): AreaNode => ({ tile: { key: tileKey(c), chat: c, card: false } });
 const PAGE = { shell: "app", tile: true } as unknown as ChatPage;
 
-// The final review's 4a Important 1: a tile the page no longer shows (the switch to the dashboard alone) keeps no
+// A tile the page no longer shows (the switch to the dashboard alone) keeps no
 // keyboard, so its keys, Ctrl+W and its commands are nobody's (Chromium blurs the hidden box with no relatedTarget,
 // which the view's focusout leaves be)
 test("a tile hidden by the switch to the dashboard alone keeps no keyboard", () => {
@@ -166,7 +166,7 @@ test("a tile hidden by the switch to the dashboard alone keeps no keyboard", () 
   assert.equal(activeView.get(), null, "shown again: the keyboard where the next press puts it");
 });
 
-// 4a Minor 1: the first Add to the chat area of a page that started in the dashboard alone draws the area as the tile
+// The first Add to the chat area of a page that started in the dashboard alone draws the area as the tile
 // comes; the area's first draw asks for the tiles it has, but not the one whose open is under way (asked twice, its
 // focusReply was taken for a quiet one's and the tile didn't take the keyboard)
 test("Add to the chat area from the dashboard alone asks for the tile once", () => {
@@ -184,7 +184,7 @@ test("Add to the chat area from the dashboard alone asks for the tile once", () 
   assert.deepEqual(asked.filter((m) => m.type === "openPane"), [], "not asked again: the app's open is under way");
 });
 
-// 4a Minors 2 and 3: in the dashboard alone the area isn't drawn, so Add measures it as it'll be beside the dashboard
+// In the dashboard alone the area isn't drawn, so Add measures it as it'll be beside the dashboard
 // in a window of both's size, not as it was last drawn (alone, wider); and when there's no room it says so where you'll
 // see it: both shown, the line at the area's foot
 test("in the dashboard alone Add measures the area as beside the dashboard, and with no room says so there", () => {
@@ -208,7 +208,7 @@ test("in the dashboard alone Add measures the area as beside the dashboard, and 
   }
 });
 
-// (2026-12-06) Open chats in's default, the chat area: a chat whose page says full takes the place of the chat of the tile
+// Open chats in's default, the chat area: a chat whose page says full takes the place of the chat of the tile
 // you were in last, that tile closed (its surface told), so clicks never run out of room; a tile with text you haven't
 // sent keeps its chat, the new one beside it
 test("a full tile takes the place of the active tile's chat; one with text you haven't sent keeps its place", () => {
@@ -234,7 +234,7 @@ test("a full tile takes the place of the active tile's chat; one with text you h
   closeTileByYou(tileKey(G));
 });
 
-// 4a Minor 4: a tile asked for (dropped, or restored) and closed before its open came isn't put back by that open: the
+// A tile asked for (dropped, or restored) and closed before its open came isn't put back by that open: the
 // open is answered with its surface closed
 test("a tile closed while its open is on its way doesn't come back", () => {
   const told: TilePageMessage[] = [];
@@ -258,7 +258,7 @@ test("a tile closed while its open is on its way doesn't come back", () => {
   closeTileByYou(tileKey(X));
 });
 
-// 4a Minor 10: what the page keeps for a tile (its frame's chat, whether it's seen) is forgotten as it closes
+// What the page keeps for a tile (its frame's chat, whether it's seen) is forgotten as it closes
 test("a closed tile's stores are forgotten", () => {
   tilesTalkTo(() => undefined, () => undefined);
   const Y = chat("s-y2");
@@ -270,7 +270,7 @@ test("a closed tile's stores are forgotten", () => {
   assert.notEqual(tileSeen(tileKey(Y)), seenStore, "whether it's seen");
 });
 
-// The residual's Minor 2: a tile dragged out of the window closes only when its window act is answered ok; a failure,
+// A tile dragged out of the window closes only when its window act is answered ok; a failure,
 // or no answer, leaves it
 test("a tile dragged out of the window closes only on its window act's success answer", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -309,7 +309,7 @@ test("a tile dragged out of the window closes only on its window act's success a
   }
 });
 
-// (release 4: Open chats in the chat area puts a new chat in a tile) A tile follows its chat to a new id: a new chat whose
+// (Open chats in the chat area puts a new chat in a tile) A tile follows its chat to a new id: a new chat whose
 // first message started it ("|new-…" till then), one Claude moved. Its chat message names the id: the tile takes it in
 // its place, kept so (a restart finds it), the same view (its channel, its frame's chat, its draft, its render id), the
 // app's surface told first; what comes under the key it had meanwhile is its. A tile of that chat there already: this

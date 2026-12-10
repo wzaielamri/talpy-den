@@ -1,12 +1,12 @@
 // A VS Code window and Talpy Den's core (core/src/client/coreClient.ts). connectCore finds the core's socket and
-// joins it, or says why it can't: null, and the window runs the core itself, as release 1 did. keepSession is the
+// joins it, or says why it can't: null, and the window runs the core itself, in its own process. keepSession is the
 // session the window's commands run through (the core's or the window's own), and it decides what happens when the
 // core goes. (The same code for any kind of client, the app's too: core/test/coreClient.test.ts.)
 //
 // - Where a core is needed, it's the real one, under activate.py, in the test environment (./realCore.ts: a
 //   made-up home with three made-up chats, its own XDG folders, a claude that fails, a gdbus and an ssh of the
 //   test's own, first on PATH).
-// - The owner's core is never reached: each test gives its own XDG_RUNTIME_DIR or TALPY_DEN_CORE=off. A core is
+// - The machine's own core is never reached: each test gives its own XDG_RUNTIME_DIR or TALPY_DEN_CORE=off. A core is
 //   killed by its pid only, and so is an activate.py.
 
 import assert from "node:assert/strict";
@@ -180,8 +180,8 @@ function recording(): StartedSession & { runs: SessionCall[]; disposed: boolean 
 // ---------------------------------------------------------------- when there's no usable core
 
 test("no socket: the window runs the core itself", async (t) => {
-  // no talpy-den folder (the service isn't installed): known at once, the window's own session starts as in
-  // release 1, before activate returns
+  // no talpy-den folder (the service isn't installed): known at once, the window's own session starts in
+  // this process, before activate returns
   const runtime = newRuntime();
   const w = vscodeWindow(t, "window-no-folder");
   const own = recording();

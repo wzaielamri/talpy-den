@@ -3,7 +3,7 @@
 // sets. As VS Code's Settings editor shows a setting: its title with its section ("General: Recent chats"), its
 // description, its control; a bar at its left while the file sets it (even to its default), and its gear's Reset
 // Setting; VS Code's search ("Search settings", each word in a title, a description or an id; "2 Settings Found") and
-// its validation words ("Value must be less than or equal to 20."). The rows the core fills in (release 3b: the phones'
+// its validation words ("Value must be less than or equal to 20."). The rows the core fills in (the phones'
 // choices, the buttons under a row, a system row's value: core/src/settingRows.ts) are drawn from what it tells
 // (settingRow), and the page keeps no logic of theirs. Pure: no page.
 
@@ -43,7 +43,7 @@ export const DRAFT_MS = 3000;
 
 type Told = Extract<AppHostMessage, { type: "appSettings" }>;
 
-// The line under the Color theme setting in the app (Task 23: VS Code's settings editor has none; its theme is its
+// The line under the Color theme setting in the app (VS Code's settings editor has none; its theme is its
 // own): the theme the app's colours are (appTheme), and how it came: your VS Code theme; its partner, for the desktop's
 // mode or the mode set here (the setting's Light or Dark: forced); your preferred theme for it, or VS Code's default for
 // it; and why, where VS Code's settings name a theme it doesn't ship, or give none
@@ -66,7 +66,7 @@ export function themeLine(theme: AppTheme): string {
   }
 }
 
-// The sections shown before the others, where people look first (the app's Appearance: its Color theme, release 4),
+// The sections shown before the others, where people look first (the app's Appearance: its Color theme),
 // though the schema lists their settings after VS Code's
 export const FIRST_SECTIONS: readonly string[] = ["Appearance"];
 

@@ -1661,7 +1661,7 @@ button.wf-phase-line:hover {
   pointer-events: auto;
 }
 /* (the last: its ⋯'s menu open, the pointer on the menu and off the row, it stays shown, as the settings gear does
-   while its menu is: the final review's 4b Minor 7) */
+   while its menu is) */
 
 /* Subagents */
 .agents {
@@ -3973,8 +3973,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 }
 
 /* (the grounds a scroller sits on inside the view's tinted parts, each its tint over what's under it, opaque, so a
-   table or a code block scrolls on the colour around it and not on the editor's: the final review's 5 Important 2 and
-   Minor 2. A plan to approve: its 4% over the ask box's; an answered plan: its block's; your words: your band's; a
+   table or a code block scrolls on the colour around it and not on the editor's.
+   A plan to approve: its 4% over the ask box's; an answered plan: its block's; your words: your band's; a
    card's peek: its 5%) */
 .chat-view .ask-plan {
   --pane-ground: color-mix(in srgb, var(--td-fg) 4%, var(--ask-ground));
@@ -4026,7 +4026,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
      sides.mjs sideWidth) */
   --side-w: clamp(280px, 38cqw, 520px);
   background: var(--vscode-editor-background, transparent);
-  /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque: Task 22's sharp text; the
+  /* (the ground a scroller in it sits on, for it to scroll on the same colour, opaque, so its text stays sharp; the
      editor's, else the page's (a page with no theme's colours), as the ask box's always fell back to. A part with a
      ground of its own sets its own over it) */
   --pane-base: var(--vscode-editor-background, var(--td-bg));
@@ -5620,7 +5620,7 @@ html.td-side-resizing * {
   padding: 4px 12px 4px 0;
 }
 /* (a question's chevron, VS Code's, an icon: a click folds it, turned down while it's open, as the view's other
-   chevrons, never its text (Task 22: no transform on a tile's text); folded, its question on one line) */
+   chevrons, never its text (no transform on a tile's text); folded, its question on one line) */
 .pane-side-fold {
   background: none;
   border: 0;
@@ -5963,8 +5963,7 @@ button.pane-side-from:hover {
 /* "3 new ↓": at the bottom of the list while you're scrolled up and something came in below;
    held there (sticky, no height of its own), over the list, so nothing moves. Centred by its
    anchor (an absolutely placed child of a flex box sits where justify-content puts it), not
-   moved by a transform: a translate of half its width put its text on half pixels, soft
-   (Task 22's sharp text) */
+   moved by a transform: a translate of half its width put its text on half pixels, soft */
 .pane-below-at {
   position: sticky;
   bottom: 0;
@@ -6333,7 +6332,7 @@ button.pane-side-from:hover {
 }
 
 /* (the reply box draws its frame and focus around it; the Review tab's commit message keeps its own.
-   It scrolls on the box's own ground, opaque, as every scroller of a tile does: Task 22's sharp text) */
+   It scrolls on the box's own ground, opaque, as every scroller of a tile does, so its text stays sharp) */
 .pane-replybox .pane-reply {
   flex: 1 1 auto;
   min-height: 3.6em;
@@ -7392,7 +7391,7 @@ button.pane-side-from:hover {
 
 /* (a modal message shown: its layer over the app's command menu's, as VS Code's .monaco-dialog-modal-block (z-index
    2575) is over its quick input (2550); without one, the command menu over the toasts, as VS Code's quick input is
-   over its toasts (2545): the final review's 4b Important 1) */
+   over its toasts (2545)) */
 .dialog-layer.with-modal {
   z-index: 2001;
 }
@@ -7691,10 +7690,10 @@ button.pane-side-from:hover {
 }
 
 /* (a row that heads the rows under it, PickItem heading (Find a Chat's, which fold): 4 px more room over it, under the
-   line over it; a machine's (1) its name a little bigger (14px) in 600, so it's spotted at once (the owner), what it
+   line over it; a machine's (1) its name a little bigger (14px) in 600, so it's spotted at once, what it
    found after it as any description; a kind of thing under it
    (2) as VS Code's view section titles (.pane-header h3.title: 11px, 700, uppercase), so neither reads as a row it
-   heads (the owner, 2026-12-10)) */
+   heads) */
 .quick-input-row.heading-1,
 .quick-input-row.heading-2 {
   padding-top: 4px;
@@ -7706,7 +7705,7 @@ button.pane-side-from:hover {
 }
 
 /* (a machine's heading, This computer or an SSH host's: on a shaded band, with room over it but the first, so each
-   machine's part of the list reads as its own (the owner, 2026-12-10: "still not clear the separation")) */
+   machine's part of the list reads as its own) */
 .quick-input-row.heading-1:not(:hover):not(.active) {
   background: color-mix(in srgb, var(--vscode-foreground, #ccc) 7%, transparent);
 }
@@ -8817,7 +8816,7 @@ button.pane-side-from:hover {
   outline-offset: -1px;
 }
 
-/* The app's line under the Color theme setting's control (Task 23: the theme the app's colours are, and why), in the
+/* The app's line under the Color theme setting's control (the theme the app's colours are, and why), in the
    description's colour */
 .setting-item-note {
   margin-top: 6px;
@@ -8825,7 +8824,7 @@ button.pane-side-from:hover {
   user-select: text;
 }
 
-/* A row the core fills in (release 3b: core/src/settingRows.ts): its buttons under its control, secondary, as tall as
+/* A row the core fills in (core/src/settingRows.ts): its buttons under its control, secondary, as tall as
    the inputs and with their corners; what the core said under them, in the description's colour (beside a checkbox,
    under its description) */
 .setting-item-actions {
@@ -8858,7 +8857,7 @@ button.pane-side-from:hover {
   margin-left: 27px;
 }
 
-/* The Accounts section (release 3b: AccountsPage.tsx), in the rows' own look: an account's title line is its name, its
+/* The Accounts section (AccountsPage.tsx), in the rows' own look: an account's title line is its name, its
    Default tag and which Claude runs on it (in the description's colour), its folder at the line's end (each row's
    folder in one column, at the right), wrapping under a narrow page; its claude-NAME command's checkbox under its
    buttons; a hidden account's name as the dashboard dims one */
@@ -9458,7 +9457,7 @@ button.pane-side-from:hover {
    rule): VS Code's circle-filled in the colour, its edge the colour too. VS Code draws its group colours as they are
    (sessionGroupAppearancePicker: circle-filled in the colour), but its Black (terminal.ansiBlack, #000000) all but
    vanishes on a dark theme's backgrounds, and its White on a light theme's: those get an edge in the text's colour,
-   so every colour reads in both (Task 16's review) */
+   so every colour reads in both */
 [data-chat-color] .icon circle {
   stroke: var(--chat-color-edge, currentColor);
 }
@@ -9496,8 +9495,8 @@ body.vscode-high-contrast-light [data-chat-color="white"] {
 }
 
 /* and as a 3 px stripe on its row's very left edge (a dashboard row, a recent chat's line, a Focus line: ChatMenu.tsx
-   chatStripe), left of the pet's bar, which stays (the row's padding), and the whole row tinted in it (the owner's
-   release 4 ask: the colour as its background, not only its edge). The tint is an image over the row's ground, so the
+   chatStripe), left of the pet's bar, which stays (the row's padding), and the whole row tinted in it (the colour
+   as its background, not only its edge). The tint is an image over the row's ground, so the
    hover's shade (a background colour: .session:hover, .recent-item:hover, .focus-line:hover) shows under it, and the
    row's buttons' ground takes it too (.row-actions, by --chat-tint). As much of each colour as keeps the row's dim
    text (descriptionForeground: its folder, model, times and figures) readable on it (--row-tint) in all ten of VS
@@ -9616,7 +9615,7 @@ body.vscode-light .log-debug {
 }
 
 /* ---------------------------------------------------------------------------
-   The app's dashboard window (Task 19b): the dashboard, the chat area beside
+   The app's dashboard window: the dashboard, the chat area beside
    it, or the chat area alone, as <html>'s class says (main.tsx; VS Code's
    page never has one, nor #area). Beside the area the dashboard is a column
    --dash-w wide (its sash's: area/ChatArea.tsx) that scrolls on its own, its
@@ -9682,7 +9681,7 @@ html.area-both .top {
 /* (a switch to the dashboard alone, while the window still has the area's
    size: the dashboard kept as wide as it was drawn till the window shrinks to
    it, area/layout.ts; the strip it leaves the shell's ground, as the gutter
-   beside the area was, not the page's: 19b's deferred item) */
+   beside the area was, not the page's) */
 html.area-dashboard.area-switching body {
   width: var(--dash-w);
 }
@@ -9741,10 +9740,10 @@ html.area-both .area-body {
   background: var(--vscode-editor-background, var(--td-bg));
 }
 
-/* A tile (Task 19c): where the layout places it (area/ChatArea.tsx: rects), its frame over its
+/* A tile: where the layout places it (area/ChatArea.tsx: rects), its frame over its
    chat's view. One under another maximized is hidden: it draws nothing. Between two tiles, the
    group border VS Code draws between its editor groups (editorGroup.border). A window made
-   smaller shrinks every tile in proportion (Task 20): none is hidden, and one smaller than a
+   smaller shrinks every tile in proportion: none is hidden, and one smaller than a
    tile can be (TILE_MIN, 280 × 160) scrolls, its frame and view kept at that size (an opaque
    scroller, in the editor's ground) */
 .area-tile {
@@ -9778,8 +9777,8 @@ html.area-both .area-body {
   right: 0;
 }
 
-/* Its colour round the whole tile, 3 px (--chat-frame: thicker than it was, so a tile in a colour is spotted at once,
-   the owner's release 4 ask), over its edge (the frame's .area-frame-edge), drawn over what's under it, so nothing in
+/* Its colour round the whole tile, 3 px (--chat-frame: thicker than it was, so a tile in a colour is spotted at once),
+   over its edge (the frame's .area-frame-edge), drawn over what's under it, so nothing in
    the tile moves. It reaches 5 px in at most (3 px; waiting, the waiting outline's 2 px and 3; Black on a dark theme
    and White on a light one, 1 + 3 + 1; waiting, 2 + 2 + 1), so the bar's buttons, 5 px in from its top and, in a colour,
    7 px from its right (.chat-bar.colored), and the view's scroller and reply box, 12 and 16 px in, stay clear of it;
@@ -9842,8 +9841,8 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
   bottom: 0;
 }
 
-/* A chat that's gone (deleted, or its machine off the list): the tile says so, with its Close
-   (Task 21), as the view's line under its tabs, or in the tile's body when it has no view */
+/* A chat that's gone (deleted, or its machine off the list): the tile says so, with its Close,
+   as the view's line under its tabs, or in the tile's body when it has no view */
 .tile-gone {
   display: flex;
   flex-wrap: wrap;
@@ -9859,7 +9858,7 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
   box-sizing: border-box;
 }
 
-/* A tile's card (Task 21; spec, "The card"): the dashboard's row for its chat, its last lines,
+/* A tile's card: the dashboard's row for its chat, its last lines,
    its reply box two lines high with its send and attach buttons; in the tile's room, the last
    lines taking what's left (their newest at its foot, the rest cut above). A tile too small for
    the rest (at its least, 280 × 160, under its frame: 128 px) scrolls the card under its frame,
@@ -9880,12 +9879,11 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
   padding-left: 0;
 }
 
-/* The card's summary (area/CardSummary.tsx; release 4): your last message, Claude's last reply rendered, what the chat
+/* The card's summary (area/CardSummary.tsx): your last message, Claude's last reply rendered, what the chat
    does now, in the room between its row and its reply box, in the interface's font as the dashboard's rows are (code in
    the code font), lined up with the row's name (past its state dot). It gives way as the card gets lower: Claude's
    reply first (from its foot up, faded out where it's cut), then the rest; the line of what it does now stays whole.
-   (the specificity of .pane > :not(.pane-list), which keeps the rest of a pane's parts whole, outdone; the final
-   review's 5 Minor 1) */
+   (the specificity of .pane > :not(.pane-list), which keeps the rest of a pane's parts whole, outdone) */
 .pane.pane-card > .card-summary {
   flex-shrink: 1;
 }
@@ -10139,7 +10137,7 @@ html.area-both .area-bar {
 }
 
 /* ---------------------------------------------------------------------------
-   The app's own title bar (release 4; the Title bar setting's "Talpy Den's
+   The app's own title bar (the Title bar setting's "Talpy Den's
    own": the window has no frame of the desktop's, app/src/main/titleBar.ts):
    the dashboard's (components/TitleBar.tsx) and a chat window's, which is its
    Talpy Chat bar (chat/ChatView.tsx, below .chat-bar). VS Code's page never
@@ -10257,7 +10255,7 @@ html.window-inactive :is(.titlebar, .chat-bar.titlebar) > * {
 }
 
 /* (the room either side of the search box shared alike, so the box is in the window's middle, where every pick list
-   opens (the owner, 2026-12-10: "all things coming from up should be the same pos"); a side whose things need more
+   opens; a side whose things need more
    takes it, the box moving over; each side 16 px from it, alike, as a side's padding counts in its share) */
 .titlebar-left {
   flex: 1 1 0%;
@@ -10329,7 +10327,7 @@ html.app-titled:has(.quick-input) .command-center {
 /* (Find a Chat, which the box opens (Ctrl+P, Ctrl+F too): its field exactly where the box is, as high and as wide, in
    its radius, no title row; the list's box around it, the box's room above it, at least 6 px each side (as its rows),
    the list under it, as wide as VS Code's quick input at least; placed by DialogLayer's titleBarPlace, before it's
-   first drawn: nothing shifts (the owner, 2026-12-09)) */
+   first drawn: nothing shifts) */
 .quick-input.in-title .quick-input-header {
   padding: var(--qi-pad) 0 4px;
 }
@@ -10543,7 +10541,7 @@ html.window-maximized :is(.titlebar-container, .chat-bar.titlebar) > .resizer {
   left: 0;
 }
 
-/* A lying sash (Task 20: between a column's tiles): VS Code's .monaco-sash.horizontal, 4 px
+/* A lying sash (between a column's tiles): VS Code's .monaco-sash.horizontal, 4 px
    high across its split, ns-resize, or s-resize and n-resize at its minimum and maximum, its
    colour 4 px high in its middle */
 .sash.horizontal {
@@ -10608,7 +10606,7 @@ html.window-maximized :is(.titlebar-container, .chat-bar.titlebar) > .resizer {
   right: -4px;
 }
 
-/* A drop's place while something's dragged over the area (Task 20, area/drag.ts): VS Code's
+/* A drop's place while something's dragged over the area (area/drag.ts): VS Code's
    editor drop overlay (.editor-group-overlay-indicator, workbench.desktop.main.css: over its
    group, taking no pointer, in editorGroup.dropBackground), faded in over 0.15 s and moved over
    70 ms where VS Code's motion is on (monaco-enable-motion: workbench.reduceMotion's "auto"

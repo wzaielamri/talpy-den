@@ -387,9 +387,8 @@ test("nothing on the pages animates forever on the compositor's clock but what s
   // the beat, the small things in its steps. What shows a wait (a spinner, a
   // busy bar's bit), there only while something is busy, moves on the
   // compositor, so a busy page doesn't stop it, smoothly, at every frame
-  // (the owner, 2026-12-09: a bar or spinner moving in steps looks slow, "so
-  // people will think that Talpy Den is slow"; it was 6% of a core in VS
-  // Code's steps), all through Spinner.tsx's useMoving.
+  // (a bar or spinner moving in steps looks slow, as if Talpy Den were slow;
+  // it was 6% of a core in VS Code's steps), all through Spinner.tsx's useMoving.
   const css = ["webview/styles.css", "webview/pets/pets.css"].map((f) => readFileSync(path.join(repo, f), "utf8")).join("\n");
   const forever = [...css.matchAll(/animation[^;{}]*infinite[^;]*;/g)].map((m) => m[0]);
   assert.deepEqual(forever, []);

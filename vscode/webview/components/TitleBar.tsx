@@ -1,4 +1,4 @@
-// The dashboard's window's own title bar (release 4; the owner: "why the upper windowbar isnt also dark in dark mode?"):
+// The dashboard's window's own title bar (dark in a dark theme too, where the desktop's may not be):
 // with the Title bar setting's "Talpy Den's own", the app's windows have no frame of the desktop's
 // (app/src/main/titleBar.ts) and their pages draw the bar, in the app's theme, as VS Code's custom title bar on Linux
 // (VS Code 1.149 as installed: out/vs/workbench/workbench.desktop.main.js and .css, its titlebar part). VS Code's page
@@ -12,7 +12,7 @@
 //   switch (area/ViewSwitch.tsx, moved up here from the dashboard's toolbar and the chat area's bar, which goes: a bar
 //   fewer over the tiles), then the window's buttons (WindowControls.tsx). Its title is "Talpy Den", with the chat area
 //   shown "· Chat area ·" and how many chats it holds, as the area's bar said it.
-// - (2026-12-09, the owner: "can the search field be shown on the title bar? Like in vscode?") The title is in VS Code's
+// - The title is in VS Code's
 //   command centre: a search box between the icon and the right part, in the middle of the room there (1.149's
 //   .command-center-center: 22 px high, 38vw wide at most 600 px, a 1 px border, its corners cornerRadius-medium, in
 //   commandCenter's colours, their active ones hovered; the search icon at 14 px, .8), no-drag; a click opens Find a

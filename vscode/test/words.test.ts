@@ -34,7 +34,7 @@ const ALLOWED: Record<string, string[]> = {
     "Claude Code's chat tab in VS Code", // (the same, in the app's New chat dialog)
     "The folder VS Code opens it in",
     "Couldn't open a new chat in VS Code",
-    // (the command, by the title and category the app's command menu shows it under too: Task 12's, every command of
+    // (the command, by the title and category the app's command menu shows it under too: it has every command of
     // VS Code's palette)
     "Run “Talpy Den: Toggle Demo Data” to go back",
     // (VS Code only: said of the SSH host the window is connected to, Remote-SSH; the app is connected to none)
@@ -68,7 +68,7 @@ const ALLOWED: Record<string, string[]> = {
   "core/src/shared/chatMenu.ts": ["Editor Tab", "an editor tab of its own, so", "If it's in an editor tab", "its changes, in an editor tab."],
   // (a comment in the status-line script it writes, not a page's text: the command is the same in both clients)
   "core/src/statusline.ts": ['Remove it with "Talpy Den: Remove the'],
-  // (the command, as the app's command menu shows it too: Task 12)
+  // (the command, as the app's command menu shows it too)
   "vscode/webview/components/AskBox.tsx": ["“Talpy Den: Answer Permission Prompts from Talpy Den…”"],
   "vscode/webview/components/Messages.tsx": ["run “Talpy Den: Toggle Demo Data” to go back"],
   // (the app's New chat dialog: where its Claude Code opens, VS Code's panel)
@@ -88,7 +88,7 @@ const ALLOWED: Record<string, string[]> = {
   "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
   "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)
   "vscode/webview/components/PeekPanel.tsx": ["VS Code's changes view"],
-  // (the app's settings page: the program whose theme the app's colours are, its theme and its default, Task 23)
+  // (the app's settings page: the program whose theme the app's colours are, its theme and its default)
   "vscode/webview/util/settingsPage.ts": [", your VS Code theme", ", VS Code's default"],
   // (its Accounts section: the other programs that leave a hidden account out too, as clientWords.ts's hiddenFrom says
   // them for the app)
@@ -192,7 +192,7 @@ test("the app's UI words never name VS Code as where you are, nor what only VS C
   assert.equal(fill(app.memoryOnHost, "lab"), "Click to open it in VS Code, connected to lab.");
   assert.deepEqual([app.typedIn, app.interruptWhere, app.defaultTip + app.defaultChange],
     ["In tmux, it's typed in for you.", "where it runs in tmux", "The default account: listed first, and plain claude runs on it. Change it with Claude Accounts → Make Default."]);
-  // (the final review's 5 Minor 4: a drop from a file manager needs no Shift, and the app has no Explorer, no tab)
+  // (a drop from a file manager needs no Shift, and the app has no Explorer, no tab)
   assert.deepEqual([app.newChatPlaceholder, app.replyPlaceholder, app.attachTip], [
     "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too)",
     "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",

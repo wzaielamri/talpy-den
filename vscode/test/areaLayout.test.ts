@@ -1,5 +1,5 @@
 // The dashboard's window's layout (webview/area/layout.ts), and what the page keeps of the session for its chat area
-// (webview/area/areaStore.ts), under node. Task 19b: the dashboard beside the area kept inside the window; a switch of
+// (webview/area/areaStore.ts), under node: the dashboard beside the area kept inside the window; a switch of
 // view never changes the dashboard's width while the window's resize is on its way (the window takes the view's size
 // after the page shows it); the newest state never held, a live message before the first state kept.
 
@@ -75,7 +75,7 @@ test("the area's size beside the dashboard, in a window of both's size", () => {
   assert.deepEqual(areaSizeIn({ width: 600, height: 400 }, { ...EMPTY_AREA, dashWidth: 500 }), { width: 280, height: 400 - AREA_BAR }, "the area a tile wide at least");
 });
 
-// Task 20: the dashboard beside the area gives way to the area's tiles at their least (a row of three: 840 px), as
+// The dashboard beside the area gives way to the area's tiles at their least (a row of three: 840 px), as
 // VS Code's side bar gives way to its editor part's minimum, its grid's; its sash stops there too
 test("the dashboard's sash stops at the area's tiles at their least, not at one tile", () => {
   const tile = (id: string) => ({ tile: { key: `|${id}`, chat: { key: id, sessionId: id, profileDir: "", name: id }, card: false } });
@@ -106,14 +106,14 @@ test("a switch's resize ends it; a resize of the switch before it landing late d
   assert.equal(switchLanded("area", { from: "both", drawn: 440 }, 900, rest), true);
 });
 
-// 4a Minor 8: the dashboard's sash dragged while the layout changes (a tile opens, a restore drops one): its width as
+// The dashboard's sash dragged while the layout changes (a tile opens, a restore drops one): its width as
 // the drag has it, not snapped back to the area's for a frame
 test("the dashboard's width as its sash is dragged, whatever else changes meanwhile", () => {
   assert.deepEqual(viewLayout(area("both"), 1200, null, 600), { dashWidth: 600, held: false }, "the drag's");
   assert.deepEqual(viewLayout(area("both"), 1200, null, null), { dashWidth: 440, held: false }, "none: the area's");
 });
 
-// 19b/20's deferred item: the first switch to the dashboard alone after a start (its width never seen at rest yet) ends
+// The first switch to the dashboard alone after a start (its width never seen at rest yet) ends
 // when the window shrinks from where it began, not after SWITCH_WAIT_MS; a switch begun while another waited still
 // waits for its own (a late resize of the one before it)
 test("the first switch to the dashboard alone ends when the window shrinks", () => {
@@ -124,7 +124,7 @@ test("the first switch to the dashboard alone ends when the window shrinks", () 
   assert.equal(switchLanded("dashboard", afterAnother, 1200, { both: 1300 }), false, "the area's late resize: still held");
 });
 
-// 4a Minor 9: while a tile is maximized the others aren't shown, and the area's least width is that tile's, as VS
+// While a tile is maximized the others aren't shown, and the area's least width is that tile's, as VS
 // Code's maximizeView hides the other views (their minimum then 0)
 test("the dashboard's sash stops at the maximized tile's least width", () => {
   const tile = (id: string) => ({ tile: { key: `|${id}`, chat: { key: id, sessionId: id, profileDir: "", name: id }, card: false } });

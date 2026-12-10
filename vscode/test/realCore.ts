@@ -9,7 +9,7 @@
 //   (tools/bench/fake_chats.py), its own XDG folders, and a claude that fails, first on PATH. Ahead of it on PATH: a
 //   gdbus of the test's own (the screen is never locked) and an ssh that fails (a Remote-SSH window's host is never
 //   dialled).
-// - The owner's core is never reached: each test gives its own XDG_RUNTIME_DIR or TALPY_DEN_CORE=off. A core is
+// - The machine's own core is never reached: each test gives its own XDG_RUNTIME_DIR or TALPY_DEN_CORE=off. A core is
 //   killed by its pid only, and so is an activate.py.
 
 import * as fs from "node:fs";
@@ -20,8 +20,7 @@ import { ACTIVATE, alive, childrenOf, descendants, newRuntime, skip, startCore a
 import { testEnvironment, until } from "../../core/test/support/modes";
 import { activate, deactivate } from "../src/extension";
 
-// (the core's process helpers are core/test/support/coreProcess.ts's, as core's own tests use them: the final review's
-// deferred item, these files had their own copies)
+// (the core's process helpers are core/test/support/coreProcess.ts's, as core's own tests use them)
 export { alive, newRuntime, skip, startOf };
 
 const stub = vscode as unknown as typeof import("./vscode-stub");

@@ -145,7 +145,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // a click on its name opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
   // it changed files: its ±N highlighted until you mark them reviewed (its Review tab's Mark reviewed), also while it
-  // works (the owner, 2026-12-10: "not marked as reviewed but the tag is still plain")
+  // works
   const toReview = !reviewSeen(s, view.status, host);
   const stopped = s.stopped && !s.stopped.over ? " stopped" : s.stopped ? " freed" : "";
   // you put it aside while it needed you (its menu's Mark as done, Snooze): it says so in words, Marked done or
@@ -255,7 +255,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             />
           ) : null}
           {/* (the files it changed: a click opens its Review tab in Talpy Chat, whose Open all in VS Code compares them
-              side by side; To review and the tests' tag were dropped, the owner 2026-12-10: "users aren't using them") */}
+              side by side; To review and the tests' tag were dropped) */}
           {changes ? (
             <Tag
               text={changesTag(changes)}
