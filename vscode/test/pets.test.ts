@@ -259,8 +259,6 @@ test("the pets are told when a usage limit has reset", () => {
   assert.notEqual(rows(false), JSON.stringify({ chats: [chat("p/1", "idle")] }, petFields));
 });
 
-// (2026-12-09, the owner: "when i click on the talpy figure of the chats instead of going to the chat where it is
-// originally running it opens it per default in talpy chat")
 test("a click on a pet opens its chat as a click on its name does: what Click opens says", () => {
   const { stageCallbacks, posted } = load();
   const ref = { key: "p/1", sessionId: "s-1", profileDir: "p", name: "chat 1" };
@@ -825,7 +823,7 @@ test("a pet grabbed again while it gets its bearings stays in your hand, whose c
 
 test("the hole stays where a pet was pulled out of it, and is filled in once the pet has landed", () => {
   // The hole shrank within 350 ms while it followed the pet you pulled out of
-  // it, as if carried along (2026-10-26)
+  // it, as if carried along
   const s = account();
   s.give([chat("p/1")]);
   s.lay();

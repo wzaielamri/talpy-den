@@ -1,4 +1,4 @@
-// Parity: one scenario, run twice, the window's core in this process (TALPY_DEN_CORE=off, as release 1 runs it)
+// Parity: one scenario, run twice, the window's core in this process (TALPY_DEN_CORE=off)
 // and Talpy Den's core as a process of its own, connected (the real core under activate.py, as systemd's socket
 // starts it). What a user would see is recorded each time, and the two recordings must be the same: a difference
 // is a bug of the connected path. Twice over: with a chat in a tab of its own (VS Code 1.90), and in Talpy Chat's

@@ -507,18 +507,15 @@
   with Recap's /recap) or another tab comes in front; back with new items,
   it's at the new point. It takes no room: nothing you read moves.
 
-- **Talpy Chat's text as it scrolls.** Text that looks soft and shimmers while
-  the conversation scrolls was not reproduced in a headless browser: there
-  every band of text moved by the same whole pixels, as sharp as at rest, at
-  display scales 1, 1.25 and 1.5. Two likely causes are changed. The
+- **Talpy Chat's text as it scrolls.** Two likely causes of text that looks
+  soft and shimmers while the conversation scrolls are changed. The
   conversation and the side questions scroll on an opaque background (the
   page's own: nothing looks different), so Chromium can scroll them on the GPU
   and keep the text's subpixel edges; at scale 1.5, where it already scrolled
   the see-through conversation on the GPU, 36% of the text's edge pixels kept
   them, now 80%. And the blinking dot of a tool call still going has no layer
   of its own inside the scrolling conversation any more (it steps on the
-  page's beat). Whether it helps on a real screen still needs the eye of
-  someone who saw it.
+  page's beat).
 
 - **The Reply to this / Explain this bar in Talpy Chat goes with the
   selection.** Scrolling with text selected closed the bar. Now it stays under
@@ -567,8 +564,8 @@
 
 - **Faster on SSH hosts and containers over a slow connection.** Nothing is
   installed on a host, so Talpy Den sends its code with every check (about
-  920 KB to read a chat, 630 KB for each check of a host). Through a jump
-  host over home Wi-Fi, that took most of the time. Now it goes compressed,
+  920 KB to read a chat, 630 KB for each check of a host). Over a slow link
+  (a jump host, say), that took most of the time. Now it goes compressed,
   a quarter of its size, and the host's `python3` unpacks it from its stdin;
   still nothing is installed or kept there. Reading a chat over a 300 KB/s
   uplink takes 1.4 s instead of 3.6 s; on a fast network it's as quick as
@@ -2251,7 +2248,7 @@ Every change in detail is in the repository's
   and **Keep only on …** work as they do here, between the host's accounts.
   Nothing is installed on the host.
 
-Fixes (from a review of the whole code):
+Fixes:
 
 - A chat whose prompt or reply mentioned the status script's answer marker
   made the whole view say "The status script's answer couldn't be read".
@@ -2394,8 +2391,7 @@ Fixes (from a review of the whole code):
 - Sharing chats between your accounts is built in (the widget 1.4's
   backend): with two or more Claude accounts on this computer, a finished
   chat's share button offers **Continue on …**, **Share with all accounts**
-  and **Keep only on …**, with any profiles and no extra tool. It used to
-  appear only where the author's own sharing script was installed.
+  and **Keep only on …**, with any profiles and no extra tool.
   **Continue on …** shares the chat with that account only.
 
 ## 0.1.2

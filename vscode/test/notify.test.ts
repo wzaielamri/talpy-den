@@ -52,7 +52,7 @@ test("a permission prompt's notification lists Allow once, Always allow, Deny, D
   // (what Always allow lets through from now on, next to the button)
   assert.equal(messages[1], "deploy asks —  · Always allow: Bash(npm publish:*) in this project (.claude/settings.local.json)");
   // with keys (its tmux pane): Always allow only for an edit, as what it lets through; never a command's, whose dialog
-  // names what Claude picked (the security review's SEC-8)
+  // names what Claude picked
   await notify(ask({ request: null, toolUse: "toolu_K", answer: "keys" }));
   assert.deepEqual(shown.pop(), ["Allow once", "Deny", "Deny with a note…", "Open"]);
   await notify(ask({ tool: "Edit", line: "Edit: a.py", command: "", request: null, toolUse: "toolu_E", answer: "keys",

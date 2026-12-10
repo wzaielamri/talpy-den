@@ -1,5 +1,5 @@
 // Plasma Talpy Chat's conversation moved by the wheel and the touchpad (package/contents/ui/wheel.mjs,
-// WheelScroll.qml), frame by frame on a screen's clock (60.03 Hz, the owner's): a notch eases out, a spin
+// WheelScroll.qml), frame by frame on a screen's clock (60.03 Hz): a notch eases out, a spin
 // keeps its pace, a touchpad's stream is followed evenly however its moves come, and its glide starts at
 // the speed it had. Kirigami's WheelHandler (Plasma's scroll views; kirigami 6.32 wheelhandler.cpp,
 // written out below as it does it) fails the same checks: that's the fault this fixes.
@@ -174,8 +174,7 @@ test("a touchpad's swipe on a screen of 120, 144 or 165 frames a second eases in
   }
 });
 
-// (a notch from rest at `e` on a `hz` screen, its frames from the vsync just after the event on, as rates.mjs
-// gives them; review round 5: per notch, its steps)
+// (a notch from rest at `e` on a `hz` screen, its frames from the vsync just after the event on: per notch, its steps)
 function notchAt(s: W.Wheel, y: number, e: number, hz: number) {
   W.input(s, { angle: 120, pixel: 0, phase: "none" }, y, -1e9, 1e9, STEP, LONG);
   return ticks(s, Array.from({ length: 200 }, (_, k) => e + 0.3 + k * 1000 / hz), y);
@@ -208,8 +207,8 @@ test("a window moved to a screen of another rate: the system's rate steps its fr
 });
 
 test("without the system's rate a window starts at 60 a second: a session's first motion moves from its first frame, and its first gaps (the pipeline's) teach it nothing", () => {
-  // (lock.mjs, review round 5: a session's first motion from rest, Wayland's frames, then ten notches long after,
-  // each 14, 11, 10 … in its 10 moving frames; round 4 learned a frame from the first gaps in 24 of 96)
+  // (a session's first motion from rest, Wayland's frames, then ten notches long after,
+  // each 14, 11, 10 … in its 10 moving frames; an earlier version learned a frame from the first gaps in 24 of 96)
   let bad = 0, n = 0;
   for (let phase = 1.5; phase <= 17; phase += 0.5) {
     for (const frac of [0.1, 0.4, 0.7]) {
@@ -293,7 +292,7 @@ function fromRest(events: Ev[], callback: number) {
 }
 
 test("a motion from rest on Wayland: each frame goes a frame, its second (drawn a ms after its first) and third (at the first's callback) too", () => {
-  // (start2.mjs, review round 5: with the callback 0 to 16 ms after the event round 4 went 14, 11, 1 … 5, 9, 8; a
+  // (with the callback 0 to 16 ms after the event an earlier version went 14, 11, 1 … 5, 9, 8; a
   // frame's way each: 14, 11, 10)
   const ref = play(notches(1, 0)).steps;
   for (let callback = 0; callback <= 16; callback += 0.5) {
@@ -330,13 +329,13 @@ test("frames missed for a while (a busy window) don't teach it a longer frame: b
   assert.ok(after.every((x) => Math.abs(x - pace) <= 0.15 * pace + 1), `after the busy frames: ${after} (busy: ${steps.slice(-30, -20)})`);
   const busy = steps.slice(-30, -20);   // (every other vsync: two frames' way each)
   assert.ok(busy.every((x) => x <= 2.6 * pace), `the busy frames: ${busy} (pace after: ${pace})`);
-  assert.equal(W.period(s), 1000 / 60);   // (busy.mjs, review round 5: its frame never changed)
+  assert.equal(W.period(s), 1000 / 60);   // (its frame never changed)
 });
 
 test("a window that draws one vsync in four keeps its speed: each frame goes four (the first, as after a stall, three)", () => {
   // (a touchpad's steady swipe, 125 moves a second; the window draws every 4th vsync for a while: the first of those
   // frames goes three frames' way, as after a stall, each after it four, so the list keeps its speed; back on every
-  // vsync, its pace; round 4's cap of three went three of four the whole while)
+  // vsync, its pace; an earlier version's cap of three went three of four the whole while)
   const s = W.create(0);
   W.rate(s, 60.03, []);
   const events = touchpad(125, 400, 1300);
@@ -450,7 +449,7 @@ function aroundStall(r: { ys: number[] }, stall: [number, number]) {
 }
 
 test("a stall mid-swipe (this thread busy 200 to 300 ms, the moves meanwhile taken together after it) doesn't speed the touch up: it ends where it would have, at the fingers' pace again at once", () => {
-  // (stream3.py, review round 5: the moves that came together after a stall, counted against its frames' time,
+  // (the moves that came together after a stall, counted against its frames' time,
   // made a pace twice the fingers' and its glide went 180-720 px further; now its pace isn't counted from them)
   const events = touchpad(125, 400, 600);
   const total = sum(play(events).steps);
@@ -466,7 +465,7 @@ test("a stall mid-swipe (this thread busy 200 to 300 ms, the moves meanwhile tak
 });
 
 test("a stall mid-glide goes on after it: three frames' way at most, then its glide, no frame standing still", () => {
-  // (freeze2.py, review round 5: stalls of 90 to 250 ms mid-glide)
+  // (stalls of 90 to 250 ms mid-glide)
   const events = touchpad(125, 400, 300);
   const whole = play(events);
   for (const ms of [90, 110, 120, 130, 140, 150, 200, 250]) {

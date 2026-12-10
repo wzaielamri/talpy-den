@@ -152,7 +152,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
           </div>
           <div class="pane-item pane-you first">
             {/* (its chevron, an icon: a click folds it to its question, or unfolds it; turned down while it's open, as the
-                view's other chevrons, never a text turned: the final review's 5 Minor 3) */}
+                view's other chevrons, never a text turned) */}
             <button type="button" class="pane-gutter pane-side-fold" aria-expanded={!s.folded} title={s.folded ? SIDE_UNFOLD_TIP : SIDE_FOLD_TIP}
               onClick={() => on.current.onFold(s, !s.folded)}>
               <Icon name={I.folded} class={s.folded ? "" : "open"} />

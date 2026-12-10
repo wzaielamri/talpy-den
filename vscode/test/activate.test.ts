@@ -33,7 +33,7 @@ function helperRunning(): boolean {
 
 // A made-up home with these Claude config folders, HOME, the cache, data, state and config folders and a runtime
 // folder of its own (0700) in it, and first on PATH a claude that fails (no test runs the real one): nothing reaches
-// the owner's (the open-requests watch makes talpy-den/opens in the runtime folder); each is removed once the
+// the real ones (the open-requests watch makes talpy-den/opens in the runtime folder); each is removed once the
 // file's tests are done and the extension has finished what it still did there
 const homes: string[] = [];
 after(async () => {
@@ -67,7 +67,7 @@ function madeUpHome(accounts: string[] = [".claude"]): string {
 
 // The extension activated as VS Code does it, its subscriptions disposed when the test ends (globalState says
 // the old settings were carried over already: that step has its own tests). It runs its core in this process,
-// never reaching the owner's core service (TALPY_DEN_CORE=off)
+// never reaching the machine's own core service (TALPY_DEN_CORE=off)
 function activated(t: TestContext): void {
   process.env.TALPY_DEN_CORE = "off";
   const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -124,7 +124,7 @@ test("activates, registers everything, and shows the first poll", linuxOnly, asy
     const execute = commands.executeCommand;
     commands.executeCommand = async (id: string, key: string, value: unknown) => void (id === "setContext" && contexts.push([key, value]));
     // (globalState says the old settings were carried over already: that step has its own tests; the core in
-    // this process, never the owner's core service)
+    // this process, never the machine's own core service)
     const globalState = { get: () => true, update: async () => {} };
     process.env.TALPY_DEN_CORE = "off";
     activate({
@@ -261,7 +261,8 @@ test("VS Code's gear opens VS Code's Settings editor, and its page never gets th
   assert.deepEqual(sent.map((m) => m.type).filter((type) => type.startsWith("app")), [], "none of the app's messages");
 });
 
-// (last: it leaves a status bar item of its own; the open-requests watch's folder: in the made-up home's runtime folder, never the owner's)
+// (last: it leaves a status bar item of its own; the open-requests watch's folder: in the made-up home's runtime
+// folder, never the real one)
 test("activated in a made-up home, it uses that home's own runtime folder", linuxOnly, async (t) => {
   const home = madeUpHome();
   assert.equal(process.env.XDG_RUNTIME_DIR, path.join(home, "run"));

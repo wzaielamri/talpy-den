@@ -1,7 +1,7 @@
 // The webview's entry: draws the dashboard from what the extension sends. In the app, its settings page and its log
 // panel too, each in the dashboard's place while it shows (VS Code never sends appShow: its page never makes them), and
 // its command menu (Ctrl+Shift+P; VS Code's page never draws it).
-// In the app the dashboard's window shows the dashboard, the chat area beside it, or the chat area alone (Task 19b; VS
+// In the app the dashboard's window shows the dashboard, the chat area beside it, or the chat area alone (VS
 // Code never sends appArea, so its page stays the dashboard alone and never makes the area): <html> says which
 // (area-dashboard, area-both, area-area: styles.css), the dashboard as wide as --dash-w beside the area, its sash's.
 // The page starts with the area as the app keeps it (its config's area), its view shown before its first frame; the
@@ -10,7 +10,7 @@
 // (area/layout.ts), till the window's resize lands or the app says none will (viewSwitchFixed: a maximized window). In the area alone nobody sees the dashboard: it's held as a panel holds it. The dashboard's two
 // narrow rules follow its own width in both clients (html.dash-max-640, html.dash-max-480: set before the first draw,
 // then by a ResizeObserver on #root).
-// The chat area's tiles (Task 19c, area/tiles.ts): what the app says of them (tileOpen, tile, tileReveal, tileClose) goes
+// The chat area's tiles (area/tiles.ts): what the app says of them (tileOpen, tile, tileReveal, tileClose) goes
 // there; at each state message the tiles the layout has that aren't drawn are asked for (the session gone and back,
 // the page loaded again); Ctrl+W and Ctrl+Tab are the tile with the keyboard's.
 // In a window of the app's with no frame of the desktop's (its config's titleBar: util/shell.ts), the page draws the
@@ -245,7 +245,7 @@ window.addEventListener("message", (event: MessageEvent) => {
   const msg = event.data as HostMessage | AppHostMessage | TileHostMessage | null;
   if (!msg || typeof msg !== "object") return;
   // (the app's: the window won't take the view's size, a maximized one keeps it; the switch ends at once, the layout the
-  // window's as it is: the final review's 4a Minor 6)
+  // window's as it is)
   switch (msg.type) {
     case "viewSwitchFixed":
       return switched();
@@ -317,10 +317,10 @@ window.addEventListener("message", (event: MessageEvent) => {
     case "appSettings":
       settingsTold.set(msg);
       break;
-    case "settingRow": // (a row of the settings page the core fills in: the session's, release 3b)
+    case "settingRow": // (a row of the settings page the core fills in: the session's)
       gotSettingRow(msg);
       break;
-    case "accountsPage": // (the settings page's Accounts section: the session's, release 3b)
+    case "accountsPage": // (the settings page's Accounts section: the session's)
       gotAccountsPage(msg);
       break;
     case "appLog":

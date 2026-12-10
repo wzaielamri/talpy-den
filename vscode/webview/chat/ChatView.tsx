@@ -14,8 +14,8 @@
 // menus draw in a layer over the page, in the window (Popup); in the app, what's
 // in its box is its chat's other place's too (draftChanged: its window, its tile).
 //
-// A tile (Task 21) is either form of one view, its frame (area/Frame.tsx) over it: full, the whole Talpy Chat but
-// its header's name, state and ⋯ (the frame has them); or its card (spec, "The card"): the dashboard's row for its
+// A tile is either form of one view, its frame (area/Frame.tsx) over it: full, the whole Talpy Chat but
+// its header's name, state and ⋯ (the frame has them); or its card: the dashboard's row for its
 // chat (row: the area's), its summary (area/CardSummary.tsx: the last exchange, and what it does now) and its own reply box, two lines
 // high, with its send and attach buttons. The same view either way, so what's in its box and its pictures stay. A
 // tile's chat that's gone (its conversation missing: deleted) says so, with a Close that closes the tile (onClose).
@@ -83,7 +83,7 @@ const CLOSE_KEY = "Ctrl+W";
 // (a host's or a container's chat: the Review tab's Diff and Open all in VS Code, in a window connected to it)
 const REMOTE_DIFF_TIP = "\nIn a VS Code window connected to the chat's SSH host or container, where its files are.";
 
-// The keys a tile's card acts on (Task 21: only on what it draws): its box's (send now, when the turn ends, in the
+// The keys a tile's card acts on (only on what it draws): its box's (send now, when the turn ends, in the
 // background; clear), the list of keys, a copy of Claude's last reply (its last lines are the card's); Ctrl+F shows the
 // tile in full with its find bar. Never one that sends, allows or answers what it doesn't show (a suggested reply, the
 // view's prompt, a message held back)
@@ -1230,7 +1230,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const close = () => { setChipMenu(null); setEditMenu(null); setCtxMenu(null); };   // (Esc: escTarget's "menu")
     // (a press anywhere on the page, the window's focus gone; a scroll in the view: a tile's menu stays while
     // another tile's chat comes in below. A tile's, in its tile: a tile under its least size scrolls, its view moving
-    // under the menu, placed in the window: the final review's 5 Minor 6. Listening once it's drawn, an effect: as a
+    // under the menu, placed in the window. Listening once it's drawn, an effect: as a
     // layout effect, listening as the menu is put in the page, the right-click that opens it closed it at once)
     const scrolls: Window | HTMLElement | null = place === "page" ? window : root.current?.closest<HTMLElement>(".area-tile") ?? root.current;
     window.addEventListener("mousedown", close);
@@ -2407,8 +2407,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // Search (Ctrl+F): what the tab shows, found a slice at a time (find.mjs findIn: at most ~4 ms
   // at once), again as the chat is read again (Show earlier: more to search), its count in the bar;
   // the list moves only when you go to a match, and a match in what's folded unfolds it first.
-  // The whole chat (2026-12-10, the owner: "i would expect it to go beyond the shown messages and go
-  // also before"): the matches in what it doesn't show, before its first item (and in the past view
+  // The whole chat: the matches in what it doesn't show, before its first item (and in the past view
   // after its last), found by the core (chatFind.ts: read as the past view reads, searched the same),
   // counted with these in the chat's order; one of them gone to: read back to it, as a bookmark is
   const [find, setFind] = useState({ open: false, query: "" });

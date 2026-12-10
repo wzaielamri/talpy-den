@@ -1,6 +1,5 @@
-// A chat area card's summary's parts (CardSummary.tsx; release 4, the owner: the card's last lines "feel like just copied
-// text"), worked out here, pure: the conversation's last exchange (your last message, Claude's last reply, in the order
-// they came) and what the chat is doing now, in its own words.
+// A chat area card's summary's parts (CardSummary.tsx), worked out here, pure: the conversation's last exchange (your
+// last message, Claude's last reply, in the order they came) and what the chat is doing now, in its own words.
 
 import { plainOf, type PaneChat, type PaneItem } from "../../../core/src/shared/pane";
 

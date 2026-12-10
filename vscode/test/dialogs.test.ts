@@ -99,7 +99,7 @@ test("iconText keeps a known codicon and drops an unknown one", () => {
   assert.equal(CODICONS["star-full"], "starFull");
   assert.equal(CODICONS["folder-opened"], "folder");
   assert.equal(CODICONS["person-add"], "user");
-  assert.equal(CODICONS["device-desktop"], "desktop", "This computer: an icon of its own, not the SSH hosts' server (review H9)");
+  assert.equal(CODICONS["device-desktop"], "desktop", "This computer: an icon of its own, not the SSH hosts' server");
 });
 
 // Codicons core's texts and items carry that the page has no icon for: shown as text alone
@@ -233,7 +233,7 @@ test("an input box's Enter is free again once a value is typed during its check,
   assert.equal(shown.picker, undefined);
 });
 
-// The final review's 4b Minor 11: the flows of the dialog layer's state that went untested. Its keyboard, as a made-up
+// The flows of the dialog layer's state. Its keyboard, as a made-up
 // page keeps it: where it is (an element's name), what a box took it from, and where it's given back
 function keyboardPage() {
   const posted: DialogPageMessage[] = [];
@@ -281,7 +281,7 @@ test("a modal over a pick: the keyboard back in the pick, then on the page once 
   assert.deepEqual(keyboard.given, ["the page's field"], "the last box closed: the page's again");
 });
 
-// 4b Important 1: a box of the host's that takes the keyboard (a pick, an input box, a modal) says so, so the app's
+// A box of the host's that takes the keyboard (a pick, an input box, a modal) says so, so the app's
 // command menu gives way (one quick input at a time, as VS Code's; a modal over everything); and a pick gives way to
 // the command menu, its null answer posted, the keyboard not given back (the menu has it)
 test("a box that takes the keyboard says so; a pick gives way to the command menu without taking the keyboard back", () => {
@@ -345,7 +345,7 @@ function inputs(entry: string): string[] {
 const env = (files: string[]) => files.filter((f) => f.replace(/\\/g, "/").endsWith("webview/env.ts"));
 
 // (Talpy Chat's page never loads env.ts, which calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads)
-// (F6: env.ts calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads, which breaks Talpy Chat's page; what
+// (env.ts calls acquireVsCodeApi() and reads window.TALPY_DEN as it loads, which breaks Talpy Chat's page; what
 // its bundle takes in, all the way down, as esbuild's metafile lists it, as dist/chat.js is built)
 test("Talpy Chat's page never loads env.ts: its bundle takes in none", () => {
   const chat = inputs("webview/chat.tsx");
@@ -393,7 +393,7 @@ test("Talpy Chat's bundle still takes in no env.ts", () => {
   assert.deepEqual(env(inputs("webview/chat/ChatView.tsx")), []);
 });
 
-// The chat area's tiles (Task 19c) are Talpy Chat views on the dashboard's page: its one bundle (webview.js, VS Code's
+// The chat area's tiles are Talpy Chat views on the dashboard's page: its one bundle (webview.js, VS Code's
 // and the app's) takes in the view and the tiles' channels (area/tiles.ts), never the chat page's entry, which calls
 // acquireVsCodeApi() a second time; one acquireVsCodeApi() call (env.ts's) in all it takes in
 test("the dashboard's bundle takes in ChatView once", () => {

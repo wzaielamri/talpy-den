@@ -53,13 +53,13 @@ html[data-theme="dark"] {
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0078d4; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #2b2b2b;
   --vscode-modernEditorTab-activeForeground: #cccccc; /* registry: modernTab.activeForeground */
@@ -193,11 +193,11 @@ html[data-theme="dark"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #0078d4; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: rgba(255, 255, 255, 0.09);
   --vscode-editorGroupHeader-tabsBackground: #181818;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #202020; /* registry: editorWidget.background */
@@ -240,13 +240,13 @@ html[data-theme="light"] {
   --vscode-list-hoverBackground: #f2f2f2;
   --vscode-list-activeSelectionBackground: #e8e8e8;
   --vscode-list-activeSelectionForeground: #000000;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #005fb8; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #005fb8; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e5e5e5;
   --vscode-modernEditorTab-activeForeground: #3b3b3b; /* registry: modernTab.activeForeground */
@@ -381,11 +381,11 @@ html[data-theme="light"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #005fb8; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #e5e5e5;
   --vscode-editorGroupHeader-tabsBackground: #f8f8f8;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #f8f8f8; /* registry: editorWidget.background */
@@ -431,13 +431,13 @@ html[data-theme="dark-2026"] {
   /* (VS Code's context menu, the item with the keyboard: the workbench's default menu style's list.hoverBackground and
      list.hoverForeground) */
   --vscode-list-hoverForeground: #bfbfbf;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: rgba(57, 148, 188, 0.7);
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: rgba(255, 255, 255, 0.15);
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #202122;
   --vscode-modernEditorTab-activeForeground: #ededed; /* registry: modernTab.activeForeground */
@@ -573,11 +573,11 @@ html[data-theme="dark-2026"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: rgba(57, 148, 188, 0.7); /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: rgba(255, 255, 255, 0.09); /* dark_modern.json */
   --vscode-editorGroupHeader-tabsBackground: #191a1b;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #202122; /* registry: editorWidget.background */
@@ -622,13 +622,13 @@ html[data-theme="light-2026"] {
   /* (VS Code's context menu, the item with the keyboard: the workbench's default menu style's list.hoverBackground and
      list.hoverForeground) */
   --vscode-list-hoverForeground: #202020;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0069cc;
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: rgba(0, 0, 0, 0.14);
   --vscode-editorSuggestWidget-selectedForeground: #202020;
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #f0f0f3;
   --vscode-modernEditorTab-activeForeground: #202020; /* registry: modernTab.activeForeground */
@@ -763,11 +763,11 @@ html[data-theme="light-2026"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #0069cc; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #e5e5e5; /* light_modern.json */
   --vscode-editorGroupHeader-tabsBackground: #fafafd;
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #fafafd; /* registry: editorWidget.background */
@@ -809,13 +809,13 @@ html[data-theme="dark-plus"] {
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #007fd4; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #303031; /* dark_vs.json */
   --vscode-modernEditorTab-activeForeground: #cccccc; /* registry: modernTab.activeForeground */
@@ -944,11 +944,11 @@ html[data-theme="dark-plus"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #007fd4; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #444444; /* registry: "#444444" */
   --vscode-editorGroupHeader-tabsBackground: #252526; /* registry: "#252526" */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #252526; /* registry: editorWidget.background */
@@ -991,13 +991,13 @@ html[data-theme="light-plus"] {
   --vscode-list-hoverBackground: #e8e8e8; /* light_vs.json */
   --vscode-list-activeSelectionBackground: #0060c0; /* registry: "#0060C0" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0090f1; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #0060c0; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e8e8e8; /* light_vs.json */
   --vscode-modernEditorTab-activeForeground: #616161; /* registry: modernTab.activeForeground */
@@ -1130,11 +1130,11 @@ html[data-theme="light-plus"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #0090f1; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #e7e7e7; /* registry: "#E7E7E7" */
   --vscode-editorGroupHeader-tabsBackground: #f3f3f3; /* registry: "#F3F3F3" */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #f3f3f3; /* registry: editorWidget.background */
@@ -1177,13 +1177,13 @@ html[data-theme="dark-vs"] {
   --vscode-list-hoverBackground: #2a2d2e; /* registry: "#2A2D2E" */
   --vscode-list-activeSelectionBackground: #04395e; /* registry: "#04395E" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #007fd4; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #04395e; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #303031;
   --vscode-modernEditorTab-activeForeground: #cccccc; /* registry: modernTab.activeForeground */
@@ -1312,11 +1312,11 @@ html[data-theme="dark-vs"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #007fd4; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #444444; /* registry: "#444444" */
   --vscode-editorGroupHeader-tabsBackground: #252526; /* registry: "#252526" */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(83, 89, 93, 0.5); /* registry: transparent("#53595D", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #252526; /* registry: editorWidget.background */
@@ -1359,13 +1359,13 @@ html[data-theme="light-vs"] {
   --vscode-list-hoverBackground: #e8e8e8;
   --vscode-list-activeSelectionBackground: #0060c0; /* registry: "#0060C0" */
   --vscode-list-activeSelectionForeground: #ffffff; /* registry: Color.white */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #0090f1; /* registry: focusBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #0060c0; /* registry: quickInputList.focusBackground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: quickInputList.focusForeground */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-editorGroupHeader-connectedTabsBackground: #e8e8e8;
   --vscode-modernEditorTab-activeForeground: #616161; /* registry: modernTab.activeForeground */
@@ -1498,11 +1498,11 @@ html[data-theme="light-vs"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #0090f1; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #e7e7e7; /* registry: "#E7E7E7" */
   --vscode-editorGroupHeader-tabsBackground: #f3f3f3; /* registry: "#F3F3F3" */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(38, 119, 203, 0.18); /* registry: transparent("#2677CB", 0.18) */
   --vscode-editorGroup-dropIntoPromptBackground: #f3f3f3; /* registry: editorWidget.background */
@@ -1545,13 +1545,13 @@ html[data-theme="hc-black"] {
   --vscode-widget-border: #6fc3df; /* registry: contrastBorder */
   --vscode-panel-border: #6fc3df; /* registry: contrastBorder */
   --vscode-list-hoverBackground: rgba(255, 255, 255, 0.1); /* registry: transparent(Color.white, 0.1) */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #f38518; /* registry: contrastActiveBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #ffffff; /* registry: editorSuggestWidget.foreground */
   --vscode-editorSuggestWidget-selectedForeground: #0c141f; /* registry: editorSuggestWidget.background */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-modernEditorTab-activeForeground: #ffffff; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #383a49;
@@ -1660,10 +1660,10 @@ html[data-theme="hc-black"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #f38518; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #6fc3df; /* registry: contrastBorder */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropIntoPromptBackground: #0c141f; /* registry: editorWidget.background */
   --vscode-editorGroup-dropIntoPromptForeground: #ffffff; /* registry: editorWidget.foreground */
@@ -1700,13 +1700,13 @@ html[data-theme="hc-light"] {
   --vscode-panel-border: #0f4a85; /* registry: contrastBorder */
   --vscode-list-hoverBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
   --vscode-list-activeSelectionBackground: rgba(15, 74, 133, 0.1); /* registry: transparent("#0F4A85", 0.1) */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-list-focusOutline: #006bbd; /* registry: contrastActiveBorder */
   /* (Talpy Chat's offers, the chosen one: VS Code's suggest widget's) */
   --vscode-editorSuggestWidget-selectedBackground: #292929; /* registry: editorSuggestWidget.foreground */
   --vscode-editorSuggestWidget-selectedForeground: #ffffff; /* registry: editorSuggestWidget.background */
-  /* (a tile's frame, Task 21: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
+  /* (a tile's frame: VS Code's editor group title with its connected tabs, as its modern UI draws them: the
      strip, the tab's foreground (its modern UI's, in every group alike), a checked title action's ground) */
   --vscode-modernEditorTab-activeForeground: #292929; /* registry: modernTab.activeForeground */
   --vscode-actionBar-toggledBackground: #dddddd;
@@ -1819,10 +1819,10 @@ html[data-theme="hc-light"] {
   /* (the sashes of the app's chat area, the dashboard's first: VS Code's .monaco-sash.hover and .active paint this, its
      only sash colour) */
   --vscode-sash-hoverBorder: #006bbd; /* registry: focusBorder */
-  /* (the chat area's tiles, Task 19c: the border VS Code draws between its editor groups, and its group header's ground,
+  /* (the chat area's tiles: the border VS Code draws between its editor groups, and its group header's ground,
      under each tile's frame) */
   --vscode-editorGroup-border: #0f4a85; /* registry: contrastBorder */
-  /* (the chat area's drop overlay, Task 20: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
+  /* (the chat area's drop overlay: VS Code's editor drop overlay's colour, and its prompt's, where a drop has
      no room; what's dragged, VS Code's drag image, in the list's selection's colours) */
   --vscode-editorGroup-dropBackground: rgba(15, 74, 133, 0.5); /* registry: transparent("#0F4A85", 0.5) */
   --vscode-editorGroup-dropIntoPromptBackground: #ffffff; /* registry: editorWidget.background */

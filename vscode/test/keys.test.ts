@@ -21,11 +21,11 @@ test("every Plasma key has an app key, equal to it", () => {
   }
   assert.equal(keyText("chats", "app"), "Ctrl+Tab / Ctrl+Shift+Tab");
   assert.equal(keyText("close", "app"), "Ctrl+W");
-  assert.equal(keyText("needsYou", "app"), "", "Plasma's: none (a global shortcut there: 3b)");
+  assert.equal(keyText("needsYou", "app"), "", "Plasma's: none (a global shortcut there)");
 });
 
 // (area: the dashboard's window's views in turn, as VS Code's Toggle Primary Side Bar Visibility's key, Ctrl+B: the
-// dashboard, both, the chat area; Task 19b)
+// dashboard, both, the chat area)
 test("the app's own keys are free in Plasma's and VS Code's tables", () => {
   const own = KEYS.filter((k) => !k.plasma && k.app);
   assert.deepEqual(own.map((k) => [k.id, k.app, k.plasma, k.vscode]), [["commands", "Ctrl+Shift+P", "", ""], ["settings", "Ctrl+,", "", ""],

@@ -46,7 +46,7 @@ function waitingState(answer: "hook" | "keys" | ""): ViewState {
 // (without the --config-dir of the folders this test runs with)
 const own = (args: string[]) => (args.includes("--config-dir") ? args.slice(0, args.indexOf("--config-dir")) : args);
 // (what pane.py takes in: its arguments (own's), then your words, which it reads from its stdin, never its command line:
-// Backend.pane's texts, the security review's SEC-9)
+// Backend.pane's texts)
 const took = (args: string[], texts?: Record<string, string>) => [...own(args), ...Object.entries(texts ?? {}).flat()];
 
 // A cache a test gives itself (XDG_CACHE_HOME, which the tests after it keep), removed once the file's tests are
@@ -549,7 +549,7 @@ test("Show earlier goes up to the most the newest part shows, then on in the pas
   assert.deepEqual([last.more, last.past, last.items!.map((it) => it.key)], [true, { key: "u1", later: true }, ["old1", "u1"]]);
 });
 
-// What a tile's frame says of its chat (Task 21): a running chat's state and its row's reason (a failed one in the
+// What a tile's frame says of its chat: a running chat's state and its row's reason (a failed one in the
 // failed colour, as its row), none of when it was last active; a chat no Claude runs (a recent one): "not running"
 // and when it was last active, as its dashboard line words it (ago)
 test("a pane's chat says its row's reason, and when a chat no Claude runs was last active", async () => {
@@ -770,7 +770,7 @@ test("a new chat's tab starts it with its first message, then goes on with it", 
   }
 });
 
-// (2026-11-06) A new chat on an SSH host (or in a container) in a Talpy Chat tab: started there (pane.py --start
+// A new chat on an SSH host (or in a container) in a Talpy Chat tab: started there (pane.py --start
 // --host, never this computer's extra Claude folders), the tab under "host|chat" after, that host checked at once;
 // one that started without Talpy Den's permission hook says so on its line
 test("a new chat on an SSH host starts there, and its tab goes on with it under the host's key", async () => {
@@ -975,8 +975,8 @@ test("an answer goes to the prompt that was shown, never to one the chat asks af
   const moved = panes(keys, { ok: false, message: "It asks something else now", changed: true }); // (pane.py found it moved on)
   assert.deepEqual(await moved.p.answer(chatRefOf(k), "allow", shownAsk(k.permission)), { ok: false, message: "It asks something else now", changed: true });
 
-  // a prompt with no tool use and no key (an older backend's): nothing tells it apart from another of its line (the
-  // security review's SEC-1), so it isn't answered; nor keys for a prompt shown with no tool use
+  // a prompt with no tool use and no key (an older backend's): nothing tells it apart from another of its line,
+  // so it isn't answered; nor keys for a prompt shown with no tool use
   const old = waitingState("keys");
   const o = old.status!.groups.flatMap((g) => g.sessions).find((x) => x.state === "waiting")!;
   const three = panes(old);
@@ -991,7 +991,7 @@ test("what a page says it showed is taken only in its shape; the chat tab's answ
   const { askShownOf } = await import("../../core/src/shared/pane");
   assert.deepEqual(askShownOf({ request: "1-a", toolUse: null, line: "Bash: make" }), { request: "1-a", toolUse: null, line: "Bash: make" });
   assert.deepEqual(askShownOf({ request: null, toolUse: "toolu_A", line: "Edit: a.py", key: "0f".repeat(16) }),
-                   { request: null, toolUse: "toolu_A", line: "Edit: a.py", key: "0f".repeat(16) });   // (its exact call: SEC-1)
+                   { request: null, toolUse: "toolu_A", line: "Edit: a.py", key: "0f".repeat(16) });   // (its exact call)
   for (const bad of [null, "x", [], { request: 1, toolUse: null, line: "" }, { request: null, toolUse: "", line: "" },
                      { request: null, toolUse: null }, { request: "x".repeat(201), toolUse: null, line: "" },
                      { request: null, toolUse: "t", line: "", key: 5 }, { request: null, toolUse: "t", line: "", key: "" }])
@@ -1229,7 +1229,7 @@ test("your message shows at once till the conversation has it; a stamp read befo
   assert.equal(stampFresher("100:4/240", "", 240), true);
 });
 
-// ---------------------------------------------------------------- your answers in the chat (A11)
+// ---------------------------------------------------------------- your answers in the chat
 
 test("your answer as the conversation will have it: the options, what you typed, one line a question; a plan's; a note", () => {
   const colour = { question: "Which colour?", header: "Colour", multiSelect: false, options: [{ label: "Teal", description: "" }] };
@@ -1627,7 +1627,7 @@ test("back at the newest after a read further back: the chat is read as at first
   assert.deepEqual(conv.map((a) => a.stamp), ["800:4/120", "900:5/1920", "800:4/120", "800:4/120"], "the reach given up isn't shown");
 });
 
-// Since you last looked (A9): a chat that went on without you, as one line when its window shows it
+// Since you last looked: a chat that went on without you, as one line when its window shows it
 // again (pane.py --away: turns.Away), Plasma's AwayLine.qml the same words
 test("since you last looked: its steps, files, tests and what it waits for, in a line; the rest in its tooltip", () => {
   const a: Away = { from: "seen", since: 1000, key: "m5", stepKey: "t1", steps: 12, replies: 2, files: ["src/a.py", "b.qml"],
@@ -1893,7 +1893,7 @@ test("the agent panel reads its agent only while it shows, and its words go to t
   }
 });
 
-// (agentpanel-R1) While the main chat asks something, your words for an agent wait for its turn's end, where one
+// While the main chat asks something, your words for an agent wait for its turn's end, where one
 // message of yours waits per chat (pane.py send_later: a new one takes the old one's place): they never take the place
 // of a reply you queued, and one that waits says so (how "later"), its note holding only while what waits is still them
 test("the agent panel's words never take the place of a reply you queued for the turn's end", async () => {
@@ -1949,7 +1949,7 @@ test("the agent panel's words never take the place of a reply you queued for the
   assert.equal(agentRelayNote(went, { prompt: "Then run the linter" }, "a2"), went, "one that went says so whatever waits");
 });
 
-// (agentpanel-R4, R11) An SSH host's agent: its host's watcher says the chat was written up to every 0.4 s while Claude
+// An SSH host's agent: its host's watcher says the chat was written up to every 0.4 s while Claude
 // works, and each read of it sends the script there: a look comes no sooner than the gap after the last one began (at
 // once when that's over; within it, once it is, one for the burst), and none once it ended or its panel closed
 test("an SSH host's agent panel reads when its watcher says the chat changed, paced, and not once it ended or closed", async () => {
@@ -2034,7 +2034,7 @@ test("an SSH host's agent panel reads when its watcher says the chat changed, pa
   }
 });
 
-// (agentpanel-R6) A chat that ends mid-run leaves its agents' files saying they run: the dashboard marks them stopped (its
+// A chat that ends mid-run leaves its agents' files saying they run: the dashboard marks them stopped (its
 // session not alive), and once the chat isn't listed they aren't at all. The panel's read ends at the state that lists
 // it ended, or its chat gone (one last read, no wait), and goes on once it's listed at work again; its head says
 // Stopped, with no box, for one no list shows in a chat that runs no more
@@ -2277,7 +2277,7 @@ test("a chat's tab asks what the chat did since you last looked: when it first r
   }
 });
 
-// Talpy Chat's keys (A10): one table for the ? list and the tooltips (keys.mjs, the
+// Talpy Chat's keys: one table for the ? list and the tooltips (keys.mjs, the
 // widget's too); each action is a command whose key applies only while a chat tab has
 // the focus (not with it in the terminal or the side bar: editorAreaFocus)
 test("bookmarks (bookmarks.mjs, Plasma's too): Claude's replies and your messages once they're in the chat; their first words on a line; the list in the chat's order, 100 at most", () => {
@@ -2585,7 +2585,7 @@ test("Copy copies all of it: a reply shown cut is read whole first, and Copied i
   p.dispose();
 });
 
-// A card's last lines (Task 21; spec, "The card": "the last few lines of the chat (usually Claude's latest reply)"):
+// A card's last lines (the last few lines of the chat, usually Claude's latest reply):
 // Claude's last reply, as plain text (its Markdown's marks and fences out: find.mjs plainOf), its last four lines
 // with words in them, "…" before them when there were more; none before Claude has replied
 test("a card's last lines: Claude's last reply, its last four lines as text, cut with …", () => {
@@ -2599,7 +2599,7 @@ test("a card's last lines: Claude's last reply, its last four lines as text, cut
   assert.equal(cardLines([]), "");
 });
 
-// Search (A3) and folding (A6): find.mjs, the widget's too, so Plasma and VS Code count the same
+// Search and folding: find.mjs, the widget's too, so Plasma and VS Code count the same
 // matches and fold the same texts. Made-up text only
 const lines = (n: number, word = "line") => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\n");
 

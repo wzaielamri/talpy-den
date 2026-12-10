@@ -521,7 +521,7 @@ test("a setting checks again only what it changes: the chat tab's text size or a
   }
 });
 
-// (2026-11-06) Talpy Chat's watchers of SSH hosts (remote.py --watch): one per host while a tab of a chat
+// Talpy Chat's watchers of SSH hosts (remote.py --watch): one per host while a tab of a chat
 // there shows, or (the window that notifies) a hooked chat there works or waits; only for a host that
 // answered and doesn't share this computer's home. What it says: a request checks the host at once, a
 // hooked chat that changed at most every 2 s (the last change of a burst too)
@@ -571,7 +571,7 @@ test("a host is watched only while Talpy Chat wants it; what changes there check
   }
 });
 
-// (2026-11-22) The chats of the tabs that show on a host go to its watcher (--chats): what it says was written there
+// The chats of the tabs that show on a host go to its watcher (--chats): what it says was written there
 // goes to their tabs (onHostChanged's wrote), which read them then, and isn't a reason to check the host
 test("a host's watcher is told the chats of its tabs; a chat written there goes to its tab, not to a check", async () => {
   const watched: string[][] = [];
@@ -607,7 +607,7 @@ test("a host's watcher is told the chats of its tabs; a chat written there goes 
   }
 });
 
-// (2026-11-06) A host taken off the list: the permission hook Talpy Chat put there goes (pane.py --relay forget
+// A host taken off the list: the permission hook Talpy Chat put there goes (pane.py --relay forget
 // there), from the window that notifies, for a host that answered; said only when it stays
 test("a host taken off the list forgets Talpy Chat's hook there, and says when it stays", async () => {
   const { overrides } = await import("./vscode-stub");

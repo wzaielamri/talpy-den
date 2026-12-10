@@ -13,7 +13,7 @@
 // The keys: a command's default key as VS Code's keybinding label shows it (Ctrl, Shift, Alt, then the key), where the
 // app has that key (keys.mjs's app column): Talpy Chat's in a chat window, whose page takes them; Open Settings' Ctrl+,
 // in every window of the app; Switch Dashboard and Chat Area's Ctrl+B in the dashboard's. VS Code's global keys (Go to
-// the Chat That Needs You…) are Plasma's in the app, 3b's.
+// the Chat That Needs You…) are Plasma's in the app.
 
 import { bindingsOf, KEYS } from "../../vendor/keys.mjs";
 import type { Match } from "./dialogs";

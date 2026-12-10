@@ -1,5 +1,5 @@
-// A chat area tile's chat that's gone (Task 21; spec, "A tile's chat: it is gone (deleted): the tile says so, with a
-// Close button"): deleted while the area shows it (its view's note, full or card: chat/ChatView.tsx), or its machine
+// A chat area tile's chat that's gone (the tile says so, with a
+// Close button): deleted while the area shows it (its view's note, full or card: chat/ChatView.tsx), or its machine
 // off the list (the tile's body, its view closed: area/ChatArea.tsx). onClose: the tile's Close
 
 import type { JSX } from "preact";

@@ -1,4 +1,4 @@
-// The chat area's tiles on the dashboard's page (Task 19c; the app's: VS Code's page never gets a tile message). A
+// The chat area's tiles on the dashboard's page (the app's: VS Code's page never gets a tile message). A
 // tile is a Talpy Chat view (chat/ChatView.tsx, place "tile") whose Pane is the core's, its surface the app's AppTiles
 // (app/src/main/tiles.ts): what goes between them crosses the page's one channel to its host under the tile's key
 // (TileHostMessage, TilePageMessage). Here:
@@ -18,25 +18,25 @@
 //   tile's view is told it's hidden as soon as the page doesn't show it, before the app says so (its own view and its
 //   window's are one: visible is both), so nothing in it moves while it isn't seen. The tile with the keyboard is the
 //   area's active one (Open side by side splits it), as VS Code's active group is the one you're in.
-// - A tile nobody sees draws nothing (Task 22): what comes for its view meanwhile is kept (its chat and its conversation
+// - A tile nobody sees draws nothing: what comes for its view meanwhile is kept (its chat and its conversation
 //   the newest only), its frame's chat too, and its card's row draws no newer state (tileSeen); seen again, all of it
 //   is drawn, as heldView.ts holds the dashboard. Its view asks for no beat meanwhile (its Talpy and its blinking dot
 //   hold still: ChatView's shown), its focused box is read-only (FieldHold), and its surface isn't visible, so the core
 //   reads nothing for it.
 // - The app's session lost (the core gone: tileSessionLost), what the page asked for that hasn't opened won't: it's
-//   asked for again at the next state, as a restore asks (the 19c review).
+//   asked for again at the next state, as a restore asks.
 // - What's in a tile's box (draftChanged, either way) is kept here too: a tile whose view went with a lost session
 //   comes back with it, and the app has it again.
 // - A tile's chat Claude moved to a new id is asked for under that one, the tile keeping its place (movedTile); an open
 //   tile whose chat says it has a new id (a new chat its first message started, one Claude moved) follows it at once,
 //   the same view under the new key (tileMoved), the app's surface told (tileKey).
-// - Its frame (Task 21: area/Frame.tsx) shows what its chat says (its chat message: its name, state and the time its
+// - Its frame (area/Frame.tsx) shows what its chat says (its chat message: its name, state and the time its
 //   state gives, its machine, whether it waits for you, its menu), each tile's own: one tile's chat changing draws no
 //   other, and a message that changes nothing the frame shows draws nothing.
 // - Show as a Card and Show in Full: the tile's form, kept with the layout (setCard).
 // - Ctrl+W closes the tile with the keyboard, Ctrl+Tab and Ctrl+Shift+Tab move the keyboard through the tiles in
 //   reading order (keys.mjs "close", "chats": the app's chat windows' keys, for the tiles of its dashboard's window).
-// - Task 20's tree of splits, each a change of the layout the page makes (changeArea): a chat dropped in the area (a
+// - The tree of splits, each a change of the layout the page makes (changeArea): a chat dropped in the area (a
 //   row dragged: area/drag.ts) is put in its place (dropChat) and asked for as a tile (openPane tile, as Add to the
 //   chat area), the chat it took the place of closed; a tile moved (its frame dragged), maximized, expanded (a
 //   double-click on its frame), or opened in its own window (its chat's menu's act, the tile staying).
@@ -65,8 +65,8 @@ export interface OpenTile { title: string; page: ChatPage; n: number }
 export const openTiles: Store<ReadonlyMap<string, OpenTile>> = createStore<ReadonlyMap<string, OpenTile>>(new Map());
 
 // The tiles whose chat is on a machine the core no longer shows (an SSH host taken off the list): gone, as a chat that
-// is (an open one's view closed: tilesOnState); the tile says so, as a deleted chat's does (GoneNote: GONE_LINE, the
-// spec's words), with its Close
+// is (an open one's view closed: tilesOnState); the tile says so, as a deleted chat's does (GoneNote: GONE_LINE),
+// with its Close
 export const goneTiles: Store<ReadonlySet<string>> = createStore<ReadonlySet<string>>(new Set());
 export { GONE_LINE };
 function markGone(key: string, gone: boolean): void {
@@ -232,7 +232,7 @@ function unmount(key: string): void {
 
 // The area's size as it was last drawn; in the dashboard alone (where it isn't drawn: a tile added there shows it
 // beside the dashboard) or never drawn yet, as it'll be beside the dashboard in a window of the "both" view's size (the
-// app's, in the page's config, then the window's at rest in both: bothSizeIs; the final review's 4a Minor 3)
+// app's, in the page's config, then the window's at rest in both: bothSizeIs)
 let areaSize: AreaSize = { width: 0, height: 0 };
 let bothSize: AreaSize = { width: 0, height: 0 };
 export function areaSizeIs(size: AreaSize): void {
@@ -257,7 +257,7 @@ export function gotTileMessage(m: TileHostMessage): void {
   switch (m.type) {
     case "tileOpen": {
       asked.delete(m.key);
-      // (closed while its open was on its way: not put back, its surface closed again; 4a Minor 4)
+      // (closed while its open was on its way: not put back, its surface closed again)
       if (closedAsked.delete(m.key)) return toTiles({ type: "tileClose", key: m.key });
       everAsked.add(m.key); // (open in this page's life: gone later, it says so, with Close)
       const layout = areaLayout.get();
@@ -266,7 +266,7 @@ export function gotTileMessage(m: TileHostMessage): void {
         const chat = tileChatOf(newestState.get(), m.key, m.title);
         const added = m.page.full ? fullTile(layout, chat, sizeNow(), (key) => drafts.has(key)) : addTile(layout, chat, sizeNow());
         if (added.refused) {
-          // (said where it's seen: the dashboard alone shows the area beside it, the line at its foot; 4a Minor 2)
+          // (said where it's seen: the dashboard alone shows the area beside it, the line at its foot)
           if (layout.view === "dashboard") changeArea(withView(layout, "both"));
           const n = ++opened;
           areaNotice.set({ text: added.refused, n });
@@ -279,8 +279,8 @@ export function gotTileMessage(m: TileHostMessage): void {
         next = added.area.view === "dashboard" ? withView(added.area, "both") : added.area;
       }
       // (one open already: drawn anew, its channel too). Open before the layout has it: the area drawn for it the
-      // first time (the dashboard alone becoming both) asks for the tiles it has that aren't open, not this one (4a
-      // Minor 1: asked twice, its focusReply was taken for a quiet one's)
+      // first time (the dashboard alone becoming both) asks for the tiles it has that aren't open, not this one
+      // (asked twice, its focusReply was taken for a quiet one's)
       if (openTiles.get().has(m.key)) unmount(m.key);
       setOpen(m.key, { title: m.title, page: m.page, n: ++opened });
       if (next) {
@@ -443,7 +443,7 @@ function closeTileHere(key: string): void {
   drafts.delete(key);
   markGone(key, false);
   unmount(key);
-  // (what the page kept for it, forgotten: one entry per chat ever tiled would stay for the page's life; 4a Minor 10)
+  // (what the page kept for it, forgotten: one entry per chat ever tiled would stay for the page's life)
   chats.delete(key);
   seenTiles.delete(key);
   everAsked.delete(key);
@@ -514,7 +514,7 @@ export function closeTileByYou(key: string): void {
   if (hadKeyboard && next) setTimeout(() => focusTile(next, true), 0);
 }
 
-// ---------------------------------------------------------------- the tree of splits (Task 20)
+// ---------------------------------------------------------------- the tree of splits
 
 // A chat dropped in the area (a row dragged: area/drag.ts): put in its place (dropChat: an empty area filled, a tile's
 // edge split, its centre's chat swapped out, one already there moved), asked for as a tile as Open side by side asks
@@ -623,7 +623,7 @@ function viewTile(): string | null {
 }
 
 // The tile with the keyboard: the one whose view does (activeView), and the page shows; null: none (the dashboard's
-// part has it, or the tile isn't shown: the final review's 4a Important 1)
+// part has it, or the tile isn't shown)
 export function focusedTile(): string | null {
   const key = viewTile();
   return key !== null && seenNow().has(key) ? key : null;

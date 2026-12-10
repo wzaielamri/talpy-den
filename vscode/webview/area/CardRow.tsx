@@ -1,4 +1,4 @@
-// A chat area card's row (Task 21; spec, "The card": "the dashboard's own row for that chat"): the dashboard's
+// A chat area card's row (the dashboard's own row for that chat): the dashboard's
 // SessionRow, else its RecentLine (where "card": its ⋯ and the one button its state calls for, as on the dashboard),
 // from the page's newest state and live views (rowOf on newestState: current in every view, the area alone too, where
 // the dashboard is held). With no list showing the chat now (one no account lists: an older chat no list keeps), its
@@ -6,7 +6,7 @@
 // time its state gives, Stop while it works (asking first, as the row's: the menu's act), its ⋯ (posted on the tile's
 // channel). Its own component: a state that comes draws this row, not its chat's view; nothing in it moves (a row has
 // no Talpy, no blinking dot). While nobody sees its tile (tileSeen: the dashboard alone, another maximized, its window
-// hidden or locked) it draws no newer state nor live view (the 21 review): the newest are drawn once it's seen again.
+// hidden or locked) it draws no newer state nor live view: the newest are drawn once it's seen again.
 
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";

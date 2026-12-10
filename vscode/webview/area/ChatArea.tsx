@@ -1,13 +1,12 @@
 // The chat area, in the app's dashboard window (main.tsx makes it the first time the view isn't the dashboard alone;
-// VS Code's page never does): beside the dashboard ("both") or alone ("area"). Task 19b draws it empty, with its line,
-// the dashboard's sash, and alone the Switch button; Task 19c its tiles; Tasks 20–21 the rest.
-// - Its tiles (Task 19c), each where rects() places it (one maximized: it alone), a Talpy Chat view on its channel
-//   (area/tiles.ts) under its frame (Task 21: area/Frame.tsx, VS Code's editor group title: the chat's name, state, time
+// VS Code's page never does): beside the dashboard ("both") or alone ("area").
+// - Its tiles, each where rects() places it (one maximized: it alone), a Talpy Chat view on its channel
+//   (area/tiles.ts) under its frame (area/Frame.tsx, VS Code's editor group title: the chat's name, state, time
 //   and machine, its colour, Show as a Card, Maximize Tile, Open in its own window, its ⋯, Close). A tile isn't shown
 //   (hidden: it draws nothing) when it's under another maximized; the area itself isn't in the dashboard alone. The
 //   tiles are drawn in the order they came, whatever their places: a layout that changes moves none of their views (a
 //   moved element loses its scroll).
-// - A tile is its chat's whole Talpy Chat or its card (Task 21; spec, "The card"): the same view either way (ChatView's
+// - A tile is its chat's whole Talpy Chat or its card: the same view either way (ChatView's
 //   form), so what's in its box stays; a card's row is the dashboard's own for its chat (SessionRow, else RecentLine,
 //   where "card"), from the page's newest state (rowOf on newestState: current in every view), else its chat's own
 //   line. A tile waiting for you has a coloured outline (the waiting colour); the one with the keyboard is VS Code's
@@ -15,7 +14,7 @@
 // - Alone, the dashboard's toolbar is hidden with it: the area has Switch Dashboard and Chat Area itself, with VS
 //   Code's layout-sidebar-left-off (its layout controls' icon for a hidden side bar: codicon.ttf U+EC02), its title and
 //   key as the toolbar's (the app's commands as told); it goes on to the next view, the dashboard alone, as Ctrl+B does.
-//   Where it sits covers no tile's control (Task 22's ruling): VS Code 1.147 puts its layout toggles in its title bar
+//   Where it sits covers no tile's control: VS Code 1.147 puts its layout toggles in its title bar
 //   (MenuId.LayoutControlMenu, workbench.layoutControl.enabled and .type "both" by default: .titlebar-right's
 //   .action-toolbar-container, workbench.desktop.main.js and .css) and a group's own actions in its title's action bar
 //   (.editor-actions, MenuId.EditorTitle). The app's window has no title bar of its own, so with tiles it's the first
@@ -29,7 +28,7 @@
 //   VS Code's side bar can be (DASH_MIN), nor the area than its tiles at their least (areaMinWidth: VS Code's side bar's
 //   sash stops at its editor part's minimum, its grid's); at either end the cursor says which
 //   way it can go, as VS Code's sash's minimum and maximum.
-// - Task 20's tree of splits: a sash between each two neighbours (sashes(): VS Code's, upright between a row's tiles,
+// - The tree of splits: a sash between each two neighbours (sashes(): VS Code's, upright between a row's tiles,
 //   across between a column's), dragged as VS Code's splitview drags one (sashDragged: one layout a frame, drawn and
 //   not told; told once, as the drag ends), a double-click sharing its split evenly, as VS Code's grid resets a split
 //   of editor groups (they have no preferred size: distributeViewSizes on that branch). A tile's frame drags it
@@ -59,9 +58,9 @@ import { dashMax, dashWidthIn } from "./layout";
 import { areaDrawn, areaNotice, areaSizeIs, closeTileByYou, focusTile, goneTiles, type OpenTile, openTiles, setTileCard, tileChannel, tileChat, tileRenderId, toggleExpand, toggleMaximize } from "./tiles";
 import { ViewSwitch } from "./ViewSwitch";
 
-// What an empty area says (the spec's "drag a chat into the area"), in words, no menu's glyphs (2026-12-07, the owner:
-// "make it professional"): a click shows a chat here, where Open chats in says so (the chat area, in full or side by
-// side, and a click on a chat opening its pane: clickOpensPane), else the chat menu's Open in does
+// What an empty area says, in words, no menu's glyphs: a click shows a chat here, where Open chats in says so (the
+// chat area, in full or side by side, and a click on a chat opening its pane: clickOpensPane), else the chat menu's
+// Open in does
 export const EMPTY_LINE_CLICK = "Click a chat to open it here, or drag it here.";
 export const EMPTY_LINE = "Drag a chat here to open it, or right-click a chat and choose Open in.";
 
@@ -81,7 +80,7 @@ export const SASH_HOVER_DELAY = 300;
 // Sashes by id while they're drawn (a tile sash's sashId, the dashboard's DASH_SASH): where one starts or ends on
 // another, its orthogonal drag handle hovers and drags that one too, as VS Code 1.147's Sash does (vs/base/browser/ui/
 // sash: the handle's mouseenter is Sash.onMouseEnter of its orthogonal sash; onPointerStart passes the press on to it,
-// __orthogonalSashEvent, its cursor all-scroll; a double-click resets both; the final review's 4a Minor 9)
+// __orthogonalSashEvent, its cursor all-scroll; a double-click resets both)
 interface SashLink { hover(on: boolean): void; begin(e: PointerEvent): void; move(e: PointerEvent): void; finish(): void; reset(): void }
 const sashLinks = new Map<string, SashLink>();
 export const DASH_SASH = "dash";

@@ -1,4 +1,4 @@
-// A chat area card's summary (webview/area/cardNow.ts; release 4): the last exchange in the order it came, the question a
+// A chat area card's summary (webview/area/cardNow.ts): the last exchange in the order it came, the question a
 // reply ends with, and what the chat does now, by its state.
 
 import assert from "node:assert/strict";

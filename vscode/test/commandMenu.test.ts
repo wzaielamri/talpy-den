@@ -98,13 +98,13 @@ test("the keys the app has for a command, as VS Code's keybinding label shows th
   assert.equal(appKeyOf("talpyDen.chat.sendNow", false), null);
   assert.equal(appKeyOf("talpyDen.openSettings", false), "ctrl+,");
   assert.equal(appKeyOf("talpyDen.openSettings", true), "ctrl+,");
-  // Switch Dashboard and Chat Area's Ctrl+B in the dashboard's window, where it switches (Task 19b)
+  // Switch Dashboard and Chat Area's Ctrl+B in the dashboard's window, where it switches
   assert.equal(appKeyOf("talpyDen.app.switchView", false), "ctrl+b");
   assert.equal(appKeyOf("talpyDen.app.switchView", true), null);
-  // a tile with the keyboard (Task 19c): Talpy Chat's keys, and the dashboard's window's Ctrl+B
+  // a tile with the keyboard: Talpy Chat's keys, and the dashboard's window's Ctrl+B
   assert.equal(appKeyOf("talpyDen.chat.sendNow", true, true), "ctrl+enter");
   assert.equal(appKeyOf("talpyDen.app.switchView", true, true), "ctrl+b");
-  // VS Code's own keys the app hasn't (the global ones are Plasma's, 3b)
+  // VS Code's own keys the app hasn't (the global ones are Plasma's)
   for (const id of ["talpyDen.nextChat", "talpyDen.talpyChatNeedsYou", "talpyDen.allowOldest", "talpyDen.denyOldest"]) {
     assert.equal(appKeyOf(id, true), null, id);
   }

@@ -43,7 +43,7 @@ test("the chats that keep going: found by their id, and what their tag says", ()
   assert.equal(keptChat({ keep: [k] }, "c2"), null);
   assert.equal(keptChat({}, "c1"), null, "an older backend lists none");
   assert.match(keptTitle(k), /goes on by itself in the background a minute after the limit resets/);
-  // (after every limit until you switch it off: a turn that ends by itself doesn't end it, 2026-11-22)
+  // (after every limit until you switch it off: a turn that ends by itself doesn't end it)
   assert.match(keptTitle(k), /^Keeps going after every usage limit, until you switch it off/);
   assert.doesNotMatch(keptTitle(k), /until a turn of it ends by itself|until it's done/);
   assert.match(keptTitle({ ...k, error: "Gave up after 5 tries: it didn't go on" }), /Gave up after 5 tries/);
@@ -51,7 +51,7 @@ test("the chats that keep going: found by their id, and what their tag says", ()
 });
 
 test("an SSH host's and a container's chats keep going too, each found under its own host", () => {
-  // (2026-11-02: kept here, with their host; this computer's status lists them all)
+  // (kept here, with their host; this computer's status lists them all)
   const here: KeptChat = { chat: "c1", profile: ".claude-work", name: "Fix it", since: NOW, wentOnAt: null, tries: 0, note: "", error: "" };
   const lab: KeptChat = { ...here, profile: ".claude", host: "lab" };
   const web: KeptChat = { ...here, profile: ".claude", host: "docker:web@lab" };
@@ -86,7 +86,7 @@ test("an SSH host's and a container's chats keep going too, each found under its
 });
 
 test("chats that keep going and tasks queued on hosts that aren't shown are listed where the hosts go", () => {
-  // (2026-11-02, the user: unpicked, it goes on all the same: so I don't forget it)
+  // (a host that isn't shown: what keeps going or is queued there goes on all the same, so it's listed, not forgotten)
   const base: KeptChat = { chat: "c1", profile: ".claude", name: "Train", since: NOW, wentOnAt: null, tries: 0, note: "", error: "" };
   const here = base;
   const lab = { ...base, chat: "c2", host: "lab" };
@@ -185,7 +185,7 @@ test("this computer's check has the usage cap, and the window that notifies look
   }
 });
 
-// (2026-11-22, the review) an SSH host or a container that isn't shown, whose chats that keep going
+// An SSH host or a container that isn't shown, whose chats that keep going
 // are all idle there and with nothing queued for it, is checked every 5 minutes: nothing of it can
 // hit a limit meanwhile. As often as a shown one again once something is queued, or one works there
 test("an unseen host with only idle chats that keep going is checked at a quieter pace", async () => {

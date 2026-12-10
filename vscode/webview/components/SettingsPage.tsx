@@ -5,7 +5,7 @@
 // - the search box on top ("Search settings"; "N Settings Found" while it searches; its Clear Settings Search Input), a
 //   Back link to the dashboard beside it and a close button at its end;
 // - under the Color theme setting (the app's Appearance, first), which theme the app's colours are and why (appTheme,
-//   Task 23: themeLine), told again on each change, as the setting's own value is;
+//   themeLine), told again on each change, as the setting's own value is;
 // - it closes as VS Code 1.147's Settings, a modal over its window, closes (read there: its title's Close Modal Editor
 //   (Escape), and Escape wherever the keyboard is in it, its search box too, with words in it): Escape anywhere on the
 //   page (a click on its text leaves the keyboard on the page itself, as VS Code's rows take it), the close button, and
@@ -29,11 +29,11 @@
 // - a change is written at once (a checkbox, a choice: as you set it; a field's text a second after the last key, or as
 //   you leave it), refused under the row with why where it isn't one the setting takes, the file left as it was;
 // - a settings file that can't be read: a banner says why, and every control is disabled (nothing is written to it);
-// - the rows the core fills in (release 3b, core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
+// - the rows the core fills in (core/src/settingRows.ts: the phones' drop-down and Send a Test, keyboard
 //   answers, Pick SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
 //   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
 //   each ask of theirs the session's to decide;
-// - last, the Accounts section (release 3b, AccountsPage.tsx: the Plasma widget's Accounts page), the window's
+// - last, the Accounts section (AccountsPage.tsx: the Plasma widget's Accounts page), the window's
 //   session's too, none of it the settings file's (a file that can't be read leaves it on); a search lists it when its
 //   words are about it, counted as one.
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
@@ -120,8 +120,7 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
     setDrafts((now) => keptDrafts(now, told, performance.now(), shell));
     setProblems((now) => keptProblems(now, told));
   }, [told]);
-  // (a draft due with no post of the host's to drop it, a write that brought none: dropped then all the same; 4b's
-  // deferred item from Task 11)
+  // (a draft due with no post of the host's to drop it, a write that brought none: dropped then all the same)
   useEffect(() => {
     const due = draftsDueIn(drafts, performance.now());
     if (due === null || !told) return undefined;
@@ -412,7 +411,7 @@ interface ItemProps {
   onProblem(why: string | undefined): void;
 }
 
-// One setting, as VS Code's Settings editor draws it. A row the core fills in (release 3b): a drop-down of the core's
+// One setting, as VS Code's Settings editor draws it. A row the core fills in: a drop-down of the core's
 // choices, "Loading…" (and the drop-down off) till they come; its buttons under its control (secondary, off till the
 // core told the row and while one runs), what the core said under them in the description's colour; a system row's
 // checkbox, its value the
