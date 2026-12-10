@@ -144,6 +144,17 @@ test("the deb's after-remove is electron-builder's in two parts: the link's on a
     "#!/bin/bash",
     'if [ "$1" = remove ]; then',
     "@@electron-builder@@",
+    "policy=0",
+    "if [ -x /usr/sbin/policy-rc.d ]; then /usr/sbin/policy-rc.d talpy-den-core.service stop >/dev/null 2>&1 || policy=$?; fi",
+    'if [ "$policy" != 101 ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then',
+    "    export SYSTEMD_BUS_TIMEOUT=15s",
+    "    for unit in $(systemctl list-units --no-legend --plain 'user@*.service' 2>/dev/null); do",
+    "        [[ $unit =~ ^user@([0-9]+)\\.service$ ]] || continue",
+    "        uid=${BASH_REMATCH[1]}",
+    '        systemctl --quiet --user --machine "$uid@" stop talpy-den-core.socket talpy-den-core.service >/dev/null 2>&1 || true',
+    '        systemctl --quiet --user --machine "$uid@" daemon-reload >/dev/null 2>&1 || true',
+    "    done",
+    "fi",
     "fi",
     'if [ "$1" = purge ]; then',
     "@@electron-builder@@",
@@ -178,6 +189,7 @@ const systemdRuns = fs.existsSync("/run/systemd/system");
 const inChroot = fs.existsSync("/usr/bin/ischroot") && spawnSync("/usr/bin/ischroot").status === 0;
 // (a policy-rc.d that answers 101, as a container image's does, forbids restarting a service now)
 const restartsForbidden = fs.existsSync("/usr/sbin/policy-rc.d") && spawnSync("/usr/sbin/policy-rc.d", ["talpy-den-core.service", "restart"]).status === 101;
+const stopsForbidden = fs.existsSync("/usr/sbin/policy-rc.d") && spawnSync("/usr/sbin/policy-rc.d", ["talpy-den-core.service", "stop"]).status === 101;
 // (electron-builder's part always reads the link: bash expands the `readlink` in its test before it tests anything;
 // where the app is installed already, the rpm's or the deb's link is there, and the readlink stand-in's empty answer
 // makes it remove that link before it registers its own)
@@ -221,14 +233,25 @@ test("the postinst: the link, chrome-sandbox not setuid, the profile only where 
   }
 });
 
-test("the postrm: nothing on an upgrade or a reinstall, the link on a remove, the profile on a purge", () => {
+test("the postrm: nothing on an upgrade or a reinstall, the link and the core on a remove, the profile on a purge", () => {
   const script = ours("deb-after-remove.tpl");
   for (const action of [["upgrade", "1.24.3"], ["failed-upgrade", "1.24.3"], ["abort-install"], ["abort-upgrade", "1.24.2"], ["disappear", "other", "1.0"]]) {
     const r = maintainer(script, action, true);
     assert.deepEqual([r.status, r.calls], [0, []], `postrm ${action.join(" ")} does nothing`);
   }
+  // a remove: the link, then in each running user manager the core stopped and the units read again (its files are
+  // gone: not-found units go), unless a policy-rc.d forbids it; into another root (DPKG_ROOT), the link alone
   const remove = maintainer(script, ["remove"], true);
-  assert.deepEqual([remove.status, remove.calls], [0, ["update-alternatives --remove talpy-den /opt/talpy-den/talpy-den"]]);
+  const link = "update-alternatives --remove talpy-den /opt/talpy-den/talpy-den";
+  assert.deepEqual([remove.status, remove.calls], [0, [link, ...(systemdRuns && !stopsForbidden ? [
+    "systemctl list-units --no-legend --plain user@*.service",
+    ...["1000", "1001"].flatMap((uid) => [
+      `systemctl --quiet --user --machine ${uid}@ stop talpy-den-core.socket talpy-den-core.service`,
+      `systemctl --quiet --user --machine ${uid}@ daemon-reload`,
+    ]),
+  ] : [])]]);
+  const elsewhere = maintainer(script, ["remove"], true, { DPKG_ROOT: "/elsewhere" });
+  assert.deepEqual([elsewhere.status, elsewhere.calls], [0, [link]]);
   const purge = maintainer(script, ["purge"], true);
   assert.equal(purge.status, 0, purge.stderr);
   // (the profile's unload and removal run only where it was put: on this machine, only if the deb is installed here)
@@ -240,10 +263,10 @@ test("the postrm: nothing on an upgrade or a reinstall, the link on a remove, th
   assert.ok(!purge.calls.some((c) => c.startsWith("update-alternatives")), "the link went with the remove");
 });
 
-test("the deb needs python3, gdbus, systemd and the libraries Electron links; one list for Ubuntu 24.04 and later", () => {
+test("the deb needs python3, jq, gdbus, systemd and the libraries Electron links; one list for Ubuntu 24.04 and later", () => {
   const { deb } = builderConfig();
   const depends = /^ {2}depends:\n((?: {4}- .*\n)+)/m.exec(deb)?.[1].split("\n").filter(Boolean).map((l) => l.replace(/^ {4}- /, "").replace(/^"(.*)"$/, "$1")) ?? [];
-  for (const name of ["python3", "libglib2.0-bin", "systemd", "libgbm1", "libgtk-3-0", "libnss3", "xdg-utils"]) {
+  for (const name of ["python3", "jq", "libglib2.0-bin", "systemd", "libgbm1", "libgtk-3-0", "libnss3", "xdg-utils"]) {
     assert.ok(depends.includes(name), `it depends on ${name}`);
   }
   // ALSA's own library first: liboss4-salsa-asound2 provides libasound2 too, without the symbols Electron needs, and

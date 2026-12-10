@@ -2,6 +2,12 @@
 
 ## Requirements
 
+**The Talpy Den app** (an rpm for Fedora, a deb for Ubuntu 24.04 and later, below) runs on any desktop: KDE Plasma, GNOME and others. It needs **Claude Code** (below); dnf or apt brings everything else (python3, jq, systemd and the libraries Electron uses). Its tray icon shows on Plasma, and on GNOME with an AppIndicator extension (Ubuntu has one on by default). Without a tray (Fedora's GNOME), closing the dashboard quits the app, and the menu entry starts it again.
+
+**Tested on:** Fedora 45 with KDE Plasma 6 and with GNOME 51, Ubuntu 26.04 LTS and Ubuntu 24.04 LTS (GNOME), each from a fresh install: install, first start, tray or launcher, chats, upgrade and removal.
+
+**The Plasma widget** and `./install.sh` need:
+
 - **KDE Plasma 6** (6.0 or newer). Plasma 5 isn't supported: Kubuntu 24.04 LTS, for example, ships Plasma 5.27.
 - **Claude Code** (the `claude` command), signed in. Talpy Den finds it on PATH, in `~/.local/bin` (Claude's installer) and npm's, bun's, Volta's, pnpm's or nvm's folders, or else on the PATH your login shell sets up. Without one, it uses the `claude` that comes with VS Code's Claude Code extension, if that's installed (its newest version; a VS Code server's on an SSH host or in a container), so background chats, new chats in Talpy Chat, **Keep going** and the usage numbers work with the extension alone; the Talpy Chat and Terminal switches' tooltips say so. Where neither is there, what's greyed out for it says, on hover, what the command brings and where to install it ([Claude Code's setup page](https://code.claude.com/docs/en/setup)).
 - **python3**, 3.7 or newer. Every Plasma 6 distribution already has it.
@@ -139,9 +145,9 @@ If the panel keeps showing the old version, restart Plasma's shell: `systemctl -
 
 The VS Code extension from the Marketplace updates by itself. One installed from a `.vsix` doesn't: install the `.vsix` of a newer [release](https://github.com/wzaielamri/talpy-den/releases/latest) the same way (`code --install-extension talpy-den-<version>.vsix`).
 
-The app's rpm: install the newer rpm the same way (`sudo dnf install ./talpy-den-<version>.x86_64.rpm`), then quit the app from its tray icon and start it again, as below for the deb. The upgrade marks the app's core for a restart in each running user manager, which systemd does as the install ends.
+The app's rpm: install the newer rpm the same way (`sudo dnf install ./talpy-den-<version>.x86_64.rpm`), then quit the app (its tray icon's **Quit**, or **Quit Talpy Den** in its command menu on a desktop without a tray) and start it again, as below for the deb. The upgrade marks the app's core for a restart in each running user manager, which systemd does as the install ends.
 
-The app's deb: install the newer deb the same way (`sudo apt install ./talpy-den_<version>_amd64.deb`), then quit the app from its tray icon and start it again. The app that was running is still the old build, and the new core takes only an app of its own build (till you start it again, the old app runs a core in its own process). The upgrade restarts the app's core where it runs, in each user's session, so the app you start again finds a core of its own build.
+The app's deb: install the newer deb the same way (`sudo apt install ./talpy-den_<version>_amd64.deb`), then quit the app (as above) and start it again. The app that was running is still the old build, and the new core takes only an app of its own build (till you start it again, the old app runs a core in its own process). The upgrade restarts the app's core where it runs, in each user's session, so the app you start again finds a core of its own build.
 
 The app's rpm and deb don't come from a repository yet, so nothing updates them by themselves. The app's first start asks whether to look for new versions: with Yes, once a day it asks GitHub for the latest release and tells you when a newer one is out, with a button to its release page. *Look for new versions* in its settings turns that on or off later; it sends nothing about you ([Privacy](privacy.md)).
 
@@ -161,8 +167,21 @@ When Talpy Den's core is installed (`./install.sh --core`), a plain `./install.s
    To remove only the core, run `./install.sh --uninstall --core`: it stops the service and removes its units and `~/.local/share/talpy-den/core`. The VS Code windows that used it run the core themselves from then on, at once.
 3. Optionally delete Talpy Den's cache, `rm -rf ~/.cache/talpy-den`, and its data, `rm -rf ~/.local/share/talpy-den`: the hooks' scripts and, if you set dictation up, its speech engine and models (about 600 MB, more with each bigger model). Keep both while the GNOME or VS Code extension still uses them.
 
-**The app's rpm**, as the deb's below: the core's units and Start at login first, as each user who used the app, then `sudo dnf remove talpy-den`, which takes away `/opt/talpy-den`, the `talpy-den` command, its menu entry, icon and units. The app's settings, state and cache stay in your home folder, as with the deb.
+**The app (rpm or deb).** As each user who used the app:
 
-**The app's deb**, in this order: as each user who used the app, `systemctl --user disable --now talpy-den-core.socket talpy-den-core.service`, and turn off the app's Start at login (while it's installed, its commands also undo what its first start turned on: Remove the Plan Usage Status-Line Snippet…, Answer Permission Prompts from Talpy Den…, Live Mode…); then `sudo apt remove talpy-den`, which takes away `/opt/talpy-den`, the `talpy-den` command, its menu entry, icon and units, or `sudo apt purge talpy-den`, which also removes its AppArmor profile. The app's settings, state and cache stay in your home folder (`talpy-den` in `~/.config`, `~/.local/state` and `~/.cache`).
+1. Undo what its first start turned on, with its commands (its command menu, or the dashboard's ⋯ menu): **Remove the Plan Usage Status-Line Snippet…**, **Answer Permission Prompts from Talpy Den…** and **Live Mode…** (turn both off), and the **Start at login** setting. The two hooks live in each Claude profile's `settings.json` and run scripts in `~/.local/share/talpy-den`; left there, they keep running after the app is gone.
+2. Quit the app (its tray icon's **Quit**, or **Quit Talpy Den** in its command menu).
+3. Turn its core off:
+
+   ```bash
+   systemctl --user disable --now talpy-den-core.socket
+   systemctl --user stop talpy-den-core.service
+   ```
+
+Then remove the package: `sudo dnf remove talpy-den` (Fedora), or `sudo apt remove talpy-den` (Ubuntu; `sudo apt purge talpy-den` also removes its AppArmor profile). That takes away `/opt/talpy-den`, the `talpy-den` command, its menu entry, icon and units, and stops the core in every session still running it. The app's settings, state, cache and data stay in your home folder; to delete them too (not while the VS Code extension or the Plasma widget still uses Talpy Den):
+
+```bash
+rm -rf ~/.config/talpy-den ~/.local/state/talpy-den ~/.cache/talpy-den ~/.local/share/talpy-den
+```
 
 Apart from what you change through it (the chats and plans you share, the chats, plans and memories you delete, the plans you move into a project's folder (with, if you leave it checked, that folder named in the project's `.claude/settings.local.json`), the accounts you add, permissions you allow or revoke, the files a chat's review undoes or commits, and the permission and live hooks you turn on), Talpy Den never changes Claude Code's own files, so nothing else is left behind. Accounts you added stay (they're Claude's folders now), and so do their `~/.local/bin/claude-NAME` commands: remove those on the Accounts page first if you like. Shared chats stay shared: use **Keep only on …** first if you want them back as normal chats (see [Sharing chats](sharing.md)).

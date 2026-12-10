@@ -6,7 +6,8 @@
 # package on an upgrade or a reinstall (before the new one's postinst, which registers /usr/bin/talpy-den and the
 # profile again), "failed-upgrade", "abort-install", "abort-upgrade" or "disappear", where it does nothing, as the
 # rpm's does nothing but on an erase (build/rpm-after-remove.tpl).
-# - remove: /usr/bin/talpy-den goes (its link part).
+# - remove: /usr/bin/talpy-den goes (its link part), and the core stops in each running user manager (unless
+#   policy-rc.d says no, as the restart in build/deb-after-install.tpl).
 # - purge: the AppArmor profile build/deb-after-install.tpl put in /etc/apparmor.d is unloaded (outside a chroot) and
 #   deleted (its profile part), with the compiled copy of it that apparmor_parser --write-cache kept. Until then it's
 #   kept as dpkg keeps a package's configuration after a remove: it names only /opt/talpy-den/talpy-den, which went
@@ -24,6 +25,21 @@ else
     rm -f '/usr/bin/${executable}'
 fi
 # --- end of its link part ---
+# The core's socket and service stopped in every running user manager, and each manager reloaded: the units' files are
+# gone, but a manager keeps them loaded ("not-found active") till the user logs out, its socket listening for a
+# service that can't start any more. Not disabled: the user's link in sockets.target.wants stays (dangling, said
+# nowhere), so a reinstall starts the core again at the next login. Each call waits 15 s at most, as the restart's.
+policy=0
+if [ -x /usr/sbin/policy-rc.d ]; then /usr/sbin/policy-rc.d talpy-den-core.service stop >/dev/null 2>&1 || policy=$?; fi
+if [ "$policy" != 101 ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+    export SYSTEMD_BUS_TIMEOUT=15s
+    for unit in $(systemctl list-units --no-legend --plain 'user@*.service' 2>/dev/null); do
+        [[ $unit =~ ^user@([0-9]+)\.service$ ]] || continue
+        uid=${BASH_REMATCH[1]}
+        systemctl --quiet --user --machine "$uid@" stop talpy-den-core.socket talpy-den-core.service >/dev/null 2>&1 || true
+        systemctl --quiet --user --machine "$uid@" daemon-reload >/dev/null 2>&1 || true
+    done
+fi
 fi
 
 if [ "$1" = purge ]; then

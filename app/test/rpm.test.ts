@@ -282,6 +282,7 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   const postuninstall = scriptlet("postuninstall").split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
   assert.deepEqual(postuninstall.slice(0, 3), ['if [ "$1" != 0 ]; then', "    exit 0", "fi"], `its after-remove runs only on an erase:\n${scripts}`);
   assert.ok(postuninstall.includes("    update-alternatives --remove 'talpy-den' '/opt/talpy-den/talpy-den'"), "then removes the link");
+  assert.ok(postuninstall.some((l) => l.includes("stop talpy-den-core.socket talpy-den-core.service")), "and stops the core in each user manager");
   // its desktop entry: VS Code's words, an icon the rpm installs (the one the autostart entry names too: firstStart.ts),
   // and the binary first start knows as the installed app's (its EXECUTABLE, talpy-den)
   const desktop = entry(fileOf("/usr/share/applications/org.wzaielamri.talpyden.app.desktop"));
@@ -314,9 +315,9 @@ test("its Electron's fuses: Node for the core; no inspector, NODE_OPTIONS or fil
   assert.equal(others(packaged), others(stock));
 });
 
-test("it needs python3, glib2 and systemd, and the libraries Electron links", { skip: RPM ? false : NO_RPM }, () => {
+test("it needs python3, jq, glib2 and systemd, and the libraries Electron links", { skip: RPM ? false : NO_RPM }, () => {
   const needs = ok("rpm", ["-qp", "--requires", RPM!]).split("\n").map((l) => l.trim());
-  for (const name of ["python3", "glib2", "systemd", "gtk3", "nss", "mesa-libgbm", "alsa-lib"]) assert.ok(needs.includes(name), `it requires ${name}`);
+  for (const name of ["python3", "jq", "glib2", "systemd", "gtk3", "nss", "mesa-libgbm", "alsa-lib"]) assert.ok(needs.includes(name), `it requires ${name}`);
 });
 
 // Built anywhere (the release's on Ubuntu, whose rpm 6 makes format 6 by default), it's in the format Fedora's own
