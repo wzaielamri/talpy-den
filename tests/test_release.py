@@ -137,7 +137,7 @@ class SigningTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("gpg"), "needs gpg")
     def test_the_key_has_over_15_months_left(self):
-        """A reminder well before the key ends: the next one has to be made and announced by then (SECURITY.md)."""
+        """The release key stays valid for over 15 months more, so a successor is published well before it ends."""
         with tempfile.TemporaryDirectory() as home:
             out = subprocess.run(["gpg", "--batch", "--with-colons", "--show-keys", str(ROOT / workflow_env("SIGNING_KEY"))],
                                  capture_output=True, text=True, check=True, env=dict(os.environ, GNUPGHOME=home)).stdout
@@ -145,7 +145,7 @@ class SigningTests(unittest.TestCase):
         self.assertEqual(pub[3], "1")  # RSA
         self.assertGreaterEqual(int(pub[2]), 4096)
         self.assertTrue(pub[6], "the key never expires")
-        self.assertGreater(int(pub[6]) - time.time(), 456 * 86400, "the signing key ends within 15 months: make the next one")
+        self.assertGreater(int(pub[6]) - time.time(), 456 * 86400, "the signing key ends within 15 months")
 
     def test_the_secret_is_read_by_the_sign_job_alone(self):
         found = jobs()

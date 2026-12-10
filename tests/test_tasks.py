@@ -3643,20 +3643,20 @@ class MemoryTests(Fixture):
         folder = self.home / "repos/my_app.v2"
         folder.mkdir(parents=True)
         mem = w / "projects" / td.mangle(str(folder)) / "memory"
-        write(mem / "MEMORY.md", "- [Batch releases](batch-releases.md) — one tag for many features\n")
-        write(mem / "batch-releases.md", '---\nname: batch-releases\ndescription: "Tag \\"many\\" features at once"\n'
-                                         "metadata:\n  node_type: memory\n  type: feedback\n---\n\nThe user said so.\n")
+        write(mem / "MEMORY.md", "- [Release notes](release-notes.md) — short notes for each release\n")
+        write(mem / "release-notes.md", '---\nname: release-notes\ndescription: "Keep \\"short\\" notes per release"\n'
+                                         "metadata:\n  node_type: memory\n  type: feedback\n---\n\nNoted in a chat.\n")
         write(mem / "plain.md", "No header here.\n")
         os.utime(mem / "plain.md", (self.now - 3600, self.now - 3600))
         write(w / "projects/-gone-folder/memory/old.md", "---\nname: old\ntype: user\n---\n")
         os.utime(w / "projects/-gone-folder/memory/old.md", (self.now - 7200, self.now - 7200))
         g = self.group(self.collect(with_tokens=False), "work")
-        self.assertEqual([m["name"] for m in g["memories"]], ["batch-releases", "plain", "old"])  # (no CLAUDE.md yet)
+        self.assertEqual([m["name"] for m in g["memories"]], ["release-notes", "plain", "old"])  # (no CLAUDE.md yet)
         # the account's own CLAUDE.md, a link to one file for all accounts: first
-        write(self.home / "shared/CLAUDE.md", "# My instructions\n\nNo co-author lines.\n")
+        write(self.home / "shared/CLAUDE.md", "# My instructions\n\nUse tabs in Makefiles.\n")
         (w / "CLAUDE.md").symlink_to(self.home / "shared/CLAUDE.md")
         g = self.group(self.collect(with_tokens=False), "work")
-        self.assertEqual([m["name"] for m in g["memories"]], ["CLAUDE.md", "batch-releases", "plain", "old"])
+        self.assertEqual([m["name"] for m in g["memories"]], ["CLAUDE.md", "release-notes", "plain", "old"])
         self.assertEqual((g["memories"][0]["type"], g["memories"][0]["path"]), ("account", str(w / "CLAUDE.md")))
         self.assertIn("shared with other accounts", g["memories"][0]["description"])
         self.assertEqual(g["instructions"], g["memories"][:1])
@@ -3670,7 +3670,7 @@ class MemoryTests(Fixture):
         g["memories"].pop(0)
         first = g["memories"][0]
         self.assertEqual((first["description"], first["type"], first["folder"], first["profileDir"]),
-                         ('Tag "many" features at once', "feedback", str(folder), ".claude-work"))
+                         ('Keep "short" notes per release', "feedback", str(folder), ".claude-work"))
         self.assertEqual((g["memories"][1]["type"], first["folderShort"], first["folderGone"]), ("", "~/repos/my_app.v2", False))
         # a folder that isn't there any more: its name read back, and said so
         self.assertEqual({k: g["memories"][2][k] for k in ("folder", "folderShort", "folderGone")},
@@ -4061,24 +4061,24 @@ class DeleteTests(Fixture):
         folder = self.home / "repos/app"
         folder.mkdir(parents=True)
         mem = self.w / "projects" / td.mangle(str(folder)) / "memory"
-        index = (b"# Memories\r\n- [Batch releases](batch-releases.md) \xe2\x80\x94 tag at once\r\n"
-                 b"- [Other](other.md) \xe2\x80\x94 stays\n- [Batch again](./batch-releases.md)\n  not a link: batch-releases.md")
+        index = (b"# Memories\r\n- [Release notes](release-notes.md) \xe2\x80\x94 short notes\r\n"
+                 b"- [Other](other.md) \xe2\x80\x94 stays\n- [Notes again](./release-notes.md)\n  not a link: release-notes.md")
         write(mem / "MEMORY.md", "")
         (mem / "MEMORY.md").write_bytes(index)
         (mem / "MEMORY.md").chmod(0o640)
-        write(mem / "batch-releases.md", "---\nname: Batch releases\ntype: feedback\n---\nOne tag.\n")
+        write(mem / "release-notes.md", "---\nname: Release notes\ntype: feedback\n---\nShort notes.\n")
         write(mem / "other.md", "---\nname: other\n---\n")
-        key = f".claude-work/{mem.parent.name}/batch-releases/memory"
+        key = f".claude-work/{mem.parent.name}/release-notes/memory"
         td.hide_item(self.cache, "memories", key)
         asked = self.delete("memory", key, describe=True)
-        self.assertEqual(asked["question"], "Delete the memory “Batch releases”? It goes to the Trash, and Claude stops "
+        self.assertEqual(asked["question"], "Delete the memory “Release notes”? It goes to the Trash, and Claude stops "
                                             "reading it in new chats in ~/repos/app.")
         self.assertEqual(self.delete("memory", key)["message"], "Moved to the Trash")
-        self.assertFalse((mem / "batch-releases.md").exists())
+        self.assertFalse((mem / "release-notes.md").exists())
         self.assertEqual((mem / "MEMORY.md").read_bytes(),
-                         b"# Memories\r\n- [Other](other.md) \xe2\x80\x94 stays\n  not a link: batch-releases.md")
+                         b"# Memories\r\n- [Other](other.md) \xe2\x80\x94 stays\n  not a link: release-notes.md")
         self.assertEqual(stat.S_IMODE((mem / "MEMORY.md").stat().st_mode), 0o640)
-        self.assertEqual(self.trashed(), ["batch-releases.md"])
+        self.assertEqual(self.trashed(), ["release-notes.md"])
         self.assertEqual(td.load_hidden(self.cache)["memories"], {})
         # the account's CLAUDE.md isn't deleted this way
         write(self.w / "CLAUDE.md", "# Mine\n")

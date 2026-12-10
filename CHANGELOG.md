@@ -6,8 +6,9 @@
 - **A chat in its own window beside a wide dashboard opens at its width:** where neither side of the dashboard has room for two thirds of it, the window takes its usual width over the dashboard's edge, instead of a narrow strip beside it (the app, KDE Plasma).
 - **Setup's plan usage question answers with Yes or No,** as its other questions do; Set Up Plan Usage Bars… keeps Apply.
 - **GNOME Software and Discover show the app with its description, screenshots and release notes:** its packages now carry an AppStream file.
+- **GNOME: no question about the global shortcut at every start:** on GNOME with Wayland the shortcut is off until you enter a key in Settings → Notifications → Shortcut key; one you already added in GNOME is kept.
+- **GNOME: a minimized dashboard comes back where it was** when you open it from the tray (Open Talpy Den or a chat), instead of at the top left (Ubuntu 24.04) or in the middle of the screen.
 - **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
-- **For contributors:** `tools/check_public.py` also refuses notes meant for a maintainer rather than the project's users (internal planning labels, a maintainer's own machine), in what a commit adds and in every tracked file.
 
 ## 1.30.0 (2026-12-10)
 

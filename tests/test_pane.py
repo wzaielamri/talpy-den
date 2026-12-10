@@ -182,8 +182,7 @@ class ConversationTests(PaneFixture):
 
     def test_a_prompt_from_the_claude_code_panel_shows(self):
         # (the panel puts the file open in the editor, or the lines selected there, in front of what
-        # you typed, each a text block of its own: such a prompt started with "<" and was left out,
-        # 133 of 213 of a real account's panel prompts)
+        # you typed, each a text block of its own: such a prompt started with "<" and was left out)
         t = self.now - 100
 
         def panel(ts, *texts):
@@ -285,7 +284,7 @@ class ConversationTests(PaneFixture):
         # (ScheduleWakeup or /loop: Claude Code 2.1.318 writes its prompt as enqueue, a scheduled_task_fire,
         # dequeue, then a meta user entry of the system's; it showed as yours, at the end, for good)
         t = self.now - 100
-        wake = "continue the panel improvment work"
+        wake = "continue the settings page work"
         self.chat(prompt("go on", t, cwd=str(self.folder)), text_reply("Working on it.", t + 1, "m1", "end_turn"),
                   {"type": "queue-operation", "operation": "enqueue", "timestamp": iso(t + 2), "content": wake},
                   {"type": "system", "subtype": "scheduled_task_fire", "uuid": "f1", "timestamp": iso(t + 2),
@@ -5335,7 +5334,7 @@ class NoSideScrollTests(unittest.TestCase):
 
     @NEEDS_PYSIDE6
     def test_right_through_a_padded_line_leaves_the_text_where_it_is(self):
-        lines = ["it's running unit tests and reviewing the", "", "LVGL memory, so the on-screen check", "after the old build"]
+        lines = ["it's running unit tests and reviewing the", "", "cache sizes, so the on-screen check", "after the old build"]
         text = "\n".join(line.ljust(90) for line in lines * 3) + "\nthe run to finish."
         with tempfile.TemporaryDirectory() as tmp:
             pages = []

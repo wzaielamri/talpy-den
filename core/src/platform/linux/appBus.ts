@@ -11,7 +11,7 @@
 //   that sends this connection a NameOwnerChanged of its own doesn't become KWin. A call from any other connection
 //   (or while no one owns org.kde.KWin) gets AccessDenied, and tells nothing: nothing reaches the app, and the error
 //   says nothing of who may call. The signal and the answer race as the app starts (it asks for the signal first):
-//   the last signal heard is the owner, and the answer only when no signal came, which is right whichever came first.
+//   the last signal heard gives the name's owner, and the answer only when no signal came, which is right whichever came first.
 // - start: null when there's no bus (said once, by SessionBus.connect), when the name is someone else's (another app
 //   runs; said once), or the bus refused it (said once). The name is asked for once the rest is in place, so the
 //   first call already finds KWin's owner asked and the object served.

@@ -19,7 +19,7 @@
 #   service folder, so nothing can be started through it (no portal, no KDE Connect, no activity manager). The
 #   environment is set on the dbus-run-session command itself: set inside it, it's too late for the daemon.
 # - KWin: kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities, N screens of 1920×1080 side
-#   by side (2 by default), on the socket wayland-td3b, with KDE_DEBUG=1 and QT_FORCE_STDERR_LOGGING=1: its log, its
+#   by side (2 by default), on the socket wayland-tdnested, with KDE_DEBUG=1 and QT_FORCE_STDERR_LOGGING=1: its log, its
 #   scripts' console lines too, in $TD_NESTED/kwin.log.
 # - --app: the app from this checkout on that KWin (app/dist: `node esbuild.mjs` in app/ first), with
 #   --ozone-platform=wayland, XDG_CURRENT_DESKTOP=KDE (env -i dropped it, and the core's isKde reads it) and
@@ -40,7 +40,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-SOCKET=wayland-td3b
+SOCKET=wayland-tdnested
 
 if [ "${1:-}" = --inside ]; then
   # (inside dbus-run-session: KWin, the app, then the command)
