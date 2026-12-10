@@ -2,7 +2,7 @@
 // as Node (ELECTRON_RUN_AS_NODE) from plain files (resources/core, never the asar), and the core's units under
 // /usr/lib/systemd/user, next to the Plasma widget with no file of its own.
 // - On the files, with no build: the units the app's build writes (build/systemd, from core/systemd: every build of
-//   esbuild.mjs writes them, npm test's and --production's, which the rpm takes) against release 2's, and
+//   esbuild.mjs writes them, npm test's and --production's, which the rpm takes) against core/systemd's, and
 //   systemd-analyze verify on copies of them.
 // - On a built rpm, when TALPY_DEN_RPM names one (`npm run rpm`, then
 //   `TALPY_DEN_RPM=release/talpy-den-<version>.x86_64.rpm npm test`): what it installs (rpm -qlp, and its scripts,
@@ -22,7 +22,7 @@ import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStar
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
-const RELEASE_2 = path.join(ROOT, "core", "systemd"); // (release 2's units, install.sh's templates)
+const RELEASE_2 = path.join(ROOT, "core", "systemd"); // (core/systemd's units, install.sh's templates)
 const BUILT = path.join(APP, "build", "systemd"); // (the rpm's, as the app's build wrote them)
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
@@ -126,8 +126,8 @@ test("the build puts the poses beside the core's code", () => {
   assert.ok(fs.existsSync(path.join(pets, "..", "code", "talpy_den.py")), "beside code/");
 });
 
-test("the units are release 2's but for ExecStart's paths and the Environment line", () => {
-  assert.equal(read(path.join(BUILT, SOCKET)), read(path.join(RELEASE_2, SOCKET)), "the socket unit is release 2's as it is");
+test("the units are core/systemd's but for ExecStart's paths and the Environment line", () => {
+  assert.equal(read(path.join(BUILT, SOCKET)), read(path.join(RELEASE_2, SOCKET)), "the socket unit is core/systemd's as it is");
   const template = read(path.join(RELEASE_2, SERVICE)).split("\n");
   const built = read(path.join(BUILT, SERVICE)).split("\n");
   // the Environment line, under [Service], is the one line more
@@ -138,10 +138,10 @@ test("the units are release 2's but for ExecStart's paths and the Environment li
   assert.equal(rest.length, template.length, "no other line is added or taken out");
   for (const [i, line] of template.entries()) {
     if (line.startsWith("ExecStart=")) {
-      assert.equal(line, 'ExecStart="@NODE@" "@CORE@/talpy-den-core.js"', "release 2's ExecStart (the template install.sh fills in)");
+      assert.equal(line, 'ExecStart="@NODE@" "@CORE@/talpy-den-core.js"', "core/systemd's ExecStart (the template install.sh fills in)");
       assert.equal(rest[i], 'ExecStart="/opt/talpy-den/talpy-den" "/opt/talpy-den/resources/core/talpy-den-core.js"');
     } else {
-      assert.equal(rest[i], line, `line ${i + 1} is release 2's`);
+      assert.equal(rest[i], line, `line ${i + 1} is core/systemd's`);
     }
   }
   // readable by every user's manager (0644), whatever the checkout's modes
@@ -156,7 +156,7 @@ test("the units are release 2's but for ExecStart's paths and the Environment li
     const side = Number(icon.split("x")[0]);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [side, side], `${icon}: its size (the PNG's header)`);
   }
-  // release 2's limits and its kill mode, which the rpm's unit keeps
+  // core/systemd's limits and its kill mode, which the rpm's unit keeps
   const unit = sections(built.join("\n"));
   for (const line of ["StartLimitIntervalSec=60", "StartLimitBurst=5", "Requires=talpy-den-core.socket"]) assert.ok(unit.get("Unit")?.includes(line), line);
   for (const line of ["RestartSec=1", "RestartPreventExitStatus=78", "KillMode=process", "Restart=on-failure", "UMask=0077"]) {
@@ -294,7 +294,7 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   assert.equal(desktop.get("Comment"), vscode.description);
   // (the windows' own class, as X11 shows it: Electron's WM_CLASS from desktopName, the desktop file's name, which
   // Chromium also gives as the Wayland app id; talpy-den is only Chromium's hidden 10 x 10 leader window's, as seen in
-  // the f45 container: Task 15's carried item 2)
+  // a Fedora 45 container)
   assert.equal(desktop.get("StartupWMClass"), "org.wzaielamri.talpyden.app");
   assert.equal(desktop.get("Icon"), entry(autostartEntry("/opt/talpy-den/talpy-den")).get("Icon"));
   assert.ok(files.some((f) => new RegExp(`^/usr/share/icons/hicolor/[^/]+/apps/${desktop.get("Icon")}\\.(png|svg)$`).test(f)), "its Icon is in hicolor");
@@ -338,7 +338,7 @@ test("its version is the shared one", { skip: RPM ? false : NO_RPM }, () => {
   assert.equal(ok("rpm", ["-qp", "--queryformat", "%{NAME} %{VERSION}", RPM!]), `talpy-den ${version}`);
 });
 
-// (the final review) An upgrade or a reinstall while the core runs: the rpm's after-install is electron-builder's own,
+// An upgrade or a reinstall while the core runs: the rpm's after-install is electron-builder's own,
 // word for word, then marks the core's service for a restart in every user manager, as Fedora's
 // %systemd_user_postun_with_restart does (systemd's file trigger on /usr/lib/systemd/user restarts it as the
 // transaction ends), so an old core never runs the new build's Python
@@ -357,7 +357,7 @@ test("the rpm's after-install is electron-builder's, then marks the user core fo
   ]);
 });
 
-// (the final review) The licences: Talpy Den's LICENSE, and a notice for each package bundled into the app's files (the
+// The licences: Talpy Den's LICENSE, and a notice for each package bundled into the app's files (the
 // pages' Preact, and any other the bundles' metafiles name) with its licence text from node_modules, in
 // resources/licenses (electron-builder.yml's extraResources: dist/licenses, which every build writes)
 test("the build writes Talpy Den's licence and each bundled package's, for the rpm's resources/licenses", () => {

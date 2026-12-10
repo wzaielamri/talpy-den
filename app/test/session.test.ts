@@ -10,7 +10,7 @@
 //   what it was asked; `show -p FragmentPath` answers the unit file the test says; `try-restart` points the
 //   activation's command at the next core (core-path, which the command reads as it starts) and ends the core running
 //   now (SIGTERM, by the pid activate.py said it started), waiting till it's gone, as systemd's try-restart waits.
-// - Nothing reaches the owner's systemd, session bus, runtime folder or ~/.claude*. Cores are ended by pid only.
+// - Nothing reaches your own systemd, session bus, runtime folder or ~/.claude*. Cores are ended by pid only.
 // Last, the desktop's fonts the session follows (followDesktopFonts), with a stand-in Python for pane.py.
 
 import assert from "node:assert/strict";

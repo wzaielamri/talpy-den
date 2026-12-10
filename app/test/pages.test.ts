@@ -166,7 +166,7 @@ function namingThemeCss(dir: string): string[] {
 }
 
 // VS Code's own webviews get VS Code's default stylesheet and theme from VS Code: none of its pages loads theme.css (the
-// extension's sources in every folder of vscode/src, the final review: its subfolders were never looked in)
+// extension's sources in every folder of vscode/src, its subfolders too)
 test("VS Code's own pages never load theme.css", () => {
   const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "talpy-den-theme-guard-"));
   try {

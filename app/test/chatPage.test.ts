@@ -359,9 +359,8 @@ describe("the strip under a chat's header", () => {
     .map((e) => (e.classList.contains("pane-agents") ? "agents" : e.classList.contains("pane-workflows") ? "workflows" : "tasks")));
   const agentsLine = ".pane-agents > .pane-tasks-line";
 
-  // (the owner, 2026-12-10: "maybe we reduce slightly the gap between the two progress bars of tasks and agents … still have
-  // space but maybe less than that") One line under another: 4 px apart, not the view's 8 px between its parts and more
-  // (to the pixel: the runner's fonts put a line's box at fractions of one, 3.9 there)
+  // One line under another (the tasks' and the agents' progress bars): 4 px apart, not the view's 8 px between its
+  // parts and more (to the pixel: the runner's fonts put a line's box at fractions of one, 3.9 there)
   test("its lines sit closer to each other than the view's parts, still apart", skip, async () => {
     await show("theme=dark&tasks=1&agents=1&wf=1");
     const gaps = await page.evaluate(() => {
@@ -478,7 +477,7 @@ describe("an agent's own chat", () => {
     assert.deepEqual(await texts(".pane-agent-type"), ["general-purpose", "Sonnet 5.5"], "what it is: its type, its model");
     assert.equal(await page.locator(".pane-agent-type").first().getAttribute("title"), "general-purpose · Sonnet 5.5");
     assert.match(await page.locator(".pane-agent-when").innerText(), /^Running · \dm$/);
-    // (beside the chat at 720 px: its name on two lines, what it is on a line of its own, neither cut: agentpanel-R9;
+    // (beside the chat at 720 px: its name on two lines, what it is on a line of its own, neither cut;
     // its model on the next line where a wider font leaves it no room beside its type, not cut either)
     const cut = await page.evaluate(() => [".pane-agent-title", ".pane-agent-type"].flatMap((s) => [...document.querySelectorAll(s)].map((e) =>
       [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight])));
@@ -507,8 +506,8 @@ describe("an agent's own chat", () => {
     assert.equal((await posted("agentClose")).length, 1);
   });
 
-  // Open its chat on an agent's own line, without unfolding it (the owner's ask): every agent's line has it, at the end
-  // of its second line
+  // Open its chat on an agent's own line, without unfolding it: every agent's line has it, at the end of its second
+  // line
   test("Open its chat on an agent's line: its panel at once, the agent left folded, under its fold arrow", skip, async () => {
     await show("theme=dark&agents=1&sides=1");
     await listen();
@@ -540,7 +539,7 @@ describe("an agent's own chat", () => {
     assert.ok(over.every((n) => n <= 0), `nothing runs out of its width: ${over}`);
   });
 
-  // (agentpanel-R7, R8) What you typed in its box stays while it's closed, as the side questions' box keeps yours; an
+  // What you typed in its box stays while it's closed, as the side questions' box keeps yours; an
   // answer about your words for one agent shows in that one's panel only, never in another's opened meanwhile
   test("its box keeps your words while it's closed; what became of one agent's words never shows in another's", skip, async () => {
     const say = (m: unknown) => page.evaluate((x) => window.postMessage(x, "*"), m);
@@ -565,9 +564,9 @@ describe("an agent's own chat", () => {
   });
 });
 
-// (2026-12-09, the owner: does Find a Chat search inside chats?) A chat Find a Chat found opens with its find bar on the
-// words: at the match in the reply they were found in (its key), read back to it when it's further back than what's
-// shown; else, or when that message is gone, at the newest match, with nothing said about it
+// A chat Find a Chat found opens with its find bar on the words: at the match in the reply they were found in (its
+// key), read back to it when it's further back than what's shown; else, or when that message is gone, at the newest
+// match, with nothing said about it
 describe("a chat Find a Chat found", () => {
   const say = (m: unknown) => page.evaluate((x) => window.postMessage(x, "*"), m);
   const listen = () => page.evaluate(() => {
@@ -604,7 +603,7 @@ describe("a chat Find a Chat found", () => {
     assert.equal(await page.locator(".pane-info", { hasText: "isn't in the chat" }).count(), 0);
   });
 
-  // (2026-12-09 review F2, F3) A pane made for it hears the words before its chat is read: it goes once it's read, the
+  // A pane made for it hears the words before its chat is read: it goes once it's read, the
   // keyboard in the find bar (Enter: the next match), not in the box its opening gave it to
   test("its words said before the chat is read: at the newest match once it is, the keyboard in the find bar", skip, async () => {
     await show("theme=light&long=30&findWords=week");
@@ -613,7 +612,7 @@ describe("a chat Find a Chat found", () => {
               `the find bar: ${await page.evaluate(() => document.activeElement?.className)}`);
   });
 
-  // (review F9) A prompt of yours further back than what's read: read further back, as Show earlier does, till it's there
+  // A prompt of yours further back than what's read: read further back, as Show earlier does, till it's there
   test("a prompt of yours further back than what's read: read further back till it's there", skip, async () => {
     await show("theme=light&earlier=4&findWords=year before");
     assert.ok(await until(newest, 5000), `the newest match: ${await count()}`);
@@ -621,7 +620,7 @@ describe("a chat Find a Chat found", () => {
                      [true, 0], "read further back once");
   });
 
-  // (review F10) Closed before the read back answers: nothing goes there later, not when the bar opens again
+  // Closed before the read back answers: nothing goes there later, not when the bar opens again
   test("closed before it's read back to: not gone to later", skip, async () => {
     await show("theme=light&long=30");
     await listen();
@@ -637,7 +636,7 @@ describe("a chat Find a Chat found", () => {
   });
 });
 
-// The side panel's edge beside the chat (the owner's ask: the side questions and an agent's chat, wider or narrower): a
+// The side panel's edge beside the chat (the side questions and an agent's chat, wider or narrower): a
 // drag with the mouse, as you go, kept for every Talpy Chat once you let go; double-click, its usual width; the keyboard
 describe("the side panel's edge", () => {
   const listen = () => page.evaluate(() => {
@@ -875,8 +874,7 @@ describe("a working chat's new step", () => {
   });
 });
 
-// (2026-12-10, the owner: "i would expect it to go beyond the shown messages and go also before … shouldnt be working
-// on all the chat?") The find bar counts the matches in what the page doesn't show too (the core's: chatFind.ts), and
+// The find bar counts the matches in what the page doesn't show too (the core's: chatFind.ts), and
 // Enter goes to one, read back to it as a bookmark further back is; closed, the core lets go of what it read
 describe("find in the whole chat", () => {
   const listen = () => page.evaluate(() => {
@@ -908,7 +906,7 @@ describe("find in the whole chat", () => {
   });
 });
 
-// (2026-12-09, the owner: Revoke didn't work) A permission with a long command of no spaces (a grep's pattern and four
+// A permission with a long command of no spaces (a grep's pattern and four
 // files): its question, "This takes … out of …", ran off the tab's right edge with its Revoke and Cancel, so nothing
 // could be revoked. In the dashboard's usual 440 px, its words wrap, and its buttons are there to click
 describe("Revoke on the Permissions tab", () => {
@@ -939,11 +937,9 @@ describe("Revoke on the Permissions tab", () => {
   });
 });
 
-// (2026-12-10, the owner: "remove the tag to review and to test… keep ±1 … it opens the review tab in the quick chat …
-// and open all diff in vscode at once as a button in top") A chat's ±N opens its Review tab; no To review or tests tag on
-// the dashboard; the Review tab's Open all in VS Code compares every file at once. (The owner, the same day: "in ssh we
-// dont have open diff in vscode … we can actually connect to ssh to the server and open diff") A host's chat has it too,
-// and each file's Diff: in VS Code connected to the host, where its files are
+// A chat's ±N opens its Review tab; no To review or tests tag on the dashboard; the Review tab's Open all in VS Code
+// compares every file at once. A host's chat has it too, and each file's Diff: in VS Code connected to the host, where
+// its files are
 describe("a chat's changes: ±N opens its Review tab", () => {
   const listen = () => page.evaluate(() => {
     (window as unknown as { posts: unknown[] }).posts = [];
@@ -983,10 +979,10 @@ describe("a chat's changes: ±N opens its Review tab", () => {
   });
 });
 
-// (2026-12-10, the owner: the kinds "look like the chat name and memory name") Find a Chat's headings stand out from the
-// rows under them: a machine's name 14px in 600, a kind's in capitals, 11px 700; a line over each but the first. (The
-// owner, the same day: "still not clear the separation" between This computer and an SSH host, "a small indentation") A
-// machine's on a shaded band, its icon after the chevron; the kinds a step in, what's under a kind two
+// Find a Chat's headings stand out from the rows under them, so a kind doesn't read as a chat's or a memory's name: a
+// machine's name 14px in 600, a kind's in capitals, 11px 700; a line over each but the first. A machine's on a shaded
+// band, its icon after the chevron, so This computer and an SSH host stand apart; the kinds a step in, what's under a
+// kind two
 describe("Find a Chat's headings", () => {
   test("a machine's and each kind's heading drawn as headings, a line over each but the first, what's under them indented", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900));
@@ -1025,8 +1021,8 @@ describe("a spinner on the dashboard's page", () => {
 
   // Each SSH host being checked has one (?loading=1), as a tab's first read has. It was turned from the page's script, an
   // eighth of a turn four times a second: it stuttered, and stood still while the page was busy (a tab's answer drawn).
-  // The compositor turns it, every spinner on the same frames; smoothly, at every frame of the screen (the owner,
-  // 2026-12-09: in VS Code's steps, 20 moves a second, it looked slow). Bounds a CI machine holds.
+  // The compositor turns it, every spinner on the same frames; smoothly, at every frame of the screen (in VS Code's
+  // steps, 20 moves a second, it looked slow). Bounds a CI machine holds.
   test("it turns smoothly while the page is busy, and stands still while nobody sees it", skip, async (t) => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=700&theme=dark&banner=0&loading=1`);

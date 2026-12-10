@@ -168,7 +168,7 @@ test("the save dialog opens over the focused chat window, with the path and name
 
 // A page that opens, the dashboard's or a chat window's, is told the settings page's rows (AppHost, through the shell's
 // onDidOpenPage): what's posted to it waits till it's ready (pageWindow.ts)
-// (the dashboard's, then its chat area: Task 19b; a chat window's, none)
+// (the dashboard's, then its chat area; a chat window's, none)
 // (and its commands: the fake state of before had no get, so their post threw, which the test then took as none)
 test("each page that opens, the dashboard's or a chat window's, is told the app's settings and commands", () => {
   const { host, page, posts, chat, loaded } = appHost();

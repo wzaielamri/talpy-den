@@ -1,6 +1,6 @@
 // The app's log: its own lines, its session's (HostServices.log, as AppHost hands them to the shell) and what its main
-// process writes to the console (main.ts), in memory only: the last max lines (2000), which Show Log shows (Task 12).
-// Nothing of it goes to stdout, stderr or a file (the plan's privacy rules: a line can carry a chat's name). Each line
+// process writes to the console (main.ts), in memory only: the last max lines (2000), which Show Log shows.
+// Nothing of it goes to stdout, stderr or a file (for privacy: a line can carry a chat's name). Each line
 // as VS Code's log output channel writes one: "<date> <time>.<ms> [<level>] <text>", its level VS Code's word for it
 // (info, warning, error: the Output view reads a line by them).
 

@@ -1,12 +1,12 @@
-// The chat area's numbers (Task 22), for 3a's Task 15: the real app in real Electron (support/world.ts, as the smoke
+// The chat area's numbers: the real app in real Electron (support/world.ts, as the smoke
 // and area tests drive it: every window offscreen, compositing in software, --disable-gpu), its dashboard's window with
 // ten tiles (fake_chats.py --extra 10: "Bench tile chat 1" to 10, their layout kept in ui.area as the app keeps it, two
-// rows of five), each row of the plan's table a test. Every row runs only under TALPY_DEN_BUDGETS=1, alone (no other
+// rows of five), each budget a test. Every one runs only under TALPY_DEN_BUDGETS=1, alone (no other
 // Electron world beside it):
 //   iso env TALPY_DEN_BUDGETS=1 bash -c 'cd app && node esbuild.mjs && node esbuild.mjs --tests \
 //     && node --test --test-concurrency=1 out/test/budgets.test.js'
-// Each asserts a bound CI can hold and says its number (t.diagnostic); the targets are the laptop's, measured again in
-// 3a's Task 15 with GPU compositing (the plan's Progress notes keep both). How:
+// Each asserts a bound CI can hold and says its number (t.diagnostic); the targets are a machine's with GPU
+// compositing, on its own display. How:
 // - paints: the dashboard window's offscreen paint events;
 // - CPU: utime and stime of every app process (app.getAppMetrics()'s pids: the main process, the renderers, the GPU and
 //   utility processes; not the core, which runs on its own), from /proc/<pid>/stat, over 60 s, in % of one core;
@@ -294,7 +294,7 @@ describe("the chat area's numbers, ten tiles", skip, () => {
     const name = dash.locator("#root li.recent-item button.recent-name", { hasText: "Bench turn chat" });
     if ((await name.count()) === 0) await dash.locator("#root button.recent-toggle").first().click();
     await name.waitFor({ timeout: 30000 });
-    // (3a's way: when the dashboard's page says open, as the main process hears it, and when the chat's window is ready)
+    // (when the dashboard's page says open, as the main process hears it, and when the chat's window is ready)
     await app.evaluate(({ app: electron, BrowserWindow }) => {
       const g = globalThis as { opening?: { said?: number; shown?: number } };
       const opening: { said?: number; shown?: number } = {};
@@ -320,7 +320,7 @@ describe("the chat area's numbers, ten tiles", skip, () => {
   });
 
   // A chat's own window, opened to be shown, is seen from its creation: its chat is read as its page says it's ready, not
-  // once the window is drawn (the 22 review). From the click's open message, as the main process hears it, to the
+  // once the window is drawn. From the click's open message, as the main process hears it, to the
   // window's first conversation drawn (the frame after its first message is there, as its page sees it)
   test("a chat's window, ten tiles open: from the click's open message to its first conversation drawn under 500 ms (target: 150)", { timeout: 120000 }, async (t) => {
     await view("both", BOTH_SIZE);
@@ -500,12 +500,12 @@ describe("the chat area's numbers, ten tiles", skip, () => {
 
   // (last: its baseline closes the tiles) What ten idle tiles cost beside the dashboard while the demo's pets move. Its
   // baseline is the dashboard with the area left empty in the same window: that difference is the tiles' own; the
-  // dashboard alone in its own 440 × 780 window (the brief's words) differs by the window's size as well, and is said
+  // dashboard alone in its own 440 × 780 window differs by the window's size as well, and is said
   // for the record. CI's offscreen software compositing makes and copies the whole frame each frame, so its CPU grows
-  // with the window's layers, not with what changed: here the row holds the spec's property, idle tiles draw nothing
+  // with the window's layers, not with what changed: here the test holds what matters, idle tiles draw nothing
   // (the pixels the paints drew again, with the tiles and without, within 2% over the same minute), and says the CPU
-  // they add, held only to a sanity bound (15 points). The binding CPU check is 3a's Task 15's, on the laptop with GPU
-  // compositing, at most 1 point (Q15)
+  // they add, held only to a sanity bound (15 points). With GPU compositing on a display, the target is at most 1
+  // point
   test("ten idle tiles, view \"both\", the demo's pets moving: they draw nothing; the CPU they add said (sanity: at most 15 points)", { timeout: 300000 }, async (t) => {
     await app.evaluate(() => void (globalThis as unknown as Main).talpyDenTest.session.run({ call: "toggleDemo" }));
     try {

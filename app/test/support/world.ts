@@ -1,9 +1,8 @@
-// The world the smoke tests run the real app in (the plan's Global Constraints), so nothing reaches the owner's
-// session:
+// The world the smoke tests run the real app in, so nothing reaches your own session:
 // - a display of the tests' own: a private Xvfb (-displayfd, no TCP) when one is installed, with --ozone-platform=x11;
 //   else Chromium's headless Ozone platform (--ozone-platform=headless: Electron 45.4.1 has it, checked with this
-//   pinned version); never the owner's X server or Wayland compositor (DISPLAY, WAYLAND_DISPLAY and XAUTHORITY are
-//   never passed on: a tray icon there would show in the real panel, and the clipboard would be the owner's);
+//   pinned version); never your own X server or Wayland compositor (DISPLAY, WAYLAND_DISPLAY and XAUTHORITY are
+//   never passed on: a tray icon there would show in the real panel, and the clipboard would be yours);
 // - an environment of its own, built from nothing (none of the test runner's variables): an empty HOME (so the
 //   dashboard is the empty one), its own XDG folders and TMPDIR, a runtime folder (0700), a session bus that isn't
 //   there, no CLAUDE_CONFIG_DIR, TALPY_DEN_APP_OFFSCREEN=1 (every window offscreen and never shown), and first on PATH
@@ -15,7 +14,7 @@
 //   folder, the app's own bundle (dist/core/talpy-den-core.js);
 // - with chats: true, a home with made-up chats in it (tools/bench/fake_chats.py: one account, three chats of made-up
 //   work), which a click opens (the demo's chats open nothing); extra: n more short ones (fake_chats.py --extra:
-//   "Bench tile chat 1" on, ids b0000000-0000-4000-8000-0000000001NN, older than the three; Task 22's ten tiles);
+//   "Bench tile chat 1" on, ids b0000000-0000-4000-8000-0000000001NN, older than the three; ten in budgets.test.ts);
 // - settings: the app's settings.json, as you'd have set them (showPet: false, so the dashboard's pets don't move);
 // - live: some of them running (fake_chats.py --live): each a sessions/<pid>.json in the made-up account for a sleep
 //   the world starts (and ends by pid), working or waiting for a permission; one waiting with ask: true has the

@@ -14,11 +14,11 @@
 //   "ready" (VS Code's ViewHost.holdMessages).
 // - The page's state (VS Code's setState) is kept in the app's state file (ui.dashboard), written at most once a
 //   second; the window's bounds in ui.dashboardBounds (440×780 the first time; where it was when it's on a screen
-//   still: X11's). On Wayland, where a window can't place itself, its place is KWin's word (release 3b, Task 36: the
-//   "dashboard" WindowPlace, pageWindow.ts, kept in ui.places by kwin.ts as KWin says where it went): KWin's script
+//   still: X11's). On Wayland, where a window can't place itself, its place is KWin's word (the "dashboard"
+//   WindowPlace, pageWindow.ts, kept in ui.places by kwin.ts as KWin says where it went): KWin's script
 //   puts it back there as it first shows after a restart (and, as before, as it shows again from the tray).
-// - Its view (Task 19b: the dashboard, both, the chat area; the app's AreaKeeper says which, setView): each view at its
-//   own window size (Q13; core's viewSize), the window where it is, kept on its screen (fitScreen: at the screen's right
+// - Its view (the dashboard, both, the chat area; the app's AreaKeeper says which, setView): each view at its
+//   own window size (core's viewSize), the window where it is, kept on its screen (fitScreen: at the screen's right
 //   edge it grows leftwards); a maximized or full-screen window's size is the screen's, left as it is. The "dashboard"
 //   view's size is ui.dashboardBounds' as before; "both"'s and "area"'s are ui.viewSizes', each written as that view's
 //   is changed (a second after the last move, and as the view changes or the window closes); ui.dashboardBounds keeps
@@ -34,9 +34,9 @@
 // - Its title bar (titleBar.ts): the app's own or the desktop's, as the Title bar setting was when the window was made
 //   (a window's frame is fixed). After a change (restyled), the window takes the new one the next time it opens: closed
 //   for real (as closeWindow) as you close it, or at once while it's hidden in the tray, so it's made anew as it shows.
-// - The chat area's tiles (Task 19c, tiles.ts AppTiles): what the page says of them (isTilePageMessage) goes to tileRoute,
+// - The chat area's tiles (tiles.ts AppTiles): what the page says of them (isTilePageMessage) goes to tileRoute,
 //   before the session's (never held for it, never the session's); postTile sends the page what AppTiles tells it, and
-//   onDidLoseSession that the app's session went (its messages held from then on: AppTiles tells the page, Task 22).
+//   onDidLoseSession that the app's session went (its messages held from then on: AppTiles tells the page).
 
 import type { BrowserWindow, WebContents } from "electron";
 import { DASHBOARD_SIZE, keptSize, VIEW_SIZES_KEY, type ViewSize, viewSize } from "../../../core/src/app/areaState";
@@ -322,7 +322,7 @@ export class AppPages implements ViewSurfaces, Disposable {
     const bounds = { ...keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true), ...fitAnyScreen(viewSize(this.view, this.sizes, this.dashWidth)) };
     const open = new PageWindow<DashboardPage>({
       page: "dashboard", title: DASHBOARD_TITLE, bounds,
-      // (bothSize: the window's in the "both" view, for a tile added while the area isn't drawn: Task 19c)
+      // (bothSize: the window's in the "both" view, for a tile added while the area isn't drawn)
       config: () => {
         const area = this.area();
         return { editorTab: false, shell: "app", area, bothSize: viewSize("both", this.sizes, area.dashWidth) };
@@ -438,7 +438,7 @@ export class AppPages implements ViewSurfaces, Disposable {
 }
 
 // A second start of the app (Electron's second-instance, with that start's argv): the dashboard brought up, but with
-// --hidden (the autostart entry's), which never shows anything (Task 7); one before the app is ready waits for it
+// --hidden (the autostart entry's), which never shows anything; one before the app is ready waits for it
 export class SecondStarts {
   private pending = false;
   private pages: { show(): Promise<void> } | undefined;

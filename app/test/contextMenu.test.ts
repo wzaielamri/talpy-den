@@ -301,7 +301,7 @@ test("under a button it touches the button, opens above it where it doesn't fit 
   }
 });
 
-// The final review's 4b Minor 2: the window losing the focus closes it, as VS Code's context menu hides on the
+// The window losing the focus closes it, as VS Code's context menu hides on the
 // window's blur (contextMenuHandler: `$(u, re.BLUR, () => this.contextViewService.hideContextView(!0))`)
 test("the window's blur closes it", skip, async () => {
   const closed = (await seen()).closed;
@@ -311,7 +311,7 @@ test("the window's blur closes it", skip, async () => {
   assert.equal((await seen()).closed, closed + 1);
 });
 
-// 4b Minor 9: its colour row has a name (its group of swatches, aria-label)
+// Its colour row has a name (its group of swatches, aria-label)
 test("its colour row is named", skip, async () => {
   await open({ x: 120, y: 120 });
   assert.equal(await menu().locator("[role=group]").getAttribute("aria-label"), "Color");
@@ -319,7 +319,7 @@ test("its colour row is named", skip, async () => {
   await gone();
 });
 
-// Release 4: a row's letters are whole: its label's box (which cuts what's longer than the row with an ellipsis) holds
+// A row's letters are whole: its label's box (which cuts what's longer than the row with an ellipsis) holds
 // the font's descenders, the g of "going" and the y of "Notify" (it cut them, at a line height of one em)
 test("a row's label holds its letters, descenders too", skip, async () => {
   await open({ x: 120, y: 120 });
@@ -329,7 +329,7 @@ test("a row's label holds its letters, descenders too", skip, async () => {
   await gone();
 });
 
-// Release 4: an entry may show a colour's dot before its name (the dashboard's Filter by Color): the dot a chat's row
+// An entry may show a colour's dot before its name (the dashboard's Filter by Color): the dot a chat's row
 // shows (.chat-dot, 8 px, VS Code's circle-filled in its colour, its edge for Black and White), hidden from a reader
 test("an entry's colour dot: before its name, in its colour, the size of a chat's", skip, async () => {
   await open({ x: 120, y: 120 });
@@ -349,7 +349,7 @@ test("an entry's colour dot: before its name, in its colour, the size of a chat'
   await gone();
 });
 
-// Release 4: an entry with a submenu (the chat menu's Snooze), as VS Code's Menu has them: its chevron; the pointer over
+// An entry with a submenu (the chat menu's Snooze), as VS Code's Menu has them: its chevron; the pointer over
 // it opens its submenu beside the menu, its first row level with it, over another row closes it; → Enter Space open it
 // with its first row having the keyboard, ↑ ↓ Home End go round it, ← and Escape close it (the keyboard back on its
 // entry, the menu still open); a row of it runs and closes the menu; where there's no room to the right, to the left
@@ -443,7 +443,7 @@ test("a submenu opens beside its entry, by the pointer and by the keys, and clos
   }
 });
 
-// 4b Minor 6: rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu
+// Rows added while it's open place it again, inside the window; the row with the keyboard gone, the menu
 // keeps it (↑ ↓ and Escape still its own)
 test("rows added place it again inside the window; the focused row gone, the menu keeps the keyboard", skip, async () => {
   await page.reload();
@@ -536,7 +536,7 @@ test("a switch flips at once and back only when its own act failed", skip, async
   await gone();
 });
 
-// 4b Minor 6: the row (or ⋯) that opened the chat menu gone (its chat moved to another list, a filter hiding it): the
+// The row (or ⋯) that opened the chat menu gone (its chat moved to another list, a filter hiding it): the
 // menu closes, rather than showing the old facts
 test("the chat menu closes when the line that opened it is gone", skip, async () => {
   await chatPage();

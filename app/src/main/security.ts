@@ -1,4 +1,4 @@
-// The app's lockdown (the plan's privacy rules): its pages are VS Code's, from its own talpy: protocol, and nothing on
+// The app's lockdown, for privacy: its pages are VS Code's, from its own talpy: protocol, and nothing on
 // them reaches the network, Node or the system but through the preload's messages, which the main process checks.
 // - Every response of the protocol carries CSP (pages.ts servePages): scripts, styles, pictures and fonts only from
 //   talpy: (inline styles too: the pets move by element styles, as in VS Code's webview; pictures also as data:), and

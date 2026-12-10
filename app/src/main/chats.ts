@@ -4,9 +4,9 @@
 // - open(key, title, page): a window of its own, "<title> — Talpy Chat", its page told { ...page, shell: "app" }. It's
 //   shown and focused once it's drawn (ready-to-show), as a chat VS Code opens is the tab in front. Nothing waits for a
 //   place (openLater: false).
-// - Where it opens (release 3b, Task 36; the owner's Q3): where that chat's window was, also after the app restarted
-//   (core's placesKept.ts, by the chat's key, never its name: its WindowPlace, pageWindow.ts); a chat with no kept place
-//   beside the dashboard while that's shown and not maximized (core's beside.ts, as the widget's beside its popup);
+// - Where it opens: where that chat's window was, also after the app restarted (core's placesKept.ts, by the chat's
+//   key, never its name: its WindowPlace, pageWindow.ts); a chat with no kept place beside the dashboard while that's
+//   shown and not maximized (core's beside.ts, as the widget's beside its popup);
 //   else at the last chat window's size (ui.chatSize, 760×860 the first time), where the window manager puts it.
 //   - On Wayland a window can't place itself: on KDE KWin's script puts it there (kwin.ts answers it with the place);
 //     it's made at the kept size (the window's own, its title bar left out where KWin draws it: made at its frame's, it
@@ -23,7 +23,7 @@
 //   what's posted before its first document began.
 // - The surface (PaneSurface): visible is shown, not minimized and the screen not locked (a window opened to be shown
 //   counts as shown from the start, till it shows or is hidden or minimized first: its chat is read as its page is
-//   ready, not once it's drawn; Task 22's review); active, focused;
+//   ready, not once it's drawn); active, focused;
 //   onDidChangeView on each of show, hide, minimize, restore, focus and blur, and on each change of the lock (a
 //   chat's beat and blinking dot then hold still). title sets the window's. reveal() restores, shows and focuses it;
 //   dispose() closes it; closed (by you, Ctrl+W, or dispose), onDidDispose. resourceUri(path):
@@ -38,7 +38,7 @@
 // - While a modal message box of the app's host is open on its page (modal: AppHost.modalOpen), its keys and its close
 //   (the window manager's) do nothing, as VS Code's dialog holds VS Code's keys and its tab's close; the session's
 //   dispose and the app's Quit (quitting) close it all the same.
-// - A page whose config says tile (Task 19c: the chat in a tile of the dashboard's chat area, the core's second Pane
+// - A page whose config says tile (the chat in a tile of the dashboard's chat area, the core's second Pane
 //   for it) isn't a window: it's AppTiles' (tiles.ts), a surface in the dashboard's page.
 // - One draft: what you type in a chat's box (its page says draftChanged, 150 ms after the last key, at once on a send
 //   or a clear) is put in the box of its other places, its window and its tile, never told to the session; one that
@@ -65,7 +65,7 @@ import { fitScreen, keptBounds, MIN_SIZE, onPage, onWayland, type WindowBounds, 
 export const CHAT_SIZE: WindowBounds = { width: 760, height: 860 };
 const SIZE_KEY = "ui.chatSize";
 const WRITE_MS = 1000; // (the size: written this long after the last change)
-// (a window not drawn yet is shown this long after it was made: a first open on a busy laptop drew in 641 ms, 2026-12-10)
+// (a window not drawn yet is shown this long after it was made: a first open on a busy machine drew in 641 ms)
 const SHOW_LATEST_MS = 750;
 // The window's keys, as the ? list names them (keys.mjs app column): Ctrl+W; Ctrl+Tab, then Ctrl+Shift+Tab (back)
 const CLOSE_KEYS = bindingsOf("close", "app");
@@ -146,7 +146,7 @@ class ChatWindow implements PaneSurface {
     onPage(contents, "talpy:state", (_event, s) => o.keep(s));
     // shown once it's drawn (ready-to-show), or SHOW_LATEST_MS after it was made should that never come: GNOME without a
     // GPU (Chromium's software rendering) draws nothing in a window that hasn't shown, and the window stayed hidden for
-    // good, the app kept running by it (the fresh-machine check, 2026-12-10); its background is the theme's till then
+    // good, the app kept running by it; its background is the theme's till then
     let shown = false;
     const showOnce = () => {
       clearTimeout(late);

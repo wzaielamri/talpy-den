@@ -1,4 +1,4 @@
-// The app's global shortcut (src/main/shortcut.ts AppShortcut, release 3b Task 34) on a stand-in for Electron's
+// The app's global shortcut (src/main/shortcut.ts AppShortcut) on a stand-in for Electron's
 // globalShortcut: the setting's key registered as the app starts and again as it changes, a key that can't be taken
 // said once in the log, none for "", all of it unregistered as the app quits; and what a press does, by the settings
 // (the core's shortcutAct: core/test/shortcut.test.ts), through the tray's session runner, or the dashboard shown or

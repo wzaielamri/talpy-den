@@ -1,4 +1,4 @@
-// theme.css's palettes (vscode/webview/theme.css), one for each of VS Code's own ten colour themes (Task 23: the app's
+// theme.css's palettes (vscode/webview/theme.css), one for each of VS Code's own ten colour themes (the app's
 // colours follow your VS Code theme), written from an installed VS Code: `node esbuild.mjs --themes` in app/ bundles
 // this with vscodeTheme.ts and runs it on theme.css. Run it again after a VS Code update (theme.test.ts fails then,
 // naming each colour that differs), and after adding a colour's id to a palette.
@@ -17,7 +17,7 @@
 //   ten; one that differs by theme in each palette instead (none does in VS Code 1.147).
 // - No colour or size is written by hand: everything between the markers is this file's, the rest of theme.css as it
 //   was.
-// The palettes come in PALETTE_KEYS' order: Dark Modern's and Light Modern's first, where they were before Task 23.
+// The palettes come in PALETTE_KEYS' order: Dark Modern's and Light Modern's first, where they were before the others.
 
 import * as fs from "node:fs";
 import { BUILT_IN_THEMES } from "../../core/src/app/followTheme";

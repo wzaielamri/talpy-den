@@ -1,8 +1,8 @@
-// The app's windows take the app's theme (src/main/windows.ts setAppTheme, Task 23: your VS Code theme, as the core's
+// The app's windows take the app's theme (src/main/windows.ts setAppTheme: your VS Code theme, as the core's
 // ThemeFollower chooses it): each window's background is its page's in that theme's palette (theme.css: the side bar's
 // behind the dashboard, an editor's behind Talpy Chat), and its page is told the theme (talpy:theme, which its preload
 // sets as VS Code's webview sets its theme), at once and without a reload; a window made after starts in it. And a
-// window KWin says nobody sees (release 3b, Task 33: src/main/kwin.ts) is told so as a hidden one is. On the Electron
+// window KWin says nobody sees (src/main/kwin.ts) is told so as a hidden one is. On the Electron
 // stub.
 
 import assert from "node:assert/strict";

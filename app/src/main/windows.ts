@@ -3,7 +3,7 @@
 // dashboard's window.TALPY_DEN, a chat's window.CLAUDE_CHAT; a function's answer as each page asks, so a reload starts
 // with what's so then), the state the page set last (VS Code's getState across a reload) and the app's theme; the
 // theme again whenever it changes (setAppTheme: your VS Code theme, by the desktop's dark or light, as main.ts follows
-// it with the core's ThemeFollower, Task 23), to every open window at once, with no reload. The window keeps its own
+// it with the core's ThemeFollower), to every open window at once, with no reload. The window keeps its own
 // title (not the page's). Every message from a page is taken only from the main frame of one of the app's pages
 // (fromPage); one that isn't is dropped (a synchronous one answered null). Its background is its page's, as theme.css
 // has it in the app's theme's palette (useTheme), from before the page paints and on each change of the theme.
@@ -160,8 +160,8 @@ export function fitScreen(b: Required<WindowBounds>): Required<WindowBounds> {
 }
 
 // A size no larger than the largest display's work area: on Wayland a window's place, so its display, isn't known
-// (a size larger than every screen is never kept: the fresh-machine check saw a dashboard grow past a 1080-px screen
-// on Ubuntu 24.04, and keep that size)
+// (a size larger than every screen is never kept: on Ubuntu 24.04 a dashboard was seen to grow past a 1080-px screen,
+// and keep that size)
 export function fitAnyScreen(s: { width: number; height: number }): { width: number; height: number } {
   const areas = screen.getAllDisplays().map((d) => d.workArea);
   const width = Math.max(0, ...areas.map((a) => a.width));

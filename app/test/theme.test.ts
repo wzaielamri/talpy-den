@@ -1,4 +1,4 @@
-// theme.css's palettes are what VS Code gives its webviews for each of its own ten colour themes (Task 23: the app's
+// theme.css's palettes are what VS Code gives its webviews for each of its own ten colour themes (the app's
 // colours follow your VS Code theme): each colour VS Code's (build/vscodeTheme.ts: the theme's own, after the files it
 // includes, else the default VS Code registers for it, written as Color.toString writes it), read from an installed VS
 // Code, and each line's note says where it comes from (none: the theme's own file). The palettes are written by
@@ -228,7 +228,7 @@ test("theme.css has VS Code's eight terminal colours a chat can have, in every p
   }
 });
 
-// The sash between the dashboard and the chat area (Task 19b; Task 20's between tiles too) is painted as VS Code paints
+// The sash between the dashboard and the chat area (and those between tiles too) is painted as VS Code paints
 // its sashes, hovered and while dragged, in sash.hoverBorder: VS Code has no other sash colour (no sashActiveBorder)
 test("theme.css has VS Code's sash.hoverBorder, in every palette", { skip: missing ?? false }, () => {
   for (const key of KEYS) {
@@ -244,7 +244,7 @@ test("theme.css has VS Code's sash.hoverBorder, in every palette", { skip: missi
   assert.match(styles, /\.sash\.hover::before,\s*\.sash\.active::before\s*\{\s*background(?:-color)?: var\(--vscode-sash-hoverBorder\);/, "the pages' sash, the same way");
 });
 
-// The chat area's tiles (Task 19c) are drawn as VS Code's editor groups: between two, the border VS Code draws between
+// The chat area's tiles are drawn as VS Code's editor groups: between two, the border VS Code draws between
 // its groups (editorGroup.border), and each tile's frame on its group header's ground (editorGroupHeader.tabsBackground);
 // the Modern themes' own
 test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackground, in every palette", { skip: missing ?? false }, () => {
@@ -260,12 +260,12 @@ test("theme.css has VS Code's editorGroup.border and editorGroupHeader.tabsBackg
   }
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
   assert.match(styles, /\.area-tile\.after-left \{\s*border-left: 1px solid var\(--vscode-editorGroup-border/, "between two tiles");
-  // (a tile's frame is Talpy Chat's bar since release 4, the chat page's too: on the group header's ground, a line of
+  // (a tile's frame is Talpy Chat's bar, the chat page's too: on the group header's ground, a line of
   // the group's border under it)
   assert.match(styles, /\.chat-bar \{[^}]*--chat-bar-bg: var\(--vscode-editorGroupHeader-tabsBackground,[^}]*border-bottom: 1px solid var\(--vscode-editorGroup-border/, "Talpy Chat's bar");
 });
 
-// A tile's frame (Task 21) is VS Code's editor group title as its modern UI draws it with connected tabs (its default):
+// A tile's frame is VS Code's editor group title as its modern UI draws it with connected tabs (its default):
 // the strip in editorGroupHeader.connectedTabsBackground (registered with the group header's tabsBackground as its
 // default; both Modern themes set it), the tab's name in modernEditorTab.activeForeground in every group (registered
 // as modernTab.activeForeground; VS Code 1.147's modern UI draws an unfocused group's active tab in the active one's),
@@ -303,13 +303,13 @@ test("theme.css has the colours of VS Code's connected editor title, light and d
   assert.ok(css.includes(".modern-ui-tabs.monaco-workbench .part.editor>.content .editor-group-container>.title.tabs{cursor:default;--editor-group-tab-height: 24px !important}"), "the tab's 24 px");
   assert.ok(css.includes("--modern-ui-editor-tab-active-foreground: var(--vscode-modernEditorTab-activeForeground)")
     && css.includes("--modern-ui-editor-tab-unfocused-active-foreground: var(--modern-ui-editor-tab-active-foreground)"), "the tab's name: one colour in every group");
-  // (since release 4 a tile's frame is Talpy Chat's bar, one row and no tab: its 32 px, a checked button as VS Code's)
+  // (a tile's frame is Talpy Chat's bar, one row and no tab: its 32 px, a checked button as VS Code's)
   const styles = fs.readFileSync(path.join(THEME_CSS, "..", "styles.css"), "utf8");
   assert.match(styles, /\.chat-bar \{[^}]*height: 32px;/, "the bar: 32 px");
   assert.match(styles, /\.chat-bar-actions \.icon-btn\.checked,[^{]*\{\s*background: var\(--vscode-actionBar-toggledBackground/, "a checked button");
 });
 
-// The chat area's drop overlay (Task 20) is VS Code's editor drop overlay: its indicator painted in
+// The chat area's drop overlay is VS Code's editor drop overlay: its indicator painted in
 // editorGroup.dropBackground (VS Code's EditorDropTarget sets its background from that colour), as VS Code registers it
 // for both Modern themes (neither sets it): dark #53595D at 0.5, light #2677CB at 0.18
 test("theme.css has VS Code's editorGroup.dropBackground, light and dark", { skip: missing ?? false }, () => {
