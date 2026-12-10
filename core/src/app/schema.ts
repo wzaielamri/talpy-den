@@ -138,6 +138,22 @@ export function defaultFor(spec: SettingSpec, client: SettingClient): unknown {
   return client === "app" && "appDefault" in spec ? spec.appDefault : spec.default;
 }
 
+// Where the app runs, as far as its settings go: GNOME with Wayland (the app's Electron on Wayland, the desktop GNOME),
+// whose portal asks to allow a global shortcut (Add Keyboard Shortcuts) at each start till it's added, a Cancel
+// forgotten (GNOME 48 to 51)
+export interface AppDesktop { gnomeWayland: boolean }
+
+// Shortcut key's words on GNOME with Wayland
+const SHORTCUT_KEY_GNOME = "The global shortcut's key, from anywhere on the desktop, written as Ctrl+Alt+Shift+C is (empty: none). On GNOME with Wayland, there's none until you enter one here: GNOME then asks you to allow it (Add Keyboard Shortcuts) at each start until you add it, and keeps it once added: change it in Settings → Apps → Talpy Den (a key changed here is asked for anew, beside the first). Clear this field to stop GNOME asking.";
+
+// A setting as the app has it where it runs (the settings file's default, the settings page's default and words): on
+// GNOME with Wayland, Shortcut key is none unless set, so GNOME asks only once you've picked a key (a fresh
+// install never brings up GNOME's question unasked); elsewhere, and any other setting, as it is
+export function specIn(spec: SettingSpec, desktop: AppDesktop | undefined): SettingSpec {
+  if (spec.key !== "shortcutKey" || !desktop?.gnomeWayland) return spec;
+  return { ...spec, appDefault: "", descriptionApp: SHORTCUT_KEY_GNOME };
+}
+
 // What's wrong with a number setting's value, decided once here (problemWith's words and settingProblem's both come
 // from it): not a number, not an integer, under its minimum or over its maximum; null: nothing
 type NumberBreak = { not: "number" | "integer" } | { under: number } | { over: number } | null;

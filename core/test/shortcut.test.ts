@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { problemWith, settingProblem, specOf } from "../src/app/schema";
-import { acceleratorProblem, shortcutAct } from "../src/app/shortcut";
+import { acceleratorProblem, gnomeKeptKeys, shortcutAct } from "../src/app/shortcut";
 import { settingsOf } from "../src/settings";
 import { FakeHost } from "./fakeHost";
 
@@ -59,4 +59,16 @@ test("the settings file takes no shortcut key Electron's grammar refuses", () =>
   assert.equal(settings.shortcutKey(), "Super+F12");
   fake.set("shortcutKey", "");
   assert.equal(settings.shortcutKey(), "", "none: no key taken");
+});
+
+// GNOME's own list of the app's global shortcuts (gsettings get …global-shortcuts.application:/…/<app id>/ shortcuts), as
+// GNOME 51 writes it once Add is pressed: the keys in Electron's ids
+test("the keys GNOME keeps: read from Electron's ids in gsettings' list", () => {
+  const added = "[('3244818B48FEC4A7A8C3559004A1733A-Ctrl+Alt+Shift+C', {'shortcuts': <['<Shift><Control><Alt>c']>, 'description': <'talpy-den shortcut: Ctrl+Alt+Shift+C'>})]\n";
+  assert.deepEqual(gnomeKeptKeys(added), ["Ctrl+Alt+Shift+C"]);
+  assert.deepEqual(gnomeKeptKeys("@a(sa{sv}) []\n"), [], "none added (a Cancel keeps nothing)");
+  assert.deepEqual(gnomeKeptKeys(""), []);
+  const two = "[('3244818B48FEC4A7A8C3559004A1733A-Ctrl+Alt+Shift+C', {'description': <'a'>}), ('0123456789abcdef0123456789ABCDEF-Super+F12', {'description': <'b'>}), "
+    + "('0123456789abcdef0123456789ABCDEF-Odd+Thing', {}), ('not-an-id', {})]";
+  assert.deepEqual(gnomeKeptKeys(two), ["Ctrl+Alt+Shift+C", "Super+F12"], "a key the setting doesn't take, or an id not Electron's, left out");
 });

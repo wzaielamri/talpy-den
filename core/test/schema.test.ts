@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "../src/app/plasmaKeys";
-import { defaultFor, descriptionFor, problemWith, SETTINGS, specOf, type SettingClient } from "../src/app/schema";
+import { defaultFor, descriptionFor, problemWith, SETTINGS, specIn, specOf, type SettingClient } from "../src/app/schema";
 import { SettingsFile } from "../src/app/settingsFile";
 import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
 import type { ClientKind } from "../src/protocol/hello";
@@ -206,3 +206,18 @@ test("a description is the words of VS Code's own, so the two can't drift", () =
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const settingClientsAreClientKinds: Same<SettingClient, ClientKind> = true;
 void settingClientsAreClientKinds;
+
+// Where the app runs: on GNOME with Wayland (whose portal asks at each start till a shortcut is added), Shortcut key is
+// none unless set, its words say so (and how to stop GNOME asking); every other setting, and elsewhere, as it is
+test("specIn: on GNOME with Wayland, Shortcut key's default is none and its words GNOME's", () => {
+  const spec = specOf("shortcutKey")!;
+  const gnome = specIn(spec, { gnomeWayland: true });
+  assert.equal(defaultFor(gnome, "app"), "");
+  assert.equal(gnome.default, "Ctrl+Alt+Shift+C", "the schema's own default kept");
+  assert.match(descriptionFor(gnome, "app"), /On GNOME with Wayland, there's none until you enter one here: GNOME then asks you to allow it \(Add Keyboard Shortcuts\) at each start until you add it, and keeps it once added: change it in Settings → Apps → Talpy Den/);
+  assert.match(descriptionFor(gnome, "app"), /Clear this field to stop GNOME asking\.$/);
+  assert.doesNotMatch(descriptionFor(gnome, "app"), /Plasma/);
+  assert.equal(specIn(spec, { gnomeWayland: false }), spec, "elsewhere: as it is");
+  assert.equal(specIn(spec, undefined), spec);
+  for (const other of SETTINGS.filter((s) => s.key !== "shortcutKey")) assert.equal(specIn(other, { gnomeWayland: true }), other, other.key);
+});

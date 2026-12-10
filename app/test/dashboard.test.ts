@@ -9,7 +9,7 @@ import { mock, test } from "node:test";
 import type { DialogTarget } from "../../core/src/app/dialogs";
 import type { ViewPage } from "../../core/src/ports";
 import { AppPages, SecondStarts } from "../src/main/dashboard";
-import { remapsOnShow } from "../src/main/pageWindow";
+import { activationGiven, remapsOnShow, useActivation } from "../src/main/pageWindow";
 import { setAppTheme, useTheme } from "../src/main/windows";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import { app, BrowserWindow, screen } from "./electron-stub";
@@ -455,6 +455,83 @@ test("show on Wayland while another window of the app's has the focus: focused w
     win.destroy();
   } finally {
     app.commandLine.switches.delete("ozone-platform");
+  }
+});
+
+// GNOME with Wayland (useActivation): a show a tray's click brings (its host gave an xdg-activation token with it,
+// activationGiven) is Chromium's activation alone, which Mutter grants where the window is, unminimized; not focused
+// within 400 ms (no token after all), it's mapped anew. With no click (a second start, the global shortcut), one over
+// 2 s before, or elsewhere (KDE: useActivation off), mapped anew at once, as before
+test("on GNOME with Wayland, a tray click's show brings the window up by activation where it is, else maps it anew", async () => {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: 5_000_000 });
+  app.commandLine.switches.set("ozone-platform", "wayland");
+  useActivation(true);
+  try {
+    const d = dashboard();
+    await d.pages.show();
+    const win = d.win();
+    const seen: string[] = [];
+    for (const e of ["hide", "show", "focus", "restore"]) win.on(e, () => void seen.push(e));
+    // (minimized by its own title bar, another app in front; then a show)
+    const away = (click: boolean, minimize = true) => {
+      if (minimize) win.minimize();
+      new BrowserWindow().focus();
+      if (click) activationGiven();
+      seen.length = 0;
+    };
+    away(true);
+    await d.pages.show();
+    assert.deepEqual(seen, ["restore"], "restored (Chromium activates it with the token), not mapped anew");
+    win.focus(); // (Mutter granted it: focused where it is)
+    mock.timers.tick(1000);
+    assert.deepEqual(seen, ["restore", "focus"], "focused: nothing more");
+    away(true);
+    await d.pages.show();
+    mock.timers.tick(399);
+    assert.deepEqual(seen, ["restore"]);
+    mock.timers.tick(1);
+    assert.deepEqual(seen, ["restore", "hide", "show", "focus"], "no focus within 400 ms: no token after all, mapped anew");
+    // behind another app's window, not minimized: shown, which activates it
+    away(true, false);
+    await d.pages.show();
+    assert.deepEqual(seen, ["show"]);
+    win.focus();
+    mock.timers.tick(1000);
+    assert.deepEqual(seen, ["show", "focus"]);
+    // hidden meanwhile (the tray's click again): not shown by the fallback
+    away(true);
+    await d.pages.show();
+    d.pages.hide();
+    mock.timers.tick(1000);
+    assert.deepEqual(seen, ["restore", "hide"]);
+    await d.pages.show();
+    win.focus();
+    // no click (a second start, the global shortcut), or one over 2 s before: mapped anew at once
+    away(false);
+    await d.pages.show();
+    assert.deepEqual(seen, ["restore", "hide", "show", "focus"], "no click");
+    away(true);
+    mock.timers.tick(2001);
+    await d.pages.show();
+    assert.deepEqual(seen, ["restore", "hide", "show", "focus"], "a click too long before");
+    // a click's token is the next show's alone: the show after it maps anew
+    away(true);
+    await d.pages.show();
+    win.focus();
+    away(false);
+    await d.pages.show();
+    assert.deepEqual(seen, ["restore", "hide", "show", "focus"], "the token taken by the show before");
+    // KDE (off): mapped anew, the click or not
+    useActivation(false);
+    away(true);
+    await d.pages.show();
+    assert.deepEqual(seen, ["restore", "hide", "show", "focus"], "KDE");
+    d.pages.dispose();
+    win.destroy();
+  } finally {
+    useActivation(false);
+    app.commandLine.switches.delete("ozone-platform");
+    mock.timers.reset();
   }
 });
 

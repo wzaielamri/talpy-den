@@ -11,7 +11,7 @@ import { AppHost } from "../src/app/appHost";
 import { AreaKeeper } from "../src/app/areaState";
 import type { AppTheme } from "../src/app/followTheme";
 import { appActions, runAppCommand } from "../src/app/commands";
-import { SETTINGS } from "../src/app/schema";
+import { type AppDesktop, defaultFor, descriptionFor, SETTINGS } from "../src/app/schema";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { Emitter } from "../src/events";
@@ -30,18 +30,18 @@ const turns = async (n = 5) => {
   for (let i = 0; i < n; i++) await new Promise<void>((done) => setImmediate(done));
 };
 
-function setup() {
+function setup(desktop?: AppDesktop) {
   const root = fs.mkdtempSync(path.join(testEnvironment().root, "app-"));
   const shell = new FakeShell();
   const notices = new FakeNotices();
   const lock = new FakeLock();
   const logs: string[] = [];
   const settingsFile = path.join(root, "settings.json");
-  const settings = new SettingsFile(settingsFile, "app", (m) => void logs.push(m));
+  const settings = new SettingsFile(settingsFile, "app", (m) => void logs.push(m), desktop);
   const state = new StateFile(path.join(root, "app-state.json"), (m) => void logs.push(m));
   const variables = { ...process.env };
   const area = new AreaKeeper(state, (m) => void logs.push(m));
-  const host = new AppHost(shell, { settings, state, notifications: notices, lock, variables, area });
+  const host = new AppHost(shell, { settings, state, notifications: notices, lock, variables, area, ...(desktop ? { desktop } : {}) });
   shell.route = (m, from) => host.receive(m, from);
   const dispose = () => {
     host.dispose();
@@ -502,6 +502,38 @@ test("a kdeOnly row isn't listed off KDE, and a system row's value isn't sent", 
       const refusal = shell.recorded.posts.filter((m) => m.type === "appSettings").slice(before);
       assert.deepEqual(refusal.map((m) => m.type === "appSettings" && m.problems), [{ keyboardAnswers: "keyboardAnswers isn't kept in the settings file: it's the desktop's" }]);
       assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf8")), { keyboardAnswers: true, phoneWhileAway: true }, "the file as it was");
+    } finally {
+      dispose();
+    }
+  }
+});
+
+// GNOME with Wayland (schema.ts specIn): Shortcut key is none unless set, on the page too (its default, its words), so
+// Ctrl+Alt+Shift+C entered there is written (it's no default there: GNOME asks only once you've picked a key), and a
+// reset leaves none; elsewhere it's the default, so entered it's a reset
+test("on GNOME with Wayland, Shortcut key is none unless set, and Ctrl+Alt+Shift+C entered on the page is written", async () => {
+  for (const gnomeWayland of [true, false]) {
+    const { shell, settings, settingsFile, dispose } = setup({ gnomeWayland });
+    try {
+      const file = () => (fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown> : {});
+      const told = () => shell.recorded.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []));
+      shell.open(shell.dashboard);
+      const first = shell.dashboard.posts.flatMap((m) => (m.type === "appSettings" ? [m] : []))[0];
+      const spec = first.settings.find((s) => s.key === "shortcutKey")!;
+      const none = gnomeWayland ? "" : "Ctrl+Alt+Shift+C";
+      assert.equal(first.values.shortcutKey, none, `${gnomeWayland}: the value shown`);
+      assert.equal(defaultFor(spec, "app"), none, "the page's default (its Reset)");
+      assert.match(descriptionFor(spec, "app"), gnomeWayland ? /^The global shortcut's key.*On GNOME with Wayland, there's none until you enter one here: GNOME then asks you to allow it \(Add Keyboard Shortcuts\)/
+        : /On Plasma with Wayland, Plasma asks you once/);
+      shell.dashboard.say({ type: "appSetting", key: "shortcutKey", value: "Ctrl+Alt+Shift+C" });
+      await turns();
+      assert.ok(await until(() => told().length >= 1, 5000));
+      assert.deepEqual(file(), gnomeWayland ? { shortcutKey: "Ctrl+Alt+Shift+C" } : {}, "written on GNOME; elsewhere the default, a reset");
+      assert.equal(settings.get("shortcutKey", undefined), "Ctrl+Alt+Shift+C");
+      assert.deepEqual(told().at(-1)!.set, gnomeWayland ? ["shortcutKey"] : []);
+      shell.dashboard.say({ type: "appSetting", key: "shortcutKey", value: undefined });
+      assert.ok(await until(() => !("shortcutKey" in file()), 5000));
+      assert.equal(settings.get("shortcutKey", undefined), none, "reset: none on GNOME");
     } finally {
       dispose();
     }

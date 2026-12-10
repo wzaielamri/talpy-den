@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { Emitter } from "../../core/src/events";
 import type { SessionCall } from "../../core/src/session";
 import { AppPages } from "../src/main/dashboard";
-import { AppShortcut, type GlobalShortcutLike, shortcutPress } from "../src/main/shortcut";
+import { AppShortcut, GNOME_CHECKED_KEY, type GlobalShortcutLike, keepGnomeShortcut, shortcutPress } from "../src/main/shortcut";
 
 // Electron's globalShortcut as the app uses it: what's registered now (key → its press), each call in order, and the
 // keys another app holds (register says false for them)
@@ -153,4 +153,54 @@ test("with Shortcut goes to chat off, a press shows the dashboard, or hides it w
   press();
   assert.equal(pages.visible, true);
   pages.dispose();
+});
+
+// GNOME with Wayland: Shortcut key unset is none there (core's schema.ts specIn). A shortcut GNOME keeps already, added
+// at a start of an earlier version, is written to the setting, so it stays bound (the same key, the same id: GNOME asks
+// nothing); none kept, the log says how to turn it on; a key set already, nothing's asked of GNOME. Once only: the field
+// cleared later (unset: none is the default there) stays cleared
+test("on GNOME with Wayland, a shortcut GNOME keeps already is written to the setting, once; none, the log says how to turn it on", async () => {
+  const run = async (o: { set?: string; kept?: string[] | Error; refuse?: boolean; checked?: boolean }) => {
+    const file: Record<string, unknown> = o.set === undefined ? {} : { shortcutKey: o.set };
+    const state: Record<string, unknown> = o.checked ? { [GNOME_CHECKED_KEY]: true } : {};
+    const logged: string[] = [];
+    let asked = 0;
+    await keepGnomeShortcut({
+      settings: {
+        inspect: (key) => (key in file ? { global: file[key] } : undefined),
+        update: async (key, value) => {
+          if (o.refuse) throw new Error("the settings file isn't JSON");
+          file[key] = value;
+        },
+      },
+      state: {
+        get: <T>(key: string, fallback: T) => (key in state ? state[key] as T : fallback),
+        update: async (key, value) => void (state[key] = value),
+      },
+      kept: async () => {
+        asked++;
+        if (o.kept instanceof Error) throw o.kept;
+        return o.kept ?? [];
+      },
+      log: (level, m) => void logged.push(`${level}: ${m}`),
+    });
+    return { file, logged, asked, checked: state[GNOME_CHECKED_KEY] === true };
+  };
+  const added = await run({ kept: ["Ctrl+Alt+Shift+C"] });
+  assert.deepEqual([added.file, added.checked], [{ shortcutKey: "Ctrl+Alt+Shift+C" }, true]);
+  assert.deepEqual(added.logged, ["info: The global shortcut Ctrl+Alt+Shift+C, which GNOME keeps for Talpy Den, is now set in Settings → Notifications → Shortcut key"]);
+  assert.deepEqual((await run({ kept: ["Super+F12", "Ctrl+Alt+Shift+C"] })).file, { shortcutKey: "Ctrl+Alt+Shift+C" }, "Ctrl+Alt+Shift+C first, the one bound unasked");
+  assert.deepEqual((await run({ kept: ["Super+F12"] })).file, { shortcutKey: "Super+F12" });
+  const none = await run({ kept: [] });
+  assert.deepEqual([none.file, none.checked], [{}, true]);
+  assert.deepEqual(none.logged, ["info: The global shortcut is off: on GNOME with Wayland, enter a key in Settings → Notifications → Shortcut key to turn it on"]);
+  const failed = await run({ kept: new Error("no gsettings") });
+  assert.deepEqual([failed.file, failed.checked, failed.logged], [{}, false, []], "GNOME didn't answer: asked again at the next start");
+  const refused = await run({ kept: ["Ctrl+Alt+Shift+C"], refuse: true });
+  assert.deepEqual(refused.logged, ["warn: The global shortcut Ctrl+Alt+Shift+C, which GNOME keeps for Talpy Den, couldn't be set: the settings file isn't JSON"]);
+  assert.equal(refused.checked, false, "not set: tried again at the next start");
+  const set = await run({ set: "", kept: ["Ctrl+Alt+Shift+C"] });
+  assert.deepEqual([set.file, set.asked, set.logged, set.checked], [{ shortcutKey: "" }, 0, [], true], "set already (none, here): GNOME not asked, nothing said");
+  const cleared = await run({ checked: true, kept: ["Ctrl+Alt+Shift+C"] });
+  assert.deepEqual([cleared.file, cleared.asked, cleared.logged], [{}, 0, []], "checked at an earlier start, the field cleared since: left so");
 });

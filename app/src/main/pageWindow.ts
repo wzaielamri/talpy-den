@@ -37,6 +37,14 @@
 //   the main app in its place"). Should it not be granted, the window stays where it is, unfocused, never moved
 //   (remapsOnShow). A window minimized by its own title bar (GNOME: Electron knows it), restored and mapped anew: Wayland
 //   has no request to unminimize. On X11, restore() and focus() do.
+// - On GNOME with Wayland (useActivation), a show that comes from a click on the tray (its icon or a menu item:
+//   activationGiven) neither: GNOME's AppIndicator extension gives the app an xdg-activation token with the click
+//   (ProvideXdgActivationToken, as Plasma's tray does), Chromium activates the window with it (restore(), show()), and
+//   Mutter brings it up where it is, unminimized. Mapped anew it would go where Mutter places a new window: Mutter 46
+//   (Ubuntu 24.04) at the screen's top left, GNOME 48 and later in its middle (center-new-windows), not where it was. No
+//   focus within ACTIVATION_MS (no token after all: Mutter only marks the window as wanting attention), it's mapped
+//   anew. Every other show maps anew as above: without a token (a second start from a terminal, the global shortcut, a
+//   notification) Mutter doesn't bring a window up.
 // - Made while the Title bar setting is the app's own (titleBar.ts titleBarStyle): no frame of the desktop's; its page
 //   draws the bar, is told how the window is (focused as viewed() has it, maximized: WindowState, once each change), and
 //   what it asks of the window (windowAct: its buttons and its menu) the window does; the desktop's right-click on the
@@ -128,6 +136,29 @@ export interface WindowPlace {
   readonly beside?: BesideWant;
 }
 
+// GNOME with Wayland: a show brought up by the activation token a tray click gave (see above), while one may be there:
+// Chromium uses it for the next activation of any window, so the next show takes it, TOKEN_MS after the click at most
+let activates = false;
+let tokenGivenAt = -Infinity;
+const TOKEN_MS = 2000; // (a show from a tray's chat item comes through the core: well within this)
+const ACTIVATION_MS = 400; // (a window activated is focused within a frame or two)
+
+export function useActivation(on: boolean): void {
+  activates = on;
+}
+
+// A click on the tray: its host gave the app an activation token with it (GNOME's AppIndicator extension, Plasma)
+export function activationGiven(): void {
+  tokenGivenAt = Date.now();
+}
+
+// (whether a token is likely there for this show, which takes it: every show activates)
+function takeToken(): boolean {
+  const given = activates && Date.now() - tokenGivenAt <= TOKEN_MS;
+  tokenGivenAt = -Infinity;
+  return given;
+}
+
 // (where the window manager's focus would be in the smoke tests, where an offscreen window can't say it)
 let offscreenFocus: { viewed(change: { focus: boolean }): void } | undefined;
 
@@ -183,6 +214,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   private kwinSays: boolean | null = null; // (whether KWin says anyone sees it; null: KWin said nothing)
   private hasFocus = false;
   private closed = false;
+  private activating: { timer: NodeJS.Timeout; focused: () => void } | undefined; // (a show by activation, till it's focused)
   private gone: number[] = []; // (when the renderer went, the last minute's)
   private stopped = false; // (gone too often: not loaded again till it's shown)
   private readonly changed = new Emitter<void>();
@@ -229,6 +261,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
     win.on("focus", () => this.viewed({ focus: true }));
     win.on("blur", () => this.viewed({ focus: false }));
     win.on("closed", () => {
+      this.settled();
       this.unload();
       this.closed = true;
       focusedWindows.delete(this);
@@ -277,6 +310,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   // Shown and focused (restored first), its page loaded again if the renderer went too often (the count started over)
   show(): void {
     if (this.closed) return;
+    this.settled();
     if (this.stopped) {
       this.stopped = false;
       this.gone = [];
@@ -288,21 +322,27 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
       if (before && before !== this) before.viewed({ focus: false });
       return this.viewed({ shown: true, minimized: false, focus: true });
     }
-    if (this.win.isMinimized()) {
-      this.win.restore();
-      // (on Wayland a window minimized by its own title bar, which Chromium draws on GNOME: Electron knows it's minimized,
-      // and Wayland has no request to bring it back, so restore() does nothing there; mapped anew, it's back, as the
-      // remap below: the fresh-machine check, 2026-12-10, on GNOME 51 and Ubuntu's)
-      if (onWayland()) this.win.hide();
-    } else if (remapsOnShow({ wayland: onWayland(), mapped: this.win.isVisible(), focused: this.win.isFocused(), appFocused: focusedWindows.size > 0 })) {
-      this.win.hide(); // (mapped anew: see above)
+    const token = takeToken();
+    const minimized = this.win.isMinimized();
+    // (on Wayland a window minimized by its own title bar, which Chromium draws on GNOME: Electron knows it's minimized,
+    // and Wayland has no request to bring it back, so restore() alone brings it back only by an activation Mutter
+    // grants; mapped anew, it's back, as the remap below: GNOME 46 to 51)
+    if (minimized) this.win.restore();
+    const remap = minimized ? onWayland()
+      : remapsOnShow({ wayland: onWayland(), mapped: this.win.isVisible(), focused: this.win.isFocused(), appFocused: focusedWindows.size > 0 });
+    if (remap && token) {
+      // (GNOME, a tray's click: activated with its token, where it is; restore() activated a minimized one already)
+      if (!minimized) this.win.show();
+      return this.awaitActivation();
     }
+    if (remap) this.win.hide(); // (mapped anew: see above)
     this.win.show();
     this.win.focus();
   }
 
   hide(): void {
     if (this.closed) return;
+    this.settled();
     if (!OFFSCREEN) return this.win.hide();
     if (offscreenFocus === this) offscreenFocus = undefined;
     this.viewed({ shown: false, focus: false });
@@ -324,6 +364,30 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
     else focusedWindows.delete(this);
     this.bar?.changed(); // (its bar told when the focus came or went)
     this.changed.fire(undefined);
+  }
+
+  // Brought up by an activation (show, above): focused soon, where it is; not within ACTIVATION_MS, the token wasn't
+  // there after all, and it's mapped anew, as without one (unless it was hidden, shown again or closed meanwhile)
+  private awaitActivation(): void {
+    const focused = () => this.settled();
+    const timer = setTimeout(() => {
+      this.settled();
+      if (this.closed || this.win.isDestroyed() || this.hasFocus || !this.win.isVisible()) return;
+      this.win.hide();
+      this.win.show();
+      this.win.focus();
+    }, ACTIVATION_MS);
+    this.win.once("focus", focused);
+    this.activating = { timer, focused };
+  }
+
+  // (a show by activation no longer waited for)
+  private settled(): void {
+    const a = this.activating;
+    if (!a) return;
+    this.activating = undefined;
+    clearTimeout(a.timer);
+    if (!this.win.isDestroyed()) this.win.off("focus", a.focused);
   }
 
   // A document began in the window (its preload asked for its config): a page of its own
