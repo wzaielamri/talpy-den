@@ -230,6 +230,12 @@ Each step is a working state; the owner's steps are marked **(owner)**.
    tags `v*`), immutable releases, the tag ruleset. I give the exact clicks.
 5. **Signed releases** (me): the sign job, `SHA256SUMS.asc`, attestations; the rpm signed. The release page and
    `install.md` gain the fingerprints and how to check a download. Released on its own, before any repository.
+   **Built 2026-12-10** (key A only; B waits for the repositories): as above, with two changes. The signed files
+   are checked before anything is published (jobs `verify` and `verify-rpm`, on the signed artifact), and the publish
+   job checks the draft's files as GitHub keeps them, then the public ones. Found while testing: Fedora 45's rpm
+   6.1 refuses an unsigned rpm in `rpm -K` and `rpm -i` (dnf still installs it, skipping the check); Ubuntu 24.04's
+   rpm 4.18 can't sign out of the box (it can't find gpg), so signing stays in the Fedora container; `gpgv` reads
+   only a dearmored keyring.
 6. **The packages** (me): the AppStream file; the deb's question, postinst and postrm; the rpm's repository and key
    files; the pin. Tested in containers against a local test repository with a throwaway key (step 8's matrix).
 7. **The repositories** (me): the publish and verify jobs, the index builder, the monthly check, then a first

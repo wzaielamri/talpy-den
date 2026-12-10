@@ -76,6 +76,55 @@ It puts the app in `/opt/talpy-den`, the `talpy-den` command, its menu entry and
 
 Electron's sandbox stays on. Ubuntu 24.04 and later restrict unprivileged user namespaces, which the sandbox needs, so the deb adds an AppArmor profile that allows them for `/opt/talpy-den/talpy-den` alone (unconfined otherwise), as Chrome's and VS Code's packages do: `/etc/apparmor.d/talpy-den`, loaded as the deb installs. Where AppArmor is off, or older than the profile needs (Ubuntu 22.04), it adds none. The app never runs with `--no-sandbox`: should the profile be missing where the restriction is on, it doesn't start, and `sudo apt install --reinstall ./talpy-den_<version>_amd64.deb` puts the profile back. As with VS Code's and Chrome's profiles, that permission comes with the binary: anyone on the computer who runs `/opt/talpy-den/talpy-den` (which also runs as Node, as the core's service does) gets user namespaces through it, so on a computer with the deb the restriction no longer holds for a local user who wants around it.
 
+### Checking a download
+
+Every release after 1.30.0 has:
+
+- `SHA256SUMS`: the SHA-256 checksum of each of its files;
+- `SHA256SUMS.asc`: the signature of `SHA256SUMS` with the Talpy Den Packages key, which signs the rpm too;
+- a GitHub attestation for each file: a signed record that this repository's release workflow built it from the
+  release's tag.
+
+The key is [`packaging/keys/talpy-den-2026-A.asc`](../packaging/keys/talpy-den-2026-A.asc), with the fingerprint
+`245D 9247 9A0F D743 393A 78D4 8AEE AA67 1A9C 91A1` (RSA 4096, valid until 2031-12-31). The same fingerprint is on
+each release page, in the [README](../README.md) and in [SECURITY.md](../SECURITY.md). Download the key and check
+its fingerprint:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/wzaielamri/talpy-den/main/packaging/keys/talpy-den-2026-A.asc
+gpg --show-keys talpy-den-2026-A.asc
+```
+
+Then, in the folder with the files you downloaded and the release's `SHA256SUMS` and `SHA256SUMS.asc`:
+
+```bash
+gpg --dearmor < talpy-den-2026-A.asc > talpy-den-2026-A.gpg
+gpgv --keyring ./talpy-den-2026-A.gpg SHA256SUMS.asc SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
+```
+
+`gpgv` must say *Good signature from "Talpy Den Packages 2026-A"*, and `sha256sum` *OK* for each file you
+downloaded. (`gpg` is in the `gnupg` package, installed on Fedora and Ubuntu desktops; `gpgv` reads only the converted
+`.gpg` key, not the `.asc` file.)
+
+On Fedora, rpm and dnf can check the rpm's own signature once the key is imported. Importing it means rpm trusts
+packages signed with it; `sudo rpmkeys --delete 245d92479a0fd743393a78d48aeeaa671a9c91a1` removes it.
+
+```bash
+sudo rpmkeys --import talpy-den-2026-A.asc
+rpm -K talpy-den-<version>.x86_64.rpm      # digests signatures OK
+sudo dnf install --setopt=localpkg_gpgcheck=1 ./talpy-den-<version>.x86_64.rpm
+```
+
+With `localpkg_gpgcheck=1`, dnf installs the rpm only if its signature checks out. A plain `sudo dnf install ./…rpm`
+works without the key, as before.
+
+With the [GitHub CLI](https://cli.github.com), check that a file was built by this repository's release workflow:
+
+```bash
+gh attestation verify talpy-den-<version>.x86_64.rpm --repo wzaielamri/talpy-den
+```
+
 ### Talpy Den's core, for VS Code (optional)
 
 Each VS Code window runs Talpy Den's core itself: its checks, Talpy Chat's logic, its notifications. `./install.sh --core` installs that core once, as a background process all your windows share (a systemd user service), and installs nothing else:

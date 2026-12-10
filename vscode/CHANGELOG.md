@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Signed releases: each release's `SHA256SUMS`, which lists the `.vsix`, is signed with the Talpy Den Packages
+  key (`SHA256SUMS.asc`), and each file has a GitHub attestation of the workflow run that built it. Installing
+  (docs/install.md, Checking a download) says how to check a download.
+
 ## 1.30.0
 
 ### Changed
