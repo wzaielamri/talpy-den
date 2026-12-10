@@ -28,6 +28,7 @@
 - **The global shortcut's question waits for setup:** the desktop's question for it (Plasma's Global Shortcuts Requested, GNOME's Add Keyboard Shortcuts) came up over setup's first question; it now comes once setup's summary is closed.
 - **Setup's questions without Cancel:** No and Not Now close them, as Escape does; the Cancel beside them meant the same.
 - **Removing the package stops the core** in every session running it, instead of leaving its socket listening till you log out.
+- **The chat area opens at its size from the tray:** opened from a tray chat item while the dashboard was hidden, on GNOME it opened at the dashboard's 440 px, and kept that size; and a window size larger than the screen is no longer kept.
 - **After an upgrade, the app offers to restart:** an app left running through an upgrade said nothing and ran its core in its own process; it now says it was updated, with a **Restart Talpy Den** button.
 - **Install docs for the app:** what it needs and where it's tested, how to quit it on a desktop without a tray, and how to remove it, step by step.
 - **Find a Chat's headings stand out:** each kind of thing found (Folders, Plans, Memories, Chats) is headed in small bold capitals, as VS Code's view sections are, with a line over it; a machine's heading (This computer, an SSH host) shows its name a little bigger and in bold, what it found after it. VS Code's own list draws the line over each heading.

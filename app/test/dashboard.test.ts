@@ -467,6 +467,45 @@ test("remapsOnShow: only on Wayland, mapped, unfocused, and no window of the app
   assert.equal(remapsOnShow({ ...base, appFocused: true }), false);
 });
 
+// GNOME's Mutter maps a hidden window at the size it had, dropping one asked meanwhile (the chat area opened from the
+// tray while the dashboard was hidden stayed at 440 px, and that was kept: the fresh-machine check, Ubuntu 26.04): asked
+// again as it shows, no view's size kept till then; and never a size larger than every screen
+test("on Wayland a view's size asked while hidden is asked again as it shows, and none larger than the screen", async () => {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: 3_000_000 });
+  app.commandLine.switches.set("ozone-platform", "wayland");
+  try {
+    const d = dashboard();
+    await d.pages.show();
+    d.begin();
+    d.ready();
+    const win = d.win();
+    const last = () => d.state.writes.filter((w) => w.key === "ui.viewSizes").at(-1)?.value;
+    d.pages.hide();
+    d.pages.setView("both", 440);
+    win.setBounds({ width: 440, height: 780 }); // (Mutter: the size asked dropped)
+    mock.timers.tick(1000);
+    assert.equal(last(), undefined, "440 not kept as both's");
+    await d.pages.show();
+    mock.timers.tick(100);
+    assert.deepEqual([win.options.width, win.options.height], [1200, 860], "asked again once shown");
+    mock.timers.tick(1000);
+    assert.deepEqual(last(), { both: { width: 1200, height: 860 } });
+    // a kept size larger than every screen (1920 × 1080 here): the screen's, and not kept
+    const big = dashboard({ "ui.viewSizes": { both: { width: 2400, height: 1400 } } });
+    await big.pages.show();
+    big.begin();
+    big.ready();
+    big.pages.setView("both", 440);
+    assert.deepEqual([big.win().options.width, big.win().options.height], [1920, 1080]);
+    big.win().setBounds({ width: 2400, height: 1400 }); // (grown past it all the same)
+    mock.timers.tick(1000);
+    assert.equal(big.state.writes.filter((w) => w.key === "ui.viewSizes").length, 0, "not kept");
+  } finally {
+    app.commandLine.switches.delete("ozone-platform");
+    mock.timers.reset();
+  }
+});
+
 // A view switch the window won't be resized for (maximized, full screen, or its size already the view's): the page told
 // (viewSwitchFixed), so it ends the switch at once rather than wait for a resize that never comes; un-maximized (or out
 // of full screen), the window takes the view's own size, not the one it had before the switch

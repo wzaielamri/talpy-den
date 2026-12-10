@@ -159,6 +159,17 @@ export function fitScreen(b: Required<WindowBounds>): Required<WindowBounds> {
   return { x, y, width, height };
 }
 
+// A size no larger than the largest display's work area: on Wayland a window's place, so its display, isn't known
+// (a size larger than every screen is never kept: the fresh-machine check saw a dashboard grow past a 1080-px screen
+// on Ubuntu 24.04, and keep that size)
+export function fitAnyScreen(s: { width: number; height: number }): { width: number; height: number } {
+  const areas = screen.getAllDisplays().map((d) => d.workArea);
+  const width = Math.max(0, ...areas.map((a) => a.width));
+  const height = Math.max(0, ...areas.map((a) => a.height));
+  if (width < 280 || height < 240) return { ...s };
+  return { width: Math.min(s.width, width), height: Math.min(s.height, height) };
+}
+
 // The work area of the display a rect is mostly on (the panels left out)
 export function workAreaOf(r: Required<WindowBounds>): Required<WindowBounds> {
   return { ...screen.getDisplayMatching(r).workArea };

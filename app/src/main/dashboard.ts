@@ -50,7 +50,7 @@ import { type AreaState, type AreaView, EMPTY_AREA, isTilePageMessage, type Tile
 import type { HostMessage } from "../../../core/src/shared/types";
 import { type AppPage, isReady, PageLoad, PageWindow } from "./pageWindow";
 import { titleBarStyle } from "./titleBar";
-import { fitScreen, keptBounds, onPage, onWayland, type WindowBounds } from "./windows";
+import { fitAnyScreen, fitScreen, keptBounds, onPage, onWayland, type WindowBounds } from "./windows";
 
 export const DEFAULT_BOUNDS: WindowBounds = { ...DASHBOARD_SIZE };
 export const DASHBOARD_TITLE = "Talpy Den"; // (its window's: the KWin script that puts it back knows it by it, main.ts)
@@ -58,6 +58,7 @@ const STATE_KEY = "ui.dashboard";
 const TILE_KINDS = new Set<unknown>(["tile", "tileView", "tileClose", "tileKey"]); // (what the page says of its tiles: TilePageMessage)
 const BOUNDS_KEY = "ui.dashboardBounds";
 const WRITE_MS = 1000; // (the page's state: written at most this often; the bounds, this long after the last move)
+const SIZE_AFTER_SHOW_MS = 100; // (a size asked while hidden: asked again this long after the window shows, once mapped)
 
 // One load of the dashboard's page, as the core's DashboardPages runs it (ViewPage) and as the host's dialogs see it
 // (target)
@@ -138,6 +139,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   private boundsTimer: ReturnType<typeof setTimeout> | undefined;
   private view: AreaView = "dashboard"; // (the area's view: setView)
   private movedIn: { from: { x: number; y: number }; to: { x: number; y: number } } | undefined; // (fitScreen moved it, X11)
+  private sizeOnShow = false; // (its view's size was asked while it was hidden, on Wayland: asked again as it shows)
   private dashWidth = EMPTY_AREA.dashWidth; // (the dashboard's width beside the area: "both"'s first size)
   private sizes: Partial<Record<AreaView, ViewSize>>; // (each view's size, as kept: the dashboard's from ui.dashboardBounds)
   private disposed = false;
@@ -229,8 +231,12 @@ export class AppPages implements ViewSurfaces, Disposable {
     const now = win.getNormalBounds();
     const size = viewSize(this.view, this.sizes, this.dashWidth);
     if (onWayland()) {
-      if (now.width === size.width && now.height === size.height) return false;
-      win.setSize(size.width, size.height);
+      const fit = fitAnyScreen(size);
+      if (now.width === fit.width && now.height === fit.height) return false;
+      win.setSize(fit.width, fit.height);
+      // (a hidden window: GNOME's Mutter maps it at the size it had and drops this one, the chat area opened from the
+      // tray at the dashboard's 440 px, and kept so: asked again as it shows, and no view's size kept till then)
+      if (!win.isVisible()) this.sizeOnShow = true;
       return true;
     }
     // (back where it was before it was moved in, unless it was moved since)
@@ -313,7 +319,7 @@ export class AppPages implements ViewSurfaces, Disposable {
   private make(): PageWindow<DashboardPage> {
     if (this.open) return this.open;
     // (where it was, at its view's size)
-    const bounds = { ...keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true), ...viewSize(this.view, this.sizes, this.dashWidth) };
+    const bounds = { ...keptBounds(this.state.get<unknown>(BOUNDS_KEY, undefined), DEFAULT_BOUNDS, true), ...fitAnyScreen(viewSize(this.view, this.sizes, this.dashWidth)) };
     const open = new PageWindow<DashboardPage>({
       page: "dashboard", title: DASHBOARD_TITLE, bounds,
       // (bothSize: the window's in the "both" view, for a tile added while the area isn't drawn: Task 19c)
@@ -349,6 +355,14 @@ export class AppPages implements ViewSurfaces, Disposable {
     };
     win.on("unmaximize", unfixed);
     win.on("leave-full-screen", unfixed);
+    // (a size asked while it was hidden: again once it's mapped, SIZE_AFTER_SHOW_MS after it shows)
+    win.on("show", () => {
+      if (!this.sizeOnShow) return;
+      setTimeout(() => {
+        this.sizeOnShow = false;
+        unfixed();
+      }, SIZE_AFTER_SHOW_MS);
+    });
     win.on("close", (event) => {
       this.writeBounds();
       if (this.stale) this.letGo = true; // (made anew with the setting's title bar as it shows next)
@@ -409,12 +423,15 @@ export class AppPages implements ViewSurfaces, Disposable {
     if (!win || win.isDestroyed() || this.disposed) return;
     const { x, y, width, height } = win.getNormalBounds();
     const before = this.sizes[this.view];
-    this.sizes[this.view] = { width, height };
+    // (not a size the window hasn't taken yet, one asked while it was hidden; nor one larger than every screen)
+    const fit = fitAnyScreen({ width, height });
+    const taken = !this.sizeOnShow && fit.width === width && fit.height === height;
+    if (taken) this.sizes[this.view] = { width, height };
     const dashboard = this.sizes.dashboard ?? DEFAULT_BOUNDS;
     // (on Wayland, Electron's place is always 0,0: the one kept stays)
     const place = onWayland() ? keptPlace(this.state.get<unknown>(BOUNDS_KEY, undefined)) : { x, y };
     void this.state.update(BOUNDS_KEY, { ...place, width: dashboard.width, height: dashboard.height }).catch(() => undefined);
-    if (this.view === "dashboard" || (before?.width === width && before.height === height)) return;
+    if (!taken || this.view === "dashboard" || (before?.width === width && before.height === height)) return;
     const { both, area } = this.sizes;
     void this.state.update(VIEW_SIZES_KEY, { ...(both ? { both } : {}), ...(area ? { area } : {}) }).catch(() => undefined);
   }
