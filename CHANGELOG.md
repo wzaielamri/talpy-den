@@ -8,6 +8,8 @@
 - **GNOME Software and Discover show the app with its description, screenshots and release notes:** its packages now carry an AppStream file.
 - **GNOME: no question about the global shortcut at every start:** on GNOME with Wayland the shortcut is off until you enter a key in Settings → Notifications → Shortcut key; one you already added in GNOME is kept.
 - **GNOME: a minimized dashboard comes back where it was** when you open it from the tray (Open Talpy Den or a chat), instead of at the top left (Ubuntu 24.04) or in the middle of the screen.
+- **GNOME: no loading cursor after you quit from the tray:** Quit Talpy Den in the tray menu no longer leaves the pointer spinning over the desktop for about 15 seconds after the app has closed, when one of its windows had the focus (the app).
+- **GNOME 48 and earlier: no loading cursor after the app starts:** the pointer over the desktop no longer spins for about 15 seconds after the dashboard opens, for example on Ubuntu 24.04 (the app).
 - **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
 
 ## 1.30.0 (2026-12-10)

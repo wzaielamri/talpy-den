@@ -86,7 +86,7 @@ import type { SessionCall } from "../../../core/src/session";
 import { HIDDEN_NOUNS } from "../../../core/src/shared/model";
 import { type ChatColor, type GameName, type Overall, TALPY_LEVELS, type TalpyLevel } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
-import { activationGiven } from "./pageWindow";
+import { activationGiven, quitTakesToken } from "./pageWindow";
 import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withBadge } from "./trayBadge";
 
 export interface AppTrayOptions {
@@ -192,8 +192,11 @@ export function clicksGiveActivation(items: MenuItemConstructorOptions[]): MenuI
 // Quit (the tray's; the command menu's): the session ends first (its connection closed), then the app quits
 // (its windows closed: the dashboard's too, as AppPages.quitting lets it)
 export function quitApp(session: Disposable): void {
-  session.dispose();
-  app.quit();
+  // (on GNOME, a tray click's token taken first: pageWindow.ts)
+  quitTakesToken(() => {
+    session.dispose();
+    app.quit();
+  });
 }
 
 // A chat's name as a menu label: at most 60 characters, ending with "…"; each "&" doubled (Electron's Linux menus take

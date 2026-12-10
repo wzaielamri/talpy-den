@@ -23,6 +23,7 @@ import { ElectronShell } from "../src/main/shell";
 import type { PanelColors } from "../../core/src/platform/linux/panelColors";
 import { AppTray, BREEZE_STATE, clicksGiveActivation, GLANCE, GLANCE_MS, menuName, quitApp, startOrExit, stateColor, tintBitmap, trayIconOf, type TrayIconStyle } from "../src/main/tray";
 import { badgeFill, badgeFile, BREEZE_BADGE, dimmed, trayBadge, withBadge } from "../src/main/trayBadge";
+import { useActivation } from "../src/main/pageWindow";
 import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, StubMenu, type StubMenuItem, Tray } from "./electron-stub";
 
@@ -396,6 +397,52 @@ test("Quit ends the app and its session; closing the dashboard only hides it", a
   assert.deepEqual({ destroyed: win.isDestroyed(), pages: pages.pages.length }, { destroyed: true, pages: 0 }, "the window closed as the app quit");
   t.tray.dispose();
   pages.dispose();
+});
+
+// GNOME with Wayland: the tray's Quit Talpy Den came with an activation token (the AppIndicator extension gives one with
+// each click), which no window shows with, and GNOME shows its loading cursor for it, 15 s after the app is gone, unless
+// a window takes it: the app's focused window does (focus(), which Chromium does with the token), before the app quits.
+// The focus the shell's menu took comes back as it closes, and can come just after the click: a window of the app's
+// focused then, within a moment, takes it as well; none (another app's window focused), the app quits after that
+// moment. No click (the command menu's Quit), or KDE: nothing more
+test("on GNOME with Wayland, the tray's Quit hands its click's token to the app's focused window, then quits", async () => {
+  const run = async (o: { gnome: boolean; focused: "before" | "after" | "never"; viaTray: boolean }) => {
+    useActivation(o.gnome);
+    const seen: string[] = [];
+    const session = { dispose: () => void seen.push("session disposed") };
+    const pages = dashboard();
+    const t = tray({ pages, quit: () => quitApp(session) });
+    try {
+      await pages.show();
+      const win = pages.window as unknown as BrowserWindow;
+      if (o.focused === "before") win.focus(); // (as the window manager focuses it)
+      else new BrowserWindow().focus(); // (another app's, or the shell's menu)
+      win.on("focus", () => void seen.push("focus"));
+      app.once("before-quit", () => {
+        seen.push("quit");
+        pages.quitting(); // (as main.ts has it)
+      });
+      if (o.viaTray) t.icon.menu!.click("Quit Talpy Den");
+      else quitApp(session);
+      if (o.focused === "after") {
+        seen.push("the menu closed");
+        win.focus(); // (the window manager gives the focus back)
+      }
+      if (o.focused === "never") await new Promise((resolve) => setTimeout(resolve, 200)); // (past the moment it waits)
+      return seen;
+    } finally {
+      useActivation(false);
+      t.tray.dispose();
+      pages.dispose();
+      for (const win of BrowserWindow.made) if (!win.isDestroyed()) win.destroy();
+    }
+  };
+  assert.deepEqual(await run({ gnome: true, focused: "before", viaTray: true }), ["focus", "session disposed", "quit"], "the token handed over first");
+  assert.deepEqual(await run({ gnome: true, focused: "after", viaTray: true }),
+                   ["the menu closed", "focus", "focus", "session disposed", "quit"], "focused just after the click: handed over then");
+  assert.deepEqual(await run({ gnome: true, focused: "never", viaTray: true }), ["session disposed", "quit"], "no window of the app's focused");
+  assert.deepEqual(await run({ gnome: true, focused: "before", viaTray: false }), ["session disposed", "quit"], "the command menu's Quit");
+  assert.deepEqual(await run({ gnome: false, focused: "before", viaTray: true }), ["session disposed", "quit"], "KDE");
 });
 
 // With no tray on the desktop (the core says so as a window closes: no StatusNotifierItem watcher, or the bus couldn't be
