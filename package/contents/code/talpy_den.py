@@ -6,7 +6,7 @@ waiting for input, idle), the plan-limit usage captured by the status line,
 and token totals parsed from transcripts. Standard library only; the widget
 runs it as `python3 -I talpy_den.py` every couple of seconds.
 
-Data sources (per Claude config dir, e.g. ~/.claude, ~/.claude-work):
+Data sources (per Claude config dir, e.g. ~/.claude, ~/.claude-NAME):
   <cfg>/sessions/<pid>.json       live session registry kept by Claude Code
   <cfg>/jobs/<id>/state.json      background jobs (also ones with no process)
   <cfg>/projects/**/*.jsonl       transcripts (token usage per message, and
@@ -388,7 +388,7 @@ class Profile:
         # Rows and caches are keyed by the real folder: a link like ~/.claude
         # can be switched to another profile at any time.
         self.key = self.real.name
-        # Other names of the same dir (e.g. ~/.claude linked to ~/.claude-personal):
+        # Other names of the same dir (e.g. ~/.claude linked to ~/.claude-NAME):
         # status-line snapshots are filed under whichever name a session used.
         # A snapshot filed under a link's name only counts if it's newer than
         # the link itself: before the link was last switched, that name meant
@@ -502,7 +502,7 @@ def find_profiles(home, extra_dirs=()):
 
 
 def matches_profile(profile, name):
-    """Is name (a folder name like .claude-work, or a path) this profile?
+    """Is name (a folder name like .claude-NAME, or a path) this profile?
     None or "" (no profile named) is none."""
     if not isinstance(name, str) or not name:
         return False
@@ -1156,8 +1156,8 @@ WORKING_ON_CHARS = 120
 def working_on(job, now_ms):
     """What a working background chat is on, in Claude's words: its job's
     detail, which Claude updates during the turn ("Checking which parts of
-    the release run finished", "fixing narrow VS Code layout before
-    1.22.1"); "" unless the job says it works and its record changed in the
+    the test run finished", "fixing the narrow layout before the
+    release"); "" unless the job says it works and its record changed in the
     last WORKING_ON_FRESH_MS (one still "blocked" keeps your last message
     as its detail, and a long command writes nothing new)."""
     if not isinstance(job, dict) or job.get("state") != "working":
@@ -5631,8 +5631,8 @@ def reset_from_text(text, at_ms):
 
 LIMIT_PCT = 95  # a plan window this full is at its limit (the widget's limitReset, limit_reset)
 # A window read after a chat stopped on its limit counts as reset early only
-# below this: a reading not far below the limit says little (2026-11-22, the
-# review: four stops at 93%, each read after its stop, each went on at once)
+# below this: a reading not far below the limit says little (seen: four
+# stops at 93%, each read after its stop, each went on at once)
 FREED_PCT = 50
 
 
@@ -5913,7 +5913,7 @@ def queued_tasks(cache_root, now_ms):
 # it go by itself: a turn that ends by itself (an orchestrating chat ends its
 # turn while its subagents work), one you interrupted and weeks of nothing new
 # leave it kept, and a chat that's idle hits no limit, so that costs nothing
-# (2026-11-22, the user: it resets every time, not only once). Only a usage
+# (it resets every time, not only once). Only a usage
 # limit (or the usage cap) stopping it makes it go on: a turn you stopped
 # (■ Stop ends its process mid-turn) or interrupted is you taking over, and it
 # goes on again only after its next limit. Such chats
@@ -8759,7 +8759,7 @@ def service_config_dir(profile):
 
     The service is keyed by the config-dir *path* (its socket lives in
     /tmp/cc-daemon-<uid>/<sha256(path)[:8]>) but locks the real folder. When a
-    folder has two names (~/.claude linked to ~/.claude-personal), a client
+    folder has two names (~/.claude linked to ~/.claude-NAME), a client
     using the other name waits forever at "Starting background service...".
     """
     status = read_json(profile.path / "daemon.status.json")

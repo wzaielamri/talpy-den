@@ -1,6 +1,6 @@
 // Talpy's parts: body, face, lamp, arms, burrow, props and the bits that fly
 // off (particles). All in one 64 × 64 box with the floor at y ≈ 57; the
-// shapes come straight from the design (build "Bean").
+// shapes are those of Talpy's "Bean" build.
 //
 // Plain ES2017 (see paths.mjs).
 

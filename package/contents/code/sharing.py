@@ -808,7 +808,7 @@ def open_in(profiles, chat_id):
 
 
 def named(profiles, name):
-    """The profile called name (a folder name like .claude-work, or a path), or None."""
+    """The profile called name (a folder name like .claude-NAME, or a path), or None."""
     return next((p for p in profiles if name and td.matches_profile(p, name)), None)
 
 
