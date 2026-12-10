@@ -3250,6 +3250,46 @@ class ReviewTests(PaneFixture):
         # every file it compared (a front end keeps the answer while none of them changes)
         self.assertEqual(r["compared"], [str(self.folder / "a.py"), str(self.folder / "new.py")])
 
+    def test_compare(self):
+        # (2026-12-10: an SSH host's chat's Diff, in VS Code connected to it) --compare: what --review lists, for VS
+        # Code's changes view: a copy of each file before the chat in the cache's changes folder where the chat is,
+        # as jump.py --changes --list gives; --file: that one, its title naming it
+        r = self.cli("--compare", SID)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "2 changed files")
+        c = r["comparison"]
+        self.assertEqual((c["title"], c["folder"]), ("change x: all changes", str(self.folder)))
+        self.assertEqual([(i["label"], i["path"], i["created"], i["deleted"]) for i in c["items"]],
+                         [("a.py", str(self.folder / "a.py"), False, False), ("new.py", str(self.folder / "new.py"), True, False)])
+        before = Path(c["items"][0]["original"])
+        self.assertEqual(before.read_text(), "x = 1\ny = 2\n")
+        self.assertEqual(before.parent.parent.parent, td.cache_dir(self.home) / "changes")
+        one = self.cli("--compare", SID, "--file", str(self.folder / "a.py"))
+        self.assertEqual((one["comparison"]["title"], [i["label"] for i in one["comparison"]["items"]]),
+                         ("change x: all changes: a.py", ["a.py"]))
+        self.assertEqual(self.cli("--compare", SID, "--file", str(self.folder / "other.py")),
+                         {"ok": False, "message": "No changed files to compare"})
+
+    def test_compare_on_a_host(self):
+        # A host's: compared there (forwarded), its comparison naming the host, written here as the manifest
+        # jump.py --open-comparison takes; one whose copies aren't a host's comparison copies isn't
+        item = {"label": "a.py", "path": "/srv/app/a.py", "original": "/home/u/.cache/talpy-den/changes/20261210-1/0/a.py",
+                "created": False, "deleted": False}
+        answers = [{"ok": True, "message": "1 changed file", "comparison": {"title": "on lab: all changes", "folder": "/srv/app", "items": [item]}},
+                   {"ok": True, "message": "1 changed file", "comparison": {"title": "x", "folder": "", "items": [dict(item, original="/etc/passwd")]}}]
+        sent = []
+        with mock.patch.object(pane, "forward", lambda host, rest, action: (sent.append((host, rest, action)), answers.pop(0))[1]):
+            r = self.cli("--compare", SID, "--file", "/srv/app/a.py", "--host", "lab")
+            bad = self.cli("--compare", SID, "--host", "lab")
+        self.assertEqual(sent[0], ("lab", ["--compare", SID, "--file", "/srv/app/a.py"], "--compare"))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["comparison"], {"title": "on lab: all changes", "folder": "/srv/app", "host": "lab", "items": [item]})
+        manifest = Path(r["manifest"])
+        self.assertEqual((manifest.name, manifest.parent.parent), ("changes.json", td.cache_dir(self.home) / "changes"))
+        self.assertEqual(json.loads(manifest.read_text()), r["comparison"])
+        self.assertEqual(manifest.stat().st_mode & 0o077, 0, "yours alone")
+        self.assertEqual(bad, {"ok": False, "message": "That host's answer isn't a comparison Talpy Den can read"})
+
     @unittest.skipUnless(HAVE_GIT, "needs git")
     def test_review_asks_git_once_a_folder(self):
         # (a review's files are mostly in a few folders: one git rev-parse for each of those)

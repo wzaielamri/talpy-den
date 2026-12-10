@@ -44,6 +44,7 @@ const ALLOWED: Record<string, string[]> = {
     "its chat's VS Code link", // (a chat in VS Code's Claude Code panel: its link)
     "it was last open in VS Code's Claude panel", // (a chat that isn't open, last open there: a held reply asks first)
     "its chat is open in VS Code's Claude panel", // (a chat open there, which takes no message from outside: a held reply can't go)
+    "Open in VS Code", // (a host's chat's changes, handed to VS Code connected to it, as actions.ts's chat)
   ],
   "core/src/shared/model.ts": [
     "nor in VS Code's Claude Code extension", // (where claude was looked for, as actions.ts says)
@@ -82,6 +83,7 @@ const ALLOWED: Record<string, string[]> = {
   ],
   "vscode/webview/chat/ChatView.tsx": ["In VS Code's diff editor", // (a file's change, handed to VS Code: jump.py --open-comparison in the app)
     "Open all in VS Code", "in VS Code's changes view", // (the Review tab's every file at once, handed to VS Code as a file's Diff)
+    "In a VS Code window connected to the chat's SSH host or container", // (a host's chat: its Diff and Open all, there)
     "VS Code's Claude panel can"], // (Go on in Talpy Chat: a chat last open in VS Code's Claude Code panel opens there again)
   "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
   "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)

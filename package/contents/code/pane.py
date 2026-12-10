@@ -180,6 +180,12 @@ its permission prompt and its review.
         and a diff (against the file before the chat, from Claude's own
         backups), whether tests ran after its last edit and how they went,
         and a commit message from its name and recap
+  --compare CHAT [--file PATH]... [--profile P]
+        what the chat changed, for VS Code's changes view: the files the
+        review lists (or those), each with a copy of it before the chat in the cache
+        where the chat is ({"comparison"}, as jump.py --changes --list
+        gives); with --host, also "manifest": that comparison, naming its
+        host, written here for jump.py --open-comparison
   --undo CHAT [--file PATH]... [--profile P]
         put the files back as they were before the chat (all, or those)
   --commit CHAT --message M [--file PATH]... [--profile P]
@@ -2652,6 +2658,72 @@ def chat_review(home, extra_dirs, chat_id, profile_key=None, reviewed_at=None):
             "reviewedAt": reviewed_at, "compared": compared}
 
 
+def chat_comparison(home, extra_dirs, chat_id, profile_key=None, wanted=()):
+    """What a chat changed, for VS Code's changes view, made where the chat
+    is (on an SSH host or in a container: there, for a VS Code window
+    connected to it): {"ok", "message", "comparison": {"title", "folder",
+    "items": [{"label", "path", "original", "created", "deleted"}]}}, as
+    jump.py --changes --list gives this computer's: the files the review
+    lists (originals), or those wanted (its title names one alone), original
+    a copy of one before the chat in the cache (td.changes_folder); one with
+    no earlier version, or over td.CHANGES_FILE_MAX or not a plain file now,
+    left out and counted."""
+    if not td.valid_id(chat_id):
+        return {"ok": False, "message": f"Not a chat: {chat_id}"}
+    profiles = td.discover_profiles(home, extra_dirs)
+    _, path = find_transcript(home, extra_dirs, chat_id, profile_key)
+    if path is None:
+        return {"ok": False, "message": NO_CHAT}
+    name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
+    cwd = cwd or td.chat_folder(path) or ""
+    folder, items, unknown, skipped = None, [], 0, 0
+    for full, original, created in originals(profiles, path, cwd):
+        if wanted and full not in wanted:
+            continue
+        if original is None:
+            unknown += 1
+            continue
+        current, other = td.bytes_to_compare(full, td.CHANGES_FILE_MAX)
+        if other:
+            skipped += 1
+            continue
+        if current == original or (current is None and original == b"" and created):
+            continue  # unchanged (or made and removed again)
+        if folder is None:
+            folder = td.changes_folder(home)
+        copy = folder / str(len(items)) / os.path.basename(full)
+        copy.parent.mkdir()
+        copy.write_bytes(original)
+        items.append({"label": td.file_label(full, cwd, home), "path": full, "original": str(copy),
+                      "created": created, "deleted": current is None})
+    why = ([(unknown, "with no earlier version to compare with")] if unknown else []) + \
+        ([(skipped, f"not compared here: over {td.CHANGES_FILE_MAX >> 20} MB, or not a plain file")] if skipped else [])
+    if not items:
+        return {"ok": False, "message": "No changed files to compare" + (f" ({'; '.join(f'{n} {w}' for n, w in why)})" if why else "")}
+    message = "; ".join([f"{len(items)} changed file{'s' if len(items) != 1 else ''}"] + [f"{n} more {w}" for n, w in why])
+    title = f"{name or 'Chat'}: all changes" + (f": {items[0]['label']}" if wanted and len(items) == 1 else "")
+    return {"ok": True, "message": message, "comparison": {"title": title, "folder": cwd, "items": items}}
+
+
+def compared_there(home, answer, host):
+    """A host's comparison (chat_comparison there), naming its host, written
+    here as a manifest for jump.py --open-comparison (in a folder of its own
+    in the cache's changes folder, gone after a day as the others): the
+    answer with "manifest", or one saying it isn't a comparison."""
+    c = answer.get("comparison")
+    items = c.get("items") if isinstance(c, dict) else None
+    if not (isinstance(items, list) and items and isinstance(c.get("title"), str) and all(
+            isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original"))
+            and i["path"].startswith("/") and td.remote_copy(i["original"]) for i in items)):
+        return {"ok": False, "message": "That host's answer isn't a comparison Talpy Den can read"}
+    comparison = {"title": c["title"], "folder": c["folder"] if isinstance(c.get("folder"), str) else "", "host": host,
+                  "items": [{"label": i["label"], "path": i["path"], "original": i["original"],
+                             "created": i.get("created") is True, "deleted": i.get("deleted") is True} for i in items]}
+    manifest = td.changes_folder(home) / "changes.json"
+    td.write_json_atomic(manifest, comparison, private=True)
+    return dict(answer, comparison=comparison, manifest=str(manifest))
+
+
 def chosen(files, wanted):
     return [f for f in files if not wanted or f["path"] in wanted]
 
@@ -3292,7 +3364,7 @@ ACTION_MODULES = {
     "--set-options": ("chatpick.py",),
     "--send": (), "--start": (), "--answer": (), "--interrupt": (), "--remote-control": (), "--keys": (), "--type-in": (),
     "--relay": (),
-    "--live": (), "--review": (), "--undo": (), "--commit": (),
+    "--live": (), "--review": (), "--compare": (), "--undo": (), "--commit": (),
 }
 # A start or a wake there may wait for claude's background service (60 s),
 # after asking the login shell for claude: longer than other actions
@@ -3362,7 +3434,7 @@ def main(argv=None):
     profile, how, note, decision, message, name = None, "auto", "", None, "", ""
     session, text, stamp, limit, files, config_dirs, answers = None, None, None, PANE_ITEMS, [], [], None
     after, off, remote, pretty, source, expect, text_file, wait = False, False, False, False, None, None, None, 0.0
-    actions = ("--conversation", "--send", "--answer", "--keys", "--review", "--undo", "--commit", "--reviewed",
+    actions = ("--conversation", "--send", "--answer", "--keys", "--review", "--compare", "--undo", "--commit", "--reviewed",
                "--relay", "--live", "--oldest", "--shortcuts", "--complete", "--start", "--interrupt", "--replies",
                "--hide-reply", "--type-in", "--reply-text", "--set-options", "--bookmark", "--made",
                "--side-question", "--trust-folder", "--remote-control")
@@ -3587,6 +3659,8 @@ def main(argv=None):
                 answer["stamp"] = f"{head}~h{mine}{sep}{tail}"
             if action == "--review" and answer.get("ok"):
                 answer["reviewedAt"] = td.load_reviewed(cache_root).get(td.review_key(target, host))
+            if action == "--compare" and answer.get("ok"):
+                answer = compared_there(home, answer, host)
             if action == "--conversation" and answer.get("ok"):
                 pictures_here(answer.get("items"))
                 if not answer.get("unchanged"):   # (--reach went with the rest: the host reads that far)
@@ -3696,6 +3770,8 @@ def main(argv=None):
         elif action == "--review":
             result = chat_review(home, config_dirs, target, profile,
                                  td.load_reviewed(cache_root).get(td.review_key(target)) if not remote else None)
+        elif action == "--compare":
+            result = chat_comparison(home, config_dirs, target, profile, set(files))
         elif action == "--undo":
             ok, said = undo(home, config_dirs, target, profile, set(files))
             result = {"ok": ok, "message": said}

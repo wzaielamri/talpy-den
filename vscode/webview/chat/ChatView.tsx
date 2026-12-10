@@ -80,6 +80,8 @@ const appBindings = (): [string, string][] => shell === "app"
   : [];
 // (a chat window's own close, its title bar menu's Close: the app's Ctrl+W, keys.mjs "close", as a tile's Close says it)
 const CLOSE_KEY = "Ctrl+W";
+// (a host's or a container's chat: the Review tab's Diff and Open all in VS Code, in a window connected to it)
+const REMOTE_DIFF_TIP = "\nIn a VS Code window connected to the chat's SSH host or container, where its files are.";
 
 // The keys a tile's card acts on (Task 21: only on what it draws): its box's (send now, when the turn ends, in the
 // background; clear), the list of keys, a copy of Claude's last reply (its last lines are the card's); Ctrl+F shows the
@@ -3865,14 +3867,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                     {plural(review.files.length, "file")} changed since the chat started +{sums[0]} −{sums[1]}
                   </strong>
                   {tests ? <TestsTag tests={tests} /> : null}
-                  {/* (every file side by side in VS Code's changes view, as the dashboard's ±N did; a host's chat: its files
-                      are there, as each file's Diff) */}
-                  {config.local ? (
-                    <button type="button" class="btn secondary small" title="Every file as it was before the chat and now, side by side, in VS Code's changes view"
-                      onClick={() => post({ type: "diff", path: "*" })}>
-                      Open all in VS Code
-                    </button>
-                  ) : null}
+                  {/* (every file side by side in VS Code's changes view, as the dashboard's ±N did; a host's or a
+                      container's chat: in VS Code connected to it, its files there, as each file's Diff) */}
+                  <button type="button" class="btn secondary small"
+                    title={"Every file as it was before the chat and now, side by side, in VS Code's changes view" + (config.local ? "" : REMOTE_DIFF_TIP)}
+                    onClick={() => post({ type: "diff", path: "*" })}>
+                    Open all in VS Code
+                  </button>
                   <IconButton icon={I.sideBySide} label="Side by side" pressed={split}
                     title="Side by side: each change as before | after, where the tab is wide enough; else removed and added lines one after the other."
                     onClick={() => sideBySide(!split)} />
@@ -3891,8 +3892,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                       {f.added !== null ? <span class="add mono">+{f.added}</span> : null}
                       {f.removed !== null ? <span class="del mono">−{f.removed}</span> : null}
                       {f.binary || f.unknown ? <span class="muted small">{f.binary ? "binary" : "no earlier version kept"}</span> : null}
-                      {config.local ? (
-                        <button type="button" class="btn secondary small" title="In VS Code's diff editor" onClick={() => post({ type: "diff", path: f.path })}>
+                      {!f.unknown ? (
+                        <button type="button" class="btn secondary small" title={"In VS Code's diff editor" + (config.local ? "" : REMOTE_DIFF_TIP)}
+                          onClick={() => post({ type: "diff", path: f.path })}>
                           Diff
                         </button>
                       ) : null}

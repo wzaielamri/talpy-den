@@ -28,6 +28,7 @@ import { Emitter, type Disposable } from "./events";
 import type { HostServices } from "./host";
 import { noLinks } from "./notify";
 import type { ChatPage, ChatPanesPort, ChatWhere, EditorPort, PaneSurface, PaneSurfaces, TerminalHandle, TerminalPort } from "./ports";
+import { isComparison } from "./comparisons";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
@@ -1684,7 +1685,7 @@ class Pane implements Disposable, ReadPlace {
         await this.loadReview(m.again === true);
         break;
       case "diff":
-        if (typeof m.path === "string" && !this.host) await this.diff(m.path);
+        if (typeof m.path === "string") await (this.host ? this.diffThere(this.host, m.path) : this.diff(m.path));
         break;
       case "undo": {
         if (typeof m.path !== "string") break;
@@ -2053,6 +2054,35 @@ class Pane implements Disposable, ReadPlace {
     }
     const error = await editor.openComparison(item ? { ...answer.comparison, title: `${answer.comparison.title}: ${item.label}`, items: [item] } : answer.comparison);
     if (error) this.result("diff", { ok: false, message: error });
+  }
+
+  // An SSH host's or a container's chat: its changes compared there (pane.py --compare: the copies in its cache), in
+  // the VS Code window connected to it, whose files are its: this window, when it is one (the editor); else jump.py
+  // raises that window, or opens one once you said yes (as a click on its chat asks), and hands it the comparison
+  private async diffThere(host: string, file: string): Promise<void> {
+    const { backend, editor, dash } = this.owner.ext;
+    const r = await backend.pane([
+      "--compare", this.chatId, ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
+      ...(file === "*" ? [] : ["--file", file]), "--host", host,
+    ], 90000);
+    if (this.disposed) return;
+    if (!r.ok || !isComparison(r.comparison)) {
+      this.result("diff", { ok: false, message: String(r.message ?? "") || "No changed files to compare" });
+      return;
+    }
+    if (host === dash.currentHost) {
+      const error = await editor.openComparison(r.comparison);
+      if (error) this.result("diff", { ok: false, message: error });
+      return;
+    }
+    if (typeof r.manifest !== "string") return this.result("diff", { ok: false, message: "The comparison wasn't kept here" });
+    let answer = await backend.action("jump.py", ["--open-comparison", r.manifest]);
+    if (answer.ask === "vscode") {   // (the same comparison, once you said yes)
+      const open = "Open in VS Code";
+      if ((await this.owner.ext.host.message("warning", noLinks(answer.message), { modal: true }, open)) !== open || this.disposed) return;
+      answer = await backend.action("jump.py", ["--open-comparison", r.manifest, "--allow-vscode"]);
+    }
+    this.result("diff", { ok: answer.ok, message: answer.message });
   }
 
   private disposed = false;

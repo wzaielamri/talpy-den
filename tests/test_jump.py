@@ -2777,6 +2777,82 @@ class DesktopHandOffTests(unittest.TestCase):
         self.assertEqual(len(self.ran("xdg-open")), 1)
 
 
+class RemoteComparisonTests(unittest.TestCase):
+    """(2026-12-10, the owner: "we can actually connect to ssh to the server and open diff") jump.py --open-comparison
+    of an SSH host's chat (pane.py --compare made it there; its manifest here names the host): the Talpy Den
+    extension's link, in the VS Code window connected to the host, raised; with none, asked first (as a click on its
+    chat asks), then VS Code opened there in the chat's folder, the link once it's connected."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / "home"
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CACHE_HOME": str(Path(tmp.name) / "cache")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.item = {"label": "a.py", "path": "/srv/app/a.py", "original": "/home/u/.cache/talpy-den/changes/20261210-1/0/a.py",
+                     "created": False, "deleted": False}
+        self.manifest = td.cache_dir(self.home) / "changes/20261210-101500-abc/changes.json"
+        self.done = {"raised": [], "opened": [], "started": [], "later": []}
+        for name, value in (("vscode_app", lambda: ("/usr/bin/code", "Code")),):
+            p = mock.patch.object(jump.td, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        for name, value in (("status_extension_opens_changes", lambda code: True),
+                            ("raise_window", lambda mains, caption, **kw: self.done["raised"].append((mains, caption, kw["prefer"])) or True),
+                            ("start_app", lambda args, *a, **kw: self.done["started"].append(args)),
+                            ("later", lambda f: self.done["later"].append(f))):
+            p = mock.patch.object(jump, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        for p in (mock.patch.object(jump.shutil, "which", lambda name: f"/usr/bin/{name}"),
+                  mock.patch.object(jump.time, "sleep", lambda s: None),
+                  mock.patch.object(jump.subprocess, "Popen", lambda args, **kw: self.done["opened"].append(args))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def write(self, **changed):
+        write(self.manifest, dict({"title": "on lab: all changes", "folder": "/srv/app", "host": "lab", "items": [self.item]}, **changed))
+        return str(self.manifest)
+
+    def test_in_the_window_connected_to_it(self):
+        with mock.patch.object(jump, "vscode_connected_to", lambda host: ([4242], "[SSH: lab]") if host == "lab" else ([], "")):
+            self.assertEqual(jump.open_comparison(self.write()), (True, "Comparing 1 changed file in VS Code (lab)"))
+        self.assertEqual(self.done["raised"], [([4242], "[SSH: lab]", "app")])
+        ((opener, link),) = self.done["opened"]
+        self.assertEqual(opener, "/usr/bin/xdg-open")
+        self.assertTrue(link.startswith("vscode://wzaielamri.talpy-den/changes?file="), link)
+        self.assertEqual(vscode_link_params(link)["file"], str(self.manifest))
+        self.assertEqual(self.done["started"], [], "no window opened")
+
+    def test_no_window_yet_asked_first_then_opened_there(self):
+        allowed = []
+        with mock.patch.object(jump, "vscode_connected_to", lambda host: ([], "")), \
+             mock.patch("remote.vscode_allowed", lambda host, allow=False: allowed.append((host, allow)) or allow):
+            ok, question = jump.open_comparison(self.write())
+            self.assertIsNone(ok)
+            self.assertEqual(question, "Open VS Code connected to lab? Its VS Code server can read your clipboard and open links here.")
+            self.assertEqual(self.done["started"], [])
+            self.assertEqual(jump.open_comparison(self.write(), allow=True),
+                             (True, "Opening VS Code on lab; the changes show once it's connected"))
+        self.assertEqual(allowed, [("lab", False), ("lab", True)])
+        self.assertEqual(self.done["started"], [["/usr/bin/code", "--folder-uri", "vscode-remote://ssh-remote+lab/srv/app"]])
+        self.assertEqual(len(self.done["later"]), 1, "the link once it's connected")
+
+    def test_only_a_hosts_own_comparison(self):
+        # (its copies in a talpy-den/changes folder there, its files absolute, its host a host's name; the manifest here)
+        refused = (False, "That isn't one of Talpy Den's comparisons (they're kept for a day)")
+        with mock.patch.object(jump, "vscode_connected_to", lambda host: ([4242], "[SSH: lab]")):
+            for changed in ({"items": [dict(self.item, original="/etc/passwd")]},
+                            {"items": [dict(self.item, original="/home/u/.cache/talpy-den/changes/../../../x")]},
+                            {"items": [dict(self.item, path="srv/app/a.py")]}, {"host": "lab; rm -rf /"}, {"host": ""}):
+                self.assertEqual(jump.open_comparison(self.write(**changed)), refused, changed)
+            outside = self.home / "elsewhere/changes.json"
+            write(outside, json.loads(Path(self.write()).read_text()))
+            self.assertEqual(jump.open_comparison(str(outside)), refused)
+        self.assertEqual(self.done["opened"], [])
+
+
 class MarkTests(unittest.TestCase):
     """jump.py --mark: a chat's colour and Notify me, of this computer's or of an SSH host's (kept here, as its star),
     only what's given (td.change_mark)."""

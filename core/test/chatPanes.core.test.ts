@@ -48,7 +48,7 @@ const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string
   const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
   const editor = new FakeEditor();
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), editor);
-  return { fake, surfaces, panes, state, backend, editor };
+  return { fake, surfaces, panes, state, backend, editor, dash };
 };
 
 // ---------------------------------------------------------------- sending, where a message could start another chat
@@ -613,6 +613,46 @@ test("the Review tab's Open all in VS Code compares every file at once; a file's
     surface.say({ type: "diff", path: "/w/app/b.ts" });
     await until(() => compared().length === 2, 2000);
     assert.deepEqual([compared()[1].title, compared()[1].items.map((i) => i.label)], ["Fix the parser: b.ts", ["b.ts"]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// (2026-12-10, the owner: "in ssh we dont have open diff in vscode btw why not? we can actually connect to ssh to the
+// server and open diff") A host's chat: compared there (pane.py --compare, the copies in its cache), opened in the VS
+// Code window connected to it: jump.py raises it, or opens one once you said yes (its question first); in a window
+// that is connected to it, here (the editor)
+test("a host's chat: its Diff and Open all in VS Code compare there and open in VS Code connected to it", async () => {
+  const manifest = "/home/me/.cache/talpy-den/changes/20261210-x/changes.json";
+  const comparison = { title: "on lab: all changes", folder: "/srv/app", host: "lab",
+                       items: [{ label: "a.py", path: "/srv/app/a.py", original: "/home/u/.cache/talpy-den/changes/1/0/a.py", created: false, deleted: false }] };
+  const compares: string[][] = [];
+  const { fake, surfaces, panes, backend, editor, dash } = setup([], (args) => (args[0] === "--compare"
+    ? (compares.push(args), { ok: true, message: "1 changed file", comparison, manifest }) : { ok: true }));
+  const linked: string[][] = [];
+  (backend as unknown as { action: unknown }).action = async (_script: string, args: string[]) => (linked.push(args), args.includes("--allow-vscode")
+    ? { ok: true, message: "Opening VS Code on lab; the changes show once it's connected" }
+    : { ok: false, ask: "vscode", message: "Open VS Code connected to lab? Its VS Code server can read your clipboard and open links here." });
+  fake.answer.message = (text, actions) => (text.startsWith("Open VS Code connected to lab?") ? actions[0] : undefined);
+  try {
+    panes.open({ key: "lab|h-1", chatId: "h-1", sessionId: "h-1", profileDir: ".claude", name: "on lab", host: "lab" } as ChatRef);
+    const surface = surfaces.opened[0];
+    surface.say({ type: "ready" });
+    surface.say({ type: "diff", path: "/srv/app/a.py" });
+    const diffs = () => surface.posts.flatMap((m) => (m.type === "result" && m.kind === "diff" ? [[m.ok, m.message]] : []));
+    await until(() => diffs().length > 0, 2000);
+    assert.deepEqual(compares, [["--compare", "h-1", "--profile", ".claude", "--file", "/srv/app/a.py", "--host", "lab"]]);
+    assert.deepEqual(linked, [["--open-comparison", manifest], ["--open-comparison", manifest, "--allow-vscode"]], "asked first, then opened");
+    assert.deepEqual(fake.recorded.messages.map((m) => [m.options?.modal, m.actions]), [[true, ["Open in VS Code"]]]);
+    assert.deepEqual(diffs(), [[true, "Opening VS Code on lab; the changes show once it's connected"]]);
+    assert.equal(editor.calls.filter((c) => c.name === "openComparison").length, 0, "not in this window");
+    // (a VS Code window connected to lab: here, every file)
+    (dash as unknown as { currentHost: string }).currentHost = "lab";
+    surface.say({ type: "diff", path: "*" });
+    await until(() => editor.calls.some((c) => c.name === "openComparison"), 2000);
+    assert.deepEqual(compares.at(-1), ["--compare", "h-1", "--profile", ".claude", "--host", "lab"]);
+    assert.deepEqual(editor.calls.filter((c) => c.name === "openComparison").map((c) => c.args[0]), [comparison]);
+    assert.equal(linked.length, 2, "nothing handed over");
   } finally {
     panes.dispose();
   }

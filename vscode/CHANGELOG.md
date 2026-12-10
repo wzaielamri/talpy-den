@@ -8,6 +8,11 @@
   each kind two, so each machine's part stands apart.
 - A chat's ±N stays highlighted while it works, until you mark its changes reviewed.
 
+### Added
+
+- A chat on an SSH host or in a container: the Review tab's Open all in VS Code and each file's Diff compare its
+  changes there and show them in the VS Code window connected to it (brought up, or opened once you say yes).
+
 ## 1.29.1
 
 ### Changed

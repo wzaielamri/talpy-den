@@ -894,7 +894,9 @@ describe("Revoke on the Permissions tab", () => {
 
 // (2026-12-10, the owner: "remove the tag to review and to test… keep ±1 … it opens the review tab in the quick chat …
 // and open all diff in vscode at once as a button in top") A chat's ±N opens its Review tab; no To review or tests tag on
-// the dashboard; the Review tab's Open all in VS Code compares every file at once (a host's chat: its files are there)
+// the dashboard; the Review tab's Open all in VS Code compares every file at once. (The owner, the same day: "in ssh we
+// dont have open diff in vscode … we can actually connect to ssh to the server and open diff") A host's chat has it too,
+// and each file's Diff: in VS Code connected to the host, where its files are
 describe("a chat's changes: ±N opens its Review tab", () => {
   const listen = () => page.evaluate(() => {
     (window as unknown as { posts: unknown[] }).posts = [];
@@ -914,7 +916,7 @@ describe("a chat's changes: ±N opens its Review tab", () => {
     for (const gone of ["To review", "Not tested"]) assert.equal(await page.getByText(gone, { exact: true }).count(), 0, gone);
   });
 
-  test("the Review tab: Open all in VS Code at its top, every file at once; not for a host's chat", skip, async () => {
+  test("the Review tab: Open all in VS Code at its top, every file at once; a host's chat's too, in VS Code connected to it", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 800));
     const chat = (query: string) => `${pathToFileURL(path.join(root, "dev", "chat.html")).href}?width=700&agents=0&tasks=0&review=1${query}`;
     await page.goto(chat(""));
@@ -924,8 +926,13 @@ describe("a chat's changes: ±N opens its Review tab", () => {
     await all.click();
     assert.deepEqual(await posted("diff"), [{ type: "diff", path: "*" }]);
     await page.goto(chat("&host=lab"));
-    await page.locator(".review-head").waitFor({ timeout: 20000 });
-    assert.equal(await all.count(), 0, "a host's chat: its files are there");
+    await all.waitFor({ timeout: 20000 });
+    assert.match((await all.getAttribute("title"))!, /\nIn a VS Code window connected to the chat's SSH host or container, where its files are\.$/);
+    await listen();
+    await all.click();
+    await page.locator(".review-file").first().getByRole("button", { name: "Diff", exact: true }).click();
+    assert.deepEqual((await posted("diff")).map((m) => (m as unknown as { path: string }).path).slice(0, 1), ["*"]);
+    assert.equal((await posted("diff")).length, 2, "each file's Diff too");
   });
 });
 

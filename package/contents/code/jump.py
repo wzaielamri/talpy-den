@@ -2324,13 +2324,14 @@ def open_vscode_chat(caption, wait, prefer="", link=VSCODE_NEW_CHAT):
 REMOTE_CONNECT_WAIT = 90  # seconds a remote window may take to connect (a first server install, a slow host)
 
 
-def open_remote_vscode_chat(host, wait, prefer="", link=VSCODE_NEW_CHAT):
+def open_remote_vscode_chat(host, wait, prefer="", link=VSCODE_NEW_CHAT, missed="the chat wasn't opened"):
     """After wait seconds (VS Code connecting to host): once its window
     connected to host is there (vscode_connected_to, asked every second up to
-    REMOTE_CONNECT_WAIT), bring it up and hand the Claude extension its link.
-    A vscode:// link goes to the VS Code window that was active last, a
-    window of this computer while that one isn't there: then it isn't opened,
-    and a note says so."""
+    REMOTE_CONNECT_WAIT), bring it up and hand the Claude extension its link
+    (or Talpy Den's, its changes). A vscode:// link goes to the VS Code
+    window that was active last, a window of this computer while that one
+    isn't there: then it isn't opened, and a note says so (missed: what
+    wasn't done)."""
     time.sleep(wait)
     deadline = time.monotonic() + REMOTE_CONNECT_WAIT
     while True:
@@ -2343,7 +2344,7 @@ def open_remote_vscode_chat(host, wait, prefer="", link=VSCODE_NEW_CHAT):
             break
         if time.monotonic() > deadline:
             import pane
-            pane.show_note(f"VS Code didn't connect to {remote_label(host)} yet: the chat wasn't opened", False)
+            pane.show_note(f"VS Code didn't connect to {remote_label(host)} yet: {missed}", False)
             return
         time.sleep(1)
     raise_window(mains, caption, require=True, prefer=prefer)
@@ -2555,13 +2556,12 @@ def send_to_phone(message, device=None):
 # with what they were when you sent your last prompt; `--list` only prints
 # the comparison (the VS Code extension opens it itself).
 
-CHANGES_KEEP_S = 86400  # comparison folders are removed after a day
 CHANGES_ONE_BY_ONE = 25  # files `code --diff` opens, at most
 STATUS_EXTENSION = "wzaielamri.talpy-den"
 STATUS_EXTENSION_CHANGES = (1, 8)  # its first version that opens CHANGES_LINK
 STATUS_EXTENSION_TERMINALS = (1, 11)  # its first version that opens TERMINAL_LINK
 CHANGES_LINK = "vscode://wzaielamri.talpy-den/changes"
-CHANGES_FILE_MAX = 50 << 20  # a file compared, at most (VS Code's diff view stops at 50 MB too)
+CHANGES_FILE_MAX = td.CHANGES_FILE_MAX  # a file compared, at most
 EXTENSION_FOLDERS = {"code": ".vscode", "code-insiders": ".vscode-insiders", "codium": ".vscode-oss",
                      "code-oss": ".vscode-oss"}
 
@@ -2602,17 +2602,8 @@ def backup_content(profiles, sessions, name):
 
 
 def changes_folder(home):
-    """A new, empty folder for one comparison's copies; older ones are removed."""
-    root = td.cache_dir(home) / "changes"
-    td.private_dir(root)
-    now = time.time()
-    for old in root.iterdir():
-        try:
-            if now - old.stat().st_mtime > CHANGES_KEEP_S:
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            pass
-    return Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+    """A new, empty folder for one comparison's copies (talpy_den's)."""
+    return td.changes_folder(home)
 
 
 def chat_comparison(home, extra_dirs, session_id, profile_dir=None, turn=False):
@@ -2755,25 +2746,69 @@ def inside(path, folder):
         return False
 
 
-def open_comparison(manifest):
+def open_comparison(manifest, allow=False):
     """Open a comparison the app wrote (its manifest: what --changes --list
     gave, as changes.json in the comparison's own folder) in VS Code. The
-    manifest and its copies must be in the cache's changes folder, as the
-    VS Code extension takes them (changes.ts readComparison)."""
+    manifest must be in the cache's changes folder, and so must its copies,
+    as the VS Code extension takes them (changes.ts readComparison); an SSH
+    host's or a container's ("host": pane.py --compare made it there) names
+    its files and copies there, in a window connected to it
+    (hand_over_remote_comparison; allow: as jump_remote_vscode's)."""
     code, _ = td.vscode_app()
     if code is None:
         return False, "VS Code isn't installed: a chat's changes open in VS Code's changes view"
     root = td.cache_dir(Path.home()) / "changes"
     comparison = td.read_json(Path(manifest)) if inside(manifest, root) else None
     items = comparison.get("items") if isinstance(comparison, dict) else None
-    if not (isinstance(items, list) and items and isinstance(comparison.get("title"), str) and all(
+    host = comparison.get("host") if isinstance(comparison, dict) else None
+    import remote
+    there = isinstance(host, str) and bool(remote.HOST_NAME.match(host))
+    if not (isinstance(items, list) and items and isinstance(comparison.get("title"), str) and (host is None or there) and all(
             isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original"))
-            and inside(i["original"], root) for i in items)):
+            and (td.remote_copy(i["original"]) and i["path"].startswith("/") if there else inside(i["original"], root))
+            for i in items)):
         return False, "That isn't one of Talpy Den's comparisons (they're kept for a day)"
     if not isinstance(comparison.get("folder"), str):
         comparison["folder"] = ""
     message = f"{len(items)} changed file{'s' if len(items) != 1 else ''}"
+    if there:
+        return hand_over_remote_comparison(code, comparison, message, Path(manifest), allow)
     return hand_over_comparison(code, comparison, message, Path(manifest))
+
+
+def hand_over_remote_comparison(code, comparison, message, manifest, allow=False):
+    """A comparison of an SSH host's or a container's chat: the Talpy Den
+    extension's link to its manifest, in the VS Code window connected to it
+    (raised; opened first, in the chat's folder there, once you said yes for
+    that host or container: (None, the question) till then, as
+    jump_remote_vscode asks), whose files are the host's. The extension runs
+    here, in every window (extensionKind ui), and reads the manifest here."""
+    host = comparison["host"]
+    if not status_extension_opens_changes(code):
+        return False, f"Comparing the files {remote_where(host)} in VS Code takes the Talpy Den extension for VS Code"
+    if not shutil.which("xdg-open"):
+        return False, "xdg-open is missing; can't hand the changes to VS Code"
+    link = CHANGES_LINK + "?" + link_query({"file": str(manifest)})
+    folder = comparison["folder"]
+    prefer = os.path.basename(folder.rstrip("/"))
+    missed = "the changes weren't shown"
+    mains = vscode_connected_to(host)[0]
+    if not mains and is_container(host):  # (one on an SSH host: its window's exec runs there, out of sight)
+        import remote
+        p = remote.place(host)
+        mains = vscode_connected_to(p.host)[0] if p.host is not None else []
+    if mains:
+        open_remote_vscode_chat(host, 0, prefer=prefer, link=link, missed=missed)
+        return True, f"Comparing {message} in VS Code ({remote_label(host)})"
+    import remote
+    if not remote.vscode_allowed(host, allow):
+        return None, (f"Open VS Code attached to {remote_label(host)}? Dev Containers shares your SSH agent and Git credentials with it."
+                      if is_container(host) else
+                      f"Open VS Code connected to {host}? Its VS Code server can read your clipboard and open links here.")
+    start_app([code, "--folder-uri", remote_folder_uri(host, folder)] if folder.startswith("/")
+              else [code, "--remote", remote_authority(host)])
+    later(lambda: open_remote_vscode_chat(host, 10, prefer=prefer, link=link, missed=missed))
+    return True, f"Opening VS Code {remote_where(host)}; the changes show once it's connected"
 
 
 def hand_over_comparison(code, comparison, message, manifest=None):
@@ -3280,7 +3315,8 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --run-in-terminal LINE [--cwd DIR]   (LINE in your terminal app, then your shell; DIR: home)\n"
          "       jump.py --show-markdown PATH [--markdown-app auto|okular|browser|vscode|default]   (to read)\n"
          "       jump.py --edit-markdown PATH [--markdown-app auto|okular|browser|vscode|default]   (to change it)\n"
-         "       jump.py --open-comparison MANIFEST   (a comparison --changes --list gave, in VS Code)")
+         "       jump.py --open-comparison MANIFEST [--allow-vscode]   (a comparison --changes --list or, a host's,\n"
+         "                                     pane.py --compare gave, in VS Code)")
 
 
 def stop_on_term(signum, frame):
@@ -3625,7 +3661,9 @@ def main(argv=None):
         elif action == "--edit-markdown":
             ok, message = edit_markdown(session_id, app=markdown_choice)
         elif action == "--open-comparison":
-            ok, message = open_comparison(session_id)
+            ok, message = open_comparison(session_id, allow_vscode)
+            if ok is None:  # (a host's: no window connected to it yet, asked first)
+                ok, extra_out = False, {"ask": "vscode"}
         elif action in ("--open-memory", "--edit-memory"):
             ok, message = open_memory(Path.home(), extra, session_id, action == "--edit-memory")
         elif action == "--remote-vscode":

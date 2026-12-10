@@ -9099,6 +9099,39 @@ def images_dir(home):
     return cache_dir(home) / "images"
 
 
+# A comparison of a chat's changes (VS Code's changes view): the copies of its
+# files from before the chat, in a folder of their own under the cache's
+# changes folder, removed after a day (jump.py --changes here, pane.py
+# --compare on an SSH host or in a container, for a VS Code window connected to it)
+CHANGES_KEEP_S = 86400
+CHANGES_FILE_MAX = 50 << 20  # a file compared, at most (VS Code's diff view stops at 50 MB too)
+
+
+def changes_folder(home):
+    """A new, empty folder for one comparison's copies; older ones are removed."""
+    import shutil
+    import tempfile
+    root = cache_dir(home) / "changes"
+    private_dir(root)
+    now = time.time()
+    for old in root.iterdir():
+        try:
+            if now - old.stat().st_mtime > CHANGES_KEEP_S:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+    return Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=root))
+
+
+def remote_copy(path):
+    """Is path a comparison's copy as a host makes it (changes_folder there):
+    absolute, under a talpy-den/changes folder, with no .. in it? A
+    comparison of a host's chat names its files there (jump.py and the VS
+    Code extension open them in a window connected to it)."""
+    parts = path.split("/") if isinstance(path, str) else []
+    return path.startswith("/") and ".." not in parts and "/talpy-den/changes/" in path
+
+
 def picture_options(home, text):
     """claude's options for a chat whose task names a pasted picture: leave to
     read what's in the pictures folder, and nothing more (a Read rule, "//" an

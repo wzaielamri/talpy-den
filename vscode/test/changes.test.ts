@@ -77,3 +77,44 @@ test("the changes view gets each file before and now", async () => {
     fs.rmSync(cache, { recursive: true });
   }
 });
+
+// An SSH host's or a container's chat, compared there (pane.py --compare): its manifest here names the host, its files
+// and copies are there; opened only in a window connected to it, through that connection (jump.py raised that window
+// and handed it the link)
+test("a host's comparison opens its files through the window's connection to it, and only in such a window", async () => {
+  const { cache, root } = world();
+  const stub = vscode as unknown as typeof import("./vscode-stub");
+  const workspace = stub.workspace as unknown as { workspaceFolders: unknown };
+  const commands = vscode.commands as unknown as { executeCommand: (...a: unknown[]) => Promise<unknown> };
+  const real = commands.executeCommand;
+  const there = "/home/u/.cache/talpy-den/changes/20261210-1/0/a.py";
+  const comparison: Comparison = { title: "on lab: all changes", folder: "/srv/app", host: "lab",
+                                   items: [{ label: "a.py", path: "/srv/app/a.py", original: there, created: false, deleted: false }] };
+  const file = (name: string, c: unknown) => {
+    const f = path.join(root, "20261210-2", name);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(c));
+    return f;
+  };
+  // (its copies: in a talpy-den/changes folder there, nothing else)
+  assert.deepEqual(readComparison(file("changes.json", comparison), root), comparison);
+  for (const original of ["/etc/hostname", "/home/u/.cache/talpy-den/changes/../../../secret"])
+    assert.equal(readComparison(file("bad.json", { ...comparison, items: [{ ...comparison.items[0], original }] }), root), null, original);
+  const calls: unknown[][] = [];
+  try {
+    commands.executeCommand = async (...a: unknown[]) => void calls.push(a);
+    assert.match(await openComparison(comparison), /its files are on lab: open it from a VS Code window connected to it/);
+    assert.equal(calls.length, 0, "not in a window of this computer");
+    stub.env.remoteName = "ssh-remote";
+    workspace.workspaceFolders = [{ uri: vscode.Uri.from({ scheme: "vscode-remote", authority: "ssh-remote+lab", path: "/srv/app" }) }];
+    assert.equal(await openComparison(comparison), "");
+    const [[, , resources]] = calls as [[string, string, vscode.Uri[][]]];
+    assert.deepEqual(resources.map((r) => r.map((u) => `${u.scheme}:${u.authority}:${u.path}`)),
+                     [["vscode-remote:ssh-remote+lab:/srv/app/a.py", `vscode-remote:ssh-remote+lab:${there}`, "vscode-remote:ssh-remote+lab:/srv/app/a.py"]]);
+  } finally {
+    commands.executeCommand = real;
+    stub.env.remoteName = undefined;
+    workspace.workspaceFolders = undefined;
+    fs.rmSync(cache, { recursive: true });
+  }
+});
