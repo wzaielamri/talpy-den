@@ -222,7 +222,7 @@ class SessionTests(Fixture):
         # finished"); a record that isn't "working" (still "blocked" with your last message) or
         # that hasn't changed for minutes says nothing about now
         w = self.home / ".claude-work"
-        job = lambda state, ago: {"state": state, "tempo": "active", "detail": "tracing how  talpy\nshows agents",
+        job = lambda state, ago: {"state": state, "tempo": "active", "detail": "tracing where  week 53\ngets lost",
                                   "updatedAt": iso(self.now - ago)}
         write(w / "jobs/job3/state.json", job("working", 30))
         write(w / "jobs/job4/state.json", job("blocked", 30))
