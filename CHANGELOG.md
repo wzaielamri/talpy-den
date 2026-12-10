@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.29.1 (2026-12-10)
+
+### Highlights
+
+- **A chat's ±N opens its Review tab:** the files it changed, in Talpy Chat, with **Open all in VS Code** at the top to compare them all side by side; the To review and tests tags are gone from the dashboard.
+- **Find a Chat's headings stand out:** each kind of thing found, and each machine, is headed so it's spotted at once.
 
 ### Every change
 
