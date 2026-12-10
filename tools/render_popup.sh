@@ -33,7 +33,7 @@
 # has the render's folders too, and is ended by its pid when it's done. Nor
 # your desktop's screens: Talpy Chat's scroller asks kscreen-doctor for its
 # screen's refresh rate (code/screen_rate.py), and the render's is its own,
-# first on PATH (the owner's screen, eDP-1 at 60.03 a second, as bench.py's).
+# first on PATH (a laptop's screen, eDP-1 at 60.03 Hz, as bench.py's).
 set -euo pipefail
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/bus QT_QPA_PLATFORM=offscreen
 unset DISPLAY WAYLAND_DISPLAY

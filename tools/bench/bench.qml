@@ -330,7 +330,7 @@
         // them: per event, the finger's move in angle eighths of a degree, 12 for each pixel, and in
         // whole pixels, the rest carried), a slow touchpad drag, and the scroll bar dragged. Run with
         // Qt Quick's threaded loop (bench.py), a frame drawn about every 16 ms offscreen. The events go by
-        // a frame clock (frame n at n × 1000/60.03 ms, the owner's screen): each is given after the frame
+        // a frame clock (frame n at n × 1000/60.03 ms, a laptop's 60.03 Hz screen): each is given after the frame
         // drawn before the one it would come before, and the list's place is read after each frame drawn,
         // so every frame's place is what that frame showed, whatever the offscreen computer's own pace
         readonly property real frameMs: 1000 / 60.03

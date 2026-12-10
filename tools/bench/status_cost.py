@@ -5,7 +5,7 @@ caches kept between them), each one's CPU measured.
 
     python3 -I tools/bench/status_cost.py HOME [--checks N] [--profile]
 
-HOME is the home folder the checks read: a made-up one (fake_chats.py HOME --many 1200: the owner's scale) or your
+HOME is the home folder the checks read: a made-up one (fake_chats.py HOME --many 1200: a large home's scale) or your
 own. It prints each check's CPU in ms (time.process_time: this process's, its threads' too), the median after the
 first five (the worker's caches and the cache folder's files are filled by then: the cost of a check where nothing
 changed), and with --profile, cProfile's top 25 by cumulative time over as many checks again (after the timed ones:

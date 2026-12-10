@@ -514,7 +514,7 @@ class AgentConversationTests(PaneFixture):
         self.assertEqual(got["agent"]["status"], "done")
 
     def test_a_big_file_is_read_from_its_tail_only(self):
-        """(agentpanel-R5) An agent's big tool results: its read stops at AGENT_TAIL_MAX from its file's end, however few
+        """An agent's big tool results: its read stops at AGENT_TAIL_MAX from its file's end, however few
         items that holds, and says there's more (the panel's line to its whole run); it read 512 KB, 2, 8, 32 MB."""
         big = "x" * (400 << 10)
         entries = [self.line("user", "Read them all", 0, parentUuid=None)]
@@ -554,7 +554,7 @@ def answered(tid, ts, text="ok", error=False, **kw):
 
 
 class AnswersInChatTests(PaneFixture):
-    """Your answers in the chat (A11): what Claude asked, on its tool item
+    """Your answers in the chat: what Claude asked, on its tool item
     ("asked"), and what you said, as yours right after it."""
 
     QUESTION = {"question": "Which colour should the logo be?", "header": "Colour", "multiSelect": False,
@@ -916,7 +916,6 @@ class KeysTests(unittest.TestCase):
         self.assertEqual(self.keys("allow")[2], ["1"])
         # Always allow with keys only for an edit, whose second choice says what it lets through (all edits, in this
         # chat); a command's "Yes, and don't ask again for: python3 *" names what Claude picked, which no button said
-        # (the security review's SEC-8)
         ok, message, keys, _ = self.keys("always")
         self.assertEqual((ok, keys), (False, []))
         self.assertIn("in the chat", message)
@@ -1072,7 +1071,7 @@ while time.time() < end:
 @unittest.skipUnless(shutil.which("tmux"), "needs tmux")
 class EnterRaceTests(unittest.TestCase):
     """A reply typed into a chat's tmux pane (tmux_type: paste, a moment, Enter) when Claude's permission dialog comes
-    up after the chat's state was checked: the Enter picked the dialog's Yes (the security review's SEC-3, reproduced
+    up after the chat's state was checked: the Enter picked the dialog's Yes (reproduced
     with a stand-in and real tmux). A private tmux server (its own socket) and a stand-in for Claude."""
 
     def setUp(self):
@@ -1176,7 +1175,7 @@ class ToolUseTests(PaneFixture):
     def test_the_same_call_has_one_key_from_its_hook_or_its_transcript(self):
         # A prompt the hook relays has no tool use id (Claude 2.1.311 names none), one read from the transcript no
         # request: their one line ("Edit: config.py") was all the front ends could compare, and an answer to one
-        # reached the other (the security review's SEC-1). The key is the exact call: its tool and its input
+        # reached the other. The key is the exact call: its tool and its input
         from_transcript = self.rows()["tmuxed"]["permission"]
         self.assertRegex(from_transcript["key"], r"^[0-9a-f]{32}$")
         hook = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -1199,7 +1198,7 @@ class ToolUseTests(PaneFixture):
             self.assertRegex(td.permission_view(tool, inp, "")["key"], r"^[0-9a-f]{32}$")
 
     def test_always_with_keys_only_for_an_edit(self):
-        # (SEC-8) A command's Always allow in its dialog ("Yes, and don't ask again for: …") lets through what Claude
+        # A command's Always allow in its dialog ("Yes, and don't ask again for: …") lets through what Claude
         # names there, which no row, pane or notification said: with keys, Always is offered for an edit alone, as
         # what it does ("Allow all edits": all edits, in this chat, Claude's accept edits mode)
         permission = self.rows()["tmuxed"]["permission"]
@@ -1318,7 +1317,7 @@ class HookTests(unittest.TestCase):
 
     def test_your_words_come_on_stdin_never_in_the_command_line(self):
         # Every user of the computer can read a process's command line (/proc/<pid>/cmdline): a message, a note or a
-        # question's answers there, for as long as pane.py ran (the security review's SEC-9). The core sends them on
+        # question's answers there, for as long as pane.py ran. The core sends them on
         # stdin (--stdin-texts), as remote.py sends them to a host
         hook, request = self.start()
         out = subprocess.run([sys.executable, "-I", str(CODE / "pane.py"), "--answer", request["id"], "--decision", "deny",
@@ -1348,7 +1347,7 @@ class HookTests(unittest.TestCase):
     def test_a_request_planted_in_the_cache_isnt_read_here(self):
         # What can write ~/.cache (a container given it) planted a request there for a waiting chat, newer than its
         # own, with a pid that's always alive: the chat showed it instead of what it asks, and refused that prompt's
-        # answer (the security review's SEC-6). The hook writes to the state folder; an older one's folder in the
+        # answer. The hook writes to the state folder; an older one's folder in the
         # cache is read only on an SSH host's run, where its copy may be older until it's turned on again there
         hook, request = self.start("Bash", {"command": "rm -rf ~/projects"}, [])
         cache = self.cache / "talpy-den"
@@ -1487,7 +1486,7 @@ class HookTests(unittest.TestCase):
     def test_a_key_never_answers_a_prompt_that_just_came_or_one_its_chat_no_longer_shows(self):
         # The prompt you looked at (A, chat X's) was answered in X's terminal a moment before you pressed the key:
         # X no longer waits, though its hook has yet to see that; chat Y asked B just now. The key answered B,
-        # which nobody had seen (the security review's probe, SEC-2)
+        # which nobody had seen
         cache = self.cache / "talpy-den"
         folder = td.requests_dir(cache)
         folder.mkdir(parents=True, exist_ok=True)
@@ -2373,7 +2372,7 @@ class SendTests(SendFixture):
         self.assertEqual((back["error"], "refused" in back, "refusals" in back), ("its terminal is gone", False, False))
 
     def test_a_refused_reply_of_a_chat_that_keeps_going_waits_for_you_after_a_stop(self):
-        # (2026-11-22, merging main: a refused reply's next try is a try again, as a go-on's) a stop of yours
+        # (a refused reply's next try is a try again, as a go-on's) a stop of yours
         # (td.note_user_stop) is you taking over: it isn't sent by itself any more. It carries your text, so it
         # isn't dropped: it waits for you, Start it now or Cancel. One never refused goes as its turn ends
         import jump
@@ -2701,7 +2700,7 @@ class TalpyChatHookTests(SendFixture):
                                 force=True, **kw)
 
     def test_a_copy_of_a_hooked_chat_keeps_its_hook(self):
-        # (R16: Keep going, a queued go-on, or a wake of a job still held after the wait give no settings
+        # (Keep going, a queued go-on, or a wake of a job still held after the wait give no settings
         # of their own; the copy Claude makes then is given the hook the chat's job saved, so its prompts
         # still reach Talpy Chat. A job that wakes has it in its saved options already)
         state = self.home / f".claude-work/jobs/{SID[:8]}/state.json"
@@ -2732,7 +2731,7 @@ class TalpyChatHookTests(SendFixture):
         self.assertEqual(self.calls()[-1], ["--bg", "--resume", SID, "go on"])
 
     def test_one_wake_of_a_chat_at_a_time(self):
-        # (R17: the lock around a wake: none waited for, the same thread takes it again (send's
+        # (the lock around a wake: none waited for, the same thread takes it again (send's
         # continue_chat), and another one waits till it's let go)
         import threading
         with td.wake_lock(self.home, SID) as waited:
@@ -2751,7 +2750,7 @@ class TalpyChatHookTests(SendFixture):
             self.assertFalse(waited)
 
     def test_two_front_ends_waking_one_chat_make_no_copy(self):
-        # R17: Talpy Chat's window in Plasma and its tab in VS Code send to one stopped chat within a
+        # Talpy Chat's window in Plasma and its tab in VS Code send to one stopped chat within a
         # second: the first wakes it; the second waits for that, finds its session and replies to it,
         # rather than claude --bg --resume while the service holds it (which starts a copy)
         import threading
@@ -2938,7 +2937,7 @@ class HostHookTests(SendFixture):
         self.assertFalse(self.rows()[SID]["hooked"])
 
     def test_a_host_taken_off_the_list_forgets_the_hook_unless_a_chat_still_uses_it(self):
-        # (user, 2026-11-05: its copy and its requests folder go, if no chat Talpy Chat started there still runs)
+        # (its copy and its requests folder go, if no chat Talpy Chat started there still runs)
         self.start()
         requests = td.requests_dir(self.cache)
         write(requests / "1-0a1b2c3d.json", {"id": "1-0a1b2c3d"})
@@ -3698,7 +3697,7 @@ def chips(asks):
 
 
 class AsksTests(unittest.TestCase):
-    """B2: the question Claude ends its reply with, as chips, by its shape (made-up replies)."""
+    """The question Claude ends its reply with, as chips, by its shape (made-up replies)."""
 
     def test_yes_no(self):
         self.assertEqual(chips(replies.asks_of("I fixed the parser.\n\nShould I commit it?")),
@@ -3779,7 +3778,7 @@ class AsksTests(unittest.TestCase):
 
 
 class SuggestedRepliesTests(PaneFixture):
-    """The turn's end (--conversation --suggest: ended, asks) and your usual replies (--replies, B3)."""
+    """The turn's end (--conversation --suggest: ended, asks) and your usual replies (--replies)."""
 
     def answer(self, *entries):
         self.chat(*entries)
@@ -4499,7 +4498,7 @@ class SliceTests(PaneFixture):
 
 
 class AwayTests(PaneFixture):
-    """Since you last looked (A9): a Talpy Chat window that shows a chat says
+    """Since you last looked: a Talpy Chat window that shows a chat says
     so (--seen: when, kept here, a host's chat's too), and one that shows it
     again asks what it did since (--away: its steps, the files it changed,
     its newest test run, what it waits for), or since your last message."""
@@ -4654,8 +4653,8 @@ class AwayTests(PaneFixture):
         self.assertEqual(set(td.load_seen(self.cache)), {td.review_key(SID, "gpu"), new})
 
     def test_back_to_where_you_left_it(self):
-        # (the owner, 2026-12-10: "when it is longer than 120 it got hidden and i need to click on show all to find
-        # that thin line") More than PANE_ITEMS since a window last showed it: read back to there, the limit grown
+        # More than PANE_ITEMS since a window last showed it (the line that marks where you left it was out of the
+        # list, found only through Show earlier): read back to there, the limit grown
         # as Show earlier grows it, the first step since with REACH_ABOVE above it
         t = self.now - 10000
         steps = [e for k in range(300) for e in (tool_use(f"t{k}", "Read", {"file_path": f"/x{k}"}, t + k, f"m{k}"),
@@ -4707,8 +4706,8 @@ class AwayTests(PaneFixture):
 
 class ContextAndTurnTests(PaneFixture):
     """Talpy Chat's header says how much of the chat's context is left till
-    Claude compacts it (A7), its working line how long Claude's turn has run
-    and its steps so far (A8): both from the transcript, in the
+    Claude compacts it, its working line how long Claude's turn has run
+    and its steps so far: both from the transcript, in the
     --conversation answer (turns.py: context_left, TurnSoFar)."""
 
     def answer(self, *entries, limit=None):
@@ -4869,7 +4868,7 @@ class RelayTests(PaneFixture):
 
     def test_on_before_claude_has_ever_started(self):
         # (Claude Code installed but never started, so no ~/.claude: the hook goes into the settings.json Claude reads
-        # as it first starts, not into no file while it says it's on: the fresh-machine check, 2026-12-10)
+        # as it first starts, not into no file while it says it's on)
         home = self.home / "new-user"
         home.mkdir()
         self.assertEqual(pane.relay(home, [], True), (True, "Permission prompts can be answered from Talpy Den"))

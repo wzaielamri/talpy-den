@@ -123,7 +123,7 @@ jobs:
         working-directory: app
         run: npm ci --ignore-scripts && node node_modules/electron/install.js
       # (CI only: ubuntu-latest's AppArmor restricts unprivileged user namespaces, and Electron's sandbox would abort
-      # with "No usable sandbox"; the deb's AppArmor profile is release 4's)
+      # with "No usable sandbox"; the deb's AppArmor profile is for the installed app, as the deb job below checks)
       - name: Let Electron's sandbox use user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run check

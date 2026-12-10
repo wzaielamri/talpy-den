@@ -240,7 +240,7 @@ class LimitStopTests(unittest.TestCase):
             self.assertEqual((s["over"], s["resetsAt"]), (False, resets), (pct, read))
 
     def test_a_new_window_that_started_after_the_stop(self):
-        # (2026-11-22, the review) an early reset can start a new window, whose reset isn't the one
+        # an early reset can start a new window, whose reset isn't the one
         # Claude noted: it's over then, for a chat that runs on this account only
         week = self.NOW + 3 * 86400_000
         stop = dict(self.stop(self.NOW - 7200_000, window="seven_day"), resets=week)
@@ -778,7 +778,7 @@ class FindRepliesTests(Fixture):
         self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 3)
 
     def test_the_cache_of_a_chat_found_directly_stays(self):
-        # (2026-12-09 review F1) a chat the first search finds isn't read, but its text isn't gone either
+        # a chat the first search finds isn't read, but its text isn't gone either
         self.find("nothing like this")
         self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 4)
         self.find("linker")   # (ggg: in your prompt)
@@ -786,14 +786,14 @@ class FindRepliesTests(Fixture):
         self.assertEqual(len(list((self.cache / "find-replies").glob("*.txt"))), 4)
 
     def test_only_your_user_can_read_the_replies_text(self):
-        # (F11) as the other caches of chats' text
+        # (as the other caches of chats' text)
         self.find("nothing like this")
         folder = self.cache / "find-replies"
         self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
         self.assertEqual({f.stat().st_mode & 0o777 for f in folder.glob("*.txt")}, {0o600})
 
     def test_a_copy_of_a_chat_found_directly_isnt_listed_again(self):
-        # (F5) Claude moved old1 to the background under a new id, new1: the same entries, then more; your prompt in
+        # Claude moved old1 to the background under a new id, new1: the same entries, then more; your prompt in
         # history.jsonl is old1's
         entries = [{**prompt("rotate the signing key", self.t + 40, cwd="/srv/k"), "uuid": "first-1"},
                    reply("I rotated the signing key and updated the docs.", self.t + 41, cwd="/srv/k")]
@@ -806,14 +806,14 @@ class FindRepliesTests(Fixture):
         self.assertEqual(self.ids("signing key"), [], "and not the other in Claude's replies")
 
     def test_claude_codes_error_entries_arent_replies(self):
-        # (F6) a usage limit's or an overloaded API's entry: Talpy Chat shows it as a note
+        # a usage limit's or an overloaded API's entry: Talpy Chat shows it as a note
         with open(self.w / "projects/-d/ddd.jsonl", "a") as f:
             f.write(lines({"type": "assistant", "timestamp": iso(self.t + 70), "isApiErrorMessage": True, "uuid": "err-entry",
                            "message": {"id": "err", "role": "assistant", "content": [{"type": "text", "text": "You've hit your limit"}]}}))
         self.assertEqual(self.ids("hit your limit"), [])
 
     def test_the_words_as_typed_shown_in_the_match(self):
-        # (F7) the reply ranked first for the phrase shows it, not just the first of its words
+        # the reply ranked first for the phrase shows it, not just the first of its words
         write(self.w / "projects/-d/ddd.jsonl", lines(
             prompt("fix the build", self.t, cwd="/srv/app"),
             reply("The token is cached. " + "Filler words here. " * 12 + "Then the auth token refresh runs.", self.t + 1, cwd="/srv/app")))
@@ -821,7 +821,7 @@ class FindRepliesTests(Fixture):
         self.assertIn("auth token", ddd["match"])
 
     def test_a_key_talpy_chat_cant_go_to_is_left_out(self):
-        # (F15) only keys the core's reach takes
+        # only keys the core's reach takes
         write(self.w / "projects/-d/ddd.jsonl", lines(
             prompt("fix the build", self.t, cwd="/srv/app"),
             reply("The zlib headers are gone.", self.t + 1, msg_id="m 1\x1fodd", cwd="/srv/app")))
@@ -829,7 +829,7 @@ class FindRepliesTests(Fixture):
         self.assertEqual([(c["sessionId"], c["replyKey"]) for c in ddd], [("ddd", "")])
 
     def test_out_of_time_what_was_read_still_counts_and_the_next_search_goes_on(self):
-        # (F4) a first search of a long history: what it read by its budget, "partial"; nothing pruned then
+        # a first search of a long history: what it read by its budget, "partial"; nothing pruned then
         found = td.find_replies(self.home, self.cache, [], "linker release", budget=0)
         self.assertEqual((found["results"], found.get("partial")), ([], True))
         self.assertEqual(list((self.cache / "find-replies").glob("*.txt")), [])
@@ -840,14 +840,14 @@ class FindRepliesTests(Fixture):
         self.assertEqual(([c["sessionId"] for c in found["results"]], found["partial"]), (["fff", "ddd"], True))
 
     def test_stopped_when_nobody_waits_for_the_answer(self):
-        # (F4) an SSH host's python3 whose ssh ended (you typed on, or closed Find a Chat): it reads no more
+        # an SSH host's python3 whose ssh ended (you typed on, or closed Find a Chat): it reads no more
         with mock.patch.object(td, "reader_gone", return_value=True):
             found = td.find_replies(self.home, self.cache, [], "linker")
         self.assertEqual((found["results"], found["partial"]), ([], True))
         self.assertEqual(list((self.cache / "find-replies").glob("*.txt")), [])
 
     def test_one_search_reads_at_a_time(self):
-        # (F4) a search still reading (an older one on a host, till it sees nobody waits): the next one waits for it,
+        # a search still reading (an older one on a host, till it sees nobody waits): the next one waits for it,
         # and out of time, searches what's kept
         folder = self.cache / "find-replies"
         folder.mkdir(parents=True)
@@ -872,7 +872,7 @@ class FindRepliesTests(Fixture):
         answer = json.loads(out.getvalue().split(td.REMOTE_MARK)[1])
         self.assertEqual([c["sessionId"] for c in answer["results"]], ["eee"])
         self.assertIn("--resume eee", answer["results"][0]["openCommand"])
-        # (F16) "-": the words on stdin, not in the process list
+        # "-": the words on stdin, not in the process list
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(td.Path, "home", return_value=self.home), \
                 mock.patch.object(td, "cache_dir", return_value=self.cache), mock.patch.object(td.sys, "stdin", io.StringIO("crashed\n")):
@@ -2075,7 +2075,7 @@ class GoOnWaitsTests(TaskFixture):
         self.assertTrue(self.log_lines()[1].endswith(answer["message"]))
 
     def test_start_it_now_ends_what_it_waits_for_at_once_and_says_so(self):
-        # "yes end it and say that" (2026-11-01): Start it now on a go-on
+        # Start it now on a go-on
         # that waits for its chat's background commands doesn't wait on
         (task,) = td.load_queue(self.cache_root())
         self.assertTrue(self.queue("--start-queued", task["id"])["waits"])
@@ -2266,7 +2266,7 @@ class BackgroundServiceTests(TaskFixture):
     """A background session at its usage limit takes the go-on in where it
     is, through Claude's background service (the way `claude agents`
     answers one): never stopped, so a terminal that shows it (claude attach)
-    stays on it, and no copy of the chat. The user's report of 2026-11-02:
+    stays on it, and no copy of the chat. Seen on 2026-11-02:
     at the reset, the go-on stopped the session (claude stop) and the
     terminal attached to it said "Session 06682d7c has exited."; the claude
     --bg --resume that followed, 0.4 s later, came while the service still
@@ -2399,8 +2399,7 @@ class BackgroundServiceTests(TaskFixture):
 class KeepGoingTests(TaskFixture):
     """A chat that keeps going: after every usage limit that stops it, it
     goes on by itself (look_after_kept queues each go-on), until you switch
-    Keep going off (2026-11-22, the user: it resets every time, not only
-    once)."""
+    Keep going off."""
 
     SID = ContinueAfterResetTests.SID
     queue, cache_root = QueueTests.queue, QueueTests.cache_root
@@ -2678,7 +2677,7 @@ class KeepGoingTests(TaskFixture):
         self.assertEqual(len((self.cache_root() / "go-on.log").read_text().splitlines()), 1)
 
     def test_a_reading_that_isnt_far_below_the_limit_doesnt_start_it(self):
-        # (2026-11-22, the review: four stops at 93%, each read after its stop, each went on at once into the
+        # (four stops at 93%, each read after its stop, each went on at once into the
         # limit) a window counts as reset early only below half; and a go-on that one started that hits
         # that window again within KEEP_TAKE_MS waits for the reset Claude noted
         reset = self.now_ms + 3600_000
@@ -2704,7 +2703,7 @@ class KeepGoingTests(TaskFixture):
                          self.now_ms + td.KEEP_TAKE_MS + 200_000)
 
     def test_one_copy_looks_after_them_at_a_time_and_the_lower_cap_wins(self):
-        # (2026-11-22, the review: Plasma's copy and VS Code's window both looked after them) a copy that
+        # (Plasma's copy and VS Code's window both looked after them) a copy that
         # looked within 20 s keeps it; a copy with a lower usage cap takes over, and what its cap holds stays held
         self.say(self.limit(self.now - 60))
         td.keep_chat(self.cache_root(), ".claude-work", self.SID, "Fix it", str(self.folder), now_ms=self.now_ms - 120_000)
@@ -2782,7 +2781,7 @@ class KeepGoingTests(TaskFixture):
         return td.load_keep(self.cache_root())["capped"]
 
     def test_a_noisy_reading_doesnt_release_the_cap(self):
-        # (2026-11-22, the final check: readings went 88, 83, 88 within 5 s; with a cap of 85 the 83 released
+        # (readings went 88, 83, 88 within 5 s; with a cap of 85 the 83 released
         # the hold, and the next 88 stopped the chat again, one you had started after the cap)
         rows = [{"sessionId": "busy1", "chatId": "busy1", "pid": 4242, "state": "working", "kind": "interactive"}]
         stopped = []
@@ -2792,7 +2791,7 @@ class KeepGoingTests(TaskFixture):
         self.assertEqual(stopped, ["busy1"], "stopped once")
 
     def test_a_hold_ends_when_its_window_really_reset_or_its_cap_changed(self):
-        # (2026-11-22, the final check) any copy that looks releases a hold once its window has really reset:
+        # any copy that looks releases a hold once its window has really reset:
         # read as reset, another window (another resetsAt), or below half in a reading newer than the hold
         self.assertEqual(len(self.capped_look(self.now_ms, "vscode:b", 40, 60, read=self.now_ms)), 1)
         # the copy that set it is gone (VS Code closed): Plasma's, with no cap, looks 30 s later
@@ -2882,8 +2881,7 @@ def tool_result(tid, ts, error=False):
 
 
 class KeepGoingOnHostsTests(TaskFixture):
-    """(2026-11-02, the user: Keep going on SSH hosts and in containers too)
-    A chat of an SSH host or a container that keeps going is kept here, with
+    """A chat of an SSH host or a container that keeps going is kept here, with
     its host, and goes on from here over ssh, as its queued go-on does. The
     host's status run keeps it listed and says how it stands (--kept-chats:
     keptTurns); the engine here judges it from that host's last answer (as
@@ -3064,7 +3062,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         return json.loads(out.getvalue())
 
     def test_a_stop_command_there_is_noted_once_it_landed(self):
-        # (2026-11-22, the final check) Plasma noted the stop beside the stop command (jump.py --user-stopped),
+        # Plasma noted the stop beside the stop command (jump.py --user-stopped),
         # before it landed there: a step written meanwhile read as a turn that broke off, tried again 5 minutes
         # later; and a stop that failed was noted too. remote.py --run --kept notes it once the command ran
         import remote
@@ -3087,7 +3085,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.assertFalse("--user-stopped" in stop)
 
     def test_gnome_names_the_chat_that_keeps_going_when_it_stops_one(self):
-        # (2026-11-22, the final check: GNOME's stops weren't noted) its logic.js keptArgs: gnome/tests/test_logic.js
+        # (GNOME's stops weren't noted) its logic.js keptArgs: gnome/tests/test_logic.js
         ext = Path(__file__).resolve().parent.parent / "gnome/extension"
         indicator, row = (ext / "indicator.js").read_text(), (ext / "ui/sessionRow.js").read_text()
         for name in ("async stopSession(", "async interruptSession(", "remoteStop(", "remoteEnd(", "remoteInterrupt(",
@@ -3177,7 +3175,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.assertEqual([(k["chat"], k["host"]) for k in self.kept()], [(self.SID, "lab")])
 
     def test_a_go_on_that_couldnt_reach_its_host_starts_once_that_answers_again(self):
-        # (2026-11-02, the user: disconnected, does it still go on?) Not while the host can't be
+        # Its host disconnected: it doesn't go on while the host can't be
         # reached; then it does by itself. One the host refused waits for you, as before.
         import remote
         self.keep()
@@ -3238,7 +3236,7 @@ class KeepGoingOnHostsTests(TaskFixture):
         self.assertTrue("root.keptChat(queuedLine.task.chat, queuedLine.task.host) !== null" in group)
 
     def test_both_uis_say_it_goes_on_after_every_limit_until_you_switch_it_off(self):
-        # (2026-11-22, the user: it resets every time, not only once) Nothing says a turn that ends by
+        # Nothing says a turn that ends by
         # itself ends it, the row's actions show it keeps going (a switch that's on), and the one-off
         # go-on says it's once
         top = Path(__file__).resolve().parent.parent
@@ -3259,14 +3257,14 @@ class KeepGoingOnHostsTests(TaskFixture):
                         'i18n("It keeps going after usage limits. Stop alone leaves that on: it goes on again only after '
                         'its next usage limit.")'):
             self.assertTrue(snippet in row, snippet[:60])
-        # (VS Code's: the row's switch and Go on at… are its ⋯ menu's since Task 17b, shared/chatMenu.ts)
+        # (VS Code's: the row's switch and Go on at… are its ⋯ menu's, shared/chatMenu.ts)
         menu = (top / "core/src/shared/chatMenu.ts").read_text()
         for snippet in ('id: "keepGoing" as const, label: "Keep going after limits", toggle: true, on: f.keep === "on", act: { act: "keepGoing" as const, on: f.keep !== "on" },',
                         "`Continue once when the limit resets\\n", "until you turn this off"):
             self.assertTrue(snippet in menu, snippet[:60])
 
     def test_plasma_checks_an_unseen_host_with_only_idle_kept_chats_less_often(self):
-        # (2026-11-22, the review; as VS Code's unseenQuiet) every 5 minutes, until something is queued for it
+        # (as VS Code's unseenQuiet) every 5 minutes, until something is queued for it
         # or one of its chats that keep going works there
         main = (Path(__file__).resolve().parent.parent / "package/contents/ui/main.qml").read_text()
         want = main[main.index("    function wantHosts() {"):][:2400]
@@ -3345,8 +3343,7 @@ class KeepGoingOnHostsTests(TaskFixture):
 
 
 class GoOnSoonerTests(TaskFixture):
-    """(2026-11-22, the user: keep going is somehow not working) A chat that
-    keeps going waited for a weekly limit that Claude said reset in three
+    """A chat that keeps going waited for a weekly limit that Claude said reset in three
     days. The account's weekly window reset within the hour, and a later stop
     on a 5-hour limit that reset at 02:00 didn't move its go-on either: one
     go-on per chat, and the old one won. Each status run of the copy that

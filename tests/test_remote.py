@@ -1056,7 +1056,7 @@ class XzProgramTests(FakeSSH):
         self.assertEqual((r.returncode, len(self.calls())), (1, 3), "a script's own words aren't python3's")
 
     def test_a_host_whose_lzma_is_there_but_broken_says_so_too(self):
-        # (review: _lzma there whose liblzma.so is missing: found, then its import fails, before anything ran)
+        # (_lzma there whose liblzma.so is missing: found, then its import fails, before anything ran)
         shim = Path(self.tmp.name) / "broken-lzma"
         (shim / "mods").mkdir(parents=True)
         (shim / "mods/_lzma.py").write_text("raise ImportError('liblzma.so.5: cannot open shared object file')\n")
@@ -1070,7 +1070,7 @@ class XzProgramTests(FakeSSH):
         self.assertEqual([c["stdin"][:6] == b"\xfd7zXZ\x00" for c in seen], [True, False], "xz, then zlib")
 
     def test_a_copy_kept_here_is_never_unpacked_past_its_size(self):
-        # (review: one that unpacks to far more, a bomb, was unpacked whole to be checked)
+        # (one that unpacks to far more, a bomb, was unpacked whole to be checked)
         body = remote.host_script()[len(remote.PYTHON_CHECK):]
         key = __import__("hashlib").sha256(body.encode()).hexdigest()
         folder = Path(self.env["XDG_CACHE_HOME"]) / "talpy-den/packed"
@@ -1225,7 +1225,7 @@ class HostTaskTests(TwoAccountHost):
         self.assertIn(f"--resume {self.CHAT}", found["openCommand"])
         self.assertNotIn("gizmo", self.calls()[-1][1])
         self.assertEqual(remote.find_replies("lab", "nothing like this")["results"], [])
-        # (2026-12-09 review F16) "-": the words on stdin here too, for both searches
+        # "-": the words on stdin here too, for both searches
         for action in ("--find", "--find-replies"):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), mock.patch.object(remote.sys, "stdin", io.StringIO("gizmo flaky\n")):
@@ -1652,7 +1652,7 @@ class HostWatchTests(FakeSSH):
     CHAT = "0a1b2c3d-4e5f-4061-8a7b-9c0d1e2f3a4b"
 
     def test_the_line_plasma_builds_runs(self):
-        # (review, 2026-11-22) Hub put --chats before --as, which remote.py refused (its usage): every run of a
+        # Hub put --chats before --as, which remote.py refused (its usage): every run of a
         # window's host's watcher failed. The line as Plasma's own code builds it, run as Plasma runs it (a shell)
         marker = Path(self.tmp.name) / "PWNED"
         hostile = "a;touch %s;b" % marker
@@ -1691,7 +1691,7 @@ class HostWatchTests(FakeSSH):
                 remote.main(["--watch", "lab", *args])
 
     def test_what_a_run_told_of_other_chats_stays(self):
-        # (review: a run for the chats before answered after the run for the chats now, and its stamps replaced
+        # (a run for the chats before answered after the run for the chats now, and its stamps replaced
         # theirs: the next run took a window's chat as new)
         kept = remote.watch_told("lab", "x")
         kept.parent.mkdir(parents=True)

@@ -2193,7 +2193,7 @@ class GrantedTests(Projects):
         self.assertTrue((self.home / ".claude-work/settings.json").is_symlink())
 
     def test_a_rule_of_quotes_backslashes_and_bars_is_revoked_as_it_is(self):
-        # (2026-12-09: the owner's, a chat's approved grep)
+        # (a real chat's approved grep)
         rule = "Bash(grep -n -E '\\\\$64\\\\$|64 units|64-dim|128' content/split.tex content/background.tex)"
         data = json.loads(self.settings.read_text())
         data["permissions"]["allow"].append(rule)

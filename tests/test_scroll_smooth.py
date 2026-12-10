@@ -491,9 +491,9 @@ class ItsClockTests(unittest.TestCase):
             self.assertNotIn("rateRunner", body, fn)
 
     def test_a_window_that_draws_no_frame_is_looked_at_twice(self):
-        # (no frame in 100 ms: a frame asked for, a second look two frames later; only then the motion ends. Round 4
-        # took a watch that fired late for a stall, and one on time for a window that stopped drawing: a stall of
-        # 110 to 140 ms ended in a jump to the end, freeze2.py)
+        # (no frame in 100 ms: a frame asked for, a second look two frames later; only then the motion ends. An
+        # earlier scroller took a watch that fired late for a stall, and one on time for a window that stopped
+        # drawing: a stall of 110 to 140 ms ended in a jump to the end)
         ws = re.sub(r"//.*", "", (UI / "WheelScroll.qml").read_text())
         watch = ws[ws.index("property Timer watch: Timer {"):]
         watch = watch[:watch.index("\n    }\n")]
@@ -599,8 +599,8 @@ class AStepEachFrameBesideOtherWindowsTests(Retried, unittest.TestCase):
     """Run as plasmashell shows it, beside other windows (its panel, its desktop): Qt's threaded loop then steps
     its animations on a timer of its own (int(1000 / the screen's rate) ms: 16 at 60.03 a second), not once a
     frame (qsgthreadedrenderloop.cpp, startOrStopAnimationTimer: exposedWindows == 1), so a FrameAnimation's steps
-    and the frames drift apart and about every 0.4 s a frame draws two steps (Talpy Chat's scroller till
-    round 3: 19, 38, 19 in a touchpad's stream). The scroller steps on the window's own frames: one step a
+    and the frames drift apart and about every 0.4 s a frame draws two steps (Talpy Chat's earlier
+    scroller: 19, 38, 19 in a touchpad's stream). The scroller steps on the window's own frames: one step a
     frame drawn."""
     windows = 2
     runs_of = LONG_RUNS
@@ -639,7 +639,7 @@ class AMotionFromRestTests(Retried, unittest.TestCase):
     runs_of = FROM_REST
 
     def test_each_of_its_first_frames_goes_a_frame(self):
-        # (round 4: 14, 11, 1 … 4 with the vsync 3 to 9 ms after the event; a frame's way each: 14, 11, 10)
+        # (an earlier scroller: 14, 11, 1 … 4 with the vsync 3 to 9 ms after the event; a frame's way each: 14, 11, 10)
         def check(runs):
             for label in [r["label"] for r in FROM_REST[1:]]:
                 steps = runs[label]["steps"]
@@ -680,7 +680,7 @@ GONE = [RUNS[0],
 class AMotionItsWindowStopsDrawingTests(Retried, unittest.TestCase):
     """Its window hidden or minimized mid-motion draws no frame, so no step comes: the motion ends at once
     where it was going (in whole pixels), nothing of it stays on, and showing the window again moves
-    nothing (round 3's held it, moving, and jumped 21 px on show)."""
+    nothing (an earlier scroller held it, moving, and jumped 21 px on show)."""
     runs_of = GONE
 
     def test_it_ends_where_it_was_going_and_nothing_stays_on(self):
@@ -703,7 +703,7 @@ class AMotionItsWindowStopsDrawingTests(Retried, unittest.TestCase):
         self.retried(check)
 
 
-# (a fast glide, its GUI thread frozen mid-way for 90 to 250 ms: freeze2.py, review round 5)
+# (a fast glide, its GUI thread frozen mid-way for 90 to 250 ms)
 FREEZES = (90, 110, 120, 130, 140, 150, 200, 250)
 FROZEN = [GONE[0]] + [{"label": f"fast glide, frozen {ms}", "events": touchpad(125, 400, 300) + [[360, "freeze", ms, 0]]}
                       for ms in FREEZES]
@@ -714,8 +714,8 @@ class AFrozenEventLoopTests(Retried, unittest.TestCase):
     """Plasmashell's GUI thread stalls now and then (loading chats, other widgets): no frame comes, but its timers
     don't run either. A glide frozen 90 to 250 ms mid-way goes on to where it was going over the frames after, the
     first three frames' way at most, as after missed frames, not in one jump there: its watch, firing late after
-    the stall, asks for a frame and looks again; the frame comes (round 4 took a watch 110 to 140 ms late for a
-    window that stopped drawing and jumped 185-205 px to the end; and a step of 91 then 3)."""
+    the stall, asks for a frame and looks again; the frame comes (an earlier scroller took a watch 110 to 140 ms
+    late for a window that stopped drawing and jumped 185-205 px to the end; and a step of 91 then 3)."""
     runs_of = FROZEN
 
     def test_it_goes_on_after_the_freeze(self):
@@ -740,7 +740,7 @@ class AFrozenEventLoopTests(Retried, unittest.TestCase):
         self.retried(check)
 
 
-# (a touchpad's swipe, 125 moves a second at 400 px/s, its GUI thread frozen at 200 ms for 200 to 300 ms: stream3.py)
+# (a touchpad's swipe, 125 moves a second at 400 px/s, its GUI thread frozen at 200 ms for 200 to 300 ms)
 STALLS = (200, 250, 300)
 SWIPES = [GONE[0], {"label": "swipe", "start": 6001, "events": touchpad(125, 400, 600)}] + \
          [{"label": f"swipe, frozen {ms}", "start": 6002 + k, "events": sorted(touchpad(125, 400, 600) + [[200, "freeze", ms, 0]],
@@ -750,7 +750,7 @@ SWIPES = [GONE[0], {"label": "swipe", "start": 6001, "events": touchpad(125, 400
 @NEEDS_QT
 class AStallMidSwipeTests(Retried, unittest.TestCase):
     """The moves that came while the GUI thread was frozen come together after it. Counted against the frames'
-    time they made a pace twice the fingers' and more (round 4: 80-98 px a frame after, the swipe ending
+    time they made a pace twice the fingers' and more (an earlier scroller: 80-98 px a frame after, the swipe ending
     180-660 px past where they took it: 1895-2382 px, 1706 unfrozen). Its pace isn't counted from them, and
     those its first frame after doesn't show are kept as more of a lag: it goes on at the fingers' pace."""
     runs_of = SWIPES

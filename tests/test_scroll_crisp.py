@@ -21,7 +21,6 @@ text by the same whole pixels, its text as sharp, at device scale 1, 1.25 and
 side questions take the page's own background, so Chromium can scroll them on
 the GPU and keep the text's subpixel edges: a see-through one it composites
 loses them) and no layer for the blinking dot (it steps on the page's beat).
-It needs the owner's eye.
 """
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import re
@@ -131,15 +130,15 @@ class VsCodeCrispTests(unittest.TestCase):
         (_, sides), = css_rules(".pane-side-list")
         self.assertIn("background: var(--vscode-editor-background, var(--td-bg));", side)
         self.assertIn("background: var(--vscode-editor-background, var(--td-bg));", sides)
-        # beside the app's chat area (Task 19b) the dashboard scrolls in the page's body: opaque too, in the page's own
+        # beside the app's chat area the dashboard scrolls in the page's body: opaque too, in the page's own
         # ground, the root painting its own so the body's isn't the canvas's but the body's (the root's: VS Code 1.147's
-        # shell ground, its modern UI's gutter, behind the dashboard card's round corners: fix round 1 of Task 15)
+        # shell ground, its modern UI's gutter, behind the dashboard card's round corners)
         (_, body), = css_rules("html.area-both body")
         self.assertIn("overflow-y: auto;", body)
         self.assertIn("background: var(--td-bg);", body)
         self.assertTrue(any("background: var(--vscode-modernUI-shellBackground, var(--td-bg));" in b
                             for s, b in css_rules("html.area-both") if s == "html.area-both"))
-        # and under the app's own title bar (release 4), where the dashboard scrolls in the page's body too
+        # and under the app's own title bar, where the dashboard scrolls in the page's body too
         (_, titled), = css_rules("html.app-titled body")
         self.assertIn("overflow-y: auto;", titled)
         self.assertIn("background: var(--td-bg);", titled)

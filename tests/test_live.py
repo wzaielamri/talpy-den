@@ -664,7 +664,7 @@ class HostWatchTests(WaitTests):
         self.assertEqual(live.request_dirs(self.home), [])
         os.chmod(self.asks, 0o700)
         self.assertEqual(live.request_dirs(self.home), [str(self.asks)])
-        # an older hook's folder in the cache: on a host's run only (what may write ~/.cache isn't heard here: SEC-6)
+        # an older hook's folder in the cache: on a host's run only (what may write ~/.cache isn't heard here)
         old = self.home / ".cache/talpy-den/permissions"
         old.mkdir(parents=True)
         self.assertEqual(live.request_dirs(self.home), [str(self.asks)])

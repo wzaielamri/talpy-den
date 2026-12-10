@@ -267,7 +267,7 @@ class RowButtonsTests(unittest.TestCase):
                      "row.handover !== null", "row.goOnAt > 0"):
             self.assertIn(part, visible)
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
-        # (VS Code's: its Continue on… is its ⋯ menu's Share or move to another account… since Task 17b, so it shows
+        # (VS Code's: its Continue on… is its ⋯ menu's Share or move to another account… now, so it shows
         # with the rest; a kept chat's go-on is its tag's to say)
         self.assertIn("{goingOn || (goOn && !kept) ? (", tsx)
         self.assertIn("{kept ? <KeptTag kept={kept}", tsx)
@@ -491,7 +491,7 @@ class StarMarkTests(unittest.TestCase):
                 self.assertIn(': <span class="star-mark" aria-hidden="true" />}', tsx)   # (its room on every line)
                 self.assertIn("tabIndex={-1}", tsx)   # (the buttons' star has the keyboard)
                 if name == "RecentLine.tsx":
-                    # (a chat's Star is its ⋯ menu's since Task 17b: a switch, on while it's starred)
+                    # (a chat's Star is its ⋯ menu's: a switch, on while it's starred)
                     menu = (components.parent.parent.parent / "core/src/shared/chatMenu.ts").read_text()
                     self.assertIn('{ id: "star", label: "Star", toggle: true, on: f.starred, act: { act: "star", on: !f.starred },', menu)
                     self.assertIn("<ChatMenuButton {...menu} />", tsx)
@@ -592,8 +592,7 @@ class HoverButtonTests(unittest.TestCase):
         line = row[row.index("// A usage limit stopped it: what's next"):row.index("Loader {\n                    active: row.hasPeek")]
         self.assertEqual(line.count("IconTextButton {"), 3)                # Continue on…, Go on at…, Keep going
         self.assertNotIn("ToolButton", line)
-        # (2026-11-02, the user: closer together) 4 px apart, in a row of their
-        # own 12 px from the words before them, as VS Code's
+        # 4 px apart, in a row of their own 12 px from the words before them, as VS Code's
         self.assertEqual(line.count("Layout.leftMargin"), 1)
         # (made only when one shows: most rows have none)
         self.assertIn("Loader {   // (made only when it shows: most rows have none of these)\n"
@@ -606,8 +605,8 @@ class HoverButtonTests(unittest.TestCase):
         self.assertNotIn("Rectangle {", line)                              # (its frame: IconTextButton's)
         button = (UI / "IconTextButton.qml").read_text()
         self.assertIn("spacing: Kirigami.Units.smallSpacing / 2", button)  # (as Tag.qml's icon and words)
-        # framed thin, as the Tag beside them, so they read as buttons, not words
-        # (the user, of Continue on…); on: a faint tint in the frame too
+        # framed thin, as the Tag beside them, so they read as buttons, not words;
+        # on: a faint tint in the frame too
         frame = button[button.index("    Rectangle {"):]
         self.assertIn("border.width: 1", frame)
         self.assertIn("border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.3)", frame)
@@ -616,7 +615,7 @@ class HoverButtonTests(unittest.TestCase):
                       (UI / "Tag.qml").read_text())
         # VS Code: the same frame, 4 px apart; narrow, a button's words shorten
         # instead of the line running out past the row's left edge, over its
-        # colour bar (the user's screenshot, 2026-11-02)
+        # colour bar
         repo = UI.parent.parent.parent
         css = (repo / "vscode/webview/styles.css").read_text()
         text_btn = css[css.index(".icon-btn.text-btn {"):][:300]
@@ -631,7 +630,7 @@ class HoverButtonTests(unittest.TestCase):
             self.assertIn(rule, words[:words.index("}")])
         tsx = (repo / "vscode/webview/components/SessionRow.tsx").read_text()
         # (VS Code's line keeps what shows its state: Goes on at… and Keep going; Continue on… and Go on at… are in
-        # its ⋯ menu, as Move to another account… and Go on at…, Task 17b)
+        # its ⋯ menu, as Move to another account… and Go on at…)
         self.assertEqual(tsx.count('class="text-btn"'), 2)
         self.assertEqual(tsx.count('<span class="btn-words">'), 2)
         self.assertIn("x: tag.icon !== \"\" ? mark.x + mark.width + Kirigami.Units.smallSpacing / 2", (UI / "Tag.qml").read_text())

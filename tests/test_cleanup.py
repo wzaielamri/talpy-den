@@ -149,7 +149,7 @@ class ChatTests(Home):
         self.assertEqual(len(td.load_bookmarks(self.cache, A, "lab")[0]), 1)   # (a host's chat of that id: its own)
 
     def test_a_deleted_chats_colour_and_notify_me_go_with_it(self):
-        # (the final review: marks.json kept entries of chats a run deleted, and grew)
+        # (marks.json kept entries of chats a run deleted, and grew)
         marked, young = self.chat(A, 40), self.chat(B, 3)
         for chat, host in ((A, ""), (B, ""), (A, "lab")):
             td.change_mark(self.cache, chat, color="red", notify=False, host=host)

@@ -1995,7 +1995,7 @@ class MarkTests(Fixture):
                                                                            {"chat": self.NEW, "host": "", "color": "blue"}])
 
     def test_a_hold_is_kept_with_the_marks_and_goes_only_as_asked(self):
-        # (Release 4: a chat put aside while it needed you, Mark as done or Snooze: kept beside its colour; taken off
+        # (a chat put aside while it needed you, Mark as done or Snooze: kept beside its colour; taken off
         # with held_at only while it's that hold, so the core's clear of a stale one never takes one put since)
         hold = {"kind": "snooze", "at": 1000, "until": 5000, "said": "0123abcd", "ask": "toolu_01X"}
         td.change_mark(self.cache, self.ID, color="red")
