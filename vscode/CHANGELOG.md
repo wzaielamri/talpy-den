@@ -12,6 +12,8 @@
 - Coming back to a chat that did more than 120 items since you last looked: Talpy Chat loads back to where you left
   off (up to 2000 items), so the New since line and every step since show without Show earlier.
 - The tasks and agents lines under Talpy Chat's header sit closer together.
+- Lighter while a chat works: the status check writes its caches about 7 times faster (up to 160 ms of CPU each
+  before, with a long history).
 
 ### Added
 

@@ -208,13 +208,17 @@ def private_dir(path):
 
 
 def write_json_atomic(path, data, private=False):
-    """Write path in one go (a new file, renamed over it); private: only you can read it, whatever the umask."""
+    """Write path in one go (a new file, renamed over it); private: only you can read it, whatever the umask.
+    The text is made whole first (json.dumps, the C encoder in one pass): json.dump into the file goes through the
+    encoder in small chunks, about 7 times slower (158 ms against 22 for a 2.7 MB token cache), and a status check
+    writes several caches of that size while a chat works."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    text = json.dumps(data, separators=(",", ":"))
     try:
         with (os.fdopen(os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8")
               if private else open(tmp, "w", encoding="utf-8")) as f:
-            json.dump(data, f, separators=(",", ":"))
+            f.write(text)
         os.replace(tmp, path)
     except BaseException:
         # (on a full disk every check, a new process, would leave one)
