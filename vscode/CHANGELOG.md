@@ -14,6 +14,9 @@
 - The tasks and agents lines under Talpy Chat's header sit closer together.
 - Lighter while a chat works: the status check writes its caches about 7 times faster (up to 160 ms of CPU each
   before, with a long history).
+- Answer Permission Prompts from Talpy Den… and Live Mode… on a computer where Claude Code hasn't started yet: the
+  hook goes into `~/.claude/settings.json`, which Claude Code reads as it first starts (it went into no file, while
+  it said it was on).
 
 ### Added
 

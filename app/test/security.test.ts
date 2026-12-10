@@ -133,7 +133,8 @@ test("every permission is denied and other schemes are cancelled", () => {
   }
   assert.deepEqual([granted.length, granted.every((ok) => ok === false)], [28, true]);
   assert.equal(session.devicePermission!({ deviceType: "usb" }), false);
-  assert.equal(session.spellChecker, false, "no spellchecker: its dictionaries are never fetched");
+  assert.equal(session.spellChecker, false, "no spellchecker");
+  assert.deepEqual(session.spellCheckerLanguages, [], "no spellchecker language: its dictionaries are never fetched");
   const urls = ["talpy://ui/dashboard.html", "talpy://pictures/%2Fx.png", "data:image/png;base64,AAAA", "devtools://devtools/bundled/inspector.html",
     "https://example.com/", "http://127.0.0.1:9222/", "ws://localhost/", "wss://example.com/", "file:///etc/passwd", "ftp://example.com/",
     "blob:talpy://ui/1234", "chrome-extension://abc/x.js", "chrome://gpu", "about:blank", "filesystem:talpy://ui/x", "TALPY://ui/x", "javascript:void 0"];

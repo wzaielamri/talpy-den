@@ -35,7 +35,8 @@
 //   chat opened from the dashboard), focus() alone: Chromium asks the compositor by xdg-activation, with the token of
 //   that focused window's last input, which KWin grants; and the window stays where it is (release 4, the owner: "keep
 //   the main app in its place"). Should it not be granted, the window stays where it is, unfocused, never moved
-//   (remapsOnShow). On X11, restore() and focus() do.
+//   (remapsOnShow). A window minimized by its own title bar (GNOME: Electron knows it), restored and mapped anew: Wayland
+//   has no request to unminimize. On X11, restore() and focus() do.
 // - Made while the Title bar setting is the app's own (titleBar.ts titleBarStyle): no frame of the desktop's; its page
 //   draws the bar, is told how the window is (focused as viewed() has it, maximized: WindowState, once each change), and
 //   what it asks of the window (windowAct: its buttons and its menu) the window does; the desktop's right-click on the
@@ -287,8 +288,13 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
       if (before && before !== this) before.viewed({ focus: false });
       return this.viewed({ shown: true, minimized: false, focus: true });
     }
-    if (this.win.isMinimized()) this.win.restore();
-    else if (remapsOnShow({ wayland: onWayland(), mapped: this.win.isVisible(), focused: this.win.isFocused(), appFocused: focusedWindows.size > 0 })) {
+    if (this.win.isMinimized()) {
+      this.win.restore();
+      // (on Wayland a window minimized by its own title bar, which Chromium draws on GNOME: Electron knows it's minimized,
+      // and Wayland has no request to bring it back, so restore() does nothing there; mapped anew, it's back, as the
+      // remap below: the fresh-machine check, 2026-12-10, on GNOME 51 and Ubuntu's)
+      if (onWayland()) this.win.hide();
+    } else if (remapsOnShow({ wayland: onWayland(), mapped: this.win.isVisible(), focused: this.win.isFocused(), appFocused: focusedWindows.size > 0 })) {
       this.win.hide(); // (mapped anew: see above)
     }
     this.win.show();

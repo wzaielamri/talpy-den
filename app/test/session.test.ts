@@ -26,7 +26,7 @@ import { FakeHost } from "../../core/test/fakeHost";
 import { coreEnv, coreTestEnvironment, newRuntime, skip, startCore } from "../../core/test/support/coreProcess";
 import { fakePorts } from "../../core/test/support/fakePorts";
 import { until } from "../../core/test/support/modes";
-import { followDesktopFonts, startAppSession } from "../src/main/session";
+import { type AppSessionOptions, followDesktopFonts, startAppSession } from "../src/main/session";
 
 const environment = coreTestEnvironment();
 delete process.env.TALPY_DEN_CORE; // (each app's environment says what it wants)
@@ -93,7 +93,7 @@ let windows = 0;
 // The app's window as startAppSession is given it (a FakeHost of kind "app", fake ports whose dashboard holds its
 // messages as AppPages does), its environment naming runtime and what's given; held: what keepSession said of waiting,
 // and when
-function appWindow(runtime: string, more: NodeJS.ProcessEnv) {
+function appWindow(runtime: string, more: NodeJS.ProcessEnv, options: Pick<AppSessionOptions, "updated" | "replaced"> = {}) {
   const fake = new FakeHost({ client: "app" });
   fake.environment.sessionId = `app-${++windows}`;
   fake.environment.variables.XDG_RUNTIME_DIR = runtime;
@@ -102,7 +102,7 @@ function appWindow(runtime: string, more: NodeJS.ProcessEnv) {
   const pages = Object.assign(fakes.pages, { holdMessages: (on: boolean) => void held.push({ on, at: Date.now() }) });
   const log: string[] = [];
   const env = { ...process.env, XDG_RUNTIME_DIR: runtime, ...more };
-  const start = () => startAppSession({ env, host: fake, ports: { ...fakes, pages }, codeDir: CODE, lock: UNLOCKED, log: (m) => void log.push(m) });
+  const start = () => startAppSession({ env, host: fake, ports: { ...fakes, pages }, codeDir: CODE, lock: UNLOCKED, log: (m) => void log.push(m), ...options });
   return { fake, fakes, log, held, start };
 }
 
@@ -202,6 +202,24 @@ test("the app's own core refused it: restarted once, then connected", skip, asyn
   assert.equal(w.log[2], `Couldn't join Talpy Den's core (the core refused: another build (the core's another build, the client's ${BUILD})): trying once more`);
   assert.equal(core.out.filter((l) => l.startsWith("started ")).length, 2, core.out.join(" | "));
   assert.ok(await until(() => listed(page.posts).length === 3, 30000), "the dashboard gets the state from the restarted core");
+});
+
+// An upgrade while the app ran: the package restarted the core, the new build, which refuses the old app. Restarting
+// the core again wouldn't help: the app is told it was updated (it offers to restart itself), and runs the core itself
+test("the app's own core refused it, the app updated on disk as it ran: no restart, told once, in-process", skip, async (t) => {
+  const runtime = newRuntime();
+  const sys = systemctl(APP_UNIT, { core: OTHER });
+  const core = await realCore(t, runtime, [process.execPath, OTHER]);
+  let told = 0;
+  const w = appWindow(runtime, sys.env, { replaced: () => true, updated: () => void told++ });
+  const kept = w.start();
+  t.after(() => kept.dispose());
+  await kept.run({ call: "refresh" });
+  assert.equal(kept.connected, false);
+  assert.deepEqual(sys.asked(), [], "no restart");
+  assert.equal(told, 1);
+  assert.equal(w.log[1], "The app was updated on disk as it ran: the core is the new build, so it isn't restarted", w.log.join("\n"));
+  assert.equal(core.out.filter((l) => l.startsWith("started ")).length, 1);
 });
 
 test("install.sh's core refused it: no restart, in-process", skip, async (t) => {

@@ -1028,6 +1028,12 @@ export function usageBarsWanted(groups: readonly Group[], now: number, refreshMi
   });
 }
 
+// Is one of a machine's Claude Code accounts a plan's (logged in)? None (Claude Code not started yet, or API keys only):
+// usageBarsWanted is false for want of an account, not because plan usage comes in (the app's first start says which)
+export function planAccount(groups: readonly Group[]): boolean {
+  return groups.some((g) => (g.agent ?? CLAUDE_CODE.id) === CLAUDE_CODE.id && !!g.plan && !g.loggedOut);
+}
+
 export function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return "just now";

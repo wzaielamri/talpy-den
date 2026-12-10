@@ -19,6 +19,7 @@ export class StubSession {
   permissionCheck: ((contents: unknown, permission: string, origin: string, details: unknown) => boolean) | undefined;
   devicePermission: ((details: unknown) => boolean) | undefined;
   spellChecker = true;
+  spellCheckerLanguages: string[] = ["en-US"]; // (Chromium's default: the locale's)
   userAgent: { agent: string; languages?: string } | undefined;
   readonly fetched: { url: string; init?: RequestInit }[] = []; // (each fetch, as asked)
   readonly protocol = {
@@ -43,6 +44,9 @@ export class StubSession {
   }
   setSpellCheckerEnabled(on: boolean): void {
     this.spellChecker = on;
+  }
+  setSpellCheckerLanguages(languages: string[]): void {
+    this.spellCheckerLanguages = languages;
   }
   setUserAgent(agent: string, languages?: string): void {
     this.userAgent = { agent, ...(languages === undefined ? {} : { languages }) };

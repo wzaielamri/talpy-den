@@ -18,6 +18,7 @@ function updatesSession(): Session {
   ses.setUserAgent("talpy-den", "");
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
+  ses.setSpellCheckerLanguages([]); // (its dictionaries not fetched: security.ts hardenSession)
   ses.setSpellCheckerEnabled(false);
   ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !updateRequestAllowed(details.method, details.url) }));
   return ses;

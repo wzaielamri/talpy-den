@@ -11,7 +11,9 @@
 //   (http:, https:; VS Code also opens mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click
 //   opens nothing, as VS Code's webview prevents it (the preload: preload/links.ts).
 // - The session denies every permission a page asks for or checks (camera, microphone, notifications, the clipboard,
-//   the screen, devices…), has no spellchecker (so its dictionaries are never fetched), and cancels every request
+//   the screen, devices…), has no spellchecker and no spellchecker language (so its dictionaries are never fetched:
+//   Chromium's spellchecker service fetches the locale's from Google at a session's start whether it's off or not, outside
+//   webRequest; no language is what stops it, Electron 45, a net log in a sandbox without network), and cancels every request
 //   whose scheme isn't talpy:, data: or devtools: (a page's, or the main process's own), counting them
 //   (hardenSession).
 
@@ -60,6 +62,7 @@ export function hardenSession(session: Session): void {
   session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   session.setPermissionCheckHandler(() => false);
   session.setDevicePermissionHandler(() => false);
+  session.setSpellCheckerLanguages([]); // (no dictionary fetched: see above)
   session.setSpellCheckerEnabled(false);
   session.webRequest.onBeforeRequest((details, callback) => {
     const allowed = ALLOWED.has(schemeOf(details.url));

@@ -4867,6 +4867,23 @@ class RelayTests(PaneFixture):
         self.assertFalse(hook.exists())
         self.assertFalse(self.cli("--relay", "status")["some"])
 
+    def test_on_before_claude_has_ever_started(self):
+        # (Claude Code installed but never started, so no ~/.claude: the hook goes into the settings.json Claude reads
+        # as it first starts, not into no file while it says it's on: the fresh-machine check, 2026-12-10)
+        home = self.home / "new-user"
+        home.mkdir()
+        self.assertEqual(pane.relay(home, [], True), (True, "Permission prompts can be answered from Talpy Den"))
+        settings = home / ".claude/settings.json"
+        self.assertTrue(pane.has_hook(json.loads(settings.read_text())))
+        self.assertEqual(pane.relay(home, [], True)[1], "Permission prompts can be answered from Talpy Den (they could already)")
+        pane.relay(home, [], False)
+        self.assertFalse(pane.has_hook(json.loads(settings.read_text())))
+        # off, with no ~/.claude: none made
+        other = self.home / "other-user"
+        other.mkdir()
+        pane.relay(other, [], False)
+        self.assertFalse((other / ".claude").exists())
+
     def test_off_asks_about_the_chats_talpy_chat_started(self):
         # (chats Talpy Chat started answer their prompts with a hook of their own, in their jobs' saved options:
         # turned off for every chat, you choose whether they keep it)

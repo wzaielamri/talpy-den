@@ -2915,10 +2915,16 @@ def hook_command(path, kind="relay"):
     return f"[ -f {path} {td.HOOK_GUARD} exec python3 {HOOKS[kind]['python']} {path}"
 
 
-def settings_files(home, extra_dirs):
+def settings_files(home, extra_dirs, create=False):
     """Each Claude profile's settings.json, once per real file (also of a
-    ~/.claude that Claude has had no chat in yet): td.claude_settings_files."""
-    return td.claude_settings_files(home, td.discover_profiles(home, extra_dirs))
+    ~/.claude that Claude has had no chat in yet): td.claude_settings_files.
+    create: when there's none (Claude Code installed but not started yet, so
+    no ~/.claude), Claude Code's default one, ~/.claude/settings.json, which
+    it reads when it first starts (else a hook turned on is in no file)."""
+    files = td.claude_settings_files(home, td.discover_profiles(home, extra_dirs))
+    if not files and create:
+        files = [Path(home) / ".claude" / "settings.json"]
+    return files
 
 
 def is_ours(hook, kind="relay"):
@@ -3005,7 +3011,7 @@ def install_hook(home, extra_dirs, on, kind, source=None, keep_copy=False):
             raise ValueError("Talpy Den couldn't put its hook in place: " + why)
     changed = 0
     with td.claude_settings_lock(home):  # (read to written: another helper's change isn't lost)
-        for path in settings_files(home, extra_dirs):
+        for path in settings_files(home, extra_dirs, create=on):
             data = td.read_json(path)
             if data is None and not path.exists():
                 if not on:

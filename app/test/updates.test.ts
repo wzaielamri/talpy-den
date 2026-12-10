@@ -23,6 +23,7 @@ test("the update check's session: made at its first request, in memory, and it l
   assert.deepEqual(ses.fetched, [{ url: LATEST, init }], "the request as the check asked it");
   assert.deepEqual(ses.userAgent, { agent: "talpy-den", languages: "" }, "no Electron, Chromium or system in its User-Agent, no Accept-Language");
   assert.equal(ses.spellChecker, false);
+  assert.deepEqual(ses.spellCheckerLanguages, [], "no dictionary fetched");
   assert.ok(ses.permissionRequest && ses.permissionCheck, "its permissions answered");
   let granted: boolean | undefined;
   ses.permissionRequest(null, "notifications", (g) => void (granted = g), {});

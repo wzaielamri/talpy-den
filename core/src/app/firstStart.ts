@@ -66,6 +66,11 @@ export interface SetupDeps {
   // whether the usage bars' snippet is wanted (the window's view: its context's talpyDen.usageBarsWanted, from
   // usageBarsWanted; undefined while not known): false, step 3 is skipped unasked
   usageBarsWanted?: () => boolean | undefined;
+  // whether the machine has a Claude plan account (its context's talpyDen.planAccount, planAccount): false, the skipped
+  // step 3 says no account is logged in yet, not that plan usage comes in
+  planAccount?: () => boolean | undefined;
+  // given the summary's message as it shows (closed: it settles), for what waits till setup is over (the app's shortcut)
+  onSummary?: (closed: Promise<unknown>) => void;
 }
 
 export type StepResult = "done" | "already" | "skipped" | "unavailable" | "failed";
@@ -75,10 +80,12 @@ const SET_UP_KEY = "app.setUp";
 const SOCKET = "talpy-den-core.socket";
 const SERVICE = "talpy-den-core.service";
 export const EXECUTABLE = "talpy-den"; // (the installed app's binary: /opt/talpy-den/talpy-den; app/test/rpm.test.ts checks the rpm's)
-const SET_UP = "Set Up…";
-const NOT_NOW = "Not Now";
-const YES = "Yes";
-const NO = "No";
+// (No and Not Now close the box, VS Code's isCloseAffordance: in Cancel's place, so no Cancel beside them, which
+// meant the same; Escape is them)
+const SET_UP = { title: "Set Up…" };
+const NOT_NOW = { title: "Not Now", isCloseAffordance: true };
+const YES = { title: "Yes" };
+const NO = { title: "No", isCloseAffordance: true };
 const TURN_OFF_CORE = `systemctl --user disable --now ${SOCKET}`;
 
 // A step's result, and its line in the last message
@@ -327,9 +334,18 @@ export function usageBarsWantedIn(view: { context: Record<string, unknown> } | u
 // (every account's plan usage comes in already: the step not asked)
 const BARS_NOT_WANTED = "Plan usage is already available, so the status line was not changed. If an account's bars stay empty, " +
   "choose Set Up Plan Usage Bars…";
+// (no Claude plan account logged in yet, so none to want them: not asked either)
+const BARS_NO_ACCOUNT = "No Claude plan account is logged in yet, so the status line was not changed. If an account's bars stay " +
+  "empty after you log in, choose Set Up Plan Usage Bars…";
+
+// Has the window's machine a Claude plan account (its view's context, windowView.ts)? undefined while it hasn't said
+export function planAccountIn(view: { context: Record<string, unknown> } | undefined): boolean | undefined {
+  const said = view?.context["talpyDen.planAccount"];
+  return typeof said === "boolean" ? said : undefined;
+}
 
 async function statusLineStep(d: SetupDeps): Promise<Step> {
-  if (d.usageBarsWanted?.() === false) return { result: "skipped", line: BARS_NOT_WANTED };
+  if (d.usageBarsWanted?.() === false) return { result: "skipped", line: d.planAccount?.() === false ? BARS_NO_ACCOUNT : BARS_NOT_WANTED };
   const { snippet } = d;
   let unreadable: string | undefined; // (why the snippet couldn't be read)
   const read = typeof snippet === "string" ? snippet : () => {
@@ -531,6 +547,7 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
     host.log.warn(`First start: the state wasn't written (it asks again next time): ${(error as Error).message}`);
   }
   // (not waited for: the app goes on, its core tried again, while it's read)
-  void host.message("info", "Setup complete", { modal: true, detail: [core, statusLine, relay, live, login, updates].map((s) => `• ${s.line}`).join("\n") });
+  const summary = host.message("info", "Setup complete", { modal: true, detail: [core, statusLine, relay, live, login, updates].map((s) => `• ${s.line}`).join("\n") });
+  deps.onSummary?.(summary);
   return report;
 }

@@ -61,7 +61,7 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, usageBarsWantedIn } from "../../../core/src/app/firstStart";
+import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
@@ -69,7 +69,7 @@ import { StateFile, statePath } from "../../../core/src/app/stateFile";
 import { UpdateCheck } from "../../../core/src/app/updateCheck";
 import { picturesDir } from "../../../core/src/chatPanes";
 import type { KeptSession } from "../../../core/src/client/coreClient";
-import type { Disposable } from "../../../core/src/events";
+import { type Disposable, Emitter } from "../../../core/src/events";
 import { DesktopEditor } from "../../../core/src/platform/linux/handoff";
 import { LockWatch } from "../../../core/src/platform/linux/lock";
 import { DesktopNotifications } from "../../../core/src/platform/linux/notifications";
@@ -221,11 +221,14 @@ if (!app.requestSingleInstanceLock()) {
     // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…, one at a time; its
     // core turned on, the session tries it again)
     // (a failure said in the log: "First start stopped: …")
+    let summary: Promise<unknown> | undefined; // (the first start's summary, till it's closed)
     const setUp = appSetUp(async (again: boolean) => {
       const report = await firstStart({
         host, settings, state: stateFile, env, python: settings.python(), codeDir, snippet: () => fs.readFileSync(snippet, "utf8"),
         appUnits: APP_UNITS, execPath: process.execPath, quitting: quitting.signal, imported: importCounts(stateFile),
         usageBarsWanted: () => usageBarsWantedIn(shellPort.view),
+        planAccount: () => planAccountIn(shellPort.view),
+        onSummary: (closed) => void (summary = closed),
       }, again);
       if (report?.core === "done") await session?.retry();
     }, (level, m) => log.line(level, m));
@@ -252,10 +255,22 @@ if (!app.requestSingleInstanceLock()) {
       if (keys.includes("trayIcon")) tray.restyle();
     });
     shellPort.followView(tray);
-    session = startAppSession({ env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info") });
-    // (the global shortcut: Shortcut key's, taken as the dashboard first shows and again as it changes; a press goes to
-    // the chat that needs you through the tray's runner, or shows or hides the dashboard as a tray click, as the
-    // settings say)
+    // (an upgrade while the installed app ran: the package restarted the core, which refuses the old app; it runs the core
+    // itself meanwhile, and offers to restart, as VS Code's Restart to Update)
+    const RESTART = "Restart Talpy Den";
+    const updated = async () => {
+      if ((await host.message("info", "Talpy Den was updated. Restart it to use the new version.", undefined, RESTART)) !== RESTART) return;
+      app.relaunch();
+      quit();
+    };
+    session = startAppSession({
+      env, host, ports: { terminals, editor, chats, pages: dashboard, window: tray }, codeDir, lock, log: say("info"),
+      ...(installedApp(process.execPath) ? { updated: () => void updated() } : {}),
+    });
+    // (the global shortcut: Shortcut key's, taken once the first start is over as the dashboard first shows, and again as
+    // it changes; a press goes to the chat that needs you through the tray's runner, or shows or hides the dashboard as
+    // a tray click, as the settings say)
+    const setUpOver = new Emitter<void>();
     const shortcut = new AppShortcut({
       gs: globalShortcut,
       key: () => settings.shortcutKey(),
@@ -264,7 +279,7 @@ if (!app.requestSingleInstanceLock()) {
       }),
       press: shortcutPress({ settings, run: fromTray, pages: dashboard }),
       log: say("warn"),
-      after: dashboard.onDidShow,
+      after: setUpOver.event,
     });
     // (the pages' commands: the session's call, or the app's action, each failing as it fails, for the host to say)
     const actions = appActions({
@@ -282,10 +297,14 @@ if (!app.requestSingleInstanceLock()) {
       }),
     });
     host.runCommand = (id) => runAppCommand(id, (call) => session?.run(call), actions);
-    // (first start, once the dashboard has first shown: at once, or once you open it from the tray)
+    // (first start, once the dashboard has first shown: at once, or once you open it from the tray; the shortcut taken
+    // once it's over, its summary closed: the desktop's question for it (Plasma's Global Shortcuts Requested, GNOME's
+    // Add Keyboard Shortcuts) came up over setup's questions, the fresh-machine check, 2026-12-10)
     const firstShown = dashboard.onDidShow(() => {
       firstShown.dispose();
-      void setUp(false).catch(() => undefined); // (said in the log: appSetUp)
+      void setUp(false).catch(() => undefined) // (said in the log: appSetUp)
+        .then(() => summary).catch(() => undefined)
+        .finally(() => setUpOver.fire());
     });
     const startAtLogin = followStartAtLogin(host.settings, env, process.execPath, say("info"));
     // (the update check, while the setting updateCheck is on, which the first start asks; the installed app's alone)

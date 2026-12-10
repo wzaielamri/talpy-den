@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
+import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { settingsOf } from "../src/settings";
@@ -344,6 +344,20 @@ test("the status line's step is skipped unasked while every account's plan usage
   // (the window's word: its context's key, when it has one)
   assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.usageBarsWanted": false } }, { context: { "talpyDen.usageBarsWanted": true } }]
     .map(usageBarsWantedIn), [undefined, undefined, false, true]);
+  assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.planAccount": false } }].map(planAccountIn), [undefined, undefined, false]);
+});
+
+// Not wanted for want of a Claude plan account (Claude Code not started yet, or API keys only): skipped unasked as
+// well, and the summary says why, not that plan usage comes in (the fresh-machine check, 2026-12-10)
+test("with no Claude plan account yet, the skipped status line's step says so", async () => {
+  const w = world();
+  w.deps.usageBarsWanted = () => false;
+  w.deps.planAccount = () => false;
+  w.answer(setUpAnd());
+  assert.equal((await firstStart(w.deps))?.statusLine, "skipped");
+  assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
+  assert.equal(w.last()?.detail?.split("\n")[1], "• No Claude plan account is logged in yet, so the status line was not changed. If an " +
+    "account's bars stay empty after you log in, choose Set Up Plan Usage Bars…");
 });
 
 // The status-line snippet is read only as its step needs it: one that can't be read fails that step alone

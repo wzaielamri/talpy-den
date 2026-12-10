@@ -9,12 +9,15 @@
 // where the rpm puts it), it's restarted once a run (`systemctl --user try-restart`, which waits for it), and the app
 // tries once more. Any other miss (no socket, a core that doesn't answer) is no reason: a restart of the service starts
 // no socket, and the once-a-run restart is kept for a refusal. install.sh's unit (under ~/.config) is left alone, as no
-// unit at all is. keepSession asks only where it can help (a private runtime folder, TALPY_DEN_CORE not off). No
-// Electron here.
+// unit at all is. keepSession asks only where it can help (a private runtime folder, TALPY_DEN_CORE not off). But a
+// refusal while the app's own binary was replaced on disk (an rpm or deb upgrade while it ran: /proc/self/exe "…
+// (deleted)") is the app's to fix, not the core's: the core is the new build already, so it isn't restarted, and
+// updated() is told, once a run (the app offers to restart itself). No Electron here.
 //
 // The desktop's fonts (Talpy Chat's Terminal font and Interface font) are found in the app's process and answered by its
 // settings file, which a core across the connection hears as a VS Code window's other settings (followDesktopFonts).
 
+import * as fs from "node:fs";
 import { runProcess } from "../../../core/src/agents/claudeCode/backend";
 import { WorkerPool } from "../../../core/src/agents/claudeCode/worker";
 import { APP_UNITS } from "../../../core/src/app/firstStart";
@@ -44,14 +47,33 @@ export interface AppSessionOptions {
   codeDir: string; // the Python backend's folder
   lock: LockState; // the screen's lock (the app's LockWatch)
   log: (m: string) => void;
+  updated?: () => void; // a core refused the app, which was replaced on disk as it ran: once a run
+  replaced?: () => boolean; // whether the app's binary was replaced on disk (a test's; else replacedOnDisk)
+}
+
+// Was the running binary replaced on disk (an upgrade unpacked a new one over it)? Linux says so in /proc/self/exe
+export function replacedOnDisk(): boolean {
+  try {
+    return fs.readlinkSync("/proc/self/exe").endsWith(" (deleted)");
+  } catch {
+    return false;
+  }
 }
 
 export function startAppSession(o: AppSessionOptions): KeptSession {
   const { env, host, ports, codeDir, lock, log } = o;
   const workers = new WorkerPool({ log });
   let restarted = false; // (once a run of the app)
+  let told = false; // (updated: once a run)
   const afterMiss = async (miss: Miss): Promise<boolean> => {
-    if (restarted || !miss.refused || !OTHER_BUILD.test(miss.refused)) return false;
+    if (!miss.refused || !OTHER_BUILD.test(miss.refused)) return false;
+    if (o.updated && (o.replaced ?? replacedOnDisk)()) {
+      log("The app was updated on disk as it ran: the core is the new build, so it isn't restarted");
+      if (!told) o.updated();
+      told = true;
+      return false;
+    }
+    if (restarted) return false;
     const shown = await runProcess("systemctl", ["--user", "show", "-p", "FragmentPath", UNIT], { timeoutMs: 10000, env });
     const fragment = /^FragmentPath=(.*)$/m.exec(shown.stdout)?.[1].trim() ?? "";
     if (shown.code !== 0 || !fragment) return false; // (no unit: nothing to restart)

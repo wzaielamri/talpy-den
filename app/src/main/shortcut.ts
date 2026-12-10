@@ -1,7 +1,8 @@
 // The app's global shortcut (release 3b), as the Plasma widget's keyboard shortcut: the setting Shortcut key
 // (Notifications; Ctrl+Alt+Shift+C unless set, VS Code's key for Go to the Chat That Needs You; "" none) registered
-// with Electron's globalShortcut once the dashboard has first shown (at once for a start that shows it; for one in the
-// tray, the autostart entry's at login, once you bring it up: Plasma's question isn't asked at login), and again as the
+// with Electron's globalShortcut once the dashboard has first shown and the app's first start is over, its summary
+// closed (main.ts: at once for a start that shows it, done already; for one in the tray, the autostart entry's at login,
+// once you bring it up: Plasma's question isn't asked at login; and never over setup's questions), and again as the
 // setting changes, unregistered as it quits.
 // On X11 that grabs the key from the X server (one another app holds: register says false). On Wayland Electron asks
 // the desktop's GlobalShortcuts portal, which takes the key only as the one it would like (seen with KDE's own portal,
@@ -9,7 +10,8 @@
 // "talpy-den shortcut: Ctrl+Alt+Shift+C" (Electron's name for it) in System Settings → Shortcuts → Talpy Den, where
 // its key is changed; at the next starts Electron finds it listed and binds nothing anew, so nothing is asked; another
 // key in the setting is a shortcut of its own, asked for anew, the first one kept beside it. GNOME 48 and later ask
-// once too. The portal needs the app's identity, an installed desktop file of its name (the rpm's), so `npm start` on
+// too, again at each start while it isn't answered (GNOME 51, the fresh-machine check). The portal needs the app's
+// identity, an installed desktop file of its name (the rpm's), so `npm start` on
 // a computer without the rpm gets no shortcut there; and a key the portal doesn't bind says nothing: only a key X11 or
 // Electron refuses is said, once, in the log.
 // A press does what the core says (core/src/app/shortcut.ts shortcutAct, by Shortcut goes to chat and Shortcut opens

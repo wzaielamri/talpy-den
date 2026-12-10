@@ -65,6 +65,8 @@ import { fitScreen, keptBounds, MIN_SIZE, onPage, onWayland, type WindowBounds, 
 export const CHAT_SIZE: WindowBounds = { width: 760, height: 860 };
 const SIZE_KEY = "ui.chatSize";
 const WRITE_MS = 1000; // (the size: written this long after the last change)
+// (a window not drawn yet is shown this long after it was made: a first open on a busy laptop drew in 641 ms, 2026-12-10)
+const SHOW_LATEST_MS = 750;
 // The window's keys, as the ? list names them (keys.mjs app column): Ctrl+W; Ctrl+Tab, then Ctrl+Shift+Tab (back)
 const CLOSE_KEYS = bindingsOf("close", "app");
 const CHATS_KEYS = bindingsOf("chats", "app");
@@ -142,10 +144,20 @@ class ChatWindow implements PaneSurface {
       this.changed.fire(undefined);
     });
     onPage(contents, "talpy:state", (_event, s) => o.keep(s));
-    win.once("ready-to-show", () => {
-      if (o.maximize && !win.isDestroyed()) win.maximize();
+    // shown once it's drawn (ready-to-show), or SHOW_LATEST_MS after it was made should that never come: GNOME without a
+    // GPU (Chromium's software rendering) draws nothing in a window that hasn't shown, and the window stayed hidden for
+    // good, the app kept running by it (the fresh-machine check, 2026-12-10); its background is the theme's till then
+    let shown = false;
+    const showOnce = () => {
+      clearTimeout(late);
+      if (shown || win.isDestroyed()) return;
+      shown = true;
+      if (o.maximize) win.maximize();
       this.window.show();
-    });
+    };
+    const late = setTimeout(showOnce, SHOW_LATEST_MS);
+    late.unref?.();
+    win.once("ready-to-show", showOnce);
     win.on("resize", () => {
       o.resized(win);
       o.moved(win);

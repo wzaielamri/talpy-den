@@ -20,7 +20,16 @@
 ### Every change
 
 - **Lighter while a chat works:** the status check writes its caches (the token counts, chats and agents it keeps between checks) about 7 times faster: with a long history, about 4 MB of them can change at each check while a chat works, and each took up to 160 ms of CPU to write. The app, VS Code and SSH hosts.
-
+- **Setup before Claude Code's first start:** Answer permission prompts and Live mode go into `~/.claude/settings.json`, which Claude Code reads as it first starts; on a computer where it hadn't started yet, they went into no file while setup said they were on. With no Claude plan account logged in yet, setup says so, not that plan usage is already available.
+- **The app's packages bring jq:** the plan usage bars' status-line snippet needs it; without it the bars stayed empty.
+- **No spell-check dictionary downloaded:** as it first started, the app fetched one from Google, though it has no spellchecker; it no longer does.
+- **GNOME: a minimized window comes back:** a dashboard or chat window minimized from its title bar now comes back from a second start, the tray's Open Talpy Den or a tray chat item, not only from the dock.
+- **GNOME without a GPU: a chat opens in its own window:** the window never appeared (in a virtual machine without 3D, for example), and kept the app running after the dashboard closed.
+- **The global shortcut's question waits for setup:** the desktop's question for it (Plasma's Global Shortcuts Requested, GNOME's Add Keyboard Shortcuts) came up over setup's first question; it now comes once setup's summary is closed.
+- **Setup's questions without Cancel:** No and Not Now close them, as Escape does; the Cancel beside them meant the same.
+- **Removing the package stops the core** in every session running it, instead of leaving its socket listening till you log out.
+- **After an upgrade, the app offers to restart:** an app left running through an upgrade said nothing and ran its core in its own process; it now says it was updated, with a **Restart Talpy Den** button.
+- **Install docs for the app:** what it needs and where it's tested, how to quit it on a desktop without a tray, and how to remove it, step by step.
 - **Find a Chat's headings stand out:** each kind of thing found (Folders, Plans, Memories, Chats) is headed in small bold capitals, as VS Code's view sections are, with a line over it; a machine's heading (This computer, an SSH host) shows its name a little bigger and in bold, what it found after it. VS Code's own list draws the line over each heading.
 - **A chat's ±N opens its Review tab in Talpy Chat:** the files it changed, each with its diff, Undo and Diff; **Open all in VS Code** at the tab's top compares them all side by side, as a click on ±N did. ±N works for a chat on an SSH host or in a container too, and recent chats show theirs. It's highlighted until you mark the changes reviewed.
 - **No To review or tests tag on the dashboard:** ±N takes their place; the Review tab's head still says whether tests ran and passed after the last edit.
