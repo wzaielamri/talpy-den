@@ -9,16 +9,6 @@
 - **Find in a chat searches the whole chat:** Ctrl+F counts the matches in what isn't loaded yet too, further back than **Show earlier**, and Enter goes on to them, loading back to each one. Before, it searched only what was loaded.
 - **Coming back to a long run shows all of it:** when a chat did more than the 120 newest items since you last looked, Talpy Chat loads back to where you left off (up to 2000 items), so the *New since* line and every step since are there without **Show earlier**.
 - **The tasks and agents lines sit closer together** under Talpy Chat's header.
-
-## 1.29.1 (2026-12-10)
-
-### Highlights
-
-- **A chat's ±N opens its Review tab:** the files it changed, in Talpy Chat, with **Open all in VS Code** at the top to compare them all side by side; the To review and tests tags are gone from the dashboard.
-- **Find a Chat's headings stand out:** each kind of thing found, and each machine, is headed so it's spotted at once.
-
-### Every change
-
 - **Lighter while a chat works:** the status check writes its caches (the token counts, chats and agents it keeps between checks) about 7 times faster: with a long history, about 4 MB of them can change at each check while a chat works, and each took up to 160 ms of CPU to write. The app, VS Code and SSH hosts.
 - **Setup before Claude Code's first start:** Answer permission prompts and Live mode go into `~/.claude/settings.json`, which Claude Code reads as it first starts; on a computer where it hadn't started yet, they went into no file while setup said they were on. With no Claude plan account logged in yet, setup says so, not that plan usage is already available.
 - **The app's packages bring jq:** the plan usage bars' status-line snippet needs it; without it the bars stayed empty.
@@ -31,6 +21,16 @@
 - **The chat area opens at its size from the tray:** opened from a tray chat item while the dashboard was hidden, on GNOME it opened at the dashboard's 440 px, and kept that size; and a window size larger than the screen is no longer kept.
 - **After an upgrade, the app offers to restart:** an app left running through an upgrade said nothing and ran its core in its own process; it now says it was updated, with a **Restart Talpy Den** button.
 - **Install docs for the app:** what it needs and where it's tested, how to quit it on a desktop without a tray, and how to remove it, step by step.
+
+## 1.29.1 (2026-12-10)
+
+### Highlights
+
+- **A chat's ±N opens its Review tab:** the files it changed, in Talpy Chat, with **Open all in VS Code** at the top to compare them all side by side; the To review and tests tags are gone from the dashboard.
+- **Find a Chat's headings stand out:** each kind of thing found, and each machine, is headed so it's spotted at once.
+
+### Every change
+
 - **Find a Chat's headings stand out:** each kind of thing found (Folders, Plans, Memories, Chats) is headed in small bold capitals, as VS Code's view sections are, with a line over it; a machine's heading (This computer, an SSH host) shows its name a little bigger and in bold, what it found after it. VS Code's own list draws the line over each heading.
 - **A chat's ±N opens its Review tab in Talpy Chat:** the files it changed, each with its diff, Undo and Diff; **Open all in VS Code** at the tab's top compares them all side by side, as a click on ±N did. ±N works for a chat on an SSH host or in a container too, and recent chats show theirs. It's highlighted until you mark the changes reviewed.
 - **No To review or tests tag on the dashboard:** ±N takes their place; the Review tab's head still says whether tests ran and passed after the last edit.
