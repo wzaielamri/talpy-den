@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.30.0 (2026-12-10)
+
+### Highlights
+
+- **Find in a chat searches the whole chat:** Ctrl+F counts the matches further back than what's loaded, and Enter goes on to each one (Talpy Chat).
+- **Coming back to a long run shows all of it:** Talpy Chat loads back to where you left off, so every step since you last looked is there.
+- **A chat's changes on an SSH host or in a container open in VS Code:** **Open all in VS Code** and each file's **Diff** compare them in the VS Code window connected to that machine.
+- **Find a Chat: each machine's part stands apart,** on a shaded band with its icon, and the title bar's search box sits in the window's middle (the app).
+- **A smoother first start:** setup's hooks work before Claude Code has ever started, its questions close with No or Not Now, and the global shortcut's question waits until setup is done (the app).
+- **GNOME:** a minimized window comes back, a chat opens in its own window on a computer without a GPU, and the chat area opens at its size from the tray (the app).
+- **After an upgrade, the app offers to restart,** and removing the package stops its core (the app).
+- **Lighter and more private:** the status check writes its caches about 7 times faster, and the app no longer downloads a spell-check dictionary from Google.
+
+### Every change
 
 - **Find a Chat: each machine's part stands apart:** a machine's heading (This computer, an SSH host, a container) sits on a shaded band with its icon, with room above it; the kinds under it are a step in, and what's under each kind one more (VS Code's own list indents them too).
 - **The title bar's search box is in the window's middle:** Find a Chat opens where every other pick list does, and as wide, so they line up (the app).
