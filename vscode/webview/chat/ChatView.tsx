@@ -576,7 +576,7 @@ function TaskStrip({ tasks, open, onToggle }: { tasks: NonNullable<PaneChat["tas
       </button>
       {open ? (
         <div class="pane-tasks-list">
-          <TaskList class="pane-tasks-items" items={tasks.items} />
+          <TaskList class="pane-tasks-items" items={tasks.items} more={tasks.total - tasks.items.length} />
         </div>
       ) : null}
     </div>

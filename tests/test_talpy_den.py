@@ -1272,6 +1272,9 @@ class AgentTests(Fixture):
                                 "<task-notification>\n<task-id>bbuild01</task-id>\n<status>completed</status>\n</task-notification>"}) + "\n")
         row = self.agent_row("w1")
         self.assertEqual((row["status"], row["activity"], row["report"]), ("done", "Waiting for the build.", "Waiting for the build."))
+        # (found over there: not looked up again, its chat's transcript read once a check whatever its agents)
+        kept = json.loads((self.cache / "agents.json").read_text())["files"]
+        self.assertEqual(next(v[10]["open"] for k, v in kept.items() if k.endswith("agent-w1.jsonl")), {})
         # one started in the process before this one (a resumed chat), or in a chat that ended: done
         self.agent("busy", "w2", [self.timed("user", "watch", 100), *self.bg_start("t3", "bwatch03", 90, "", "tail -f log\necho"),
                                   self.timed("assistant", [{"type": "text", "text": "Watching."}], 80)])

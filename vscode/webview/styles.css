@@ -1720,12 +1720,14 @@ button.wf-phase-line:hover {
   opacity: 0.4;
 }
 
-/* An agent that started others: a fold arrow where its branch would be, the ones it started under it until folded */
+/* An agent that started others: a fold arrow where its branch would be, the ones it started under it until folded (as
+   big as a "Show N earlier agents" line's, and as far in: past the branch's width, so its dot stays in the column; its
+   arrow takes the click too) */
 .agent-twisty {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   width: 0.75em;
   height: 1.4em;
   padding: 0;
@@ -1738,8 +1740,9 @@ button.wf-phase-line:hover {
 
 .agent-twisty .chevron {
   flex: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
   transition: transform 0.15s;
 }
 

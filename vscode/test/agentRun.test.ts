@@ -234,6 +234,11 @@ test("each level lists its 5 newest, the running ones first; the earlier ones un
   const busy = [agent("b", "running", 0, at(0)), ...Array.from({ length: 6 }, (_, i) => agent(`b${i}`, "running", 1, at(i))), agent("bd", "done", 1, at(9))];
   assert.deepEqual(agentsListed(busy, () => false, () => false).map(text), ["b ▾7", "  b5", "  b4", "  b3", "  b2", "  b1", "  b0", "  +1"]);
   assert.deepEqual(agentsListed([], () => false, () => false), []);
+  // (the one that started it cut from the status's tree: at the top, not under the one before it)
+  const cut = [agent("q", "running", 0, at(1)), agent("k2", "done", 1, { ...at(9), parent: "p" }), agent("s", "done", 0, at(5))];
+  assert.deepEqual(agentsListed(cut, () => false, () => false).map(text), ["q", "k2", "s"]);
+  const named = [agent("q", "running", 0, at(1)), agent("k1", "done", 1, { ...at(9), parent: "q" })];
+  assert.deepEqual(agentsListed(named, () => false, () => false).map(text), ["q ▾1", "  k1"]);
   // (kept with the row's other open states: the chat's own earlier line's key as it was)
   assert.deepEqual([agentsEarlierKey("row"), agentsEarlierKey("row", "p"), agentKidsFoldedKey("row", "p")], ["row|:earlier", "row|p:earlier", "row|p:folded"]);
 });

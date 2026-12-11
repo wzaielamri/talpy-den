@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- A chat's subagents list the 5 newest on each level: the ones a subagent started show under it, unfolded, and its
+  arrow folds them up; past their 5 newest (a running one is never hidden), their own Show N earlier agents line
+  opens the others as an indented group under it.
+- A subagent waiting for its background commands shows as running, not done: its line says what it waits for, and
+  unfolded it lists them under Running now.
+- Talpy Chat's task list looks as a dashboard row's does: done tasks muted and struck through, the one it's on in the
+  working colour, and +N more past the ones listed.
+- A dashboard row's tags, its subagents' lines and its workflow phases' lines light up under the pointer, as Talpy
+  Chat's header's tags do.
+
 ### Added
 
 - Signed releases: each release's `SHA256SUMS`, which lists the `.vsix`, is signed with the Talpy Den Packages

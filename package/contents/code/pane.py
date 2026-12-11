@@ -1290,13 +1290,23 @@ def agent_conversation(home, extra_dirs, chat_id, agent_id, profile_key=None, li
     if path is None:
         return {"ok": False, "missing": True, "message": NO_AGENT}
     meta_path = path.with_name(f"agent-{agent_id}.meta.json")
+    # (one that waits for its background shells: their ends may be in its chat's transcript alone)
+    chat = path.parent.parent if path.parent.name == "subagents" else None
+    main = chat.parent / f"{chat.name}.jsonl" if chat is not None else None
+    ends_kept = td.cache_dir(home) / "shells" / f"{chat.name}.ends.json" if chat is not None else None
+    waited = (if_changed or "").split("/")[0].partition("~w:")[2]
+    waited = [w for w in waited.split(".") if w] if main is not None else []
 
     def meta():
         m = td.read_json(meta_path)
         return m if isinstance(m, dict) else {}
 
     def look(p):
-        return stamp_of(p) + ("~f" if meta().get("finished") is True else "")
+        said = stamp_of(p) + ("~f" if meta().get("finished") is True else "")
+        if waited:   # (it waited for these: the ones still open, as its chat's transcript says)
+            ends = td.shell_ends(main, ends_kept)
+            said += "~w:" + ".".join(w for w in waited if w not in ends)
+        return said
     try:
         stamp = look(path)
     except OSError:
@@ -1313,15 +1323,15 @@ def agent_conversation(home, extra_dirs, chat_id, agent_id, profile_key=None, li
     so_far = {}
     items, more = conversation(path, max(1, min(PANE_ITEMS_MAX, limit)), None, None, so_far, agent=True)
     status, activity, updated, recent, _ = td.agent_status(path, finished)
-    waits = td.agent_shells(path) if status == "done" and path.parent.name == "subagents" else []
+    waits = td.agent_shells(path) if status == "done" and main is not None else []
     if waits:   # (it ended its turn while what it runs in the background still runs in its chat: at work, as its row says)
         import shells
         entry = shells.live_entry(profile, chat_id)
-        waits = td.shells_waited_for(waits, path.parent.parent.parent / f"{path.parent.parent.name}.jsonl",
-                                     td.cache_dir(home) / "shells" / f"{path.parent.parent.name}.ends.json",
-                                     td.to_ms(entry.get("startedAt")) or None) if entry else []
+        waits = td.shells_waited_for(waits, main, ends_kept, td.to_ms(entry.get("startedAt")) or None) if entry else []
         if waits:
             status, activity = "running", td.waiting_text(waits)
+    # (its stamp names them: the next look asks whether they still run)
+    stamp = stamp.partition("~w:")[0] + ("~w:" + ".".join(w["id"] for w in waits) if waits else "")
     if status == "done" and not any(it.get("report") for it in items):   # (it ended its turn: its last words, its report)
         last = next((it for it in reversed(items) if it["kind"] == "claude" and not it.get("thinking")), None)
         if last is not None:

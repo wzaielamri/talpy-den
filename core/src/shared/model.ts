@@ -2084,15 +2084,19 @@ export function ranFor(ms: number): string {
 // "Show N earlier agents" line, the running ones counted (agentsListed)
 export const AGENTS_SHOWN = 5;
 
-// A subagent with the ones it started, from the status's tree (in order, each one's depth under the one before it)
+// A subagent with the ones it started, from the status's tree (in order): under the agent its parent names, or at
+// the top when that one isn't in it (the status cuts a long tree to its newest: the one that started it may be cut);
+// one with no parent named, by its depth under the one before it
 type AgentNode = { agent: Agent; kids: AgentNode[]; i: number };
 
 function agentNodes(tree: Agent[]): AgentNode[] {
-  const top: AgentNode[] = [], path: AgentNode[] = [];
+  const top: AgentNode[] = [], path: AgentNode[] = [], byId = new Map<string, AgentNode>();
   tree.forEach((agent, i) => {
     const node: AgentNode = { agent, kids: [], i };
     while (path.length && path[path.length - 1].agent.depth >= agent.depth) path.pop();
-    (path.length ? path[path.length - 1].kids : top).push(node);
+    const under = agent.parent ? byId.get(agent.parent) : path[path.length - 1];
+    (under ? under.kids : top).push(node);
+    byId.set(agent.id, node);
     path.push(node);
   });
   return top;

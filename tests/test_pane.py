@@ -509,12 +509,15 @@ class AgentConversationTests(PaneFixture):
         got = self.cli("--conversation", SID, "--agent", "ag1")
         self.assertEqual((got["agent"]["status"], got["agent"]["activity"]), ("running", "waiting for its background command: Build the packages"))
         self.assertFalse(any(i.get("report") for i in got["items"]))
-        # (its end in its chat's transcript: done, its last words its report)
+        stamp = got["stamp"]
+        self.assertEqual(self.cli("--conversation", SID, "--agent", "ag1", "--if-changed", stamp), {"ok": True, "unchanged": True})
+        # (its end in its chat's transcript alone: the panel's wait sees it, and it's done, its last words its report)
         with self.transcript.open("a") as f:
             f.write(lines(task_note("bbuild01", self.t + 5)))
-        got = self.cli("--conversation", SID, "--agent", "ag1")
+        got = self.cli("--conversation", SID, "--agent", "ag1", "--if-changed", stamp, "--wait", "1")
         self.assertEqual(got["agent"]["status"], "done")
         self.assertTrue(got["items"][-1].get("report"))
+        self.assertNotIn("~w:", got["stamp"])
 
     def test_a_forks_task_and_a_workflows_agent(self):
         rules = "<fork-boilerplate>\nYou are a worker fork.\n</fork-boilerplate>\n\nYour directive: Port it."
@@ -5449,6 +5452,17 @@ class BackgroundShellTests(PaneFixture):
             {"id": "bfore003", "kind": "shell", "label": "pytest -x", "startedAt": (t + 3) * 1000},
             {"id": "agent1", "kind": "agent", "label": "Explore"}]})
         self.assertEqual([s["id"] for s in self.cli("--conversation", SID)["shells"]], ["bkeep001"])
+
+    def test_a_prompt_with_two_notes_ends_both_and_an_odd_line_ends_none(self):
+        t = self.now - 600
+        joined = "[SYSTEM NOTIFICATION - NOT USER INPUT]\n" + task_note("bboth001", t + 4)["content"] + "\n" + task_note("bboth002", t + 4)["content"]
+        self.chat(prompt("go", t, cwd=str(self.folder)), *bg_start("u1", "bboth001", t + 1, "make a"), *bg_start("u2", "bboth002", t + 2, "make b"),
+                  *bg_start("u3", "bodd0003", t + 3, "make c"),
+                  dict(prompt(joined, t + 4), isMeta=True, origin={"kind": "task-notification"}),
+                  # (a text block whose text isn't text, naming the third: nothing ends, nothing breaks)
+                  prompt([{"type": "text", "text": ["<task-notification><task-id>bodd0003</task-id>"]}], t + 5))
+        write(self.home / ".claude-work/sessions/30.json", session(SID, cwd=str(self.folder), startedAt=(t - 60) * 1000))
+        self.assertEqual([s["id"] for s in self.cli("--conversation", SID)["shells"]], ["bodd0003"])
 
     def test_the_host_gets_the_module(self):
         self.assertIn("shells.py", pane.ACTION_MODULES["--conversation"])

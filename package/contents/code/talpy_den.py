@@ -1692,7 +1692,7 @@ def shell_line_at(mm, pos):
     end = mm.find(b"\n", pos)
     try:
         return json.loads(mm[start:end if end >= 0 else len(mm)]), start
-    except ValueError:
+    except (ValueError, RecursionError):
         return None, start
 
 
@@ -1723,7 +1723,7 @@ def shell_started(mm, pos):
 def shell_ended(mm, pos, stop):
     """The id of the shell an end at pos says is over (stop: a TaskStop's or
     KillShell's result, else a task notification), or None."""
-    e, _ = shell_line_at(mm, pos)
+    e, start = shell_line_at(mm, pos)
     if not isinstance(e, dict):
         return None
     if stop:
@@ -1736,16 +1736,19 @@ def shell_ended(mm, pos, stop):
         (e.get("attachment") or {}).get("prompt") if e.get("type") == "attachment" and isinstance(e.get("attachment"), dict) else \
         (e.get("message") or {}).get("content") if e.get("type") == "user" and isinstance(e.get("message"), dict) else None
     if isinstance(note, list):
-        note = "".join(b.get("text") or "" for b in note if isinstance(b, dict) and b.get("type") == "text")
+        note = "".join(b["text"] for b in note if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str))
     if not isinstance(note, str):
         return None
     begins = note.find("<task-notification>")
     origin = e.get("origin") if isinstance(e.get("origin"), dict) else {}
     if begins < 0 or (note[:begins].strip() and origin.get("kind") != "task-notification"):
         return None
-    at = note.find("<task-id>", begins)
-    close = note.find("</task-id>", at)
-    return note[at + 9:close].strip() if at >= 0 and close > at else None
+    # (the id at pos, in a note of the line: a prompt may join several notes, each with its own)
+    opened = mm.rfind(b"<task-notification>", start, pos)
+    if opened < 0 or mm.find(b"</task-notification>", opened, pos) >= 0:
+        return None
+    close = mm.find(b"</task-id>", pos, pos + 200)
+    return mm[pos + len(SHELL_NOTE):close].decode("utf-8", "replace").strip() if close > pos else None
 
 
 def shell_named(mm, pos, shells):
@@ -1761,36 +1764,25 @@ def find_all_in(mm, word, start, end):
         at = mm.find(word, at + len(word), end)
 
 
-EMPTY_KEPT = {"open": {}, "ended": []}
-
-
-def shells_kept(kept_path, st, key):
-    """What a read of the transcript st is of kept in kept_path ({"v", "ino", "at": where the whole lines read end,
-    key: what they say}), or a new one (another file now, or none kept: from its start)."""
-    kept = read_json(kept_path) if kept_path is not None else None
-    if not isinstance(kept, dict) or kept.get("v") != SHELLS_KEPT_VERSION or kept.get("ino") != st.st_ino \
-            or not isinstance(kept.get("at"), int) or kept["at"] > st.st_size or not isinstance(kept.get(key), type(EMPTY_KEPT[key])):
-        kept = {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": 0, key: type(EMPTY_KEPT[key])()}
-    return kept
-
-
-def open_shells(path, kept_path=None):
-    """{id: {"command", "description", "started"}} of the shells the
-    transcript at path leaves open, read from where kept_path says the last
-    read ended (None: all of it, nothing kept)."""
+def read_open_shells(path, kept=None):
+    """(shells, kept): {id: {"command", "description", "started"}} of the shells the transcript at path leaves open,
+    read from where kept (what an earlier read gave, or None) says it ended; kept: where this one ends, for the next
+    (None when the file can't be read)."""
     try:
         st = os.stat(path)
     except OSError:
-        return {}
-    kept = shells_kept(kept_path, st, "open")
+        return {}, None
+    if not isinstance(kept, dict) or kept.get("v") != SHELLS_KEPT_VERSION or kept.get("ino") != st.st_ino \
+            or not isinstance(kept.get("at"), int) or kept["at"] > st.st_size or not isinstance(kept.get("open"), dict):
+        kept = {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": 0, "open": {}}   # (new, or another file now: from its start)
     shells, at = dict(kept["open"]), kept["at"]
     if st.st_size <= at:
-        return shells
+        return shells, kept
     try:
         with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
             end = mm.rfind(b"\n", at) + 1   # (whole lines: the last one may be half written)
             if end <= at:
-                return shells
+                return shells, kept
             events = [(p, "start") for p in find_all_in(mm, SHELL_START, at, end)]
             since = at if shells else events[0][0] if events else end   # (ends: only of a shell open, or started)
             events += [(p, "note") for p in find_all_in(mm, SHELL_NOTE, since, end)] \
@@ -1803,10 +1795,19 @@ def open_shells(path, kept_path=None):
                 elif shells and (kind == "stop" or shell_named(mm, pos, shells)):   # (parsed only when it may end one)
                     shells.pop(shell_ended(mm, pos, kind == "stop"), None)
     except (OSError, ValueError):
-        return shells
-    if kept_path is not None:
+        return shells, None
+    return shells, {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": end, "open": shells}
+
+
+def open_shells(path, kept_path=None):
+    """{id: {"command", "description", "started"}} of the shells the
+    transcript at path leaves open, read from where kept_path says the last
+    read ended (None: all of it, nothing kept)."""
+    kept = read_json(kept_path) if kept_path is not None else None
+    shells, now = read_open_shells(path, kept)
+    if kept_path is not None and now is not None and now != kept:
         try:
-            write_json_atomic(kept_path, {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": end, "open": shells}, private=True)
+            write_json_atomic(kept_path, now, private=True)
         except OSError:
             pass
     return shells
@@ -1819,7 +1820,10 @@ def shell_ends(path, kept_path):
         st = os.stat(path)
     except OSError:
         return set()
-    kept = shells_kept(kept_path, st, "ended")
+    kept = read_json(kept_path)   # ({"v", "ino", "at": where the whole lines read end, "ended"}; else from its start)
+    if not isinstance(kept, dict) or kept.get("v") != SHELLS_KEPT_VERSION or kept.get("ino") != st.st_ino \
+            or not isinstance(kept.get("at"), int) or kept["at"] > st.st_size or not isinstance(kept.get("ended"), list):
+        kept = {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": 0, "ended": []}
     ended, at = [e for e in kept["ended"] if isinstance(e, str)], kept["at"]
     if st.st_size <= at:
         return set(ended)
@@ -1846,21 +1850,27 @@ def shell_ends(path, kept_path):
     return set(ended)
 
 
+def shell_list(shells):
+    """[{"id", "line", "started"}] of open shells (read_open_shells'), oldest first: its description, else its
+    command's first line."""
+    return sorted(({"id": k, "line": short_text(v.get("description") or (v.get("command") or "").strip().split("\n", 1)[0],
+                                                RUNNING_LINE_CHARS), "started": v.get("started") or 0}
+                   for k, v in shells.items() if isinstance(v, dict)), key=lambda s: s["started"])
+
+
 def agent_shells(path):
-    """[{"id", "line", "started"}] of the background shells a subagent's transcript leaves open, oldest first (its
-    description, else its command's first line)."""
-    return sorted(({"id": k, "line": short_text(v["description"] or v["command"].strip().split("\n", 1)[0], RUNNING_LINE_CHARS),
-                    "started": v["started"]} for k, v in open_shells(path).items()), key=lambda s: s["started"])
+    """shell_list of the background shells a subagent's transcript leaves open (all of it read)."""
+    return shell_list(read_open_shells(path)[0])
 
 
-def shells_waited_for(shells, main_path, kept_path, since):
-    """Those of a subagent's open shells (agent_shells) that its chat runs now: started in its process (since: when
+def shells_waited_for(shells, main_path, kept_path, since, ends=None):
+    """Those of a subagent's open shells (shell_list) that its chat runs now: started in its process (since: when
     it started, ms; None: not known), and with no end in the chat's own transcript (main_path: ends a finished
-    agent doesn't get)."""
+    agent doesn't get; ends: shell_ends' read of it, if made already)."""
     shells = [s for s in shells if since is None or (s.get("started") or 0) >= since - 1000]
     if not shells:
         return []
-    ends = shell_ends(main_path, kept_path)
+    ends = shell_ends(main_path, kept_path) if ends is None else ends
     return [s for s in shells if s["id"] not in ends]
 
 
@@ -2091,6 +2101,7 @@ class AgentCache:
         self.old_details_data = details if ok else {}
         self.old_details = details.get("files", {}) if ok else {}
         self.details, self.details_changed = {}, not ok
+        self.ends = {}  # (chat_ends: a chat's transcript's ends, read once a check)
 
     def progress(self, transcript, finished=False):
         """(status, activity, last ts, started ts (of its current run), model, {"task", "steps",
@@ -2120,18 +2131,40 @@ class AgentCache:
         task = known["task"] if isinstance(known.get("task"), str) and known["task"] else \
             tidy_text(plain_text(agent_task(transcript)), AGENT_TASK_CHARS)
         detail = {"task": task, **detail}
-        # (one that ended its turn may still wait for what it runs in the background: session_agents)
-        entry = [st.st_size, st.st_mtime_ns, status, activity, ts, started, model, first, offset, state,
-                 agent_shells(transcript) if status == "done" else []]
+        # (one that ended its turn may still wait for what it runs in the background, session_agents: its shells
+        # read from where the last read ended, whatever it does)
+        _, shells = read_open_shells(transcript, old[10] if old and len(old) == 11 else None)
+        entry = [st.st_size, st.st_mtime_ns, status, activity, ts, started, model, first, offset, state, shells]
         self.changed = self.changed or entry != old
         self.files[key], self.details[key] = entry, [st.st_size, st.st_mtime_ns, detail]
         self.details_changed = True
         return status, activity, ts, started, model, detail, first
 
     def shells(self, transcript):
-        """The background shells a finished subagent's transcript leaves open (agent_shells), as progress read it."""
+        """The background shells a subagent's transcript leaves open (shell_list), as progress read it."""
         entry = self.files.get(str(transcript))
-        return entry[10] if isinstance(entry, list) and len(entry) == 11 and isinstance(entry[10], list) else []
+        kept = entry[10] if isinstance(entry, list) and len(entry) == 11 else None
+        return shell_list(kept["open"]) if isinstance(kept, dict) and isinstance(kept.get("open"), dict) else []
+
+    def forget_shells(self, transcript, ids):
+        """Shells found over elsewhere (its chat's transcript says they ended, or its process ended): not looked
+        up again (the read's place stays: the agent's own file isn't read for them again)."""
+        entry = self.files.get(str(transcript))
+        kept = entry[10] if isinstance(entry, list) and len(entry) == 11 else None
+        if isinstance(kept, dict) and isinstance(kept.get("open"), dict) and ids & set(kept["open"]):
+            entry[10] = dict(kept, open={k: v for k, v in kept["open"].items() if k not in ids})
+            self.changed = True
+
+    def chat_ends(self, main_path, kept_path):
+        """shell_ends of a chat's transcript, read once a check (each of its agents asks)."""
+        try:
+            st = main_path.stat()
+            key = (str(main_path), st.st_size, st.st_mtime_ns)
+        except OSError:
+            return set()
+        if key not in self.ends:
+            self.ends[key] = shell_ends(main_path, kept_path)
+        return self.ends[key]
 
     def parent(self, agent_dir, agent_id, tool_use_id):
         """Which other agent of the session started this one (nested agents), if any."""
@@ -2177,10 +2210,15 @@ class AgentCache:
                 if status == "running" and (not alive or (since and ts is not None and ts < since)):
                     status = "stopped"
                 # one that ended its turn while what it runs in the background still runs: at work, waiting for it
-                waits = self.shells(agent_dir / f"agent-{agent_id}.jsonl") if status == "done" and alive else []
-                if waits:
-                    waits = shells_waited_for(waits, agent_dir.parent.parent / f"{session_id}.jsonl",
-                                              self.path.parent / "shells" / f"{session_id}.ends.json", since)
+                transcript = agent_dir / f"agent-{agent_id}.jsonl"
+                left = self.shells(transcript) if status == "done" and alive else []
+                waits = []
+                if left:
+                    main = agent_dir.parent.parent / f"{session_id}.jsonl"
+                    ends = self.chat_ends(main, self.path.parent / "shells" / f"{session_id}.ends.json")
+                    waits = shells_waited_for(left, main, None, since, ends)
+                    # (the others are over: ended, or from a process before this one)
+                    self.forget_shells(transcript, {s["id"] for s in left} - {s["id"] for s in waits})
                 if waits:
                     status, activity = "running", waiting_text(waits)
                 depth = meta.get("spawnDepth") if isinstance(meta.get("spawnDepth"), int) else 1
