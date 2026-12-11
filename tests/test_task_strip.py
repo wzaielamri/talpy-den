@@ -190,17 +190,17 @@ class VsCodeStripTests(unittest.TestCase):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
         self.assertLess(row.index("{showWorkflows && s.workflows ? ("), row.index("{showAgents && agents ? ("))
 
-    # (the row's tree and Talpy Chat's list them by one rule, agentsShown: the newest first, the running ones before,
-    # "Show N earlier agents" past the 5 newest (the running ones counted, never hidden), kept with what's unfolded;
-    # vscode/test/agentRun.test.ts)
+    # (the row's tree and Talpy Chat's list them by one rule, agentsListed: on each level the newest first, the running
+    # ones before, "Show N earlier agents" past the 5 newest (the running ones counted, never hidden), an agent's own
+    # under it until folded, kept with what's unfolded; vscode/test/agentRun.test.ts)
     def test_the_row_and_the_strip_list_them_by_one_rule(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
         tree = (ROOT / "vscode/webview/components/AgentTree.tsx").read_text()
         self.assertIn("<AgentTree tree={agents.tree} earlier now={now} rowKey={rowKey}", row)
         self.assertIn("<AgentTree tree={agents.tree} earlier now={now} rowKey=\"pane\"", CHAT)
-        self.assertIn("earlier ? agentsShown(tree, all) : { shown: tree, hidden: 0, at: tree.length }", tree)
-        self.assertIn("const all = !!opened[allKey];", tree)
-        self.assertIn("onClick={() => onToggle(allKey)}", tree)
+        self.assertIn("? agentsListed(tree, (id) => !!opened[agentKidsFoldedKey(rowKey, id)], (parent) => !!opened[agentsEarlierKey(rowKey, parent)])", tree)
+        self.assertIn("onClick={() => onToggle(key)}", tree)
+        self.assertIn("onClick={() => onToggle(agentKidsFoldedKey(rowKey, a.id))}", tree)
         self.assertNotIn("agentsRunningFirst", CHAT + row + tree)
 
     def test_the_tab_and_the_row_draw_the_same_tree(self):

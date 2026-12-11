@@ -1,4 +1,5 @@
-import { agentContextText, agentFirstStartText, agentDetailKey, agentRunTitle, agentsEarlierKey, agentsShown, agentStatusText, agentSummary, plural, ranFor } from "../../../core/src/shared/model";
+import { agentContextText, agentFirstStartText, agentDetailKey, agentKidsFoldedKey, agentRunTitle, agentsEarlierKey, agentsListed, agentStatusText, agentSummary, plural, ranFor } from "../../../core/src/shared/model";
+import type { AgentLine } from "../../../core/src/shared/model";
 import { AGENT_OPEN_CHAT, AGENT_OPEN_CHAT_TIP } from "../../../core/src/shared/pane";
 import type { Agent } from "../../../core/src/shared/types";
 import { createContext } from "preact";
@@ -75,42 +76,59 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 // Under a chat's row (SessionRow.tsx: its Agents tag) and in Talpy Chat's
 // subagents' line (chat/ChatView.tsx AgentStrip), which keep what's unfolded
 // (opened: by agentDetailKey) and open an agent's whole run (onOpenRun). There
-// (earlier) it lists them as agentsShown does: the newest first, the running
-// ones before, each with the ones it started; past the 5 newest (the running
-// ones counted, never hidden), a "Show N earlier agents" line, which shows the
-// others under it (kept in opened, by agentsEarlierKey), made only then. A workflow's
-// phase gives its agents in its own order (WorkflowTree.tsx).
+// (earlier) it lists them as agentsListed does: on each level the newest first,
+// the running ones before; past the 5 newest (the running ones counted, never
+// hidden), a "Show N earlier agents" line, which shows the others under it,
+// indented, as a group of their own (kept in opened, by agentsEarlierKey), made
+// only then; an agent that started others has a fold arrow before it, which
+// folds them up under it (agentKidsFoldedKey). A workflow's phase gives its
+// agents in its own order (WorkflowTree.tsx).
 export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun, earlier = false }: {
   tree: Agent[]; now: number; rowKey: string; host?: string;
   opened: Readonly<Record<string, boolean>>; onToggle: (key: string) => void; onOpenRun: (agentId: string) => void; earlier?: boolean;
 }) {
   const openChat = useContext(AgentChatOpen);
-  const allKey = agentsEarlierKey(rowKey);
-  const all = !!opened[allKey];
-  const { shown, hidden, at } = earlier ? agentsShown(tree, all) : { shown: tree, hidden: 0, at: tree.length };
-  const more = hidden ? (
-    <li key=":earlier">
-      <button type="button" class="agents-earlier" aria-expanded={all} onClick={() => onToggle(allKey)}
-        title={all ? "Fold them up again" : "The subagents of this chat that ended before these, each with the ones it started"}>
-        <Icon name={I.folded} class={"chevron" + (all ? " open" : "")} />
-        {all ? "Fold them up again" : `Show ${plural(hidden, "1 earlier agent", "%1 earlier agents")}`}
-      </button>
-    </li>
-  ) : null;
+  const lines: AgentLine[] = earlier
+    ? agentsListed(tree, (id) => !!opened[agentKidsFoldedKey(rowKey, id)], (parent) => !!opened[agentsEarlierKey(rowKey, parent)])
+    : tree.map((a) => ({ agent: a, indent: a.depth, kids: 0, folded: false }));
+  const indent = (n: number) => ({ paddingLeft: `calc(var(--td-gu) * 0.9 * ${n})` });
   return (
     <ul class="agents" aria-label="Subagents">
-      {[...shown.slice(0, at), null, ...shown.slice(at)].map((a) => {
-        if (!a) return more; // (its "Show N earlier agents" line, the earlier ones under it)
+      {lines.map((line) => {
+        if ("earlier" in line) {
+          // (a level's earlier ones: "Show N earlier agents", then, open, "N earlier agents" over them)
+          const key = agentsEarlierKey(rowKey, line.parent);
+          return (
+            <li key={`${line.parent ?? ""}:earlier`} class="agents-earlier-line" style={indent(line.indent)}>
+              <button type="button" class="agents-earlier" aria-expanded={line.open} onClick={() => onToggle(key)}
+                title={line.open ? "Fold them up again"
+                  : `${line.parent ? "The agents it started" : "The subagents of this chat"} that ended before these, each with the ones it started`}>
+                <Icon name={I.folded} class={"chevron" + (line.open ? " open" : "")} />
+                {line.open ? plural(line.earlier, "1 earlier agent", "%1 earlier agents") : `Show ${plural(line.earlier, "1 earlier agent", "%1 earlier agents")}`}
+              </button>
+            </li>
+          );
+        }
+        const a = line.agent;
         const title = a.description || a.type;
         const key = agentDetailKey(rowKey, a.id);
         const open = !!opened[key];
         const context = agentContextText(a);
         const kind = a.type ? (a.model ? `${a.type} · ${a.model}` : a.type) : (a.model ?? ""); // (a workflow's agent: its model)
         return (
-          <li key={a.id} class={`agent ag-${a.status}`} style={{ paddingLeft: `calc(var(--td-gu) * 0.9 * ${a.depth})` }}>
-            <span class="agent-branch" aria-hidden="true">
-              └
-            </span>
+          <li key={a.id} class={`agent ag-${a.status}`} style={indent(line.indent)}>
+            {line.kids ? (
+              // (the ones it started: shown under it until folded up here)
+              <button type="button" class="agent-twisty" aria-expanded={!line.folded} onClick={() => onToggle(agentKidsFoldedKey(rowKey, a.id))}
+                title={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the agent it started", "the %1 agents it started")}`}
+                aria-label={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the agent it started", "the %1 agents it started")}: ${title}`}>
+                <Icon name={I.folded} class={"chevron" + (line.folded ? "" : " open")} />
+              </button>
+            ) : (
+              <span class="agent-branch" aria-hidden="true">
+                └
+              </span>
+            )}
             <span class="agent-dot" aria-hidden="true" />
             <div class="agent-main">
               <div class="agent-headrow">

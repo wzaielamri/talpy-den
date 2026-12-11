@@ -15,7 +15,8 @@ import { cacheDir } from "../../core/src/settings";
 import { docHtml, docTitle, initDocs } from "../src/doc";
 import { planFileOf } from "../src/planReview";
 import { windowHostFile } from "../src/remoteHost";
-import { AGENTS_SHOWN, agentsNow, agentsShown } from "../../core/src/shared/model";
+import { AGENTS_SHOWN, agentKidsFoldedKey, agentsEarlierKey, agentsListed, agentsNow, agentsShown } from "../../core/src/shared/model";
+import type { AgentLine } from "../../core/src/shared/model";
 import type { Agent } from "../../core/src/shared/types";
 import { VsCodeEditor } from "../src/vscodeEditor";
 
@@ -206,6 +207,35 @@ test("a chat's subagents list the newest first, the running ones before, each wi
   assert.deepEqual([busy.shown.length, busy.shown.every((a) => a.status === "running"), busy.hidden], [15, true, 2]);
   assert.deepEqual(ids(agentsShown([...run(6), ...ended(1)], false)).length, 6);
   assert.equal(AGENTS_SHOWN, 5);
+});
+
+test("each level lists its 5 newest, the running ones first; the earlier ones under their own line, indented; an agent's own fold up under it", () => {
+  const at = (started: number) => ({ started, updated: null });
+  const text = (l: AgentLine) => "  ".repeat(l.indent) + ("earlier" in l ? `+${l.earlier}${l.open ? " open" : ""}` : `${l.agent.id}${l.kids ? (l.folded ? ` ▸${l.kids}` : ` ▾${l.kids}`) : ""}`);
+  // (p started 8, p7 the newest, p2 still running; p0 started one of its own; q ended)
+  const kids = Array.from({ length: 8 }, (_, i) => agent(`p${i}`, i === 2 ? "running" : "done", 1, at(10 + i)));
+  const tree = [agent("p", "done", 0, at(1)), kids[0], agent("p0a", "done", 2, at(30)), ...kids.slice(1), agent("q", "done", 0, at(2))];
+  const list = (folded: string[] = [], open: (string | null)[] = []) =>
+    agentsListed(tree, (id) => folded.includes(id), (parent) => open.includes(parent)).map(text);
+  // unfolded: p first (one it started runs), its 5 (the running one, then the 4 newest that ended), its line for the 3 earlier
+  assert.deepEqual(list(), ["p ▾8", "  p2", "  p7", "  p6", "  p5", "  p4", "  +3", "q"]);
+  assert.deepEqual(agentsListed(tree, () => false, () => false).find((l) => "earlier" in l), { earlier: 3, parent: "p", indent: 1, open: false });
+  // its earlier ones open: under their line, one more in, each with its own
+  assert.deepEqual(list([], ["p"]), ["p ▾8", "  p2", "  p7", "  p6", "  p5", "  p4", "  +3 open", "    p3", "    p1", "    p0 ▾1", "      p0a", "q"]);
+  assert.deepEqual(list(["p0"], ["p"]).slice(9), ["    p0 ▸1", "q"]);
+  // folded up: none of its own, its earlier line neither
+  assert.deepEqual(list(["p"], ["p"]), ["p ▸8", "q"]);
+  assert.deepEqual(list(["p2"]), list());   // (one that started none has nothing to fold)
+  // the chat's own: the same rule, their earlier line's parent none
+  const top = Array.from({ length: 7 }, (_, i) => agent(`t${i}`, "done", 0, at(i)));
+  assert.deepEqual(agentsListed(top, () => false, () => false).map(text), ["t6", "t5", "t4", "t3", "t2", "+2"]);
+  assert.deepEqual(agentsListed(top, () => false, (parent) => parent === null).map(text), ["t6", "t5", "t4", "t3", "t2", "+2 open", "  t1", "  t0"]);
+  // never a running one hidden, on any level
+  const busy = [agent("b", "running", 0, at(0)), ...Array.from({ length: 6 }, (_, i) => agent(`b${i}`, "running", 1, at(i))), agent("bd", "done", 1, at(9))];
+  assert.deepEqual(agentsListed(busy, () => false, () => false).map(text), ["b ▾7", "  b5", "  b4", "  b3", "  b2", "  b1", "  b0", "  +1"]);
+  assert.deepEqual(agentsListed([], () => false, () => false), []);
+  // (kept with the row's other open states: the chat's own earlier line's key as it was)
+  assert.deepEqual([agentsEarlierKey("row"), agentsEarlierKey("row", "p"), agentKidsFoldedKey("row", "p")], ["row|:earlier", "row|p:earlier", "row|p:folded"]);
 });
 
 test("without a task list, the strip's line says what the subagents do", () => {

@@ -178,6 +178,14 @@ if (params.get("agents") === "many" && chat.agents) {
   const tree = [...older, ...chat.agents.tree];
   chat.agents = { ...chat.agents, tree, done: tree.length - 3, failed: 1, total: tree.length };
 }
+// ?agents=deep: the running one started 8 (7 more that ended): its own 5 newest listed under it, the running one
+// counted, "Show 3 earlier agents" under them
+if (params.get("agents") === "deep" && chat.agents) {
+  const kids: Agent[] = Array.from({ length: 7 }, (_, i) => ({ id: `k${i}`, parent: "a2", depth: 1, type: "Explore", description: `Read part ${i + 1} of the calendar`,
+    status: "done", activity: "", started: now - (190 - i * 10) * 1000, updated: now - (180 - i * 10) * 1000 }));
+  const tree = chat.agents.tree.flatMap((a) => (a.id === "a2" ? [a, ...kids] : [a]));
+  chat.agents = { ...chat.agents, tree, done: chat.agents.done + 7, total: tree.length };
+}
 
 const items: PaneItem[] = [
   { kind: "you", key: "u1", text: "Week 53 dates come out as week 1. Find out why and fix it, with a test.", at: now - 400_000 },

@@ -1039,25 +1039,15 @@ button.pane-ctx[aria-expanded="true"] {
   background: var(--pane-ground, transparent); /* (a scroller, on the ground it sits on: opaque in the view) */
 }
 
+/* its tasks as a row's peek shows them (.peek-tasks, .task: TaskList.tsx), smaller */
 .pane-tasks-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 0.85em;
-}
-
-.pane-tasks-items > li {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pane-task.done {
-  opacity: 0.6;
-}
-
-.pane-task.now {
-  font-weight: 600;
 }
 
 /* A chat's workflows (WorkflowTree.tsx), in its tab under the strip (ChatView.tsx WorkflowStrip) and under its
@@ -1359,6 +1349,15 @@ button.wf-phase-line:hover {
 /* (a colour's tint, given in its menu, over the shade: [data-chat-stripe]) */
 .session:hover {
   background-color: var(--td-hover);
+}
+
+/* What a click works on in it (a tag, an agent's lines, a phase's line) one shade over the row's, under the pointer:
+   their own shade is the row's (mostly an opaque colour), so they light up as Talpy Chat's header's tags do; see-through,
+   so a chat's tint stays under them */
+.session .tag.clickable:hover,
+.session .agent-head:hover,
+.session button.wf-phase-line:hover {
+  background: color-mix(in srgb, var(--td-fg) 10%, transparent);
 }
 
 .pet-bar {
@@ -1680,8 +1679,8 @@ button.wf-phase-line:hover {
   gap: 5px;
 }
 
-/* "Show N earlier agents" after the 10 newest, the running ones counted (AgentTree.tsx), muted as a chat's
-   "N earlier workflows" line, its fold arrow first */
+/* A level's "Show N earlier agents" after its 5 newest, the running ones counted (AgentTree.tsx), muted as a chat's
+   "N earlier workflows" line, its fold arrow first; open, "N earlier agents" over them, indented under it */
 .agents-earlier {
   display: flex;
   align-items: center;
@@ -1717,7 +1716,40 @@ button.wf-phase-line:hover {
 
 .agent-branch {
   flex: none;
+  width: 0.75em;
   opacity: 0.4;
+}
+
+/* An agent that started others: a fold arrow where its branch would be, the ones it started under it until folded */
+.agent-twisty {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.75em;
+  height: 1.4em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--td-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-twisty .chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s;
+}
+
+.agent-twisty .chevron.open {
+  transform: rotate(90deg);
+}
+
+.agent-twisty:hover,
+.agent-twisty:focus-visible {
+  color: inherit;
 }
 
 .agent-dot {

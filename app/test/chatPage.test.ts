@@ -434,7 +434,11 @@ describe("the strip under a chat's header", () => {
     assert.ok(await until(async () => (await descs()).length === 6 + 13, 3000), "the 12 earlier ones, one with the one it started");
     assert.deepEqual((await descs()).slice(6), ["Check module-12", "Check module-11", "Check module-10", "Check module-9", "Check module-8",
       "Check module-7", "Check module-6", "Read module-6's tests", "Check module-5", "Check module-4", "Check module-3", "Check module-2", "Check module-1"]);
-    assert.equal(await more.innerText(), "Fold them up again");
+    assert.equal(await more.innerText(), "12 earlier agents");   // (over them, as a group of their own)
+    assert.ok(await page.evaluate(() => {
+      const [line, under] = [".pane-agents .agents-earlier-line", ".pane-agents .agents-earlier-line + .agent"].map((s) => document.querySelector(s)!);
+      return under.getBoundingClientRect().left === line.getBoundingClientRect().left && parseFloat(getComputedStyle(under).paddingLeft) > parseFloat(getComputedStyle(line).paddingLeft);
+    }), "the earlier ones indented under their line");
     await more.click();
     assert.ok(await until(async () => (await descs()).length === 6, 3000), "folded up again");
   });

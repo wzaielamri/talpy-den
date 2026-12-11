@@ -2030,9 +2030,15 @@ export function agentDetailKey(rowKey: string, agentId: string): string {
   return `${rowKey}|${agentId}`;
 }
 
-// Its subagents that ended earlier shown (agentsShown's all), kept with them (no agent's id has a ":")
-export function agentsEarlierKey(rowKey: string): string {
-  return `${rowKey}|:earlier`;
+// The subagents that ended earlier shown (agentsListed): the chat's own (no parent), or the ones an agent started
+// (no agent's id has a ":")
+export function agentsEarlierKey(rowKey: string, parent: string | null = null): string {
+  return parent ? `${rowKey}|${parent}:earlier` : `${rowKey}|:earlier`;
+}
+
+// The subagents an agent started folded up under it (agentsListed; unfolded until then)
+export function agentKidsFoldedKey(rowKey: string, agentId: string): string {
+  return `${rowKey}|${agentId}:folded`;
 }
 
 // "12 tool calls · 45.2k tokens processed" (every request's: not its
@@ -2074,29 +2080,76 @@ export function ranFor(ms: number): string {
   return `for ${ms < 60_000 ? "<1m" : duration(ms)}`;
 }
 
-// How many of a chat's own subagents (each with the ones it started) a list shows before its "Show N earlier agents"
-// line, the running ones counted (agentsShown)
+// How many subagents a list shows on each level (the chat's own; the ones each agent started) before that level's
+// "Show N earlier agents" line, the running ones counted (agentsListed)
 export const AGENTS_SHOWN = 5;
 
-// A chat's subagents as a list shows them (under its row, in Talpy Chat's strip; a workflow's phase, all of them): the
-// newest first, the running ones before the ones that ended, by when its top agent started (else its last update; the
-// status's tree is oldest first), each of the chat's own with the ones it started under it, in their order (the tree
-// stays a tree). The 5 newest are shown, the running ones counted; a running one is never hidden (more than 5 at
-// work: all of them, and none that ended). The ones that ended before them (hidden: how many of the chat's own, with
-// theirs) only with all, after the others (from at on).
-export function agentsShown(tree: Agent[], all: boolean): { shown: Agent[]; hidden: number; at: number } {
-  const started: Agent[][] = [];
-  for (const a of tree) {
-    if (a.depth === 0 || !started.length) started.push([a]);
-    else started[started.length - 1].push(a);
-  }
-  const when = (list: Agent[]) => list[0].started ?? list[0].updated ?? 0;
-  const newest = started.map((list, i) => ({ list, i })).sort((x, y) => when(y.list) - when(x.list) || y.i - x.i).map((x) => x.list);
-  const busy = (list: Agent[]) => list.some((a) => a.status === "running");
-  const running = newest.filter(busy), ended = newest.filter((list) => !busy(list));
+// A subagent with the ones it started, from the status's tree (in order, each one's depth under the one before it)
+type AgentNode = { agent: Agent; kids: AgentNode[]; i: number };
+
+function agentNodes(tree: Agent[]): AgentNode[] {
+  const top: AgentNode[] = [], path: AgentNode[] = [];
+  tree.forEach((agent, i) => {
+    const node: AgentNode = { agent, kids: [], i };
+    while (path.length && path[path.length - 1].agent.depth >= agent.depth) path.pop();
+    (path.length ? path[path.length - 1].kids : top).push(node);
+    path.push(node);
+  });
+  return top;
+}
+
+// One level's agents as a list shows them: the newest first, the running ones before the ones that ended (one is
+// running while an agent it started is), by when it started (else its last update; the status's tree is oldest
+// first). The 5 newest are shown (first), the running ones counted; a running one is never hidden (more than 5 at
+// work: all of them, and none that ended); the ones that ended before them come after its "Show N earlier" line (rest).
+function agentsSplit(nodes: AgentNode[]): { first: AgentNode[]; rest: AgentNode[] } {
+  const when = (n: AgentNode) => n.agent.started ?? n.agent.updated ?? 0;
+  const busy = (n: AgentNode): boolean => n.agent.status === "running" || n.kids.some(busy);
+  const newest = [...nodes].sort((x, y) => when(y) - when(x) || y.i - x.i);
+  const running = newest.filter(busy), ended = newest.filter((n) => !busy(n));
   const room = Math.max(0, AGENTS_SHOWN - running.length); // (what's left of the 5 for the ones that ended)
-  const first = [...running, ...ended.slice(0, room)].flat();
-  return { shown: all ? [...first, ...ended.slice(room).flat()] : first, hidden: Math.max(0, ended.length - room), at: first.length };
+  return { first: [...running, ...ended.slice(0, room)], rest: ended.slice(room) };
+}
+
+const agentAndKids = (n: AgentNode): Agent[] => [n.agent, ...n.kids.flatMap(agentAndKids)];
+
+// A workflow phase's agents (all of them; the workflow lists its newest 40 already), the chat's own ordered as
+// agentsListed does, each with the ones it started under it in their order. hidden and at: as a list cut at the 5
+// newest would have them (the ones past it, of the chat's own; where they start).
+export function agentsShown(tree: Agent[], all: boolean): { shown: Agent[]; hidden: number; at: number } {
+  const { first, rest } = agentsSplit(agentNodes(tree));
+  const shown = first.flatMap(agentAndKids);
+  return { shown: all ? [...shown, ...rest.flatMap(agentAndKids)] : shown, hidden: rest.length, at: shown.length };
+}
+
+// A line of a chat's subagents' list: an agent (kids: how many it started, folded: those folded up under it), or a
+// level's "Show N earlier agents" line (parent: whose they are, null for the chat's own; open: shown under it). indent:
+// how far in it is drawn (its depth, one more under an earlier line).
+export type AgentLine =
+  | { agent: Agent; indent: number; kids: number; folded: boolean }
+  | { earlier: number; parent: string | null; indent: number; open: boolean };
+
+// A chat's subagents as its row and Talpy Chat's strip list them: on each level (the chat's own, then the ones each
+// agent started, under it) the 5 newest, the running ones first (agentsSplit); past them, that level's "Show N earlier
+// agents" line, the earlier ones under it, indented one more, once it's open (earlierOpen). An agent's own are shown
+// until it's folded (folded).
+export function agentsListed(tree: Agent[], folded: (agentId: string) => boolean, earlierOpen: (parent: string | null) => boolean): AgentLine[] {
+  const lines: AgentLine[] = [];
+  const level = (nodes: AgentNode[], parent: string | null, indent: number) => {
+    const { first, rest } = agentsSplit(nodes);
+    for (const n of first) put(n, indent);
+    if (!rest.length) return;
+    const open = earlierOpen(parent);
+    lines.push({ earlier: rest.length, parent, indent, open });
+    if (open) for (const n of rest) put(n, indent + 1);
+  };
+  const put = (n: AgentNode, indent: number) => {
+    const shut = n.kids.length > 0 && folded(n.agent.id);
+    lines.push({ agent: n.agent, indent, kids: n.kids.length, folded: shut });
+    if (n.kids.length && !shut) level(n.kids, n.agent.id, indent + 1);
+  };
+  level(agentNodes(tree), null, 0);
+  return lines;
 }
 
 // What a chat's subagents do, for its strip's line when it has no task list:

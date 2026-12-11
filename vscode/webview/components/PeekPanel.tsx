@@ -1,4 +1,5 @@
-import { hostLabel, plural, recapText, recapTitle, taskMark } from "../../../core/src/shared/model";
+import { hostLabel, plural, recapText, recapTitle } from "../../../core/src/shared/model";
+import { TaskList } from "./TaskList";
 import type { ChatRef, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { useView } from "./context";
@@ -34,19 +35,7 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
         </div>
       ) : null}
       {tasks?.items.length ? (
-        <ul class="peek-tasks" aria-label="Tasks">
-          {tasks.items.map((t, i) => (
-            <li key={i} class={`task task-${t.status}`}>
-              <span class="task-mark" aria-hidden="true">
-                {taskMark(t.status)}
-              </span>
-              <span class="task-subject" title={t.subject}>
-                {t.subject}
-              </span>
-            </li>
-          ))}
-          {tasks.total > tasks.items.length ? <li class="task muted">+{tasks.total - tasks.items.length} more</li> : null}
-        </ul>
+        <TaskList class="peek-tasks" items={tasks.items} more={tasks.total - tasks.items.length} />
       ) : null}
       {changes ? (
         <div class="peek-actions">
