@@ -326,6 +326,24 @@ class ReplyContextTests(World):
         row = self.row(self.collect(), "chat-r")
         self.assertEqual((row["context"], row["contextLeft"]), (None, 90))   # (of 1M; its old fill isn't shown)
 
+    def test_the_window_claude_compacts_at_as_its_status_line_counts_it(self):
+        # (Claude Code 2.1.334 on: about 400K on a 1M model unless you set another, which its used_percentage counts
+        # against: 84% of it read, compacted at 367k)
+        self.live("work", "50", "chat-r", startedAt=int((self.now - 600) * 1000))
+        cw = {"used_percentage": 84, "context_window_size": 1000000, "current_usage": {"input_tokens": 82, "cache_read_input_tokens": 336000}}
+        self.snapshot(".claude-work", "chat-r", age=5, model={"id": "claude-opus-5-5", "display_name": "Opus 5.5"}, context_window=cw)
+        row = self.row(self.collect(), "chat-r")
+        self.assertEqual((row["context"], row["contextLeft"], row["contextNear"]), (84, 8, False))
+        self.assertEqual([td.counted_window(dict(cw, used_percentage=p, current_usage={"input_tokens": n}))
+                          for p, n in ((31, 122390), (77, 307260), (30, 300000), (3, 12000))], [400000, 400000, None, None])
+        # a run with no status line: the window an earlier one's gave
+        self.live("work", "51", "chat-s", startedAt=int((self.now - 600) * 1000))
+        self.transcript("work", "chat-s", [user("u1", self.now - 100, "chat-s"),
+                                           used("a1", self.now - 90, "chat-s", "claude-opus-5-5", 200000)])
+        self.snapshot(".claude-work", "chat-s", age=3600, model={"id": "claude-opus-5-5"},
+                      context_window=dict(cw, used_percentage=40, current_usage={"input_tokens": 160000}))
+        self.assertEqual(self.row(self.collect(), "chat-s")["contextLeft"], 46)   # (of 367k, not 967k: 79%)
+
     def test_the_auto_compact_window_you_set(self):
         write(self.dir("work") / "settings.json", {"autoCompactWindow": 200000})
         self.live("work", "50", "chat-r")

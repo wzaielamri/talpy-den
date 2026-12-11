@@ -68,6 +68,9 @@ class PeekTests(Fixture):
         p = self.peek(prompt("fix it", t), reply("Fixed.", t + 10),
                       recap("You asked me to fix it; it's fixed. (disable recaps in /config)", t + 300))
         self.assertEqual(p["recap"], {"text": "You asked me to fix it; it's fixed.", "at": int((t + 300) * 1000)})
+        # (its note's wording since Claude Code 2.1.326)
+        p = self.peek(prompt("fix it", t), reply("Fixed.", t + 10), recap("It's fixed. (turn off recaps in /config)", t + 300))
+        self.assertEqual(p["recap"]["text"], "It's fixed.")
         # a prompt (or a reply) after it makes it old
         p = self.peek(prompt("fix it", t), reply("Fixed.", t + 10), recap("Old recap", t + 300),
                       prompt("and now?", t + 400))

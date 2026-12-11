@@ -426,17 +426,21 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: no test.
 - [ ] **daemon.status.json.** `$C/daemon.status.json` holds `supervisorPid`, `supervisorProcStart` and
   `workers {<short>: {pid, procStart}}`. A job with a live worker counts as present, even without a session
-  entry.
-  - Used in: talpy_den.py service_config_dir, parked_rows, parked_row, daemon_socket.
+  entry. Newer versions can leave `workers` empty here while `daemon/roster.json` lists them, so Talpy Den
+  joins both (this file wins for a worker in both).
+  - Used in: talpy_den.py service_config_dir, service_workers, parked_rows, parked_row, daemon_socket.
   - Check: while a background chat runs,
     `jq '{supervisorPid,supervisorProcStart,workers}' $C/daemon.status.json; has daemon.status.json`.
   - Breaks: Talpy Den can't work out the socket path, so `reply`, `has` and `attach` fail: Stop goes off, and
     go-ons fall back to stop then `--resume`. Parked jobs with a worker show as failed.
-  - Test: AttachCommandTests.test_reuses_the_running_service_name (test_jump.py). The workers roster: no test.
+  - Test: AttachCommandTests.test_reuses_the_running_service_name (test_jump.py); ServiceWorkerTests
+    (test_talpy_den.py).
 - [ ] **daemon/roster.json.** `$C/daemon/roster.json` is the service's roster:
   `{proto, supervisorPid, updatedAt, workers: {<short>: {pid, procStart, sessionId, cwd, cliVersion, …}}}`.
   Talpy Den's cleanup counts a job as running while its worker's pid is alive (no `procStart` check).
-  - Used in: cleanup.py running (keeps sweep_jobs and sweep_chats off running background chats).
+  Rows read its workers too, next to `daemon.status.json`'s.
+  - Used in: cleanup.py running (keeps sweep_jobs and sweep_chats off running background chats); talpy_den.py
+    service_workers.
   - Check:
 
     ```bash
@@ -445,7 +449,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     ```
   - Breaks: Talpy Den's cleanup (when chosen) sees running workers only through `sessions/`, and a reused pid
     keeps a finished job's folder forever.
-  - Test: no test.
+  - Test: ServiceWorkerTests (test_talpy_den.py) for rows; the cleanup: no test.
 - [ ] **respawnFlags.** The command-line words Claude wakes the worker with. Claude rewrites them itself after
   a mode change, `/model` or `/effort` in the chat; a copy saves only the model your settings name. Talpy Den
   parses `--permission-mode`, `--model`/`-m`, `--effort` and `--settings` (a JSON naming permission-hook.py),
@@ -2083,14 +2087,18 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   number, or a bare 100–1000 meaning thousands). Then `autoCompactWindow`, with
   `modelSettings.<model>.autoCompactWindow` before the top-level one (`auto` means the model's own). Values
   are kept between 100k and 1M and apply only below the model's window. Talpy Den reads only
-  `$C/settings.json`.
+  `$C/settings.json`. Since 2.1.334 `auto` on a 1M model compacts at about 400K (the status line's
+  `used_percentage` counts against that window since 2.1.336, while `context_window_size` still says 1M).
+  With no setting, Talpy Den works the window out from `used_percentage` and the tokens used: a round
+  50K step in range, else the plain quotient.
   - Used in: talpy_den.py COMPACT_WINDOW_ENV, COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX, compact_tokens,
-    compact_window, attach_snapshot; pane.py chat_conversation.
+    compact_window, counted_window, snapshot_window, attach_snapshot; pane.py chat_conversation.
   - Check: `has CLAUDE_CODE_AUTO_COMPACT_WINDOW autoCompactWindow modelSettings`. With
     `{"autoCompactWindow": 300000}` in the scratch folder's `.claude/settings.local.json`, a throwaway chat's
     `/context` should show a 300k window.
   - Breaks: the "% left" header ignores your setting or misreads a new format.
-  - Test: ContextAndTurnTests.test_the_auto_compact_window_you_set (test_pane.py).
+  - Test: ContextAndTurnTests.test_the_auto_compact_window_you_set (test_pane.py);
+    test_the_window_claude_compacts_at_as_its_status_line_counts_it (test_chats.py).
 - [ ] **The account file follows CLAUDE_CONFIG_DIR.** Claude reads `~/.claude.json` only when
   `CLAUDE_CONFIG_DIR` is unset; when it is set, `$CLAUDE_CONFIG_DIR/.claude.json`. So a plain (unlinked)
   `~/.claude` runs with the variable unset (`env -u`), and any other profile with it named. VS Code started
@@ -2507,9 +2515,10 @@ main="$ext/$(jq -r .main "$ext/package.json")"
     as Declined.
   - Test: AnswersInChatTests.test_declined, test_deny_with_a_note (test_pane.py).
 - [ ] **Claude's recap.** A system entry with subtype `away_summary` whose content ends with
-  ` (disable recaps in /config)`. It counts as stale once a prompt or reply follows it.
+  ` (disable recaps in /config)`, or ` (turn off recaps in /config)` in newer versions. It counts as stale once
+  a prompt or reply follows it.
   - Used in: talpy_den.py recap_of (RECAP_NOTE), peek_from; week.py project_recaps.
-  - Check: `has away_summary 'disable recaps in /config'`.
+  - Check: `has away_summary 'recaps in /config'`.
   - Breaks: rows and the Projects tab lose Claude's recap, or show it with the note.
   - Test: PeekTests.test_recap_while_nothing_was_said_after_it, RowTests.test_recent_chats_carry_their_recap
     (test_tasks.py).
@@ -2906,4 +2915,4 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Test: core/test/dashboardPages.core.test.ts "a page's Settings, usage page and usage bars buttons go to the
     host and the window, and only a tip's command is copied" (the address only).
 
-Last checked: Claude Code 2.1.322 (checklist written for Talpy Den 1.19)
+Last checked: Claude Code 2.1.345 (read from the code; the throwaway-chat checks last ran on 2.1.322)

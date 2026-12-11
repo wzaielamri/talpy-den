@@ -953,6 +953,20 @@ class SnippetTests(unittest.TestCase):
                     self.assertEqual(snap, dict(payload, talpyDenConfigDir=str(real)), shell)
 
 
+class ServiceWorkerTests(Fixture):
+    def test_the_status_files_workers_with_the_rosters_under_them(self):
+        # (2.1.345's supervisor left its status file's list empty while its roster listed the worker)
+        profile = next(p for p in td.discover_profiles(self.home) if p.label == "work")
+        write(profile.path / "daemon.status.json", {"supervisorPid": 1, "workers": {}})
+        write(profile.path / "daemon/roster.json", {"workers": {"abcd1234": {"pid": 7, "procStart": "9"}}})
+        self.assertEqual(td.service_workers(profile), {"abcd1234": {"pid": 7, "procStart": "9"}})
+        write(profile.path / "daemon.status.json", {"workers": {"abcd1234": {"pid": 8, "procStart": "10"}}})
+        self.assertEqual(td.service_workers(profile)["abcd1234"]["pid"], 8)
+        (profile.path / "daemon/roster.json").unlink()
+        (profile.path / "daemon.status.json").unlink()
+        self.assertEqual(td.service_workers(profile), {})
+
+
 class AgentTests(Fixture):
     """Subagents: status and current step from each agent's transcript, nested as a tree."""
 
