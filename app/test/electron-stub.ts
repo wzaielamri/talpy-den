@@ -295,6 +295,12 @@ export class BrowserWindow extends EventEmitter {
     this.emit("show");
   }
 
+  // (shown, not focused: the window manager decides)
+  showInactive(): void {
+    this.shown = true;
+    this.emit("show");
+  }
+
   hide(): void {
     this.shown = false;
     this.emit("hide");

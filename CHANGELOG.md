@@ -8,6 +8,11 @@
 - **GNOME Software and Discover show the app with its description, screenshots and release notes:** its packages now carry an AppStream file.
 - **GNOME: no question about the global shortcut at every start:** on GNOME with Wayland the shortcut is off until you enter a key in Settings → Notifications → Shortcut key; one you already added in GNOME is kept.
 - **GNOME: a minimized dashboard comes back where it was** when you open it from the tray (Open Talpy Den or a chat), instead of at the top left (Ubuntu 24.04) or in the middle of the screen.
+- **GNOME: no loading cursor after you quit from the tray:** Quit Talpy Den in the tray menu no longer leaves the pointer spinning over the desktop for about 15 seconds after the app has closed, when one of its windows had the focus (the app).
+- **GNOME: no loading cursor after Refresh and the other tray items that open no window:** Refresh, a Talpy level, a default account and Open Usage Page on claude.ai no longer leave the pointer spinning for about 15 seconds while one of the app's windows has the focus (the app).
+- **GNOME 48 and earlier: no loading cursor after the app starts:** the pointer over the desktop no longer spins for about 15 seconds after the dashboard opens, for example on Ubuntu 24.04 (the app).
+- **The background service reads talpy-den-core in process lists:** ps, top and system monitors show the core by that name, instead of as a second talpy-den beside the app (the app, VS Code).
+- **The desktop's shortcut question names the app:** on Wayland, Plasma's *Global Shortcuts Requested* and GNOME's *Add Keyboard Shortcuts* show *Talpy Den shortcut: Ctrl+Alt+Shift+C*, not *talpy-den shortcut: …*; a shortcut the desktop has already keeps its text.
 - **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
 - **A chat's subagents list the 5 newest on each level:** the ones a subagent started show under it, unfolded, and its arrow folds them up; past their 5 newest (a running one is never hidden), their own **Show N earlier agents** line opens the others as an indented group under it (a dashboard row and Talpy Chat).
 - **Talpy Chat's task list looks as a dashboard row's does:** done tasks muted and struck through, the one it's on in the working colour, and *+N more* past the ones listed.

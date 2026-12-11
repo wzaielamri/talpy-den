@@ -111,6 +111,10 @@ test("under socket activation a window gets a welcome and a session", skip, asyn
     assert.ok(await until(() => w.fake.recorded.messages.some((m) => m.text === "Talpy Den shows made-up demo chats now.")), "and runs its commands");
     assert.ok(core.journal.some((l) => l.startsWith("Talpy Den's core started (build test")), core.journal.join("\n"));
     assert.ok(core.journal.includes("Window #1 came: 1 open"), core.journal.join("\n"));
+    // (its name in process lists)
+    const pid = core.core()!;
+    assert.deepEqual([fs.readFileSync(`/proc/${pid}/comm`, "utf8"), fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0+$/, "")],
+                     ["talpy-den-core\n", "talpy-den-core"]);
   } finally {
     w.close();
   }

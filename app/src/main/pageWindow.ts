@@ -44,7 +44,11 @@
 //   (Ubuntu 24.04) at the screen's top left, GNOME 48 and later in its middle (center-new-windows), not where it was. No
 //   focus within ACTIVATION_MS (no token after all: Mutter only marks the window as wanting attention), it's mapped
 //   anew. Every other show maps anew as above: without a token (a second start from a terminal, the global shortcut, a
-//   notification) Mutter doesn't bring a window up.
+//   notification) Mutter doesn't bring a window up. A window's first show there, its page still loading, asks for no
+//   activation (showInactive), unless a tray's click gave a token: Chromium asks Mutter for an activation token for it
+//   and drops each one that comes before the window's first frame is drawn, asking again, and GNOME 48 and earlier
+//   (Ubuntu 24.04's 46) show their busy cursor for every token never used, 15 s, over the desktop and the shell. Mutter
+//   focuses a new window as it maps all the same.
 // - Made while the Title bar setting is the app's own (titleBar.ts titleBarStyle): no frame of the desktop's; its page
 //   draws the bar, is told how the window is (focused as viewed() has it, maximized: WindowState, once each change), and
 //   what it asks of the window (windowAct: its buttons and its menu) the window does; the desktop's right-click on the
@@ -159,6 +163,44 @@ function takeToken(): boolean {
   return given;
 }
 
+// A tray click that shows none of the app's windows (Quit Talpy Den, Refresh, a level, an account, the usage page), on
+// GNOME with Wayland: its token is no show's, and GNOME shows its loading cursor for it, 15 s (after the app is gone,
+// for Quit), unless a window takes it. The app's window that has the focus takes it (focus(): Chromium activates it
+// with the token, nothing changes on screen), then what the click does goes on (then). The shell's menu took the focus
+// as it opened, and gives it back as it closes, which can come just after the click: with none of the app's windows
+// focused yet, one that gets the focus within TAKE_FOCUS_MS takes it; with none, the token stays (the next show takes
+// it, as before, TOKEN_MS after the click at most).
+const TAKE_FOCUS_MS = 150;
+
+export function focusedTakesToken(then: () => void = () => undefined): void {
+  const given = tokenGivenAt;
+  const there = () => activates && tokenGivenAt === given && Date.now() - given <= TOKEN_MS; // (no show took it meanwhile)
+  if (!there()) return then();
+  const take = (win: BrowserWindow) => {
+    tokenGivenAt = -Infinity;
+    win.focus();
+  };
+  const open: BrowserWindow[] = [];
+  for (const w of mapped) if (w instanceof PageWindow && !w.isClosed && !w.win.isDestroyed()) open.push(w.win);
+  const focused = open.find((win) => win.isFocused());
+  if (focused || !open.length) {
+    if (focused) take(focused);
+    return then();
+  }
+  const takes = open.map((win) => {
+    const now = () => done(win);
+    win.once("focus", now);
+    return () => void (win.isDestroyed() || win.off("focus", now));
+  });
+  const timer = setTimeout(() => done(undefined), TAKE_FOCUS_MS);
+  function done(win: BrowserWindow | undefined): void {
+    clearTimeout(timer);
+    for (const off of takes) off();
+    if (win && !win.isDestroyed() && there()) take(win);
+    then();
+  }
+}
+
 // (where the window manager's focus would be in the smoke tests, where an offscreen window can't say it)
 let offscreenFocus: { viewed(change: { focus: boolean }): void } | undefined;
 
@@ -209,6 +251,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
   readonly bar: WindowState | undefined;
   private current: P | undefined;
   private shown = false;
+  private everShown = false; // (shown before: its first show on GNOME with Wayland is inactive, see above)
   private minimized = false;
   private documentSeen = true; // (its page's document says it's seen: talpy:visible)
   private kwinSays: boolean | null = null; // (whether KWin says anyone sees it; null: KWin said nothing)
@@ -248,6 +291,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
       if (typeof seen === "boolean" && !OFFSCREEN) this.viewed({ documentSeen: seen });
     });
     win.on("show", () => {
+      this.everShown = true;
       mapped.add(this);
       this.viewed({ shown: true, kwinSeen: null }); // (a new window for KWin)
       shownNow.fire(this);
@@ -336,6 +380,7 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
       return this.awaitActivation();
     }
     if (remap) this.win.hide(); // (mapped anew: see above)
+    if (activates && !token && !this.everShown) return this.win.showInactive(); // (its first show on GNOME: see above)
     this.win.show();
     this.win.focus();
   }

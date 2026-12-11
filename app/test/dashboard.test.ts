@@ -535,6 +535,53 @@ test("on GNOME with Wayland, a tray click's show brings the window up by activat
   }
 });
 
+// GNOME with Wayland: a window's first show, its page still loading, asks Chromium for no activation (showInactive):
+// Chromium asks Mutter for activation tokens till the window's first frame is drawn and drops each one that came before
+// it, and GNOME 48 and earlier show their busy cursor for each token never used, 15 s. Mutter focuses a new window as it
+// maps. A tray click's first show (its token there) and every later show are as before; elsewhere (KDE), as before
+test("on GNOME with Wayland, a window's first show asks for no activation: shown inactive; later shows as before", async () => {
+  app.commandLine.switches.set("ozone-platform", "wayland");
+  const calls: string[] = [];
+  const spied = (win: () => BrowserWindow) => (name: "show" | "showInactive" | "focus") => {
+    const original = BrowserWindow.prototype[name];
+    mock.method(BrowserWindow.prototype, name, function (this: BrowserWindow) {
+      if (this === win()) calls.push(name);
+      original.call(this);
+    });
+  };
+  try {
+    useActivation(true);
+    let d = dashboard();
+    for (const name of ["show", "showInactive", "focus"] as const) spied(() => d.win())(name);
+    await d.pages.show();
+    assert.deepEqual(calls, ["showInactive"], "its first show: no activation asked");
+    d.win().focus(); // (Mutter focuses it as it maps)
+    d.pages.hide();
+    calls.length = 0;
+    await d.pages.show();
+    assert.deepEqual(calls, ["show", "focus"], "shown again: as before");
+    d.pages.dispose();
+    // a tray click's first show: Chromium activates it with the click's token
+    d = dashboard();
+    calls.length = 0;
+    activationGiven();
+    await d.pages.show();
+    assert.deepEqual(calls, ["show", "focus"], "a tray click's");
+    d.pages.dispose();
+    // KDE (off): as before
+    useActivation(false);
+    d = dashboard();
+    calls.length = 0;
+    await d.pages.show();
+    assert.deepEqual(calls, ["show", "focus"], "KDE");
+    d.pages.dispose();
+  } finally {
+    useActivation(false);
+    mock.restoreAll();
+    app.commandLine.switches.delete("ozone-platform");
+  }
+});
+
 test("remapsOnShow: only on Wayland, mapped, unfocused, and no window of the app's focused", () => {
   const base = { wayland: true, mapped: true, focused: false, appFocused: false };
   assert.equal(remapsOnShow(base), true);

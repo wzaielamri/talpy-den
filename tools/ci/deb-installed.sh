@@ -93,7 +93,7 @@ app_processes() {
 # the user's manager; what's left after 10 s, SIGKILL; the home once nothing writes to it)
 stop() {
   local p _
-  for p in $(app_processes | awk '!/talpy-den-core\.js/ { print $1 }'); do kill "$p" 2>/dev/null || true; done
+  for p in $(app_processes | awk '!/talpy-den-core/ { print $1 }'); do kill "$p" 2>/dev/null || true; done
   systemctl --user disable --now talpy-den-core.socket talpy-den-core.service >/dev/null 2>&1 || true
   for _ in $(seq 50); do
     [ -z "$(app_processes)" ] && { [ -z "$app_pid" ] || ! kill -0 "$app_pid" 2>/dev/null; } && break
@@ -125,7 +125,7 @@ HOME=$home XDG_CONFIG_HOME=$home/.config XDG_CACHE_HOME=$home/.cache XDG_DATA_HO
   XDG_STATE_HOME=$home/.local/state TMPDIR=$home/tmp xvfb-run -a -s "-screen 0 1920x1080x24" talpy-den >"$log" 2>&1 &
 app_pid=$!
 
-# Electron's processes of the app: the browser (no --type, and not the core: talpy-den-core.js), a renderer
+# Electron's processes of the app: the browser (no --type, and not the core: talpy-den-core), a renderer
 browser=
 renderer=
 came=0
@@ -134,7 +134,7 @@ while :; do
   kill -0 "$app_pid" 2>/dev/null || { cat "$log"; fail "the app ended"; }
   processes=$(app_processes)
   # (the browser is dumpable: its exe says it's the deb's binary)
-  [ -n "$browser" ] || browser=$(awk '!/--type=|talpy-den-core\.js/ { print $1; exit }' <<<"$processes")
+  [ -n "$browser" ] || browser=$(awk '!/--type=|talpy-den-core/ { print $1; exit }' <<<"$processes")
   if [ -n "$browser" ] && [ "$(readlink "/proc/$browser/exe" 2>/dev/null)" != "$APP" ]; then
     fail "the app runs $(readlink "/proc/$browser/exe" 2>/dev/null), not $APP"
   fi
@@ -165,9 +165,13 @@ ok "its renderer is sandboxed: seccomp filter, no new privileges, user and PID n
 
 # the deb's core, started by the app's connection, took it (a hello of its own build)
 [ "$(systemctl --user is-active talpy-den-core.service)" = active ] || fail "the core's service isn't running"
+# (its command line and process name read talpy-den-core, which the core sets: what its process runs is its exe and its
+# unit's command)
 core=$(systemctl --user show -p MainPID --value talpy-den-core.service)
-grep -q "^$APP /opt/talpy-den/resources/core/talpy-den-core.js" <<<"$(tr '\0' ' ' <"/proc/$core/cmdline")" \
-  || fail "the core's service runs $(tr '\0' ' ' <"/proc/$core/cmdline"), not the app's Electron on its core"
-ok "the app connected to the deb's core (its Electron as Node, pid $core), which took it"
+ran=$(systemctl --user show -p ExecStart --value talpy-den-core.service)
+[ "$(readlink "/proc/$core/exe")" = "$APP" ] && grep -qF "argv[]=$APP /opt/talpy-den/resources/core/talpy-den-core.js ;" <<<"$ran" \
+  || fail "the core's service runs $(readlink "/proc/$core/exe") ($ran), not the app's Electron on its core"
+[ "$(cat "/proc/$core/comm")" = talpy-den-core ] || fail "the core's process is named $(cat "/proc/$core/comm"), not talpy-den-core"
+ok "the app connected to the deb's core (its Electron as Node, pid $core, named talpy-den-core), which took it"
 echo "--- the core's journal"
 sudo journalctl --no-pager -o cat _UID="$uid" _SYSTEMD_USER_UNIT=talpy-den-core.service || true

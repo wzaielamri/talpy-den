@@ -38,7 +38,8 @@
 // - a click (StatusNotifierItem's Activate: KDE's left click) brings the dashboard up, as VS Code's item opens the
 //   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup; it and each menu item's
 //   click note the activation token the tray's host gives with it (pageWindow.ts activationGiven: on GNOME, a window
-//   it brings up comes up where it is);
+//   it brings up comes up where it is); an item that brings up none (Refresh, a level, an account, the usage page,
+//   Quit) hands it to the app's focused window (pageWindow.ts focusedTakesToken: GNOME's loading cursor ends);
 // - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items: Open Talpy
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
@@ -86,7 +87,7 @@ import type { SessionCall } from "../../../core/src/session";
 import { HIDDEN_NOUNS } from "../../../core/src/shared/model";
 import { type ChatColor, type GameName, type Overall, TALPY_LEVELS, type TalpyLevel } from "../../../core/src/shared/types";
 import type { AppPages } from "./dashboard";
-import { activationGiven } from "./pageWindow";
+import { activationGiven, focusedTakesToken } from "./pageWindow";
 import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withBadge } from "./trayBadge";
 
 export interface AppTrayOptions {
@@ -192,8 +193,11 @@ export function clicksGiveActivation(items: MenuItemConstructorOptions[]): MenuI
 // Quit (the tray's; the command menu's): the session ends first (its connection closed), then the app quits
 // (its windows closed: the dashboard's too, as AppPages.quitting lets it)
 export function quitApp(session: Disposable): void {
-  session.dispose();
-  app.quit();
+  // (on GNOME, a tray click's token taken first: pageWindow.ts)
+  focusedTakesToken(() => {
+    session.dispose();
+    app.quit();
+  });
 }
 
 // A chat's name as a menu label: at most 60 characters, ending with "…"; each "&" doubled (Electron's Linux menus take
@@ -498,10 +502,17 @@ export class AppTray implements WindowPort, Disposable {
     const chats = view?.chats ?? [];
     const menu = view?.menu ?? NO_MENU;
     const item = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => this.o.run(call, label) });
-    // (a check or radio item: its call, then the menu made again from the view; said: its name as it reads, for a failure)
+    // (an item that brings up no window: its click's token to the focused one, see above)
+    const quiet = (label: string, call: SessionCall): MenuItemConstructorOptions => ({ label, click: () => {
+      this.o.run(call, label);
+      focusedTakesToken();
+    } });
+    // (a check or radio item, none bringing up a window: its call, then the menu made again from the view; said: its
+    // name as it reads, for a failure)
     const marked = (said: string, call: SessionCall): MenuItemConstructorOptions["click"] => () => {
       this.o.run(call, said);
       this.remade();
+      focusedTakesToken();
     };
     const separator = { type: "separator" as const };
     const icons = trayMenuIcons(this.o.env ?? process.env);
@@ -521,7 +532,7 @@ export class AppTray implements WindowPort, Disposable {
         ...TALPY_LEVELS.map((l) => ({ label: LEVEL_TITLES[l], type: "radio" as const, checked: l === level,
                                       click: marked(LEVEL_TITLES[l], { call: "setTalpyLevel", level: l }) }))]),
     ];
-    const more = [...pets, ...(pets.length ? [separator] : []), item("Open Usage Page on claude.ai", { call: "openUsagePage" })];
+    const more = [...pets, ...(pets.length ? [separator] : []), quiet("Open Usage Page on claude.ai", { call: "openUsagePage" })];
     // Default Account: a heading, then each account (its & doubled, as a chat's name), the default one checked
     const accounts: MenuItemConstructorOptions[] = menu.accounts.length
       ? [separator, { label: "Default Account", enabled: false },
@@ -535,7 +546,7 @@ export class AppTray implements WindowPort, Disposable {
       item("New Chat…", { call: "newChat" }),
       item("Find a Chat…", { call: "findChat" }),
       separator,
-      item("Refresh", { call: "refresh" }),
+      quiet("Refresh", { call: "refresh" }),
       ...menu.hidden.map((h) => item(`Show Hidden ${HIDDEN_NOUNS[h.kind][2]} Again (${h.count})`, { call: "showHidden", kind: h.kind })),
       separator,
       { label: "More", submenu: more },
