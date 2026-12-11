@@ -7,7 +7,7 @@
 // On X11 that grabs the key from the X server (one another app holds: register says false). On Wayland Electron asks
 // the desktop's GlobalShortcuts portal, which takes the key only as the one it would like (seen with KDE's own portal,
 // 6.8, on a nested KWin): Plasma asks once (Global Shortcuts Requested) and keeps the shortcut under the app's id, as
-// "talpy-den shortcut: Ctrl+Alt+Shift+C" (Electron's name for it) in System Settings → Shortcuts → Talpy Den, where
+// "Talpy Den shortcut: Ctrl+Alt+Shift+C" (namedShortcuts) in System Settings → Shortcuts → Talpy Den, where
 // its key is changed; at the next starts Electron finds it listed and binds nothing anew, so nothing is asked; another
 // key in the setting is a shortcut of its own, asked for anew, the first one kept beside it. GNOME 48 and later ask
 // too (Add Keyboard Shortcuts), again at each start till it's added, a Cancel forgotten: so there the setting is none
@@ -34,6 +34,26 @@ import { type DashboardToggle, toggleDashboard } from "./tray";
 // Electron's globalShortcut, as the app uses it (register: false for a key another app has, on X11; it throws for one
 // it can't read)
 export interface GlobalShortcutLike { register(key: string, fn: () => void): boolean; unregisterAll(): void }
+
+// On Wayland, Electron names a shortcut it gives the desktop's portal "<the app's name> shortcut: <key>", from the
+// name as register is called, and the desktop shows that in its question and its list of shortcuts. The app's name is
+// its package's, "talpy-den" (the tray item's id, the keyring's entry and the user agent are made from it), so it's
+// the app's own name for that call alone, and the package's again right after. The shortcut's id is the key and a
+// kept UUID, not the name: a shortcut the desktop has already isn't asked for again (it keeps the text it was given)
+export function namedShortcuts(gs: GlobalShortcutLike, app: { getName(): string; setName(name: string): void }, name: string): GlobalShortcutLike {
+  return {
+    register(key, fn) {
+      const own = app.getName();
+      app.setName(name);
+      try {
+        return gs.register(key, fn);
+      } finally {
+        app.setName(own);
+      }
+    },
+    unregisterAll: () => gs.unregisterAll(),
+  };
+}
 
 export interface AppShortcutOptions {
   gs: GlobalShortcutLike;

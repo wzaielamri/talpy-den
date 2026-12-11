@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { Emitter } from "../../core/src/events";
 import type { SessionCall } from "../../core/src/session";
 import { AppPages } from "../src/main/dashboard";
-import { AppShortcut, GNOME_CHECKED_KEY, type GlobalShortcutLike, keepGnomeShortcut, shortcutPress } from "../src/main/shortcut";
+import { AppShortcut, GNOME_CHECKED_KEY, type GlobalShortcutLike, keepGnomeShortcut, namedShortcuts, shortcutPress } from "../src/main/shortcut";
 
 // Electron's globalShortcut as the app uses it: what's registered now (key → its press), each call in order, and the
 // keys another app holds (register says false for them)
@@ -45,6 +45,28 @@ function shortcut(key: string, taken: string[] = []) {
   };
   return { ...f, s, set, logged, presses: () => presses };
 }
+
+test("the desktop's portal gets the shortcut named after the app (Talpy Den), the app's name its package's again right after, a throw too", () => {
+  const f = fakeShortcuts(["Ctrl+Alt+F1"]);
+  let name = "talpy-den";
+  const seen: string[] = [];
+  const app = { getName: () => name, setName: (to: string) => void (name = to) };
+  const named = namedShortcuts({
+    register(key, fn) {
+      seen.push(name);
+      if (key === "Nonsense") throw new Error("can't read it");
+      return f.gs.register(key, fn);
+    },
+    unregisterAll: () => f.gs.unregisterAll(),
+  }, app, "Talpy Den");
+  assert.equal(named.register("Ctrl+Alt+Shift+C", () => undefined), true);
+  assert.equal(named.register("Ctrl+Alt+F1", () => undefined), false, "a key another app has: false, as before");
+  assert.throws(() => named.register("Nonsense", () => undefined), /can't read it/);
+  assert.deepEqual(seen, ["Talpy Den", "Talpy Den", "Talpy Den"], "named so as each one is registered");
+  assert.equal(name, "talpy-den", "the package's name again");
+  named.unregisterAll();
+  assert.deepEqual(f.calls, ["register Ctrl+Alt+Shift+C", "register Ctrl+Alt+F1", "unregisterAll"]);
+});
 
 test("registers the setting's key, and again when it changes", () => {
   const t = shortcut("Ctrl+Alt+Shift+C");

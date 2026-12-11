@@ -94,7 +94,7 @@ import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { startAppSession } from "./session";
 import { useActivation } from "./pageWindow";
 import { ElectronShell } from "./shell";
-import { AppShortcut, gnomeShortcutKeys, keepGnomeShortcut, shortcutPress } from "./shortcut";
+import { AppShortcut, gnomeShortcutKeys, keepGnomeShortcut, namedShortcuts, shortcutPress } from "./shortcut";
 import { setTitleBarStyle, titleBarOf } from "./titleBar";
 import { AppTray, quitApp, startOrExit, trayIconOf } from "./tray";
 import { OFFSCREEN, onWayland, setAppTheme, setAppZoom, useTheme } from "./windows";
@@ -282,7 +282,7 @@ if (!app.requestSingleInstanceLock()) {
     // a tray click, as the settings say)
     const setUpOver = new Emitter<void>();
     const shortcut = new AppShortcut({
-      gs: globalShortcut,
+      gs: namedShortcuts(globalShortcut, app, "Talpy Den"), // (its name in the desktop's list: shortcut.ts)
       key: () => settings.shortcutKey(),
       onDidChange: (listener) => settingsFile.onDidChange((keys) => {
         if (keys.includes("shortcutKey")) listener();

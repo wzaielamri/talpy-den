@@ -12,6 +12,7 @@
 - **GNOME: no loading cursor after Refresh and the other tray items that open no window:** Refresh, a Talpy level, a default account and Open Usage Page on claude.ai no longer leave the pointer spinning for about 15 seconds while one of the app's windows has the focus (the app).
 - **GNOME 48 and earlier: no loading cursor after the app starts:** the pointer over the desktop no longer spins for about 15 seconds after the dashboard opens, for example on Ubuntu 24.04 (the app).
 - **The background service reads talpy-den-core in process lists:** ps, top and system monitors show the core by that name, instead of as a second talpy-den beside the app (the app, VS Code).
+- **The desktop's shortcut question names the app:** on Wayland, Plasma's *Global Shortcuts Requested* and GNOME's *Add Keyboard Shortcuts* show *Talpy Den shortcut: Ctrl+Alt+Shift+C*, not *talpy-den shortcut: …*; a shortcut the desktop has already keeps its text.
 - **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
 
 ## 1.30.0 (2026-12-10)
