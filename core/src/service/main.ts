@@ -114,4 +114,9 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
   });
 }
 
-if (require.main === module) void main(process.env).then((c) => process.exit(c));
+// Its name in process lists (ps, top, a system monitor) is talpy-den-core, its unit's: Node writes it over its command
+// line and its process name, which would read as the app's (Electron's) or node otherwise
+if (require.main === module) {
+  process.title = "talpy-den-core";
+  void main(process.env).then((c) => process.exit(c));
+}
