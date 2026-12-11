@@ -427,7 +427,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **daemon.status.json.** `$C/daemon.status.json` holds `supervisorPid`, `supervisorProcStart` and
   `workers {<short>: {pid, procStart}}`. A job with a live worker counts as present, even without a session
   entry. Newer versions can leave `workers` empty here while `daemon/roster.json` lists them, so Talpy Den
-  joins both (this file wins for a worker in both).
+  reads both: a job is at work when either file's worker for it runs.
   - Used in: talpy_den.py service_config_dir, service_workers, worker_running, parked_rows, parked_row,
     account_in_use, daemon_socket.
   - Check: while a background chat runs,
@@ -2098,9 +2098,13 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   A window set where Talpy Den can't read it (your shell's environment, a project's settings,
   `CLAUDE_CODE_HOST_AUTO_COMPACT_WINDOW`) counts too. So Talpy Den works the window out from a snapshot's
   `used_percentage` and the tokens used (counted_window): of the windows the percentage's rounding allows,
-  your setting or 400K (AUTO_COMPACT_1M) if there, else the one 50K step there, else from 5% up the quotient
+  your setting or 400K (AUTO_COMPACT_1M) if there; else, from 5% up, the one 50K step there or the quotient
   to 1K. Nothing below 1%, below 100K, or when the window could be 95% or more of `context_window_size` (the
-  model's own). Without a snapshot it takes your setting. The rows and Talpy Chat use the same rule.
+  model's own). Where it gives nothing (no snapshot, too little used, the model's own window) your setting
+  counts. The rows and Talpy Chat use the same rule. Not known yet: whether `used_percentage` counts against a
+  window you set too (then a chat whose window is set to the model's own where Talpy Den can't read it, while
+  `$C/settings.json` sets a smaller one, could show the smaller one); check it with the jq line below and a
+  `{"autoCompactWindow": 300000}` chat.
   - Used in: talpy_den.py COMPACT_WINDOW_ENV, COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX, AUTO_COMPACT_1M,
     compact_tokens, compact_window, counted_window, snapshot_window, reply_context, attach_snapshot; turns.py
     status_window; pane.py chat_conversation.

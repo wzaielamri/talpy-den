@@ -369,7 +369,8 @@ def strip_prefix(text, prefix):  # str.removeprefix needs Python 3.9; remote hos
 
 
 def number(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) \
+        and (isinstance(value, int) or math.isfinite(value)) else None   # (an int is finite: isfinite raises on a huge one)
 
 
 # ---------------------------------------------------------------- profiles
@@ -1035,8 +1036,9 @@ def counted_window(cw, setting=None):
     own: the auto-compact window (about 400K on a 1M model since Claude Code 2.1.334 unless you set another; its
     used_percentage counts against it since 2.1.336), worked out from that percentage and the tokens its last request
     read. Of the windows the percentage's rounding allows: setting (the one you set: compact_window) or 400K if
-    there, else the one round 50K step there, else (from 5% up) the quotient to 1K. None when it's the model's window,
-    one below Claude's least (100K), or can't be told (an older version's, too little used to say, odd numbers)."""
+    there; else, from 5% up, the one round 50K step there or the quotient to 1K. None when it could be the model's
+    window, one below Claude's least (100K), or can't be told (an older version's, too little used, odd numbers):
+    then the window you set counts, if any."""
     pct, size, usage = number(cw.get("used_percentage")), cw.get("context_window_size"), cw.get("current_usage")
     if not isinstance(usage, dict) or pct is None or pct < 1 or isinstance(size, bool) or not isinstance(size, int) or size <= 0:
         return None

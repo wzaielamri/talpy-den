@@ -4812,6 +4812,10 @@ class ContextAndTurnTests(PaneFixture):
         self.assertEqual(self.answer(*chat)["context"]["window"], 1000000)
         write(snapshot, {"session_id": SID, "model": {"id": "claude-sonnet-4-6"}, "context_window": {"context_window_size": 500000}})
         self.assertEqual(self.answer(*chat)["context"]["window"], 500000)
+        # (the window Claude compacts by, as its percentage counts it: 400K of a 1M model, Claude Code 2.1.336 on)
+        write(snapshot, {"session_id": SID, "model": {"id": "claude-sonnet-4-6[1m]"}, "context_window": {
+            "context_window_size": 1000000, "used_percentage": 25, "current_usage": {"input_tokens": 100000}}})
+        self.assertEqual(self.answer(*chat)["context"]["window"], 400000)
         # (one of another model: not this one's)
         write(snapshot, {"session_id": SID, "model": {"id": "claude-opus-5-5"}, "context_window": {"context_window_size": 1000000}})
         self.assertEqual(self.answer(*chat)["context"]["window"], 200000)

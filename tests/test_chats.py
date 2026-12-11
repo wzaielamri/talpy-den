@@ -343,7 +343,8 @@ class ReplyContextTests(World):
         # (numbers no status line writes: none, not an error)
         self.assertEqual([counted(True, 1000), counted("40", 160000), counted(float("nan"), 160000), counted(float("inf"), 160000),
                           counted(40, 10 ** 400), counted(40, 160000, context_window_size=10 ** 400), counted(6, 3000),
-                          td.counted_window({"used_percentage": 40, "context_window_size": 1000000})], [None] * 8)
+                          td.counted_window({"used_percentage": 40, "context_window_size": 1000000}), counted(10 ** 400, 1000)],
+                         [None] * 9)
         # your setting doesn't win over the window the status line counts against (one set where the chat runs:
         # its shell, a project's settings)
         write(self.dir("work") / "settings.json", {"autoCompactWindow": 1000000})
