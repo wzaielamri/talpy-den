@@ -25,6 +25,14 @@ export function canBookmark(it) {
     return !it.queued && !it.until && !it.sending;
 }
 
+// Can Talpy Chat read back to the message with this key (pane.py --reach): a bookmark's, or one a match of the find
+// bar is in, a note of Claude's between its steps too ("<its id>/thinking", which can't be bookmarked); never a flag,
+// nor one on its way
+const REACH_KEY = /^[A-Za-z0-9_.:@][A-Za-z0-9_.:@/-]{0,199}$/;
+export function canReach(key) {
+    return typeof key === "string" && REACH_KEY.test(key) && key.indexOf("pending-") !== 0;
+}
+
 // A text on one line, its first SNIPPET_CHARS characters (… where cut), as talpy_den.bookmark_text
 export function oneLine(text) {
     const line = String(text || "").split(/\s+/).filter(Boolean).join(" ");

@@ -488,9 +488,10 @@ window.addEventListener("harness-post", (e: Event) => {
   } else if (m.type === "reach") {
     // (a bookmark further back than what's shown: "gone…" keys aren't in the chat any more; "far…" ones further back
     // than the newest part, shown in the past view around them (the core's, chatRead.ts); others are read in, at the
-    // top; in the past view, one in the newest part ends it)
+    // top, the find bar's match further back too (FAR_FIND, with its words); in the past view, one in the newest part
+    // ends it)
     const key = (m as unknown as { key: string }).key;
-    if (key.startsWith("far")) {
+    if (key.startsWith("far") && key !== FAR_FIND) {
       const was = marks.find((x) => x.key === key);
       pastItems = pastAround(key, was?.text ?? "A message from long ago", was?.at ?? now - 30 * 86_400_000);
       pastLater = 2;

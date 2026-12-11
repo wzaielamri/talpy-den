@@ -1441,7 +1441,7 @@ export { allIn, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, 
 // bookmarks the same messages and goes to the same one (see there)
 // Quote in reply (a selection's "Reply to this", the right-click menu): the widget's quote.mjs, as Plasma's
 export { QUOTE_BUTTON, QUOTE_MENU, barY, quoteOf, withQuote } from "../../../package/contents/ui/quote.mjs";
-export { adoptable, BOOKMARKS_MAX, canBookmark, entryOf, keysOf, oneLine, SNIPPET_CHARS, snippetOf, stateOf, staysOpen, step as bookmarkStep, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, type BookmarkStep } from "../../../package/contents/ui/bookmarks.mjs";
+export { adoptable, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, oneLine, SNIPPET_CHARS, snippetOf, stateOf, staysOpen, step as bookmarkStep, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, type BookmarkStep } from "../../../package/contents/ui/bookmarks.mjs";
 // Side questions (the side panel, "Explain this"): the widget's sides.mjs, as Plasma's
 export { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, pickLabel as sidePickLabel, SIDE_ACTIONS, SIDE_AGAIN, SIDE_BUTTON, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_COST_TIP, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS, SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TIP, SIDE_TITLE, sideModelLabel, sideState, sideWarm, tokensText, WARM_MS, SIDE_FROM_MENU, SIDE_FROM_TIP, SIDE_FROM_LINE, SIDE_FROM_SHOW, SIDE_FOLD_TIP, SIDE_UNFOLD_TIP, foldedLine, SIDE_WHOLE, SIDE_WHOLE_TIP, SIDE_ASK_WHOLE, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, fromNote, sideSaw, SIDE_MIN_WIDTH, SIDE_CHAT_ROOM, sideWidth, SIDE_RESIZE, SIDE_RESIZE_TIP, type Side, type SidePart } from "../../../package/contents/ui/sides.mjs";
 

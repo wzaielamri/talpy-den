@@ -22,6 +22,7 @@ export interface Markable extends FindItem {
 export const BOOKMARKS_MAX: number;
 export const SNIPPET_CHARS: number;
 export function canBookmark(it: Markable | null | undefined): boolean;
+export function canReach(key: unknown): boolean;
 export function oneLine(text: string | undefined | null): string;
 export function snippetOf(it: Markable): string;
 export function entryOf(it: Markable, now: number): Bookmark;

@@ -22,7 +22,7 @@ import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
 import { ago, chatRefOf, clockText, recentRef } from "../../core/src/shared/model";
-import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
+import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
@@ -1621,10 +1621,16 @@ test("back at the newest after a read further back: the chat is read as at first
   release!();
   await tick();
   await tick();
+  const conv = () => panel.sent.filter((m) => (m as { type: string }).type === "conversation").map((m) => (m as { answer: Record<string, unknown> }).answer);
+  assert.deepEqual(conv().map((a) => a.stamp), ["800:4/120", "900:5/1920", "800:4/120", "800:4/120"], "the reach given up isn't shown");
+  // a match the find bar goes to in a note of Claude's between its steps, further back: read back to as well (such a
+  // note can't be bookmarked, but it's found); never a flag
+  panel.receive({ type: "reach", key: "m3/thinking" });
+  await tick();
+  panel.receive({ type: "reach", key: "--limit" });
+  await tick();
   panel.dispose();
-  assert.deepEqual(limits(), ["120", "120 --reach u0", "120", "120 --reach u5", "120"]);
-  const conv = panel.sent.filter((m) => (m as { type: string }).type === "conversation").map((m) => (m as { answer: Record<string, unknown> }).answer);
-  assert.deepEqual(conv.map((a) => a.stamp), ["800:4/120", "900:5/1920", "800:4/120", "800:4/120"], "the reach given up isn't shown");
+  assert.deepEqual(limits(), ["120", "120 --reach u0", "120", "120 --reach u5", "120", "120 --reach m3/thinking"]);
 });
 
 // Since you last looked: a chat that went on without you, as one line when its window shows it
@@ -2291,6 +2297,10 @@ test("bookmarks (bookmarks.mjs, Plasma's too): Claude's replies and your message
                      { kind: "you", key: "toolu_1/answer", answered: "question" }, { kind: "you", key: "-rf" }, { kind: "you", key: "" }])
     assert.equal(canBookmark({ at: 1, ...not } as PaneItem), false, JSON.stringify(not));
   assert.equal(canBookmark(null), false);
+  // what Talpy Chat reads back to (a bookmark, or a match of the find bar further back): a note of Claude's between
+  // its steps too, never a flag nor one on its way
+  assert.deepEqual(["msg_1", "0b1c-uuid", "queued-1762400000000", "msg_1/thinking", "toolu_1"].map(canReach), [true, true, true, true, true]);
+  assert.deepEqual(["-rf", "--limit", "/etc", "", "pending-3", "a b", "x".repeat(201), null, 5].map(canReach), [false, false, false, false, false, false, false, false, false]);
 
   assert.equal(snippetOf({ kind: "claude", key: "m", at: 1, text: "## Done\n\n- **all** `tests` pass\n- [docs](https://x.org)" }), "Done all tests pass docs");
   assert.equal(snippetOf(you("u", { text: "look [Image: /tmp/a.png] and [Image: /tmp/b.png] and [Image: /tmp/a.png]" })), "look [Image #1] and [Image #2] and [Image #1]");

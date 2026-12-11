@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Find in a chat goes to a match in Claude's notes further back: a match in one of Claude's short notes between its
+  steps, further back than what Talpy Chat shows, was counted, but Enter and the arrows didn't read back to it.
+
 ## 1.31.0
 
 ### Changed
