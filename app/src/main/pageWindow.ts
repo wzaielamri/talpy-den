@@ -163,33 +163,40 @@ function takeToken(): boolean {
   return given;
 }
 
-// The app quits from a click on the tray (its Quit Talpy Den), on GNOME with Wayland: the click's token is no show's,
-// and GNOME shows its loading cursor for it, 15 s after the app is gone, unless a window takes it. The app's window
-// that has the focus takes it (focus(): Chromium activates it with the token, nothing changes on screen), then the
-// app quits (then). The shell's menu took the focus as it opened, and gives it back as it closes, which can come just
-// after the click: with none of the app's windows focused yet, one that gets the focus within QUIT_FOCUS_MS takes it;
-// with none, the token stays unused.
-const QUIT_FOCUS_MS = 150;
+// A tray click that shows none of the app's windows (Quit Talpy Den, Refresh, a level, an account, the usage page), on
+// GNOME with Wayland: its token is no show's, and GNOME shows its loading cursor for it, 15 s (after the app is gone,
+// for Quit), unless a window takes it. The app's window that has the focus takes it (focus(): Chromium activates it
+// with the token, nothing changes on screen), then what the click does goes on (then). The shell's menu took the focus
+// as it opened, and gives it back as it closes, which can come just after the click: with none of the app's windows
+// focused yet, one that gets the focus within TAKE_FOCUS_MS takes it; with none, the token stays (the next show takes
+// it, as before, TOKEN_MS after the click at most).
+const TAKE_FOCUS_MS = 150;
 
-export function quitTakesToken(then: () => void): void {
-  if (!takeToken()) return then();
+export function focusedTakesToken(then: () => void = () => undefined): void {
+  const given = tokenGivenAt;
+  const there = () => activates && tokenGivenAt === given && Date.now() - given <= TOKEN_MS; // (no show took it meanwhile)
+  if (!there()) return then();
+  const take = (win: BrowserWindow) => {
+    tokenGivenAt = -Infinity;
+    win.focus();
+  };
   const open: BrowserWindow[] = [];
   for (const w of mapped) if (w instanceof PageWindow && !w.isClosed && !w.win.isDestroyed()) open.push(w.win);
   const focused = open.find((win) => win.isFocused());
   if (focused || !open.length) {
-    focused?.focus();
+    if (focused) take(focused);
     return then();
   }
   const takes = open.map((win) => {
-    const take = () => done(win);
-    win.once("focus", take);
-    return () => void (win.isDestroyed() || win.off("focus", take));
+    const now = () => done(win);
+    win.once("focus", now);
+    return () => void (win.isDestroyed() || win.off("focus", now));
   });
-  const timer = setTimeout(() => done(undefined), QUIT_FOCUS_MS);
+  const timer = setTimeout(() => done(undefined), TAKE_FOCUS_MS);
   function done(win: BrowserWindow | undefined): void {
     clearTimeout(timer);
     for (const off of takes) off();
-    if (win && !win.isDestroyed()) win.focus();
+    if (win && !win.isDestroyed() && there()) take(win);
     then();
   }
 }

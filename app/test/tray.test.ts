@@ -445,6 +445,49 @@ test("on GNOME with Wayland, the tray's Quit hands its click's token to the app'
   assert.deepEqual(await run({ gnome: false, focused: "before", viaTray: true }), ["session disposed", "quit"], "KDE");
 });
 
+// The same for the tray's items that bring up no window (Refresh, a level, an account, the usage page): the app's
+// focused window takes the click's token, so GNOME's loading cursor ends at once. With none of the app's windows open,
+// none is shown for it: the token stays for the next show, as an item that shows a window takes it (Open Talpy Den: the
+// dashboard's first show, activated with it, so focused). KDE: nothing more
+test("on GNOME with Wayland, a tray item that shows no window hands its click's token to the app's focused window", async () => {
+  const run = async (gnome: boolean) => {
+    useActivation(gnome);
+    const pages = dashboard();
+    const t = tray({ pages });
+    try {
+      const accounts = [{ profile: ".claude", title: "personal · Max", isDefault: true }, { profile: ".claude-work", title: "work · Team", isDefault: false }];
+      t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, level: "playful", accounts } }));
+      // none of the app's windows open: nothing shown, the token kept for the dashboard's first show
+      t.icon.menu!.click("Refresh");
+      const win = () => pages.window as unknown as BrowserWindow | undefined;
+      const unopened = win() === undefined;
+      t.icon.menu!.click("Open Talpy Den");
+      await until(() => !!win()?.shown, 2000);
+      const first = { unopened, focused: !!win()?.isFocused() };
+      // the dashboard focused: each item's click focuses it again (Chromium activates it with the token)
+      const focuses: string[] = [];
+      win()!.on("focus", () => void focuses.push("focus"));
+      for (const label of ["Refresh", "work · Team", "Open Usage Page on claude.ai", "Quiet"]) {
+        const menu = label === "Open Usage Page on claude.ai" || label === "Quiet" ? submenu(t.icon.menu!, "More") : t.icon.menu!;
+        menu.click(label);
+        focuses.push(label);
+        await turn();
+      }
+      return { first, focuses, ran: t.ran.map((c) => c.call) };
+    } finally {
+      useActivation(false);
+      t.tray.dispose();
+      pages.dispose();
+      for (const win of BrowserWindow.made) if (!win.isDestroyed()) win.destroy();
+    }
+  };
+  const ran = ["refresh", "refresh", "makeDefault", "openUsagePage", "setTalpyLevel"];
+  assert.deepEqual(await run(true), {
+    first: { unopened: true, focused: true },
+    focuses: ["focus", "Refresh", "focus", "work · Team", "focus", "Open Usage Page on claude.ai", "focus", "Quiet"], ran });
+  assert.deepEqual(await run(false), { first: { unopened: true, focused: true }, focuses: ["Refresh", "work · Team", "Open Usage Page on claude.ai", "Quiet"], ran }, "KDE");
+});
+
 // With no tray on the desktop (the core says so as a window closes: no StatusNotifierItem watcher, or the bus couldn't be
 // asked), closing the dashboard closes it, as closing any window closes only that one: a chat window open stays, and
 // so does the app; starting the app again makes the dashboard again (second-instance: pages.show()). The last window
