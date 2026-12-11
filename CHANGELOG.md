@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.31.0 (2026-12-11)
+
+### Highlights
+
+- **Signed releases:** each release's `SHA256SUMS` and its rpm are signed with the Talpy Den Packages key, and each file has a GitHub attestation of the run that built it; [Checking a download](docs/install.md#checking-a-download) says how to check one.
+- **A chat's subagents list the 5 newest on each level:** the ones a subagent started show under it, its arrow folds them up, and older ones open as an indented group (a dashboard row and Talpy Chat).
+- **A subagent waiting for its background commands shows as running,** with what it waits for, not as done.
+- **Context left counts to where Claude compacts:** about 400K tokens on a 1M-token model with Claude Code 2.1.336 and later, in a dashboard row and Talpy Chat.
+- **Ready for Claude Code 2.1.345:** background chats at work show as working, and a recap's newer note is left out.
+- **GNOME: no loading cursor** after the app starts or after a tray click that opens none of its windows, and no question about the global shortcut at every start (the app).
+- **GNOME Software and Discover show the app** with its description, screenshots and release notes, and the desktop's shortcut question names it *Talpy Den shortcut* (the app).
+- **Talpy Chat's task list looks as a dashboard row's does,** and a row's tags light up under the pointer.
+
+### Every change
 
 - **Signed releases:** each release's `SHA256SUMS` is signed with the Talpy Den Packages key (`SHA256SUMS.asc`), and so is its rpm, so `rpm -K` and `dnf install --setopt=localpkg_gpgcheck=1` check it once the key is imported; each file also has a GitHub attestation of the workflow run that built it from the release's tag. [Checking a download](docs/install.md#checking-a-download) says how to check one, and the new SECURITY.md has the key's fingerprint, how it's kept and how to report a security problem.
 - **A chat in its own window beside a wide dashboard opens at its width:** where neither side of the dashboard has room for two thirds of it, the window takes its usual width over the dashboard's edge, instead of a narrow strip beside it (the app, KDE Plasma).
@@ -8,7 +21,7 @@
 - **GNOME Software and Discover show the app with its description, screenshots and release notes:** its packages now carry an AppStream file.
 - **GNOME: no question about the global shortcut at every start:** on GNOME with Wayland the shortcut is off until you enter a key in Settings → Notifications → Shortcut key; one you already added in GNOME is kept.
 - **GNOME: a minimized dashboard comes back where it was** when you open it from the tray (Open Talpy Den or a chat), instead of at the top left (Ubuntu 24.04) or in the middle of the screen.
-- **GNOME: no loading cursor after a tray click that opens no window:** Quit Talpy Den, Refresh, Show Hidden … Again, a Talpy level, Open Usage Page on claude.ai and a double-click on the icon that hides the dashboard no longer leave the pointer spinning over the desktop for about 15 seconds (after the app has closed, for Quit), when one of the app's windows had the focus (the app).
+- **GNOME: no loading cursor after a tray click that opens none of the app's windows:** Quit Talpy Den, Refresh, Show Hidden … Again, a Talpy level, Open Usage Page on claude.ai and a double-click on the icon that hides the dashboard no longer leave the pointer spinning over the desktop for about 15 seconds (after the app has closed, for Quit), when one of the app's windows had the focus (the app).
 - **GNOME 48 and earlier: no loading cursor after the app starts:** the pointer over the desktop no longer spins for about 15 seconds after the dashboard opens, for example on Ubuntu 24.04 (the app).
 - **The background service shows as talpy-den-core in process lists:** ps, top and system monitors name the core so, instead of talpy-den or node (the app, VS Code).
 - **The desktop's shortcut question names the app:** on Wayland, Plasma's *Global Shortcuts Requested* and GNOME's *Add Keyboard Shortcuts* show *Talpy Den shortcut: Ctrl+Alt+Shift+C*, not *talpy-den shortcut: …*; a shortcut the desktop has already keeps its text.
