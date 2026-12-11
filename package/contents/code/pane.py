@@ -1227,12 +1227,12 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
     name, cwd, _ = td.read_chat_info(path, path.stat().st_size)
     peek = td.chat_peek(path) or {}
     turn = so_far["turn"]
+    told, compact = turns.status_window(home, profile, chat_id, turn.model) if isinstance(turn.usage, dict) else (None, None)
     result = {"ok": True, "chatId": chat_id, "profileDir": profile.key, "name": name, "cwd": cwd or td.chat_folder(path) or "",
               "items": items, "more": more, "stamp": f"{stamp}/{limit}", "mode": peek.get("mode"),
               "recap": peek.get("recap"),   # (Claude's own recap, written when you came back to it: Since you last looked shows it)
               "permission": td.pending_permission(path, cwd),
-              "context": turns.context_left(turn.usage, turn.model, lambda: turns.status_window(home, profile, chat_id, turn.model),
-                                            td.compact_window(profile.path, turn.model)),
+              "context": turns.context_left(turn.usage, turn.model, lambda: told, compact),
               "turn": turn.now(path, so_far["start"], td.cache_dir(home) / "turns" / f"{chat_id}.json")}
     record = chatpick.job_record(profile, chat_id)   # (what /model and /effort's lists mark as what it uses now)
     result["options"] = chatpick.options_now(home, profile, chat_id, bool(peek.get("ultracode")), record)

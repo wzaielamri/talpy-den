@@ -10,7 +10,12 @@
 - A subagent waiting for its background commands shows as running, not done: its line says what it waits for, and
   unfolded it lists them under Running now.
 - Context left counts to where Claude compacts: on a 1M-token model Claude Code 2.1.334 and later compacts at about
-  400K tokens unless you set another window, and Talpy Chat's Context N% used now counts to that point.
+  400K tokens unless you set another window; with Claude Code 2.1.336 and later, a row's N% used and Talpy Chat's
+  Context N% used now count to that point.
+- Background chats at work show as working with Claude Code 2.1.345, whose background service lists a chat's running
+  process in another file; they showed as failed or done.
+- The background service shows as talpy-den-core in process lists: where it's installed (with the app, or
+  `./install.sh --core`), ps, top and system monitors name it so.
 - Talpy Chat's task list looks as a dashboard row's does: done tasks muted and struck through, the one it's on in the
   working colour, and +N more past the ones listed.
 - A dashboard row's tags, its subagents' lines and its workflow phases' lines light up under the pointer, as Talpy

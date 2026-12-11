@@ -428,7 +428,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   `workers {<short>: {pid, procStart}}`. A job with a live worker counts as present, even without a session
   entry. Newer versions can leave `workers` empty here while `daemon/roster.json` lists them, so Talpy Den
   joins both (this file wins for a worker in both).
-  - Used in: talpy_den.py service_config_dir, service_workers, parked_rows, parked_row, daemon_socket.
+  - Used in: talpy_den.py service_config_dir, service_workers, worker_running, parked_rows, parked_row,
+    account_in_use, daemon_socket.
   - Check: while a background chat runs,
     `jq '{supervisorPid,supervisorProcStart,workers}' $C/daemon.status.json; has daemon.status.json`.
   - Breaks: Talpy Den can't work out the socket path, so `reply`, `has` and `attach` fail: Stop goes off, and
@@ -438,9 +439,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **daemon/roster.json.** `$C/daemon/roster.json` is the service's roster:
   `{proto, supervisorPid, updatedAt, workers: {<short>: {pid, procStart, sessionId, cwd, cliVersion, …}}}`.
   Talpy Den's cleanup counts a job as running while its worker's pid is alive (no `procStart` check).
-  Rows read its workers too, next to `daemon.status.json`'s.
+  Rows read its workers too, next to `daemon.status.json`'s: a job is at work when either file's worker for
+  it runs, the roster's only with its `procStart`.
   - Used in: cleanup.py running (keeps sweep_jobs and sweep_chats off running background chats); talpy_den.py
-    service_workers.
+    service_workers, worker_running.
   - Check:
 
     ```bash
@@ -448,7 +450,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     has roster.json
     ```
   - Breaks: Talpy Den's cleanup (when chosen) sees running workers only through `sessions/`, and a reused pid
-    keeps a finished job's folder forever.
+    keeps a finished job's folder forever. Rows: a background job whose running worker only the roster lists
+    shows as failed or done.
   - Test: ServiceWorkerTests (test_talpy_den.py) for rows; the cleanup: no test.
 - [ ] **respawnFlags.** The command-line words Claude wakes the worker with. Claude rewrites them itself after
   a mode change, `/model` or `/effort` in the chat; a copy saves only the model your settings name. Talpy Den
@@ -890,8 +893,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Variables Claude gives its children.** Talpy Den strips `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`,
   `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_MESSAGING_SOCKET`,
   `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_EFFORT`,
-  `CLAUDE_PID` and `CLAUDE_JOB_DIR`. A claude started with them counts as part of that session.
-  - Used in: talpy_den.py SESSION_ENV, start_background, usage_refresh_command.
+  `CLAUDE_PID` and `CLAUDE_JOB_DIR`, and since 2.1.345 `CLAUDE_CODE_BRIDGE_SESSION_ID`,
+  `CLAUDE_CODE_CHILD_NOTES_DIR`, `CLAUDE_CODE_HOST_SHORT_TEMP_DIRS` and
+  `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`. A claude started with them counts as part of that session.
+  - Used in: talpy_den.py SESSION_ENV, start_background, usage_refresh_command; side.py.
   - Check: ask a throwaway chat to run `env | grep -E '^CLAUDE' | cut -d= -f1 | sort` and compare with
     SESSION_ENV. Add any new name that ties a child to the session.
   - Breaks: a `--bg` started from Talpy Den inside a Claude session, or a usage fetch, is tied to that session
@@ -2071,10 +2076,11 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   (COMPACT_ROOM, 33k), and "near" starts 20k before that (COMPACT_CLOSE). Model ids are parsed as
   family-version-minor (date, provider prefix, `@` and `[1m]` stripped). Context used is input + cache
   creation + cache read tokens of Claude's last message of its own. A status line's `context_window_size` wins
-  over the table.
+  over the table, and the window it counts `used_percentage` against below it (counted_window: see the next
+  item) wins over both.
   - Used in: talpy_den.py CONTEXT_WINDOWS, CONTEXT_1M, COMPACT_ROOM, COMPACT_CLOSE, USAGE_READ, model_key,
-    context_window, context_left, snapshot_window, reply_usage and reply_context (the rows, without a status line);
-    turns.py context_left, status_window.
+    context_window, context_left, counted_window, snapshot_window, reply_usage and reply_context (the rows,
+    without a status line); turns.py context_left, status_window.
   - Check: `has 'Autocompact buffer'`. In a throwaway chat on each new model, run `/context` (read-only) and
     compare its total and autocompact buffer (33k) with Talpy Chat's header. For a new model id, compare the
     status line's `context_window.context_window_size` and add it to CONTEXT_WINDOWS.
@@ -2089,16 +2095,27 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   are kept between 100k and 1M and apply only below the model's window. Talpy Den reads only
   `$C/settings.json`. Since 2.1.334 `auto` on a 1M model compacts at about 400K (the status line's
   `used_percentage` counts against that window since 2.1.336, while `context_window_size` still says 1M).
-  With no setting, Talpy Den works the window out from `used_percentage` and the tokens used: a round
-  50K step in range, else the plain quotient.
-  - Used in: talpy_den.py COMPACT_WINDOW_ENV, COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX, compact_tokens,
-    compact_window, counted_window, snapshot_window, attach_snapshot; pane.py chat_conversation.
+  A window set where Talpy Den can't read it (your shell's environment, a project's settings,
+  `CLAUDE_CODE_HOST_AUTO_COMPACT_WINDOW`) counts too. So Talpy Den works the window out from a snapshot's
+  `used_percentage` and the tokens used (counted_window): of the windows the percentage's rounding allows,
+  your setting or 400K (AUTO_COMPACT_1M) if there, else the one 50K step there, else from 5% up the quotient
+  to 1K. Nothing below 1%, below 100K, or when the window could be 95% or more of `context_window_size` (the
+  model's own). Without a snapshot it takes your setting. The rows and Talpy Chat use the same rule.
+  - Used in: talpy_den.py COMPACT_WINDOW_ENV, COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX, AUTO_COMPACT_1M,
+    compact_tokens, compact_window, counted_window, snapshot_window, reply_context, attach_snapshot; turns.py
+    status_window; pane.py chat_conversation.
   - Check: `has CLAUDE_CODE_AUTO_COMPACT_WINDOW autoCompactWindow modelSettings`. With
     `{"autoCompactWindow": 300000}` in the scratch folder's `.claude/settings.local.json`, a throwaway chat's
-    `/context` should show a 300k window.
-  - Breaks: the "% left" header ignores your setting or misreads a new format.
+    `/context` should show a 300k window. For the window the status line counts against (tokens × 100 / % ≈
+    the window):
+
+    ```bash
+    jq -c '.context_window|[.used_percentage,(.current_usage|.input_tokens+.cache_creation_input_tokens+.cache_read_input_tokens)]' $SNAP/*.json
+    ```
+  - Breaks: the "% left" header ignores your setting or misreads a new format; on a 1M model it counts to 1M
+    while Claude compacts at 400K.
   - Test: ContextAndTurnTests.test_the_auto_compact_window_you_set (test_pane.py);
-    test_the_window_claude_compacts_at_as_its_status_line_counts_it (test_chats.py).
+    ReplyContextTests.test_the_window_claude_compacts_at_as_its_status_line_counts_it (test_chats.py).
 - [ ] **The account file follows CLAUDE_CONFIG_DIR.** Claude reads `~/.claude.json` only when
   `CLAUDE_CONFIG_DIR` is unset; when it is set, `$CLAUDE_CONFIG_DIR/.claude.json`. So a plain (unlinked)
   `~/.claude` runs with the variable unset (`env -u`), and any other profile with it named. VS Code started
@@ -2267,7 +2284,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     jq '{session_id,transcript_path,m:.model,e:.effort,c:.context_window,cost:.cost.total_cost_usd}' $SNAP/<id>.json
     ```
   - Breaks: rows lose their model, effort, context %, % left and cost. Go-ons guess the wrong model or effort,
-    and a 1M window isn't known.
+    and a 1M window isn't known. `used_percentage`'s meaning matters too: it tells the window Claude compacts by
+    (the auto-compact item).
   - Test: LimitTests.test_limits_and_context, test_a_run_with_no_status_line_shows_no_earlier_runs_snapshot,
     SnippetTests (test_talpy_den.py); ContinueAfterResetTests.test_it_goes_on_with_its_own_model_and_effort
     (test_tasks.py); ContextAndTurnTests.test_the_status_line_says_which_window (test_pane.py).

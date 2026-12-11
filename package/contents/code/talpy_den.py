@@ -898,6 +898,7 @@ USAGE_READ = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 # model's window
 COMPACT_WINDOW_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 COMPACT_WINDOW_MIN, COMPACT_WINDOW_MAX = 100000, 1000000
+AUTO_COMPACT_1M = 400000   # where Claude Code 2.1.334 and later compacts a 1M-token model by itself ("auto")
 
 
 def model_key(model):
@@ -917,7 +918,7 @@ def model_key(model):
 
 def context_window(model, used=0, told=None):
     """The context window of a chat on this model (tokens), None when it isn't
-    known. told(): the window its status line gives (snapshot_window), else
+    known. told(): the window its status line gives (snapshot_window's), else
     Claude Code's table; 1M where that's chosen ([1m]) or the chat is past its
     model's own window already."""
     said = told() if told is not None else None
@@ -1029,39 +1030,48 @@ def compact_window(profile_path, model):
     return None if value == "auto" else compact_tokens(value) if not isinstance(value, str) else None
 
 
-def counted_window(context_window):
-    """The window a status-line snapshot's context_window counts the chat against when it's below the model's own: the
-    auto-compact window (since Claude Code 2.1.334 about 400K on a 1M model unless you set another; its
+def counted_window(cw, setting=None):
+    """The window a status-line snapshot's context_window (cw) counts the chat against when it's below the model's
+    own: the auto-compact window (about 400K on a 1M model since Claude Code 2.1.334 unless you set another; its
     used_percentage counts against it since 2.1.336), worked out from that percentage and the tokens its last request
-    read, the round number (of 50K) the percentage's rounding allows if there's one; None when it's the model's
-    window, or can't be told (an older version's, or too little used to say)."""
-    pct, size, usage = context_window.get("used_percentage"), context_window.get("context_window_size"), context_window.get("current_usage")
-    if not isinstance(usage, dict) or isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct < 5 \
-            or isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+    read. Of the windows the percentage's rounding allows: setting (the one you set: compact_window) or 400K if
+    there, else the one round 50K step there, else (from 5% up) the quotient to 1K. None when it's the model's window,
+    one below Claude's least (100K), or can't be told (an older version's, too little used to say, odd numbers)."""
+    pct, size, usage = number(cw.get("used_percentage")), cw.get("context_window_size"), cw.get("current_usage")
+    if not isinstance(usage, dict) or pct is None or pct < 1 or isinstance(size, bool) or not isinstance(size, int) or size <= 0:
         return None
     used = sum(n for n in (usage.get(k) for k in USAGE_READ) if isinstance(n, int) and not isinstance(n, bool) and n > 0)
-    low, high = used * 100 / (pct + 0.5), used * 100 / (pct - 0.5)
-    if not used or high >= size * 0.95:
+    try:
+        low, high, cap = used * 100 / (pct + 0.5), used * 100 / (pct - 0.5), size * 0.95
+    except OverflowError:   # (numbers no status line writes)
         return None
-    nice = [w for w in range(50_000, size, 50_000) if low <= w <= high]
-    return nice[0] if len(nice) == 1 else int(round(used * 100 / pct, -3))
+    if not used or high >= cap:
+        return None
+    for window in (setting, AUTO_COMPACT_1M):
+        if isinstance(window, int) and not isinstance(window, bool) and low <= window <= high:
+            return window
+    if pct < 5:
+        return None
+    first, last = math.ceil(low / 50000) * 50000, math.floor(high / 50000) * 50000
+    window = first if first == last else int(round(used * 100 / pct, -3))
+    return window if window >= COMPACT_WINDOW_MIN else None
 
 
-def snapshot_window(snapshot_root, profile, ids, model):
-    """The context window the newest status-line snapshot of these session
-    ids gives (context_window_size, or 1M for a model named with [1m]), when
-    it's of this model (Claude's last message's); else None. A snapshot of
-    any run: the window a chat has doesn't change with its run."""
+def snapshot_window(snapshot_root, profile, ids, model, setting=None):
+    """(window, compact) from the newest status-line snapshot of these session ids, when it's of this model (Claude's
+    last message's): its context window (context_window_size, or 1M for a model named with [1m]) and the one Claude
+    compacts the chat by (counted_window, with setting, the auto-compact window you set, as its hint; else setting);
+    else (None, setting). A snapshot of any run: the window a chat has doesn't change with its run."""
     for _, path in snapshot_paths(snapshot_root, profile, ids):
         snap = read_json(path)
         part = lambda key: snap.get(key) if isinstance(snap, dict) and isinstance(snap.get(key), dict) else {}
         named, size = part("model").get("id"), part("context_window").get("context_window_size")
         if not isinstance(named, str) or not isinstance(model, str) or named.split("[")[0] != model.split("[")[0]:
-            return None
+            return None, setting
         if isinstance(size, int) and not isinstance(size, bool) and size > 0:
-            return counted_window(part("context_window")) or size   # (where it compacts, when below the model's)
-        return CONTEXT_1M if "[1m]" in named.lower() else None
-    return None
+            return size, counted_window(part("context_window"), setting) or setting
+        return (CONTEXT_1M if "[1m]" in named.lower() else None), setting
+    return None, setting
 
 
 def reply_context(row, snapshot_root, profile, ids):
@@ -1076,8 +1086,8 @@ def reply_context(row, snapshot_root, profile, ids):
     model, used = usage.get("model"), usage.get("used")
     if not isinstance(model, str) or type(used) is not int:
         return
-    left = context_left({"input_tokens": used}, model, lambda: snapshot_window(snapshot_root, profile, ids, model),
-                        compact_window(profile.path, model))
+    told, compact = snapshot_window(snapshot_root, profile, ids, model, compact_window(profile.path, model))
+    left = context_left({"input_tokens": used}, model, lambda: told, compact)
     if left:
         row["contextLeft"], row["contextNear"] = left["left"], left["near"]
 
@@ -1096,10 +1106,10 @@ def attach_snapshot(session, snapshot_root, profile, ids=None, since=None):
             part = lambda key: snap.get(key) if isinstance(snap.get(key), dict) else {}
             session["context"] = number(part("context_window").get("used_percentage"))
             # (what's left before Claude compacts it, as Talpy Chat's header says it: context_left)
-            size = part("context_window").get("context_window_size")
+            size, setting = part("context_window").get("context_window_size"), compact_window(profile.path, part("model").get("id"))
             left = context_left(part("context_window").get("current_usage"), part("model").get("id"),
                                 (lambda: size) if isinstance(size, int) and not isinstance(size, bool) else None,
-                                compact_window(profile.path, part("model").get("id")) or counted_window(part("context_window")))
+                                counted_window(part("context_window"), setting) or setting)
             session["contextLeft"] = left["left"] if left else None
             session["contextNear"] = bool(left and left["near"])
             model = part("model").get("display_name")
@@ -1330,14 +1340,23 @@ def newest_job_records(profiles):
 
 
 def service_workers(profile):
-    """The background service's workers by job id ({"pid", "procStart", …}): its status file's, with its roster's
-    (daemon/roster.json) under them; 2.1.345's supervisor left the status file's empty while the roster listed them."""
+    """The background service's workers by job id, each a list of what its files say of it ({"pid", "procStart", …}):
+    its status file's (daemon.status.json), then its roster's (daemon/roster.json), one there only with its process's
+    start (a pid alone could be another process's now). 2.1.345's supervisor left the status file's list empty while
+    its roster listed them. worker_running reads them."""
     found = {}
-    for path in (profile.path / "daemon" / "roster.json", profile.path / "daemon.status.json"):
+    for path, stamped in ((profile.path / "daemon.status.json", False), (profile.path / "daemon" / "roster.json", True)):
         data = read_json(path)
         workers = data.get("workers") if isinstance(data, dict) else None
-        found.update(workers if isinstance(workers, dict) else {})
+        for job_id, entry in workers.items() if isinstance(workers, dict) else ():
+            if isinstance(entry, dict) and (not stamped or entry.get("procStart") is not None):
+                found.setdefault(job_id, []).append(entry)
     return found
+
+
+def worker_running(workers, job_id):
+    """Whether a worker of this job the service lists (service_workers) is running: either file's, as one can lag."""
+    return any(is_alive(entry) for entry in workers.get(job_id, ()))
 
 
 def parked_rows(profile, home, live_jobs, ctx, newest=None):
@@ -1363,8 +1382,7 @@ def parked_rows(profile, home, live_jobs, ctx, newest=None):
 
 def parked_row(profile, home, ctx, d, job, roster):
     """The row of one background job with no session process, or None."""
-    worker = roster.get(d.name)
-    parked = parked_job_state(job, isinstance(worker, dict) and is_alive(worker), ctx.now_ms, ctx.keep_done_ms)
+    parked = parked_job_state(job, worker_running(roster, d.name), ctx.now_ms, ctx.keep_done_ms)
     if parked is None:
         return None
     state, reason = parked
@@ -3040,7 +3058,8 @@ PEEK_LINE = re.compile(rb'"type":\s*"(?:user|assistant|last-prompt)"')
 PEEK_MORE_LINE = re.compile(rb'"type":\s*"(?:user|assistant|last-prompt|system|permission-mode)"')
 ULTRA_LINE = re.compile(rb'"type":\s*"ultra_effort_(?:enter|exit)"')  # (of all attachments, only these are read)
 PEEK_ADDED = ("recap", "mode", "slug", "stopped", "ultracode", "model", "usage", "turnEnded",  # a cached peek without them (an older copy's) is read again
-              "stopRule")
+              "stopRule", "recapRule")
+RECAP_RULE = 2  # the peek's "recapRule": 2, its recap read without either note (RECAP_NOTE); a cached peek of a lower one is read again
 STOP_RULE = 2  # the peek's "stopRule": the stops stopped_by knows (2: the network block, Claude Code too old); a cached peek of a lower one is read again
 RECAP_NOTE = re.compile(r"\s*\((?:disable|turn off) recaps in /config\)\s*$")   # (2.1.326 on: "turn off")
 # Claude's names for the plan windows in "You've hit your … limit" (its
@@ -3240,6 +3259,7 @@ def peek_from(entries):
         "usage": reply_usage(entries),
         "turnEnded": turn_ended(convo[0]) if convo else False,   # (its newest entry ends Claude's turn: turn_over)
         "stopRule": STOP_RULE,   # (the stops "stopped" was read with: ChatCache.peek reads an older one again)
+        "recapRule": RECAP_RULE,   # (the notes its recap was read without: the same)
     }
     return peek, prompt is not None or (bool(parts) and bool(last_prompt))
 
@@ -3784,7 +3804,8 @@ class ChatCache:
         # (an older copy of this script reads no recap, mode, slug or stop, or fewer stops: read it again)
         if isinstance(old, list) and len(old) == 3 and old[0] == st.st_size and old[1] == st.st_mtime_ns \
                 and (not isinstance(old[2], dict) or (all(k in old[2] for k in PEEK_ADDED)
-                                                      and (number(old[2]["stopRule"]) or 0) >= STOP_RULE)):
+                                                      and (number(old[2]["stopRule"]) or 0) >= STOP_RULE
+                                                      and (number(old[2]["recapRule"]) or 0) >= RECAP_RULE)):
             self.data["peeks"][key] = old
             return old[2]
         peek = chat_peek(path)
@@ -14120,9 +14141,7 @@ def account_in_use(profile, now_ms):
     roster = service_workers(profile)
     for d in job_dirs(profile):
         job = read_json(d / "state.json")
-        worker = roster.get(d.name)
-        state = parked_job_state(job, isinstance(worker, dict) and is_alive(worker), now_ms) \
-            if isinstance(job, dict) else None
+        state = parked_job_state(job, worker_running(roster, d.name), now_ms) if isinstance(job, dict) else None
         if state is not None and state[0] != "done":
             return True
     return False

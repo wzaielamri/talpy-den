@@ -28,11 +28,13 @@ model_key, context_window, context_left = td.model_key, td.context_window, td.co
 
 
 def status_window(home, profile, chat_id, model):
-    """The context window a chat's newest status-line snapshot gives
-    (context_window_size, or 1M for a model named with [1m]), when it's of
-    the model of Claude's last message; else None (talpy_den.snapshot_window:
-    the rows' rule too, where no status line of the run gave them one)."""
-    return td.snapshot_window(td.cache_dir(home) / "statusline", profile, [chat_id], model)
+    """(window, compact): the context window a chat's newest status-line
+    snapshot gives (context_window_size, or 1M for a model named with [1m])
+    and the one Claude compacts it by, when it's of the model of Claude's last
+    message; else (None, the auto-compact window you set)
+    (talpy_den.snapshot_window: the rows' rule too)."""
+    return td.snapshot_window(td.cache_dir(home) / "statusline", profile, [chat_id], model,
+                              td.compact_window(profile.path, model))
 
 
 # ---------------------------------------------------------------- the turn so far

@@ -17,7 +17,8 @@
 - **A chat's subagents list the 5 newest on each level:** the ones a subagent started show under it, unfolded, and its arrow folds them up; past their 5 newest (a running one is never hidden), their own **Show N earlier agents** line opens the others as an indented group under it (a dashboard row and Talpy Chat).
 - **Talpy Chat's task list looks as a dashboard row's does:** done tasks muted and struck through, the one it's on in the working colour, and *+N more* past the ones listed.
 - **A subagent waiting for its background commands shows as running, not done:** its line says what it waits for (*waiting for its background command: …*), unfolded it lists them under *Running now*, and it's done once they end (a dashboard row, Talpy Chat; also on SSH hosts).
-- **Context left counts to where Claude compacts:** on a 1M-token model Claude Code 2.1.334 and later compacts at about 400K tokens unless you set another window; Talpy Chat's *Context N% used* and its warning now count to that point, not to 1M.
+- **Context left counts to where Claude compacts:** on a 1M-token model Claude Code 2.1.334 and later compacts at about 400K tokens unless you set another window; with Claude Code 2.1.336 and later, a dashboard row's *N% used* and Talpy Chat's *Context N% used* and its warning now count to that point, not to 1M.
+- **Background chats at work show as working with Claude Code 2.1.345:** its background service now lists a chat's running process in another file, and a chat whose process only that file listed showed as failed or done.
 - **A recap's *(turn off recaps in /config)* note is left out,** as the older wording was.
 - **A dashboard row's tags light up under the pointer,** as Talpy Chat's header's do, and so do its subagents' and workflow phases' lines: their shade was the row's own, so it didn't show.
 

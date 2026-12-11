@@ -2108,10 +2108,11 @@ def recap_line(c, lo, hi):
     last = max(prompts + [min(t[1], hi) for t in turns], default=lo)
     after = next((r for r in recaps if r[0] >= last), None)
     prompted = [p for p in c["prompts"] if p > last] + ([c["nextPrompt"]] if c.get("nextPrompt") else [])
-    if after is not None and (not prompted or after[0] <= min(prompted)):
-        return {"text": after[1], "at": after[0]}
-    within = [r for r in recaps if first <= r[0] < min(hi, last)]
-    return {"text": within[-1][1], "at": within[-1][0]} if within else None
+    if after is None or (prompted and after[0] > min(prompted)):
+        within = [r for r in recaps if first <= r[0] < min(hi, last)]
+        after = within[-1] if within else None
+    # (one kept by a copy that knew only the older note leaves the newer one out now)
+    return {"text": td.RECAP_NOTE.sub("", after[1]).strip(), "at": after[0]} if after else None
 
 
 def spending(chats, lo, hi, home):

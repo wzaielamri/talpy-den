@@ -954,17 +954,34 @@ class SnippetTests(unittest.TestCase):
 
 
 class ServiceWorkerTests(Fixture):
-    def test_the_status_files_workers_with_the_rosters_under_them(self):
+    def test_the_status_files_workers_with_the_rosters_after_them(self):
         # (2.1.345's supervisor left its status file's list empty while its roster listed the worker)
         profile = next(p for p in td.discover_profiles(self.home) if p.label == "work")
         write(profile.path / "daemon.status.json", {"supervisorPid": 1, "workers": {}})
-        write(profile.path / "daemon/roster.json", {"workers": {"abcd1234": {"pid": 7, "procStart": "9"}}})
-        self.assertEqual(td.service_workers(profile), {"abcd1234": {"pid": 7, "procStart": "9"}})
-        write(profile.path / "daemon.status.json", {"workers": {"abcd1234": {"pid": 8, "procStart": "10"}}})
-        self.assertEqual(td.service_workers(profile)["abcd1234"]["pid"], 8)
+        write(profile.path / "daemon/roster.json", {"workers": {"abcd1234": {"pid": 7, "procStart": "9"}, "nostamp1": {"pid": 7},
+                                                                "odd12345": None}})
+        self.assertEqual(td.service_workers(profile), {"abcd1234": [{"pid": 7, "procStart": "9"}]})
+        write(profile.path / "daemon.status.json", {"workers": {"abcd1234": {"pid": 8, "procStart": "10"}, "nostamp1": {"pid": 9}}})
+        self.assertEqual(td.service_workers(profile), {"abcd1234": [{"pid": 8, "procStart": "10"}, {"pid": 7, "procStart": "9"}],
+                                                       "nostamp1": [{"pid": 9}]})
         (profile.path / "daemon/roster.json").unlink()
         (profile.path / "daemon.status.json").unlink()
         self.assertEqual(td.service_workers(profile), {})
+
+    def test_a_job_whose_running_worker_only_the_roster_lists_is_at_work(self):
+        # (its status file's entry a dead one: a respawn the roster had first; a roster entry without its start
+        # doesn't count, as its pid could be another process's)
+        w = self.home / ".claude-work"
+        me = {"pid": os.getpid(), "procStart": td.proc_stat(os.getpid())[1]}
+        job = {"state": "working", "tempo": "active", "createdAt": iso(self.now - 3600), "updatedAt": iso(self.now - 60)}
+        write(w / "jobs/rosterjob/state.json", job)
+        write(w / "daemon.status.json", {"supervisorPid": 1, "workers": {"rosterjob": {"pid": 4194304 + 7, "procStart": "1"}}})
+        write(w / "daemon/roster.json", {"workers": {"rosterjob": me}})
+        state = lambda: next((s["state"], s["reason"]) for s in self.group(self.collect(with_tokens=False), "work")["sessions"]
+                             if s["sessionId"] == "rosterjob")
+        self.assertEqual(state(), ("working", ""))
+        write(w / "daemon/roster.json", {"workers": {"rosterjob": {"pid": os.getpid()}}})
+        self.assertEqual(state(), ("done", "failed"))
 
 
 class AgentTests(Fixture):

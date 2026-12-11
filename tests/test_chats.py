@@ -334,8 +334,20 @@ class ReplyContextTests(World):
         self.snapshot(".claude-work", "chat-r", age=5, model={"id": "claude-opus-5-5", "display_name": "Opus 5.5"}, context_window=cw)
         row = self.row(self.collect(), "chat-r")
         self.assertEqual((row["context"], row["contextLeft"], row["contextNear"]), (84, 8, False))
-        self.assertEqual([td.counted_window(dict(cw, used_percentage=p, current_usage={"input_tokens": n}))
-                          for p, n in ((31, 122390), (77, 307260), (30, 300000), (3, 12000))], [400000, 400000, None, None])
+        counted = lambda p, n, setting=None, **kw: td.counted_window(dict(cw, used_percentage=p, current_usage={"input_tokens": n}, **kw), setting)
+        # (of 400K; of 1M, the model's own; 400K at 3% too, the one Claude compacts by; a window you set, where the
+        # percentage allows it: 320K, not one of 50K steps; too little to say which; a 200K model's own)
+        self.assertEqual([counted(31, 122390), counted(77, 307260), counted(30, 300000), counted(3, 12000), counted(3, 9600, 320000),
+                          counted(3, 9600), counted(50, 100000, context_window_size=200000), counted(50, 160000, 320000)],
+                         [400000, 400000, None, 400000, 320000, None, None, 320000])
+        # (numbers no status line writes: none, not an error)
+        self.assertEqual([counted(True, 1000), counted("40", 160000), counted(float("nan"), 160000), counted(float("inf"), 160000),
+                          counted(40, 10 ** 400), counted(40, 160000, context_window_size=10 ** 400), counted(6, 3000),
+                          td.counted_window({"used_percentage": 40, "context_window_size": 1000000})], [None] * 8)
+        # your setting doesn't win over the window the status line counts against (one set where the chat runs:
+        # its shell, a project's settings)
+        write(self.dir("work") / "settings.json", {"autoCompactWindow": 1000000})
+        self.assertEqual(self.row(self.collect(), "chat-r")["contextLeft"], 8)
         # a run with no status line: the window an earlier one's gave
         self.live("work", "51", "chat-s", startedAt=int((self.now - 600) * 1000))
         self.transcript("work", "chat-s", [user("u1", self.now - 100, "chat-s"),
