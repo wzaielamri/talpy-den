@@ -9,7 +9,7 @@ import { mock, test } from "node:test";
 import type { DialogTarget } from "../../core/src/app/dialogs";
 import type { ViewPage } from "../../core/src/ports";
 import { AppPages, SecondStarts } from "../src/main/dashboard";
-import { activationGiven, remapsOnShow, useActivation } from "../src/main/pageWindow";
+import { activationGiven, appFocused, remapsOnShow, useActivation } from "../src/main/pageWindow";
 import { setAppTheme, useTheme } from "../src/main/windows";
 import { type AreaState, EMPTY_AREA } from "../../core/src/shared/area";
 import { app, BrowserWindow, screen } from "./electron-stub";
@@ -552,6 +552,7 @@ test("on GNOME with Wayland, a window's first show asks for no activation: shown
     });
   };
   try {
+    assert.equal(appFocused(), false, "no window of an earlier test left with the focus (it would make this show activate)");
     useActivation(true);
     let d = dashboard();
     for (const name of ["show", "showInactive", "focus"] as const) spied(() => d.win())(name);

@@ -23,7 +23,7 @@ import { ElectronShell } from "../src/main/shell";
 import type { PanelColors } from "../../core/src/platform/linux/panelColors";
 import { AppTray, BREEZE_STATE, clicksGiveActivation, GLANCE, GLANCE_MS, menuName, quitApp, startOrExit, stateColor, tintBitmap, trayIconOf, type TrayIconStyle } from "../src/main/tray";
 import { badgeFill, badgeFile, BREEZE_BADGE, dimmed, trayBadge, withBadge } from "../src/main/trayBadge";
-import { useActivation } from "../src/main/pageWindow";
+import { appFocused, useActivation } from "../src/main/pageWindow";
 import { setAppTheme } from "../src/main/windows";
 import { app, BrowserWindow, nativeImage, nativeTheme, type StubImage, StubMenu, type StubMenuItem, Tray } from "./electron-stub";
 
@@ -451,6 +451,8 @@ test("on GNOME with Wayland, the tray's Quit hands its click's token to the app'
 // stays for the next show (the dashboard's first, activated with it, so focused). KDE: nothing more
 test("on GNOME with Wayland, a tray click that shows no window hands its token to the app's focused window", async () => {
   const run = async (gnome: boolean) => {
+    // (no window of an earlier test left with the focus: it would take the first show's token itself)
+    assert.equal(appFocused(), false);
     useActivation(gnome);
     const pages = dashboard();
     const t = tray({ pages });

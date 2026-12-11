@@ -210,6 +210,9 @@ let offscreenFocus: { viewed(change: { focus: boolean }): void } | undefined;
 // The app's windows that have the focus, as their focus and blur say (one at most, but a blur may come after the next
 // one's focus)
 const focusedWindows = new Set<object>();
+export function appFocused(): boolean {
+  return focusedWindows.size > 0;
+}
 
 // One of the app's windows, as KWin's word reaches it (kwin.ts AppKWin): a PageWindow
 export interface ShownWindow {
