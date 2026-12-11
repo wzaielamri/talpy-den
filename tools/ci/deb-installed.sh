@@ -77,8 +77,9 @@ ok "the core's socket listens (the service not started yet)"
 # 4. the app, started as a user starts it, with a home of its own
 home=$(mktemp -d)
 app_pid=
-# The user's processes of the app's binary, each as "<pid> <its command line>": the app as started (talpy-den), its
-# Electron's children (/opt/talpy-den/talpy-den --type=…) and its core. By their command line, which anyone can read:
+# The user's processes of the app's binary, each as "<pid> <its command line>": the app as started (talpy-den) and its
+# Electron's children (/opt/talpy-den/talpy-den --type=…); not its core, whose command line reads talpy-den-core (it
+# sets its process title as it starts: its first moments aside). By their command line, which anyone can read:
 # the sandboxed ones aren't dumpable, so their /proc/<pid>/exe and ns are root's alone (and in a container not even
 # root's, without CAP_SYS_PTRACE)
 app_processes() {
