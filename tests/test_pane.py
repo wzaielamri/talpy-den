@@ -497,6 +497,25 @@ class AgentConversationTests(PaneFixture):
         self.assertEqual((got["agent"]["status"], got["agent"]["finished"]), ("done", True))
         self.assertNotEqual(got["stamp"], stamp)
 
+    def test_one_that_ended_its_turn_while_its_background_command_runs(self):
+        call = self.line("assistant", [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {
+            "command": "make rpm", "description": "Build the packages", "run_in_background": True}}], 1)
+        started = self.line("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "In the background: bbuild01"}], 1,
+                            toolUseResult={"backgroundTaskId": "bbuild01"})
+        self.agent(self.line("user", "Build", 0, parentUuid=None), call, started,
+                   self.line("assistant", [{"type": "text", "text": "Waiting for the build."}], 2), meta={"finished": True})
+        # (its chat's process runs it: at work, waiting for it, as its row says)
+        write(self.home / ".claude-work/sessions/30.json", session(SID, cwd=str(self.folder), startedAt=(self.t - 60) * 1000))
+        got = self.cli("--conversation", SID, "--agent", "ag1")
+        self.assertEqual((got["agent"]["status"], got["agent"]["activity"]), ("running", "waiting for its background command: Build the packages"))
+        self.assertFalse(any(i.get("report") for i in got["items"]))
+        # (its end in its chat's transcript: done, its last words its report)
+        with self.transcript.open("a") as f:
+            f.write(lines(task_note("bbuild01", self.t + 5)))
+        got = self.cli("--conversation", SID, "--agent", "ag1")
+        self.assertEqual(got["agent"]["status"], "done")
+        self.assertTrue(got["items"][-1].get("report"))
+
     def test_a_forks_task_and_a_workflows_agent(self):
         rules = "<fork-boilerplate>\nYou are a worker fork.\n</fork-boilerplate>\n\nYour directive: Port it."
         run = self.agents / "workflows/wf_run1"
@@ -5395,7 +5414,9 @@ class BackgroundShellTests(PaneFixture):
                   tool_use("u4", "Bash", {"command": "grep -r task-id"}, t + 4, msg="m-u4"),
                   tool_result("u4", t + 4, text='<task-id>bwatch01</task-id> "backgroundTaskId":"bfake004"'),
                   *task_stop("u5", "bstop002", t + 5),
-                  task_note("bdone003", t + 6),
+                  # (Claude Code 2.1.341's prompt of it: a line before the note, marked as the note's)
+                  dict(prompt("[SYSTEM NOTIFICATION - NOT USER INPUT]\n" + task_note("bdone003", t + 6)["content"], t + 6),
+                       isMeta=True, origin={"kind": "task-notification"}),
                   text_reply("Waiting on the job.", t + 7, "m9", stop="end_turn"))
         # (a chat in a terminal: its process, started before them, runs them)
         write(self.home / ".claude-work/sessions/30.json", session(SID, cwd=str(self.folder), status="shell", startedAt=(t - 60) * 1000))

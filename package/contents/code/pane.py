@@ -1313,6 +1313,15 @@ def agent_conversation(home, extra_dirs, chat_id, agent_id, profile_key=None, li
     so_far = {}
     items, more = conversation(path, max(1, min(PANE_ITEMS_MAX, limit)), None, None, so_far, agent=True)
     status, activity, updated, recent, _ = td.agent_status(path, finished)
+    waits = td.agent_shells(path) if status == "done" and path.parent.name == "subagents" else []
+    if waits:   # (it ended its turn while what it runs in the background still runs in its chat: at work, as its row says)
+        import shells
+        entry = shells.live_entry(profile, chat_id)
+        waits = td.shells_waited_for(waits, path.parent.parent.parent / f"{path.parent.parent.name}.jsonl",
+                                     td.cache_dir(home) / "shells" / f"{path.parent.parent.name}.ends.json",
+                                     td.to_ms(entry.get("startedAt")) or None) if entry else []
+        if waits:
+            status, activity = "running", td.waiting_text(waits)
     if status == "done" and not any(it.get("report") for it in items):   # (it ended its turn: its last words, its report)
         last = next((it for it in reversed(items) if it["kind"] == "claude" and not it.get("thinking")), None)
         if last is not None:

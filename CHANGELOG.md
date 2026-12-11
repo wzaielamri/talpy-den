@@ -11,6 +11,7 @@
 - **The app runs on Electron 45.7.0,** with Chromium's latest security fixes.
 - **A chat's subagents list the 5 newest on each level:** the ones a subagent started show under it, unfolded, and its arrow folds them up; past their 5 newest (a running one is never hidden), their own **Show N earlier agents** line opens the others as an indented group under it (a dashboard row and Talpy Chat).
 - **Talpy Chat's task list looks as a dashboard row's does:** done tasks muted and struck through, the one it's on in the working colour.
+- **A subagent waiting for its background commands shows as running, not done:** its line says what it waits for (*waiting for its background command: …*), unfolded it lists them under *Running now*, and it's done once they end (a dashboard row, Talpy Chat; also on SSH hosts).
 - **A dashboard row's tags light up under the pointer,** as Talpy Chat's header's do, and so do its subagents' and workflow phases' lines: their shade was the row's own, so it didn't show.
 
 ## 1.30.0 (2026-12-10)

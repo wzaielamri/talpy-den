@@ -1485,7 +1485,7 @@ def finish_row(row, job, job_id, profile, ctx, alive):
 AGENT_TAIL_BYTES = 65536
 AGENT_TAIL_ENTRIES = 40  # conversation entries read from the end (its status needs the last few, its steps more)
 AGENT_TAIL_MIN = 8  # read further back (up to PEEK_TAIL_MAX) until this many are found
-AGENT_CACHE_VERSION = 6  # bump when agent_progress() reads transcripts differently (3: the model; 4: running calls, context; 5: a failed agent's context; 6: "started" is its current run's start, kept with how far it read)
+AGENT_CACHE_VERSION = 7  # bump when agent_progress() reads transcripts differently (3: the model; 4: running calls, context; 5: a failed agent's context; 6: "started" is its current run's start, kept with how far it read; 7: the background shells a finished one leaves open)
 AGENT_TREE_LIMIT = 30
 AGENT_STEPS = 6  # its last tool calls a row shows
 AGENT_TASK_CHARS = 600
@@ -1667,6 +1667,207 @@ def context_size(recent):
             if n:
                 return n
     return None
+
+
+# ---------------------------------------------------------------- background shells
+
+# A Bash call Claude ran in the background (run_in_background), or moved there after its timeout, in a transcript: its
+# start is a tool result whose toolUseResult has "backgroundTaskId" (the Bash call it answers: the command and its
+# description); its end the task notification Claude queues as it ends (a queue-operation, the attachment or a prompt:
+# "<task-notification><task-id>ID</task-id>…", written at once, mid-turn too; a subagent's pass through its chat's
+# queue, so the chat's transcript has them too) or a TaskStop (or the older KillShell) result, which gets none. The
+# words are found with mmap's find and only the lines they're on are parsed (shells.py: a chat's own, for Talpy Chat's
+# working line; AgentCache: a subagent's, while it waits for them).
+SHELL_START = b'"backgroundTaskId":"'
+SHELL_NOTE = b"<task-id>"
+SHELL_STOPS = (b"Successfully stopped task: ", b"Successfully killed shell: ")
+SHELLS_KEPT_VERSION = 1
+SHELL_COMMAND_MAX = 20_000   # characters of a command kept (and shown, folded, on the Steps tab)
+SHELL_ENDS_KEPT = 2000   # the newest ends of a chat's transcript kept (shell_ends)
+
+
+def shell_line_at(mm, pos):
+    """The transcript line pos is on, parsed (None: not JSON), and where it starts."""
+    start = mm.rfind(b"\n", 0, pos) + 1
+    end = mm.find(b"\n", pos)
+    try:
+        return json.loads(mm[start:end if end >= 0 else len(mm)]), start
+    except ValueError:
+        return None, start
+
+
+def shell_started(mm, pos):
+    """(id, {"command", "description", "started"}) of the start whose
+    "backgroundTaskId" is at pos, or None (the words in a text: not one)."""
+    e, start = shell_line_at(mm, pos)
+    result = e.get("toolUseResult") if isinstance(e, dict) else None
+    shell = result.get("backgroundTaskId") if isinstance(result, dict) else None
+    if not isinstance(shell, str) or not shell:
+        return None
+    content = (e.get("message") or {}).get("content") if isinstance(e.get("message"), dict) else None
+    use = next((c.get("tool_use_id") for c in content if isinstance(c, dict) and c.get("type") == "tool_result")
+               if isinstance(content, list) else (), None)
+    command, description = "", ""
+    if isinstance(use, str) and use:
+        at = mm.rfind(b'"id":"' + use.encode() + b'"', 0, start)
+        call, _ = shell_line_at(mm, at) if at >= 0 else (None, 0)
+        blocks = (call.get("message") or {}).get("content") if isinstance(call, dict) and isinstance(call.get("message"), dict) else None
+        for b in blocks if isinstance(blocks, list) else ():
+            if isinstance(b, dict) and b.get("id") == use and isinstance(b.get("input"), dict):
+                command = b["input"].get("command") if isinstance(b["input"].get("command"), str) else ""
+                description = b["input"].get("description") if isinstance(b["input"].get("description"), str) else ""
+    return shell, {"command": command[:SHELL_COMMAND_MAX], "description": description[:300],
+                   "started": to_ms(e.get("timestamp")) or 0}
+
+
+def shell_ended(mm, pos, stop):
+    """The id of the shell an end at pos says is over (stop: a TaskStop's or
+    KillShell's result, else a task notification), or None."""
+    e, _ = shell_line_at(mm, pos)
+    if not isinstance(e, dict):
+        return None
+    if stop:
+        result = e.get("toolUseResult")
+        shell = (result.get("task_id") or result.get("shell_id")) if isinstance(result, dict) else None
+        return shell if isinstance(shell, str) else None
+    # (Claude's own note: queued, taken in as an attachment, or a prompt of its text, which 2.1.341 heads with a
+    # line of its own and marks as the note's (origin); not a tool's output that has the words in it)
+    note = e.get("content") if e.get("type") == "queue-operation" else \
+        (e.get("attachment") or {}).get("prompt") if e.get("type") == "attachment" and isinstance(e.get("attachment"), dict) else \
+        (e.get("message") or {}).get("content") if e.get("type") == "user" and isinstance(e.get("message"), dict) else None
+    if isinstance(note, list):
+        note = "".join(b.get("text") or "" for b in note if isinstance(b, dict) and b.get("type") == "text")
+    if not isinstance(note, str):
+        return None
+    begins = note.find("<task-notification>")
+    origin = e.get("origin") if isinstance(e.get("origin"), dict) else {}
+    if begins < 0 or (note[:begins].strip() and origin.get("kind") != "task-notification"):
+        return None
+    at = note.find("<task-id>", begins)
+    close = note.find("</task-id>", at)
+    return note[at + 9:close].strip() if at >= 0 and close > at else None
+
+
+def shell_named(mm, pos, shells):
+    """Does the <task-id> at pos name one of shells (before its line is parsed)?"""
+    close = mm.find(b"</task-id>", pos, pos + 200)
+    return close > pos and mm[pos + len(SHELL_NOTE):close].decode("utf-8", "replace").strip() in shells
+
+
+def find_all_in(mm, word, start, end):
+    at = mm.find(word, start, end)
+    while at >= 0:
+        yield at
+        at = mm.find(word, at + len(word), end)
+
+
+EMPTY_KEPT = {"open": {}, "ended": []}
+
+
+def shells_kept(kept_path, st, key):
+    """What a read of the transcript st is of kept in kept_path ({"v", "ino", "at": where the whole lines read end,
+    key: what they say}), or a new one (another file now, or none kept: from its start)."""
+    kept = read_json(kept_path) if kept_path is not None else None
+    if not isinstance(kept, dict) or kept.get("v") != SHELLS_KEPT_VERSION or kept.get("ino") != st.st_ino \
+            or not isinstance(kept.get("at"), int) or kept["at"] > st.st_size or not isinstance(kept.get(key), type(EMPTY_KEPT[key])):
+        kept = {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": 0, key: type(EMPTY_KEPT[key])()}
+    return kept
+
+
+def open_shells(path, kept_path=None):
+    """{id: {"command", "description", "started"}} of the shells the
+    transcript at path leaves open, read from where kept_path says the last
+    read ended (None: all of it, nothing kept)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return {}
+    kept = shells_kept(kept_path, st, "open")
+    shells, at = dict(kept["open"]), kept["at"]
+    if st.st_size <= at:
+        return shells
+    try:
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            end = mm.rfind(b"\n", at) + 1   # (whole lines: the last one may be half written)
+            if end <= at:
+                return shells
+            events = [(p, "start") for p in find_all_in(mm, SHELL_START, at, end)]
+            since = at if shells else events[0][0] if events else end   # (ends: only of a shell open, or started)
+            events += [(p, "note") for p in find_all_in(mm, SHELL_NOTE, since, end)] \
+                + [(p, "stop") for word in SHELL_STOPS for p in find_all_in(mm, word, since, end)]
+            for pos, kind in sorted(events):   # (in the order they were written)
+                if kind == "start":
+                    found = shell_started(mm, pos)
+                    if found:
+                        shells[found[0]] = found[1]
+                elif shells and (kind == "stop" or shell_named(mm, pos, shells)):   # (parsed only when it may end one)
+                    shells.pop(shell_ended(mm, pos, kind == "stop"), None)
+    except (OSError, ValueError):
+        return shells
+    if kept_path is not None:
+        try:
+            write_json_atomic(kept_path, {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": end, "open": shells}, private=True)
+        except OSError:
+            pass
+    return shells
+
+
+def shell_ends(path, kept_path):
+    """The ids of the background shells whose end the chat's transcript at path says (its own and its subagents':
+    theirs pass through its queue), read from where kept_path says the last read ended (its newest SHELL_ENDS_KEPT)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return set()
+    kept = shells_kept(kept_path, st, "ended")
+    ended, at = [e for e in kept["ended"] if isinstance(e, str)], kept["at"]
+    if st.st_size <= at:
+        return set(ended)
+    try:
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            end = mm.rfind(b"\n", at) + 1
+            if end <= at:
+                return set(ended)
+            seen = set(ended)
+            ends = [(p, False) for p in find_all_in(mm, SHELL_NOTE, at, end)] \
+                + [(p, True) for word in SHELL_STOPS for p in find_all_in(mm, word, at, end)]
+            for pos, stop in sorted(ends):
+                shell = shell_ended(mm, pos, stop)
+                if shell and shell not in seen:
+                    seen.add(shell)
+                    ended.append(shell)
+    except (OSError, ValueError):
+        return set(ended)
+    ended = ended[-SHELL_ENDS_KEPT:]
+    try:
+        write_json_atomic(kept_path, {"v": SHELLS_KEPT_VERSION, "ino": st.st_ino, "at": end, "ended": ended}, private=True)
+    except OSError:
+        pass
+    return set(ended)
+
+
+def agent_shells(path):
+    """[{"id", "line", "started"}] of the background shells a subagent's transcript leaves open, oldest first (its
+    description, else its command's first line)."""
+    return sorted(({"id": k, "line": short_text(v["description"] or v["command"].strip().split("\n", 1)[0], RUNNING_LINE_CHARS),
+                    "started": v["started"]} for k, v in open_shells(path).items()), key=lambda s: s["started"])
+
+
+def shells_waited_for(shells, main_path, kept_path, since):
+    """Those of a subagent's open shells (agent_shells) that its chat runs now: started in its process (since: when
+    it started, ms; None: not known), and with no end in the chat's own transcript (main_path: ends a finished
+    agent doesn't get)."""
+    shells = [s for s in shells if since is None or (s.get("started") or 0) >= since - 1000]
+    if not shells:
+        return []
+    ends = shell_ends(main_path, kept_path)
+    return [s for s in shells if s["id"] not in ends]
+
+
+def waiting_text(shells):
+    """An agent's activity while it waits for its background shells."""
+    return f"waiting for its background command: {shells[0]['line']}" if len(shells) == 1 else \
+        f"waiting for its {len(shells)} background commands"
 
 
 def agent_status(path, finished=False):
@@ -1904,26 +2105,33 @@ class AgentCache:
         # "running" from before it finished (or from an older copy of this
         # script, which took an agent that died on an API error for one at
         # work) is read again once
-        if fresh(old, 10) and fresh(old_detail, 3) and not (finished and old[2] == "running"):
+        if fresh(old, 11) and fresh(old_detail, 3) and not (finished and old[2] == "running"):
             self.files[key], self.details[key] = old, old_detail
             return (*old[2:7], old_detail[2], old[7])
         status, activity, ts, model, detail = agent_progress(transcript, finished)
-        if model is None and old and len(old) == 10:
+        if model is None and old and len(old) == 11:
             model = old[6]  # its newest entries are tool results; the model came earlier
         # what it read of the transcript before, if it only grew (a resume adds a prompt at its end)
         # (transcripts only grow: a file replaced by a larger one at the same path isn't noticed)
-        state, offset = (old[9], old[8]) if old and len(old) == 10 and isinstance(old[9], dict) and old[8] <= st.st_size else (None, 0)
+        state, offset = (old[9], old[8]) if old and len(old) == 11 and isinstance(old[9], dict) and old[8] <= st.st_size else (None, 0)
         first, started, state, offset = agent_runs(transcript, state, offset)
         known = old_detail[2] if isinstance(old_detail, list) and len(old_detail) == 3 and isinstance(old_detail[2], dict) else {}
         # read again while empty: the first look may come before its first prompt is written
         task = known["task"] if isinstance(known.get("task"), str) and known["task"] else \
             tidy_text(plain_text(agent_task(transcript)), AGENT_TASK_CHARS)
         detail = {"task": task, **detail}
-        entry = [st.st_size, st.st_mtime_ns, status, activity, ts, started, model, first, offset, state]
+        # (one that ended its turn may still wait for what it runs in the background: session_agents)
+        entry = [st.st_size, st.st_mtime_ns, status, activity, ts, started, model, first, offset, state,
+                 agent_shells(transcript) if status == "done" else []]
         self.changed = self.changed or entry != old
         self.files[key], self.details[key] = entry, [st.st_size, st.st_mtime_ns, detail]
         self.details_changed = True
         return status, activity, ts, started, model, detail, first
+
+    def shells(self, transcript):
+        """The background shells a finished subagent's transcript leaves open (agent_shells), as progress read it."""
+        entry = self.files.get(str(transcript))
+        return entry[10] if isinstance(entry, list) and len(entry) == 11 and isinstance(entry[10], list) else []
 
     def parent(self, agent_dir, agent_id, tool_use_id):
         """Which other agent of the session started this one (nested agents), if any."""
@@ -1968,6 +2176,13 @@ class AgentCache:
                 # it did (a resumed chat keeps its id, and its agents' folder)
                 if status == "running" and (not alive or (since and ts is not None and ts < since)):
                     status = "stopped"
+                # one that ended its turn while what it runs in the background still runs: at work, waiting for it
+                waits = self.shells(agent_dir / f"agent-{agent_id}.jsonl") if status == "done" and alive else []
+                if waits:
+                    waits = shells_waited_for(waits, agent_dir.parent.parent / f"{session_id}.jsonl",
+                                              self.path.parent / "shells" / f"{session_id}.ends.json", since)
+                if waits:
+                    status, activity = "running", waiting_text(waits)
                 depth = meta.get("spawnDepth") if isinstance(meta.get("spawnDepth"), int) else 1
                 parent = None
                 if depth > 1 and isinstance(meta.get("toolUseId"), str):
@@ -1993,7 +2208,8 @@ class AgentCache:
                     "steps": detail["steps"],  # its last tool calls, oldest first
                     "report": detail["report"] if status == "done" else "",  # what it handed back
                     # its calls with no result yet: [{"line", "since"}] (running_calls), only while it runs
-                    "running": (detail.get("running") or []) if status == "running" else [],
+                    "running": [{"line": w["line"], "since": w["started"]} for w in waits] if waits
+                    else (detail.get("running") or []) if status == "running" else [],
                     "context": detail.get("context"),  # its context now, in tokens (context_size)
                     "toolCalls": None,  # how many tool calls and tokens so far (finish_row)
                     "tokens": None,

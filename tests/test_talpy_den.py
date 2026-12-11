@@ -961,7 +961,7 @@ class AgentTests(Fixture):
         write(d / f"agent-{agent_id}.meta.json", {"agentType": "Explore", "description": description,
                                                   "spawnDepth": depth, "toolUseId": tool_use_id,
                                                   "requestShape": shape, **meta})
-        write(d / f"agent-{agent_id}.jsonl", "\n".join(json.dumps(l) for l in lines) + "\n")
+        write(d / f"agent-{agent_id}.jsonl", "\n".join(json.dumps(l, separators=(",", ":")) for l in lines) + "\n")  # (compact, as Claude writes it)
         return d
 
     def line(self, kind, content, stop=None):
@@ -1246,6 +1246,44 @@ class AgentTests(Fixture):
         self.assertEqual([r["line"] for r in tree["a2"]["running"]], ["Bash: pytest -x tests/ echo"])
         self.assertIsNone(tree["a1"]["context"])  # (no usage in its replies)
 
+    def bg_start(self, tid, shell, at, description, command="make rpm\nmake deb"):
+        """A Bash call it ran in the background `at` seconds before now: the call, and its result at once."""
+        call = self.timed("assistant", [{"type": "tool_use", "id": tid, "name": "Bash", "input": {
+            "command": command, "description": description, "run_in_background": True}}], at)
+        call["message"]["stop_reason"] = "tool_use"
+        return [call, self.timed("user", [{"type": "tool_result", "tool_use_id": tid, "content": f"Running in the background: {shell}"}],
+                                 at, toolUseResult={"backgroundTaskId": shell})]
+
+    def test_an_agent_that_ended_its_turn_waits_for_its_background_commands(self):
+        # (its end as Claude Code 2.1.341 gives it to the agent: a prompt with a line before the note)
+        note = lambda shell, at: self.timed("user", f"[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n<task-id>{shell}"
+                                            "</task-id>\n<status>completed</status>\n</task-notification>", at,
+                                            isMeta=True, origin={"kind": "task-notification"})
+        self.agent("busy", "w1", [self.timed("user", "build the packages", 100), *self.bg_start("t1", "bbuild01", 90, "Build the packages"),
+                                  *self.bg_start("t2", "btest002", 80, ""), note("btest002", 70),
+                                  self.timed("assistant", [{"type": "text", "text": "Waiting for the build."}], 60)],
+                   description="Build", finished=True)
+        row = self.agent_row("w1")
+        self.assertEqual((row["status"], row["activity"], row["report"]), ("running", "waiting for its background command: Build the packages", ""))
+        self.assertEqual(row["running"], [{"line": "Build the packages", "since": td.to_ms(iso(self.now - 90))}])
+        # its end in its chat's transcript (what a finished agent's pass through): done, with its report
+        with (self.home / ".claude-work/projects/-w-proj/busy.jsonl").open("a") as f:
+            f.write(json.dumps({"type": "queue-operation", "operation": "enqueue", "timestamp": iso(self.now - 5), "content":
+                                "<task-notification>\n<task-id>bbuild01</task-id>\n<status>completed</status>\n</task-notification>"}) + "\n")
+        row = self.agent_row("w1")
+        self.assertEqual((row["status"], row["activity"], row["report"]), ("done", "Waiting for the build.", "Waiting for the build."))
+        # one started in the process before this one (a resumed chat), or in a chat that ended: done
+        self.agent("busy", "w2", [self.timed("user", "watch", 100), *self.bg_start("t3", "bwatch03", 90, "", "tail -f log\necho"),
+                                  self.timed("assistant", [{"type": "text", "text": "Watching."}], 80)])
+        self.assertEqual(self.agent_row("w2")["activity"], "waiting for its background command: tail -f log")
+        busy = self.home / ".claude-work/sessions/11.json"
+        write(busy, session("busy", status="busy", startedAt=int((self.now - 50) * 1000)))
+        self.assertEqual(self.agent_row("w2")["status"], "done")
+        cache = td.AgentCache(self.cache / "agents.json")
+        profile = next(p for p in td.discover_profiles(self.home) if p.label == "work")
+        self.assertEqual(next(t for t in cache.session_agents(profile, "busy", alive=False)["tree"] if t["id"] == "w2")["status"], "done")
+        self.assertEqual(td.waiting_text([{"line": "a"}, {"line": "b"}]), "waiting for its 2 background commands")
+
     def test_agents_of_the_process_before_a_resume_are_stopped(self):
         # claude --resume keeps the chat's id: the agents that ran in its
         # earlier process can't be running in this one
@@ -1348,7 +1386,7 @@ class AgentTests(Fixture):
         self.collect(with_tokens=False)
         agents = json.loads((self.cache / "agents.json").read_text())
         self.assertTrue({"version", "files", "parents"} <= set(agents))
-        self.assertTrue(all(len(rec) == 10 for rec in agents["files"].values()))  # no details in there
+        self.assertTrue(all(len(rec) == 11 for rec in agents["files"].values()))  # no details in there
         (self.cache / "agent-details.json").unlink()
         calls = []
         real = td.agent_progress
