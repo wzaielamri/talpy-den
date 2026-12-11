@@ -38,8 +38,10 @@
 // - a click (StatusNotifierItem's Activate: KDE's left click) brings the dashboard up, as VS Code's item opens the
 //   view; with the dashboard shown and focused, it hides it, as Plasma's widget closes its popup; it and each menu item's
 //   click note the activation token the tray's host gives with it (pageWindow.ts activationGiven: on GNOME, a window
-//   it brings up comes up where it is); an item that brings up none (Refresh, a level, an account, the usage page,
-//   Quit) hands it to the app's focused window (pageWindow.ts focusedTakesToken: GNOME's loading cursor ends);
+//   it brings up comes up where it is); a click that brings up none (the click that hides the dashboard; Refresh, Show
+//   Hidden … Again, a level, the usage page, Quit) hands it to the app's focused window (pageWindow.ts
+//   focusedTakesToken: GNOME's loading cursor ends), and so does a Default Account item, whose question comes up in
+//   the focused page, or brings the dashboard up, which then takes it;
 // - its menu (Linux shows it on a right click), the Plasma widget's right-click menu's items: Open Talpy
 //   Den; Go to the Chat That Needs You, only while one does (view.context["talpyDen.needsYou"], as VS Code's view menu
 //   shows it); the chats (below); New Chat… and Find a Chat…; then Refresh, and Show Hidden Chats/Plans/Memories/
@@ -169,8 +171,9 @@ export function tintBitmap(bitmap: Buffer, rgb: readonly [number, number, number
   return out;
 }
 
-// A tray click, and the global shortcut's press with Shortcut goes to chat off (shortcut.ts), as the widget's popup opens
-// and closes: the dashboard shown and focused, hidden; else brought up (made, restored, shown, focused)
+// The global shortcut's press with Shortcut goes to chat off (shortcut.ts), as the widget's popup opens and closes, and
+// a tray click (AppTray.make, its token handed over first): the dashboard shown and focused, hidden; else brought up
+// (made, restored, shown, focused)
 export type DashboardToggle = Pick<AppPages, "visible" | "focused" | "hide" | "show">;
 export function toggleDashboard(pages: DashboardToggle): void {
   if (pages.visible && pages.focused) pages.hide();
@@ -303,9 +306,13 @@ export class AppTray implements WindowPort, Disposable {
     if (this.disposed || this.tray || !this.o.watcher.shown) return;
     this.tray = new Tray(this.picture(this.noneKey(), "none", this.look("none"), undefined, false));
     this.icon = this.noneKey();
+    // (hiding the dashboard brings up no window: the click's token to it first, as the menu's items that bring up none
+    // hand theirs, see above)
     this.tray.on("click", () => {
       activationGiven();
-      toggleDashboard(this.o.pages);
+      const pages = this.o.pages;
+      if (pages.visible && pages.focused) focusedTakesToken(() => pages.hide());
+      else void pages.show();
     });
     nativeTheme.on("updated", this.themed);
     this.paint();
@@ -547,7 +554,9 @@ export class AppTray implements WindowPort, Disposable {
       item("Find a Chat…", { call: "findChat" }),
       separator,
       quiet("Refresh", { call: "refresh" }),
-      ...menu.hidden.map((h) => item(`Show Hidden ${HIDDEN_NOUNS[h.kind][2]} Again (${h.count})`, { call: "showHidden", kind: h.kind })),
+      // (on one computer it brings up no window; on several, a pick list in the focused page, or the dashboard brought
+      // up for it, which takes the click's token: focusedTakesToken leaves it to that show)
+      ...menu.hidden.map((h) => quiet(`Show Hidden ${HIDDEN_NOUNS[h.kind][2]} Again (${h.count})`, { call: "showHidden", kind: h.kind })),
       separator,
       { label: "More", submenu: more },
       ...accounts,

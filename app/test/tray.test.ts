@@ -445,34 +445,37 @@ test("on GNOME with Wayland, the tray's Quit hands its click's token to the app'
   assert.deepEqual(await run({ gnome: false, focused: "before", viaTray: true }), ["session disposed", "quit"], "KDE");
 });
 
-// The same for the tray's items that bring up no window (Refresh, a level, an account, the usage page): the app's
-// focused window takes the click's token, so GNOME's loading cursor ends at once. With none of the app's windows open,
-// none is shown for it: the token stays for the next show, as an item that shows a window takes it (Open Talpy Den: the
-// dashboard's first show, activated with it, so focused). KDE: nothing more
-test("on GNOME with Wayland, a tray item that shows no window hands its click's token to the app's focused window", async () => {
+// The same for the tray's clicks that bring up no window (Refresh, Show Hidden … Again, a level, an account that asks
+// nothing, the usage page, the icon's click that hides the dashboard): the app's focused window takes the click's
+// token, so GNOME's loading cursor ends at once. With none of the app's windows open, none is shown for it: the token
+// stays for the next show (the dashboard's first, activated with it, so focused). KDE: nothing more
+test("on GNOME with Wayland, a tray click that shows no window hands its token to the app's focused window", async () => {
   const run = async (gnome: boolean) => {
     useActivation(gnome);
     const pages = dashboard();
     const t = tray({ pages });
     try {
       const accounts = [{ profile: ".claude", title: "personal · Max", isDefault: true }, { profile: ".claude-work", title: "work · Team", isDefault: false }];
-      t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, level: "playful", accounts } }));
+      t.tray.show(view(withStates("working"), { menu: { ...NO_MENU, hidden: [{ kind: "chats", count: 2 }], level: "playful", accounts } }));
       // none of the app's windows open: nothing shown, the token kept for the dashboard's first show
       t.icon.menu!.click("Refresh");
       const win = () => pages.window as unknown as BrowserWindow | undefined;
       const unopened = win() === undefined;
-      t.icon.menu!.click("Open Talpy Den");
-      await until(() => !!win()?.shown, 2000);
+      await pages.show();
       const first = { unopened, focused: !!win()?.isFocused() };
       // the dashboard focused: each item's click focuses it again (Chromium activates it with the token)
       const focuses: string[] = [];
       win()!.on("focus", () => void focuses.push("focus"));
-      for (const label of ["Refresh", "work · Team", "Open Usage Page on claude.ai", "Quiet"]) {
+      win()!.on("hide", () => void focuses.push("hidden"));
+      for (const label of ["Refresh", "Show Hidden Chats Again (2)", "work · Team", "Open Usage Page on claude.ai", "Quiet"]) {
         const menu = label === "Open Usage Page on claude.ai" || label === "Quiet" ? submenu(t.icon.menu!, "More") : t.icon.menu!;
         menu.click(label);
         focuses.push(label);
         await turn();
       }
+      // the icon's click hides the focused dashboard: its token taken first
+      t.icon.emit("click");
+      focuses.push("icon");
       return { first, focuses, ran: t.ran.map((c) => c.call) };
     } finally {
       useActivation(false);
@@ -481,11 +484,39 @@ test("on GNOME with Wayland, a tray item that shows no window hands its click's 
       for (const win of BrowserWindow.made) if (!win.isDestroyed()) win.destroy();
     }
   };
-  const ran = ["refresh", "refresh", "makeDefault", "openUsagePage", "setTalpyLevel"];
+  const ran = ["refresh", "refresh", "showHidden", "makeDefault", "openUsagePage", "setTalpyLevel"];
+  const items = ["Refresh", "Show Hidden Chats Again (2)", "work · Team", "Open Usage Page on claude.ai", "Quiet"];
   assert.deepEqual(await run(true), {
-    first: { unopened: true, focused: true },
-    focuses: ["focus", "Refresh", "focus", "work · Team", "focus", "Open Usage Page on claude.ai", "focus", "Quiet"], ran });
-  assert.deepEqual(await run(false), { first: { unopened: true, focused: true }, focuses: ["Refresh", "work · Team", "Open Usage Page on claude.ai", "Quiet"], ran }, "KDE");
+    first: { unopened: true, focused: true }, focuses: [...items.flatMap((label) => ["focus", label]), "focus", "hidden", "icon"], ran });
+  assert.deepEqual(await run(false), { first: { unopened: true, focused: true }, focuses: [...items, "hidden", "icon"], ran }, "KDE");
+});
+
+// A click's token waiting for the focus to come back (the shell's menu has it) that a show takes meanwhile: the focus
+// that comes then is the show's, activated with the token, and the click asks for no second activation
+test("on GNOME with Wayland, a show that takes a waiting click's token is the only activation", async () => {
+  app.commandLine.switches.set("ozone-platform", "wayland");
+  useActivation(true);
+  const pages = dashboard();
+  const t = tray({ pages });
+  try {
+    t.tray.show(view(withStates("working"), { menu: NO_MENU }));
+    await pages.show();
+    const win = pages.window as unknown as BrowserWindow;
+    new BrowserWindow().focus(); // (the shell's menu)
+    const focuses: string[] = [];
+    win.on("focus", () => void focuses.push("focus"));
+    t.icon.menu!.click("Refresh");
+    win.once("show", () => win.focus()); // (Mutter activates it with the token)
+    await pages.show(); // (a show that comes meanwhile, as a notification's click: it takes the token)
+    await new Promise((resolve) => setTimeout(resolve, 500)); // (past the moments the click and the show wait)
+    assert.deepEqual({ focuses, ran: t.ran.map((c) => c.call) }, { focuses: ["focus"], ran: ["refresh"] });
+  } finally {
+    app.commandLine.switches.delete("ozone-platform");
+    useActivation(false);
+    t.tray.dispose();
+    pages.dispose();
+    for (const win of BrowserWindow.made) if (!win.isDestroyed()) win.destroy();
+  }
 });
 
 // With no tray on the desktop (the core says so as a window closes: no StatusNotifierItem watcher, or the bus couldn't be

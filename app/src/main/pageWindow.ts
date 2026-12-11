@@ -45,10 +45,12 @@
 //   focus within ACTIVATION_MS (no token after all: Mutter only marks the window as wanting attention), it's mapped
 //   anew. Every other show maps anew as above: without a token (a second start from a terminal, the global shortcut, a
 //   notification) Mutter doesn't bring a window up. A window's first show there, its page still loading, asks for no
-//   activation (showInactive), unless a tray's click gave a token: Chromium asks Mutter for an activation token for it
-//   and drops each one that comes before the window's first frame is drawn, asking again, and GNOME 48 and earlier
-//   (Ubuntu 24.04's 46) show their busy cursor for every token never used, 15 s, over the desktop and the shell. Mutter
-//   focuses a new window as it maps all the same.
+//   activation (showInactive) while none of the app's windows has the focus (the app's start), unless a tray's click
+//   gave a token: Chromium asks Mutter for an activation token for it and drops each one that comes before the window's
+//   first frame is drawn, asking again, and GNOME 48 and earlier (Ubuntu 24.04's 46) show their busy cursor for every
+//   token never used, 15 s, over the desktop and the shell. Mutter focuses a new window as it maps all the same, unless
+//   focus-new-windows is 'strict': so one opened from a focused window of the app is activated (its token is from
+//   that window, and is used).
 // - Made while the Title bar setting is the app's own (titleBar.ts titleBarStyle): no frame of the desktop's; its page
 //   draws the bar, is told how the window is (focused as viewed() has it, maximized: WindowState, once each change), and
 //   what it asks of the window (windowAct: its buttons and its menu) the window does; the desktop's right-click on the
@@ -163,13 +165,14 @@ function takeToken(): boolean {
   return given;
 }
 
-// A tray click that shows none of the app's windows (Quit Talpy Den, Refresh, a level, an account, the usage page), on
-// GNOME with Wayland: its token is no show's, and GNOME shows its loading cursor for it, 15 s (after the app is gone,
-// for Quit), unless a window takes it. The app's window that has the focus takes it (focus(): Chromium activates it
-// with the token, nothing changes on screen), then what the click does goes on (then). The shell's menu took the focus
-// as it opened, and gives it back as it closes, which can come just after the click: with none of the app's windows
-// focused yet, one that gets the focus within TAKE_FOCUS_MS takes it; with none, the token stays (the next show takes
-// it, as before, TOKEN_MS after the click at most).
+// A tray click that shows none of the app's windows (Quit Talpy Den, Refresh, Show Hidden … Again, a level, the usage
+// page, the click on the icon that hides the dashboard; a Default Account item, unless it asks), on GNOME with
+// Wayland: its token is no show's, and GNOME shows its loading cursor for it, 15 s (after the app is gone, for Quit),
+// unless a window takes it. The app's window that has the focus takes it (focus(): Chromium activates it with the
+// token, nothing changes on screen), then what the click does goes on (then). The shell's menu took the focus as it
+// opened, and gives it back as it closes, which can come just after the click: with none of the app's windows focused
+// yet, one that gets the focus within TAKE_FOCUS_MS takes it; with none, the token stays (the next show takes it, as
+// before, TOKEN_MS after the click at most).
 const TAKE_FOCUS_MS = 150;
 
 export function focusedTakesToken(then: () => void = () => undefined): void {
@@ -380,7 +383,8 @@ export class PageWindow<P extends PageLoad> implements ShownWindow {
       return this.awaitActivation();
     }
     if (remap) this.win.hide(); // (mapped anew: see above)
-    if (activates && !token && !this.everShown) return this.win.showInactive(); // (its first show on GNOME: see above)
+    // (its first show on GNOME while none of the app's windows has the focus: see above)
+    if (activates && !token && !this.everShown && focusedWindows.size === 0) return this.win.showInactive();
     this.win.show();
     this.win.focus();
   }

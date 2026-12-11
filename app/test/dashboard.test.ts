@@ -538,7 +538,9 @@ test("on GNOME with Wayland, a tray click's show brings the window up by activat
 // GNOME with Wayland: a window's first show, its page still loading, asks Chromium for no activation (showInactive):
 // Chromium asks Mutter for activation tokens till the window's first frame is drawn and drops each one that came before
 // it, and GNOME 48 and earlier show their busy cursor for each token never used, 15 s. Mutter focuses a new window as it
-// maps. A tray click's first show (its token there) and every later show are as before; elsewhere (KDE), as before
+// maps. A tray click's first show (its token there), one while a window of the app has the focus (a chat opened in its
+// own window from the dashboard: Chromium's token from the focused window is used, and Mutter's focus-new-windows
+// 'strict' focuses a new window only so) and every later show are as before; elsewhere (KDE), as before
 test("on GNOME with Wayland, a window's first show asks for no activation: shown inactive; later shows as before", async () => {
   app.commandLine.switches.set("ozone-platform", "wayland");
   const calls: string[] = [];
@@ -560,7 +562,14 @@ test("on GNOME with Wayland, a window's first show asks for no activation: shown
     calls.length = 0;
     await d.pages.show();
     assert.deepEqual(calls, ["show", "focus"], "shown again: as before");
+    // a first show while a window of the app has the focus: activated from it
+    const focused = d;
+    d = dashboard();
+    calls.length = 0;
+    await d.pages.show();
+    assert.deepEqual(calls, ["show", "focus"], "opened from a focused window of the app");
     d.pages.dispose();
+    focused.pages.dispose();
     // a tray click's first show: Chromium activates it with the click's token
     d = dashboard();
     calls.length = 0;
