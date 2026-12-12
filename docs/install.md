@@ -43,7 +43,7 @@ You can add it more than once, e.g. on the panel and on each screen's desktop: t
 
 Each [release](https://github.com/wzaielamri/talpy-den/releases) has the VS Code extension as a `.vsix`. Releases up to [1.24.1](https://github.com/wzaielamri/talpy-den/releases/tag/v1.24.1) also have the Plasma widget as a `.plasmoid` file and the GNOME extension as a `.zip`, for installing without the repository (its notes say how); the widget and the extension stay at 1.24.1 until they come back as thin add-ons of the Talpy Den app. `./install.sh` is still the easiest way: it also adds the status-line snippet.
 
-For VS Code, [Talpy Den for VS Code](vscode.md) is an extension of its own, installed from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) (it updates by itself) or from the same [releases](https://github.com/wzaielamri/talpy-den/releases/latest) (a `.vsix`). It brings its own copy of the backend, so it doesn't need the Plasma widget, and it works alongside it.
+For VS Code, [Talpy Den for VS Code](vscode.md) is an extension of its own, installed from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) or [Open VSX](https://open-vsx.org/extension/wzaielamri/talpy-den) (it updates by itself) or from the same [releases](https://github.com/wzaielamri/talpy-den/releases/latest) (a `.vsix`). It brings its own copy of the backend, so it doesn't need the Plasma widget, and it works alongside it.
 
 `install.sh` does up to four things:
 
@@ -192,7 +192,7 @@ git pull
 
 If the panel keeps showing the old version, restart Plasma's shell: `systemctl --user restart plasma-plasmashell`.
 
-The VS Code extension from the Marketplace updates by itself. One installed from a `.vsix` doesn't: install the `.vsix` of a newer [release](https://github.com/wzaielamri/talpy-den/releases/latest) the same way (`code --install-extension talpy-den-<version>.vsix`).
+The VS Code extension from the Marketplace or Open VSX updates by itself. One installed from a `.vsix` doesn't: install the `.vsix` of a newer [release](https://github.com/wzaielamri/talpy-den/releases/latest) the same way (`code --install-extension talpy-den-<version>.vsix`).
 
 The app's rpm: install the newer rpm the same way (`sudo dnf install ./talpy-den-<version>.x86_64.rpm`), then quit the app (its tray icon's **Quit**, or **Quit Talpy Den** in its command menu on a desktop without a tray) and start it again, as below for the deb. The upgrade marks the app's core for a restart in each running user manager, which systemd does as the install ends.
 

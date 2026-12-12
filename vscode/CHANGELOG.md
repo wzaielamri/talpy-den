@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- On Open VSX: the extension is on Open VSX too, for VSCodium and other editors that install extensions from it;
+  each release goes there with the Marketplace's.
+
 ## 1.31.1
 
 ### Fixed

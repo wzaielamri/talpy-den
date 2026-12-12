@@ -110,7 +110,7 @@ Claude's own VS Code panel runs no status line, and Claude Code updates its own 
 
 ## Install
 
-Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den), or search for **Talpy Den** in VS Code's Extensions view. It updates by itself. Or download `talpy-den-<version>.vsix` from the [latest release](https://github.com/wzaielamri/talpy-den/releases/latest), then in VS Code open the Extensions view, **⋯** → **Install from VSIX…**, or:
+Install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den), or search for **Talpy Den** in VS Code's Extensions view. In VSCodium and other editors that install extensions from Open VSX, it's on [Open VSX](https://open-vsx.org/extension/wzaielamri/talpy-den). It updates by itself. Or download `talpy-den-<version>.vsix` from the [latest release](https://github.com/wzaielamri/talpy-den/releases/latest), then in VS Code open the Extensions view, **⋯** → **Install from VSIX…**, or:
 
 ```sh
 code --install-extension talpy-den-<version>.vsix

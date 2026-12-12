@@ -168,7 +168,12 @@ class SigningTests(unittest.TestCase):
         self.assertIn("needs: [verify, verify-rpm]", found["publish"])
         self.assertIn("--draft ", found["publish"])
         self.assertIn("--draft=false", found["publish"])
-        self.assertIn("name: signed", found["marketplace"])  # (the very .vsix SHA256SUMS lists)
+        for store in ("marketplace", "openvsx"):  # (each job runs in the environment of its name)
+            with self.subTest(store):
+                self.assertIn("needs: publish", found[store])
+                self.assertIn(f"\n    environment: {store}\n", found[store])
+                self.assertIn("name: signed", found[store])  # (the very .vsix SHA256SUMS lists)
+                self.assertNotIn("secrets.", found[store])  # (a token of the run, traded: no stored key)
 
 
 class SharedVersionTests(unittest.TestCase):

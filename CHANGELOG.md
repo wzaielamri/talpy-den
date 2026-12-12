@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **On Open VSX:** the VS Code extension is on [Open VSX](https://open-vsx.org/extension/wzaielamri/talpy-den) too, for VSCodium and other editors that install extensions from it; each release goes there with the Marketplace's.
+
 ## 1.31.1 (2026-12-11)
 
 ### Highlights
