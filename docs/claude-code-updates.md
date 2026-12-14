@@ -19,7 +19,11 @@ extension](#vs-code-extension) · [Wording](#wording) · [SSH hosts and containe
   so they can't tell you that Claude Code changed. The items say where this is the case.
 - Start with the quick reads. They grep Claude Code's binary for a word, read a file with `jq`, or read
   `claude --help`. A count of 0 means the word is gone or renamed: read the code around it before you change
-  anything.
+  anything. Some of Claude's text is kept as UTF-16, where `has` can't see it: `has16` counts it there (on
+  2.1.346, "with no clients" and "Note: The user's next message may contain" are only there).
+- The native binary (Bun bytecode) holds names and strings but no code, so the greps for a piece of code
+  (`MY(` and `inFlight`'s count in the background-work item, Remote Control's `immediate:!0`) find nothing
+  there, as on 2.1.345 and 2.1.346: check those items live.
 - Next, do the items that need a throwaway chat. Start with the ones that touch what the release notes
   mention.
 - `python3 -I $TD/talpy_den.py | jq .errors` names every status, kind or job state Claude Code writes that
@@ -43,6 +47,11 @@ C=~/.claude                          # the profile you check (~/.claude-NAME for
 A=$C/.claude.json                    # its account file (a plain, unlinked ~/.claude uses ~/.claude.json)
 SNAP=~/.cache/talpy-den/statusline/$(basename "$(readlink -f "$C")")   # its status-line snapshots
 has() { for s in "$@"; do printf '%6s  %s\n' "$(LC_ALL=C grep -a -c -F -- "$s" "$B")" "$s"; done; }  # 0: gone
+has16() {  # the same, in the text Claude keeps as UTF-16 (a 0 in has can be one there)
+  python3 -I -c 'import sys
+b = open(sys.argv[1], "rb").read()
+for s in sys.argv[2:]: print("%6d  %s" % (b.count(s.encode("utf-16-le")), s))' "$B" "$@"
+}
 td() {  # td 'EXPR' ARGS: a talpy_den call on that profile (p), with ARGS in a
   python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import talpy_den as t
 p = [x for x in t.discover_profiles(t.Path.home()) if x.key == sys.argv[2]][0]; a = sys.argv[4:]
@@ -1469,7 +1478,9 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Entry types Talpy Den ignores.** Seen in 2.1.318 and ignored: `api-request` (about 5 KB each),
   `api-request-blob`, `api-request-shape`, `mode`, `session-owner`, `atis-latch`, `isolation-latch`,
   `tools-used`, `cost-state`; on 2.1.322 also `file-history-delta`, `relocated`, `worktree-state`,
-  `permission-mode`, `last-prompt`, `ai-title` and `agent-name` again and again. A new chat's first turn
+  `permission-mode`, `last-prompt`, `ai-title` and `agent-name` again and again; on 2.1.346 also
+  `api-request-route` (about one a request), `artifact-autoreact-ledger`, `bridge-session`, `derived-from`,
+  `frame-link`, `history-suppression` and `pr-link`. A new chat's first turn
   writes about 400 KB of `api-request-blob` (its system prompt and tools); in a 6.8 MB chat the
   `api-request` lines were 17% of it, and Talpy Chat's read took the same time with or without them
   (73 / 76 ms, the same items). They still use up the fixed tail windows: peek 256 KB, Talpy Chat 512 KB
@@ -2524,7 +2535,8 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   The text is "The user doesn't want to proceed with this tool use." or "Permission for this tool use was
   denied.", with your note after `the user said:` (the older "…reason for the rejection:" form is gone since
   2.1.318), then "\n\nNote: The user's next message may contain…". `toolUseResult` is "User rejected tool
-  use", and "The user wants to clarify these questions." means Chat about this.
+  use", and "The user wants to clarify these questions." means Chat about this (gone from Claude's questions
+  since 2.1.339, which took out Chat about this: its 0 is expected; kept for a host on an older version).
   - Used in: pane.py rejection (REFUSALS, SAID, NEXT_NOTE, REJECTED_USE, CLARIFY, OUR_NO), your_answer.
   - Check:
 
@@ -2564,10 +2576,10 @@ main="$ext/$(jq -r .main "$ext/package.json")"
 - [ ] **Dialog labels copied into the UI.** The plan dialog's options and their order: Approve and accept
   edits, Approve, Keep planning (the decisions approve-edits, approve, keep). The permission dialog's "Yes,
   and don't ask again" and "Yes, allow all edits during this session" (and Always allow's "Allow all edits"),
-  the question dialog's "Type something.", and the Deny note's "What should Claude do instead?".
+  the question dialog's "Type something…" ("Type something." before; also "Type something else"), and the Deny note's "What should Claude do instead?".
   - Used in: PermissionAsk.qml (pressKey, tooltips), QuestionForm.qml; core/src/shared/pane.ts answerText;
     core/src/notify.ts; talpy_den.py ALWAYS_LABELS.
-  - Check: `has 'Type something.' 'What should Claude do instead?'`. In the scratch folder, run a chat with
+  - Check: `has16 'Type something' && has 'What should Claude do instead?'`. In the scratch folder, run a chat with
     `--permission-mode plan`, ask for a small plan, and read the dialog's options and order. Ask for a Bash
     command and an AskUserQuestion too.
   - Breaks: labels and order differ from Claude's, and keys in tmux press the wrong option.
@@ -2937,4 +2949,4 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Test: core/test/dashboardPages.core.test.ts "a page's Settings, usage page and usage bars buttons go to the
     host and the window, and only a tip's command is copied" (the address only).
 
-Last checked: Claude Code 2.1.345 (read from the code; the throwaway-chat checks last ran on 2.1.322)
+Last checked: Claude Code 2.1.346 (its strings, --help and files; the throwaway-chat checks last ran on 2.1.322)
