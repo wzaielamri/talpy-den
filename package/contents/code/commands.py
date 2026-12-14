@@ -81,7 +81,7 @@ TYPED = {
     "checkpoint": "rewind", "undo": "rewind", "continue": "resume", "reset": "clear", "new": "clear",
     "review": "code-review", "name": "rename", "checkup": "doctor",
 }
-PANELS = ("advisor", "agents", "artifacts", "autocompact", "background", "bg", "brief", "bug", "cd", "color", "daemon",
+PANELS = ("advisor", "agents", "artifacts", "autocompact", "background", "bg", "brief", "bug", "cd", "changelog", "color", "daemon",
           "desktop", "exit", "extra-usage", "fast", "feedback", "focus", "ide", "import", "install-github-app", "keybindings",
           "login", "logout", "loops", "mobile", "output-style", "passes", "plugin", "plugins", "powerup",
           "privacy-settings", "quit", "rc", "release-notes", "remote-control", "remote-env", "scroll-speed", "session",

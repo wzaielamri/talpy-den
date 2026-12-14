@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **On Open VSX:** the VS Code extension is on [Open VSX](https://open-vsx.org/extension/wzaielamri/talpy-den) too, for VSCodium and other editors that install extensions from it; each release goes there with the Marketplace's.
+- **Claude's `/changelog` opens in the chat's terminal** (Talpy Chat), as `/release-notes` does: Claude Code 2.1.345's new name for it went to the chat as a message, and in a background chat its panel opened where nobody could see it.
 
 ## 1.31.1 (2026-12-11)
 
