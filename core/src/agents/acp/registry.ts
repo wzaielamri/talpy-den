@@ -29,7 +29,8 @@ export interface Distribution {
 }
 
 // How an agent starts: its own command found installed, a package runner's (pinned to the snapshot's version, after
-// the user's yes), or the user's own command (talpyDen.agentCommands). shown: argv as a shell line, to show.
+// the user's yes), or the user's own command (talpyDen.agentCommands). shown: the line it runs, to show (its env
+// first, through `env`, so a yes to it covers that too).
 export interface Launch {
   kind: "own" | "npx" | "uvx" | "custom";
   argv: string[];
@@ -38,13 +39,22 @@ export interface Launch {
   shown: string;
 }
 
-const SNAPSHOT = snapshot as unknown as { version: string; fetchedAt: string; agents: RegistryAgent[] };
+// (frozen through and through, as the lists below: what registryAgents and registryAgent hand out is everyone's)
+const SNAPSHOT = deepFreeze(snapshot as unknown as { version: string; fetchedAt: string; agents: RegistryAgent[] });
+
+function deepFreeze<T>(v: T): T {
+  if (v !== null && typeof v === "object" && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const x of Object.values(v)) deepFreeze(x);
+  }
+  return v;
+}
 
 export const REGISTRY_VERSION: string = SNAPSHOT.version;
 export const REGISTRY_FETCHED: string = SNAPSHOT.fetchedAt; // YYYY-MM-DD
 
 // Listed first, in this order (tools/acp-registry.mjs has the same list; a test keeps the two equal)
-export const FEATURED: readonly string[] = [
+export const FEATURED: readonly string[] = deepFreeze([
   "gemini",
   "codex-acp",
   "opencode",
@@ -54,11 +64,11 @@ export const FEATURED: readonly string[] = [
   "mistral-vibe",
   "kimi-code",
   "pi-acp",
-];
+]);
 
 // The commands the npx agents (and cursor) are known by once installed, as their packages name them; an agent with
 // a binary but not here is known by its command's name (ownCommand)
-export const OWN_COMMANDS: Readonly<Record<string, { bin: string; args: string[] }>> = {
+export const OWN_COMMANDS: Readonly<Record<string, { bin: string; args: string[] }>> = deepFreeze({
   gemini: { bin: "gemini", args: ["--acp"] },
   "codex-acp": { bin: "codex-acp", args: [] },
   "github-copilot-cli": { bin: "copilot", args: ["--acp"] },
@@ -66,12 +76,13 @@ export const OWN_COMMANDS: Readonly<Record<string, { bin: string; args: string[]
   "kimi-code": { bin: "kimi", args: ["acp"] },
   "pi-acp": { bin: "pi-acp", args: [] },
   cursor: { bin: "cursor-agent", args: ["acp"] },
-};
+});
 
 // Agents whose command name other programs also use, so a match on PATH isn't the agent (seen 2026-12-15: with the
 // Antigravity editor installed, /usr/bin/antigravity is its launcher, while the ACP agent's archive also runs
-// `antigravity acp`). They start only from a custom command (talpyDen.agentCommands).
-export const SHARED_NAMES: readonly string[] = ["antigravity-acp"];
+// `antigravity acp`), or another agent of the registry does: the legacy kimi's `kimi acp` is kimi-code's own
+// command, so one kimi would show as two agents. They start only from a custom command (talpyDen.agentCommands).
+export const SHARED_NAMES: readonly string[] = deepFreeze(["antigravity-acp", "kimi"]);
 
 // (made once, on the first call: featured first, then the rest by name)
 let ordered: RegistryAgent[] | null = null;
@@ -126,5 +137,7 @@ export function packageLaunches(a: RegistryAgent): Launch[] {
 }
 
 function launch(kind: Launch["kind"], argv: string[], env: Record<string, string> | undefined): Launch {
-  return { kind, argv, env: { ...env }, needsYes: true, shown: argv.map(shellQuote).join(" ") };
+  const vars = Object.entries(env ?? {}).map(([k, v]) => `${k}=${v}`);
+  const shown = (vars.length ? ["env", ...vars, ...argv] : argv).map(shellQuote).join(" ");
+  return { kind, argv, env: { ...env }, needsYes: true, shown };
 }

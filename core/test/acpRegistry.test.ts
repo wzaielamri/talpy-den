@@ -3,6 +3,7 @@ import * as assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FEATURED, ownCommand, packageLaunches, registryAgent, registryAgents } from "../src/agents/acp/registry";
+import type { RegistryAgent } from "../src/agents/acp/registry";
 
 test("featured agents come first, in order, and all exist", () => {
   assert.deepEqual(registryAgents().slice(0, 9).map((a) => a.id), [...FEATURED]);
@@ -11,21 +12,42 @@ test("featured agents come first, in order, and all exist", () => {
 test("own commands", () => {
   assert.deepEqual(ownCommand(registryAgent("gemini")!), { bin: "gemini", args: ["--acp"] });
   assert.deepEqual(ownCommand(registryAgent("goose")!), { bin: "goose", args: ["acp"] }); // from binary cmd ./goose
+  assert.deepEqual(ownCommand(registryAgent("opencode")!), { bin: "opencode", args: ["acp"] }); // from ./opencode
   assert.deepEqual(ownCommand(registryAgent("mistral-vibe")!), { bin: "vibe-acp", args: [] });
   assert.deepEqual(ownCommand(registryAgent("cursor")!), { bin: "cursor-agent", args: ["acp"] });
   assert.equal(ownCommand(registryAgent("antigravity-acp")!), null); // SHARED_NAMES
+  assert.equal(ownCommand(registryAgent("kimi")!), null); // SHARED_NAMES: kimi-code's `kimi acp`
 });
 
 test("npx launches are pinned and need a yes", () => {
+  const pkg = registryAgent("gemini")!.distribution.npx!.package;
+  assert.match(pkg, /^@google\/gemini-cli@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
   const [l] = packageLaunches(registryAgent("gemini")!);
   assert.equal(l.kind, "npx");
   assert.equal(l.needsYes, true);
-  assert.deepEqual(l.argv, ["npx", "-y", "@google/gemini-cli@0.73.0", "--acp"]);
+  assert.deepEqual(l.argv, ["npx", "-y", pkg, "--acp"]);
+  assert.equal(l.shown, `npx -y ${pkg} --acp`);
+});
+
+test("a launch's env is in the line it shows", () => {
+  const fast = registryAgent("fast-agent")!; // uvx, with FAST_AGENT_MODEL in its env
+  const [l] = packageLaunches(fast);
+  assert.equal(l.kind, "uvx");
+  assert.deepEqual(l.env, fast.distribution.uvx!.env);
+  assert.equal(l.shown, `env FAST_AGENT_MODEL=${fast.distribution.uvx!.env!.FAST_AGENT_MODEL} ${l.argv.join(" ")}`);
+  const quoted: RegistryAgent = { ...fast, distribution: { npx: { package: "p@1.0.0", args: ["a b"], env: { K: "v w" } } } };
+  assert.equal(packageLaunches(quoted)[0].shown, "env 'K=v w' npx -y p@1.0.0 'a b'");
+});
+
+test("the snapshot can't be changed through what it hands out", () => {
+  const gemini = registryAgent("gemini")!;
+  assert.ok(Object.isFrozen(gemini) && Object.isFrozen(gemini.distribution.npx!.args));
+  assert.ok(Object.isFrozen(registryAgents()[0]));
 });
 
 test("the legacy alias is gone; icons are data URLs or null", () => {
   assert.equal(registryAgent("opencode-v2"), undefined);
-  for (const a of registryAgents()) assert.ok(a.icon === null || a.icon.startsWith("data:image/svg+xml;base64,"));
+  for (const a of registryAgents()) assert.ok(a.icon === null || /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(a.icon), a.id);
 });
 
 test("the tool's featured list is the core's", () => {

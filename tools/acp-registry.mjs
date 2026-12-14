@@ -6,11 +6,14 @@
 //   node tools/acp-registry.mjs --check   write nothing; exit 1 naming any featured agent the registry lacks
 //
 // Per agent it keeps only what Talpy Den reads (core/src/agents/acp/registry.ts: RegistryAgent), and drops the
-// registry's legacy alias opencode-v2. An agent whose fields aren't of the shapes it reads is left out, named on
-// stderr. Each icon is kept as a data:image/svg+xml;base64 URL when its answer is an SVG of at most 16 KB, else
-// null. Node 18 or newer (its fetch); no dependencies.
+// registry's legacy alias opencode-v2. An agent whose fields aren't of the shapes it reads is left out, and a
+// repository or website that isn't an https URL, each named on stderr. Each icon is kept as a
+// data:image/svg+xml;base64 URL when its answer (over https, redirects too) is an SVG of at most 16 KB, else null;
+// an icon that can't be fetched this time (an HTTP error, the network) stays as the snapshot had it. A registry that
+// can't be fetched or read ends the run with a line saying so, nothing written. Node 18 or newer (its fetch); no
+// dependencies.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,13 +23,30 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "core", "src", "
 const FEATURED = ["gemini", "codex-acp", "opencode", "goose", "github-copilot-cli", "qwen-code", "mistral-vibe", "kimi-code", "pi-acp"];
 const DROPPED = new Set(["opencode-v2"]);
 const ICON_MAX = 16 * 1024;
+const DATA = "data:image/svg+xml;base64,";
 const TIMEOUT = 30_000;
 
 const check = process.argv.includes("--check");
 
 const isString = (v) => typeof v === "string";
 const isStrings = (v) => Array.isArray(v) && v.every(isString);
-const isEnv = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(isString);
+// (names a shell takes as a variable's: registry.ts shows a launch's env as `env NAME=value …`)
+const isEnv = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
+  && Object.entries(v).every(([k, x]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && isString(x));
+function isHttps(v) {
+  if (!isString(v) || !/^https:\/\/\S+$/.test(v)) return false;
+  try {
+    return new URL(v).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+// An error as one line: fetch's "fetch failed" with its cause
+function reason(e) {
+  const text = e instanceof Error ? e.message + (e.cause instanceof Error ? ` (${e.cause.message})` : "") : String(e);
+  return text.replace(/\s+/g, " ").trim();
+}
 
 // The fields of an entry the core reads (of the given names), when each is of its shape (a package name that
 // would read as an option isn't); else null
@@ -47,7 +67,7 @@ const BINARY = [["archive", isString], ["cmd", isString], ["args", isStrings], [
 function agent(a) {
   if (a === null || typeof a !== "object") return null;
   if (![a.id, a.name, a.version, a.description, a.license].every(isString)) return null;
-  for (const v of [a.repository, a.website, a.icon]) if (v !== undefined && !isString(v)) return null;
+  if (a.icon !== undefined && !isString(a.icon)) return null;
   const d = a.distribution ?? {};
   const distribution = {};
   for (const kind of ["npx", "uvx"]) {
@@ -67,39 +87,92 @@ function agent(a) {
   }
   if (!distribution.npx && !distribution.uvx && !distribution.binary) return null;
   const out = { id: a.id, name: a.name, version: a.version, description: a.description, license: a.license };
-  if (a.repository !== undefined) out.repository = a.repository;
-  if (a.website !== undefined) out.website = a.website;
+  for (const field of ["repository", "website"]) {
+    if (a[field] === undefined) continue;
+    if (isHttps(a[field])) out[field] = a[field];
+    else console.error(`${a.id}: ${field} left out (not an https URL)`);
+  }
   return { ...out, icon: null, distribution, iconUrl: a.icon ?? null };
 }
 
 async function get(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status}`);
+  }
   return res;
 }
 
-// An icon as a data URL: an https answer of type image/svg+xml, at most ICON_MAX bytes; else null, and why on stderr
-async function icon(id, url) {
-  if (!url) return null;
-  let why;
-  try {
-    if (new URL(url).protocol !== "https:") why = "not https";
-    else {
-      const res = await get(url);
-      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-      const body = Buffer.from(await res.arrayBuffer());
-      if (type !== "image/svg+xml") why = `type ${type || "none"}`;
-      else if (body.length > ICON_MAX) why = `${body.length} bytes`;
-      else return "data:image/svg+xml;base64," + body.toString("base64");
-    }
-  } catch (e) {
-    why = e instanceof Error ? e.message : String(e);
+// An answer's body, or null when it's over max bytes: its Content-Length says so, or it's read no further than that
+async function capped(res, max) {
+  if (Number(res.headers.get("content-length")) > max) {
+    await res.body?.cancel();
+    return null;
   }
-  console.error(`${id}: icon left out (${why})`);
-  return null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > max) return null; // (leaving the loop cancels the rest)
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
-const registry = await (await get(REGISTRY)).json();
+// An icon the registry has but that isn't one to keep (the answer was something else); other errors are a fetch
+// that failed this time
+class Refused extends Error {}
+
+async function fetchIcon(url) {
+  if (!isHttps(url)) throw new Refused("not https");
+  const res = await get(url);
+  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  let refused = null;
+  if (!isHttps(res.url)) refused = "redirected off https";
+  else if (type !== "image/svg+xml") refused = `type ${type || "none"}`;
+  if (refused) {
+    await res.body?.cancel();
+    throw new Refused(refused);
+  }
+  const body = await capped(res, ICON_MAX);
+  if (!body) throw new Refused(`over ${ICON_MAX} bytes`);
+  return DATA + body.toString("base64");
+}
+
+// An agent's icon as a data URL; null when the registry has none or it isn't one to keep; when it can't be fetched
+// this time, the one the snapshot had (before), null for an agent new to it. Why on stderr.
+async function icon(id, url, before) {
+  if (!url) return null;
+  try {
+    return await fetchIcon(url);
+  } catch (e) {
+    if (!(e instanceof Refused) && before) {
+      console.error(`${id}: icon not fetched (${reason(e)}), the snapshot's kept`);
+      return before;
+    }
+    console.error(`${id}: icon left out (${reason(e)})`);
+    return null;
+  }
+}
+
+// The icons the snapshot has now, by agent id (none when it isn't there or can't be read)
+function snapshotIcons() {
+  try {
+    const old = JSON.parse(readFileSync(OUT, "utf8"));
+    return new Map(old.agents.filter((a) => isString(a?.id) && isString(a.icon) && a.icon.startsWith(DATA)).map((a) => [a.id, a.icon]));
+  } catch {
+    return new Map();
+  }
+}
+
+let registry;
+try {
+  registry = await (await get(REGISTRY)).json();
+} catch (e) {
+  console.error(`${REGISTRY}: ${reason(e)}`);
+  process.exit(1);
+}
 if (!isString(registry?.version) || !Array.isArray(registry?.agents)) {
   console.error(`${REGISTRY}: not a registry (no version or agents)`);
   process.exit(1);
@@ -123,7 +196,8 @@ if (check) {
 }
 if (missing.length) console.error(`Warning: featured agents the registry ${registry.version} lacks: ${missing.join(", ")}`);
 
-await Promise.all(agents.map(async (a) => { a.icon = await icon(a.id, a.iconUrl); }));
+const before = snapshotIcons();
+await Promise.all(agents.map(async (a) => { a.icon = await icon(a.id, a.iconUrl, before.get(a.id)); }));
 for (const a of agents) delete a.iconUrl;
 const snapshot = { version: registry.version, fetchedAt: new Date().toISOString().slice(0, 10), agents };
 mkdirSync(dirname(OUT), { recursive: true });
