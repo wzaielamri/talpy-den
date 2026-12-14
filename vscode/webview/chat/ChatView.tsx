@@ -1160,12 +1160,31 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (offered.token && Date.now() - offersAt.current >= 60000) askOffers();
   }, [offered.token]);
   useEffect(() => setOfferAt(0), [offered.token, offered.items.length]);
-  const take = (sug: Suggestion) => {
-    const next = text.slice(0, offered.start) + sug.insert + text.slice(cursor);
-    const at = offered.start + sug.insert.length;
+  // New text for the box (an offer taken, a prompt of your history, a chip, a quote…) with the caret at `at`: put there as
+  // the box shows the text (the layout effect after it's drawn), never a frame later, when a key pressed since (a select
+  // all, then Delete) would have it move under that key
+  const caretAfter = useRef<{ text: string; at: number; focus: boolean } | null>(null);
+  const putText = (next: string, at = next.length, focus = false) => {
     setText(next);
     setCursor(at);
-    requestAnimationFrame(() => reply.current?.setSelectionRange(at, at));
+    const box = reply.current;
+    if (box && box.value === next) {   // (the same text: nothing is drawn again)
+      caretAfter.current = null;
+      if (focus) box.focus();
+      box.setSelectionRange(at, at);
+    } else caretAfter.current = { text: next, at, focus };
+  };
+  useLayoutEffect(() => {
+    const want = caretAfter.current, box = reply.current;
+    if (!want || !box) return;
+    caretAfter.current = null;
+    if (box.value !== want.text) return;
+    if (want.focus) box.focus();
+    box.setSelectionRange(want.at, want.at);
+  });
+  const take = (sug: Suggestion) => {
+    const next = text.slice(0, offered.start) + sug.insert + text.slice(cursor);
+    putText(next, offered.start + sug.insert.length);
     if (sug.run) {   // (a model or effort of the picker's list: set at once)
       setDismissed(next);
       send("auto", false, next);
@@ -1181,10 +1200,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const next = Math.max(-1, Math.min(list.length - 1, historyAt.current + step));
     if (next === historyAt.current) return true;
     historyAt.current = next;
-    const value = next < 0 ? historyDraft.current : list[next];
-    setText(value);
-    setCursor(value.length);
-    requestAnimationFrame(() => reply.current?.setSelectionRange(value.length, value.length));
+    putText(next < 0 ? historyDraft.current : list[next]);
     return true;
   };
 
@@ -1892,11 +1908,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       const p = pickerOf(said);
       if (!p) return;
       if (!p.value) {
-        const next = `/${p.kind} `;
         setDismissed("");
-        setText(next);
-        setCursor(next.length);
-        requestAnimationFrame(() => reply.current?.setSelectionRange(next.length, next.length));
+        putText(`/${p.kind} `);
         return;
       }
       setInfo({ ok: true, message: `${pickLabel(p.kind, p.value)} for this chat…` });
@@ -2270,12 +2283,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const takeChip = (c: ReplyChip, edit: boolean) => {
     setChipMenu(null);
     if (!edit) return send(enterHow, false, c.send);
-    setText(c.send);
-    setCursor(c.send.length);
-    requestAnimationFrame(() => {
-      reply.current?.focus();
-      reply.current?.setSelectionRange(c.send.length, c.send.length);
-    });
+    putText(c.send, c.send.length, true);
   };
   const hideChip = (c: ReplyChip) => {
     setChipMenu(null);
@@ -2879,13 +2887,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const q = withQuote(text, selected);
     setQuoteAt(null);
     window.getSelection()?.removeAllRanges();
-    setText(q.text);
-    window.setTimeout(() => {
-      const box = reply.current;
-      if (!box) return;
-      box.focus();
-      box.setSelectionRange(q.cursor, q.cursor);
-    }, 0);
+    putText(q.text, q.cursor, true);
   };
   // Explain this (beside Reply to this, and the right-click menu's): what you selected, asked as a side
   // question at once (the panel opens), on the panel's pick; nothing is added to the chat. It sees what side
@@ -3214,10 +3216,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         // Tab or → at the end: the grey rest of your usual reply
         if (ghost && (e.key === "Tab" || e.key === "ArrowRight") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault();
-          const next = text + ghost;
-          setText(next);
-          setCursor(next.length);
-          requestAnimationFrame(() => box.setSelectionRange(next.length, next.length));
+          putText(text + ghost);
           return;
         }
         if (offered.items.length) {
