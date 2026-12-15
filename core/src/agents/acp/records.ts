@@ -1,20 +1,36 @@
 // The chats Talpy Den started with a coding agent: which agent on which machine, the agent's session id and Talpy
 // Den's chat id for it, its folder and title, and when it started and was last used; never what was said in it. A
 // chat is listed and opened again from here when its agent can't list its own. One file in Talpy Den's state folder,
-// $XDG_STATE_HOME/talpy-den/agent-chats.json (RECORDS_FILE), 0600: a JSON array of these records, newest first.
+// $XDG_STATE_HOME/talpy-den/agent-chats.json (recordsPath), 0600: a JSON array of these records, newest first, one a
+// line.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isAcp, type AcpAgentId } from "../../agents";
 import { sweepTemps, tempOf } from "../../app/stateFile";
+import { xdgDir } from "../../settings";
 import { chatIdOf } from "./ids";
 
 export const RECORDS_FILE = "agent-chats.json";
 export const RECORDS_PER_AGENT = 200; // newest lastAt kept per (machine, agent)
+export const RECORDS_MAX = 2000; // newest lastAt kept in all
+// The file's largest: a larger one reads as none (and is replaced at the next write), and a write keeps the newest
+// records that fit (a record is a few hundred bytes, so RECORDS_MAX of them fit unless their texts are very long)
+export const RECORDS_FILE_MAX = 2 * 1024 * 1024;
 // A title is the agent's text: kept as given, cut to this many characters (UTF-16 units; never half of a character)
 export const TITLE_MAX = 200;
 // The longest machine, agent id, session id or folder a record holds (a path's longest): a longer one isn't a record
 const TEXT_MAX = 4096;
+// How often all() and the lookups look at the file (a stat) for another core's write, at most
+const CHECK_MS = 2000;
+// How often a write finds that another core wrote the file meanwhile and makes its change again on that, before it
+// gives up (updateObjectFile's)
+const TRIES = 6;
+
+/** $XDG_STATE_HOME/talpy-den/agent-chats.json (else under ~/.local/state) */
+export function recordsPath(env: Readonly<NodeJS.ProcessEnv>): string {
+  return path.join(xdgDir(env, "XDG_STATE_HOME", path.join(".local", "state")), "talpy-den", RECORDS_FILE);
+}
 
 export interface ChatRecord {
   machine: string; // machineKey: "" this computer, else the host's or the container's ident
@@ -47,127 +63,265 @@ function recordOf(v: unknown): ChatRecord | null {
 }
 
 const keyOf = (machine: string, agent: string, sessionId: string): string => JSON.stringify([machine, agent, sessionId]);
+const keyOfRecord = (r: ChatRecord): string => keyOf(r.machine, r.agent, r.sessionId);
 
-/** Newest first; one record a chat (its newest); RECORDS_PER_AGENT a (machine, agent) */
+/** Newest first; one record a chat (its newest); RECORDS_PER_AGENT a (machine, agent), RECORDS_MAX in all */
 function kept(records: ChatRecord[]): ChatRecord[] {
   const seen = new Set<string>();
   const perAgent = new Map<string, number>();
-  return [...records].sort((a, b) => b.lastAt - a.lastAt).filter((r) => {
-    const key = keyOf(r.machine, r.agent, r.sessionId);
+  const out: ChatRecord[] = [];
+  for (const r of [...records].sort((a, b) => b.lastAt - a.lastAt)) {
+    if (out.length >= RECORDS_MAX) break;
+    const key = keyOfRecord(r);
     const agent = JSON.stringify([r.machine, r.agent]);
     const n = perAgent.get(agent) ?? 0;
-    if (seen.has(key) || n >= RECORDS_PER_AGENT) return false;
+    if (seen.has(key) || n >= RECORDS_PER_AGENT) continue;
     seen.add(key);
     perAgent.set(agent, n + 1);
-    return true;
-  });
+    out.push(r);
+  }
+  return out;
 }
 
-// The file's records (those that aren't records dropped), and why it has none: not JSON, not a list, or it can't be
-// read (not there aside: that's none and no problem). A parse error's own words aren't kept: they quote the file.
-function readRecords(file: string): { records: ChatRecord[]; problem: string | null; readable: boolean } {
+// Changes not in the file yet, by chat key (keyOf): the record put, or null for removed. Changes to different chats
+// don't depend on each other's order, and a chat's last change is the one that counts, so one a chat is enough.
+type Pending = ReadonlyMap<string, ChatRecord | null>;
+
+function applied(records: ChatRecord[], pending: Pending): ChatRecord[] {
+  if (pending.size === 0) return records;
+  const put = [...pending.values()].filter((r): r is ChatRecord => r !== null);
+  // (put first: of two with one lastAt, the one put is newer)
+  return kept([...put, ...records.filter((r) => !pending.has(keyOfRecord(r)))]);
+}
+
+// A file's stamp: which file it is (device, inode), its size and its time of change, to its nanosecond. Each write is
+// a new file renamed over the file, so another core's write gives a new stamp. null: there's no file; "!" and the
+// error's code: it can't be looked at.
+const stampOf = (s: fs.BigIntStats): string => `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}`;
+
+function statStamp(file: string): string | null {
+  try {
+    return stampOf(fs.statSync(file, { bigint: true }));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" ? null : `!${code}`;
+  }
+}
+
+interface FileRead {
+  records: ChatRecord[]; // those that are records, kept()
+  stamp: string | null;
+  problem: { cause: string; text: string } | null; // why it has none (not there aside: that's none and no problem)
+  readable: boolean; // false: it can't be read, and isn't written over
+}
+
+// The file's records. One larger than RECORDS_FILE_MAX isn't read: it's none, like one that isn't JSON or a list. A
+// parse error's own words aren't kept: they quote the file.
+function readRecords(file: string): FileRead {
+  const unreadable = (error: unknown): FileRead => {
+    const code = (error as NodeJS.ErrnoException).code;
+    // (its stamp: one no file has, so the next look at it tries again)
+    return { records: [], stamp: `!${code}`, problem: { cause: `read:${code}`, text: `can't be read: ${(error as Error).message}` }, readable: false };
+  };
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { records: [], stamp: null, problem: null, readable: true };
+    return unreadable(error);
+  }
+  let stamp: string;
   let text: string;
   try {
-    text = fs.readFileSync(file, "utf8");
+    const s = fs.fstatSync(fd, { bigint: true });
+    stamp = stampOf(s);
+    if (s.size > BigInt(RECORDS_FILE_MAX)) return { records: [], stamp, problem: { cause: "large", text: "is larger than 2 MB" }, readable: true };
+    text = fs.readFileSync(fd, "utf8");
   } catch (error) {
-    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-    return { records: [], problem: missing ? null : `can't be read: ${(error as Error).message}`, readable: missing };
+    return unreadable(error);
+  } finally {
+    fs.closeSync(fd);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { records: [], problem: "isn't JSON", readable: true };
+    return { records: [], stamp, problem: { cause: "json", text: "isn't JSON" }, readable: true };
   }
-  if (!Array.isArray(parsed)) return { records: [], problem: "isn't a list", readable: true };
-  return { records: kept(parsed.map(recordOf).filter((r): r is ChatRecord => r !== null)), problem: null, readable: true };
+  if (!Array.isArray(parsed)) return { records: [], stamp, problem: { cause: "list", text: "isn't a list" }, readable: true };
+  return { records: kept(parsed.map(recordOf).filter((r): r is ChatRecord => r !== null)), stamp, problem: null, readable: true };
 }
 
-// The file is read once, here; lookups answer from what this holds (copies: a caller can't change it), and only a
-// put or a remove writes. A file that isn't JSON or a list reads as none and is replaced at the next write; one that
-// can't be read is never written over. Nothing here throws: a problem goes to log (the file's path and why, never a
-// chat's title or ids).
+/** The file's text: the newest of records that fit in RECORDS_FILE_MAX, one a line; and those records */
+function fileOf(records: ChatRecord[]): { records: ChatRecord[]; text: string } {
+  const lines: string[] = [];
+  let size = "[\n\n]\n".length;
+  for (const r of records) {
+    const line = JSON.stringify(r);
+    size += Buffer.byteLength(line, "utf8") + ",\n".length;
+    if (size > RECORDS_FILE_MAX) break;
+    lines.push(line);
+  }
+  return { records: records.slice(0, lines.length), text: lines.length ? `[\n${lines.join(",\n")}\n]\n` : "[]\n" };
+}
+
+/** A temp file of text, created 0600 (never wider) and flushed to the disk; its stamp, which the rename keeps */
+function writeTemp(temp: string, text: string): string {
+  const fd = fs.openSync(temp, "wx", 0o600);
+  try {
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+    return stampOf(fs.fstatSync(fd, { bigint: true }));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const same = (a: ChatRecord[], b: ChatRecord[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+export interface RecordsOptions {
+  log?: (m: string) => void; // a problem with the file, once a cause: its path and why, never a chat's title or ids
+  now?: () => number;
+}
+
+// What this holds is the file's records as last read or written, with the changes the file doesn't have yet; all()
+// and the lookups answer from it (copies: a caller can't change it), and look at the file again (a stat) at most once
+// in CHECK_MS, reading it only when another core changed it. Only a put or a remove writes. A file that isn't JSON or
+// a list, or is too large, reads as none and is replaced at the next write; one that can't be read is never written
+// over. Nothing here throws.
 export class ChatRecords {
+  private base: ChatRecord[] = [];
+  private stamp: string | null = null; // the file's when it was last read or written
+  private readonly pending = new Map<string, ChatRecord | null>();
   private records: ChatRecord[] = [];
   private bySession = new Map<string, ChatRecord>();
   private byChat = new Map<string, ChatRecord>();
+  private checkedAt: number;
+  private readonly logged = new Set<string>(); // (the causes logged since the file was last read or written well)
+  private readonly log: (m: string) => void;
+  private readonly now: () => number;
 
-  constructor(private readonly file: string, private readonly log: (m: string) => void = () => undefined) {
-    const read = readRecords(file);
-    if (read.problem !== null) log(`agent chats: ${file} ${read.problem}; starting with none${read.readable ? " (the next write replaces it)" : ""}`);
-    this.hold(read.records);
+  constructor(private readonly file: string, options: RecordsOptions = {}) {
+    this.log = options.log ?? (() => undefined);
+    this.now = options.now ?? Date.now;
+    this.checkedAt = this.now();
+    this.load();
   }
 
   all(): ChatRecord[] {
+    this.fresh();
     return this.records.map((r) => ({ ...r }));
   }
 
   /** Records r (in place of the chat's record, if it has one) */
   put(r: ChatRecord): void {
     const record = recordOf(r);
-    if (!record) {
-      this.log("agent chats: a record that isn't one wasn't kept");
-      return;
-    }
-    const key = keyOf(record.machine, record.agent, record.sessionId);
-    this.write((base) => [record, ...base.filter((b) => keyOf(b.machine, b.agent, b.sessionId) !== key)]);
+    if (!record) return this.note("invalid", "a record that isn't one wasn't kept");
+    this.change(keyOfRecord(record), record);
   }
 
   remove(machine: string, agent: AcpAgentId, sessionId: string): void {
-    const key = keyOf(machine, agent, sessionId);
-    this.write((base) => {
-      const next = base.filter((b) => keyOf(b.machine, b.agent, b.sessionId) !== key);
-      return next.length < base.length ? next : null;
-    });
+    this.change(keyOf(machine, agent, sessionId), null);
   }
 
   bySessionId(machine: string, agent: AcpAgentId, sessionId: string): ChatRecord | undefined {
+    this.fresh();
     const r = this.bySession.get(keyOf(machine, agent, sessionId));
     return r && { ...r };
   }
 
   byChatId(machine: string, agent: AcpAgentId, chatId: string): ChatRecord | undefined {
+    this.fresh();
     const r = this.byChat.get(keyOf(machine, agent, chatId));
     return r && { ...r };
   }
 
-  private hold(records: ChatRecord[]): void {
-    this.records = records;
-    this.bySession = new Map(records.map((r) => [keyOf(r.machine, r.agent, r.sessionId), r]));
-    this.byChat = new Map(records.map((r) => [keyOf(r.machine, r.agent, r.chatId), r]));
+  private change(key: string, record: ChatRecord | null): void {
+    this.pending.set(key, record);
+    this.write();
+    this.hold();
   }
 
-  // A write starts from the file as it is now, not from what this holds: each core that runs agents has one of these
-  // (the app's service, each VS Code window's), and one's write keeps the others' records. `change` gives the records
-  // after, or null for no change. Writes are synchronous: the file is small (no content; RECORDS_PER_AGENT records an
-  // agent at most) and written only when a chat is recorded or removed, never per message; and a synchronous write
-  // runs to its rename before another starts, so two quick puts can't interleave and lose one. The text goes to a temp
-  // file beside it, created 0600 (never wider, at no moment), renamed over the file: a crash leaves the old file or
-  // the new. A failed write leaves the file and what this holds as they were.
-  private write(change: (base: ChatRecord[]) => ChatRecord[] | null): void {
-    const base = readRecords(this.file);
-    if (!base.readable) {
-      this.log(`agent chats: ${this.file} ${base.problem}; not written over`);
-      return;
+  private note(cause: string, message: string): void {
+    if (this.logged.has(cause)) return;
+    this.logged.add(cause);
+    this.log(`agent chats: ${message}`);
+  }
+
+  private hold(): void {
+    this.records = applied(this.base, this.pending);
+    this.bySession = new Map(this.records.map((r) => [keyOfRecord(r), r]));
+    this.byChat = new Map(this.records.map((r) => [keyOf(r.machine, r.agent, r.chatId), r]));
+  }
+
+  // The file read again when it changed since it was last read or written (another core wrote it): looked at at most
+  // once in CHECK_MS
+  private fresh(): void {
+    const now = this.now();
+    if (now >= this.checkedAt && now - this.checkedAt < CHECK_MS) return;
+    this.checkedAt = now;
+    if (statStamp(this.file) !== this.stamp) this.load();
+  }
+
+  private load(): void {
+    const read = readRecords(this.file);
+    this.stamp = read.stamp;
+    if (read.problem === null) this.logged.clear();
+    else this.note(read.problem.cause, `${this.file} ${read.problem.text}; read as none${read.readable ? " (the next write replaces it)" : ", and not written over"}`);
+    if (read.readable) this.base = read.records;
+    this.hold();
+  }
+
+  // Writes what this holds to the file. A write starts from the file as it is now, not from what this holds: each
+  // core that runs agents has one of these (the app's service, each VS Code window's), and one's write keeps the
+  // others' records and removals. The text goes to a temp file beside the file, created 0600 and flushed to the disk;
+  // then the file is looked at again (a stat), and when another core wrote it meanwhile the change is made again on
+  // what it holds now (up to TRIES times), else the temp file is renamed over it. A crash leaves the old file or the
+  // new one; another core's write is lost only when it lands between that last look and the rename, a few
+  // instructions. Writes are synchronous: the file is small and written only when a chat is recorded or removed, never
+  // per message, and one runs to its rename before the next starts, so two puts of one core can't interleave. A write
+  // that fails or is refused keeps its changes here, where the lookups see them, and the next write takes them along;
+  // its cause is logged once.
+  private write(): void {
+    let read = readRecords(this.file);
+    for (let tries = 1; ; tries++) {
+      this.stamp = read.stamp;
+      if (!read.readable) {
+        this.note(read.problem!.cause, `${this.file} ${read.problem!.text}; not written over (its changes are kept till it can be)`);
+        return;
+      }
+      this.base = read.records;
+      const { records, text } = fileOf(applied(read.records, this.pending));
+      if (same(records, read.records)) {
+        this.pending.clear(); // (nothing to write: the file has these changes already, or they change nothing)
+        return;
+      }
+      let temp: string | undefined;
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+        sweepTemps(this.file);
+        temp = tempOf(this.file);
+        const written = writeTemp(temp, text);
+        if (statStamp(this.file) === read.stamp) {
+          fs.renameSync(temp, this.file);
+          this.base = records;
+          this.stamp = written;
+          this.pending.clear();
+          this.logged.clear();
+          return;
+        }
+        fs.rmSync(temp, { force: true });
+      } catch (error) {
+        if (temp !== undefined) try { fs.rmSync(temp, { force: true }); } catch { /* (nothing more to do) */ }
+        const message = (error as Error).message;
+        this.note(`write:${(error as NodeJS.ErrnoException).code ?? message}`, `${this.file} can't be written: ${message}; its changes are kept till it can be`);
+        return;
+      }
+      if (tries >= TRIES) {
+        this.note("busy", `${this.file} kept changing while it was written (another program writes it); its changes are kept till the next write`);
+        return;
+      }
+      read = readRecords(this.file);
     }
-    const changed = change(base.records);
-    if (changed === null) {
-      this.hold(base.records);
-      return;
-    }
-    const records = kept(changed);
-    let temp: string | undefined;
-    try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-      sweepTemps(this.file);
-      temp = tempOf(this.file);
-      fs.writeFileSync(temp, JSON.stringify(records, null, 2) + "\n", { mode: 0o600, flag: "wx" });
-      fs.renameSync(temp, this.file);
-    } catch (error) {
-      if (temp !== undefined) try { fs.rmSync(temp, { force: true }); } catch { /* (nothing more to do) */ }
-      this.log(`agent chats: ${this.file} can't be written: ${(error as Error).message}`);
-      return;
-    }
-    this.hold(records);
   }
 }

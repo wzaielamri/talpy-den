@@ -5,11 +5,11 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { acpId, type AcpAgentId } from "../src/agents";
 import { CHAT_ID, chatIdOf, chatKeyOf, profileDirOf } from "../src/agents/acp/ids";
 import { HERE, machineOf } from "../src/agents/acp/machine";
-import { ChatRecords, RECORDS_FILE, RECORDS_PER_AGENT, TITLE_MAX, type ChatRecord } from "../src/agents/acp/records";
+import { ChatRecords, RECORDS_FILE, RECORDS_FILE_MAX, RECORDS_MAX, RECORDS_PER_AGENT, recordsPath, TITLE_MAX, type ChatRecord } from "../src/agents/acp/records";
 import { CHAT_ID as PAGE_CHAT_ID } from "../src/dashboardPages";
 
 const GEMINI = acpId("gemini");
@@ -134,15 +134,22 @@ test("a record holds the listed fields only, its title cut to TITLE_MAX characte
 test("a record that isn't one isn't kept", () => {
   const file = tempFile();
   const lines: string[] = [];
-  const records = new ChatRecords(file, (m) => lines.push(m));
+  const records = new ChatRecords(file, { log: (m) => lines.push(m) });
   records.put(rec("ses_1", 1000, { chatId: "not/its-chat-id" }));
   records.put(rec("ses_2", 1000, { agent: "gemini" as AcpAgentId }));
   records.put(rec("s".repeat(5000), 1000));
   records.put(rec("ses_3", Number.NaN));
   assert.deepEqual(records.all(), []);
   assert.equal(fs.existsSync(file), false, "nothing written");
-  assert.equal(lines.length, 4);
+  assert.equal(lines.length, 1, "logged once");
   assert.ok(lines.every((l) => !l.includes("ses_")), "the log names no chat");
+});
+
+test("recordsPath is under XDG_STATE_HOME, else ~/.local/state", () => {
+  assert.equal(recordsPath({ XDG_STATE_HOME: "/x/state" }), "/x/state/talpy-den/agent-chats.json");
+  assert.equal(recordsPath({ HOME: "/home/u" }), "/home/u/.local/state/talpy-den/agent-chats.json");
+  assert.equal(recordsPath({ XDG_STATE_HOME: "relative", HOME: "/home/u" }), "/home/u/.local/state/talpy-den/agent-chats.json");
+  assert.equal(recordsPath({}), path.join(os.homedir(), ".local", "state", "talpy-den", "agent-chats.json"));
 });
 
 test(`${RECORDS_PER_AGENT} records are kept per machine and agent, the newest`, () => {
@@ -166,6 +173,58 @@ test(`${RECORDS_PER_AGENT} records are kept per machine and agent, the newest`, 
   assert.equal((onDisk(file) as unknown[]).length, RECORDS_PER_AGENT + 4);
 });
 
+test(`${RECORDS_MAX} records are kept in all, the newest`, () => {
+  const file = tempFile();
+  const agents = 11; // (190 records each, under RECORDS_PER_AGENT: 2,090 in all)
+  const all = Array.from({ length: agents * 190 }, (_, i) => rec(`ses_${i}`, 1000 + i, { agent: acpId(`agent-${i % agents}`) }));
+  write(file, JSON.stringify(all));
+  const records = new ChatRecords(file);
+  assert.equal(records.all().length, RECORDS_MAX);
+  assert.equal(records.all().at(-1)!.lastAt, 1000 + all.length - RECORDS_MAX, "the oldest went");
+  records.put(rec("ses_new", 100_000));
+  const kept = onDisk(file) as ChatRecord[];
+  assert.equal(kept.length, RECORDS_MAX);
+  assert.equal(kept[0].sessionId, "ses_new");
+});
+
+test("a file larger than 2 MB isn't read: it's none, and is replaced at the next put", (t) => {
+  const file = tempFile();
+  write(file, `[${" ".repeat(RECORDS_FILE_MAX)}]`);
+  const nodeFs = require("node:fs") as typeof fs;
+  const read = t.mock.method(nodeFs, "readFileSync");
+  const lines: string[] = [];
+  const records = new ChatRecords(file, { log: (m) => lines.push(m) });
+  assert.deepEqual(records.all(), []);
+  records.put(rec("ses_1", 1000));
+  assert.equal(read.mock.callCount(), 0, "not read");
+  t.mock.restoreAll();
+  assert.deepEqual(onDisk(file), [rec("ses_1", 1000)]);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /larger than 2 MB/);
+});
+
+test("a write keeps the newest records that fit in 2 MB", () => {
+  const file = tempFile();
+  const longCwd = (i: number) => "/" + String(i).padStart(4095, "d"); // (the longest a record holds: 4,096)
+  // (480 records of about 4.2 kB, in five agents' groups: the file just under 2 MB)
+  const big = Array.from({ length: 480 }, (_, i) => rec(`ses_${i}`, 1000 + i, { agent: acpId(`agent-${i % 5}`), cwd: longCwd(i) }));
+  write(file, JSON.stringify(big));
+  assert.ok(fs.statSync(file).size < RECORDS_FILE_MAX);
+  const lines: string[] = [];
+  const records = new ChatRecords(file, { log: (m) => lines.push(m) });
+  assert.equal(records.all().length, 480);
+  // (and 8 records of about 12.4 kB: each text the longest a record holds)
+  const newId = (i: number) => `new_${i}_`.padEnd(4096, "n");
+  for (let i = 0; i < 8; i++) records.put(rec(newId(i), 10_000 + i, { machine: "m".padEnd(4096, "m"), cwd: longCwd(i) }));
+  const size = fs.statSync(file).size;
+  assert.ok(size <= RECORDS_FILE_MAX, `${size} bytes`);
+  const again = new ChatRecords(file, { log: (m) => lines.push(m) }).all();
+  assert.ok(again.length < 488, `${again.length}: the oldest went`);
+  assert.deepEqual(again.slice(0, 8).map((r) => r.sessionId), Array.from({ length: 8 }, (_, i) => newId(7 - i)));
+  assert.equal(again.find((r) => r.sessionId === "ses_0"), undefined);
+  assert.deepEqual(lines, [], "the file it wrote reads well");
+});
+
 test("a write is a temp file, made 0600, renamed over the file", (t) => {
   const file = tempFile();
   write(file, "[]");
@@ -177,30 +236,37 @@ test("a write is a temp file, made 0600, renamed over the file", (t) => {
     renamed.push(`${path.dirname(from) === path.dirname(file)}:${path.basename(from).startsWith(".")}:${to === file}:${(fs.statSync(from).mode & 0o777).toString(8)}`);
     rename(from, to);
   }) as never);
+  const fsync = t.mock.method(nodeFs, "fsyncSync");
   const records = new ChatRecords(file);
   withUmask(() => records.put(rec("ses_1", 1000)));
   spy.mock.restore();
   assert.deepEqual(renamed, ["true:true:true:600"], "a temp file beside it, 0600, renamed over the file");
+  assert.equal(fsync.mock.callCount(), 1, "flushed to the disk before its rename");
   assert.equal(fs.statSync(file).mode & 0o777, 0o600, "a wider file is made 0600");
   assert.deepEqual(fs.readdirSync(path.dirname(file)), [RECORDS_FILE], "no temp file is left");
 });
 
-test("a write that fails leaves the file and the records as they were", (t) => {
+test("a write that fails leaves the file as it was, keeps its changes here and for the next write, and logs once", (t) => {
   const file = tempFile();
   const lines: string[] = [];
-  const records = new ChatRecords(file, (m) => lines.push(m));
+  const records = new ChatRecords(file, { log: (m) => lines.push(m) });
   records.put(rec("ses_1", 1000));
   const before = fs.readFileSync(file, "utf8");
   const nodeFs = require("node:fs") as typeof fs;
-  t.mock.method(nodeFs, "renameSync", (() => { throw new Error("disk says no"); }) as never);
+  const spy = t.mock.method(nodeFs, "renameSync", (() => { throw Object.assign(new Error("disk says no"), { code: "EROFS" }); }) as never);
   assert.doesNotThrow(() => records.put(rec("ses_2", 2000)));
   assert.doesNotThrow(() => records.remove("", GEMINI, "ses_1"));
-  t.mock.restoreAll();
-  assert.equal(fs.readFileSync(file, "utf8"), before);
-  assert.deepEqual(records.all().map((r) => r.sessionId), ["ses_1"]);
+  assert.doesNotThrow(() => records.put(rec("ses_3", 3000)));
+  spy.mock.restore();
+  assert.equal(fs.readFileSync(file, "utf8"), before, "the file is as it was");
   assert.deepEqual(fs.readdirSync(path.dirname(file)), [RECORDS_FILE], "no temp file is left");
-  assert.equal(lines.length, 2);
+  assert.deepEqual(records.all().map((r) => r.sessionId), ["ses_3", "ses_2"], "the changes are kept here");
+  assert.equal(records.bySessionId("", GEMINI, "ses_1"), undefined);
+  assert.equal(records.byChatId("", GEMINI, "ses_2")!.sessionId, "ses_2");
+  assert.equal(lines.length, 1, "logged once");
   assert.match(lines[0], /disk says no/);
+  records.put(rec("ses_4", 4000));
+  assert.deepEqual(new ChatRecords(file).all().map((r) => r.sessionId), ["ses_4", "ses_3", "ses_2"], "the next write takes them along");
 });
 
 test("a corrupt, empty or non-array file reads as empty, and is replaced at the next put", () => {
@@ -208,7 +274,7 @@ test("a corrupt, empty or non-array file reads as empty, and is replaced at the 
     const file = tempFile();
     write(file, text);
     const lines: string[] = [];
-    const records = new ChatRecords(file, (m) => lines.push(m));
+    const records = new ChatRecords(file, { log: (m) => lines.push(m) });
     assert.deepEqual(records.all(), [], JSON.stringify(text));
     assert.equal(records.bySessionId("", GEMINI, "ses_1"), undefined);
     assert.equal(records.byChatId("", GEMINI, "ses_1"), undefined);
@@ -237,18 +303,25 @@ test("a partly invalid file keeps its valid records", () => {
   assert.deepEqual(records.all(), [good[1], good[0]]);
 });
 
-test("an unreadable file reads as empty and isn't written over", (t) => {
+test("an unreadable file reads as none and isn't written over; changes wait here till it can be", (t) => {
   if (process.getuid?.() === 0) return t.skip("root reads any file");
   const file = tempFile();
   write(file, JSON.stringify([rec("ses_1", 1000)]));
   fs.chmodSync(file, 0o000);
+  let now = 0;
   const lines: string[] = [];
-  const records = new ChatRecords(file, (m) => lines.push(m));
+  const records = new ChatRecords(file, { log: (m) => lines.push(m), now: () => now });
   assert.deepEqual(records.all(), []);
   records.put(rec("ses_2", 2000));
+  records.put(rec("ses_3", 3000));
+  assert.deepEqual(records.all().map((r) => r.sessionId), ["ses_3", "ses_2"], "kept here");
+  assert.equal(lines.length, 1, "logged once");
   fs.chmodSync(file, 0o600);
-  assert.deepEqual(onDisk(file), [rec("ses_1", 1000)]);
-  assert.equal(lines.length, 2);
+  assert.deepEqual(onDisk(file), [rec("ses_1", 1000)], "not written over");
+  now += 2000;
+  assert.deepEqual(records.all().map((r) => r.sessionId), ["ses_3", "ses_2", "ses_1"], "read once it can be");
+  records.put(rec("ses_4", 4000));
+  assert.deepEqual((onDisk(file) as ChatRecord[]).map((r) => r.sessionId), ["ses_4", "ses_3", "ses_2", "ses_1"]);
 });
 
 test("two ChatRecords on one file keep each other's records", () => {
@@ -262,4 +335,108 @@ test("two ChatRecords on one file keep each other's records", () => {
   one.remove("", GEMINI, "ses_1");
   assert.deepEqual(new ChatRecords(file).all().map((r) => r.sessionId), ["ses_2"]);
   assert.deepEqual(one.all().map((r) => r.sessionId), ["ses_2"]);
+});
+
+test("a chat another core removed doesn't come back with this one's next put", () => {
+  const file = tempFile();
+  const one = new ChatRecords(file, { now: () => 0 });
+  one.put(rec("ses_x", 1000));
+  const two = new ChatRecords(file);
+  two.remove("", GEMINI, "ses_x");
+  assert.ok(one.bySessionId("", GEMINI, "ses_x"), "(one hasn't looked at the file since)");
+  one.put(rec("ses_y", 2000));
+  assert.deepEqual((onDisk(file) as ChatRecord[]).map((r) => r.sessionId), ["ses_y"]);
+  assert.deepEqual(one.all().map((r) => r.sessionId), ["ses_y"]);
+});
+
+test("a remove of a chat that isn't there writes nothing", (t) => {
+  const file = tempFile();
+  const records = new ChatRecords(file);
+  records.remove("", GEMINI, "ses_1");
+  assert.equal(fs.existsSync(file), false, "no file made");
+  records.put(rec("ses_1", 1000));
+  const ino = fs.statSync(file).ino;
+  const nodeFs = require("node:fs") as typeof fs;
+  const rename = t.mock.method(nodeFs, "renameSync");
+  records.remove("lab", GEMINI, "ses_1");
+  records.remove("", OPENCODE, "ses_1");
+  records.remove("", GEMINI, "ses_2");
+  assert.equal(rename.mock.callCount(), 0);
+  assert.equal(fs.statSync(file).ino, ino);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [RECORDS_FILE]);
+});
+
+test("lookups see another core's writes, looking at the file at most once in 2 s", (t) => {
+  const file = tempFile();
+  let now = 1_000_000;
+  const one = new ChatRecords(file, { now: () => now });
+  const two = new ChatRecords(file, { now: () => now });
+  one.put(rec("ses_1", 1000));
+  const nodeFs = require("node:fs") as typeof fs;
+  const stat = t.mock.method(nodeFs, "statSync");
+  const open = t.mock.method(nodeFs, "openSync");
+  for (let i = 0; i < 100; i++) assert.equal(two.bySessionId("", GEMINI, "ses_1"), undefined);
+  now += 1999;
+  assert.deepEqual(two.all(), []);
+  assert.equal(stat.mock.callCount(), 0, "not looked at within 2 s");
+  now += 1;
+  assert.deepEqual(two.bySessionId("", GEMINI, "ses_1"), rec("ses_1", 1000));
+  assert.deepEqual(two.byChatId("", GEMINI, "ses_1"), rec("ses_1", 1000));
+  assert.equal(stat.mock.callCount(), 1, "one look");
+  assert.equal(open.mock.callCount(), 1, "and one read");
+  now += 2000;
+  two.all();
+  assert.equal(stat.mock.callCount(), 2);
+  assert.equal(open.mock.callCount(), 1, "unchanged: not read again");
+  one.remove("", GEMINI, "ses_1");
+  now += 2000;
+  assert.deepEqual(two.all(), [], "a removal seen too");
+});
+
+// (another core writes the file while this one's temp file is flushed: `times` of this one's writes, at most)
+function othersWriteDuring(t: TestContext, other: ChatRecords, times: number) {
+  const nodeFs = require("node:fs") as typeof fs;
+  const fsync = nodeFs.fsyncSync;
+  let left = times;
+  let inOther = false;
+  t.mock.method(nodeFs, "fsyncSync", ((fd: number) => {
+    fsync(fd);
+    if (left === 0 || inOther) return;
+    inOther = true;
+    other.put(rec(`other_${times - left--}`, 500));
+    inOther = false;
+  }) as never);
+  return () => times - left;
+}
+
+test("a write that meets another core's write before its rename makes its change again on that", (t) => {
+  const file = tempFile();
+  const one = new ChatRecords(file);
+  const two = new ChatRecords(file);
+  othersWriteDuring(t, two, 1);
+  one.put(rec("ses_1", 1000));
+  t.mock.restoreAll();
+  assert.deepEqual(new ChatRecords(file).all().map((r) => r.sessionId), ["ses_1", "other_0"]);
+  assert.deepEqual(one.all().map((r) => r.sessionId), ["ses_1", "other_0"]);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [RECORDS_FILE], "no temp file is left");
+});
+
+test("a write that keeps meeting another core's writes gives up, logging once, and keeps its change for the next", (t) => {
+  const file = tempFile();
+  const lines: string[] = [];
+  const one = new ChatRecords(file, { log: (m) => lines.push(m) });
+  const two = new ChatRecords(file);
+  const written = othersWriteDuring(t, two, 100);
+  one.put(rec("ses_1", 1000));
+  t.mock.restoreAll();
+  assert.ok(written() > 1 && written() < 100, `${written()} tries`);
+  assert.equal(new ChatRecords(file).bySessionId("", GEMINI, "ses_1"), undefined, "not written");
+  assert.ok(one.bySessionId("", GEMINI, "ses_1"), "kept here");
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /kept changing/);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [RECORDS_FILE], "no temp file is left");
+  one.put(rec("ses_2", 2000));
+  const kept = new ChatRecords(file).all().map((r) => r.sessionId);
+  assert.deepEqual(kept.slice(0, 2), ["ses_2", "ses_1"]);
+  assert.equal(kept.length, 2 + written(), "and the other core's records");
 });
