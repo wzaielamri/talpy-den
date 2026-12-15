@@ -9,6 +9,9 @@
     python3 -I remote.py --start CONTAINER          start a stopped container
     python3 -I remote.py --last HOST...             each one's last answer (kept by --status), for the next start
     python3 -I remote.py --attach CONTAINER COMMAND (in a terminal) COMMAND in the container, in this terminal
+    python3 -I remote.py --agent-which HOST BIN...  where each command BIN (a coding agent's) is on HOST
+    python3 -I remote.py --agent-line HOST COMMAND  the command line here that runs COMMAND on HOST, its stdin
+                                                    and stdout piped (a coding agent, speaking ACP on them)
     python3 -I remote.py --status HOST [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens]
                                      [--usage-refresh N]
     python3 -I remote.py --open HOST COMMAND        a terminal running COMMAND on HOST
@@ -905,6 +908,69 @@ def attach_line(ident, command):
     """The terminal's command line for a command in a container (attach)."""
     return " ".join(shlex.quote(a) for a in [sys.executable or "python3", "-I", str(HERE / "remote.py"),
                                              "--attach", ident, command])
+
+
+# ---------------------------------------------------------------- coding agents
+#
+# A coding agent (Gemini CLI, OpenCode, …) runs on an SSH host or in a
+# container as it does here: its own command, speaking ACP on its stdin and
+# stdout (the core's agents/acp), over ssh -T or the engine's exec -i.
+# Nothing is installed there for it: --agent-which says which agents are,
+# --agent-line gives the command line the core starts.
+
+AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's command name, whole (find.ts: COMMAND_NAME)
+AGENT_MARK = "@@talpy-den-agent@@"
+# Where agents' installers put them, searched after the login's PATH (as find.ts does here: EXTRA_DIRS)
+AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin")
+
+
+def agent_which(ident, names):
+    """Where each of names (an agent's command) is on the SSH host or in the
+    container ident: {"found": {name: its path there, or None}}. One sh
+    there looks them all up (command -v), on the PATH its login sets
+    (~/.profile, so agents under ~/.local/bin or nvm's folder are found),
+    then in AGENT_DIRS. The profile is read in a subshell, its output (a
+    greeting) dropped: sh leaves on a `.` of a file that isn't there (no
+    ~/.profile, as on Fedora) or that fails, and the PATH is taken only
+    from one that went through."""
+    p = place(ident)
+    command = ('login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH") && [ -n "$login" ] && PATH=$login; '
+               'PATH="$PATH' + "".join(":$HOME/" + d for d in AGENT_DIRS) + '"; '
+               "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
+               'p=$(command -v "$n"); [ -f "$p" ] && [ -x "$p" ] || p=; '
+               'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done')
+    try:
+        r = run_on(ident, command, stdin="")
+    except subprocess.TimeoutExpired:
+        message = f"{p.label} didn't answer within {RUN_TIMEOUT} s"
+        return {"ok": False, "error": message, "message": message}
+    except OSError as exc:
+        message = cant_run(p, exc)
+        return {"ok": False, "error": message, "message": message}
+    found, answered = dict.fromkeys(names), False
+    for line in r.stdout.splitlines():
+        mark, _, rest = line.partition(" ")
+        name, _, path = rest.partition(" ")
+        if mark == AGENT_MARK and name in found:
+            found[name], answered = (path if path.startswith("/") else None), True
+    if not answered:
+        message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
+        return {"ok": False, "error": message, "message": message}
+    return {"found": found}
+
+
+def agent_line(ident, command):
+    """The command line here that runs command (POSIX shell, as the core
+    builds it: `env K=V … bin args`) on the SSH host or in the container
+    ident, its stdin and stdout piped, no terminal: ssh -T in batch mode
+    (it never asks; ServerAliveInterval first, as ssh keeps an option's
+    first value), or the engine's exec -i as the container's user (over
+    ssh for a host's). command shows in ssh's argv here and sh's there: no
+    secret goes in it."""
+    p = place(ident)
+    if not p.container:
+        return ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(command)]
+    return exec_line(p, command, exec_user(p)[0])
 
 
 # ---------------------------------------------------------------- container lists
@@ -1916,6 +1982,14 @@ def main(argv=None):
             out = {"ok": True, "last": last_answers(args)}
         elif action == "--attach" and len(args) == 2:  # (in the terminal open_remote opens)
             sys.exit(attach(*args))
+        elif action == "--agent-which" and len(args) >= 2:
+            odd = [n for n in args[1:] if not AGENT_COMMAND.fullmatch(n)]
+            if odd:
+                sys.stderr.write(f"not a command name: {odd[0]!r}\n")
+                sys.exit(2)
+            out = agent_which(args[0], args[1:])
+        elif action == "--agent-line" and len(args) == 2:
+            out = {"argv": agent_line(*args)}
         elif action == "--start" and len(args) == 1:
             ok, message = start(args[0])
             out = {"ok": ok, "message": message}

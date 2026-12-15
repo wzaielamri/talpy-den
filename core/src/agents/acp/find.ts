@@ -1,0 +1,115 @@
+// Which coding agents are installed on a machine, and how one starts there. An agent installed is its own command
+// (registry.ts ownCommand) found: here on PATH, looked up without a shell, then in the folders agents' installers
+// put them in; on a host or in a container by remote.py --agent-which (one sh there, on its login's PATH). An
+// answer is kept 10 minutes per machine; the Agents page's Refresh forgets it.
+
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { launch, ownCommand, packageLaunches } from "./registry";
+import type { Launch, RegistryAgent } from "./registry";
+import { answerError, machineKey } from "./machine";
+import type { Machine, MachineDeps } from "./machine";
+
+export interface Found {
+  agentId: string;
+  bin: string;
+  path: string;
+}
+
+const KEPT_MS = 10 * 60_000;
+const WHICH_MS = 70000; // (remote.py's run there gives up after 60 s)
+// Where agents' installers put them, searched after PATH (remote.py's AGENT_DIRS, the same on a host)
+const EXTRA_DIRS = [".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin"];
+// A command name remote.py --agent-which takes (its AGENT_COMMAND; it refuses the whole call for one that isn't)
+const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
+
+// per machine (machineKey): when it was searched, for which commands, and what it found (command -> path)
+const kept = new Map<string, { at: number; bins: string; found: Promise<Map<string, string>> }>();
+
+/** The agents of `agents` installed on m (kept 10 minutes per machine; two asking at once share one search). A host
+ * or a container that can't be asked rejects, with remote.py's message, and isn't kept. */
+export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps): Promise<Found[]> {
+  const wanted = agents.flatMap((a) => {
+    const own = ownCommand(a);
+    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }] : [];
+  });
+  const bins = [...new Set(wanted.map((w) => w.bin))].sort();
+  const key = machineKey(m);
+  const binsKey = bins.join(" ");
+  let entry = kept.get(key);
+  if (!entry || entry.bins !== binsKey || Date.now() - entry.at >= KEPT_MS) {
+    const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps);
+    const mine = { at: Date.now(), bins: binsKey, found };
+    kept.set(key, mine);
+    found.catch(() => {
+      if (kept.get(key) === mine) kept.delete(key);
+    });
+    entry = mine;
+  }
+  const paths = await entry.found;
+  return wanted.flatMap((w) => {
+    const path = paths.get(w.bin);
+    return path ? [{ ...w, path }] : [];
+  });
+}
+
+/** Forget what was found on m (every machine without one): the next findAgents searches again */
+export function forgetFound(m?: Machine): void {
+  if (m) kept.delete(machineKey(m));
+  else kept.clear();
+}
+
+// Each command's first runnable file in PATH's folders (absolute ones: an empty or relative entry would be this
+// process's working folder), then in EXTRA_DIRS under HOME
+async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Promise<Map<string, string>> {
+  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir();
+  const onPath = (env.PATH ?? "").split(":").filter((d) => isAbsolute(d));
+  const dirs = [...new Set([...onPath, ...EXTRA_DIRS.map((d) => join(home, d))])];
+  const out = new Map<string, string>();
+  await Promise.all(
+    bins.map(async (bin) => {
+      for (const dir of dirs) {
+        const path = join(dir, bin);
+        if (await runnable(path)) {
+          out.set(bin, path);
+          return;
+        }
+      }
+    }),
+  );
+  return out;
+}
+
+async function runnable(path: string): Promise<boolean> {
+  try {
+    await access(path, constants.X_OK);
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function searchThere(ident: string, bins: string[], deps: MachineDeps): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!bins.length) return out;
+  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...bins], WHICH_MS)) as Record<string, unknown> | null;
+  const found = r?.found;
+  if (!found || typeof found !== "object" || Array.isArray(found)) throw new Error(answerError(r, ident));
+  for (const bin of bins) {
+    const path = (found as Record<string, unknown>)[bin];
+    if (typeof path === "string" && path.startsWith("/")) out.set(bin, path);
+  }
+  return out;
+}
+
+/** How agent a starts on a machine, in this order: your own command (talpyDen.agentCommands, an argv), as it is;
+ * its own command found installed there; the registry's npx, then uvx launch (after your yes); else null (an agent
+ * whose only distribution is a binary, not installed there) */
+export function launchOf(a: RegistryAgent, found: Found | undefined, custom: string[] | undefined): Launch | null {
+  if (custom?.length) return launch("custom", [...custom], {});
+  const own = found ? ownCommand(a) : null;
+  if (found && own) return launch("own", [found.path, ...own.args], {});
+  return packageLaunches(a)[0] ?? null;
+}

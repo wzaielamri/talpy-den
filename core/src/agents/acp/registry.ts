@@ -136,8 +136,14 @@ export function packageLaunches(a: RegistryAgent): Launch[] {
   return out;
 }
 
-function launch(kind: Launch["kind"], argv: string[], env: Record<string, string> | undefined): Launch {
+/** A launch of argv with env: a package runner's needs the user's yes, an installed or your own command doesn't */
+export function launch(kind: Launch["kind"], argv: string[], env: Record<string, string> | undefined): Launch {
+  return { kind, argv, env: { ...env }, needsYes: kind === "npx" || kind === "uvx", shown: commandLine(argv, env) };
+}
+
+/** The POSIX shell line that runs argv with env (first, through `env K=V …`), each word quoted as it needs: what a
+ * launch shows, and the command a host or a container runs (machine.ts runLine) */
+export function commandLine(argv: string[], env?: Record<string, string>): string {
   const vars = Object.entries(env ?? {}).map(([k, v]) => `${k}=${v}`);
-  const shown = (vars.length ? ["env", ...vars, ...argv] : argv).map(shellQuote).join(" ");
-  return { kind, argv, env: { ...env }, needsYes: true, shown };
+  return (vars.length ? ["env", ...vars, ...argv] : argv).map(shellQuote).join(" ");
 }
