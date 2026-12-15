@@ -7,55 +7,16 @@
 // - failed: it couldn't start (no gdbus); ended: it ended while followed (the bus went). Neither once it's stopped.
 // - A line longer than LINE_MAX isn't a signal anyone here follows: dropped.
 
-import { spawn, spawnSync } from "node:child_process";
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { spawn } from "node:child_process";
 import { helperEnv } from "../../agents/claudeCode/backend";
+import { underPdeathsig } from "./pdeathsig";
 
 const LINE_MAX = 64 * 1024;
 
-// An executable file named name in one of PATH's folders (absolute ones), or undefined
-function onPath(name: string, searchPath: string): string | undefined {
-  for (const dir of searchPath.split(path.delimiter)) {
-    if (!path.isAbsolute(dir)) continue;
-    const file = path.join(dir, name);
-    try {
-      if (fs.statSync(file).isFile()) {
-        fs.accessSync(file, fs.constants.X_OK);
-        return file;
-      }
-    } catch {
-      // (not there, or not executable: the next)
-    }
-  }
-  return undefined;
-}
-
-// Whether a setpriv takes --pdeathsig (util-linux 2.33 and later): setpriv --pdeathsig TERM true, run once per setpriv
-const pdeathsigWorks = new Map<string, boolean>();
-function takesPdeathsig(setpriv: string): boolean {
-  let works = pdeathsigWorks.get(setpriv);
-  if (works === undefined) {
-    const r = spawnSync(setpriv, ["--pdeathsig", "TERM", "true"], { stdio: "ignore", timeout: 2000 });
-    pdeathsigWorks.set(setpriv, (works = r.status === 0));
-  }
-  return works;
-}
-
-// The monitor's command line for watched (gdbus's arguments: "monitor", …): under setpriv --pdeathsig TERM when it can,
-// else gdbus itself
+// The monitor's command line for watched (gdbus's arguments: "monitor", …): under setpriv --pdeathsig TERM when it can
+// (pdeathsig.ts), else gdbus itself
 export function gdbusMonitorCommand(gdbus: string, searchPath: string, watched: string[]): string[] {
   return underPdeathsig([gdbus, ...watched], searchPath);
-}
-
-// argv under setpriv --pdeathsig TERM (its command by the path searchPath finds it at), so it ends with this process
-// even when that's killed, when setpriv and the command are on searchPath (or the command is named by a path) and that
-// setpriv takes it; else argv itself (the coding agents' processes run so too: agents/acp/process.ts)
-export function underPdeathsig(argv: string[], searchPath: string): string[] {
-  const [command, ...args] = argv;
-  const setpriv = onPath("setpriv", searchPath);
-  const found = command.includes("/") ? command : onPath(command, searchPath);
-  return setpriv && found && takesPdeathsig(setpriv) ? [setpriv, "--pdeathsig", "TERM", found, ...args] : argv;
 }
 
 export interface MonitorFollower {

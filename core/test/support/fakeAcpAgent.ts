@@ -15,6 +15,7 @@ export interface FakeScenario {
   record?: string; // a file it appends JSON lines to: {pid} as it starts, then {got} for each message it reads, as it came (no defaults filled in)
   ignoreTerm?: boolean; // SIGTERM doesn't end it, nor its input's end: only SIGKILL does
   initDelayMs?: number;
+  protocolVersion?: unknown; // what its initialize answers as its ACP version (unset: PROTOCOL_VERSION)
   authMethods?: { id: string; name: string; type?: "agent" | "terminal"; args?: string[] }[];
   needsAuth?: boolean; // session/new fails -32000 until authenticate
   loadSession?: boolean;
@@ -32,6 +33,8 @@ export type FakeStep =
   | { ask: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // waits for the answer
   | { usage: { used: number; size: number } }
   | { commands: { name: string; description: string }[] }
+  | { raw: string } // a line on stdout as it is, not a message (a debug line)
+  | { elicit: { message: string; properties: Record<string, unknown> } } // a form (elicitation/create); waits for the answer, recorded as {answered}
   | { title: string }
   | { waitCancel: true }
   | { crash: true }
@@ -75,7 +78,7 @@ function main(): void {
     .onRequest(acp.methods.agent.initialize, async () => {
       await new Promise((done) => setTimeout(done, scenario.initDelayMs ?? 0));
       return {
-        protocolVersion: acp.PROTOCOL_VERSION,
+        protocolVersion: ("protocolVersion" in scenario ? scenario.protocolVersion : acp.PROTOCOL_VERSION) as acp.ProtocolVersion,
         agentCapabilities: {
           loadSession: !!scenario.loadSession,
           sessionCapabilities: { ...(scenario.resume ? { resume: {} } : {}), ...(scenario.list ? { list: {} } : {}) },
@@ -143,6 +146,11 @@ function main(): void {
       } else if ("usage" in step) await update({ sessionUpdate: "usage_update", used: step.usage.used, size: step.usage.size });
       else if ("commands" in step) await update({ sessionUpdate: "available_commands_update", availableCommands: step.commands });
       else if ("title" in step) await update({ sessionUpdate: "session_info_update", title: step.title });
+      else if ("raw" in step) process.stdout.write(step.raw + "\n");
+      else if ("elicit" in step) {
+        const requestedSchema = { type: "object", properties: step.elicit.properties } as acp.ElicitationSchema;
+        record({ answered: await client.request(acp.methods.client.elicitation.create, { mode: "form", sessionId, message: step.elicit.message, requestedSchema }) });
+      }
       else if ("waitCancel" in step) {
         await new Promise<void>((done) => (s.cancelled ? done() : (s.wake = done)));
         s.wake = undefined;

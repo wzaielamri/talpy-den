@@ -1,25 +1,29 @@
 // One coding agent's process: its command started on its machine (machine.ts runLine), here under setpriv
-// --pdeathsig TERM when it can (as gdbusMonitor.ts's gdbus is: it ends with the core even when that's killed; for a
-// host or a container that's the local ssh or engine), its stdout through a line filter into the ACP SDK's client
+// --pdeathsig TERM when it can (pdeathsig.ts: it ends with the core even when that's killed; for a host or a
+// container that's the local ssh or engine), its stdout through a line filter into the ACP SDK's client
 // connection, initialized (INIT_TIMEOUT_MS, FIRST_RUN_TIMEOUT_MS for a launch that may download first); then the
 // requests the caller sends through `agent`, the agent's own through the handlers, and how it ended.
 // - Its stderr is drained and never read. The log says only the agent's id, the machine, "started", "ended (…)" and
 //   counts: never what it printed, never a prompt or a reply.
-// - Text on stdout before its first JSON line (npx's notices, a banner) is skipped, up to NOISE_LINES lines or
-//   NOISE_BYTES; more is "not-acp" at once. One that printed only such text by the timeout, or ends having printed
-//   no JSON (an installer stub that says it isn't installed), is "not-acp" too, the first line it printed kept as
-//   `said` (for the UI only); one that printed nothing by then is "timeout". After the first JSON line a line that
-//   isn't JSON is dropped, and counted in the log at its end.
+// - Text on stdout before its first JSON-RPC message (npx's notices, a banner, a JSON logger's lines) is skipped, up
+//   to NOISE_LINES lines or NOISE_BYTES; more is "not-acp" at once. One that printed only such text by the timeout,
+//   or ends having sent no message (an installer stub that says it isn't installed), is "not-acp" too, the first line
+//   it printed kept as `said` (for the UI only); one that printed nothing by then is "timeout". One that answers
+//   initialize with an error, or with an ACP version other than PROTOCOL_VERSION, is "not-acp" as well. After the
+//   first message a line that isn't JSON is dropped, and counted in the log at its end.
+// - A command that isn't there, or can't be run, is "crashed" with a message that says so. A start can be canceled
+//   (deps.signal): "ended".
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind.
 // - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), else
 //   "crashed"; requests still waiting for an answer reject.
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { basename } from "node:path";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { basename, delimiter, isAbsolute, join } from "node:path";
 import { Readable, Transform, Writable, type TransformCallback } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Disposable } from "../../events";
-import { underPdeathsig } from "../../platform/linux/gdbusMonitor";
+import { onPath, underPdeathsig } from "../../platform/linux/pdeathsig";
 import { BUILD } from "../../protocol/version";
 import { shellQuote } from "../../shared/model";
 import { runLine, type Machine, type MachineDeps } from "./machine";
@@ -65,13 +69,23 @@ const START_FAILED: Record<ExitWhy, string> = {
   ended: "The agent exited before it was ready.",
   lost: "The connection was lost.",
 };
+const CANCELED = "The agent's start was canceled.";
+const notFound = (file: string) => `The command ${file} wasn't found.`;
+const notExecutable = (file: string) => `The command ${file} can't be run (not executable).`;
+// (the version only when it's a small number: never an agent's own text)
+const otherVersion = (v: unknown) =>
+  `This agent uses an ACP version Talpy Den doesn't support${Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) < 10000 ? ` (${v})` : ""}.`;
 
 // A start that failed: why, the command (shown: its words, never its environment) and said (the first line it
-// printed that wasn't JSON, ≤ 200 characters, or null), both for the UI only
+// printed that wasn't a message, ≤ 200 characters, or null), both for the UI only: neither is enumerable, so an
+// error logged or inspected whole never shows them
 export class AcpStartError extends Error {
-  constructor(readonly why: ExitWhy, readonly shown: string, readonly said: string | null, message = START_FAILED[why]) {
+  declare readonly shown: string;
+  declare readonly said: string | null;
+  constructor(readonly why: ExitWhy, shown: string, said: string | null, message = START_FAILED[why]) {
     super(message);
     this.name = "AcpStartError";
+    Object.defineProperties(this, { shown: { value: shown }, said: { value: said } });
   }
 }
 
@@ -93,27 +107,36 @@ export class AcpProcess implements Disposable {
   private grace?: NodeJS.Timeout;
   private readonly gone: Promise<void>; // it exited and its output was read (or PIPE_GRACE_MS passed)
 
-  /** The agent's process, started and initialized; else an AcpStartError once it's gone */
+  /** The agent's process, started and initialized; else an AcpStartError once it's gone. signal: cancels the start
+   * ("ended"), not the process once it has started (dispose ends that) */
   static async start(
     spec: ProcessSpec,
     handlers: ClientHandlers,
-    deps: MachineDeps & { log(m: string): void; initTimeoutMs?: number /* tests */ },
+    deps: MachineDeps & { log(m: string): void; signal?: AbortSignal; initTimeoutMs?: number /* tests */ },
   ): Promise<AcpProcess> {
     const who = `${spec.agentId} on ${spec.machine.kind === "here" ? "this computer" : spec.machine.ident}`;
     const shown = spec.argv.map(shellQuote).join(" ");
+    const failed = (why: ExitWhy, message?: string): AcpStartError => {
+      deps.log(`${who}: ended (${LOGGED[why]})`);
+      return new AcpStartError(why, shown, null, message);
+    };
+    if (deps.signal?.aborted) throw failed("ended", CANCELED);
     let line: Awaited<ReturnType<typeof runLine>>;
     try {
       line = await runLine(spec.machine, spec.argv, spec.env, deps);
     } catch (error) {
-      deps.log(`${who}: ended (${LOGGED.lost})`);
-      throw new AcpStartError("lost", shown, null, error instanceof Error ? error.message : String(error));
+      throw failed("lost", error instanceof Error ? error.message : String(error));
     }
+    if (deps.signal?.aborted) throw failed("ended", CANCELED);
+    const cant = cantRun(line.file, line.env.PATH ?? "");
+    if (cant) throw failed("crashed", cant);
     const p = new AcpProcess(spec, line, handlers, deps.log, who);
-    await p.initialize(deps.initTimeoutMs ?? (spec.firstRun ? FIRST_RUN_TIMEOUT_MS : INIT_TIMEOUT_MS), shown);
+    await p.initialize(deps.initTimeoutMs ?? (spec.firstRun ? FIRST_RUN_TIMEOUT_MS : INIT_TIMEOUT_MS), shown, deps.signal);
     return p;
   }
 
   private readonly child: ChildProcess;
+  private spawnError?: string; // (why it couldn't start, when it couldn't: a message)
 
   private constructor(
     readonly spec: ProcessSpec,
@@ -127,7 +150,13 @@ export class AcpProcess implements Disposable {
     const child = (this.child = spawn(file, args, { env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: false }));
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
-    child.on("error", () => undefined); // (it couldn't start: no status, and "close" follows; or a signal couldn't be sent)
+    // It couldn't start (no status, and "close" follows: cantRun said it could, but it went meanwhile), or a signal
+    // couldn't be sent
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      if (child.pid !== undefined) return;
+      if (error.code === "ENOENT") this.spawnError = notFound(line.file);
+      else if (error.code === "EACCES") this.spawnError = notExecutable(line.file);
+    });
     this.filter = new LineFilter(() => this.failStart?.("not-acp"));
     this.filter.on("error", () => undefined); // (the SDK's reading may end it so)
     child.stdout!.pipe(this.filter);
@@ -181,26 +210,30 @@ export class AcpProcess implements Disposable {
   private failStart?: (why: ExitWhy) => void;
   private startExit?: (ssh: boolean) => void;
 
-  private initialize(timeoutMs: number, shown: string): Promise<void> {
+  private initialize(timeoutMs: number, shown: string, signal: AbortSignal | undefined): Promise<void> {
     return new Promise((resolve, reject) => {
-      const fail = (why: ExitWhy): void => {
+      const fail = (why: ExitWhy, message?: string): void => {
         if (!this.starting || this.why) return;
         this.why = why;
         clearTimeout(timer);
+        signal?.removeEventListener("abort", canceled);
         this.stop();
         void this.gone.then(() => {
           this.starting = false;
           this.log(`${this.who}: ended (${LOGGED[why]})`);
-          reject(new AcpStartError(why, shown, this.filter.said));
+          reject(new AcpStartError(why, shown, this.filter.said, message));
         });
       };
       this.failStart = fail;
-      // Ended before it answered: one that printed no JSON and either printed something else or ended well isn't
-      // an ACP agent (an installer stub saying it isn't installed); else as any end
-      this.startExit = (ssh) => fail(!this.filter.seenJson && (this.filter.skipped > 0 || this.status?.code === 0) ? "not-acp" : this.endOf(ssh));
-      // No answer in time: one that printed only text that isn't JSON isn't an ACP agent; one that said nothing, or
-      // started to, is slow
-      const timer = setTimeout(() => fail(!this.filter.seenJson && this.filter.skipped > 0 ? "not-acp" : "timeout"), timeoutMs);
+      // Ended before it answered: one that sent no message and either printed something else or ended well isn't
+      // an ACP agent (an installer stub saying it isn't installed); else as any end (one that couldn't start: why)
+      this.startExit = (ssh) =>
+        !this.filter.seenMessage && (this.filter.skipped > 0 || this.status?.code === 0) ? fail("not-acp") : fail(this.endOf(ssh), this.spawnError);
+      // No answer in time: one that printed only text that isn't a message isn't an ACP agent; one that said
+      // nothing, or started to, is slow
+      const timer = setTimeout(() => fail(!this.filter.seenMessage && this.filter.skipped > 0 ? "not-acp" : "timeout"), timeoutMs);
+      const canceled = () => fail("ended", CANCELED);
+      signal?.addEventListener("abort", canceled, { once: true });
       this.agent
         .request(acp.methods.agent.initialize, {
           protocolVersion: acp.PROTOCOL_VERSION,
@@ -208,10 +241,14 @@ export class AcpProcess implements Disposable {
           clientCapabilities: CLIENT_CAPABILITIES,
         })
         .then(
-          (init) => {
+          (init: unknown) => {
             if (this.why) return;
+            // (the SDK hands its answer over as it came)
+            const version = init && typeof init === "object" ? (init as { protocolVersion?: unknown }).protocolVersion : undefined;
+            if (version !== acp.PROTOCOL_VERSION) return fail("not-acp", otherVersion(version));
             clearTimeout(timer);
-            this.initialized = init;
+            signal?.removeEventListener("abort", canceled);
+            this.initialized = init as acp.InitializeResponse;
             this.starting = false;
             this.failStart = this.startExit = undefined;
             const skipped = this.filter.skipped;
@@ -236,7 +273,7 @@ export class AcpProcess implements Disposable {
     const why = (this.why = this.ended ? "ended" : this.endOf(ssh));
     this.connection.close(new Error("The agent ended."));
     const dropped = this.filter.dropped;
-    this.log(`${this.who}: ended (${LOGGED[why]})${dropped ? `, ${dropped} line${dropped === 1 ? "" : "s"} that weren't JSON dropped` : ""}`);
+    this.log(`${this.who}: ended (${LOGGED[why]})${dropped === 1 ? ", 1 line that wasn't JSON dropped" : dropped ? `, ${dropped} lines that weren't JSON dropped` : ""}`);
     for (const cb of [...this.exits]) {
       try {
         cb(why);
@@ -263,6 +300,27 @@ export class AcpProcess implements Disposable {
   }
 }
 
+// Why file can't be run here (a message), or null: it isn't there (at its path, or on searchPath), or isn't an
+// executable file. (So setpriv, which would run it, never fails to: its own failure would look like the agent's.)
+function cantRun(file: string, searchPath: string): string | null {
+  if (!file.includes("/")) {
+    if (onPath(file, searchPath)) return null;
+    const there = searchPath.split(delimiter).some((dir) => isAbsolute(dir) && existsSync(join(dir, file)));
+    return there ? notExecutable(file) : notFound(file);
+  }
+  try {
+    if (!statSync(file).isFile()) return notExecutable(file);
+  } catch {
+    return notFound(file);
+  }
+  try {
+    accessSync(file, constants.X_OK);
+    return null;
+  } catch {
+    return notExecutable(file);
+  }
+}
+
 // p settled, or ms passed
 function within(p: Promise<unknown>, ms: number): Promise<void> {
   return new Promise((done) => {
@@ -274,29 +332,33 @@ function within(p: Promise<unknown>, ms: number): Promise<void> {
 
 const NL = 0x0a;
 
-/** An agent's stdout as the SDK reads it: its JSON lines (from their first `{`), and no other. Before the first,
- * lines that aren't JSON are skipped and counted (skipped), the first non-empty one kept (said); more than
- * NOISE_LINES of them or NOISE_BYTES calls tooNoisy, once, and nothing passes from then on. After the first, a line
- * that isn't JSON is dropped and counted (dropped). A line of only whitespace isn't counted as one (its bytes are,
- * before the first). No line is held: a JSON line passes as it comes, in pieces, and one that isn't is dropped as it
- * comes (said keeps at most SAID_BYTES). */
+/** An agent's stdout as the SDK reads it: its JSON lines (from their first `{`), and no other. Before its first
+ * JSON-RPC message (a line that is a JSON object with jsonrpc "2.0"), other lines (JSON ones too: a logger's) are
+ * skipped and counted (skipped), the first non-empty one kept (said); more than NOISE_LINES of them or NOISE_BYTES
+ * calls tooNoisy, once, and nothing passes from then on. After the first, a line that isn't JSON is dropped and
+ * counted (dropped). A line of only whitespace isn't counted as one (its bytes are, before the first). Only a line
+ * that may be the first message is held, up to NOISE_BYTES (it is one, whole, or it's text); after it a JSON line
+ * passes as it comes, in pieces, and one that isn't is dropped as it comes (said keeps at most SAID_BYTES). */
 export class LineFilter extends Transform {
-  seenJson = false;
+  seenMessage = false;
   skipped = 0;
   dropped = 0;
-  private bytes = 0; // (before the first JSON line)
+  private bytes = 0; // (before the first message)
   private failed = false;
-  private mode: "start" | "json" | "text" = "start"; // at a line's start (its leading whitespace), in a JSON line, in another
+  // at a line's start (its leading whitespace), in one that may be the first message, in a JSON line after it, in another
+  private mode: "start" | "maybe" | "json" | "text" = "start";
+  private maybe: Buffer[] = []; // (the line that may be the first message, as far as it came)
+  private maybeBytes = 0;
   private saidText: string | null = null;
-  private saidPart: Buffer[] = []; // (the first line that isn't JSON, as far as it came, up to SAID_BYTES)
+  private saidPart: Buffer[] = []; // (the first line that isn't a message, as far as it came, up to SAID_BYTES)
   private saidBytes = 0;
 
   constructor(private readonly tooNoisy: () => void) {
     super();
   }
 
-  /** The first non-empty line it printed that wasn't JSON (≤ SAID_CHARS, escapes and control characters left out),
-   * or null */
+  /** The first non-empty line it printed that wasn't a message (≤ SAID_CHARS, escapes and control characters left
+   * out), or null */
   get said(): string | null {
     return this.saidText ?? (this.saidPart.length ? cleaned(Buffer.concat(this.saidPart)) || null : null);
   }
@@ -308,37 +370,73 @@ export class LineFilter extends Transform {
         const b = chunk[i];
         if (b === NL || b === 0x20 || b === 0x09 || b === 0x0d) {
           i++;
-          if (!this.seenJson) this.counted(1);
+          if (!this.seenMessage) this.counted(1);
           continue;
         }
-        if (b === 0x7b /* { */) {
-          this.mode = "json";
-          this.seenJson = true;
-        } else {
-          this.mode = "text";
-          if (this.seenJson) this.dropped++;
-          else this.skipped++;
-        }
+        if (b === 0x7b /* { */) this.mode = this.seenMessage ? "json" : "maybe";
+        else this.textLine();
       }
       const nl = chunk.indexOf(NL, i);
       const end = nl < 0 ? chunk.length : nl + 1;
-      if (this.mode === "json") this.push(chunk.subarray(i, end));
-      else if (!this.seenJson) this.text(chunk.subarray(i, end));
-      if (nl >= 0) {
-        if (this.mode === "text") this.lineEnded();
-        this.mode = "start";
-      }
+      const part = chunk.subarray(i, end);
+      if (this.mode === "json") this.push(part);
+      else if (this.mode === "maybe") this.maybePart(part);
+      else if (!this.seenMessage) this.text(part);
+      if (nl >= 0 && !this.failed) this.lineEnd();
       i = end;
     }
     done();
   }
 
   override _flush(done: TransformCallback): void {
-    if (this.mode === "text") this.lineEnded();
+    if (!this.failed) this.lineEnd();
     done();
   }
 
-  // Part of a line before the first JSON line that isn't JSON: counted, and kept while it may be what it said
+  // A line that isn't a message starts
+  private textLine(): void {
+    this.mode = "text";
+    if (this.seenMessage) this.dropped++;
+    else this.skipped++;
+  }
+
+  // Part of a line that may be the first message: held, unless the line is longer than NOISE_BYTES (text, then)
+  private maybePart(part: Buffer): void {
+    if (this.maybeBytes + part.length <= NOISE_BYTES) {
+      this.maybe.push(part);
+      this.maybeBytes += part.length;
+      return;
+    }
+    const held = this.maybe;
+    this.maybe = [];
+    this.maybeBytes = 0;
+    this.textLine();
+    for (const p of [...held, part]) this.text(p);
+  }
+
+  private lineEnd(): void {
+    if (this.mode === "maybe") {
+      // The line that may have been the first message, whole: one passes; else it's text
+      const line = Buffer.concat(this.maybe);
+      this.maybe = [];
+      this.maybeBytes = 0;
+      if (isMessage(line)) {
+        this.seenMessage = true;
+        this.push(line);
+      } else {
+        this.textLine();
+        this.text(line);
+      }
+    }
+    if (this.mode === "text" && this.saidText === null && this.saidPart.length) {
+      this.saidText = cleaned(Buffer.concat(this.saidPart)) || null;
+      this.saidPart = [];
+      this.saidBytes = 0;
+    }
+    this.mode = "start";
+  }
+
+  // Part of a line before the first message that isn't one: counted, and kept while it may be what it said
   private text(part: Buffer): void {
     if (this.saidText === null && this.saidBytes < SAID_BYTES) {
       const kept = part.subarray(0, SAID_BYTES - this.saidBytes);
@@ -348,15 +446,7 @@ export class LineFilter extends Transform {
     this.counted(part.length);
   }
 
-  private lineEnded(): void {
-    if (this.saidText === null && this.saidPart.length) {
-      this.saidText = cleaned(Buffer.concat(this.saidPart)) || null;
-      this.saidPart = [];
-      this.saidBytes = 0;
-    }
-  }
-
-  // n more bytes before the first JSON line: too many of them, or of lines, and it's over
+  // n more bytes before the first message: too many of them, or of lines, and it's over
   private counted(n: number): void {
     this.bytes += n;
     if (this.failed || (this.bytes <= NOISE_BYTES && this.skipped <= NOISE_LINES)) return;
@@ -365,10 +455,22 @@ export class LineFilter extends Transform {
   }
 }
 
-// A line as text to show: terminal escapes and control characters left out, trimmed, at most SAID_CHARS (cut with …)
+// Whether line is a JSON-RPC message: a JSON object with jsonrpc "2.0"
+function isMessage(line: Buffer): boolean {
+  try {
+    const m: unknown = JSON.parse(line.toString("utf8"));
+    return !!m && typeof m === "object" && !Array.isArray(m) && (m as { jsonrpc?: unknown }).jsonrpc === "2.0";
+  } catch {
+    return false;
+  }
+}
+
+// A line as text to show: terminal escapes (OSC, such as a link's, and CSI, such as a colour's) and control
+// characters left out, trimmed, at most SAID_CHARS (cut with …)
 function cleaned(bytes: Buffer): string {
   const text = bytes
     .toString("utf8")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
     .trim();

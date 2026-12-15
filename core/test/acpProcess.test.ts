@@ -4,10 +4,11 @@
 
 import * as assert from "node:assert/strict";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { inspect } from "node:util";
 import * as acp from "@agentclientprotocol/sdk";
 import { HERE, machineOf, type Machine, type MachineDeps } from "../src/agents/acp/machine";
 import {
@@ -50,10 +51,11 @@ function scenario(s: Omit<FakeScenario, "record">): Written {
   return { file, record };
 }
 
-// What the fake recorded: its pid, and each message it got, as it came
-function recordOf(file: string): { pid: number; got: Record<string, any>[] } {
+// What the fake recorded: its pid, each message it got, as it came, and each answer to a form it sent
+function recordOf(file: string): { pid: number; got: Record<string, any>[]; answered: unknown[] } {
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  return { pid: lines.find((l) => "pid" in l)?.pid, got: lines.filter((l) => "got" in l).map((l) => l.got) };
+  const of = (key: string) => lines.filter((l) => key in l).map((l) => l[key]);
+  return { pid: lines.find((l) => "pid" in l)?.pid, got: of("got"), answered: of("answered") };
 }
 
 function alive(pid: number): boolean {
@@ -69,8 +71,8 @@ function spec(w: Written, machine: Machine = HERE): ProcessSpec {
   return { machine, agentId: "fake", argv: [process.execPath, FAKE], env: { FAKE_ACP_SCENARIO: w.file } };
 }
 
-function deps(log: string[], initTimeoutMs?: number, backendJson: MachineDeps["backendJson"] = async () => null) {
-  return { env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson, log: (m: string) => void log.push(m), initTimeoutMs };
+function deps(log: string[], initTimeoutMs?: number, backendJson: MachineDeps["backendJson"] = async () => null, signal?: AbortSignal) {
+  return { env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson, log: (m: string) => void log.push(m), initTimeoutMs, signal };
 }
 
 function handlers(over: Partial<ClientHandlers> = {}): ClientHandlers {
@@ -167,9 +169,9 @@ test("more than NOISE_BYTES before its first message: not ACP; what it said is c
 test("no JSON at all: not ACP at the timeout, and the process is gone", async () => {
   const w = scenario({ banner: ["Usage: some-tool [options]", "", "  --help  this help"], noJson: true, turns: [[]] });
   const t0 = Date.now();
-  const e = await startError(spec(w), deps([], 500));
+  const e = await startError(spec(w), deps([], 3000)); // (its banner comes well within it, even on a busy machine)
   assert.equal(e.why, "not-acp");
-  assert.ok(Date.now() - t0 >= 450, "at the timeout");
+  assert.ok(Date.now() - t0 >= 2950, "at the timeout");
   assert.equal(e.said, "Usage: some-tool [options]");
   assert.equal(alive(recordOf(w.record).pid), false);
 });
@@ -183,15 +185,90 @@ test("an installer stub on PATH: not ACP, what it said is shown, and never logge
   assert.equal(e.said, STUB);
   assert.deepEqual(log, ["fake on this computer: ended (not ACP)"]);
   assert.ok(!log.some((l) => l.includes("Copilot")));
+  // (nor in the error logged or inspected whole: said and shown aren't enumerable)
+  assert.ok(!inspect(e).includes("Copilot"), inspect(e));
+  assert.ok(!inspect(e).includes(FAKE));
+  assert.ok(!JSON.stringify(e).includes("Copilot"));
+  assert.deepEqual(Object.keys(e).sort(), ["name", "why"]);
+});
+
+test("JSON before its first message that isn't JSON-RPC (a logger's) is skipped too; a logger that never says more isn't ACP", async () => {
+  const LOGGED = '{"level":"info","msg":"starting up"}';
+  const log: string[] = [];
+  const p = await start(spec(scenario({ banner: [LOGGED, "a plain line", "[1, 2]"], turns: [[]] })), handlers(), deps(log));
+  assert.equal(p.init.protocolVersion, acp.PROTOCOL_VERSION);
+  assert.deepEqual(log, ["fake on this computer: started (3 lines before its first message skipped)"]);
+
+  const e = await startError(spec(scenario({ banner: [LOGGED, '{"level":"info","msg":"ready"}'], noJson: true, exitCode: 0, turns: [[]] })), deps([], 20000));
+  assert.equal(e.why, "not-acp");
+  assert.equal(e.said, LOGGED);
+});
+
+test("an agent that answers another ACP version, or none: not ACP, and the process is gone", async () => {
+  const cases: [unknown, string][] = [
+    [2, "This agent uses an ACP version Talpy Den doesn't support (2)."],
+    [null, "This agent uses an ACP version Talpy Den doesn't support."],
+    ["v2 <b>beta</b>", "This agent uses an ACP version Talpy Den doesn't support."], // (its own text never in the message)
+  ];
+  for (const [protocolVersion, message] of cases) {
+    const w = scenario({ protocolVersion, turns: [[]] });
+    const log: string[] = [];
+    const e = await startError(spec(w), deps(log, 20000));
+    assert.equal(e.why, "not-acp");
+    assert.equal(e.message, message);
+    assert.equal(alive(recordOf(w.record).pid), false);
+    assert.deepEqual(log, ["fake on this computer: ended (not ACP)"]);
+  }
+});
+
+test("a command that isn't there, or can't be run: crashed, saying so", async () => {
+  const missing = join(root, "no-such-agent");
+  const plain = join(root, "not-executable-agent");
+  writeFileSync(plain, "#!/bin/sh\n", { mode: 0o644 });
+  const cases: [string[], string][] = [
+    [[missing, "--acp"], `The command ${missing} wasn't found.`],
+    [[plain, "--acp"], `The command ${plain} can't be run (not executable).`],
+    [["talpy-den-no-such-agent", "acp"], "The command talpy-den-no-such-agent wasn't found."],
+  ];
+  for (const [argv, message] of cases) {
+    const log: string[] = [];
+    const e = await startError({ machine: HERE, agentId: "fake", argv, env: {} }, deps(log));
+    assert.equal(e.why, "crashed");
+    assert.equal(e.message, message);
+    assert.equal(e.said, null);
+    assert.deepEqual(log, ["fake on this computer: ended (crashed)"]);
+  }
+});
+
+test("a start canceled (its signal aborted): ended, and the process is gone", async () => {
+  const w = scenario({ initDelayMs: 20000, turns: [[]] });
+  const log: string[] = [];
+  const stop = new AbortController();
+  const starting = startError(spec(w), deps(log, 20000, undefined, stop.signal));
+  await until(() => existsSync(w.record) && recordOf(w.record).got.some((m) => m.method === "initialize"));
+  stop.abort();
+  const e = await starting;
+  assert.equal(e.why, "ended");
+  assert.equal(e.message, "The agent's start was canceled.");
+  assert.equal(alive(recordOf(w.record).pid), false);
+  assert.deepEqual(log, ["fake on this computer: ended (ended)"]);
+
+  // one canceled before it began: nothing started at all
+  const before = scenario({ turns: [[]] });
+  const e2 = await startError(spec(before), deps([], 20000, undefined, AbortSignal.abort()));
+  assert.equal(e2.why, "ended");
+  assert.equal(existsSync(before.record), false);
 });
 
 test("an agent that doesn't answer in time: timeout, and the process is gone", async () => {
   const w = scenario({ initDelayMs: 20000, turns: [[]] });
   const log: string[] = [];
-  const e = await startError(spec(w), deps(log, 500));
+  const e = await startError(spec(w), deps(log, 2000)); // (it starts well within it, even on a busy machine)
   assert.equal(e.why, "timeout");
   assert.equal(e.said, null);
-  assert.equal(alive(recordOf(w.record).pid), false);
+  const { pid } = recordOf(w.record);
+  assert.equal(typeof pid, "number");
+  assert.equal(alive(pid), false);
   assert.deepEqual(log, ["fake on this computer: ended (timeout)"]);
 });
 
@@ -224,6 +301,36 @@ test("dispose: ended, the process gone, a request in flight rejects", async () =
   assert.equal(alive(recordOf(w.record).pid), false);
   p.dispose();
   assert.deepEqual(log, ["fake on this computer: started", "fake on this computer: ended (ended)"]);
+});
+
+test("lines on stdout that aren't JSON after its first message are dropped, and counted in the log at its end", async () => {
+  for (const n of [1, 2]) {
+    const raw = Array.from({ length: n }, (_, i) => ({ raw: `debug: step ${i}` }));
+    const log: string[] = [];
+    const updates: acp.SessionNotification[] = [];
+    const p = await start(spec(scenario({ turns: [[...raw, { say: "Done" }]] })), handlers({ update: (u) => void updates.push(u) }), deps(log));
+    const exit = exitOf(p);
+    const { sessionId } = await p.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [] });
+    assert.equal((await p.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "Go" }] })).stopReason, "end_turn");
+    assert.equal(updates.length, 1);
+    p.dispose();
+    assert.equal(await exit, "ended");
+    assert.deepEqual(log, ["fake on this computer: started", `fake on this computer: ended (ended), ${n === 1 ? "1 line that wasn't" : "2 lines that weren't"} JSON dropped`]);
+  }
+});
+
+test("a form the agent asks for (elicitation) goes to the handler, and its answer back", async () => {
+  const w = scenario({ turns: [[{ elicit: { message: "Name the branch", properties: { branch: { type: "string", title: "Branch" } } } }, { stop: "end_turn" }]] });
+  const forms: acp.CreateElicitationRequest[] = [];
+  const p = await start(spec(w), handlers({
+    elicitation: async (r) => (forms.push(r), { action: "accept", content: { branch: "fix-1" } }),
+  }), deps([]));
+  const { sessionId } = await p.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [] });
+  assert.equal((await p.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "Go" }] })).stopReason, "end_turn");
+  assert.equal(forms.length, 1);
+  assert.equal(forms[0].message, "Name the branch");
+  assert.equal(forms[0].mode, "form");
+  assert.deepEqual(recordOf(w.record).answered, [{ action: "accept", content: { branch: "fix-1" } }]);
 });
 
 test("one that SIGTERM doesn't end gets SIGKILL after KILL_AFTER_MS", async () => {
@@ -297,7 +404,7 @@ test("the filter: a JSON line split across chunks passes whole; text before it i
     "an unfinished line",
   ]);
   assert.equal(out, '{"jsonrpc":"2.0","id":1,"result":{"text":"a\\nb"}}\n{"jsonrpc":"2.0","method":"x"}\r\n');
-  assert.equal(f.seenJson, true);
+  assert.equal(f.seenMessage, true);
   assert.equal(f.skipped, 2);
   assert.equal(f.dropped, 2); // ("a debug line", and the unfinished last one)
   assert.equal(f.said, "npm warn one");
@@ -316,15 +423,51 @@ test("the filter: a very long line before any JSON fails at NOISE_BYTES, and not
   await once(f, "end");
   assert.equal(noisy, 1);
   assert.equal(out.length, 0);
-  assert.equal(f.seenJson, false);
+  assert.equal(f.seenMessage, false);
   assert.equal(f.said, "a".repeat(199) + "…");
+});
+
+test("the filter: before the first message, a line is it only if it's a JSON-RPC object; JSON that isn't is skipped", async () => {
+  const { f, out, noisy } = await filtered([
+    '{"level":"info","msg":"starting"}\n',
+    "[1,2]\n",
+    "{not json at all\n",
+    '{"jsonrpc":"2.0","id":1,',
+    '"result":{}}\n',
+    '{"level":"debug"}\n', // (after it: JSON passes as it comes, for the SDK to judge)
+  ]);
+  assert.equal(out, '{"jsonrpc":"2.0","id":1,"result":{}}\n{"level":"debug"}\n');
+  assert.equal(f.seenMessage, true);
+  assert.equal(f.skipped, 3);
+  assert.equal(f.said, '{"level":"info","msg":"starting"}');
+  assert.equal(noisy, 0);
+});
+
+test("the filter: a line that may be the first message is held only up to NOISE_BYTES", async () => {
+  let noisy = 0;
+  const f = new LineFilter(() => void noisy++);
+  const out: Buffer[] = [];
+  f.on("data", (b: Buffer) => void out.push(b));
+  f.write('{"jsonrpc":"2.0","id":1,"result":{"text":"');
+  for (let i = 0; i < 16; i++) f.write(Buffer.alloc(64 * 1024, "a")); // (1 MB, no newline)
+  f.write('"}}\n');
+  f.end();
+  await once(f, "end");
+  assert.equal(noisy, 1);
+  assert.equal(out.length, 0);
+  assert.equal(f.seenMessage, false);
+});
+
+test("the filter: what it said leaves out terminal escapes (a link's, a colour's)", async () => {
+  const { f } = await filtered(["\u001b]8;;https://example.com/install\u0007\u001b[1mInstall it\u001b[0m\u001b]8;;\u001b\\ first\n"]);
+  assert.equal(f.said, "Install it first");
 });
 
 test("the filter: more than NOISE_LINES lines before any JSON fail once", async () => {
   const { f, out, noisy } = await filtered([Array.from({ length: NOISE_LINES + 1 }, (_, i) => `line ${i}\n`).join(""), '{"id":1}\n']);
   assert.equal(noisy, 1);
   assert.equal(out, "");
-  assert.equal(f.seenJson, false);
+  assert.equal(f.seenMessage, false);
 });
 
 // (real time)
