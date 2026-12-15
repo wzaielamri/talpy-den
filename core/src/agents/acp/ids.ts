@@ -1,0 +1,29 @@
+// A coding agent's chats as Talpy Den names them. An agent's session id is its own and can hold anything ("sess/1:2 x",
+// 200 characters); Talpy Den's chat id goes into page routes, messages and links, so it's the session id only when
+// that is already safe (CHAT_ID), else "x" and the first 40 hex digits of the id's SHA-256: the same at every call and
+// in every process, and distinct in practice. A chat's row key (Session.key) names its machine, agent and session; its
+// profile dir (Session.profileDir) is its agent's id, as an account's folder is for Claude's chats.
+
+import { createHash } from "node:crypto";
+import type { AcpAgentId } from "../../agents";
+import { machineKey, type Machine } from "./machine";
+
+// dashboardPages.ts's CHAT_ID, which checks the chat ids pages send (a test keeps the two equal: importing that file
+// here would bring the dashboard into every module of the ACP host)
+export const CHAT_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** The session id when it's safe in a route (CHAT_ID), else "x" + the first 40 hex digits of its SHA-256 */
+export function chatIdOf(sessionId: string): string {
+  if (CHAT_ID.test(sessionId)) return sessionId;
+  return "x" + createHash("sha256").update(sessionId, "utf8").digest("hex").slice(0, 40);
+}
+
+/** "acp:gemini": the Session.profileDir of every chat of that agent */
+export function profileDirOf(agent: AcpAgentId): string {
+  return agent;
+}
+
+/** `acp|${machineKey}|${agent}|${sessionId}`: a chat's Session.key */
+export function chatKeyOf(machine: Machine, agent: AcpAgentId, sessionId: string): string {
+  return `acp|${machineKey(machine)}|${agent}|${sessionId}`;
+}
