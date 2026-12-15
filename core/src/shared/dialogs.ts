@@ -47,7 +47,8 @@ export type DialogHostMessage =
   // version's items); an input's problem with the value typed last (null: none); the folder a New chat dialog's
   // Choose a folder… picked (dialogChoose)
   | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
-      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: string }
+      buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: string;
+      form?: NewChatForm } // (form: a New chat dialog's, newer: its other agents found)
   | { type: "dialogClose"; id: number };
 
 // page -> core

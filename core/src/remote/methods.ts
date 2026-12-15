@@ -71,8 +71,9 @@ export interface ToWindow {
   // id: what input.validate names it by while it's open; validates: the caller gave validateInput
   "host.input": { p: { id: number; options: Omit<InputOptions, "validateInput">; validates: boolean }; r: string | null };
   "host.choose": { p: { options: ChooseOptions }; r: string[] | null };
-  // the app's New chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went
-  "host.newChat": { p: { form: NewChatForm }; r: NewChatAnswer | null };
+  // the app's New chat dialog: the page's answer (the core checks it: shared/newChat.ts answerOf), null when it went;
+  // id: what host.newChatForm names it by (a newer form told while it's open)
+  "host.newChat": { p: { form: NewChatForm; id?: number }; r: NewChatAnswer | null };
   "host.saveTo": { p: { options: SaveOptions }; r: string | null };
   "host.clipboard.read": { p: Record<string, never>; r: string };
   "host.clipboard.write": { p: { text: string }; r: void };
@@ -108,6 +109,8 @@ export interface WindowEvents {
   // a task running in the core: shown from host.progress till host.progressEnd of its id
   "host.progress": { id: number; where: "window" | "notification"; title: string };
   "host.progressEnd": { id: number };
+  // a newer form for the New chat dialog of that id (host.newChat's), while it's open
+  "host.newChatForm": { id: number; form: NewChatForm };
   "host.log": { level: LogLevel; text: string };
   // A pick list the core made (id: the core's number for it), and what it set on it: version comes with items
   // (each set of items is a version, counted up from 1) and with active and selected, which are indices into

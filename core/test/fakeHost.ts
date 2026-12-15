@@ -3,7 +3,7 @@
 
 import { Emitter } from "../src/events";
 import type {
-  ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, NoticeAnswer, NoticeRequest, PickButton, PickItem, PickOptions,
+  ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, NewChatForms, NoticeAnswer, NoticeRequest, PickButton, PickItem, PickOptions,
   QuickPick, QuickPickOptions, SaveOptions, SettingScope, WindowFolder,
 } from "../src/host";
 import type { ClientKind } from "../src/protocol/hello";
@@ -99,8 +99,9 @@ export class FakeHost implements HostServices {
     // the core's)
     input?: (o: InputOptions) => string | undefined | Promise<string | undefined>;
     choose?: (o: ChooseOptions) => string[] | undefined;
-    // the New chat dialog's answer, as its page gives it (undefined: its page went)
-    newChat?: (form: NewChatForm) => NewChatAnswer | undefined;
+    // the New chat dialog's answer, as its page gives it (undefined: its page went); later: its newer forms, as the
+    // dialog would show them (the last one: later.last)
+    newChat?: (form: NewChatForm, later?: NewChatForms) => NewChatAnswer | undefined | Promise<NewChatAnswer | undefined>;
     saveTo?: (o: SaveOptions) => string | undefined;
     // (a FakeHost with notices) a notice's answer: an action's index, a reply's text, or null
     notice?: (n: NoticeRequest) => NoticeAnswer | Promise<NoticeAnswer>;
@@ -230,9 +231,9 @@ export class FakeHost implements HostServices {
     return this.answer.choose?.(options);
   }
 
-  async newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
-    this.recorded.newChats.push(form);
-    return this.answer.newChat?.(form);
+  async newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
+    this.recorded.newChats.push(later?.last ?? form);
+    return this.answer.newChat?.(later?.last ?? form, later);
   }
 
   async saveTo(options: SaveOptions): Promise<string | undefined> {

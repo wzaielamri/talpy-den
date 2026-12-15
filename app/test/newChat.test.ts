@@ -186,6 +186,21 @@ test("at 380 px it and its menus stay in the window", skip, async () => {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
 });
 
+// Agents found while it's open (a newer form): the Agent menu comes, what's typed and picked stays
+test("agents found while it's open: the Agent menu comes, the task typed and the folder picked stay", skip, async () => {
+  await load("");
+  assert.equal(await page.locator('[data-menu="agent"]').count(), 0, "Claude alone: no Agent menu");
+  await page.locator(".nc-task").fill("Fix the flaky test");
+  await page.locator('[data-menu="folder"]').click();
+  await page.locator(".nc-menu-row", { hasText: "~/projects/api" }).click();
+  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("agents=1"));
+  await page.locator('[data-menu="agent"]').waitFor();
+  assert.deepEqual([await page.locator('[data-menu="agent"] .nc-text').textContent(), await page.locator(".nc-task").inputValue(),
+    await page.locator(".nc-select .nc-text").textContent()], ["Claude", "Fix the flaky test", "~/projects/api"]);
+  await page.locator('[data-menu="agent"]').click();
+  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["Claude", "Gemini CLI", "goose", "Qwen Code"]);
+});
+
 test("another agent: the Agent menu (one found nowhere greyed, why), its machines in the account's place, Talpy Chat alone; Sign In…", skip, async () => {
   await load("agents=1");
   const order: string[] = [];

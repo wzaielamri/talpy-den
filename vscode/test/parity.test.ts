@@ -470,10 +470,17 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   await rec.quiet();
   rec.record("Find Chat: Escape");
 
-  // New Chat: its pick or folder dialog, cancelled (the stub's answer: none)
+  // New Chat: its pick or folder dialog, cancelled (the stub's answer: none). Another coding agent installed where the
+  // test runs (one of the featured ones) shows the Agent step first, once it's been looked for (New Chat… looks as it
+  // opens): Escape there, Claude in it below
+  const agentStep = (from: number) =>
+    rec.quickPicks().slice(from).find((q) => q.visible && q.placeholder === "New chat with which agent?");
   const before = stub.calls.length;
+  const picksBefore = rec.quickPicks().length;
   run("talpyDen.newChat");
-  assert.ok(await until(() => asked("showQuickPick", before).length + asked("showOpenDialog", before).length > 0, 20000), "New Chat asks");
+  assert.ok(await until(() => asked("showQuickPick", before).length + asked("showOpenDialog", before).length > 0 || !!agentStep(picksBefore), 20000),
+    "New Chat asks");
+  agentStep(picksBefore)?.hide();
   await rec.quiet();
   rec.record("New Chat cancelled");
 
@@ -487,8 +494,16 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   stub.answers.set("showOpenDialog", () => [vscode.Uri.file(environment.home)]);
   try {
     const opened = stub.calls.length;
+    const picksAt = rec.quickPicks().length;
     run("talpyDen.newChat");
-    assert.ok(await until(() => asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0, 20000), "its terminal");
+    const claudeFirst = () => {
+      const step = agentStep(picksAt);
+      const claude = step?.items.find((i) => i.label === "Claude");
+      if (!step || !claude) return;
+      step.select([claude]);
+      step.accept();
+    };
+    assert.ok(await until(() => (claudeFirst(), asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0), 20000), "its terminal");
     await rec.quiet();
     rec.record("New Chat in a terminal");
   } finally {

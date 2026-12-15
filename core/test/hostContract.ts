@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { helperEnv } from "../src/agents/claudeCode/backend";
-import type { ChooseOptions, HostServices, PickButton, PickItem, SaveOptions, WindowFolder } from "../src/host";
+import { Emitter } from "../src/events";
+import type { ChooseOptions, HostServices, NewChatForms, PickButton, PickItem, SaveOptions, WindowFolder } from "../src/host";
 import type { NewChatAnswer, NewChatForm } from "../src/shared/newChat";
 import type { FakeHost } from "./fakeHost";
 
@@ -121,7 +122,7 @@ export function hostContract(label: string, make: MakeHostWorld): void {
 
     // The app's New chat dialog: the form goes as it is, the page's answer comes back as it gave it (the core checks it)
     test("newChatDialog shows the form and returns the page's answer, undefined when its page went", async () => {
-      const { host, fake } = make();
+      const { host, fake, settle } = make();
       const form: NewChatForm = {
         title: "New chat", plan: false, task: "", taskHint: "What should Claude do? (optional)",
         accounts: [{ label: "work · Team", where: "", machine: "This computer", folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }],
@@ -137,6 +138,23 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       assert.deepEqual(fake.recorded.newChats, [form]);
       fake.answer.newChat = () => undefined;
       assert.equal(await host.newChatDialog?.(form), undefined, "gone");
+
+      // a newer form while it's open (other agents found): the window's dialog has the last one, and each newer one
+      const later = new Emitter<NewChatForm>();
+      const forms = { last: { ...form, task: "first" }, onDidChange: later.event };
+      let seen: NewChatForms | undefined;
+      let answered = (_: NewChatAnswer | undefined) => {};
+      fake.answer.newChat = (_f, l) => ((seen = l), new Promise((done) => (answered = done)));
+      const asking = host.newChatDialog?.(form, forms);
+      await settle();
+      assert.equal(seen?.last.task, "first", "the last one as it opens");
+      const heard: string[] = [];
+      seen!.onDidChange((f) => heard.push(f.task));
+      later.fire((forms.last = { ...form, task: "second" }));
+      await settle();
+      assert.deepEqual([heard, seen!.last.task], [["second"], "second"]);
+      answered(answer);
+      assert.deepEqual(await asking, answer);
     });
 
     test("saveTo returns the path picked, undefined on Escape", async () => {

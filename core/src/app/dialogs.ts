@@ -22,7 +22,7 @@
 // - No timeouts: a dialog may stay open for hours.
 
 import { type Disposable, Emitter, type Event } from "../events";
-import type { HostServices, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick, QuickPickOptions } from "../host";
+import type { HostServices, InputOptions, MessageLevel, MessageOptions, NewChatForms, PickButton, PickItem, PickOptions, QuickPick, QuickPickOptions } from "../host";
 import { KEPT_VERSIONS } from "../remote/methods";
 import type { Dialog, DialogButton, DialogHostMessage, DialogItem, DialogPageMessage } from "../shared/dialogs";
 import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
@@ -152,15 +152,18 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
 
   // The New chat dialog (shared/newChat.ts), over the page as a modal message is: its answer as the page gave it (the
   // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a folder… asks choose (the app's
-  // folder dialog, while the dialog stays), and the folder picked is told back (dialogUpdate's chosen)
-  async newChat(form: NewChatForm, choose: () => Promise<string | undefined>): Promise<NewChatAnswer | undefined> {
-    const answer = await this.ask<NewChatAnswer>(true, (id) => ({ kind: "newChat", id, form }), (m, done, page, open) => {
+  // folder dialog, while the dialog stays), and the folder picked is told back (dialogUpdate's chosen). later: the form
+  // shown is its last as the dialog shows, and each newer one is told (dialogUpdate's form)
+  async newChat(form: NewChatForm, choose: () => Promise<string | undefined>, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
+    const answer = await this.ask<NewChatAnswer>(true, (id) => ({ kind: "newChat", id, form: later?.last ?? form }), (m, done, page, open) => {
       if (m.type === "dialogChoose") {
         void choose().then((chosen) => {
           if (chosen && open()) page.post({ type: "dialogUpdate", id: m.id, chosen });
         }, () => undefined);
       } else if (m.type === "dialogAnswer") done(m.newChat && typeof m.newChat === "object" ? m.newChat : undefined);
-    });
+    }, later && ((page, id, open) => later.onDidChange((f) => {
+      if (open()) page.post({ type: "dialogUpdate", id, form: f });
+    })));
     return answer ?? undefined;
   }
 
@@ -221,8 +224,10 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   // A dialog shown on the page its place is (none: undefined at once), resolved by what hear makes of the page's
   // messages for it (done), or as dismissed when the page closes or this is disposed. Resolved by an answer: the
   // page is told to close it (a box an input's Enter left open waits for that)
+  // (watch: what else it listens to while it's open, from when it's posted)
   private async ask<R>(modal: boolean, dialog: (id: number) => Dialog,
-                       hear: (m: DialogPageMessage, done: (r: R | undefined) => void, page: DialogTarget, open: () => boolean) => void): Promise<R | undefined> {
+                       hear: (m: DialogPageMessage, done: (r: R | undefined) => void, page: DialogTarget, open: () => boolean) => void,
+                       watch?: (page: DialogTarget, id: number, open: () => boolean) => Disposable): Promise<R | undefined> {
     if (this.disposed) return undefined;
     let page: DialogTarget | undefined;
     try {
@@ -253,6 +258,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
       const shown = dialog(id);
       if ((shown.kind === "message" && shown.modal) || shown.kind === "newChat") this.modals.set(id, shownOn);
       shownOn.post({ type: "dialog", dialog: shown });
+      if (watch && open()) listening.push(watch(shownOn, id, open));
     });
   }
 }

@@ -13,7 +13,8 @@
   Reply… sends there too.
 - Talpy Chat works with other agents: their replies, steps, diffs, plans, / commands, model and mode pickers, and their
   permission prompts with their own choices.
-- New chat can start a chat with any agent you've added, here or on a host.
+- New chat can start a chat with another coding agent, here or on a host: any you've added, else the ones it finds
+  installed.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 
 ### Fixed

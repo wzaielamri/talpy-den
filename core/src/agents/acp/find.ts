@@ -27,15 +27,14 @@ const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 
 // per machine (machineKey): when it was searched, for which commands, and what it found (command -> path)
 const kept = new Map<string, { at: number; bins: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
+// per machine: its last answer (foundKept), kept while a newer search runs and after one that failed
+const answered = new Map<string, { at: number; bins: ReadonlySet<string>; paths: ReadonlyMap<string, string> }>();
 
 /** The agents of `agents` installed on m (kept 10 minutes per machine, and used for any of the commands searched
  * then: the Agents page's list, then a start of one, is one search; two asking at once share it). A host or a
  * container that can't be asked rejects, with remote.py's message, and isn't kept. */
 export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps): Promise<Found[]> {
-  const wanted = agents.flatMap((a) => {
-    const own = ownCommand(a);
-    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }] : [];
-  });
+  const wanted = commandsOf(agents);
   const bins = [...new Set(wanted.map((w) => w.bin))].sort();
   const key = machineKey(m);
   const was = kept.get(key);
@@ -44,12 +43,34 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
     const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps);
     const mine = { at: Date.now(), bins: new Set(bins), found };
     kept.set(key, mine);
-    found.catch(() => {
+    found.then((paths) => {
+      if (kept.get(key) === mine) answered.set(key, { at: mine.at, bins: mine.bins, paths });
+    }, () => {
       if (kept.get(key) === mine) kept.delete(key);
     });
     entry = mine;
   }
-  const paths = await entry.found;
+  return foundIn(wanted, await entry.found);
+}
+
+/** What the last search on m found of agents, without searching (the answer may be older than 10 minutes: fresh
+ * false), or undefined when none searched for all their commands has answered yet */
+export function foundKept(m: Machine, agents: readonly RegistryAgent[]): { found: Found[]; fresh: boolean } | undefined {
+  const wanted = commandsOf(agents);
+  const last = answered.get(machineKey(m));
+  if (!last || !wanted.every((w) => last.bins.has(w.bin))) return undefined;
+  return { found: foundIn(wanted, last.paths), fresh: Date.now() - last.at < KEPT_MS };
+}
+
+// Each of agents' own command, where it has one remote.py takes
+function commandsOf(agents: readonly RegistryAgent[]): { agentId: string; bin: string }[] {
+  return agents.flatMap((a) => {
+    const own = ownCommand(a);
+    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }] : [];
+  });
+}
+
+function foundIn(wanted: readonly { agentId: string; bin: string }[], paths: ReadonlyMap<string, string>): Found[] {
   return wanted.flatMap((w) => {
     const path = paths.get(w.bin);
     return path ? [{ ...w, path }] : [];
@@ -58,8 +79,13 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
 
 /** Forget what was found on m (every machine without one): the next findAgents searches again */
 export function forgetFound(m?: Machine): void {
-  if (m) kept.delete(machineKey(m));
-  else kept.clear();
+  if (m) {
+    kept.delete(machineKey(m));
+    answered.delete(machineKey(m));
+  } else {
+    kept.clear();
+    answered.clear();
+  }
 }
 
 // Each command's first runnable file in PATH's folders (absolute ones: an empty or relative entry would be this

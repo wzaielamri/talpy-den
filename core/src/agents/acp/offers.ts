@@ -1,0 +1,167 @@
+// New Chat…'s other coding agents: which of them can start a chat on which machine ("" this computer, else an SSH host
+// or a container), looked for as New Chat… opens (never before) and told as each machine answers. What the last search
+// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those you
+// added (talpyDen.agents), each listed on every machine, why not where it can't start; none added: the featured ones,
+// each only where it's found. An offer keeps its place in the list once it's there (a page's answer names it by its
+// place): those found later come after.
+
+import { registryIdOf, type AcpAgentId } from "../../agents";
+import { Emitter } from "../../events";
+import { hostLabel, hostWhere } from "../../shared/model";
+import { SIGN_IN_FIRST } from "../../shared/newChat";
+import { agentInfo } from "../info";
+import { findAgents, foundKept, type Found } from "./find";
+import { machineOf, type Machine, type MachineDeps } from "./machine";
+import { FEATURED, registryAgent, type RegistryAgent } from "./registry";
+
+// An agent on a machine as New Chat… offers it: ready to start there, or why not (SIGN_IN_FIRST: Sign In… offered
+// there); looking: that machine hasn't answered yet; found: its own command there
+export interface AgentOffer {
+  agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; why: string; looking: boolean; found?: Found;
+}
+
+// How an agent stands across the machines: ready on one; else asks for a sign-in on one; else still looked for; else
+// found nowhere
+export type AgentState = "ready" | "signIn" | "looking" | "missing";
+
+export interface SearchDeps extends MachineDeps {
+  // whether the agent said it isn't signed in there (the agents' host, if it's made: never made for this)
+  signedOut(m: Machine, agent: AcpAgentId): boolean;
+}
+
+/** The agents New Chat… offers: those of ids (talpyDen.agents) the registry has, each once, listed on every machine;
+ * none: the featured ones, listed only where found. also: an agent's group's (its +), listed too */
+export function offeredAgents(ids: readonly string[], also?: AcpAgentId): { agents: AcpAgentId[]; listed: Set<AcpAgentId> } {
+  const added = [...new Set(ids.filter((id) => !!registryAgent(id)).map((id) => `acp:${id}` as AcpAgentId))];
+  const agents = added.length ? added : FEATURED.filter((id) => !!registryAgent(id)).map((id) => `acp:${id}` as AcpAgentId);
+  const listed = new Set(added);
+  if (also && registryAgent(registryIdOf(also))) {
+    if (!agents.includes(also)) agents.push(also);
+    listed.add(also);
+  }
+  return { agents, listed };
+}
+
+// One search of New Chat…'s: each machine's last answer at once, then each one's own as it comes (onDidChange); stop():
+// told nothing more (the searches run on, their answers kept for the next one)
+export class AgentSearch {
+  private readonly known: { agent: AcpAgentId; a: RegistryAgent; name: string; icon: string | null }[];
+  private readonly answers = new Map<string, Found[] | null>(); // (machine -> found there; null: it didn't answer)
+  private readonly asking = new Set<string>(); // (machines searched now)
+  private readonly order: { k: number; machine: string }[] = []; // (the offers listed: an agent of known, a machine)
+  private readonly changed = new Emitter<void>();
+  readonly onDidChange = this.changed.event;
+  private stopped = false;
+
+  constructor(agents: readonly AcpAgentId[], private readonly listed: ReadonlySet<AcpAgentId>, private readonly machines: readonly string[],
+              private readonly deps: SearchDeps) {
+    this.known = agents.flatMap((agent) => {
+      const a = registryAgent(registryIdOf(agent));
+      if (!a) return [];
+      const { name, icon } = agentInfo(agent);
+      return [{ agent, a, name, icon }];
+    });
+    const all = this.known.map((k) => k.a);
+    for (const m of machines) {
+      const kept = all.length ? foundKept(machineOf(m), all) : undefined;
+      if (kept) this.answers.set(m, kept.found);
+    }
+    this.list();
+    if (!all.length) return;
+    for (const m of machines) {
+      this.asking.add(m);
+      findAgents(machineOf(m), all, deps).then((found) => this.answered(m, found), () => this.answered(m, null));
+    }
+  }
+
+  // Some machine's answer still to come
+  get busy(): boolean {
+    return this.asking.size > 0;
+  }
+
+  // The offers, in the order they were listed
+  offers(): AgentOffer[] {
+    return this.order.map(({ k, machine }) => this.offerOf(this.known[k], machine));
+  }
+
+  knows(agent: AcpAgentId): boolean {
+    return this.known.some((k) => k.agent === agent);
+  }
+
+  nameOf(agent: AcpAgentId): string {
+    return this.known.find((k) => k.agent === agent)?.name ?? agentInfo(agent).name;
+  }
+
+  stateOf(agent: AcpAgentId): AgentState {
+    const k = this.known.find((x) => x.agent === agent);
+    if (!k) return "missing";
+    const offers = this.machines.map((m) => this.offerOf(k, m));
+    if (offers.some((o) => o.ready)) return "ready";
+    if (offers.some((o) => o.why === SIGN_IN_FIRST)) return "signIn";
+    return offers.some((o) => o.looking) ? "looking" : "missing";
+  }
+
+  // Why the agent can start nowhere, in a sentence: where it isn't installed, which machines didn't answer
+  missingText(agent: AcpAgentId): string {
+    const k = this.known.find((x) => x.agent === agent);
+    const name = this.nameOf(agent);
+    if (!k) return `Talpy Den doesn't know ${name}.`;
+    const notThere = this.machines.filter((m) => this.answers.get(m)?.every((f) => f.agentId !== k.a.id));
+    const silent = this.machines.filter((m) => this.answers.get(m) === null);
+    const places = notThere.map((m) => (m ? hostWhere(m) : "on this computer"));
+    const quiet = silent.map((m) => (m ? hostLabel(m) : "This computer"));
+    const says = quiet.length ? ` ${listed(quiet, "and")} didn't answer.` : "";
+    return places.length ? `${name} isn't installed ${listed(places, "or")}.${says}` : `${name} wasn't found:${says}`;
+  }
+
+  // Till done() or every machine answered
+  until(done: () => boolean): Promise<void> {
+    return new Promise((resolve) => {
+      if (done() || !this.busy) return resolve();
+      const heard = this.onDidChange(() => {
+        if (!done() && this.busy) return;
+        heard.dispose();
+        resolve();
+      });
+    });
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.changed.dispose();
+  }
+
+  private answered(m: string, found: Found[] | null): void {
+    this.asking.delete(m);
+    this.answers.set(m, found);
+    if (this.stopped) return;
+    this.list();
+    this.changed.fire(undefined);
+  }
+
+  // (an agent listed on every machine; another, where it's found: each once, after those listed before)
+  private list(): void {
+    this.known.forEach((k, i) => {
+      for (const machine of this.machines) {
+        if (this.order.some((o) => o.k === i && o.machine === machine)) continue;
+        if (this.listed.has(k.agent) || this.answers.get(machine)?.some((f) => f.agentId === k.a.id)) this.order.push({ k: i, machine });
+      }
+    });
+  }
+
+  private offerOf(k: AgentSearch["known"][number], machine: string): AgentOffer {
+    const answer = this.answers.get(machine);
+    const found = answer?.find((f) => f.agentId === k.a.id);
+    const where = machine ? hostWhere(machine) : "on this computer";
+    const why = found ? (this.deps.signedOut(machineOf(machine), k.agent) ? SIGN_IN_FIRST : "")
+      : answer === undefined ? `Looking ${where}…`
+      : answer === null ? `${machine ? hostLabel(machine) : "This computer"} didn't answer`
+      : `Not installed ${where}`;
+    return { agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, why, looking: answer === undefined, ...(found ? { found } : {}) };
+  }
+}
+
+// a, b or c
+function listed(words: readonly string[], last: "and" | "or"): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
+}

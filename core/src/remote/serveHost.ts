@@ -24,10 +24,11 @@
 // Nothing here is logged: what crosses carries chat text, paths and settings values.
 
 import { helperEnv } from "../agents/claudeCode/backend";
-import type { Disposable } from "../events";
+import { type Disposable, Emitter } from "../events";
 import { type HostServices, type InputOptions, OTHER_SETTINGS, type PickButton, type PickItem, type QuickPick } from "../host";
 import type { Connection } from "../protocol/connection";
 import type { WindowHello } from "../protocol/hello";
+import type { NewChatForm } from "../shared/newChat";
 import { callCore, type CoreEvents, handle, hear, type Inspected, KEPT_VERSIONS, tellCore, type WindowEvents, type WireButton } from "./methods";
 
 export interface ServedHost extends Disposable {
@@ -63,6 +64,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
   };
   const pickLists = new Map<number, ServedPickList>();
   const progresses = new Map<number, () => void>(); // (each one's end)
+  const newChats = new Map<number, (form: NewChatForm) => void>(); // (each open New chat dialog's newer form)
   let toldAuthority: string | undefined;
   let focusAhead = false; // (onDidChange heard, its onDidChangeUse not yet)
 
@@ -128,8 +130,23 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       return (await host.input(shown)) ?? null;
     }),
     handle(conn, "host.choose", async ({ options }) => (await host.choose(options)) ?? null),
-    // (the app's; a window without one: as if it went)
-    handle(conn, "host.newChat", async ({ form }) => (host.newChatDialog ? (await host.newChatDialog(form)) ?? null : null)),
+    // (the app's; a window without one: as if it went. id: its newer forms come as host.newChatForm)
+    handle(conn, "host.newChat", async ({ form, id }) => {
+      if (!host.newChatDialog) return null;
+      if (typeof id !== "number") return (await host.newChatDialog(form)) ?? null;
+      const later = new Emitter<NewChatForm>();
+      const forms = { last: form, onDidChange: later.event };
+      newChats.set(id, (f) => {
+        forms.last = f;
+        later.fire(f);
+      });
+      try {
+        return (await host.newChatDialog(form, forms)) ?? null;
+      } finally {
+        newChats.delete(id);
+        later.dispose();
+      }
+    }),
     handle(conn, "host.saveTo", async ({ options }) => (await host.saveTo(options)) ?? null),
     handle(conn, "host.clipboard.read", () => host.clipboard.read()),
     handle(conn, "host.clipboard.write", ({ text }) => host.clipboard.write(text)),
@@ -156,6 +173,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       const ended = new Promise<void>((done) => progresses.set(id, done));
       host.progress({ where, title }, () => ended).catch(() => undefined);
     }),
+    hear(conn, "host.newChatForm", ({ id, form }) => newChats.get(id)?.(form)),
     hear(conn, "host.progressEnd", ({ id }) => {
       progresses.get(id)?.();
       progresses.delete(id);

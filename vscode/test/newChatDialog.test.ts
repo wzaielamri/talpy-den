@@ -126,6 +126,12 @@ test("the layer shows it, takes the chosen folder, and answers once", () => {
   shown.chooseFolder(n);
   shown.told({ type: "dialogUpdate", id: 1, chosen: "/srv/new" });
   assert.deepEqual([posted, n.chosen, n.told], [[{ type: "dialogChoose", id: 1 }], "/srv/new", 1]);
+  // a newer form (other agents found): the dialog draws it, the folder taken stays taken
+  const newer = form({ agents: [...f.agents, { agent: "acp:gemini", name: "Gemini CLI", icon: null, machine: "", ready: true, why: "" }] });
+  shown.told({ type: "dialogUpdate", id: 1, form: newer });
+  assert.deepEqual([shown.newChat === n, n.d.form, n.chosen, n.told], [true, newer, "/srv/new", 1]);
+  shown.told({ type: "dialogUpdate", id: 9, form: f });
+  assert.equal(n.d.form, newer, "another dialog's: not this one's");
   // a pick in its place: dismissed with what's typed
   n.answer = () => ({ ...answerFor(f, initialState(f), false), task: "Fix it" });
   shown.told({ type: "dialog", dialog: { kind: "pick", id: 2, many: false, live: false, version: 1, items: [{ label: "One" }] } });

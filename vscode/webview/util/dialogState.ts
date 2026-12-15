@@ -299,6 +299,7 @@ export class Shown {
         n.chosen = m.chosen;
         n.told++;
       }
+      if (m.form && typeof m.form === "object") n.d = { ...n.d, form: m.form }; // (newer: what's picked stays, NewChatDialog)
       return;
     }
     const p = this.picker;

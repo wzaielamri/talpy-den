@@ -1,4 +1,5 @@
 import { useRef } from "preact/hooks";
+import { isAcp } from "../../../core/src/agents";
 import { capabilitiesOf, colorLeft, colorShown, fetchingUsage, markIdOf, hostLabel, machineStatus, noColorText, openListed, openRows, planUsageText, stateText } from "../../../core/src/shared/model";
 import { agentIconSrc } from "../../../core/src/shared/pane";
 import type { Group } from "../../../core/src/shared/types";
@@ -77,18 +78,34 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
             }
           />
         ) : null}
-        <IconButton
-          icon={I.newChat}
-          label={`New chat on ${g.title}`}
-          title={
-            `New chat on ${g.title}\n` +
-            (host
-              ? `Lists this account's folders on ${hostLabel(host)}: start a new Claude chat in one, in a terminal (over ssh), in the background or later.`
-              : "Lists this account's recent folders: start a new Claude chat in one, in a terminal, in a Claude Code panel, in the background or later.") +
-            " Write a task first and the chat starts with it, also in the background."
-          }
-          onClick={() => post(host ? { type: "newChat", groupId: g.id, host } : { type: "newChat", groupId: g.id })}
-        />
+        {isAcp(g.agent) ? (
+          // (another coding agent's: New chat with it, on this machine, already picked)
+          <IconButton
+            icon={I.newChat}
+            label={`New chat with ${g.title}`}
+            title={
+              `New chat with ${g.title}\n` +
+              (host
+                ? `Lists the folders on ${hostLabel(host)}: start a new ${g.title} chat in one, in Talpy Chat.`
+                : `Lists recent folders: start a new ${g.title} chat in one, in Talpy Chat.`) +
+              " Write a task first and the chat starts with it."
+            }
+            onClick={() => post(host ? { type: "newChat", groupId: g.id, host } : { type: "newChat", groupId: g.id })}
+          />
+        ) : (
+          <IconButton
+            icon={I.newChat}
+            label={`New chat on ${g.title}`}
+            title={
+              `New chat on ${g.title}\n` +
+              (host
+                ? `Lists this account's folders on ${hostLabel(host)}: start a new Claude chat in one, in a terminal (over ssh), in the background or later.`
+                : "Lists this account's recent folders: start a new Claude chat in one, in a terminal, in a Claude Code panel, in the background or later.") +
+              " Write a task first and the chat starts with it, also in the background."
+            }
+            onClick={() => post(host ? { type: "newChat", groupId: g.id, host } : { type: "newChat", groupId: g.id })}
+          />
+        )}
         <span class="spacer" />
         {multiProfile ? <span class="small muted nowrap">{(g.profiles ?? []).join(" + ")}</span> : null}
       </div>

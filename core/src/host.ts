@@ -129,6 +129,9 @@ export interface HostSettings {
 // none: it answers as long as the process runs
 export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
 
+// A New chat dialog's form while it's open: the last one, and each newer one as it comes
+export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm> }
+
 export interface HostServices {
   // Resolves to the action clicked, or undefined when dismissed; an action is its text or an item with a
   // title, and the caller's own one comes back (the same object), so buttons of one title stay apart
@@ -145,8 +148,9 @@ export interface HostServices {
   input(options?: InputOptions): Promise<string | undefined>;
   choose(options: ChooseOptions): Promise<string[] | undefined>;
   // The app's New chat dialog (shared/newChat.ts): every choice of a new chat at once, answered once (its go false:
-  // cancelled; undefined: gone, its page closed). Only the app has it; VS Code's New Chat… is its quick pick
-  newChatDialog?(form: NewChatForm): Promise<NewChatAnswer | undefined>;
+  // cancelled; undefined: gone, its page closed). Only the app has it; VS Code's New Chat… is its quick pick. later:
+  // the form as it changes while the dialog is open (other agents found): it shows the last one, then each newer
+  newChatDialog?(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined>;
   saveTo(options: SaveOptions): Promise<string | undefined>; // (undefined: Escape)
   progress<R>(options: { where: "window" | "notification"; title: string }, task: () => Promise<R>): Promise<R>;
   statusMessage(text: string, ms: number): void;

@@ -487,6 +487,27 @@ test("newChat: Choose a folder… is told back while it's open; its answer comes
   dialogs.dispose();
 });
 
+// Its form while it's open (other agents found): it shows the last one there is as it's posted, each newer one is told
+// (dialogUpdate's form), and none once it's answered
+test("newChat: a newer form is told while it's open, none after", async () => {
+  const { page, dialogs } = setup();
+  const form = { title: "New chat", accounts: [], agents: [] } as unknown as NewChatForm;
+  const later = new Emitter<NewChatForm>();
+  const forms = { last: { ...form, task: "as it opens" }, onDidChange: later.event };
+  const asking = dialogs.newChat(form, async () => undefined, forms);
+  await turns();
+  const d = page.last("newChat");
+  assert.equal(d.form.task, "as it opens");
+  const newer = { ...form, task: "newer" };
+  later.fire(newer);
+  assert.deepEqual(page.updates(d.id), [{ type: "dialogUpdate", id: d.id, form: newer }]);
+  page.say({ type: "dialogAnswer", id: d.id, newChat: { go: false } as NewChatAnswer });
+  await asking;
+  later.fire({ ...form, task: "too late" });
+  assert.equal(page.updates(d.id).length, 1);
+  dialogs.dispose();
+});
+
 // What the core takes of the New chat dialog's answer: only what its form offered
 test("newChat: an answer with anything the form didn't offer is refused", () => {
   const account = { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "type", homeDir: "/home/me" };

@@ -34,7 +34,7 @@
 import { type Disposable, Emitter, type Event } from "../events";
 import {
   type ChooseOptions, type SaveOptions, type HostAnswers, type HostServices, type HostSettings, type InputOptions, type MessageLevel,
-  type MessageOptions, type NoticeAnswer, type NoticeRequest, OTHER_SETTINGS, type PickButton, type PickItem, type PickOptions, type QuickPick,
+  type MessageOptions, type NewChatForms, type NoticeAnswer, type NoticeRequest, OTHER_SETTINGS, type PickButton, type PickItem, type PickOptions, type QuickPick,
   type QuickPickOptions, type WindowFolder,
 } from "../host";
 import type { Connection } from "../protocol/connection";
@@ -294,10 +294,16 @@ export class RemoteHost implements HostServices, Disposable {
     return Array.isArray(paths) ? paths : undefined;
   }
 
-  // (the app's: actions.ts asks it of the app's windows alone)
-  async newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
-    const answer = await this.dialog(call(this.conn, "host.newChat", { form }));
-    return answer && typeof answer === "object" ? answer : undefined;
+  // (the app's: actions.ts asks it of the app's windows alone; a newer form goes as host.newChatForm while it's open)
+  async newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
+    const id = this.nextId++;
+    const told = later?.onDidChange((f) => tell(this.conn, "host.newChatForm", { id, form: f }));
+    try {
+      const answer = await this.dialog(call(this.conn, "host.newChat", { form: later?.last ?? form, ...(later ? { id } : {}) }));
+      return answer && typeof answer === "object" ? answer : undefined;
+    } finally {
+      told?.dispose();
+    }
   }
 
   async saveTo(options: SaveOptions): Promise<string | undefined> {

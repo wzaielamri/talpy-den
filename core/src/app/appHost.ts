@@ -41,7 +41,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { Emitter, type Disposable, type Event } from "../events";
 import {
-  type ChooseOptions, type HostServices, type InputOptions, type MessageLevel, type MessageOptions, type NoticeAnswer, type NoticeRequest, type PickItem,
+  type ChooseOptions, type HostServices, type InputOptions, type MessageLevel, type MessageOptions, type NewChatForms, type NoticeAnswer, type NoticeRequest, type PickItem,
   type PickOptions, type QuickPick, type QuickPickOptions, REPLY_ACTION, type SaveOptions, type WindowFolder,
 } from "../host";
 import { isKde } from "../platform/linux/desktop";
@@ -370,9 +370,9 @@ export class AppHost implements HostServices, Disposable {
 
   // New Chat…'s dialog, where you look (else the dashboard, brought up); its Choose a folder… is the app's folder dialog,
   // from your home folder
-  newChatDialog(form: NewChatForm): Promise<NewChatAnswer | undefined> {
+  newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
     return this.here.newChat(form, async () =>
-      (await this.shell.choose({ kind: "folder", defaultPath: homedir(), openLabel: CHOOSE_FOLDER, title: CHOOSE_FOLDER }))?.[0]);
+      (await this.shell.choose({ kind: "folder", defaultPath: homedir(), openLabel: CHOOSE_FOLDER, title: CHOOSE_FOLDER }))?.[0], later);
   }
 
   saveTo(options: SaveOptions): Promise<string | undefined> {
