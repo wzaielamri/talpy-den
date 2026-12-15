@@ -67,8 +67,12 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     setSt((x) => ({ ...x, chosen, folder: { kind: "chosen", path: chosen } }));
   }, [n.told]);
 
-  // A newer form (agents found meanwhile): what's picked stays, unless it can't start and one found now can
-  useLayoutEffect(() => setSt((x) => followForm(form, x)), [form]);
+  // A newer form (agents found meanwhile): what's picked stays, unless it can't start and one found now can; one that
+  // says nothing can start (over): it closes as Cancel does, the task kept (the core says why)
+  useLayoutEffect(() => {
+    if (form.over) cancel();
+    else setSt((x) => followForm(form, x));
+  }, [form]);
 
   // The keyboard in the task as it shows, the caret at its end; again once a modal message over it is gone
   useLayoutEffect(() => {

@@ -19,7 +19,7 @@ import type { Machine } from "./agents/acp/machine";
 import type { SearchDeps } from "./agents/acp/offers";
 import { helperEnv, type Answer, type Backend, type FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
-import { AGENTS_GONE, AgentChats, TALPY_CHAT_ONLY } from "./agents/newChat";
+import { AGENTS_GONE, AgentChats, lookHereMs, TALPY_CHAT_ONLY } from "./agents/newChat";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -75,7 +75,7 @@ import {
   wordList,
 } from "./shared/model";
 import {
-  answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, type NewChatAccount, type NewChatAnswer, type NewChatFolder, type NewChatForm,
+  answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, typedTask, type NewChatAccount, type NewChatAnswer, type NewChatFolder, type NewChatForm,
   type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
@@ -198,9 +198,11 @@ export class Actions {
   agents?: () => AcpHost | undefined;
   agentsIfMade?: () => AcpHost | undefined;
   // Where an agent's command is looked for here: this process's environment, VS Code's own variables left out, as the
-  // agents' host runs them in (a test's own); agentFind: how a machine is searched for them (a test's own)
+  // agents' host runs them in (a test's own); agentFind: how a machine is searched for them; agentLookMs: how long New
+  // Chat… waits for this computer's answer (both a test's own)
   agentEnv?: Readonly<NodeJS.ProcessEnv>;
   agentFind?: SearchDeps["find"];
+  agentLookMs?: number;
 
   // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens
   private agentChats?: AgentChats;
@@ -208,7 +210,7 @@ export class Actions {
     return (this.agentChats ??= new AgentChats({
       host: this.host, dash: this.dash, backend: this.backend,
       agents: () => this.agents?.(), agentsIfMade: () => this.agentsIfMade?.(),
-      env: () => this.agentEnv ?? helperEnv(process.env), find: () => this.agentFind,
+      env: () => this.agentEnv ?? helperEnv(process.env), find: () => this.agentFind, lookMs: () => this.agentLookMs ?? lookHereMs(process.env),
       disposed: () => this.disposed, talpyChat: () => !!this.panes, openChat: (chat) => this.openAgentChat(chat),
       fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       signIn: (agent, methodId, host) => this.agentSignIn(agent, methodId, host),
@@ -1479,7 +1481,7 @@ export class Actions {
       title: plan ? `Carry out “${plan.title}”` : "New chat",
       plan: !!plan,
       task: task ?? (plan ? "" : this.unsentTask),
-      taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : "What should Claude do? (optional)",
+      taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : groups.length ? "What should Claude do? (optional)" : "What should it do? (optional)",
       accounts: offers.map((o) => this.dialogAccount(o)),
       account: Math.max(0, shown.indexOf(opened)),
       fixed: !!plan && !!given,
@@ -1498,10 +1500,13 @@ export class Actions {
     } finally {
       others?.stop();
     }
-    const answer = others ? await others.answerOf(raw) : answerOf(raw, form);
+    // (over: nothing could start, whatever the answer: why is said once, below)
+    const answer = others?.over ? null : others ? await others.answerOf(raw) : answerOf(raw, form);
+    const typed = answer?.task ?? typedTask(raw);
+    if (!plan && typed !== null) this.unsentTask = typed.trim(); // (till it starts with it: every question after answered; kept on a Cancel)
+    if (others?.over) return others.sayNothing();
     if (!answer) return;
     const text = answer.task.trim();
-    if (!plan) this.unsentTask = text; // (till it starts with it: every question after answered)
     if (answer.agent !== undefined) return others?.answered(answer, text);
     if (!answer.go) return;
     const o = offers[answer.account];

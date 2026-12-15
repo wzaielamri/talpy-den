@@ -4,7 +4,8 @@
 // picked. The agents are looked for as New Chat… opens, never before: their code (acp/*) is loaded then, so a window
 // whose New Chat… never opens loads none of it. This computer's answer is waited for, LOOK_HERE_MS at most, before
 // New Chat… shows (it decides whether VS Code asks the agent first); each host's and container's is told as it comes,
-// never waited for.
+// never waited for. With no Claude account and no agent that can start anywhere, the outcome is the same whenever
+// the machines answer: no list or dialog (one open goes), and why (nothing).
 
 import * as os from "node:os";
 import { registryIdOf, type AcpAgentId } from "../agents";
@@ -26,13 +27,20 @@ import type { Backend } from "./claudeCode/backend";
 
 // (this computer's answer, at most this long before New Chat… shows: what it finds then decides it)
 export const LOOK_HERE_MS = 150;
+
+// LOOK_HERE_MS, unless the environment says (TALPY_DEN_AGENT_LOOK_MS: a test's own, for one that must never miss it)
+export function lookHereMs(env: Readonly<NodeJS.ProcessEnv>): number {
+  const ms = Number(env.TALPY_DEN_AGENT_LOOK_MS);
+  return Number.isFinite(ms) && ms > 0 ? ms : LOOK_HERE_MS;
+}
 export const AGENTS_GONE = "Coding agents aren't available here.";
 export const TALPY_CHAT_ONLY = "This chat opens only in Talpy Chat, which isn't available in this window.";
 const SIGN_IN = "Sign In…";
 
 // What New Chat… with an agent asks of the actions: the window, the dashboard, the backend; the agents' host (made at
 // agents()' call: a start, a sign-in; agentsIfMade: once made, never making it); where an agent's command is looked
-// for here (env) and how a machine is searched (find: findAgents, unless a test's own); Talpy Chat (talpyChat: it's
+// for here (env), how a machine is searched (find: findAgents, unless a test's own) and how long this computer's
+// answer is waited for (lookMs: lookHereMs); Talpy Chat (talpyChat: it's
 // in this window; openChat: on a chat); a failure said (failSaying: logged in other words); an agent's sign-in run;
 // the task typed and not yet started (task)
 export interface AgentChatPorts {
@@ -43,6 +51,7 @@ export interface AgentChatPorts {
   agentsIfMade(): AcpHost | undefined;
   env(): Readonly<NodeJS.ProcessEnv>;
   find(): SearchDeps["find"];
+  lookMs(): number;
   disposed(): boolean;
   talpyChat(): boolean;
   openChat(chat: ChatRef): void;
@@ -59,8 +68,11 @@ const offersCode = () => (offers ??= require("./acp/offers") as typeof import(".
 // The Agent step's words for how an agent stands
 const STATE_WORDS: Record<AgentState, string> = { ready: "", signIn: "sign in first", looking: "checking…", missing: "not installed" };
 
-// a sentence of why: "Not installed on lab." ("Checking lab…" as it is)
-const sentence = (why: string) => (/[.…]$/.test(why) ? why : `${why}.`);
+// No Claude account, and no agent can start anywhere: NO_ACCOUNT, then each agent offered, why not (missingText)
+function nothingText(search: AgentSearch): string {
+  const agents = [...new Set(search.offers().map((o) => o.agent))];
+  return [NO_ACCOUNT, ...agents.map((a) => search.missingText(a))].join(" ");
+}
 
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
@@ -96,7 +108,7 @@ export class AgentChats {
   async first(claude: boolean): Promise<"claude" | null> {
     const search = this.search();
     try {
-      await search.heard("", LOOK_HERE_MS);
+      await search.heard("", this.p.lookMs());
       if (this.p.disposed()) return null;
       if (claude && !search.offers().length) return "claude";
       if (!claude && search.nothingToPick) return this.nothing(search);
@@ -124,10 +136,9 @@ export class AgentChats {
     }
   }
 
-  // No Claude account, and no agent can start anywhere: why (and each agent offered, why not)
-  private nothing(search: AgentSearch): null {
-    const agents = [...new Set(search.offers().map((o) => o.agent))];
-    this.p.fail([NO_ACCOUNT, ...agents.map((a) => search.missingText(a))].join(" "));
+  // No Claude account, and no agent can start anywhere: why (nothingText)
+  nothing(search: AgentSearch): null {
+    this.p.fail(nothingText(search));
     return null;
   }
 
@@ -145,8 +156,13 @@ export class AgentChats {
       }
       return list;
     };
+    // (no Claude account: the cursor off Claude's row, on the first agent that can start, once there's one)
+    const cursor = claude ? undefined : {
+      leave: (i: Item) => i.agent === "claude",
+      aim: (i: Item) => i.agent !== "claude" && ["ready", "signIn"].includes(search.stateOf(i.agent)),
+    };
     const picked = await this.livePick(search, { placeHolder: "New chat with which agent?" }, items, (a, b) => a.agent === b.agent,
-      () => !claude && search.nothingToPick);
+      () => !claude && search.nothingToPick, undefined, cursor);
     return picked === "over" ? "over" : picked?.agent;
   }
 
@@ -240,11 +256,13 @@ export class AgentChats {
   }
 
   // A pick list kept up to date as the search's machines answer: its items again each time, the cursor kept on the
-  // one it was on (same: the same item, a new object), busy till every machine answered. The item accepted (one
-  // pickable: others leave the list open), undefined when it's hidden, or "over" once over() (nothing left to pick:
-  // it hides, its caller says why)
+  // one it was on (same: the same item, a new object; cursor: where it's on none or on one it leaves, it goes to the
+  // first it aims at, once there's one), busy till every machine answered. The item accepted (one pickable: others
+  // leave the list open), undefined when it's hidden, or "over" once over() (nothing left to pick: it hides, its
+  // caller says why)
   private livePick<T extends PickItem>(search: AgentSearch, options: { title?: string; placeHolder: string }, items: () => T[],
-                                       same: (a: T, b: T) => boolean, over: () => boolean, pickable: (item: T) => boolean = () => true): Promise<T | "over" | undefined> {
+                                       same: (a: T, b: T) => boolean, over: () => boolean, pickable: (item: T) => boolean = () => true,
+                                       cursor?: { leave: (item: T) => boolean; aim: (item: T) => boolean }): Promise<T | "over" | undefined> {
     const qp = this.p.host.quickPick<T>(options);
     qp.keepScrollPosition = true;
     let heard: Disposable | undefined;
@@ -260,7 +278,8 @@ export class AgentChats {
         const list = items();
         qp.items = list;
         const on = was ? list.find((i) => same(i, was)) : undefined;
-        if (on) qp.activeItems = [on];
+        const to = cursor && (!on || cursor.leave(on)) ? list.find(cursor.aim) : undefined;
+        if (to ?? on) qp.activeItems = [(to ?? on)!];
         qp.busy = search.busy;
       };
       build();
@@ -285,7 +304,7 @@ export class AgentChats {
   // it opens on the group's agent there (its +), else, with no Claude account, the first that can start. Nothing to
   // pick at all (no Claude account, every agent found nowhere, every machine answered): said why, undefined
   async dialog(search: AgentSearch, claude: boolean, form: Omit<NewChatForm, "agents" | "agent">, group?: { agent: AcpAgentId; host: string }): Promise<DialogAgents | undefined> {
-    await search.heard("", LOOK_HERE_MS);
+    await search.heard("", this.p.lookMs());
     if (this.p.disposed()) return undefined;
     if (!claude && search.nothingToPick) return void this.nothing(search);
     return new DialogAgents(this, search, claude, form, group);
@@ -317,10 +336,11 @@ export class AgentChats {
     return cwd ? this.start(o, cwd, text) : this.p.fail("Choose the folder it starts in first.");
   }
 
-  // An answer for an entry that can't start now (it could when it was picked: a newer form says why not), said
-  async cantStartNow(o: AgentOffer): Promise<void> {
+  // An answer for an entry that can't start now (it could when it was picked: a newer form says why not), said as
+  // VS Code's where list says it
+  async cantStartNow(search: AgentSearch, o: AgentOffer): Promise<void> {
     if (o.signIn) return this.signInFirst(o);
-    this.p.fail(`Couldn't start a chat with ${o.name}. ${sentence(o.why)}`);
+    void this.p.host.message("info", noLinks(search.whyNotOn(o.agent, o.machine)));
   }
 
   // ---------------------------------------------------------------- both
@@ -390,7 +410,10 @@ export class AgentChats {
 
 // The New chat dialog's agents while it's open: its form (last: Claude's choices as given, the agents as found now),
 // told again as each machine answers (onDidChange: the page keeps what's picked; with no Claude account, it moves to
-// the first that can start once there is one), and its answer checked against the last form told
+// the first that can start once there is one), and its answer checked against the last form told. With no Claude
+// account, Claude's why says which machines are still checked while none can start; once every one answered with
+// none (over), the form says so and the page closes as Cancel does: why is said then (sayNothing), as it would have
+// been had they answered before it opened
 export class DialogAgents implements NewChatForms {
   last: NewChatForm;
   private offers: AgentOffer[];
@@ -410,8 +433,18 @@ export class DialogAgents implements NewChatForms {
   async answerOf(raw: unknown): Promise<NewChatAnswer | null> {
     const answer = answerOf(raw, this.last);
     const e = answer ? null : notReadyNow(raw, this.last);
-    if (e) await this.chats.cantStartNow(this.offers[this.last.agents.indexOf(e) - 1]);
+    if (e) await this.chats.cantStartNow(this.search, this.offers[this.last.agents.indexOf(e) - 1]);
     return answer;
+  }
+
+  // Nothing could start, every machine answered (the page closed for it)
+  get over(): boolean {
+    return !!this.last.over;
+  }
+
+  // Why nothing could start (as New Chat… says it when that's known as it opens)
+  sayNothing(): void {
+    this.chats.nothing(this.search);
   }
 
   // An agent's answer (answerOf's): its chat, or its Sign In…
@@ -426,19 +459,23 @@ export class DialogAgents implements NewChatForms {
   }
 
   // (Claude first: agents' entries are offers' places + 1)
-  private formOf(base: Omit<NewChatForm, "agents" | "agent">): NewChatForm {
-    const agents = [claudeAgent(this.claude ? "" : NO_CLAUDE), ...this.offers.map((o) => this.chats.entryOf(o))];
+  private formOf(base: Omit<NewChatForm, "agents" | "agent" | "over">): NewChatForm {
+    const entries = this.offers.map((o) => this.chats.entryOf(o));
+    const over = !this.claude && this.search.nothingToPick;
+    const checking = !this.claude && !entries.some(startable) ? this.search.checkingText() : "";
+    const why = this.claude ? "" : over ? nothingText(this.search) : checking ? `${NO_CLAUDE}. ${checking}` : NO_CLAUDE;
+    const agents = [claudeAgent(why), ...entries];
     const g = this.group;
     const at = g ? Math.max(this.offers.findIndex((o) => o.agent === g.agent && o.machine === g.host), this.offers.findIndex((o) => o.agent === g.agent))
-      : this.claude ? -1 : agents.slice(1).findIndex(startable);
-    const { agent: _, ...rest } = base as NewChatForm;
-    return { ...rest, agents, ...(at >= 0 ? { agent: at + 1 } : {}) };
+      : this.claude ? -1 : entries.findIndex(startable);
+    const { agent: _, over: __, ...rest } = base as NewChatForm;
+    return { ...rest, agents, ...(at >= 0 ? { agent: at + 1 } : {}), ...(over ? { over } : {}) };
   }
 
   private retell(): void {
     this.offers = this.search.offers();
     const form = this.formOf(this.last);
-    if (JSON.stringify(form.agents) === JSON.stringify(this.last.agents) && form.agent === this.last.agent) return; // (nothing new to show)
+    if (JSON.stringify(form.agents) === JSON.stringify(this.last.agents) && form.agent === this.last.agent && form.over === this.last.over) return; // (nothing new)
     this.last = form;
     this.later.fire(form);
   }

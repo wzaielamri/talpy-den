@@ -4,7 +4,8 @@
 // typed, none known yet); accounts=1: that one alone; plan=1: a plan it carries out; limit=1: the account at its usage
 // limit; effort=ultracode (or another): the effort it starts with (Extra high); agents=1: other agents beside Claude
 // (Gemini CLI here and on gpu-lab, goose found nowhere, Qwen Code asking for a sign-in here); agent=N: it opens on
-// that one of them; claude=0: no Claude account (none of its accounts, Claude greyed)
+// that one of them; claude=0: no Claude account (none of its accounts, Claude greyed); over=1: nothing can start (the
+// dialog closes as Cancel does)
 
 import { claudeAgent, NO_CLAUDE, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "../../core/src/shared/pane";
@@ -60,8 +61,9 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   const plan = params.get("plan") === "1";
   return {
     title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
-    taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : "What should Claude do? (optional)",
-    accounts, account: params.get("host") === "1" ? 2 : 0, agents, ...(agent ? { agent: Number(agent) } : {}), fixed: plan, place: "talpy",
+    taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : claude ? "What should Claude do? (optional)" : "What should it do? (optional)",
+    accounts, account: params.get("host") === "1" ? 2 : 0, agents, ...(agent ? { agent: Number(agent) } : {}), ...(params.get("over") === "1" ? { over: true } : {}),
+    fixed: plan, place: "talpy",
     model: "opus", effort: params.get("effort") ?? "xhigh", mode: "auto",
     models: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]].map(([value, label]) => ({ value, label })),
     efforts: NEW_CHAT_EFFORTS.map(([value, label]) => ({ value, label, ...(value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {}) })),

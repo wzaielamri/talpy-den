@@ -201,17 +201,24 @@ test("agents found while it's open: the Agent menu comes, the task typed and the
   assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["Claude", "Gemini CLI", "goose", "Qwen Code"]);
 });
 
-// No Claude account: Claude greyed, why under Start, nothing else to pick yet; an agent found (a newer form naming it)
-// takes its place, the task typed kept
-test("no Claude account: it opens all the same, Claude greyed with why; an agent found moves it there", skip, async () => {
+// No Claude account: Claude greyed, why under Start, nothing else to pick yet (the task's hint names no one); an agent
+// found (a newer form naming it) takes its place, the task typed kept; nothing to start once all answered (a newer form,
+// over): it closes as Cancel does, the task typed in its answer
+test("no Claude account: it opens all the same, Claude greyed with why; an agent found moves it there; none: it closes", skip, async () => {
   await load("claude=0");
   assert.deepEqual([await page.locator('[data-menu="agent"]').count(), await page.locator(".nc-fields").isVisible(), await page.locator(".nc-start").isDisabled(),
-    await page.locator(".nc-why").textContent()], [0, false, true, "No Claude Code account found yet"]);
+    await page.locator(".nc-why").textContent(), await page.locator(".nc-task").getAttribute("placeholder")],
+    [0, false, true, "No Claude Code account found yet", "What should it do? (optional)"]);
   await page.locator(".nc-task").fill("Fix the flaky test");
   await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&agents=1&agent=1"));
   await page.locator('[data-menu="agent"]').waitFor();
   assert.deepEqual([await page.locator('[data-menu="agent"] .nc-text').textContent(), await page.locator('[data-menu="account"] .nc-text').textContent(),
     await page.locator(".nc-task").inputValue(), await page.locator(".nc-start").isDisabled()], ["Gemini CLI", "This computer", "Fix the flaky test", false]);
+  await load("claude=0");
+  await page.locator(".nc-task").fill("Fix the flaky test");
+  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&over=1"));
+  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
+  assert.deepEqual((await answers()).map((a) => [a?.go, a?.task]), [[false, "Fix the flaky test"]]);
 });
 
 test("another agent: the Agent menu (one found nowhere greyed, why), its machines in the account's place, Talpy Chat alone; Sign In…", skip, async () => {

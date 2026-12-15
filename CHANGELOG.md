@@ -10,6 +10,7 @@
 - **The Recap opens a chat of every account:** a chat of an account whose folder's name has a space or another unusual character in it (*Claude Work*) didn't open from the Recap.
 - **New chat can start a chat with another coding agent**, here or on a host: any you've added, else the ones it finds installed.
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
+- **No Claude Code account needed for an agent's chat:** New chat offers the agents found; with none anywhere, it says why.
 
 ## 1.32.0 (2026-12-14)
 

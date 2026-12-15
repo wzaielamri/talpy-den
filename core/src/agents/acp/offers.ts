@@ -121,6 +121,29 @@ export class AgentSearch {
     return places.length ? `${name} isn't installed ${listed(places, "or")}.${says}` : `${name} wasn't found:${says}`;
   }
 
+  // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there (missingText's
+  // words), it didn't answer, it hadn't answered yet, or a sign-in first
+  whyNotOn(agent: AcpAgentId, machine: string): string {
+    const k = this.known.find((x) => x.agent === agent);
+    const name = this.nameOf(agent);
+    if (!k) return `Talpy Den doesn't know ${name}.`;
+    const o = this.offerOf(k, machine);
+    const where = machine ? hostWhere(machine) : "on this computer";
+    const label = machine ? hostLabel(machine) : "this computer";
+    const answer = this.answers.get(machine);
+    return o.ready ? ""
+      : o.signIn ? `Sign in to ${name} ${where} first.`
+      : answer === undefined ? `${name} can't start ${where} yet: ${label} hasn't answered.`
+      : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
+      : `${name} isn't installed ${where}.`;
+  }
+
+  // The machines still searched, in a line ("Checking lab and box for other coding agents…"); "": none
+  checkingText(): string {
+    const labels = this.machines.filter((m) => this.asking.has(m)).map((m) => (m ? hostLabel(m) : "this computer"));
+    return labels.length ? `Checking ${listed(labels, "and")} for other coding agents…` : "";
+  }
+
   // Till that machine's own answer is in, ms at most (never longer: the rest are told as they come)
   heard(machine: string, ms: number): Promise<void> {
     return new Promise((resolve) => {

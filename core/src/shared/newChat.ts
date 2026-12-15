@@ -91,6 +91,7 @@ export interface NewChatForm {
   account: number; // the one it opens on
   agents: NewChatAgent[]; // Claude first, then each other agent offered on each machine (none: Claude alone)
   agent?: number; // the agent and machine it opens on, of agents (none: Claude, on account)
+  over?: boolean; // nothing can start (no Claude account, no agent anywhere), every machine answered: the page closes as Cancel does
   fixed: boolean; // the account can't change (a plan's: Claude's)
   place: NewChatPlace; // where it opens, as last time
   model: string; effort: string; mode: string; // new chats' defaults (the newChatModel, newChatEffort and newChatMode settings)
@@ -171,6 +172,13 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
     go: a.go, account: index, ...(a.agent !== undefined ? { agent: a.agent as AgentId } : {}), ...(a.signIn ? { signIn: true } : {}), task: a.task, folder,
     place: a.place as NewChatPlace, when: a.when as NewChatWhen, model: a.model as string, effort: a.effort as string, mode: a.mode as string,
   };
+}
+
+// The task in a page's answer, as typed (kept for next time also when the answer isn't one the form offered: a Cancel
+// with no account to start on); null: none
+export function typedTask(raw: unknown): string | null {
+  const task = raw && typeof raw === "object" ? (raw as Record<string, unknown>).task : undefined;
+  return isText(task) ? task : null;
 }
 
 // The other agent's entry an answer would start that can't start now (it was ready when it was picked; a newer form

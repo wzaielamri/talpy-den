@@ -81,11 +81,13 @@ function zoneAt(hour: number, now = Date.now()): string {
 process.env.TZ = zoneAt(12);
 
 // Another coding agent installed here, the same for every run (Gemini CLI's own command, first on PATH, for this
-// process and the cores alike): New Chat… asks the agent first, whatever this computer has installed
+// process and the cores alike): New Chat… asks the agent first, whatever this computer has installed, and waits for
+// this computer's look however long it takes (TALPY_DEN_AGENT_LOOK_MS: never what a busy machine finds in time)
 const agentBin = path.join(environment.root, "agent-bin");
 fs.mkdirSync(agentBin, { recursive: true });
 fs.writeFileSync(path.join(agentBin, "gemini"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 process.env.PATH = [agentBin, process.env.PATH ?? ""].join(path.delimiter);
+process.env.TALPY_DEN_AGENT_LOOK_MS = String(60_000);
 
 // fake_chats.py with its clock at now (seconds since 1970): the chats as old, from then, each time
 const FAKE_CHATS_AT = [
