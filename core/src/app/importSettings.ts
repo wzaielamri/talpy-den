@@ -189,11 +189,19 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
     // (a system row's value is the desktop's: never the file's to take)
     if (!spec || spec.system || (spec.clients && !spec.clients.includes("app"))) continue;
     const r = offer(key);
-    // (a list of objects comes over with the items it takes, as VS Code reads it: the others left out, said by count)
+    // (a list of objects comes over with the items the app takes (schema.ts itemsTaken), the others left out, said by
+    // count; with none taken, it's skipped as a value the app doesn't take is, never brought over as the default)
     const taken = itemsTaken(spec, value);
-    if (taken?.dropped) log(`import: VS Code's ${key}: ${taken.dropped} item${taken.dropped === 1 ? "" : "s"} it doesn't take left out`);
+    const none = !!taken?.dropped && taken.items.length === 0;
+    if (taken?.dropped) {
+      log(`import: VS Code's ${key}: ${taken.dropped} item${taken.dropped === 1 ? "" : "s"} it doesn't take left out${none ? ", none left; skipped" : ""}`);
+    }
     const kept = taken ? taken.items : value;
-    if (problemWith(spec, kept) !== null) { log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`); r.refused = r.refused || r.plasma === undefined; continue; }
+    if (none || problemWith(spec, kept) !== null) {
+      if (!none) log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`);
+      r.refused = r.refused || r.plasma === undefined;
+      continue;
+    }
     r.hasVscode = true;
     r.vscode = kept;
   }

@@ -186,8 +186,10 @@ export function settingProblem(spec: SettingSpec, value: unknown): string | null
   return "under" in b ? `Value must be greater than or equal to ${b.under}.` : `Value must be less than or equal to ${b.over}.`;
 }
 
-// A list of objects' items as they're read (fields: Model servers): those problemWith takes one by one, the others left
-// out and counted, as VS Code reads such a list (an item its schema warns about doesn't stop the others); null when
+// A list of objects' items as the app reads them (fields: Model servers): those problemWith takes one by one (each with
+// its fields as text and nothing else: an item carrying a key isn't taken), the others left out and counted, so one
+// it doesn't take doesn't hide the rest. VS Code keeps such a list as written, warning about an item its schema
+// doesn't allow; the servers are read from either through servers.ts serversOf, which takes the same items. Null when
 // the setting isn't one or the value isn't a list (then problemWith decides, and a list of text stays all or nothing)
 export function itemsTaken(spec: SettingSpec, value: unknown): { items: unknown[]; dropped: number } | null {
   if (!spec.fields || !Array.isArray(value)) return null;

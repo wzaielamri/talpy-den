@@ -93,7 +93,7 @@ test("lookup: what secret-tool prints, one final newline taken off; exit 1 is no
   answer = { code: 1, stdout: "" };
   assert.equal(await keyring.lookup(ID), null);
   answer = { code: 1, stdout: "", said: false };
-  assert.equal(await keyring.lookup(ID), null, "exit 1 saying nothing: none there");
+  assert.equal(await keyring.lookup(ID), null, "exit 1 saying nothing: none found (a locked keyring too)");
   answer = { code: 0, stdout: "" };
   assert.equal(await keyring.lookup(ID), null, "an empty secret is none");
 });
@@ -108,8 +108,8 @@ test("lookup: another exit code fails, saying the code and never what was printe
   }
 });
 
-// secret-tool says nothing when there's no such key, and why on stderr when it couldn't look (a prompt dismissed, no
-// keyring): only whether it said anything is known, never what
+// secret-tool says nothing when it found no key, which may also be a locked keyring whose unlock prompt was dismissed,
+// and why on stderr when it couldn't look (no keyring, a D-Bus error): only whether it said anything is known, never what
 test("lookup: exit 1 with words on stderr is a failure, not 'no key'; a signal too", async () => {
   for (const answer of [{ code: 1, stdout: "", said: true }, { code: 128 + constants.signals.SIGTERM, stdout: "" }, { code: TIMED_OUT, stdout: "" }]) {
     const { run } = spy(() => answer);

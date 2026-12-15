@@ -242,6 +242,21 @@ test("a list of objects keeps the items it takes; the others are left out, said 
   assert.deepEqual(none.get("modelServers", ["fallback"]), [], "not a list: the default");
 });
 
+test("the items left out are said again once the app's own write took them out and a hand edit brings as many back", async () => {
+  const lab = { name: "Lab", url: "https://llm.example.org/v1" };
+  const keyed = { name: "Keyed", url: "https://other.example.org/v1", key: "sk-test-not-a-key" };
+  const { settings, file, lines } = setup("app", JSON.stringify({ modelServers: [lab, keyed] }));
+  const said = "settings: modelServers: 1 item it doesn't take is left out";
+  assert.deepEqual(lines, [said]);
+  await settings.update("showPet", false);
+  assert.equal(lines.length, 1, "another key written, the same item still left out: not said again");
+  await settings.update("modelServers", [lab]);
+  assert.equal(lines.length, 1, "the app's own list leaves none out: nothing said");
+  fs.writeFileSync(file, JSON.stringify({ modelServers: [lab, keyed], showPet: false, recentChats: 7 }));
+  assert.deepEqual(settings.get("modelServers", []), [lab]);
+  assert.deepEqual(lines, [said, said], "the hand edit's item said, as many as the first time");
+});
+
 test("two instances each writing a different key both keep both", async () => {
   const one = setup("app", JSON.stringify({ showPet: false }));
   const two = new SettingsFile(one.file, "app", () => undefined);

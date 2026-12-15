@@ -86,10 +86,12 @@ test("serverId: 12 hex of the address's sha256", () => {
   assert.match(LAB.id, /^[0-9a-f]{12}$/);
 });
 
-test("serversOf: the setting's servers, each named and checked, the first of one address; nothing but name and url read", () => {
+test("serversOf: the setting's servers, each named and checked, the first of one address; an item with more than a name and url isn't one", () => {
   const servers = serversOf([
-    { name: " Lab ", url: "https://llm.example.org", key: KEY },
+    { name: "Keyed", url: "https://llm.example.org", key: KEY },
+    { name: " Lab ", url: "https://llm.example.org" },
     { name: "Again", url: "https://llm.example.org/v1/" },
+    { name: "Extra", url: "https://extra.example.org/v1", note: "" },
     { name: "Plain", url: "http://192.0.2.5:8000/v1" },
     { name: "", url: "http://127.0.0.1:8080" },
     { url: "https://other.example.org/v1" },
@@ -101,7 +103,7 @@ test("serversOf: the setting's servers, each named and checked, the first of one
     { id: serverId("https://llm.example.org/v1"), name: "Lab", url: "https://llm.example.org/v1" },
     { id: serverId("http://127.0.0.1:8080/v1"), name: "127.0.0.1:8080", url: "http://127.0.0.1:8080/v1" },
   ]);
-  assert.ok(!JSON.stringify(servers).includes(KEY), "a key written into the setting by hand isn't carried");
+  assert.ok(!JSON.stringify(servers).includes(KEY), "an item with a key written into it by hand isn't taken, as in the app's settings file");
   for (const nothing of [undefined, null, "x", {}, 3]) assert.deepEqual(serversOf(nothing), []);
 });
 
@@ -131,7 +133,8 @@ test("listModels: an address that isn't as checkUrl keeps it gets nothing, the k
 });
 
 test("listModels: a model id with an invisible or direction-changing character is left out", async () => {
-  const marks = ["\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200f", "\u2028", "\u2029", "\ufeff"];
+  const marks = ["\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200f", "\u2028", "\u2029", "\ufeff", "\u061c", "\u2060", "\u2064",
+    "\u206a", "\u00ad", "\u180e", "\ufff9", "\u{e0001}", "\u{e0041}", "\u{e007f}"];
   const { fetchJson } = stub(() => ({ data: [...marks.map((m) => ({ id: `qwen${m}3` })), { id: "qwen3" }, { id: "llama-3.2:3b" }, { id: "org/Model_v2.5" }] }));
   assert.deepEqual(await listModels(LAB, KEY, fetchJson), { ok: true, models: ["qwen3", "llama-3.2:3b", "org/Model_v2.5"] });
 });
@@ -163,7 +166,8 @@ test("listModels: a refusal says the server's name and the HTTP status, never th
   assert.equal(await said(new HttpStatus(401), null), "Lab needs a key (401).");
   assert.match(await said(new HttpStatus(404)), /^Lab .*\(404\)\.$/);
   assert.match(await said(new HttpStatus(500)), /^Lab .*\(500\)\.$/);
-  assert.match(await said(new HttpStatus(302)), /^Lab .*\(302\)/);
+  assert.equal(await said(new HttpStatus(302)), "Lab redirects to another address (302). Enter the address it redirects to.");
+  assert.equal(await said(new HttpStatus(307, true)), "Lab redirects too many times (307). Enter the address it ends at.");
   assert.match(await said(new Error(`fetch failed: Bearer ${KEY} echo`)), /^Lab /);
   assert.match(await said(Object.assign(new Error(`echo ${KEY}`), { name: "TimeoutError" })), /^Lab .*in time/);
   assert.match(await said({ error: `echo ${KEY}` }), /^Lab /, "an answer with no model list");
@@ -269,7 +273,7 @@ test("fetchJsonWith: a redirect to another address is never followed, so the key
     const server: ModelServer = { id: serverId(`${mover.url}/v1`), name: "Mover", url: `${mover.url}/v1` };
     const r = await listModels(server, KEY, fetchJsonWith());
     assert.equal(r.ok, false);
-    assert.match((r as { message: string }).message, /^Mover .*\(302\)/);
+    assert.equal((r as { message: string }).message, "Mover redirects to another address (302). Enter the address it redirects to.");
     assert.ok(!(r as { message: string }).message.includes(KEY));
     assert.equal(mover.hits.length, 1);
     assert.equal(elsewhere.hits.length, 0, "the other address never asked");
@@ -279,7 +283,7 @@ test("fetchJsonWith: a redirect to another address is never followed, so the key
   }
 });
 
-test("fetchJsonWith: a redirect to the same address's host follows, 3 at most; a 4th is refused", async () => {
+test("fetchJsonWith: a redirect to the same address's host follows, 3 at most; a 4th is refused and said as too many", async () => {
   const s = await serve((req, res) => {
     const hop = /^\/hop\/(\d+)$/.exec(req.url ?? ""); // (/hop/0 → 1 → 2 → 3 → 4, which answers)
     if (hop && Number(hop[1]) < 4) {
@@ -288,6 +292,10 @@ test("fetchJsonWith: a redirect to the same address's host follows, 3 at most; a
     }
     if (req.url === "/v1/models") {
       res.writeHead(302, { location: "/v2/models" });
+      return void res.end();
+    }
+    if (req.url === "/loop/models") {
+      res.writeHead(302, { location: "/loop/models" });
       return void res.end();
     }
     res.end(JSON.stringify({ data: [{ id: "moved" }] }));
@@ -300,8 +308,12 @@ test("fetchJsonWith: a redirect to the same address's host follows, 3 at most; a
     s.hits.length = 0;
     assert.deepEqual(await fetchJson(`${s.url}/hop/1`, { headers: {}, timeoutMs: 2000 }), { data: [{ id: "moved" }] }, "/hop/1 → 2 → 3 → 4: three followed");
     s.hits.length = 0;
-    await assert.rejects(fetchJson(`${s.url}/hop/0`, { headers: {}, timeoutMs: 2000 }), (e: Error) => e instanceof HttpStatus && e.status === 307);
+    await assert.rejects(fetchJson(`${s.url}/hop/0`, { headers: {}, timeoutMs: 2000 }), (e: Error) => e instanceof HttpStatus && e.status === 307 && e.tooMany);
     assert.deepEqual(s.hits.map((h) => h.url), ["/hop/0", "/hop/1", "/hop/2", "/hop/3"], "three followed, the 4th refused");
+    s.hits.length = 0;
+    const loop: ModelServer = { id: serverId(`${s.url}/loop`), name: "Loop", url: `${s.url}/loop` };
+    assert.deepEqual(await listModels(loop, KEY, fetchJson), { ok: false, message: "Loop redirects too many times (302). Enter the address it ends at." });
+    assert.equal(s.hits.length, 4, "the first ask and three followed");
   } finally {
     await s.close();
   }

@@ -5,19 +5,19 @@
 // - An address is https://, or http:// only on this computer (127.0.0.0/8, ::1, localhost): a key never crosses a
 //   network in the clear. One with a path is kept as you gave it (some servers' base isn't /v1), the endpoints pasted
 //   with it (/models, /chat/completions, as often as they're there) taken off, so an address checkUrl keeps is one it
-//   keeps as it is (serversOf keeps what it gives; modelList asks only that). The root can't be a base: it's the server's /v1, as a bare host
-//   typed almost always means (the OpenAI API's paths are under /v1, and a server that answers at its root, such as
-//   a proxy, answers at /v1 too). One with a user, a password, a query or a fragment is refused: a key there would
-//   end up in the setting.
+//   keeps as it is (serversOf keeps what it gives; modelList asks only that). The root can't be a base: it's the
+//   server's /v1, as a bare host typed almost always means (the OpenAI API's paths are under /v1, and a server that
+//   answers at its root, such as a proxy, answers at /v1 too). One with a user, a password, a query or a fragment is
+//   refused: a key there would end up in the setting.
 // - A server's id is 12 hex digits of its address's sha256: its key's attribute in the keyring.
 // - The model list: GET {url}/models, with "Authorization: Bearer <key>" when there's a key, its data[].id; Ollama's
 //   own {root}/api/tags (models[].name) when /v1/models answered with no list (404, or none in a 2xx), never after a
 //   timeout or no answer. Asked only of an address as checkUrl keeps it. A redirect is followed only within the same
 //   scheme, host and port, 3 at most: one elsewhere is never asked (it could take the key), and is said with its
-//   status. A failure says the server's name and the HTTP status alone, never the key or what the server answered
-//   (an answer may echo the key). A model id is the server's own words: one with the key in it, a control
-//   character, an invisible or direction-changing one (it could show as another id in a picker), or over ID_MAX
-//   characters is left out.
+//   status, as is a 4th within the origin (too many). A failure says the server's name and the HTTP status alone,
+//   never the key or what the server answered (an answer may echo the key). A model id is the server's own words:
+//   one with the key in it, a control character, an invisible or direction-changing one (it could show as another id
+//   in a picker), or over ID_MAX characters is left out.
 
 import { createHash } from "node:crypto";
 import { type Fetch, readAtMost } from "../../http";
@@ -37,10 +37,11 @@ export type ModelList = { ok: true; models: string[] } | { ok: false; message: s
  * named TimeoutError */
 export type FetchJson = (url: string, init: { headers: Record<string, string>; timeoutMs: number }) => Promise<unknown>;
 
-/** A server's answer that wasn't a 2xx: a redirect to another origin, or one past the hops followed, included */
+/** A server's answer that wasn't a 2xx: a redirect to another origin included, and one within its origin past the hops
+ * followed (tooMany) */
 export class HttpStatus extends Error {
   override name = "HttpStatus";
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly tooMany = false) {
     super(`HTTP ${status}`);
   }
 }
@@ -58,10 +59,11 @@ const MOST = 4 << 20; // (an answer's bytes at most: a model list is some kiloby
 const ID_MAX = 256; // (a model id longer than that isn't one: the longest are some dozens, org/model:tag)
 const HOPS = 3; // (redirects followed within the same origin)
 const ENDPOINT = /\/(?:models|chat\/completions)$/; // (an endpoint pasted with the base)
-// (control characters, C0 and C1; and those that change how text shows without showing: zero-width ones and the
-// direction marks U+200B–200F, the line and paragraph separators U+2028–2029, the direction embeddings, overrides
-// and isolates U+202A–202E and U+2066–2069, and the byte order mark U+FEFF)
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+// (by Unicode's general category: the control characters Cc (C0, DEL, C1); the format characters Cf, which show
+// nothing or change how the text around them shows: zero-width ones, direction marks, embeddings, overrides and
+// isolates, the soft hyphen, the word joiner and invisible operators, the byte order mark, interlinear annotation
+// marks, tag characters; and the line and paragraph separators Zl and Zp)
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 export function serverId(url: string): string {
   return createHash("sha256").update(url).digest("hex").slice(0, 12);
@@ -92,12 +94,14 @@ export function checkUrl(url: string): { ok: true; url: string } | { ok: false; 
 }
 
 /** The setting's servers: each { name, url } whose address checkUrl takes, named (none: its host), the first of those
- * with one address; nothing else of an item is read (a key written there by hand isn't carried) */
+ * with one address. An item with any other field isn't one (a key written there by hand is never read): the app's
+ * settings file doesn't take it either (schema.ts itemsTaken), so VS Code and the app show the same servers */
 export function serversOf(value: unknown): ModelServer[] {
   if (!Array.isArray(value)) return [];
   const out: ModelServer[] = [];
   for (const item of value) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    if (Object.keys(item).some((k) => k !== "name" && k !== "url")) continue;
     const { name, url } = item as Record<string, unknown>;
     if (typeof name !== "string" || typeof url !== "string") continue;
     const checked = checkUrl(url);
@@ -110,23 +114,28 @@ export function serversOf(value: unknown): ModelServer[] {
 }
 
 /** The real FetchJson, on fetch (Node's): a GET with the headers given and nothing else (no cookie, no referrer), a
- * redirect followed only to the same origin (scheme, host and port), HOPS at most (another's status is the answer),
- * cut off after timeoutMs in all, the answer read up to MOST bytes */
+ * redirect followed only to the same origin (scheme, host and port), HOPS at most (another's status is the answer;
+ * one more within the origin is said as too many), cut off after timeoutMs in all, the answer read up to MOST bytes */
 export function fetchJsonWith(fetch: Fetch = (url, init) => globalThis.fetch(url, init)): FetchJson {
   return async (url, init) => {
     const signal = AbortSignal.timeout(init.timeoutMs);
     const get = (at: string) => fetch(at, { method: "GET", headers: init.headers, redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", signal });
     let at = url;
     let response = await get(at);
-    for (let hops = 0; isRedirect(response.status) && hops < HOPS; hops++) {
+    let tooMany = false;
+    for (let hops = 0; isRedirect(response.status); hops++) {
       const next = sameOrigin(at, response.headers.get("location"));
       if (!next) break;
+      if (hops === HOPS) {
+        tooMany = true;
+        break;
+      }
       await response.body?.cancel().catch(() => undefined);
       response = await get((at = next));
     }
     if (response.status < 200 || response.status > 299) {
       await response.body?.cancel().catch(() => undefined);
-      throw new HttpStatus(response.status);
+      throw new HttpStatus(response.status, tooMany);
     }
     const text = await readAtMost(response, MOST).catch((e: unknown) => {
       throw isTimeout(e) ? e : new NotJson();
@@ -213,7 +222,10 @@ function failureMessage(name: string, failure: unknown, keyed: boolean): string 
   if (failure instanceof HttpStatus) {
     const status = failure.status;
     if (status === 401 || status === 403) return keyed ? `${name} refused the key (${status}).` : `${name} needs a key (${status}).`;
-    if (status >= 300 && status < 400) return `${name} redirects to another address (${status}). Enter the address it redirects to.`;
+    if (status >= 300 && status < 400) {
+      return failure.tooMany ? `${name} redirects too many times (${status}). Enter the address it ends at.`
+        : `${name} redirects to another address (${status}). Enter the address it redirects to.`;
+    }
     if (status === 404) return `${name} has no model list at this address (404).`;
     return `${name} answered with an error (${status}).`;
   }

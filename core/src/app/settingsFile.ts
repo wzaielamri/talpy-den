@@ -47,7 +47,7 @@ export class SettingsFile implements HostSettings, Disposable {
   private readonly changed = new Emitter<string[]>();
   private readonly fileChanged = new Emitter<void>();
   private said = ""; // (what the file said, as last told: its values and why it can't be read)
-  private leftOut = ""; // (the list items left out, as last said in the log)
+  private leftOut = ""; // (the list items the values last read or written leave out, as said in the log)
   private watcher: fs.FSWatcher | undefined;
   private timer: NodeJS.Timeout | undefined;
   private fonts: DesktopFontSource | undefined; // (the desktop's, once taken: useDesktopFonts)
@@ -110,6 +110,7 @@ export class SettingsFile implements HostSettings, Disposable {
     this.seen = this.stat();
     this.announce(before);
     this.saidChanged();
+    this.sayLeftOut();
   }
 
   // (a system row's key, one written by hand: not the file's, so never said to be set)
@@ -231,7 +232,13 @@ export class SettingsFile implements HostSettings, Disposable {
 
   private report(was: string | null): void {
     if (this.problem !== null && this.problem !== was) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
-    // (a list of objects' items it doesn't take: its key and how many, never what they hold, once for each change)
+    this.sayLeftOut();
+  }
+
+  // A list of objects' items it doesn't take: its key and how many, never what they hold, once for each change of what
+  // the values leave out, the app's own writes included (once it writes a list with none left out, a hand edit that
+  // leaves as many out as before is said again)
+  private sayLeftOut(): void {
     const leftOut = this.problem !== null ? [] : SETTINGS.flatMap((spec) => {
       const dropped = itemsTaken(spec, this.values[spec.key])?.dropped ?? 0;
       return dropped ? [`${spec.key}: ${dropped} item${dropped === 1 ? "" : "s"} it doesn't take ${dropped === 1 ? "is" : "are"} left out`] : [];

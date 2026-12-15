@@ -183,6 +183,19 @@ test("VS Code's model servers come over without the items the app doesn't take, 
   } finally { w.done(); }
 });
 
+test("VS Code's model servers with no item the app takes are skipped, not brought over as the default; the count is said", () => {
+  const w = world();
+  try {
+    w.vscode(JSON.stringify({ "talpyDen.modelServers": [{ name: "Keyed", url: "https://other.example.org/v1", key: "SECRET-KEY" }, "https://text.example.org"] }));
+    const r = w.run();
+    assert.deepEqual({ vscode: r.vscode, keys: r.keys }, { vscode: 0, keys: [] });
+    assert.equal(fs.existsSync(settingsPath(w.env)) && "modelServers" in w.read(settingsPath(w.env)), false, "nothing written");
+    const said = w.lines.join("\n");
+    assert.match(said, /modelServers: 2 items/);
+    assert.doesNotMatch(said, /SECRET|example/);
+  } finally { w.done(); }
+});
+
 test("no source: nothing, no error", () => {
   const w = world();
   try {
