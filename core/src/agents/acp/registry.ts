@@ -142,8 +142,19 @@ export function launch(kind: Launch["kind"], argv: string[], env: Record<string,
 }
 
 /** The POSIX shell line that runs argv with env (first, through `env K=V …`), each word quoted as it needs: what a
- * launch shows, and the command a host or a container runs (machine.ts runLine) */
+ * launch shows, and the command a host or a container runs (machine.ts runLine). A command named by its path runs
+ * with its folder first on the machine's PATH (`env PATH=DIR:"$PATH" …`; runLine does the same here), so a found
+ * agent's `#!/usr/bin/env node` gets the node beside it (its nvm version's), not another one on PATH. */
 export function commandLine(argv: string[], env?: Record<string, string>): string {
-  const vars = Object.entries(env ?? {}).map(([k, v]) => `${k}=${v}`);
-  return (vars.length ? ["env", ...vars, ...argv] : argv).map(shellQuote).join(" ");
+  const vars = Object.entries(env ?? {}).map(([k, v]) => shellQuote(`${k}=${v}`));
+  const dir = commandDir(argv);
+  if (dir) vars.unshift(`${shellQuote(`PATH=${dir}`)}:"$PATH"`);
+  const words = argv.map(shellQuote);
+  return (vars.length ? ["env", ...vars, ...words] : words).join(" ");
+}
+
+/** The folder of a command named by its absolute path (argv[0]), else "" */
+export function commandDir(argv: readonly string[]): string {
+  const bin = argv[0] ?? "";
+  return bin.startsWith("/") ? bin.slice(0, bin.lastIndexOf("/")) || "/" : "";
 }

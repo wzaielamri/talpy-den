@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
 import { findAgents, forgetFound, launchOf } from "../src/agents/acp/find";
-import { packageLaunches, registryAgent } from "../src/agents/acp/registry";
+import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
 
 const gemini = registryAgent("gemini")!;
 const goose = registryAgent("goose")!; // binary only
 const opencode = registryAgent("opencode")!;
 const lab = machineOf("lab");
 const OLLAMA = "http://127.0.0.1:11434";
+const NVM = "/home/u/.nvm/versions/node/v20.11.0/bin";
 
 let tmp = "";
 beforeEach(() => {
@@ -65,6 +66,9 @@ test("a command here runs as it is, in the process env with the overrides", asyn
     HOME: "/home/u",
     OLLAMA_HOST: OLLAMA,
   });
+  // (a command by its path: its folder first on PATH, so the node beside it is the one it gets)
+  assert.equal((await runLine(HERE, [`${NVM}/gemini`, "--acp"], {}, d)).env.PATH, `${NVM}:/usr/bin`);
+  assert.equal((await runLine(HERE, [`${NVM}/gemini`], {}, deps({}))).env.PATH, NVM);
   assert.equal(d.calls.length, 0);
 });
 
@@ -78,11 +82,23 @@ test("a command on a host or in a container: remote.py's line, the overrides in 
   });
   await runLine(lab, ["gemini", "--acp"], {}, d);
   await runLine(machineOf("docker:web"), ["my gemini"], { K: "v w" }, d);
+  await runLine(lab, [`${NVM}/gemini`, "--acp"], { OLLAMA_HOST: OLLAMA }, d);
+  await runLine(lab, [`${NVM}/gemini`, "--acp"], {}, d);
+  await runLine(lab, ["/opt/my tools/agent"], {}, d);
   assert.deepEqual(d.calls, [
     [["remote.py", "--agent-line", "lab", `env OLLAMA_HOST=${OLLAMA} gemini --acp`], 15000],
     [["remote.py", "--agent-line", "lab", "gemini --acp"], 15000],
     [["remote.py", "--agent-line", "docker:web", "env 'K=v w' 'my gemini'"], 15000],
+    // (a command by its path: its folder first on the PATH there, "$PATH" the machine's own)
+    [["remote.py", "--agent-line", "lab", `env PATH=${NVM}:"$PATH" OLLAMA_HOST=${OLLAMA} ${NVM}/gemini --acp`], 15000],
+    [["remote.py", "--agent-line", "lab", `env PATH=${NVM}:"$PATH" ${NVM}/gemini --acp`], 15000],
+    [["remote.py", "--agent-line", "lab", `env 'PATH=/opt/my tools':"$PATH" '/opt/my tools/agent'`], 15000],
   ]);
+  // what a launch shows is the command that runs there
+  const own = launchOf(gemini, { agentId: "gemini", bin: "gemini", path: `${NVM}/gemini` }, undefined)!;
+  await runLine(lab, own.argv, own.env, d);
+  assert.equal(d.calls.at(-1)![0][3], own.shown);
+  assert.equal(own.shown, commandLine(own.argv, own.env));
   const failing = deps({}, () => ({ ok: false, message: "Can't reach lab: Connection timed out" }));
   await assert.rejects(runLine(lab, ["gemini"], {}, failing), /Can't reach lab/);
   await assert.rejects(runLine(lab, ["gemini"], {}, deps({}, () => ({ argv: [] }))), /lab/);
@@ -110,6 +126,19 @@ test("an empty or unset PATH finds nothing and doesn't throw", async () => {
   assert.deepEqual(await findAgents(HERE, [gemini, goose], deps({ PATH: "", HOME: home })), []);
 });
 
+test("PATH's relative and empty entries (this process's folder) aren't searched", async () => {
+  put(join(tmp, "relative"), "gemini");
+  put(tmp, "gemini");
+  const cwd = process.cwd();
+  process.chdir(tmp);
+  try {
+    const d = deps({ PATH: `relative::${join(tmp, "none")}:`, HOME: join(tmp, "home") });
+    assert.deepEqual(await findAgents(HERE, [gemini], d), []);
+  } finally {
+    process.chdir(cwd);
+  }
+});
+
 test("a search is kept 10 minutes per machine; Refresh forgets it", async () => {
   mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const d = deps({ PATH: join(tmp, "a"), HOME: join(tmp, "home") });
@@ -134,12 +163,18 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", goose: null, opencode: "opencode" } }));
   const found = [{ agentId: "gemini", bin: "gemini", path: "/home/u/.local/bin/gemini" }];
   assert.deepEqual(await findAgents(lab, [gemini, goose, opencode, kimi], d), found);
-  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "opencode"], 70000]]);
+  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "opencode"], 85000]]);
+  // the Agents page's list, then a start of one of them: one search; one not searched then: another
+  assert.deepEqual(await findAgents(lab, [gemini], d), found);
+  assert.deepEqual(await findAgents(lab, [goose, opencode], d), []);
+  assert.equal(d.calls.length, 1);
+  await findAgents(lab, [gemini, registryAgent("cursor")!], d);
+  assert.deepEqual(d.calls.at(-1)![0], ["remote.py", "--agent-which", "lab", "cursor-agent", "gemini"]);
   // asked at once by two: one search
   forgetFound(lab);
   const [x, y] = await Promise.all([findAgents(lab, [gemini, goose, opencode], d), findAgents(lab, [gemini, goose, opencode], d)]);
   assert.deepEqual([x, y], [found, found]);
-  assert.equal(d.calls.length, 2);
+  assert.equal(d.calls.length, 3);
   // a host it can't reach says so, and isn't kept
   const failing = deps({}, () => ({ ok: false, message: "Can't reach lab: Connection timed out" }));
   forgetFound();
@@ -162,7 +197,7 @@ test("how an agent starts: your command, else the one installed, else npx/uvx, e
     argv: ["/opt/my tools/gemini", "--acp"],
     env: {},
     needsYes: false,
-    shown: "'/opt/my tools/gemini' --acp",
+    shown: `env 'PATH=/opt/my tools':"$PATH" '/opt/my tools/gemini' --acp`,
   });
   assert.deepEqual(launchOf(gemini, found, []), launchOf(gemini, found, undefined));
   const npx = launchOf(gemini, undefined, undefined)!;

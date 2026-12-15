@@ -19,17 +19,21 @@ export interface Found {
 }
 
 const KEPT_MS = 10 * 60_000;
-const WHICH_MS = 70000; // (remote.py's run there gives up after 60 s)
-// Where agents' installers put them, searched after PATH (remote.py's AGENT_DIRS, the same on a host)
+// remote.py's worst: a container's user asked first (CONTAINER_STATE_TIMEOUT, 15 s), the run there (RUN_TIMEOUT, 60 s),
+// and 10 s to spare for Python and the engine to start
+const WHICH_MS = 85000;
+// Where agents' installers put them, searched after PATH (on a host remote.py's AGENT_DIRS has these, and Node's
+// version managers' folders too)
 const EXTRA_DIRS = [".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin"];
 // A command name remote.py --agent-which takes (its AGENT_COMMAND; it refuses the whole call for one that isn't)
 const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 
 // per machine (machineKey): when it was searched, for which commands, and what it found (command -> path)
-const kept = new Map<string, { at: number; bins: string; found: Promise<Map<string, string>> }>();
+const kept = new Map<string, { at: number; bins: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
 
-/** The agents of `agents` installed on m (kept 10 minutes per machine; two asking at once share one search). A host
- * or a container that can't be asked rejects, with remote.py's message, and isn't kept. */
+/** The agents of `agents` installed on m (kept 10 minutes per machine, and used for any of the commands searched
+ * then: the Agents page's list, then a start of one, is one search; two asking at once share it). A host or a
+ * container that can't be asked rejects, with remote.py's message, and isn't kept. */
 export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps): Promise<Found[]> {
   const wanted = agents.flatMap((a) => {
     const own = ownCommand(a);
@@ -37,11 +41,11 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
   });
   const bins = [...new Set(wanted.map((w) => w.bin))].sort();
   const key = machineKey(m);
-  const binsKey = bins.join(" ");
-  let entry = kept.get(key);
-  if (!entry || entry.bins !== binsKey || Date.now() - entry.at >= KEPT_MS) {
+  const was = kept.get(key);
+  let entry = was && Date.now() - was.at < KEPT_MS && bins.every((b) => was.bins.has(b)) ? was : undefined;
+  if (!entry) {
     const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps);
-    const mine = { at: Date.now(), bins: binsKey, found };
+    const mine = { at: Date.now(), bins: new Set(bins), found };
     kept.set(key, mine);
     found.catch(() => {
       if (kept.get(key) === mine) kept.delete(key);

@@ -920,23 +920,26 @@ def attach_line(ident, command):
 
 AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's command name, whole (find.ts: COMMAND_NAME)
 AGENT_MARK = "@@talpy-den-agent@@"
-# Where agents' installers put them, searched after the login's PATH (as find.ts does here: EXTRA_DIRS)
-AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin")
+# Folders agents' installers and Node's version managers put them in (nvm's every version, fnm's default, Volta's)
+AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin", ".volta/bin",
+              ".local/share/fnm/aliases/default/bin", ".nvm/versions/node/*/bin")
+# First in an agent's sh there, its search's and its start's alike (one found is one that starts, its node too): the
+# PATH the login sets in ~/.profile, read in a subshell, its output dropped (sh leaves on a `.` of a file that isn't
+# there, as on Fedora, or that fails, and an `exec zsh` in it can't take the shell: the PATH stays as it was then),
+# then each of AGENT_DIRS that's there (nvm writes to ~/.bashrc, not ~/.profile; a glob that matched nothing stays
+# as it is, and isn't a folder)
+AGENT_PATH = ('td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); '
+              '[ -n "$td_login" ] && PATH=$td_login; '
+              'for td_dir in' + "".join(' "$HOME"/' + d for d in AGENT_DIRS) + '; do '
+              '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; export PATH; ')
 
 
 def agent_which(ident, names):
     """Where each of names (an agent's command) is on the SSH host or in the
     container ident: {"found": {name: its path there, or None}}. One sh
-    there looks them all up (command -v), on the PATH its login sets
-    (~/.profile, so agents under ~/.local/bin or nvm's folder are found),
-    then in AGENT_DIRS. The profile is read in a subshell, its output (a
-    greeting) dropped: sh leaves on a `.` of a file that isn't there (no
-    ~/.profile, as on Fedora) or that fails, and the PATH is taken only
-    from one that went through."""
+    there looks them all up (command -v), on AGENT_PATH's PATH."""
     p = place(ident)
-    command = ('login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH") && [ -n "$login" ] && PATH=$login; '
-               'PATH="$PATH' + "".join(":$HOME/" + d for d in AGENT_DIRS) + '"; '
-               "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
+    command = (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
                'p=$(command -v "$n"); [ -f "$p" ] && [ -x "$p" ] || p=; '
                'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done')
     try:
@@ -961,16 +964,18 @@ def agent_which(ident, names):
 
 def agent_line(ident, command):
     """The command line here that runs command (POSIX shell, as the core
-    builds it: `env K=V … bin args`) on the SSH host or in the container
-    ident, its stdin and stdout piped, no terminal: ssh -T in batch mode
-    (it never asks; ServerAliveInterval first, as ssh keeps an option's
-    first value), or the engine's exec -i as the container's user (over
-    ssh for a host's). command shows in ssh's argv here and sh's there: no
-    secret goes in it."""
+    builds it: `env K=V … bin args`, a command first, as exec takes it) on
+    the SSH host or in the container ident, on AGENT_PATH's PATH and in
+    sh's place (exec), its stdin and stdout piped, no terminal: ssh -T in
+    batch mode (it never asks; ServerAliveInterval first, as ssh keeps an
+    option's first value), or the engine's exec -i as the container's user
+    (over ssh for a host's). command shows in ssh's argv here and sh's
+    there: no secret goes in it."""
     p = place(ident)
+    line = AGENT_PATH + "exec " + command
     if not p.container:
-        return ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(command)]
-    return exec_line(p, command, exec_user(p)[0])
+        return ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]
+    return exec_line(p, line, exec_user(p)[0])
 
 
 # ---------------------------------------------------------------- container lists

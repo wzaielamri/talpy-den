@@ -6,6 +6,7 @@ import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import contextlib
 import io
 import json
+import shlex
 import subprocess
 import sys
 import unittest
@@ -37,7 +38,7 @@ class AgentLineTests(AgentTests):
         argv = self.run_main("--agent-line", "lab", "gemini --acp")["argv"]
         self.assertEqual(argv[:3], ["ssh", "-o", "ServerAliveInterval=15"])  # (first: ssh keeps an option's first value)
         self.assertIn("BatchMode=yes", argv)  # (never asks: there's no terminal)
-        self.assertEqual(argv[-3:], ["-T", "lab", remote.posix("gemini --acp")])
+        self.assertEqual(argv[-3:], ["-T", "lab", remote.posix(remote.AGENT_PATH + "exec gemini --acp")])
         # it runs there, stdin and stdout piped
         self.installed(self.fake_home, "bin", "echoer")
         argv = self.run_main("--agent-line", "lab", "env 'K=v w' bin/echoer")["argv"]
@@ -48,7 +49,8 @@ class AgentLineTests(AgentTests):
         self.engine("docker")
         self.put({"web": self.container("web", labels=DEV_LABELS, users=["root", "vscode"])})
         argv = self.run_main("--agent-line", "docker:web", "gemini --acp")["argv"]
-        self.assertEqual(argv, ["docker", "exec", "-i", "-u", "vscode", "web", "sh", "-c", "gemini --acp"])
+        self.assertEqual(argv, ["docker", "exec", "-i", "-u", "vscode", "web", "sh", "-c",
+                                remote.AGENT_PATH + "exec gemini --acp"])
         self.installed(self.homes / "web", "bin", "echoer")
         argv = self.run_main("--agent-line", "docker:web", "bin/echoer")["argv"]
         r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
@@ -60,7 +62,29 @@ class AgentLineTests(AgentTests):
         argv = self.run_main("--agent-line", "podman:web@lab", "gemini --acp")["argv"]
         self.assertEqual(argv[0], "ssh")
         self.assertEqual(argv[-3:-1], ["-T", "lab"])
-        self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c 'gemini --acp'")
+        self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c " + shlex.quote(remote.AGENT_PATH + "exec gemini --acp"))
+
+    def test_an_nvm_agent_starts_with_its_node(self):
+        # (found in nvm's folder with no profile naming it, and started there: its `#!/usr/bin/env node` gets the
+        # node beside it, as the core's line puts its folder first, not another version's)
+        nvm = self.fake_home / ".nvm/versions/node"
+        for version in ("v18.20.0", "v20.11.0"):
+            node = nvm / version / "bin/node"
+            node.parent.mkdir(parents=True)
+            node.write_text(f'#!/bin/sh\nprintf "node {version} %s %s\\n" "${{1##*/}}" "$2"\nexec cat\n')
+            node.chmod(0o755)
+        gemini = nvm / "v20.11.0/bin/gemini"
+        gemini.write_text("#!/usr/bin/env node\n")
+        gemini.chmod(0o755)
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini")["found"], {"gemini": str(gemini)})
+        command = f"env {shlex.quote('PATH=' + str(gemini.parent))}:\"$PATH\" {shlex.quote(str(gemini))} --acp"
+        argv = self.run_main("--agent-line", "lab", command)["argv"]
+        r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, "node v20.11.0 gemini --acp\nping\n"), r.stderr)
+        argv = self.run_main("--agent-line", "lab", "gemini --acp")["argv"]   # (by its name: found the same way)
+        r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"^node v\d+\.\d+\.\d+ gemini --acp\n$")
 
     def test_not_a_place(self):
         self.assertFalse(self.run_main("--agent-line", "-oProxyCommand=x", "gemini --acp")["ok"])
@@ -68,21 +92,24 @@ class AgentLineTests(AgentTests):
 
 class AgentWhichTests(AgentTests):
     def test_found_on_the_login_path(self):
-        # (a login greeting doesn't count; ~/.profile's PATH does, nvm's folder there)
-        gemini = self.installed(self.fake_home, ".nvm/versions/node/v22.0.0/bin")
-        (self.fake_home / ".profile").write_text('echo "Welcome!"\nPATH="$HOME/.nvm/versions/node/v22.0.0/bin:$PATH"\n')
+        # (a login greeting doesn't count; ~/.profile's PATH does)
+        gemini = self.installed(self.fake_home, "tools/bin")
+        (self.fake_home / ".profile").write_text('echo "Welcome!"\nPATH="$HOME/tools/bin:$PATH"\n')
         self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "goose"),
                          {"found": {"gemini": str(gemini), "goose": None}})
         self.assertEqual([host for host, _command in self.calls()], ["lab"])  # (one sh there for them all)
 
     def test_without_a_profile(self):
-        # (sh leaves on a `.` of a file that isn't there, or one that fails: the answer comes all the same;
-        # and an installer's folder is searched without it)
+        # (sh leaves on a `.` of a file that isn't there, or one that fails, and an `exec zsh` there takes the
+        # shell: the answer comes all the same; installers' and nvm's folders are searched without it)
         opencode = self.installed(self.fake_home, ".opencode/bin", "opencode")
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "gemini"),
-                         {"found": {"opencode": str(opencode), "gemini": None}})
-        (self.fake_home / ".profile").write_text("if then fi\n")
-        self.assertEqual(self.run_main("--agent-which", "lab", "opencode")["found"], {"opencode": str(opencode)})
+        gemini = self.installed(self.fake_home, ".nvm/versions/node/v20.11.0/bin")
+        self.assertEqual(self.run_main("--agent-which", "lab", "opencode", "gemini", "goose"),
+                         {"found": {"opencode": str(opencode), "gemini": str(gemini), "goose": None}})
+        for profile in ("if then fi\n", "exec cat\n"):
+            (self.fake_home / ".profile").write_text(profile)
+            self.assertEqual(self.run_main("--agent-which", "lab", "opencode")["found"], {"opencode": str(opencode)},
+                             profile)
 
     def test_only_commands_count(self):
         # (a folder, a file that can't run, a shell function there: not an agent)
