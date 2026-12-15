@@ -3,11 +3,25 @@
 // dashboard row's chatAct (DashboardPages) and Talpy Chat's header (ChatPanes' pane), and for VS Code and the app.
 
 import type { Actions, ActResult } from "./actions";
+import { isAcp, type AgentId } from "./agents";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { ChatAct } from "./shared/chatMenu";
 import { goOnAt, holdAsk, holdSaid, machineStatus, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
 import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
+
+// What another coding agent's chat refuses of the menu (Claude Code's own: its helpers act on a Claude chat by its id,
+// and a claude-acp chat has the id of the Claude chat it is), each by its name in the menu
+const AGENT_REFUSED: Partial<Record<ChatAct["act"], string>> = {
+  keepGoing: "Keep going after limits", goOn: "Go on after a limit", rename: "Rename", share: "Move to another account",
+  moveAccount: "Move to another account", moveToClaudeCode: "Move to a Claude Code panel", remoteControl: "Remote Control",
+  pickMode: "Permission mode",
+};
+function agentRefused(act: ChatAct["act"]): string | null {
+  const feature = AGENT_REFUSED[act];
+  return feature ? `${feature} is available for Claude Code chats only.` : null;
+}
+const NO_TALPY_CHAT = "Talpy Chat isn't available here.";
 
 // (queueContinue: what came of it, as runChatAct's)
 export interface ChatActDeps { actions: Actions; panes: ChatPanes | undefined; dash: Dashboard; queueContinue(chat: ChatRef, keep: boolean): Promise<ActResult> }
@@ -57,6 +71,18 @@ function atLimit(dash: Dashboard, chat: ChatRef): boolean {
 // going after limits, Notify me) and a colour's say whether their action took, which the page that asked is told
 // (chatActDone: a switch flips back only then); the rest report their own failures and say ok
 export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): Promise<ActResult> {
+  if (isAcp(chat.profileDir as AgentId)) {
+    const refused = agentRefused(act.act);
+    if (refused) {
+      o.dash.setActionError(refused);
+      return { ok: false, message: refused };
+    }
+    if (act.act === "stop") {   // (through Talpy Chat, as its Stop)
+      const r = o.panes ? await o.panes.interrupt(chat) : { ok: false, message: NO_TALPY_CHAT };
+      if (!r.ok) o.dash.setActionError(`Couldn't stop ${chat.name || "the chat"}: ${r.message}`);
+      return { ok: r.ok, message: r.message };
+    }
+  }
   switch (act.act) {
     case "color":
       return outcome(await o.actions.mark(chat, { color: act.color }));

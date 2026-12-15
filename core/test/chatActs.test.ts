@@ -71,6 +71,32 @@ function realActions(state: ViewState, answers: Partial<Answer>[] = []) {
   return { fake, terminals, helpers, errors, actions, deps };
 }
 
+// Another coding agent's chat: what Claude Code's helpers do by a chat's id refused, each by its name (a claude-acp chat
+// has the id of the Claude chat it is); Stop through Talpy Chat (as its own Stop); the rest as a Claude chat's
+test("an agent's chat: Claude Code's acts refused by name, Stop through Talpy Chat", async () => {
+  const calls: { name: string; args: unknown[] }[] = [];
+  const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve({ ok: true, message: "" }));
+  const actions = new Proxy({}, { get: (_t, name: string) => (name === "demoOnly" ? () => false : record(name)) }) as unknown as Actions;
+  const panes = { open: record("panes.open"), rename: record("panes.rename"), interrupt: record("panes.interrupt") } as unknown as ChatPanes;
+  const { dash, errors } = dashOf(stateOf([account("personal", 40)]));
+  const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
+  const chat = { key: "acp|lab|acp:claude-acp|c1", sessionId: "c1", chatId: "c1", profileDir: "acp:claude-acp", name: "Fix it", host: "lab", pid: null } as ChatRef;
+  const refused: [ChatAct, string][] = [
+    [{ act: "keepGoing", on: true }, "Keep going after limits"], [{ act: "goOn" }, "Go on after a limit"], [{ act: "rename" }, "Rename"],
+    [{ act: "share" }, "Move to another account"], [{ act: "moveAccount" }, "Move to another account"],
+    [{ act: "moveToClaudeCode" }, "Move to a Claude Code panel"], [{ act: "remoteControl", on: true }, "Remote Control"],
+    [{ act: "pickMode" }, "Permission mode"],
+  ];
+  for (const [act, feature] of refused)
+    assert.deepEqual(await runChatAct(deps, chat, act), { ok: false, message: `${feature} is available for Claude Code chats only.` }, JSON.stringify(act));
+  assert.equal(calls.length, 0, "none of Claude's ran");
+  assert.equal(errors.length, refused.length);
+  assert.deepEqual(await runChatAct(deps, chat, { act: "stop" }), { ok: true, message: "" });
+  assert.deepEqual(await runChatAct(deps, chat, { act: "window" }), { ok: true, message: "" });
+  assert.deepEqual(calls.map((c) => c.name), ["panes.interrupt", "panes.open"]);
+  assert.deepEqual(calls[0].args, [chat]);
+});
+
 test("each act runs its action once, with the chat's id and host", async () => {
   const calls: { name: string; args: unknown[] }[] = [];
   const record = (name: string) => (...args: unknown[]) => (calls.push({ name, args }), Promise.resolve());
