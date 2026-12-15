@@ -669,19 +669,62 @@ describe("another coding agent's chat", () => {
     assert.ok(await until(async () => (await page.locator("select.pane-option").first().inputValue()) === "gemini-3-pro", 4000));
   });
 
-  test("its form: your words go as typed; words it doesn't take stay, with its reason", skip, async () => {
-    await show("theme=dark&agent=acp:gemini&ask=form&answer=refuse");
+  // (its form as the agent asks it, chatHarness.tsx agentForm: a pattern for its branch, ^[a-z0-9/._-]+$, and at most
+  // 40 characters; your answers as the core takes them, forms.ts)
+  const formSend = async (words: string, n: number) => {
+    await page.locator(".ask-own").first().fill(words);
+    await page.locator(".ask-buttons button", { hasText: "Send answers" }).click();
+    assert.ok(await until(async () => (await posted("answer")).length === n, 3000));
+    return ((await posted("answer"))[n - 1] as unknown as { answers: Record<string, string[]> }).answers;
+  };
+  test("its form: your words go as typed, its field's pattern never run here; words the core's own check refuses stay, with why", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=form");
     await listen();
-    const own = page.locator(".ask-own").first();
-    await own.fill("Fix Week 53");
+    // (words its pattern wouldn't match: sent as typed, and taken)
+    assert.deepEqual((await formSend("Fix Week 53", 1))["Which branch should the fix go on?"], ["Fix Week 53"]);
+    await awhile(800);
+    assert.equal(await page.locator(".pane-info").count(), 0);
+    // (words longer than it takes: the core's check says so, and they stay to change)
+    const long = "fix/week-53-for-the-long-years-of-the-iso-calendar";
+    assert.deepEqual((await formSend(long, 2))["Which branch should the fix go on?"], [long]);
+    assert.ok(await until(async () => (await page.locator(".pane-info").count()) > 0, 3000));
+    assert.equal((await page.locator(".pane-info").innerText()).trim(), "\"Which branch should the fix go on?\" takes at most 40 characters.");
+    assert.equal(await page.locator(".ask-own").first().inputValue(), long);
+    assert.equal(await page.locator(".ask-buttons button", { hasText: "Send answers" }).isEnabled(), true);
+  });
+
+  test("its form: its own words for it under the title, drawn as text; Claude's questions have none", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=form");
+    await page.locator(".ask-said").waitFor({ timeout: 10000 });
+    assert.deepEqual(await texts(".ask-title, .ask-said"), ["Gemini CLI asks you 2 questions:", "The fix is ready to commit. Where should it go?"]);
+    await show("theme=dark&agent=acp:gemini&ask=form&said=html");
+    await page.locator(".ask-said").waitFor({ timeout: 10000 });
+    assert.equal(await page.locator(".ask-said").textContent(), "Pick a branch <img src=x onerror=alert(1)> for the fix");
+    assert.equal(await page.locator('img[src="x"]').count(), 0);
+    await show("theme=dark&ask=question");
+    await page.locator(".ask-question-text").first().waitFor({ timeout: 10000 });
+    assert.equal(await page.locator(".ask-said").count(), 0);
+  });
+
+  test("its form asked again: what you sent is in its fields again, with its words for why; Claude's next questions start empty", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=form&reask=1");
+    await listen();
+    await page.locator(".ask-option", { hasText: "No" }).click();
+    await formSend("Fix Week 53", 1);
+    await awhile(1500);   // (asked again 0.9 s after the answer: its new form shown by now)
+    assert.equal(await page.locator(".ask-own").first().inputValue(), "Fix Week 53");
+    assert.deepEqual(await page.locator(".ask-option input:checked").evaluateAll((all) => all.map((e) => (e.parentElement as HTMLElement).innerText.trim())), ["No"]);
+    assert.equal(await page.locator(".ask-said").count() && await page.locator(".ask-said").innerText(),
+                 "That branch name has capitals or spaces: use lowercase letters, digits and - / . _ only.");
+    // (Claude's: as before, nothing filled in)
+    await show("theme=dark&ask=question&next=1");
+    await listen();
+    await page.locator(".ask-option", { hasText: "ISO weeks only" }).click();
+    await page.locator(".ask-option", { hasText: "Parser tests" }).click();
     await page.locator(".ask-buttons button", { hasText: "Send answers" }).click();
     assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
-    const [answer] = (await posted("answer")) as unknown as { answers: Record<string, string[]> }[];
-    assert.deepEqual(answer.answers["Which branch should the fix go on?"], ["Fix Week 53"]);
-    assert.ok(await until(async () => (await page.locator(".pane-info").count()) > 0, 3000));
-    assert.equal((await page.locator(".pane-info").innerText()).trim(), "Gemini CLI didn't take that answer: a branch name has no spaces or capitals.");
-    assert.equal(await own.inputValue(), "Fix Week 53");
-    assert.equal(await page.locator(".ask-buttons button", { hasText: "Send answers" }).isEnabled(), true);
+    assert.ok(await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("rm -rf build"), 5000));
+    assert.equal(await page.locator(".ask-option input:checked").count(), 0);
   });
 
   test("a note whose answer didn't go stays in its box, to send again", skip, async () => {
@@ -879,7 +922,7 @@ describe("the side panel's edge", () => {
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
     for (let dx = 10; dx <= 120; dx += 10) await page.mouse.move(at.x - dx, at.y);
-    await until(async () => (await sizes()).width === usual.width + 120, 2000);
+    assert.ok(await until(async () => (await sizes()).width === usual.width + 120, 2000));
     const wide = await sizes();
     assert.deepEqual([wide.width, wide.column], [usual.width + 120, wide.left], "wider as you drag, the chat's column narrower");
     assert.deepEqual(await posted("sidePrefs"), [], "kept only once you let go");
@@ -1332,7 +1375,7 @@ describe("a chat open in VS Code's Claude panel", () => {
     assert.equal(await main(), "Take over here");
     for (const command of ["!ls", "/config", "/compact"]) {
       await box().fill(command);
-      await until(async () => (await main()) === "Copy and open its panel", 3000);
+      assert.ok(await until(async () => (await main()) === "Copy and open its panel", 3000));
       assert.match(await hint(), /^Its Claude Code panel takes no text from outside: Enter copies/, command);
       assert.equal(await page.locator(".pane-buttons .btn.secondary", { hasText: "Copy and open its panel" }).count(), 0, "one button copies it");
       await box().press("Enter");
@@ -1341,14 +1384,14 @@ describe("a chat open in VS Code's Claude panel", () => {
         assert.deepEqual(await posted("typeIn"), [], command);
         await box().press("Enter");
       }
-      await until(async () => (await posted("typeIn")).length > 0, 3000);
+      assert.ok(await until(async () => (await posted("typeIn")).length > 0, 3000));
       assert.deepEqual(await posted("typeIn"), [{ type: "typeIn", text: command }], command);
       assert.deepEqual(await posted("send"), [], `${command}: never sent, so never a takeover`);
       await listen();
     }
     await box().fill("Go on with the tests");
     await box().press("Enter");
-    await until(async () => (await posted("send")).length === 1, 3000);
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
     assert.deepEqual((await posted("send")).map((m) => m.how), ["takeover"]);
     assert.equal(await main(), "Sending…");
     // (meanwhile: neither Enter nor Continue as a copy sends another)
@@ -1358,14 +1401,14 @@ describe("a chat open in VS Code's Claude panel", () => {
     await awhile(200);
     assert.equal((await posted("send")).length, 1, "nothing else goes while it's on its way");
     const info = () => page.locator(".pane-info").innerText().catch(() => "");
-    await until(async () => /^Sent:/.test(await info()), 3000);
+    assert.ok(await until(async () => /^Sent:/.test(await info()), 3000));
     assert.match(await info(), /^Sent: Claude in its Claude Code panel was stopped, and the chat goes on here/);
     assert.equal(await main(), "Take over here", "it sends again once that went");
     assert.equal(await box().inputValue(), "And the docs", "what you typed meanwhile is still in the box");
     await page.locator(".pane-buttons .btn.secondary", { hasText: "Continue as a copy" }).click();
-    await until(async () => (await posted("send")).length === 2, 3000);
+    assert.ok(await until(async () => (await posted("send")).length === 2, 3000));
     assert.equal((await posted("send"))[1].how, "background");
-    await until(async () => /as a copy/.test(await info()), 3000);
+    assert.ok(await until(async () => /as a copy/.test(await info()), 3000));
     assert.equal(await info(), "Sent: it goes on here as a copy (1a2b3c4d). Its Claude Code panel keeps the original.");
   });
 
@@ -1375,13 +1418,15 @@ describe("a chat open in VS Code's Claude panel", () => {
     assert.match(await hint(), /Enter copies your message and opens the panel; Send when this turn ends takes the chat over here/);
     await box().fill("Then update the changelog");
     await box().press("Enter");
-    await until(async () => (await posted("send")).length === 1, 3000);
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
     assert.deepEqual((await posted("send")).map((m) => [m.how, m.afterTurn]), [["enter", false]]);
+    // (the first one out: the box empty again, its words copied; the next message in it, then its button takes it)
     const later = page.locator(".pane-buttons .btn", { hasText: "Send when this turn ends" });
-    await until(async () => !(await later.isDisabled()), 3000);
+    assert.ok(await until(async () => (await box().inputValue()) === "" && (await page.locator(".pane-buttons .btn", { hasText: "Sending…" }).count()) === 0, 3000));
     await box().fill("Then update the changelog");
+    assert.ok(await until(async () => !(await later.isDisabled()), 3000));
     await later.click();
-    await until(async () => (await posted("send")).length === 2, 3000);
+    assert.ok(await until(async () => (await posted("send")).length === 2, 3000));
     assert.deepEqual((await posted("send")).slice(1).map((m) => [m.how, m.afterTurn]), [["takeover", true]]);
   });
 });

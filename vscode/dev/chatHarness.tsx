@@ -9,6 +9,7 @@ import type { Agent, ChatColor, ChatHold, WorkflowRun } from "../../core/src/sha
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
 import type { AgentConversation, AgentFacts } from "../../core/src/shared/pane";
 import { ACP_CAPABILITIES, type AgentId } from "../../core/src/agents";
+import { formOf } from "../../core/src/agents/acp/forms";
 
 const params = new URLSearchParams(location.search);
 const now = Date.now();
@@ -211,8 +212,9 @@ const items: PaneItem[] = [
 ];
 
 // ?agent=acp:gemini: another coding agent's chat (Gemini CLI's, as the core's agents' host reads it: agents/acp/read.ts):
-// at work, asking a permission with four choices of its own (&ask=form: a form of its own instead; &ask=allowonly: a
-// permission with no No of its own, only its Stop; &ask=none: nothing),
+// at work, asking a permission with four choices of its own (&ask=form: a form of its own instead, its questions and
+// its answers' checks the core's own, forms.ts, its words for it (&said=html: words that look like HTML); &ask=allowonly:
+// a permission with no No of its own, only its Stop; &ask=none: nothing),
 // its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
 // mode and a switch of its own as pickers (&pictures=1: it takes pictures)
 const agentId = params.get("agent") as AgentId | null;
@@ -225,12 +227,16 @@ let agentOptions: Conversation["configOptions"] = [
   { id: "mode", name: "Approval mode", category: "mode", type: "select", value: "default",
     options: [{ value: "default", name: "Ask first" }, { value: "auto_edit", name: "Accept edits" }, { value: "yolo", name: "Allow everything" }] },
 ];
+// (its form as the agent asks it: a pattern for its branch, which nothing here checks, and a length the core does)
+const agentForm = formOf({ type: "object", required: ["branch"], properties: {
+  branch: { type: "string", title: "Branch", description: "Which branch should the fix go on?", default: "fix/week-53", pattern: "^[a-z0-9/._-]+$", maxLength: 40 },
+  pullRequest: { type: "boolean", title: "Pull request", description: "Open a pull request?", default: true },
+} })!;
 if (agentId) {
   const asks = params.get("ask") ?? "permission";
   const permission = asks === "none" ? null : asks === "form"
-    ? { tool: "tool", line: "Which branch should the fix go on?", command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [],
-        questions: [{ question: "Which branch should the fix go on?", header: "Branch", multiSelect: false, options: [], other: true, preset: "fix/week-53", required: true },
-                    { question: "Open a pull request?", header: "Pull request", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: "Yes", required: false }] }
+    ? { tool: "tool", line: params.get("said") === "html" ? "Pick a branch <img src=x onerror=alert(1)> for the fix" : "The fix is ready to commit. Where should it go?",
+        command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [], questions: agentForm.questions }
     : { tool: "execute", line: "npm test -- parser", key: "ask-1", command: "npm test -- parser", file: "", diff: [], always: "", request: "ask-1", toolUse: "tool/t9", answer: "acp" as const,
         options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
                   ...(asks === "allowonly" ? [] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] };
@@ -528,11 +534,22 @@ window.addEventListener("harness-post", (e: Event) => {
     setTimeout(() => send({ type: "result", kind: "options", ok: true, message: "", ...(o.seq ? { id: o.seq } : {}) }), 200);
     setTimeout(() => send(conversationNow()), 400);
   } else if (m.type === "answer" && (agentId || params.has("next") || params.has("answer"))) {
-    // (&answer=fail: it isn't asking that any more; &answer=refuse: the agent didn't take your words, saying why)
-    const fail = params.get("answer") === "fail" || params.get("answer") === "refuse";
-    const why = params.get("answer") === "refuse" ? `${agentName} didn't take that answer: a branch name has no spaces or capitals.`
-      : `${agentId ? agentName : "Claude"} isn't asking that any more`;
+    // (&answer=fail: it isn't asking that any more. Another agent's form: your answers as the core takes them, forms.ts,
+    // its own checks saying why not; &reask=1: taken, then the agent asks again, saying why, as one whose own check
+    // refused them would)
+    const answers = (m as unknown as { answers?: Record<string, string[]> }).answers ?? {};
+    const made = agentId && chat.permission?.questions?.length ? agentForm.content(answers) : null;
+    const refused = made && "message" in made ? made.message : "";
+    const fail = params.get("answer") === "fail" || !!refused;
+    const why = refused || `${agentId ? agentName : "Claude"} isn't asking that any more`;
     setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? why : "" }), 300);
+    if (!fail && params.get("reask") === "1" && !nextAsked && chat.permission) {
+      nextAsked = true;
+      const again = { ...chat.permission, request: "ask-form-again", key: "ask-form-again",
+                      line: "That branch name has capitals or spaces: use lowercase letters, digits and - / . _ only." };
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), 350);
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: again } }), 900);
+    }
     // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
     // answers the next)
     if (!fail && params.get("next") === "1" && !nextAsked && chat.permission) {

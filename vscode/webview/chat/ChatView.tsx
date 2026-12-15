@@ -2348,8 +2348,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [answered, setAnswered] = useState<{ at: number; ok: boolean } | null>(null);
   const [ghostOff, setGhostOff] = useState<string | null>(null);   // (Esc on the grey completion: none for that text)
 
+  // (another agent's form answers sent, by its chat: a form it asks again has them in its fields of the same question.
+  // Only here, while the page shows that chat: never kept anywhere, gone with the chat)
+  const formSent = useRef<{ chat: string; answers: Answers } | null>(null);
+  useEffect(() => {
+    if (formSent.current && (formSent.current.chat !== chat?.chatId || agentSaid.closed)) formSent.current = null;
+  }, [chat?.chatId, agentSaid.closed]);
   // (to the prompt shown now: if the chat asks something else by then, it isn't answered)
   const answer = (decision: Decision, note: string, answers?: Answers) => {
+    if (acp && decision === "answer" && answers && chat) formSent.current = { chat: chat.chatId, answers };
     setAnswering((n) => n + 1);
     noteWith.current = note.trim();
     post({ type: "answer", decision, note, answers, shown: shownAsk(chat?.permission) });
@@ -3947,6 +3954,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <div class="pane-away-recap-text"><strong>{RECAP_HEAD}</strong> {awayRecap(away, claudeRecap, items, recapBefore)}</div>
           ) : null}
           {chat?.permission ? <AskBox ask={chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
+            refill={acp && formSent.current?.chat === chat.chatId ? formSent.current.answers : null}
             onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}
             onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /> : null}
           {chat?.queued ? (

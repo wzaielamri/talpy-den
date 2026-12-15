@@ -5,6 +5,7 @@
 // (its Nos as Deny, with a note), and its form's questions as Claude's are.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import { shortLine } from "../../../core/src/shared/model";
 import { agentStopTitle, askChoiceFor, askChoices, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
@@ -28,10 +29,12 @@ const FRESH_MS = 3000;
 // tool's, a page's): in a row the first ARG_ROWS, one line each (the chat's
 // tab: all of them)
 const ARG_ROWS = 3;
+// Another agent's own words for its form (what it asks, or why it asks again), as a dashboard row has them
+const SAID_CHARS = 120;
 
 // What a waiting chat asks, with Allow once / Always allow / Deny (a note);
 // Claude's questions: each with its options, Send answers / Decline (a note)
-export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
+export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered, refill = null }: {
   ask: PermissionAsk;
   // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow once / Always allow / Deny… (a plan: Approve /
   // Approve, accept edits / Keep planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
@@ -44,6 +47,9 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   who?: string; // whose chat it is: Claude, or another agent's name
   // (Talpy Chat's tab: what came of the last answer; a No's note stays in its box till one went. None: it goes at once)
   answered?: { at: number; ok: boolean } | null;
+  // (Talpy Chat's tab, another agent's form asked again: the answers last sent in its chat, its fields of the same
+  // question filled with them; none for Claude's)
+  refill?: Answers | null;
   keyed?: (title: string, id: string) => string;
   onTerminal?: () => void; // (a background chat's, in its tab: where it can't be answered here, a terminal on it, claude attach)
   onWholePlan?: () => void; // (a row: the chat's tab shows all of it)
@@ -95,6 +101,10 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   const title = plan ? `${who} has a plan, ready to start:` : questions.length
     ? questions.length > 1 ? `${who} asks you ${questions.length} questions:` : `${who} asks you:`
     : ask.command ? `${who} asks to run:` : ask.file ? `${who} asks to change ${ask.file}:` : `${who} asks: ${ask.line}`;
+  // (another agent's form: its own words for it, as text, under the title; not where they're its one question's, nor in
+  // a row, whose own line says them)
+  const said = ask.answer === "acp" && questions.length && !compact ? shortLine(ask.line, SAID_CHARS) : "";
+  const saidShown = said && !questions.some((q) => q.question === said) ? said : "";
   const noteFor = (c: AskChoice | null) => {
     setNoFor({ k, c });
     setDenying(true);
@@ -139,6 +149,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   return (
     <div class="ask-box">
       <div class="ask-title">{fresh ? "New prompt · " : ""}{title}</div>
+      {saidShown ? <div class="ask-question-text ask-said">{saidShown}</div> : null}
       {ask.command ? <pre class="ask-command">{ask.command}</pre> : null}
       {args.length ? (
         <div class={"ask-command ask-args" + (compact ? " compact" : "")}>
@@ -178,6 +189,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
           onSend={(answers) => onAnswer("answer", "", answers)}
           onDecline={() => noteFor(null)}
           sendKey={press && press.key === "allow" && !off && canAnswer && !denying ? press.at : 0}
+          refill={ask.answer === "acp" ? refill : null}
         />
       ) : null}
       {canAnswer && !denying && choices.length ? (
@@ -277,8 +289,9 @@ interface Chosen {
 // instead (as "Type something." in Claude's dialog); then Send answers. An
 // agent's form's: words of your own only where its field takes them (other),
 // its defaults picked or typed first (preset), only its required ones needed,
-// and words its field's pattern doesn't match said before anything's sent
-function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline, sendKey }: {
+// your words sent as typed (the agent checks them against its field's own
+// rules); asked again, its fields of the same question have what you sent
+function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline, sendKey, refill = null }: {
   questions: Question[];
   enabled: boolean;
   buttons: boolean;
@@ -286,8 +299,15 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
   onSend: (answers: Answers) => void;
   onDecline: () => void;
   sendKey: number; // Alt+Y pressed (its time): Send answers, once each one has an answer
+  refill?: Answers | null;
 }) {
   const [chosen, setChosen] = useState<Record<number, Chosen>>(() => Object.fromEntries(questions.flatMap((q, i) => {
+    const again = refill?.[q.question];
+    if (again?.length) {
+      const labels = again.filter((v) => q.options.some((o) => o.label === v));
+      const text = q.other === false ? "" : (again.find((v) => !labels.includes(v)) ?? "");
+      return [[i, { labels: q.multiSelect ? labels : labels.slice(0, 1), text }]];
+    }
     if (!q.preset) return [];
     return [[i, q.options.some((o) => o.label === q.preset) ? { labels: [q.preset], text: "" } : { labels: [], text: q.preset }]];
   })));

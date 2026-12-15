@@ -3991,6 +3991,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   margin-bottom: 2px;
 }
 
+/* another agent's own words for its form, apart from the title above */
+.ask-said {
+  margin: 4px 0 6px;
+}
+
 .ask-option {
   display: flex;
   gap: 6px;
