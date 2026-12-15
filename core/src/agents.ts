@@ -40,13 +40,15 @@ export interface Capabilities {
 }
 
 export interface AgentInfo {
-  id: AgentId;
-  name: string;
-  capabilities: Capabilities;
-  icon: string | null; // data:image/svg+xml;base64,… (drawn only as an <img>); null: none, or Talpy's for Claude
+  readonly id: AgentId;
+  readonly name: string;
+  readonly capabilities: Readonly<Capabilities>;
+  readonly icon: string | null; // data:image/svg+xml;base64,… (drawn only as an <img>); null: none, or Talpy's for Claude
 }
 
-// (frozen, as everything agentInfo hands out: it's everyone's)
+// CLAUDE_CODE, its capabilities and ACP_CAPABILITIES are frozen (and read-only in their types): agentInfo and
+// capabilitiesOf hand these same objects to every caller. agentInfo makes an ACP agent's AgentInfo anew, around the
+// shared ACP_CAPABILITIES; an agent's own capabilities are a copy, e.g. { ...ACP_CAPABILITIES, pictures: true }.
 export const CLAUDE_CODE: AgentInfo = Object.freeze({
   id: "claude-code",
   name: "Claude",
@@ -70,7 +72,7 @@ export const CLAUDE_CODE: AgentInfo = Object.freeze({
 
 // An ACP agent's: it answers permission asks and runs on hosts. Whether it takes pictures, the core sets per agent
 // from its initialize answer.
-export const ACP_CAPABILITIES: Capabilities = Object.freeze({
+export const ACP_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
   accounts: false,
   planUsage: false,
   backgroundJobs: false,

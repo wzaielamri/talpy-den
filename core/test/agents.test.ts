@@ -38,6 +38,18 @@ test("an ACP agent's group has ACP's capabilities, unless the core put its own o
   assert.deepEqual(capabilitiesOf({ agent: "acp:gemini", capabilities: own }), own);
 });
 
+test("the shared capability sets can't be changed: frozen, and read-only in their types", () => {
+  assert.ok(Object.isFrozen(CLAUDE_CODE) && Object.isFrozen(CLAUDE_CODE.capabilities) && Object.isFrozen(ACP_CAPABILITIES));
+  // (npm run check fails if these compile; never called)
+  const change = () => {
+    // @ts-expect-error read-only
+    capabilitiesOf({}).pictures = false;
+    // @ts-expect-error read-only
+    agentInfo("acp:gemini").capabilities.pictures = true;
+  };
+  void change;
+});
+
 test("agent kinds", () => {
   assert.equal(isAcp("claude-code"), false);
   assert.equal(isAcp("acp:goose"), true);
@@ -64,40 +76,113 @@ test("agentNameOf: the name the core put on it, else the registry id, else Claud
   assert.equal(agentNameOf({ agent: "acp:gemini", agentName: "Gemini CLI" }), "Gemini CLI");
 });
 
-// The pages bundle core/src/shared/* and core/src/agents.ts: an import of the registry there would ship every
-// agent's icon in every page.
-const IMPORTED = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)["']([^"']+)["']/g;
+// The pages bundle core/src/shared/*, core/src/agents.ts and vscode/webview/**: the registry reached from there, by an
+// import of it or of a file that imports it, would ship every agent's icon in every page.
+
+// A file's imports, each with whether esbuild keeps it: it erases `import type …`, `export type …` and braces whose
+// every name is a `type …`; side-effect imports, import(…) and require(…) stay
+const FROM = /\b(?:import|export)\s+(type\s+)?((?:[\w$]+\s*,\s*)?(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?)|[\w$]+)\s*from\s*["']([^"']+)["']/g;
+const BARE = /(?:\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g;
 const REGISTRY = /agents\/(?:acp|info)(?:[/.]|$)/;
 
-function imports(file: string): string[] {
-  return [...fs.readFileSync(file, "utf8").matchAll(IMPORTED)].map((m) => m[1]);
+function importsIn(src: string): { spec: string; kept: boolean }[] {
+  const typeNames = (clause: string) => {
+    const names = /^\{([^{}]*)\}$/.exec(clause)?.[1].split(",").map((n) => n.trim()).filter(Boolean);
+    return !!names?.length && names.every((n) => /^type\s/.test(n));
+  };
+  return [
+    ...[...src.matchAll(FROM)].map(([, type, clause, spec]) => ({ spec, kept: !type && !typeNames(clause) })),
+    ...[...src.matchAll(BARE)].map(([, spec]) => ({ spec, kept: true })),
+  ];
 }
 
-test("the import finder sees the registry however it's imported", () => {
-  const caught = [
+test("the import finder sees the registry however it's imported, and which imports esbuild keeps", () => {
+  const kept = [
     'import { registryAgent } from "../agents/acp/registry";',
-    "import type { RegistryAgent } from '../agents/acp/registry';",
     'import {\n  agentInfo,\n} from "./agents/info";',
     'const r = await import("../agents/acp/registry");',
+    'const r = require("../agents/acp/registry");',
+    'import "../agents/acp/registry";',
     'export * from "./agents/acp";',
+    'export { agentInfo } from "./agents/info";',
+    'import { type RegistryAgent, registryAgent } from "../agents/acp/registry";',
+    'import info, { type AgentInfo } from "./agents/info";',
   ];
-  for (const line of caught) {
-    const src = [...line.matchAll(IMPORTED)].map((m) => m[1]);
-    assert.ok(src.some((s) => REGISTRY.test(s)), line);
+  for (const line of kept) assert.ok(importsIn(line).some((i) => i.kept && REGISTRY.test(i.spec)), line);
+  const typeOnly = [
+    "import type { RegistryAgent } from '../agents/acp/registry';",
+    'import type Info from "./agents/info";',
+    'export type { RegistryAgent } from "../agents/acp/registry";',
+    'import { type RegistryAgent, type Launch } from "../agents/acp/registry";',
+  ];
+  for (const line of typeOnly) {
+    const found = importsIn(line);
+    assert.ok(found.length === 1 && REGISTRY.test(found[0].spec) && !found[0].kept, line);
   }
+  // (a type-only statement doesn't swallow the one after it)
+  assert.deepEqual(importsIn('export type { A } from "./a"\nimport { b } from "./agents/info"'), [
+    { spec: "./a", kept: false },
+    { spec: "./agents/info", kept: true },
+  ]);
   for (const s of ["../agents", "./agents", "../agentsList", "./pane"]) assert.ok(!REGISTRY.test(s), s);
 });
 
-function tsFiles(dir: string): string[] {
+function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? tsFiles(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
+    e.isDirectory() ? sourceFiles(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []);
 }
 
 test("no page imports the registry", () => {
-  const files = [...tsFiles(repoPath("core", "src", "shared")), repoPath("core", "src", "agents.ts")];
+  const files = [...sourceFiles(repoPath("core", "src", "shared")), repoPath("core", "src", "agents.ts")];
   assert.ok(files.length > 1, "found no files under core/src/shared");
   for (const f of files) {
-    const bad = imports(f).filter((s) => REGISTRY.test(s));
+    const bad = importsIn(fs.readFileSync(f, "utf8")).filter((i) => REGISTRY.test(i.spec)).map((i) => i.spec);
     assert.deepEqual(bad, [], `${f} imports ${bad.join(", ")}`);
   }
+});
+
+const SRC = repoPath("core", "src");
+const ACP = path.join(SRC, "agents", "acp") + path.sep;
+const INFO = path.join(SRC, "agents", "info.ts");
+// What the walk reads; files elsewhere (the widget's .mjs, vscode/vendor's copies of them, pictures) import nothing of
+// the core's, so a chain ends there
+const READ = [SRC, repoPath("vscode", "webview")].map((d) => d + path.sep);
+
+function resolved(p: string): string | undefined {
+  return [p, `${p}.ts`, `${p}.tsx`, path.join(p, "index.ts"), path.join(p, "index.tsx")].find(
+    (f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile());
+}
+
+// The first chain of kept relative imports from a page's file to the registry or agents/info.ts, else null
+function registryChain(pages: string[]): string[] | null {
+  const via = new Map<string, string | null>(pages.map((f) => [f, null]));
+  const queue = [...pages];
+  for (const file of queue) {
+    for (const { spec, kept } of importsIn(fs.readFileSync(file, "utf8"))) {
+      if (!kept || !spec.startsWith(".")) continue;
+      const p = path.resolve(path.dirname(file), spec);
+      const to = resolved(p);
+      const read = READ.some((d) => p.startsWith(d));
+      assert.ok(to || !read, `${file}: found no ${spec}`); // (a walk that loses a file proves nothing)
+      if (!to || via.has(to)) continue;
+      via.set(to, file);
+      if (to.startsWith(ACP) || to === INFO) {
+        const chain = [to];
+        for (let f = via.get(to); f; f = via.get(f)) chain.unshift(f);
+        return chain.map((f) => path.relative(repoPath(), f));
+      }
+      if (read && /\.(?:tsx?|m?js)$/.test(to)) queue.push(to);
+    }
+  }
+  return null;
+}
+
+test("no page reaches the registry through the imports esbuild keeps", () => {
+  const pages = [
+    ...sourceFiles(repoPath("core", "src", "shared")),
+    repoPath("core", "src", "agents.ts"),
+    ...sourceFiles(repoPath("vscode", "webview")),
+  ];
+  const chain = registryChain(pages);
+  assert.equal(chain, null, chain?.join(" → "));
 });

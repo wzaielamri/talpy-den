@@ -2277,7 +2277,7 @@ export function agentOf(chat: Pick<Session, "agent">): AgentId {
 }
 
 // What the account's agent can do, for hiding what it can't: what the core put on the group, else its kind's.
-export function capabilitiesOf(group: Pick<Group, "agent" | "capabilities">): Capabilities {
+export function capabilitiesOf(group: Pick<Group, "agent" | "capabilities">): Readonly<Capabilities> {
   return group.capabilities ?? (isAcp(group.agent) ? ACP_CAPABILITIES : CLAUDE_CODE.capabilities);
 }
 
