@@ -53,7 +53,7 @@ export interface AcpToolCall {
   input?: unknown; // its rawInput
   output: string; // the text of its content
   diffs: AcpDiff[];
-  moreDiffs?: number; // how many more files its content changed, past MAX_LIST: not kept
+  moreDiffs?: number; // how many more changes its content had, past MAX_LIST: not kept
   locations: { path: string; line?: number }[];
 }
 
@@ -339,13 +339,9 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
           more++;
           continue;
         }
-        const d = keptDiff(cut(c.path, LINE_CHARS), c.oldText ?? null, c.newText);
-        const size = (d.oldText?.length ?? 0) + d.newText.length;
-        if (size > left) diffs.push({ path: d.path, oldText: "", newText: "", cut: true });
-        else {
-          left -= size;
-          diffs.push(d);
-        }
+        const d = keptDiff(cut(c.path, LINE_CHARS), c.oldText ?? null, c.newText, left);
+        left -= (d.oldText?.length ?? 0) + d.newText.length;
+        diffs.push(d);
       }
     }
     t.output = cut(texts.join("\n"));
@@ -358,11 +354,16 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
 }
 
 // A change as kept: whole while both its sides fit in MAX_TEXT; else the lines that differ with CONTEXT lines around
-// them (from), cut at whole lines if they still don't fit (cut)
-function keptDiff(path: string, oldText: string | null, newText: string): AcpDiff {
-  if ((oldText?.length ?? 0) <= MAX_TEXT && newText.length <= MAX_TEXT) return { path, oldText, newText };
+// them (from), cut at whole lines if they still don't fit (cut). Over what's left of the step's budget (left), only
+// its path (cut): the budget is checked before anything is copied, and a budget used up skips the comparing too.
+function keptDiff(path: string, oldText: string | null, newText: string, left: number): AcpDiff {
+  const pathOnly: AcpDiff = { path, oldText: "", newText: "", cut: true };
+  if ((oldText?.length ?? 0) <= MAX_TEXT && newText.length <= MAX_TEXT)
+    return (oldText?.length ?? 0) + newText.length <= left ? { path, oldText, newText } : pathOnly;
+  if (left <= 0) return pathOnly;
   const part = differing(oldText ?? "", newText);
   const [a, b, wasCut] = cutSides(part.a, part.b, part.after);
+  if (a.length + b.length > left) return pathOnly;
   const d: AcpDiff = { path, oldText: oldText === null ? null : owned(a), newText: owned(b), from: part.from };
   if (wasCut) d.cut = true;
   return d;
@@ -380,7 +381,10 @@ export function differing(a: string, b: string): { a: string; b: string; from: n
   let alike = 0; // (alike at the end, not reaching into what's alike at the start)
   while (alike < n - same && a.charCodeAt(a.length - 1 - alike) === b.charCodeAt(b.length - 1 - alike)) alike++;
   let end = a.length - alike;
-  if (end > 0 && a.charCodeAt(end - 1) !== 10) end = nextLine(a, end);
+  // (where the alike end starts, a line must start on both sides: in b too, where text was added before it on its
+  // line, or two lines were joined; at the start, the alike part is the same on both, so its line breaks are too)
+  const bEnd = b.length - alike;
+  if ((end > 0 && a.charCodeAt(end - 1) !== 10) || (bEnd > 0 && b.charCodeAt(bEnd - 1) !== 10)) end = nextLine(a, end);
   let after = 0;
   for (; after < CONTEXT && end < a.length; after++) end = nextLine(a, end);
   let from = 0;
@@ -423,11 +427,12 @@ function fitting(text: string): number {
   return k;
 }
 
-// Its first k lines; none (its first line alone is over MAX_TEXT): that line, cut
+// Its first k lines; none (its first line doesn't fit in MAX_TEXT with its line break): that line cut to leave room
+// for its break, and the break (a text of one line with none: the text, cut)
 function firstLines(text: string, k: number): string {
   if (k === 0) {
     const nl = text.indexOf("\n");
-    return cut(nl === -1 ? text : text.slice(0, nl)); // (over MAX_TEXT: cut)
+    return nl === -1 ? cut(text) : cut(text.slice(0, nl), MAX_TEXT - 1) + "\n";
   }
   let end = 0;
   for (let j = 0; j < k; j++) end = nextLine(text, end);

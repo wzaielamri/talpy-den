@@ -6,7 +6,7 @@
 // - A step's changes are unified diff lines: per file "--- a/<path>" and "+++ b/<path>" (the path in the chat's
 //   folder; a file elsewhere by its own path), then each hunk's "@@" line (at the file's line numbers: a long
 //   change's kept part starts at its `from`) and its lines (jsdiff, CONTEXT lines around), DIFF_CUT after a change
-//   not all kept, moreFiles(n) after a step's last when it changed more files than were kept. A side over
+//   not all kept, moreChanges(n) after a step's last when it had more changes than were kept. A side over
 //   DIFF_SIDE_LINES lines shows as the whole part replaced; a change of more than DIFF_EDITS lines (too slow to
 //   compare: jsdiff's time grows with their square) as what differs replaced, CONTEXT alike lines around it. jsdiff's
 //   "\ No newline at end of file" shows only where the two sides end differently (an agent's change is often a
@@ -24,9 +24,10 @@ export const DIFF_EDITS = 500;
 export const DIFF_CUT = "\\ … (cut)"; // (codeview.mjs draws a line it doesn't know as a note)
 const NO_NEWLINE = "\\ No newline at end of file";
 
-/** The note after a step's changes, or a chat's, when it changed more files than were kept */
-export function moreFiles(n: number): string {
-  return `\\ … and ${n} more ${n === 1 ? "file" : "files"}`;
+/** The note after a step's changes, or a chat's, when there were more changes than were kept (a file changed in two
+ * steps counts twice) */
+export function moreChanges(n: number): string {
+  return `\\ … and ${n} more ${n === 1 ? "change" : "changes"} not shown`;
 }
 
 const STATUS = { pending: "open", in_progress: "open", completed: "ok", failed: "error" } as const;
@@ -67,7 +68,7 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
  * lines only, as the Review tab reads them. A step whose old text is the file's text so far goes on from it, so a
  * file's whole texts give one change, from its first old text (nothing, for a new file) to its last new text; any
  * other change (a snippet, a long change's part) shows as its own hunks, in turn. A file back as it was isn't listed.
- * Files past a step's MAX_LIST, not kept, are counted last: path "", and moreFiles(n) its one line. */
+ * Changes past a step's MAX_LIST, not kept, are counted last: path "", and moreChanges(n) its one line. */
 export function reviewOf(s: AcpChatState): { path: string; diff: string[] }[] {
   const files = new Map<string, { was: string; now: string; from: number; cut: boolean; whole: boolean }[]>();
   let more = 0;
@@ -89,7 +90,7 @@ export function reviewOf(s: AcpChatState): { path: string; diff: string[] }[] {
     const diff = parts.flatMap((p) => changeLines(path, p.was, p.now, p.from, p.cut));
     if (diff.length) out.push({ path, diff });
   }
-  if (more) out.push({ path: "", diff: [moreFiles(more)] });
+  if (more) out.push({ path: "", diff: [moreChanges(more)] });
   return out;
 }
 
@@ -119,8 +120,8 @@ function inputText(input: unknown): string {
   return text;
 }
 
-// A step's changes: each file's headers and its lines (a file the same as it was: none), and how many more files it
-// changed (kept per diffs list: its count of more comes with it, in the same update)
+// A step's changes: each file's headers and its lines (a file the same as it was: none), and how many more changes it
+// had (kept per diffs list: its count of more comes with it, in the same update)
 function stepLines(t: AcpToolCall, cwd: string): string[] {
   let lines = STEP_LINES.get(t.diffs);
   if (!lines) {
@@ -130,7 +131,7 @@ function stepLines(t: AcpToolCall, cwd: string): string[] {
       const [a, b] = headsOf(d.path, cwd);
       return [`--- ${a}`, `+++ ${b}`, ...change];
     });
-    if (t.moreDiffs) lines.push(moreFiles(t.moreDiffs));
+    if (t.moreDiffs) lines.push(moreChanges(t.moreDiffs));
     STEP_LINES.set(t.diffs, lines);
   }
   return lines;

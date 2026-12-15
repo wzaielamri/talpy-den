@@ -5,7 +5,7 @@ import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { addNote, applyUpdate, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { DIFF_CUT, moreFiles, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
+import { DIFF_CUT, moreChanges, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
 const NAME = "Gemini CLI";
@@ -293,15 +293,59 @@ test("a change that changes nothing shows nowhere, past a step's budget or not",
   assert.deepEqual(reviewOf(s).map((f) => f.path), ["/home/u/proj/f0.txt", "/home/u/proj/f1.txt"]);
 });
 
-test("files past a step's MAX_LIST are counted: one note in the step, one line last in the Review tab", () => {
+test("changes past a step's MAX_LIST are counted: one note in the step, one line last in the Review tab", () => {
   const files = Array.from({ length: MAX_LIST + 3 }, (_, i) => ({ path: `/home/u/proj/f${i}.txt`, oldText: "a\n", newText: "b\n" }));
   const s = chat(edit("many", "completed", ...files), edit("one", "completed", { path: "/home/u/proj/x.txt", oldText: "x\n", newText: "y\n" }));
   const d = diffOf(s, "many")!;
-  assert.equal(d[d.length - 1], "\\ … and 3 more files");
+  assert.equal(d[d.length - 1], "\\ … and 3 more changes not shown");
   assert.equal(d.filter((l) => l.startsWith("--- ")).length, MAX_LIST);
-  assert.equal(moreFiles(1), "\\ … and 1 more file");
+  assert.equal(moreChanges(1), "\\ … and 1 more change not shown");
   const review = reviewOf(s);
   assert.equal(review.length, MAX_LIST + 2);
-  assert.deepEqual(review[review.length - 1], { path: "", diff: ["\\ … and 3 more files"] });
+  assert.deepEqual(review[review.length - 1], { path: "", diff: ["\\ … and 3 more changes not shown"] });
   assert.equal(review[review.length - 2].path, "/home/u/proj/x.txt");
+});
+
+// A change of 600 lines, too many to compare (DIFF_EDITS): what differs shows replaced, between the alike lines
+test("a long change whose last changed line ends like the old one still shows that line changed", () => {
+  const ls = Array.from({ length: 600 }, (_, i) => `l${i}`);
+  const text = (lines: string[]) => lines.join("\n") + "\n";
+  // re-indented: the alike end starts mid-line on the new side
+  const indented = chat(edit("ind", "completed", { path: "r.txt", oldText: text(["t0", ...ls, "t1", "t2"]), newText: text(["t0", ...ls.map((l) => `  ${l}`), "t1", "t2"]) }));
+  const hunk = ["@@ -1,603 +1,603 @@", " t0", ...ls.map((l) => `-${l}`), ...ls.map((l) => `+  ${l}`), " t1", " t2"];
+  assert.deepEqual(diffOf(indented, "ind"), ["--- a/r.txt", "+++ b/r.txt", ...hunk]);
+  assert.deepEqual(reviewOf(indented)[0].diff, hunk);
+  // two lines joined at the end of it: on the new side too
+  const joined = chat(edit("join", "completed", {
+    path: "j.txt",
+    oldText: text(["t0", ...ls, "X", "Y", "t1", "t2"]),
+    newText: text(["t0", ...ls.map((l) => l.toUpperCase()), "XY", "t1", "t2"]),
+  }));
+  const joinHunk = ["@@ -1,605 +1,604 @@", " t0", ...ls.map((l) => `-${l}`), "-X", "-Y", ...ls.map((l) => `+${l.toUpperCase()}`), "+XY", " t1", " t2"];
+  assert.deepEqual(diffOf(joined, "join"), ["--- a/j.txt", "+++ b/j.txt", ...joinHunk]);
+  assert.deepEqual(reviewOf(joined)[0].diff, joinHunk);
+});
+
+test("a first line too long to keep is cut, its line break kept: no false missing-newline line", () => {
+  for (const long of [MAX_TEXT, MAX_TEXT + 10]) {
+    const s = chat(edit("min", "completed", { path: "m.js", oldText: "x".repeat(long) + "\nend\n", newText: "y\nend\n" }));
+    assert.deepEqual(diffOf(s, "min"), ["--- a/m.js", "+++ b/m.js", "@@ -1,1 +1,1 @@", `-${"x".repeat(MAX_TEXT - 1 - "… (cut)".length)}… (cut)`, "+y", DIFF_CUT], `${long}`);
+  }
+});
+
+test("past most of a step's budget, a long change whose differing part is small is still kept", () => {
+  const side = (c: string) => `${c}\n`.repeat(MAX_TEXT / 2 - 200); // (two of these use all but 1600 chars of the step's budget)
+  const lines = Array.from({ length: 20000 }, (_, i) => `${i}`); // (over MAX_TEXT)
+  const changed = lines.map((l, i) => (i === 12345 ? "changed" : l));
+  const s = chat(edit(
+    "e",
+    "completed",
+    { path: "/home/u/proj/f0.txt", oldText: side("a"), newText: side("b") },
+    { path: "/home/u/proj/f1.txt", oldText: side("a"), newText: side("b") },
+    { path: "/home/u/proj/big.txt", oldText: lines.join("\n") + "\n", newText: changed.join("\n") + "\n" },
+    { path: "/home/u/proj/late.txt", oldText: lines.join("\n"), newText: "" },
+  ));
+  const review = reviewOf(s);
+  assert.deepEqual(review[2], { path: "/home/u/proj/big.txt", diff: ["@@ -12343,7 +12343,7 @@", " 12342", " 12343", " 12344", "-12345", "+changed", " 12346", " 12347", " 12348"] });
+  assert.deepEqual(review[3], { path: "/home/u/proj/late.txt", diff: [DIFF_CUT] }); // (the budget is used up: path only)
 });

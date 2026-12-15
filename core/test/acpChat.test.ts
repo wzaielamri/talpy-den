@@ -8,6 +8,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import {
   addNote,
   applyUpdate,
+  differing,
   KIND_CHARS,
   LINE_CHARS,
   MAX_ENTRIES,
@@ -478,4 +479,31 @@ test("bounds: a step's changes keep to STEP_DIFF_CHARS together; past it, only t
     { path: "/home/u/proj/a.txt", oldText: "a\n", newText: "b\n" },
     { path: "/home/u/proj/empty.txt", oldText: null, newText: "" },
   ]);
+});
+
+test("what differs: the alike lines kept around it are whole lines, the same on both sides", () => {
+  const pairs: [string, string][] = [
+    ["t0\nl1\nl2\nt1\nt2\n", "t0\n  l1\n  l2\nt1\nt2\n"], // (text added at a line's start: the alike end starts mid-line in b)
+    ["t0\nl1\nX\nY\nt1\nt2\n", "t0\nL1\nXY\nt1\nt2\n"], // (two lines joined)
+    ["a\nb\nc\nd\ne\nf\ng\n", "a\nb\nc\nD\ne\nf\ng\n"],
+    ["x\n", "y\nx\n"],
+    ["a\nb", "a\nb\n"],
+    ["", "new\n"],
+  ];
+  const lines = (t: string) => (t.endsWith("\n") ? t.slice(0, -1) : t).split("\n");
+  for (const [a, b] of pairs) {
+    const d = differing(a, b);
+    const la = d.a ? lines(d.a) : [], lb = d.b ? lines(d.b) : [];
+    assert.deepEqual(la.slice(0, d.before), lb.slice(0, d.before), JSON.stringify([a, b]));
+    assert.deepEqual(la.slice(la.length - d.after), lb.slice(lb.length - d.after), JSON.stringify([a, b]));
+    assert.ok(d.a.length === 0 || d.a.endsWith("\n") === a.endsWith("\n") || d.after === 0, JSON.stringify([a, b]));
+    // (what's left out before and after is alike: the parts put back give the texts)
+    const head = a.split("\n").slice(0, d.from).join("\n") + (d.from ? "\n" : "");
+    assert.equal(head + d.a + a.slice(head.length + d.a.length), a);
+    assert.equal(b.slice(0, head.length), head);
+    assert.equal(b.slice(head.length + d.b.length), a.slice(head.length + d.a.length));
+  }
+  assert.deepEqual(differing("t0\nl1\nl2\nt1\nt2\n", "t0\n  l1\n  l2\nt1\nt2\n"), {
+    a: "t0\nl1\nl2\nt1\nt2\n", b: "t0\n  l1\n  l2\nt1\nt2\n", from: 0, before: 1, after: 2,
+  });
 });
