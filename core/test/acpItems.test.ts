@@ -4,8 +4,8 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
-import { addNote, applyUpdate, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { DIFF_CUT, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
+import { addNote, applyUpdate, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { DIFF_CUT, moreFiles, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
 const NAME = "Gemini CLI";
@@ -120,6 +120,17 @@ test("an edit's change as unified lines: file headers, then each hunk", () => {
   ]);
 });
 
+test("a last newline added or taken out shows as such; snippets without one don't say so", () => {
+  const s = chat(
+    edit("nl", "completed", { path: "f.txt", oldText: "a\nb", newText: "a\nb\n" }),
+    edit("lost", "completed", { path: "g.txt", oldText: "a\nb\n", newText: "a\nc" }),
+    edit("snip", "completed", { path: "h.txt", oldText: "a\nb", newText: "a\nc" }),
+  );
+  assert.deepEqual(diffOf(s, "nl"), ["--- a/f.txt", "+++ b/f.txt", "@@ -1,2 +1,2 @@", " a", "-b", "\\ No newline at end of file", "+b"]);
+  assert.deepEqual(diffOf(s, "lost"), ["--- a/g.txt", "+++ b/g.txt", "@@ -1,2 +1,2 @@", " a", "-b", "+c", "\\ No newline at end of file"]);
+  assert.deepEqual(diffOf(s, "snip"), ["--- a/h.txt", "+++ b/h.txt", "@@ -1,2 +1,2 @@", " a", "-b", "+c"]);
+});
+
 test("a side over 5,000 lines shows as a whole-file replace, without diffing", () => {
   const old = Array.from({ length: 5001 }, (_, i) => `l${i}`);
   const now = old.map((l, i) => (i === 2500 ? "changed" : l));
@@ -204,7 +215,9 @@ test("a change still over MAX_TEXT once its alike lines are left out is cut at w
   const s = chat(edit("all", "completed", { path: "/home/u/proj/long.txt", oldText: longText(LONG), newText: longText(now) }));
   const d = diffOf(s, "all")!;
   assert.deepEqual(d.slice(0, 3), ["--- a/long.txt", "+++ b/long.txt", d[2]]);
-  assert.match(d[2], /^@@ -1,\d+ \+1,\d+ @@$/); // (too many lines changed to compare: the kept part as replaced)
+  assert.match(d[2], /^@@ -1,\d+ \+1,\d+ @@$/); // (too many lines changed to compare: what differs, replaced)
+  assert.equal(d[3], ` ${LONG[0]}`); // (the alike line before it as it is)
+  assert.ok(d[4].startsWith("-LINE 0002") || d[4].startsWith("-line 0002"));
   assert.equal(d[d.length - 1], DIFF_CUT);
   assert.ok(d.every((l) => l === DIFF_CUT || /^(?:[-+ @]|\+\+\+|---)/.test(l)));
   assert.equal(reviewOf(s)[0].diff[reviewOf(s)[0].diff.length - 1], DIFF_CUT);
@@ -252,4 +265,43 @@ test("the Review tab: snippet edits of one file show as their own hunks, in turn
   }]);
   // and in the chat, each step its own
   assert.deepEqual(diffOf(s, "s2"), ["--- a/a.ts", "+++ b/a.ts", "@@ -1,1 +1,1 @@", "-const b = 1;", "+const b = 3;"]);
+});
+
+test("a long insert cut short shows only what was added, not the lines after it as taken out", () => {
+  // (3,000 lines added after line 2,000: what differs is 90 KB on the new side, cut there)
+  const added = Array.from({ length: 3000 }, (_, i) => `added ${String(i).padStart(4, "0")} ${"y".repeat(19)}`);
+  const now = [...LONG.slice(0, 2000), ...added, ...LONG.slice(2000)];
+  const s = chat(edit("ins", "completed", { path: "/home/u/proj/long.txt", oldText: longText(LONG), newText: longText(now) }));
+  const d = diffOf(s, "ins")!;
+  const kept = d.length - 3 - 3 - 1; // (headers, the hunk's line, 3 alike lines before, the cut's line)
+  assert.deepEqual(d.slice(0, 6), ["--- a/long.txt", "+++ b/long.txt", `@@ -1998,3 +1998,${kept + 3} @@`, ...LONG.slice(1997, 2000).map((l) => ` ${l}`)]);
+  assert.deepEqual(d.slice(6, -1), added.slice(0, kept).map((l) => `+${l}`));
+  assert.equal(d[d.length - 1], DIFF_CUT);
+  assert.ok(!d.slice(2).some((l) => l.startsWith("-")), "nothing shows as taken out");
+  assert.deepEqual(reviewOf(s)[0].diff, d.slice(2));
+});
+
+test("a change that changes nothing shows nowhere, past a step's budget or not", () => {
+  const side = (c: string) => `${c}\n`.repeat(MAX_TEXT / 2 - 10);
+  const s = chat(edit(
+    "e",
+    "completed",
+    ...Array.from({ length: 2 }, (_, i) => ({ path: `/home/u/proj/f${i}.txt`, oldText: side("a"), newText: side("b") })),
+    { path: "/home/u/proj/same.txt", oldText: side("s"), newText: side("s") },
+  ));
+  assert.ok(!diffOf(s, "e")!.some((l) => l.includes("same.txt") || l === DIFF_CUT));
+  assert.deepEqual(reviewOf(s).map((f) => f.path), ["/home/u/proj/f0.txt", "/home/u/proj/f1.txt"]);
+});
+
+test("files past a step's MAX_LIST are counted: one note in the step, one line last in the Review tab", () => {
+  const files = Array.from({ length: MAX_LIST + 3 }, (_, i) => ({ path: `/home/u/proj/f${i}.txt`, oldText: "a\n", newText: "b\n" }));
+  const s = chat(edit("many", "completed", ...files), edit("one", "completed", { path: "/home/u/proj/x.txt", oldText: "x\n", newText: "y\n" }));
+  const d = diffOf(s, "many")!;
+  assert.equal(d[d.length - 1], "\\ … and 3 more files");
+  assert.equal(d.filter((l) => l.startsWith("--- ")).length, MAX_LIST);
+  assert.equal(moreFiles(1), "\\ … and 1 more file");
+  const review = reviewOf(s);
+  assert.equal(review.length, MAX_LIST + 2);
+  assert.deepEqual(review[review.length - 1], { path: "", diff: ["\\ … and 3 more files"] });
+  assert.equal(review[review.length - 2].path, "/home/u/proj/x.txt");
 });

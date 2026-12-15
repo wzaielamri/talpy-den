@@ -17,7 +17,9 @@
 // - A change is kept whole while both its sides fit in MAX_TEXT. A longer one keeps only the lines that differ, with
 //   CONTEXT lines around them, and the count of lines left out before them (`from`); still too long, it's cut at
 //   whole lines (`cut`). So a change past the first MAX_TEXT of a file still shows, at its line, and a cut never
-//   reads as a change.
+//   reads as a change. A change that changes nothing isn't kept; past MAX_LIST, only their count (`moreDiffs`).
+// - What's kept of a longer text (a cut, a change's part) is a copy of its own (owned): it never keeps the whole
+//   text alive.
 // - Unknown kinds of update, and those 2.0.0 doesn't show (plan_update, plan_removed, subagent_update,
 //   session_message, session_message_chunk, compaction_summary_chunk), leave the state as it was.
 
@@ -51,6 +53,7 @@ export interface AcpToolCall {
   input?: unknown; // its rawInput
   output: string; // the text of its content
   diffs: AcpDiff[];
+  moreDiffs?: number; // how many more files its content changed, past MAX_LIST: not kept
   locations: { path: string; line?: number }[];
 }
 
@@ -231,7 +234,17 @@ export function cut(text: string, max = MAX_TEXT): string {
   let end = max - CUT.length;
   const c = text.charCodeAt(end - 1);
   if (c >= 0xd800 && c <= 0xdbff) end--;
-  return text.slice(0, end) + CUT;
+  return owned(text.slice(0, end) + CUT);
+}
+
+// A copy of text that holds nothing else, for a part kept of a longer text. V8 keeps a slice (13 characters or more)
+// as a view on the whole text it came from, and a + b as a pair of both till something flattens it, so a kept part
+// would keep its whole text alive: thirty 64 KB parts of 1.6 MB texts held 48 MB. (" " + text) is such a pair, and
+// slice() flattens it into a string of its own first: the result holds that copy, one character longer, never the
+// text's own source (the same thirty held 2.0 MB, at 0.03 ms a part; a Buffer round trip or a JSON one let go too,
+// 3 and 4 times slower). Measured on Node 24. (A string JSON.parse gives back holds nothing of its source.)
+function owned(text: string): string {
+  return (" " + text).slice(1);
 }
 
 // a + b, cut at MAX_TEXT; a text cut already (MAX_TEXT long, or one less where the cut kept a character whole)
@@ -317,10 +330,15 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
   if (u.content != null) {
     const texts: string[] = [];
     const diffs: AcpDiff[] = [];
+    let more = 0;
     let left = STEP_DIFF_CHARS;
     for (const c of u.content) {
       if (c.type === "content" && c.content.type === "text") texts.push(c.content.text);
-      else if (c.type === "diff" && diffs.length < MAX_LIST) {
+      else if (c.type === "diff" && c.oldText !== c.newText) { // (one that changes nothing isn't kept)
+        if (diffs.length === MAX_LIST) {
+          more++;
+          continue;
+        }
         const d = keptDiff(cut(c.path, LINE_CHARS), c.oldText ?? null, c.newText);
         const size = (d.oldText?.length ?? 0) + d.newText.length;
         if (size > left) diffs.push({ path: d.path, oldText: "", newText: "", cut: true });
@@ -331,7 +349,11 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
       }
     }
     t.output = cut(texts.join("\n"));
-    if (diffs.length) t.diffs = diffs;
+    if (diffs.length) {
+      t.diffs = diffs;
+      if (more) t.moreDiffs = more;
+      else delete t.moreDiffs;
+    }
   }
 }
 
@@ -340,28 +362,30 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
 function keptDiff(path: string, oldText: string | null, newText: string): AcpDiff {
   if ((oldText?.length ?? 0) <= MAX_TEXT && newText.length <= MAX_TEXT) return { path, oldText, newText };
   const part = differing(oldText ?? "", newText);
-  const [a, b, wasCut] = cutSides(part.a, part.b);
-  const d: AcpDiff = { path, oldText: oldText === null ? null : a, newText: b, from: part.from };
+  const [a, b, wasCut] = cutSides(part.a, part.b, part.after);
+  const d: AcpDiff = { path, oldText: oldText === null ? null : owned(a), newText: owned(b), from: part.from };
   if (wasCut) d.cut = true;
   return d;
 }
 
-// The two texts less the whole lines they start and end with alike, but CONTEXT lines each side; from: the count of
-// lines left out before
-function differing(a: string, b: string): { a: string; b: string; from: number } {
+/** Two texts less the whole lines they start and end with alike, but CONTEXT lines each side (slices of them): from,
+ * the count of lines left out before; before and after, the count of alike lines kept before and after what differs */
+export function differing(a: string, b: string): { a: string; b: string; from: number; before: number; after: number } {
   const n = Math.min(a.length, b.length);
   let same = 0;
   while (same < n && a.charCodeAt(same) === b.charCodeAt(same)) same++;
   let start = lineStart(a, same);
-  for (let k = 0; k < CONTEXT && start > 0; k++) start = lineStart(a, start - 1);
+  let before = 0;
+  for (; before < CONTEXT && start > 0; before++) start = lineStart(a, start - 1);
   let alike = 0; // (alike at the end, not reaching into what's alike at the start)
   while (alike < n - same && a.charCodeAt(a.length - 1 - alike) === b.charCodeAt(b.length - 1 - alike)) alike++;
   let end = a.length - alike;
   if (end > 0 && a.charCodeAt(end - 1) !== 10) end = nextLine(a, end);
-  for (let k = 0; k < CONTEXT && end < a.length; k++) end = nextLine(a, end);
+  let after = 0;
+  for (; after < CONTEXT && end < a.length; after++) end = nextLine(a, end);
   let from = 0;
   for (let i = a.indexOf("\n"); i !== -1 && i < start; i = a.indexOf("\n", i + 1)) from++;
-  return { a: a.slice(start, end), b: b.slice(start, b.length - (a.length - end)), from };
+  return { a: a.slice(start, end), b: b.slice(start, b.length - (a.length - end)), from, before, after };
 }
 
 // Where the line with text[i] starts
@@ -375,12 +399,21 @@ function nextLine(text: string, i: number): number {
   return nl === -1 ? text.length : nl + 1;
 }
 
-// Sides still over MAX_TEXT, cut at whole lines: those over to the same count of lines (lines that match stay matched)
-function cutSides(a: string, b: string): [string, string, boolean] {
+// Sides still over MAX_TEXT, cut at whole lines: those over to the same count of lines (lines that match stay
+// matched); a side not cut loses its last `after` lines, the alike ones after the change, whose match on the cut side
+// is past its cut (else they'd read as taken out)
+function cutSides(a: string, b: string, after: number): [string, string, boolean] {
   const overA = a.length > MAX_TEXT, overB = b.length > MAX_TEXT;
   if (!overA && !overB) return [a, b, false];
   const k = Math.min(overA ? fitting(a) : Infinity, overB ? fitting(b) : Infinity);
-  return [overA ? firstLines(a, k) : a, overB ? firstLines(b, k) : b, true];
+  return [overA ? firstLines(a, k) : withoutLast(a, after), overB ? firstLines(b, k) : withoutLast(b, after), true];
+}
+
+// text less its last k lines
+function withoutLast(text: string, k: number): string {
+  let end = text.length;
+  for (let j = 0; j < k && end > 0; j++) end = lineStart(text, end - 1);
+  return text.slice(0, end);
 }
 
 // How many whole lines of text fit in MAX_TEXT
@@ -394,7 +427,7 @@ function fitting(text: string): number {
 function firstLines(text: string, k: number): string {
   if (k === 0) {
     const nl = text.indexOf("\n");
-    return cut(nl === -1 ? text : text.slice(0, nl));
+    return cut(nl === -1 ? text : text.slice(0, nl)); // (over MAX_TEXT: cut)
   }
   let end = 0;
   for (let j = 0; j < k; j++) end = nextLine(text, end);

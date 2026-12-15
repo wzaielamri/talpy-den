@@ -444,6 +444,7 @@ test("bounds: names, paths, kinds and lists are cut too", () => {
   assert.equal(t.locations.length, MAX_LIST);
   assert.equal(t.locations[0].path.length, LINE_CHARS);
   assert.equal(t.diffs.length, MAX_LIST);
+  assert.equal(t.moreDiffs, 50); // (the files past it counted, not kept)
   assert.ok(t.diffs[0].path.length === LINE_CHARS && t.diffs[0].path.endsWith("… (cut)"));
 });
 
@@ -463,4 +464,18 @@ test("bounds: a step's changes keep to STEP_DIFF_CHARS together; past it, only t
   kept.slice(whole).forEach((d, i) => assert.deepEqual(d, { path: `/home/u/proj/f${whole + i}.txt`, oldText: "", newText: "", cut: true }));
   const chars = kept.reduce((n, d) => n + (d.oldText?.length ?? 0) + d.newText.length, 0);
   assert.ok(chars <= STEP_DIFF_CHARS);
+  // a change that changes nothing isn't kept, past the budget or not
+  apply(s, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "e",
+    content: [
+      { type: "diff", path: "/home/u/proj/same.txt", oldText: side("s"), newText: side("s") },
+      { type: "diff", path: "/home/u/proj/a.txt", oldText: "a\n", newText: "b\n" },
+      { type: "diff", path: "/home/u/proj/empty.txt", newText: "" }, // (a new, empty file: kept)
+    ],
+  });
+  assert.deepEqual(s.tools.get("e")!.diffs, [
+    { path: "/home/u/proj/a.txt", oldText: "a\n", newText: "b\n" },
+    { path: "/home/u/proj/empty.txt", oldText: null, newText: "" },
+  ]);
 });
