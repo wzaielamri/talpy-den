@@ -1,15 +1,15 @@
 // Which coding agents are installed on a machine, and how one starts there. An agent installed is its own command
-// (registry.ts ownCommand) found: here on PATH, looked up without a shell, then in the folders agents' installers
-// put them in; on a host or in a container by remote.py --agent-which (one sh there, on its login's PATH). An
-// answer is kept 10 minutes per machine; the Agents page's Refresh forgets it.
+// (registry.ts ownCommand) found: here on PATH, looked up without a shell, then in the folders agents and Node get
+// installed in (machine.ts AGENT_DIRS: installers', nvm's, …); on a host or in a container by remote.py
+// --agent-which (one sh there, on the same). An answer is kept 10 minutes per machine; the Agents page's Refresh
+// forgets it.
 
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { launch, ownCommand, packageLaunches } from "./registry";
 import type { Launch, RegistryAgent } from "./registry";
-import { answerError, machineKey } from "./machine";
+import { agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
 
 export interface Found {
@@ -22,9 +22,6 @@ const KEPT_MS = 10 * 60_000;
 // remote.py's worst: a container's user asked first (CONTAINER_STATE_TIMEOUT, 15 s), the run there (RUN_TIMEOUT, 60 s),
 // and 10 s to spare for Python and the engine to start
 const WHICH_MS = 85000;
-// Where agents' installers put them, searched after PATH (on a host remote.py's AGENT_DIRS has these, and Node's
-// version managers' folders too)
-const EXTRA_DIRS = [".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin"];
 // A command name remote.py --agent-which takes (its AGENT_COMMAND; it refuses the whole call for one that isn't)
 const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 
@@ -66,11 +63,10 @@ export function forgetFound(m?: Machine): void {
 }
 
 // Each command's first runnable file in PATH's folders (absolute ones: an empty or relative entry would be this
-// process's working folder), then in EXTRA_DIRS under HOME
+// process's working folder), then in AGENT_DIRS under HOME
 async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Promise<Map<string, string>> {
-  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir();
   const onPath = (env.PATH ?? "").split(":").filter((d) => isAbsolute(d));
-  const dirs = [...new Set([...onPath, ...EXTRA_DIRS.map((d) => join(home, d))])];
+  const dirs = [...new Set([...onPath, ...(await agentDirs(homeOf(env)))])];
   const out = new Map<string, string>();
   await Promise.all(
     bins.map(async (bin) => {

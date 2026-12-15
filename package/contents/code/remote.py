@@ -920,7 +920,8 @@ def attach_line(ident, command):
 
 AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's command name, whole (find.ts: COMMAND_NAME)
 AGENT_MARK = "@@talpy-den-agent@@"
-# Folders agents' installers and Node's version managers put them in (nvm's every version, fnm's default, Volta's)
+# Folders agents' installers and Node's version managers put them in (nvm's every version, fnm's default, Volta's):
+# machine.ts AGENT_DIRS, the same list in the same order, for this computer (a test keeps the two equal)
 AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin", ".volta/bin",
               ".local/share/fnm/aliases/default/bin", ".nvm/versions/node/*/bin")
 # First in an agent's sh there, its search's and its start's alike (one found is one that starts, its node too): the

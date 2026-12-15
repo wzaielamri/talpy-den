@@ -3,7 +3,8 @@ import * as assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
+import { readFileSync } from "node:fs";
+import { AGENT_DIRS, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
 import { findAgents, forgetFound, launchOf } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
@@ -55,21 +56,48 @@ test("machines and their keys", () => {
 });
 
 test("a command here runs as it is, in the process env with the overrides", async () => {
-  const d = deps({ PATH: "/usr/bin", HOME: "/home/u" });
+  const home = join(tmp, "home"); // (with nothing installed)
+  const d = deps({ PATH: "/usr/bin", HOME: home });
   assert.deepEqual(await runLine(HERE, ["gemini", "--acp"], {}, d), {
     file: "gemini",
     args: ["--acp"],
-    env: { PATH: "/usr/bin", HOME: "/home/u" },
+    env: { PATH: "/usr/bin", HOME: home },
   });
   assert.deepEqual((await runLine(HERE, ["gemini", "--acp"], { OLLAMA_HOST: OLLAMA }, d)).env, {
     PATH: "/usr/bin",
-    HOME: "/home/u",
+    HOME: home,
     OLLAMA_HOST: OLLAMA,
   });
   // (a command by its path: its folder first on PATH, so the node beside it is the one it gets)
   assert.equal((await runLine(HERE, [`${NVM}/gemini`, "--acp"], {}, d)).env.PATH, `${NVM}:/usr/bin`);
-  assert.equal((await runLine(HERE, [`${NVM}/gemini`], {}, deps({}))).env.PATH, NVM);
+  assert.equal((await runLine(HERE, [`${NVM}/gemini`], {}, deps({ HOME: home }))).env.PATH, NVM);
   assert.equal(d.calls.length, 0);
+});
+
+test("here as on a host: nvm's, fnm's and Volta's folders after PATH, to find an agent and to run one", async () => {
+  // (Talpy Den's service has a PATH without them: nvm sets its own in ~/.bashrc)
+  const home = join(tmp, "home");
+  const v18 = join(home, ".nvm", "versions", "node", "v18.20.0", "bin");
+  const v20 = join(home, ".nvm", "versions", "node", "v20.11.0", "bin");
+  const volta = join(home, ".volta", "bin");
+  mkdirSync(v18, { recursive: true });
+  mkdirSync(volta, { recursive: true });
+  const stub = put(v20, "gemini");
+  assert.deepEqual(await findAgents(HERE, [gemini], deps({ PATH: "", HOME: home })), [
+    { agentId: "gemini", bin: "gemini", path: stub },
+  ]);
+  const npx = launchOf(gemini, undefined, undefined)!;
+  const d = deps({ PATH: "/usr/bin", HOME: home });
+  assert.equal((await runLine(HERE, npx.argv, npx.env, d)).env.PATH, ["/usr/bin", volta, v18, v20].join(":"));
+  assert.equal((await runLine(HERE, [stub, "--acp"], {}, d)).env.PATH, [v20, "/usr/bin", volta, v18].join(":"));
+  assert.equal((await runLine(HERE, npx.argv, {}, deps({ PATH: `${volta}:/usr/bin`, HOME: home }))).env.PATH,
+    [volta, "/usr/bin", v18, v20].join(":"));
+});
+
+test("the folders searched here are remote.py's for a host", () => {
+  const src = readFileSync(join(__dirname, "../../../package/contents/code/remote.py"), "utf8");
+  const tuple = /^AGENT_DIRS = \(([^)]*)\)/m.exec(src)![1];
+  assert.deepEqual([...tuple.matchAll(/"([^"]*)"/g)].map((m) => m[1]), [...AGENT_DIRS]);
 });
 
 test("a command on a host or in a container: remote.py's line, the overrides in its command", async () => {

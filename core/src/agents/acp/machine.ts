@@ -3,6 +3,9 @@
 // (ACP over stdio), no terminal. A host's and a container's line is remote.py's --agent-line: ssh -T, or the
 // engine's exec -i (over ssh for a host's container), as Talpy Den's other work there goes.
 
+import { readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { commandDir, commandLine } from "./registry";
 
 export type Machine = { kind: "here" } | { kind: "remote"; ident: string }; // ident: an SSH host or a container id as remote.py's place() reads it
@@ -27,12 +30,49 @@ export interface MachineDeps {
 
 const LINE_MS = 15000;
 
+// Folders under HOME that agents and Node get installed in, in the order they come after PATH: agents' installers'
+// (npm's user prefix, Bun's, OpenCode's), then Node's version managers' (Volta's, fnm's default, each nvm version's:
+// their own PATH is set in ~/.bashrc, which Talpy Den's service never reads). An agent is looked for there after
+// PATH, and runs with them after PATH (its node, npx). remote.py's AGENT_DIRS is the same list, for a host and a
+// container (a test keeps the two equal).
+export const AGENT_DIRS: readonly string[] = Object.freeze([
+  ".local/bin",
+  ".npm-global/bin",
+  ".bun/bin",
+  ".opencode/bin",
+  ".volta/bin",
+  ".local/share/fnm/aliases/default/bin",
+  ".nvm/versions/node/*/bin",
+]);
+
+/** AGENT_DIRS under home that are there, in order (one with a `*`: each folder it matches, by name) */
+export async function agentDirs(home: string): Promise<string[]> {
+  const each = await Promise.all(
+    AGENT_DIRS.map(async (d) => {
+      const star = d.indexOf("*");
+      if (star < 0) return [join(home, d)];
+      const parent = join(home, d.slice(0, star));
+      const names = await readdir(parent).catch(() => [] as string[]);
+      return names.sort().map((name) => join(parent, name, d.slice(star + 1)));
+    }),
+  );
+  const dirs = each.flat();
+  const there = await Promise.all(dirs.map((d) => stat(d).then((s) => s.isDirectory(), () => false)));
+  return dirs.filter((_, i) => there[i]);
+}
+
+/** The home folder of env (its HOME, else this process's) */
+export function homeOf(env: Readonly<NodeJS.ProcessEnv>): string {
+  return env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir();
+}
+
 /** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command
- * named by its path with its folder first on PATH). Here: argv itself, in this process's env with the overrides. On
- * a host or in a container the overrides go into the command there (`env K=V …`, remote.py's --agent-line runs it
- * on the PATH an agent is found on there), which is in ssh's (or the engine's) argv here and sh's there, so in `ps`
- * on both: they're for settings that aren't secret (OLLAMA_HOST). A secret, such as a model server's key, never goes
- * this way. */
+ * named by its path with its folder first on PATH). Here: argv itself, in this process's env with the overrides, its
+ * PATH followed by agentDirs (as remote.py's --agent-line has it on a host: an npx under nvm is found). On a host or
+ * in a container the overrides go into the command there (`env K=V …`, remote.py's --agent-line runs it on the PATH
+ * an agent is found on there), which is in ssh's (or the engine's) argv here and sh's there, so in `ps` on both:
+ * they're for settings that aren't secret (OLLAMA_HOST). A secret, such as a model server's key, never goes this
+ * way. */
 export async function runLine(
   m: Machine,
   argv: string[],
@@ -42,8 +82,10 @@ export async function runLine(
   if (!argv.length) throw new Error("No command to run.");
   if (m.kind === "here") {
     const dir = commandDir(argv);
-    const path = dir ? { PATH: deps.env.PATH ? `${dir}:${deps.env.PATH}` : dir } : {};
-    return { file: argv[0], args: argv.slice(1), env: { ...deps.env, ...path, ...env } };
+    const onPath = (deps.env.PATH ?? "").split(":");
+    const more = (await agentDirs(homeOf(deps.env))).filter((d) => d !== dir && !onPath.includes(d));
+    const PATH = [dir, deps.env.PATH ?? "", ...more].filter(Boolean).join(":");
+    return { file: argv[0], args: argv.slice(1), env: { ...deps.env, ...(PATH ? { PATH } : {}), ...env } };
   }
   const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env)], LINE_MS)) as Answer;
   const line: unknown = r?.argv;
