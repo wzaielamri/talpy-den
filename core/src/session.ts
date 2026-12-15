@@ -48,9 +48,11 @@ export interface SessionOptions {
   // The core service's journal, for what happens once the window is gone (a held reply that couldn't go: what
   // happened, never what it said). None (VS Code's window): the window's log
   journal?: (m: string) => void;
-  // The coding agents' host (agents/acp/host.ts): the core service's, shared by its windows, or a VS Code window's
-  // own. Its maker's, as the workers are: the session doesn't dispose it. None: no other agents
-  agents?: AcpHost;
+  // The coding agents' host (agents/acp/host.ts), made at the first call (agents/agentHost.ts: what it brings is
+  // loaded then, so a window that uses only Claude Code never pays for it): the core service's, shared by its
+  // windows, or a VS Code window's own. Its maker's, as the workers are: the session doesn't dispose it. undefined:
+  // the core is ending. None: no other agents
+  agents?: () => AcpHost | undefined;
 }
 
 // A command of the window, as the session runs it:

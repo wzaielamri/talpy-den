@@ -14,7 +14,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { agentRunsRoot, markdownLinkFile } from "../../core/src/agentRun";
-import { type AcpHost, agentHostOf } from "../../core/src/agents/acp/host";
+import { type AcpHost, agentHostOf } from "../../core/src/agents/agentHost";
 import { WorkerPool } from "../../core/src/agents/claudeCode/worker";
 import { type KeptSession, keepSession } from "../../core/src/client/coreClient";
 import { noLinks } from "../../core/src/notify";
@@ -82,11 +82,12 @@ export function activate(context: vscode.ExtensionContext): void {
   // The window's Python worker for its status checks when it runs the core itself (one Python that stays, not
   // one every 2 s; started at the first check, ended with the window)
   const workers = new WorkerPool({ log: (m) => log.info(m) });
-  // The window's coding agents (core/src/agents/acp/host.ts), when it runs the core itself: made with that session (it
-  // starts nothing and reads nothing till an agent is used), ended with the window
+  // The window's coding agents (core/src/agents/acp/host.ts), when it runs the core itself: made (and loaded:
+  // core/src/agents/agentHost.ts) when it first uses one, ended with the window
   let agents: AcpHost | undefined;
-  const agentsOf = (): AcpHost =>
-    (agents ??= agentHostOf({ codeDir, python: () => settings.python(), log: (m) => log.info(m), openExternal: (url) => host.openExternal(url) }));
+  let agentsEnded = false;
+  const agentsOf = (): AcpHost | undefined =>
+    agentsEnded ? undefined : (agents ??= agentHostOf({ codeDir, python: () => settings.python(), log: (m) => log.info(m), openExternal: (url) => host.openExternal(url) }));
   // The window's session: the core's when its socket is there, else its own (what Open Settings shows: Talpy
   // Den's own). Until it's there, what the dashboard's pages say waits for it
   const ports = { terminals, editor, chats: surfaces, pages: viewHost, window };
@@ -94,7 +95,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const session = keepSession({
     env: process.env, build: BUILD, client: "vscode", host, ports, settingKeys, settingsQuery, log: (m) => log.info(m),
     environmentChanged: vscode.window.onDidChangeVisibleTextEditors,
-    inProcess: () => startSession(host, ports, { codeDir, settingsQuery, workers, agents: agentsOf() }),
+    inProcess: () => startSession(host, ports, { codeDir, settingsQuery, workers, agents: agentsOf }),
     waiting: (on) => viewHost.holdMessages(on),
   });
   windowSession = session;
@@ -111,7 +112,12 @@ export function activate(context: vscode.ExtensionContext): void {
     log,
     session,
     workers, // (after the session, which runs its checks there)
-    { dispose: () => agents?.dispose() }, // (after the session too: it reads and drives the agents)
+    {
+      dispose: () => {
+        agentsEnded = true;
+        agents?.dispose();
+      },
+    }, // (after the session too: it reads and drives the agents)
     terminals,
     viewHost,
     window,

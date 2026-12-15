@@ -3,7 +3,8 @@
 // message sent while the agent works queued till its turn ends), the agent's asks (permission prompts and forms: the
 // first answer wins), what happens when the agent dies mid-turn, and what reaches the log. The agent is the fake one
 // (test/support/fakeAcpAgent.ts, bundled as out/test/fake-acp-agent.js), playing a scenario written to a temp file;
-// its record says what it was sent. And Consent (consent.ts): the yeses a package runner's launch needs.
+// its record says what it was sent. And Consent (consent.ts): the yeses a package runner's launch, or a risky
+// environment override, needs. (The forms' questions and answers: acpForms.test.ts.)
 
 import * as assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -11,12 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
-import { Consent, RISKY_ENV } from "../src/agents/acp/consent";
-import { AcpHost, processKeyOf, type HostEvent } from "../src/agents/acp/host";
+import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
+import { AcpHost, processKeyOf, recordsLine, type HostEvent } from "../src/agents/acp/host";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
-import { chatIdOf } from "../src/agents/acp/ids";
+import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { shellQuote } from "../src/shared/model";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
@@ -49,13 +50,13 @@ function scenario(s: Omit<FakeScenario, "record">): Written {
   return { file, record };
 }
 
-// What the fake recorded: each process's pid as it started, each message it got, as it came, and each answer to a
-// form or a link it sent
-function recordOf(file: string): { pids: number[]; got: Record<string, any>[]; answered: unknown[] } {
-  if (!existsSync(file)) return { pids: [], got: [], answered: [] };
+// What the fake recorded: each process's pid as it started (and its environment's recordEnv), each message it got, as
+// it came, and each answer to a form, a link or an askLate it sent
+function recordOf(file: string): { pids: number[]; envs: unknown[]; got: Record<string, any>[]; answered: unknown[] } {
+  if (!existsSync(file)) return { pids: [], envs: [], got: [], answered: [] };
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const of = (key: string) => lines.filter((l) => key in l).map((l) => l[key]);
-  return { pids: of("pid"), got: of("got"), answered: of("answered") };
+  return { pids: of("pid"), envs: of("env"), got: of("got"), answered: of("answered") };
 }
 
 function alive(pid: number): boolean {
@@ -342,12 +343,15 @@ test("an agent that needs a sign-in: the start says so, with the ways to sign in
 test("an agent that prints JSON logs and ends before it answers: not ACP, said plainly; the log has only why", async () => {
   const LOGGED = '{"level":"info","msg":"starting up"}';
   const w = scenario({ banner: [LOGGED], noJson: true, exitCode: 3, turns: [[]] });
-  const { h, log } = hostOf();
+  const { h, log, events } = hostOf();
   const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
   assert.equal(r.ok, false);
   const shown = [process.execPath, FAKE].map(shellQuote).join(" ");
   assert.equal(r.ok ? "" : r.message, `Gemini CLI didn't start. This command doesn't speak ACP.\nCommand: ${shown}\nIt printed: ${LOGGED}`);
   assert.deepEqual(log, ["acp:gemini on this computer: ended (not ACP)"]);
+  // (busy() was true while it started: an event says it may not be now)
+  assert.deepEqual(events, [{ type: "agents" }]);
+  assert.equal(h.busy(), false);
 });
 
 test("an idle process ends a while after its last chat went idle; not while a window shows one of its chats", async () => {
@@ -373,11 +377,11 @@ test("an idle process ends a while after its last chat went idle; not while a wi
 
 test("a form the agent asks for: its questions, answered; one Talpy Den can't show is declined with a note", async () => {
   const properties = {
-    plan: { type: "string", title: "Plan", oneOf: [{ const: "pro", title: "Pro" }, { const: "free", title: "Free" }] },
+    plan: { type: "string", title: "Plan", oneOf: [{ const: "pro", title: "Pro" }, { const: "free", title: "Free" }], default: "free" },
     confirm: { type: "boolean", title: "Confirm", description: "Go ahead?" },
     note: { type: "string", title: "Note" },
   };
-  const w = scenario({ turns: [[{ elicit: { message: "A few details", properties } }, { say: "thanks" }]] });
+  const w = scenario({ turns: [[{ elicit: { message: "A few details", properties, required: ["plan", "confirm"] } }, { say: "thanks" }]] });
   const { h, events } = hostOf();
   const key = await started(h, w);
   await h.send(key, "go");
@@ -386,11 +390,15 @@ test("a form the agent asks for: its questions, answered; one Talpy Den can't sh
   assert.equal(ask.title, "A few details");
   assert.deepEqual(ask.options, []);
   assert.deepEqual(ask.questions, [
-    { question: "Plan", header: "Plan", multiSelect: false, options: [{ label: "Pro", description: "" }, { label: "Free", description: "" }] },
-    { question: "Go ahead?", header: "Confirm", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] },
-    { question: "Note", header: "Note", multiSelect: false, options: [] },
+    { question: "Plan", header: "Plan", multiSelect: false, options: [{ label: "Pro", description: "" }, { label: "Free", description: "" }], other: false, preset: "Free", required: true },
+    { question: "Go ahead?", header: "Confirm", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: null, required: true },
+    { question: "Note", header: "Note", multiSelect: false, options: [], other: true, preset: null, required: false },
   ]);
   assert.equal(stateOf(h, key), "waiting");
+  // (answers the form doesn't take are refused, saying why; it stays asked)
+  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Pro"] }), { ok: false, message: 'Answer "Go ahead?" first.' });
+  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Gold"], "Go ahead?": ["Yes"] }), { ok: false, message: '"Gold" isn\'t one of the choices for "Plan".' });
+  assert.deepEqual(chatOf(h, key).asks, [ask]);
   assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Pro"], "Go ahead?": ["Yes"], Note: ["by Friday"] }), { ok: true, message: "" });
   await until(() => recordOf(w.record).answered.length === 1);
   assert.deepEqual(recordOf(w.record).answered, [{ action: "accept", content: { plan: "pro", confirm: true, note: "by Friday" } }]);
@@ -422,6 +430,17 @@ test("a link the agent asks to open: one Open choice, which opens it and accepts
   assert.deepEqual(opened, [url]);
   await until(() => recordOf(w.record).answered.length === 1);
   assert.deepEqual(recordOf(w.record).answered, [{ action: "accept" }]);
+
+  // (one that can't be opened, no window to open it in or it failed: declined, and the chat says so)
+  const w2 = scenario({ turns: [[{ openUrl: { message: "Sign in", url } }]] });
+  const failing = hostOf({ openExternal: async () => false });
+  const key2 = await started(failing.h, w2);
+  await failing.h.send(key2, "go");
+  await until(() => asksOf(failing.events).length === 1);
+  assert.deepEqual(failing.h.answer(asksOf(failing.events)[0].id, "open"), { ok: true, message: "" });
+  await until(() => recordOf(w2.record).answered.length === 1);
+  assert.deepEqual(recordOf(w2.record).answered, [{ action: "decline" }]);
+  await until(() => notes(failing.h, key2).includes("The link couldn't be opened."));
 });
 
 test("the chats an agent lists; none when it doesn't offer a list", async () => {
@@ -550,4 +569,99 @@ test("nothing an agent said, nor its stderr, reaches the log", async () => {
   h.dispose();
   const all = log.join("\n");
   for (const word of ["REPLY-WORDS", "TITLE-WORDS", "PROMPT-WORDS", "SECRET", root]) assert.ok(!all.includes(word), `${word} in:\n${all}`);
+});
+
+test("a chat opened again keeps its environment's overrides: its process is the one a start with them gets", async () => {
+  const w = scenario({ loadSession: true, recordEnv: ["TD_TEST_OVERRIDE"], turns: [[]] });
+  const { h } = hostOf();
+  const key = await started(h, w, { env: { TD_TEST_OVERRIDE: "1" } });
+  const [pid] = recordOf(w.record).pids;
+  process.kill(pid, "SIGKILL");
+  await until(() => chatOf(h, key).process === "gone");
+  const r = await h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(w));
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(recordOf(w.record).envs, [{ TD_TEST_OVERRIDE: "1" }, { TD_TEST_OVERRIDE: "1" }]);
+  await started(h, w, { env: { TD_TEST_OVERRIDE: "1" } });
+  assert.equal(recordOf(w.record).pids.length, 2, "the same process");
+});
+
+test("a risky environment override needs your yes, whatever the launch; another doesn't", async () => {
+  const w = scenario({ turns: [[]] });
+  const { h, stateDir } = hostOf();
+  const start = (env: Record<string, string>, kind: Launch["kind"] = "custom") => h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, kind), env });
+  assert.deepEqual(await start({ LD_PRELOAD: "" }), { ok: false, message: "Allow LD_PRELOAD for this agent first" });
+  assert.deepEqual(await start({ NODE_OPTIONS: "" }, "npx"), { ok: false, message: "Allow this command and NODE_OPTIONS first" });
+  assert.deepEqual(await h.listSessions(HERE, GEMINI, { ...launchOf(w), env: { ...launchOf(w).env, LD_PRELOAD: "" } }), []);
+  assert.equal(existsSync(w.record), false, "nothing ran");
+  assert.equal((await start({ TD_TEST_OVERRIDE: "1" })).ok, true);
+  new Consent(join(stateDir, CONSENT_FILE)).allow("gemini", registryAgent("gemini")!.version, "custom", ["LD_PRELOAD"]);
+  const r = await start({ LD_PRELOAD: "" });
+  assert.equal(r.ok, true, r.ok ? "" : r.message);
+});
+
+test("a message sent as an idle process is ending goes to a new one", async () => {
+  // (the fake ignores SIGTERM: the process ends only at the SIGKILL that follows, a while on)
+  const w = scenario({ ignoreTerm: true, loadSession: true, turns: [[{ say: "ok" }]] });
+  const { h } = hostOf({ idleMs: 100 });
+  const key = await started(h, w);
+  await until(() => chatOf(h, key).process === "gone");
+  const [pid] = recordOf(w.record).pids;
+  assert.equal(alive(pid), true, "still ending");
+  const sent = await h.send(key, "hi");
+  assert.equal(sent.ok, true, sent.message);
+  await until(() => replies(h, key).length === 1 && stateOf(h, key) === "idle");
+  assert.equal(recordOf(w.record).pids.length, 2);
+  assert.deepEqual(prompts(w), ["hi"]);
+});
+
+test("an ask the agent sends after a Stop is answered cancelled as its turn ends", async () => {
+  const w = scenario({ turns: [[{ untilCancel: true }, { askLate: { toolCallId: "t9", options: [ALLOW] } }, { stop: "cancelled" }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => prompts(w).length === 1);
+  await h.cancel(key);
+  await until(() => recordOf(w.record).answered.length === 1);
+  assert.deepEqual(recordOf(w.record).answered, [{ outcome: "cancelled" }]);
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual(chatOf(h, key).asks, []);
+  const [ask] = asksOf(events);
+  assert.ok(events.some((e) => e.type === "askGone" && e.askId === ask.id && e.why === "cancelled"));
+  assert.equal(h.busy(), false);
+});
+
+test("a chat closed while it's being opened: its session is closed once it's open", async () => {
+  const w = scenario({ loadSession: true, close: true, loadDelayMs: 300, turns: [[]] });
+  const { h } = hostOf();
+  const opening = h.open(HERE, GEMINI, "sess-closing", root, launchOf(w));
+  await until(() => recordOf(w.record).got.some((m) => m.method === "session/load"));
+  const key = chatKeyOf(HERE, GEMINI, "sess-closing");
+  await h.close(key);
+  assert.equal(h.chat(key), undefined);
+  assert.deepEqual(await opening, { ok: false, message: "This chat isn't open any more.", replayed: false });
+  const closes = recordOf(w.record).got.filter((m) => m.method === "session/close");
+  assert.deepEqual(closes.map((m) => m.params.sessionId), ["sess-closing"]);
+  assert.deepEqual(h.chats(), []);
+});
+
+test("an agent that crashes mid-turn: the chat says so; what it printed on stderr isn't logged", async () => {
+  const w = scenario({ turns: [[{ say: "starting" }, { crash: true }]] });
+  const { h, log } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => stateOf(h, key) === "stopped");
+  assert.equal(chatOf(h, key).state.stoppedWhy, "The agent crashed.");
+  assert.deepEqual(log, ["acp:gemini on this computer: started", "acp:gemini on this computer: ended (crashed)"]);
+  assert.ok(!log.join("\n").includes("SECRET"));
+});
+
+test("the chats' record that can't be written: the log says so in a fixed line, never its path", async () => {
+  const w = scenario({ turns: [[]] });
+  const { h, log, stateDir } = hostOf();
+  writeFileSync(stateDir, "not a folder");
+  await started(h, w);
+  assert.deepEqual(log, ["acp:gemini on this computer: started", "agent chats: the record can't be read (ENOTDIR)"]);
+  assert.equal(recordsLine("write:EROFS"), "agent chats: the record can't be written (EROFS)");
+  assert.equal(recordsLine(`write:${root}/agent-chats.json is gone`), "agent chats: the record can't be written");
+  assert.equal(recordsLine("json"), "agent chats: the record isn't one; the next write replaces it");
 });

@@ -180,7 +180,9 @@ function writeTemp(temp: string, text: string): string {
 const same = (a: ChatRecord[], b: ChatRecord[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export interface RecordsOptions {
-  log?: (m: string) => void; // a problem with the file, once a cause: its path and why, never a chat's title or ids
+  // A problem with the file, once a cause: its path and why, never a chat's title or ids; and the cause alone ("read:"
+  // or "write:" and the error's code, "large", "json", "list", "invalid", "busy"), for a log that mustn't hold a path
+  log?: (m: string, cause: string) => void;
   now?: () => number;
 }
 
@@ -198,7 +200,7 @@ export class ChatRecords {
   private byChat = new Map<string, ChatRecord>();
   private checkedAt: number;
   private readonly logged = new Set<string>(); // (the causes logged since the file was last read or written well)
-  private readonly log: (m: string) => void;
+  private readonly log: (m: string, cause: string) => void;
   private readonly now: () => number;
 
   constructor(private readonly file: string, options: RecordsOptions = {}) {
@@ -245,7 +247,7 @@ export class ChatRecords {
   private note(cause: string, message: string): void {
     if (this.logged.has(cause)) return;
     this.logged.add(cause);
-    this.log(`agent chats: ${message}`);
+    this.log(`agent chats: ${message}`, cause);
   }
 
   private hold(): void {

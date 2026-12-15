@@ -13,6 +13,7 @@ export interface FakeScenario {
   noJson?: boolean; // never answers (prints banner only)
   exitCode?: number; // with noJson: exits with it right after the banner (an installer stub; unset: it stays); a crash step's (unset: 1)
   record?: string; // a file it appends JSON lines to: {pid} as it starts, then {got} for each message it reads, as it came (no defaults filled in)
+  recordEnv?: string[]; // these variables of its environment recorded as it starts ({pid, env: {name: value or null}})
   ignoreTerm?: boolean; // SIGTERM doesn't end it, nor its input's end: only SIGKILL does
   initDelayMs?: number;
   protocolVersion?: unknown; // what its initialize answers as its ACP version (unset: PROTOCOL_VERSION)
@@ -20,6 +21,7 @@ export interface FakeScenario {
   needsAuth?: boolean; // session/new fails -32000 until authenticate
   loadSession?: boolean;
   history?: FakeStep[]; // what session/load replays, as updates, before it answers
+  loadDelayMs?: number; // how long session/load takes
   resume?: boolean;
   close?: boolean; // offers session/close
   image?: boolean; // takes pictures (promptCapabilities.image)
@@ -36,15 +38,17 @@ export type FakeStep =
   | { plan: { content: string; status: string }[] }
   | { tool: { id: string; title: string; kind?: string; diff?: { path: string; oldText?: string; newText: string }; output?: string; status?: string } }
   | { ask: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // waits for the answer
+  | { askLate: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: its answer recorded as {answered} when it comes
   | { usage: { used: number; size: number } }
   | { commands: { name: string; description: string }[] }
   | { raw: string } // a line on stdout as it is, not a message (a debug line)
-  | { elicit: { message: string; properties: Record<string, unknown> } } // a form (elicitation/create); waits for the answer, recorded as {answered}
+  | { elicit: { message: string; properties: Record<string, unknown>; required?: string[] } } // a form (elicitation/create); waits for the answer, recorded as {answered}
   | { openUrl: { message: string; url: string } } // a link to open (elicitation/create, url mode); waits for the answer, recorded as {answered}
   | { title: string }
   | { waitCancel: true }
+  | { untilCancel: true } // waits for session/cancel, then goes on with the turn's steps
   | { crash: true }
-  | { stop: "end_turn" | "refusal" | "max_tokens" };
+  | { stop: "end_turn" | "refusal" | "max_tokens" | "cancelled" };
 
 interface FakeSession {
   prompts: number; // prompts it was sent
@@ -57,7 +61,7 @@ function main(): void {
   const record = (what: unknown): void => {
     if (scenario.record) appendFileSync(scenario.record, JSON.stringify(what) + "\n");
   };
-  record({ pid: process.pid });
+  record({ pid: process.pid, ...(scenario.recordEnv ? { env: Object.fromEntries(scenario.recordEnv.map((k) => [k, process.env[k] ?? null])) } : {}) });
   if (scenario.ignoreTerm) {
     process.on("SIGTERM", () => undefined);
     setInterval(() => undefined, 60000);
@@ -123,6 +127,7 @@ function main(): void {
     });
   if (scenario.loadSession)
     app.onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
+      await new Promise((done) => setTimeout(done, scenario.loadDelayMs ?? 0));
       open(params.sessionId);
       for (const step of scenario.history ?? []) {
         const u = updateOf(step);
@@ -151,17 +156,20 @@ function main(): void {
         const options = step.ask.options as acp.PermissionOption[];
         const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId: step.ask.toolCallId }, options });
         if (r.outcome.outcome === "cancelled") return { stopReason: "cancelled" };
+      } else if ("askLate" in step) {
+        const options = step.askLate.options as acp.PermissionOption[];
+        void client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId: step.askLate.toolCallId }, options }).then((r) => record({ answered: r.outcome }));
       } else if ("raw" in step) process.stdout.write(step.raw + "\n");
       else if ("elicit" in step) {
-        const requestedSchema = { type: "object", properties: step.elicit.properties } as acp.ElicitationSchema;
+        const requestedSchema = { type: "object", properties: step.elicit.properties, ...(step.elicit.required ? { required: step.elicit.required } : {}) } as acp.ElicitationSchema;
         record({ answered: await client.request(acp.methods.client.elicitation.create, { mode: "form", sessionId, message: step.elicit.message, requestedSchema }) });
       } else if ("openUrl" in step) {
         const { message, url } = step.openUrl;
         record({ answered: await client.request(acp.methods.client.elicitation.create, { mode: "url", sessionId, message, url, elicitationId: "e1" }) });
-      } else if ("waitCancel" in step) {
+      } else if ("waitCancel" in step || "untilCancel" in step) {
         await new Promise<void>((done) => (s.cancelled ? done() : (s.wake = done)));
         s.wake = undefined;
-        return { stopReason: "cancelled" };
+        if ("waitCancel" in step) return { stopReason: "cancelled" };
       } else if ("crash" in step) {
         process.stderr.write("fake agent: SECRET as it crashes\n");
         process.exit(scenario.exitCode ?? 1);

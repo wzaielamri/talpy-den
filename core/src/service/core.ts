@@ -4,10 +4,11 @@
 // serveSession). What the sessions share: one WorkerPool (the Python workers of the status check), one SharedState
 // per kind of client (what VS Code keeps for every window, globalState; the app's own, never mixed with VS Code's),
 // one LockWatch (whether the screen is locked) and one AcpHost (the other coding agents' processes and chats). The
-// pool, the lock watch and the agents' host start with the first session and stop idleGraceMs (30 s) after the last
-// one closed, so a window that reloads (a VS Code reload, the one after an account switch) finds them running, and a
-// core with no window for longer runs no Python and no gdbus. An agent at work then (working, waiting for an answer,
-// or with a message queued) keeps its host till it's done, unless a window comes first.
+// pool and the lock watch start with the first session, the agents' host when a window first uses an agent (loaded
+// only then: agents/agentHost.ts); they stop idleGraceMs (30 s) after the last one closed, so a window that reloads (a
+// VS Code reload, the one after an account switch) finds them running, and a core with no window for longer runs no
+// Python and no gdbus. An agent at work then (working, waiting for an answer, or with a message queued) keeps its
+// host till it's done, unless a window comes first.
 //
 // A connection:
 // - says hello within helloTimeoutMs, else it's closed; a hello of another build, protocol or client is refused,
@@ -26,7 +27,7 @@
 
 import { randomUUID } from "node:crypto";
 import type * as net from "node:net";
-import { type AcpHost, agentHostOf } from "../agents/acp/host";
+import { type AcpHost, agentHostOf } from "../agents/agentHost";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import type { Disposable } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
@@ -203,10 +204,9 @@ export class CoreService implements Disposable {
       this.agentsKept = undefined;
       this.pool ??= new WorkerPool({ log });
       const lock = this.options.lock ?? (this.lockWatch ??= new LockWatch(log));
-      this.agents ??= this.makeAgents();
       session = startSession(host, ports, {
         codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock,
-        journal: (m) => log(`Window #${number}: ${m}`), agents: this.agents,
+        journal: (m) => log(`Window #${number}: ${m}`), agents: () => this.agentsOf(),
       });
       parts.push(session); // (before serveSession: one that throws still disposes it)
       parts.push(serveSession(conn, session));
@@ -252,19 +252,24 @@ export class CoreService implements Disposable {
     return shared;
   }
 
-  // The coding agents' host, made with the pool (it starts nothing and reads nothing till an agent is used): remote.py
-  // with the Python of the newest window's settings, an agent's link opened through that window
-  private makeAgents(): AcpHost {
-    const newest = () => [...this.hosts.values()].pop();
-    return agentHostOf({
-      codeDir: this.options.codeDir,
-      python: () => {
-        const host = newest();
-        return host ? settingsOf(host).python() : "python3";
-      },
-      log: this.options.log,
-      openExternal: async (url) => (await newest()?.openExternal(url)) ?? false,
-    });
+  // The coding agents' host, made at a window's first use of an agent (the sessions', the tests'): remote.py with the
+  // Python of the newest window's settings, an agent's link opened through that window. undefined once the core stops
+  agentsOf(): AcpHost | undefined {
+    if (this.disposed) return undefined;
+    if (!this.agents) {
+      const newest = () => [...this.hosts.values()].pop();
+      this.agents = agentHostOf({
+        codeDir: this.options.codeDir,
+        python: () => {
+          const host = newest();
+          return host ? settingsOf(host).python() : "python3";
+        },
+        log: this.options.log,
+        openExternal: async (url) => (await newest()?.openExternal(url)) ?? false,
+      });
+      this.idle(); // (no window by now: it ends as the others do)
+    }
+    return this.agents;
   }
 
   // No window left: the pool's workers, the lock watch and the agents' host end idleGraceMs on, unless a window comes
@@ -303,7 +308,7 @@ export class CoreService implements Disposable {
     if (!this.agentsKept) {
       this.options.log("No window: the coding agents stay while one works, waits or has a message queued");
       this.agentsKept = agents.events((e) => {
-        if (e.type !== "changed") return;
+        if (e.type !== "changed" && e.type !== "agents") return;
         // (once the host is done with the change: it may go on with it after its event)
         queueMicrotask(() => {
           if (this.agents === agents && this.agentsKept && !this.windows.size && !agents.busy()) this.release();

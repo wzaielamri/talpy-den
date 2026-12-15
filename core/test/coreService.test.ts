@@ -254,15 +254,18 @@ test("a held reply, then its window's connection is reset: it goes with the wind
   assert.deepEqual(c.sends(), [], "never sent");
 });
 
-// The coding agents' host: made with the window's session; with no window, it stays while an agent works (its process
-// too), and ends once none does (the fake agent: test/support/fakeAcpAgent.ts)
+// The coding agents' host: made when a window first uses an agent (not with its session: a window that uses only
+// Claude Code never loads it); with no window, it stays while an agent works (its process too), and ends once none
+// does (the fake agent: test/support/fakeAcpAgent.ts)
 test("no window: an agent at work keeps the agents' host till it's done, then it ends with its process", { timeout: 60000 }, async (t) => {
   const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50);
   const before = c.core.agentHost;
   assert.equal(before, undefined, "none before a window");
   const w = await windowOn(c.socket);
-  const agents = c.core.agentHost;
+  assert.equal(c.core.agentHost, undefined, "none till an agent is used");
+  const agents = c.core.agentsOf();
   assert.ok(agents);
+  assert.equal(c.core.agentHost, agents);
   const scenario = path.join(c.dir, "agent.json");
   const record = path.join(c.dir, "agent.jsonl");
   fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ waitCancel: true }]] }));

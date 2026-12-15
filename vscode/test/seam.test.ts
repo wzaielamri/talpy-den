@@ -28,8 +28,8 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   "agents/claudeCode/sshControl": "any",
   "agents/claudeCode/backend": ["runProcess", "attachCommandLine"],
   "agents/claudeCode/worker": ["WorkerPool"],
-  // (the window's own coding agents, when it runs the core itself: made and ended with it)
-  "agents/acp/host": ["AcpHost", "agentHostOf"],
+  // (the window's own coding agents, when it runs the core itself: made at their first use, ended with it)
+  "agents/agentHost": ["AcpHost", "agentHostOf"],
   notify: ["noLinks"],
   chatPanes: ["picturesDir"],
   // (a widget's link to a plan or a run: whether it's one of Talpy Den's, in the window's runs folder)
