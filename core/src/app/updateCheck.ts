@@ -15,6 +15,7 @@
 
 import type { Disposable, Event } from "../events";
 import type { HostServices, HostSettings } from "../host";
+import { type Fetch, readAtMost } from "../http";
 import { noLinks } from "../notify";
 import { BUILD } from "../protocol/version";
 
@@ -30,8 +31,8 @@ const DAY = 24 * HOUR;
 const TIMEOUT = 15_000; // (the request's, its answer read whole)
 export const MOST = 1 << 20; // (the answer's bytes at most: a release's JSON is some kilobytes)
 
-// fetch's shape (the app's session's, Node's in a test)
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+// (fetch's shape and the capped read, http.ts's: kept here too for the app's updates.ts and the tests)
+export { type Fetch, readAtMost };
 
 // "1.24.2" as its three numbers; null: not a version of Talpy Den's tags
 function numbers(version: string): number[] | null {
@@ -55,25 +56,6 @@ export function latestOf(answer: unknown): string | null {
   const { tag_name: tag, draft, prerelease } = answer as Record<string, unknown>;
   if (draft === true || prerelease === true || typeof tag !== "string" || !tag.startsWith("v")) return null;
   return numbers(tag.slice(1)) ? tag.slice(1) : null;
-}
-
-// A response's body as text, MOST bytes at most (more: an error, and the rest isn't read)
-export async function readAtMost(response: Response, most: number): Promise<string> {
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > most) {
-      await reader.cancel().catch(() => undefined);
-      throw new Error(`the answer is over ${most} bytes`);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 // GitHub's latest release's version (null: it names none), read once: no redirect followed, no cookie sent (the app's

@@ -126,7 +126,7 @@ test("problemWith refuses a wrong type, an enum value not listed, and a number o
   assert.equal(problemWith(spec("sshHosts"), ["a", 1]), "sshHosts must be a list of text");
   assert.equal(problemWith(spec("sshHosts"), ["a"]), null);
   assert.equal(problemWith(spec("pythonPath"), "python3"), null);
-  const servers = "modelServers must be a list of objects, each with \"name\" and \"url\" as text";
+  const servers = "modelServers must be a list of objects, each with \"name\" and \"url\" as text and nothing else";
   assert.equal(problemWith(spec("modelServers"), []), null);
   assert.equal(problemWith(spec("modelServers"), [{ name: "Lab", url: "https://llm.example.org/v1" }]), null);
   assert.equal(problemWith(spec("modelServers"), ["https://llm.example.org/v1"]), servers);
@@ -134,6 +134,8 @@ test("problemWith refuses a wrong type, an enum value not listed, and a number o
   assert.equal(problemWith(spec("modelServers"), [{ name: "Lab", url: 5 }]), servers);
   assert.equal(problemWith(spec("modelServers"), [null]), servers);
   assert.equal(problemWith(spec("modelServers"), [[]]), servers);
+  assert.equal(problemWith(spec("modelServers"), [{ name: "Lab", url: "https://llm.example.org/v1", key: "sk-test-not-a-key" }]), servers,
+    "nothing else in an item (package.json's additionalProperties: false), a key least of all");
   assert.equal(problemWith(spec("modelServers"), { name: "Lab", url: "https://llm.example.org/v1" }), servers);
   assert.equal(problemWith(spec("recentChats"), NaN), "recentChats must be a number");
 });

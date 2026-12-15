@@ -1,11 +1,14 @@
-// The desktop keyring through secret-tool. Never the real one: every test gives its own run (a spy), and the one test
-// of the real runner runs cat and a program that isn't there, never secret-tool.
+// The desktop keyring through secret-tool. Never the real one: every test gives its own run (a spy), or runs a stand-in
+// secret-tool script with PATH set to a temporary folder alone; the real runner's tests run cat, sh and a program
+// that isn't there.
 import { afterEach, beforeEach, test } from "node:test";
 import * as assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type KeyringDeps, NOT_RUN, secretToolKeyring, secretToolRun } from "../src/agents/acp/keyring";
+import { readFileSync } from "node:fs";
+import { constants } from "node:os";
+import { type KeyringDeps, NOT_RUN, secretToolKeyring, secretToolRun, TIMED_OUT } from "../src/agents/acp/keyring";
 
 const KEY = "sk-test-not-a-key";
 const ID = "0123456789ab";
@@ -23,9 +26,10 @@ beforeEach(() => {
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 type Call = { file: string; args: string[]; stdin?: string };
-function spy(answer: (c: Call) => { code: number; stdout: string } = () => ({ code: 0, stdout: "" })) {
+type Answer = { code: number; stdout: string; said?: boolean };
+function spy(answer: (c: Call) => Answer = () => ({ code: 0, stdout: "" })) {
   const calls: Call[] = [];
-  const run: KeyringDeps["run"] = async (file, args, stdin) => {
+  const run: NonNullable<KeyringDeps["run"]> = async (file, args, stdin) => {
     const c = { file, args: [...args], stdin };
     calls.push(c);
     return answer(c);
@@ -76,7 +80,7 @@ test("only a server's id is an attribute: anything else (an option, a space) run
 });
 
 test("lookup: what secret-tool prints, one final newline taken off; exit 1 is none", async () => {
-  let answer = { code: 0, stdout: `${KEY}\n` };
+  let answer: Answer = { code: 0, stdout: `${KEY}\n` };
   const { run, calls } = spy(() => answer);
   const keyring = secretToolKeyring({ run, env });
   assert.equal(await keyring.lookup(ID), KEY);
@@ -88,6 +92,8 @@ test("lookup: what secret-tool prints, one final newline taken off; exit 1 is no
   assert.equal(await keyring.lookup(ID), "two\n", "only one newline taken off");
   answer = { code: 1, stdout: "" };
   assert.equal(await keyring.lookup(ID), null);
+  answer = { code: 1, stdout: "", said: false };
+  assert.equal(await keyring.lookup(ID), null, "exit 1 saying nothing: none there");
   answer = { code: 0, stdout: "" };
   assert.equal(await keyring.lookup(ID), null, "an empty secret is none");
 });
@@ -99,6 +105,15 @@ test("lookup: another exit code fails, saying the code and never what was printe
       assert.ok(!e.message.includes(KEY) && !String(e.stack).includes(KEY), "no key text in the error");
       return true;
     });
+  }
+});
+
+// secret-tool says nothing when there's no such key, and why on stderr when it couldn't look (a prompt dismissed, no
+// keyring): only whether it said anything is known, never what
+test("lookup: exit 1 with words on stderr is a failure, not 'no key'; a signal too", async () => {
+  for (const answer of [{ code: 1, stdout: "", said: true }, { code: 128 + constants.signals.SIGTERM, stdout: "" }, { code: TIMED_OUT, stdout: "" }]) {
+    const { run } = spy(() => answer);
+    await assert.rejects(secretToolKeyring({ run, env }).lookup(ID), /The desktop keyring couldn't be read/, JSON.stringify(answer));
   }
 });
 
@@ -137,6 +152,29 @@ test("with no session bus, nothing runs: GLib would start a bus of its own on X1
   assert.equal(calls.length, 0);
 });
 
+// One environment: where secret-tool and the bus are looked for is where it runs (no run given: the real one, on env)
+test("with no run given, the real runner runs on the same environment available() looked in", async () => {
+  // (a stand-in secret-tool: it notes its arguments and stdin, and prints a key that isn't one; the real one is
+  // never on this PATH)
+  writeFileSync(join(tmp, "secret-tool"), [
+    "#!/bin/sh",
+    `printf '%s\\n' "$@" > "${join(tmp, "args")}"`,
+    `IFS= read -r line; printf '%s' "$line" > "${join(tmp, "stdin")}"`,
+    `[ "$1" = lookup ] && printf '%s\\n' '${KEY}'`,
+    "exit 0",
+  ].join("\n"));
+  chmodSync(join(tmp, "secret-tool"), 0o755);
+  const keyring = secretToolKeyring({ env });
+  assert.equal(await keyring.available(), true);
+  assert.equal(await keyring.lookup(ID), KEY);
+  assert.equal(readFileSync(join(tmp, "args"), "utf8"), ["lookup", "service", "talpy-den", "server", ID, ""].join("\n"));
+  await keyring.store(ID, "Lab", KEY);
+  assert.equal(readFileSync(join(tmp, "stdin"), "utf8"), KEY);
+  assert.ok(!readFileSync(join(tmp, "args"), "utf8").includes(KEY), "never an argument");
+  // (another PATH: no secret-tool there, so none runs)
+  await assert.rejects(secretToolKeyring({ env: { ...env, PATH: join(tmp, "nowhere") } }).lookup(ID), /couldn't start/);
+});
+
 test("the real runner: stdin written and closed, stdout read, a program that isn't there is NOT_RUN; nothing logged", async () => {
   const logged: unknown[] = [];
   const saved = { log: console.log, error: console.error, warn: console.warn, info: console.info, write: process.stderr.write };
@@ -144,12 +182,25 @@ test("the real runner: stdin written and closed, stdout read, a program that isn
   process.stderr.write = ((chunk: unknown) => (logged.push(chunk), true)) as typeof process.stderr.write;
   try {
     const run = secretToolRun({ PATH: process.env.PATH ?? "/usr/bin:/bin" });
-    assert.deepEqual(await run("cat", [], KEY), { code: 0, stdout: KEY });
-    assert.deepEqual(await run("sh", ["-c", "exit 3"]), { code: 3, stdout: "" });
+    assert.deepEqual(await run("cat", [], KEY), { code: 0, stdout: KEY, said: false });
+    assert.deepEqual(await run("sh", ["-c", "exit 3"]), { code: 3, stdout: "", said: false });
     assert.equal((await run(join(tmp, "not-there"), ["lookup"])).code, NOT_RUN);
+    // (stderr: only whether it said anything, never its words)
+    const said = await run("sh", ["-c", "echo oops words >&2; exit 1"]);
+    assert.deepEqual(said, { code: 1, stdout: "", said: true });
+    assert.ok(!JSON.stringify(said).includes("oops"));
+    assert.equal((await run("sh", ["-c", "exit 1"])).said, false);
   } finally {
     Object.assign(console, { log: saved.log, error: saved.error, warn: saved.warn, info: saved.info });
     process.stderr.write = saved.write;
   }
   assert.deepEqual(logged, []);
+});
+
+test("the real runner: a signal is 128 + its number; one too slow is TIMED_OUT, at once", async () => {
+  const run = secretToolRun({ PATH: process.env.PATH ?? "/usr/bin:/bin" }, 100);
+  assert.equal((await run("sh", ["-c", "kill -TERM $$"])).code, 128 + constants.signals.SIGTERM);
+  const started = Date.now();
+  assert.deepEqual(await run("sh", ["-c", "sleep 5"]), { code: TIMED_OUT, stdout: "" });
+  assert.ok(Date.now() - started < 2000, "not after the sleep");
 });

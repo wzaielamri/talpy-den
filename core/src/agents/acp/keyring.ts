@@ -4,24 +4,29 @@
 //   never an argument (`ps` shows every process's arguments to every user); an item with the same attributes is
 //   replaced, as libsecret does
 // - lookup: `secret-tool lookup service talpy-den server <id>`: what it prints, one final newline taken off (it adds
-//   one only on a terminal); exit 1 (none there) is none
+//   one only on a terminal); exit 1 with nothing on stderr is none there (secret-tool says nothing then, and says why
+//   on stderr when it couldn't look: a prompt dismissed, no keyring), any other end a failure
 // - clear: `secret-tool clear service talpy-den server <id>`
 // - available: secret-tool on PATH and a session bus to reach the keyring through, looked for without running anything.
 //   secret-tool reaches the bus as GLib does: DBUS_SESSION_BUS_ADDRESS, else $XDG_RUNTIME_DIR/bus when it's there
 //   (the core's service has both from the user's systemd; a window's environment has them from the desktop). With
 //   neither, nothing runs: GLib would start a bus of its own on X11, which holds no keyring.
 // The key is only ever on secret-tool's stdin (store) and in what lookup gives back: never in an argument, an error, a
-// log. Nothing here logs; an error says what failed and secret-tool's exit code, never what it printed.
+// log. Nothing here logs; an error says what failed and secret-tool's exit code, never what it printed: of its stderr
+// only whether it said anything is known, its words never kept.
+// One environment for both: where secret-tool and the bus are looked for is the environment it runs in.
 
+import { type ChildProcess, spawn } from "node:child_process";
 import { access, constants, stat } from "node:fs/promises";
+import { constants as osConstants } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { runProcess } from "../claudeCode/backend";
 
 export const SERVICE = "talpy-den";
 export const SECRET_TOOL = "secret-tool";
 export const NOT_RUN = 127; // run's code for a program that couldn't start (the shell's)
-export const TIMED_OUT = 124; // run's code for one that took too long (timeout(1)'s)
+export const TIMED_OUT = 124; // run's code for one that took too long (timeout(1)'s); one ended by a signal: 128 + its number
 const RUN_MS = 120_000; // (a keyring that's locked asks you to unlock it first: time to type a password)
+const KILL_MS = 2000; // (after SIGTERM, SIGKILL if it's still there)
 
 export interface Keyring {
   available(): Promise<boolean>;
@@ -30,27 +35,31 @@ export interface Keyring {
   clear(serverId: string): Promise<void>;
 }
 
+/** A run's end: its exit code (NOT_RUN, TIMED_OUT, 128 + a signal's number), its stdout, and whether it said anything
+ * on stderr (its words never kept) */
+export interface RunResult { code: number; stdout: string; said?: boolean }
+
 export interface KeyringDeps {
-  /** Runs file with args, stdin written and closed: its exit code (NOT_RUN, TIMED_OUT) and stdout. Logs nothing */
-  run(file: string, args: string[], stdin?: string): Promise<{ code: number; stdout: string }>;
-  /** Where secret-tool and the session bus are looked for (none: this process's environment) */
+  /** Runs file with args, stdin written and closed. Logs nothing (none: secretToolRun(env), the real one) */
+  run?(file: string, args: string[], stdin?: string): Promise<RunResult>;
+  /** Where secret-tool and the session bus are looked for, and what it runs in (none: this process's environment) */
   env?: Readonly<NodeJS.ProcessEnv>;
 }
 
 const ID = /^[0-9a-f]{12}$/; // (servers.ts serverId: only that is ever an attribute, so never an option to secret-tool)
 
-export function secretToolKeyring(deps: KeyringDeps): Keyring {
-  const env = () => deps.env ?? process.env;
+export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
+  const env = deps.env ?? process.env;
+  const exec = deps.run ?? secretToolRun(env);
   // secret-tool's run with the server's attributes, once its id is one and there's a bus to reach the keyring on
   const run = async (action: string, serverId: string, before: string[] = [], stdin?: string) => {
     if (!ID.test(serverId)) throw new Error("That isn't a model server's id.");
-    if (!(await hasSessionBus(env()))) throw new Error("The desktop keyring can't be reached: there's no session bus.");
-    return deps.run(SECRET_TOOL, [action, ...before, "service", SERVICE, "server", serverId], stdin);
+    if (!(await hasSessionBus(env))) throw new Error("The desktop keyring can't be reached: there's no session bus.");
+    return exec(SECRET_TOOL, [action, ...before, "service", SERVICE, "server", serverId], stdin);
   };
   return {
     async available() {
-      const e = env();
-      return (await hasSessionBus(e)) && (await onPath(SECRET_TOOL, e));
+      return (await hasSessionBus(env)) && (await onPath(SECRET_TOOL, env));
     },
     async store(serverId, label, key) {
       if (!key) throw new Error("No key to keep.");
@@ -60,7 +69,7 @@ export function secretToolKeyring(deps: KeyringDeps): Keyring {
     },
     async lookup(serverId) {
       const r = await run("lookup", serverId);
-      if (r.code === 1) return null;
+      if (r.code === 1 && !r.said) return null;
       if (r.code !== 0) throw new Error(failed("couldn't be read", r.code));
       const key = r.stdout.endsWith("\n") ? r.stdout.slice(0, -1) : r.stdout;
       return key || null;
@@ -76,6 +85,7 @@ export function secretToolKeyring(deps: KeyringDeps): Keyring {
 function failed(what: string, code: number): string {
   if (code === NOT_RUN) return `The desktop keyring ${what}: secret-tool couldn't start.`;
   if (code === TIMED_OUT) return `The desktop keyring ${what}: it didn't answer in time.`;
+  if (code > 128) return `The desktop keyring ${what}: secret-tool was stopped (signal ${code - 128}).`;
   return `The desktop keyring ${what} (secret-tool exit ${code}).`;
 }
 
@@ -99,14 +109,39 @@ async function onPath(name: string, env: Readonly<NodeJS.ProcessEnv>): Promise<b
   return false;
 }
 
-/** The real run: the program in env (VS Code's and Electron's own variables left out, as for every helper), its
- * stdin written and closed, its stdout read and its stderr dropped, ended after RUN_MS. A program that couldn't start
- * is NOT_RUN, one too slow TIMED_OUT, one ended by a signal 1. Logs nothing */
-export function secretToolRun(env: Readonly<NodeJS.ProcessEnv>, timeoutMs = RUN_MS): KeyringDeps["run"] {
-  return async (file, args, stdin) => {
-    const r = await runProcess(file, args, { input: stdin ?? "", timeoutMs, env });
-    if (r.spawnError) return { code: NOT_RUN, stdout: "" };
-    if (r.timedOut) return { code: TIMED_OUT, stdout: "" };
-    return { code: r.code ?? 1, stdout: r.stdout };
-  };
+/** The real run, a process of its own rather than the Claude backend's runProcess, which keeps stderr's words and
+ * says no signal: the program in env as given, its stdin written and closed, its stdout read, of its stderr only
+ * whether it said anything (its words never kept: secret-tool's may hold what it was asked), ended after timeoutMs
+ * (SIGTERM, then SIGKILL). A program that couldn't start is NOT_RUN, one too slow TIMED_OUT at once, one ended by a
+ * signal 128 + its number. Logs nothing */
+export function secretToolRun(env: Readonly<NodeJS.ProcessEnv>, timeoutMs = RUN_MS): (file: string, args: string[], stdin?: string) => Promise<RunResult> {
+  return (file, args, stdin) => new Promise<RunResult>((resolve) => {
+    let child: ChildProcess;
+    try {
+      child = spawn(file, args, { env: { ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    } catch {
+      return resolve({ code: NOT_RUN, stdout: "" });
+    }
+    let stdout = "";
+    let said = false;
+    let settled = false;
+    const done = (r: RunResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const running = () => child.exitCode === null && child.signalCode === null;
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      setTimeout(() => running() && child.kill("SIGKILL"), KILL_MS).unref();
+      done({ code: TIMED_OUT, stdout: "" });
+    }, timeoutMs);
+    child.stdout!.setEncoding("utf8").on("data", (d: string) => void (stdout += d));
+    child.stderr!.on("data", (d: Buffer) => void (said ||= d.length > 0));
+    child.on("error", () => done({ code: NOT_RUN, stdout: "" }));
+    child.on("close", (code, signal) => done({ code: signal ? 128 + (osConstants.signals[signal] ?? 0) : code ?? 1, stdout, said }));
+    child.stdin!.on("error", () => undefined); // (it may end before it reads)
+    child.stdin!.end(stdin ?? "");
+  });
 }

@@ -34,8 +34,8 @@ export interface SettingSpec {
   // A key older versions wrote, kept so its value is still read (and imported) where its replacement isn't set: not on
   // the app's page (VS Code's package.json has it deprecated, which hides it there unless it's set)
   hidden?: true;
-  // A list's items when they're objects, not text: their fields, each text and all there (VS Code's items.properties
-  // and required, with no other property; problemWith lets another key in an item by, and nothing reads it)
+  // A list's items when they're objects, not text: their fields, each text, all there and nothing else (VS Code's
+  // items.properties, required and additionalProperties: false)
   fields?: readonly string[];
   // No row on the app's settings page: a page of its own edits it, with what goes beside it (Model servers: their keys,
   // which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it does any list of
@@ -198,8 +198,8 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
       const fields = spec.fields;
       if (!fields) return !Array.isArray(value) || value.some((v) => typeof v !== "string") ? `${spec.key} must be a list of text` : null;
       const fine = Array.isArray(value) && value.every((v) => !!v && typeof v === "object" && !Array.isArray(v)
-        && fields.every((f) => typeof (v as Record<string, unknown>)[f] === "string"));
-      return fine ? null : `${spec.key} must be a list of objects, each with ${fields.map((f) => `"${f}"`).join(" and ")} as text`;
+        && fields.every((f) => typeof (v as Record<string, unknown>)[f] === "string") && Object.keys(v).every((k) => fields.includes(k)));
+      return fine ? null : `${spec.key} must be a list of objects, each with ${fields.map((f) => `"${f}"`).join(" and ")} as text and nothing else`;
     }
     case "string": {
       if (typeof value !== "string") return `${spec.key} must be text`;

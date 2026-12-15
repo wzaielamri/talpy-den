@@ -3,17 +3,22 @@
 // Studio, llama.cpp), and their model lists. Talpy Den asks a server for its models only when you ask (adding it,
 // opening its page), never in the background.
 // - An address is https://, or http:// only on this computer (127.0.0.0/8, ::1, localhost): a key never crosses a
-//   network in the clear. One with no path is the server's /v1; one with a path is kept as you gave it (some servers'
-//   base isn't /v1). One with a user, a password, a query or a fragment is refused: a key there would end up in the
-//   setting.
+//   network in the clear. One with a path is kept as you gave it (some servers' base isn't /v1), an endpoint pasted
+//   with it (/models, /chat/completions) taken off. The root can't be a base: it's the server's /v1, as a bare host
+//   typed almost always means (the OpenAI API's paths are under /v1, and a server that answers at its root, such as
+//   a proxy, answers at /v1 too). One with a user, a password, a query or a fragment is refused: a key there would
+//   end up in the setting.
 // - A server's id is 12 hex digits of its address's sha256: its key's attribute in the keyring.
 // - The model list: GET {url}/models, with "Authorization: Bearer <key>" when there's a key, its data[].id; Ollama's
-//   own {root}/api/tags (models[].name) when that isn't there. No redirect is followed (one could take the key to
-//   another address): it's said, with its status. A failure says the server's name and the HTTP status alone, never
-//   the key or what the server answered (an answer may echo the key).
+//   own {root}/api/tags (models[].name) when /v1/models answered with no list (404, or none in a 2xx), never after a
+//   timeout or no answer. Asked only of an address as checkUrl keeps it. A redirect is followed only within the same
+//   scheme, host and port, 3 at most: one elsewhere is never asked (it could take the key), and is said with its
+//   status. A failure says the server's name and the HTTP status alone, never the key or what the server answered
+//   (an answer may echo the key). A model id is the server's own words: one with the key in it, a control
+//   character, or over ID_MAX characters is left out.
 
 import { createHash } from "node:crypto";
-import { type Fetch, readAtMost } from "../../app/updateCheck";
+import { type Fetch, readAtMost } from "../../http";
 
 export type LocalKind = "ollama" | "lmstudio" | "llamacpp";
 
@@ -48,7 +53,10 @@ const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const LIST_MS = 5000; // (a server's model list, asked for)
 const LOCAL_MS = 1500; // (each local server, looked for)
 const MOST = 4 << 20; // (an answer's bytes at most: a model list is some kilobytes)
-const ID_MAX = 256; // (a model id longer than that isn't one)
+const ID_MAX = 256; // (a model id longer than that isn't one: the longest are some dozens, org/model:tag)
+const HOPS = 3; // (redirects followed within the same origin)
+const ENDPOINT = /\/(?:models|chat\/completions)$/; // (an endpoint pasted with the base)
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 export function serverId(url: string): string {
   return createHash("sha256").update(url).digest("hex").slice(0, 12);
@@ -73,7 +81,7 @@ export function checkUrl(url: string): { ok: true; url: string } | { ok: false; 
     return { ok: false, message: "Enter the server's base address alone, without a ? or # part." };
   }
   if (u.protocol === "http:" && !isLoopback(u.hostname)) return { ok: false, message: "Use https:// for a server that isn't on this computer." };
-  const path = u.pathname.replace(/\/+$/, "");
+  const path = u.pathname.replace(/\/+$/, "").replace(ENDPOINT, "").replace(/\/+$/, "");
   return { ok: true, url: `${u.protocol}//${u.host}${path || "/v1"}` };
 }
 
@@ -95,18 +103,21 @@ export function serversOf(value: unknown): ModelServer[] {
   return out;
 }
 
-/** The real FetchJson, on fetch (Node's): a GET with the headers given and nothing else (no cookie, no referrer), no
- * redirect followed (its status is the answer), cut off after timeoutMs, the answer read up to MOST bytes */
+/** The real FetchJson, on fetch (Node's): a GET with the headers given and nothing else (no cookie, no referrer), a
+ * redirect followed only to the same origin (scheme, host and port), HOPS at most (another's status is the answer),
+ * cut off after timeoutMs in all, the answer read up to MOST bytes */
 export function fetchJsonWith(fetch: Fetch = (url, init) => globalThis.fetch(url, init)): FetchJson {
   return async (url, init) => {
-    const response = await fetch(url, {
-      method: "GET",
-      headers: init.headers,
-      redirect: "manual",
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-      signal: AbortSignal.timeout(init.timeoutMs),
-    });
+    const signal = AbortSignal.timeout(init.timeoutMs);
+    const get = (at: string) => fetch(at, { method: "GET", headers: init.headers, redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", signal });
+    let at = url;
+    let response = await get(at);
+    for (let hops = 0; isRedirect(response.status) && hops < HOPS; hops++) {
+      const next = sameOrigin(at, response.headers.get("location"));
+      if (!next) break;
+      await response.body?.cancel().catch(() => undefined);
+      response = await get((at = next));
+    }
     if (response.status < 200 || response.status > 299) {
       await response.body?.cancel().catch(() => undefined);
       throw new HttpStatus(response.status);
@@ -120,6 +131,19 @@ export function fetchJsonWith(fetch: Fetch = (url, init) => globalThis.fetch(url
       throw new NotJson();
     }
   };
+}
+
+const isRedirect = (status: number) => [301, 302, 303, 307, 308].includes(status);
+
+// Where a redirect from `from` goes when it's within from's origin (the same scheme, host and port), else null
+function sameOrigin(from: string, location: string | null): string | null {
+  if (!location) return null;
+  try {
+    const to = new URL(location, from);
+    return to.origin === new URL(from).origin && !to.username && !to.password ? to.href : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The server's models (5 s at most) */
@@ -141,17 +165,24 @@ export async function findLocalServers(urls: Readonly<Record<LocalKind, string>>
 }
 
 async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJson, timeoutMs: number): Promise<ModelList> {
+  // (only an address as checkUrl keeps it is asked: a ModelServer made by hand never takes a key over plain http
+  // off this computer)
+  const checked = checkUrl(s.url);
+  if (!checked.ok) return { ok: false, message: `${s.name}: ${checked.message}` };
+  if (checked.url !== s.url) return { ok: false, message: `${s.name}'s address isn't one Talpy Den has checked.` };
   const headers: Record<string, string> = { Accept: "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   let failure: unknown = null;
   try {
-    const models = idsOf(await fetchJson(`${s.url}/models`, { headers, timeoutMs }), "data", "id");
+    const models = idsOf(await fetchJson(`${s.url}/models`, { headers, timeoutMs }), "data", "id", key);
     if (models) return { ok: true, models };
   } catch (e) {
     failure = e;
   }
-  if (s.local === "ollama") {
+  // (Ollama's own list once /v1/models answered with none: not after a timeout or no answer, which would only wait again)
+  const answered = failure === null || failure instanceof NotJson || (failure instanceof HttpStatus && failure.status === 404);
+  if (s.local === "ollama" && answered) {
     try {
-      const models = idsOf(await fetchJson(`${s.url.replace(/\/v1$/, "")}/api/tags`, { headers, timeoutMs }), "models", "name");
+      const models = idsOf(await fetchJson(`${s.url.replace(/\/v1$/, "")}/api/tags`, { headers, timeoutMs }), "models", "name", key);
       if (models) return { ok: true, models };
     } catch {
       // (the /v1/models failure is the one said)
@@ -160,12 +191,14 @@ async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJso
   return { ok: false, message: failureMessage(s.name, failure, !!key) };
 }
 
-// The ids in answer[list][].field (each text, once, in the server's order), or null: no such list
-function idsOf(answer: unknown, list: string, field: string): string[] | null {
+// The ids in answer[list][].field (each text, once, in the server's order), or null: no such list. The server's own
+// words: one with the key in it (a server that echoes what it's sent), a control character, or over ID_MAX characters
+// is left out
+function idsOf(answer: unknown, list: string, field: string, key: string | null): string[] | null {
   const items = answer && typeof answer === "object" ? (answer as Record<string, unknown>)[list] : undefined;
   if (!Array.isArray(items)) return null;
   const ids = items.map((m) => (m && typeof m === "object" ? (m as Record<string, unknown>)[field] : undefined))
-    .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= ID_MAX);
+    .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= ID_MAX && !CONTROL.test(id) && !(key && id.includes(key)));
   return [...new Set(ids)];
 }
 
