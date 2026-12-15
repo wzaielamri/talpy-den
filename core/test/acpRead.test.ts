@@ -5,6 +5,8 @@
 // that a window shows it; the Review tab's files from its changes.
 
 import * as assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
@@ -13,7 +15,7 @@ import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { toPaneItems } from "../src/agents/acp/items";
 import { HERE } from "../src/agents/acp/machine";
-import { AcpRead, acpReadOf, TICK_MS } from "../src/agents/acp/read";
+import { AcpRead, acpReadOf, PANE_CAPS, REVIEW_CAPS, TICK_MS } from "../src/agents/acp/read";
 import { permissionOf, sessionOf } from "../src/agents/acp/status";
 import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, type ReadPlace } from "../src/chatRead";
 import { Emitter } from "../src/events";
@@ -170,15 +172,24 @@ test("nothing new: nothing sent; nobody looking: nothing made, till a place show
   fake.changed(view.key); // (its process started, say: what the conversation shows is the same)
   await wait(TICK_MS + 30);
   assert.equal(place.shown.length, 1, "the same conversation isn't sent again");
+  // (a change before the newest item: sent too)
+  turnStarted(view.state, "first", T0 + 10);
+  turnStarted(view.state, "second", T0 + 11);
+  fake.changed(view.key);
+  await wait(TICK_MS + 30);
+  view.state.entries[0] = { ...view.state.entries[0], text: "first, edited" } as typeof view.state.entries[0];
+  fake.changed(view.key);
+  await wait(TICK_MS + 30);
+  assert.deepEqual([place.shown.length, place.last.items[0].text], [3, "first, edited"]);
   place.visible = false;
   read.viewChanged(place);
   applyUpdate(view.state, said("while hidden"), T0 + 20);
   fake.changed(view.key);
   await wait(TICK_MS + 30);
-  assert.equal(place.shown.length, 1, "hidden: nothing made or sent");
+  assert.equal(place.shown.length, 3, "hidden: nothing made or sent");
   place.visible = true;
   read.viewChanged(place);
-  assert.equal(place.shown.length, 2, "shown again: at once");
+  assert.equal(place.shown.length, 4, "shown again: at once");
   assert.equal(place.last.items.at(-1).text, "while hidden");
   read.dispose();
 });
@@ -355,7 +366,23 @@ test("the Review tab's files: each changed file with its counts and lines, none 
                                                    content: [{ type: "diff", path: "/home/u/proj/big.txt", oldText: null, newText: long }] }, T0)));
   const file = big.read.review!().files[0];
   assert.deepEqual([file.added, file.diff.length, file.diff.at(-1)], [500, 401, "… (101 more lines)"]);
-  for (const r of [read, many.read, big.read]) r.dispose();
+  // (a long change of a step with more changes than kept: the count said after its lines cut, never among them)
+  const longFiles = files.map((f, i) => (i === MAX_LIST - 1 ? { ...f, oldText: null, newText: long } : f));
+  const both = setup(viewOf((s) => applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "l", title: "Edit", status: "completed", content: longFiles }, T0)));
+  const last = both.read.review!().files.at(-1)!;
+  assert.deepEqual(last.diff.slice(-2), ["… (101 more lines)", "… and 2 more changes not shown"]);
+  for (const r of [read, many.read, big.read, both.read]) r.dispose();
+});
+
+// (as pane.py cuts Claude's: its values, read there, and talpy_den.py's for the Review tab)
+test("each cap is pane.py's", () => {
+  const code = join(__dirname, "../../../package/contents/code");
+  const valueIn = (file: string, name: string) => Number(new RegExp(`^${name} = (\\d+)`, "m").exec(readFileSync(join(code, file), "utf8"))?.[1]);
+  const { DIFF_LINE_CHARS, ...named } = PANE_CAPS;
+  for (const [name, value] of Object.entries(named)) assert.equal(value, valueIn("pane.py", name), name);
+  for (const [name, value] of Object.entries(REVIEW_CAPS)) assert.equal(value, valueIn("talpy_den.py", name), name);
+  // (a diff line's characters: written in place there)
+  assert.match(readFileSync(join(code, "pane.py"), "utf8"), new RegExp(`shown = \\[l\\[:${DIFF_LINE_CHARS}\\] for l in lines\\[:EDIT_DIFF_LINES\\]\\]`));
 });
 
 test("an agent chat's read by its row's key, or found by its id; without the agents' host, why not", () => {

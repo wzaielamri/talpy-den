@@ -297,7 +297,7 @@ test("a change that changes nothing shows nowhere, past a step's budget or not",
   assert.deepEqual(reviewOf(s).map((f) => f.path), ["/home/u/proj/f0.txt", "/home/u/proj/f1.txt"]);
 });
 
-// (the Review tab lists files, each with its path: the count goes under the last file of the step it's of)
+// (the Review tab lists files, each with its path: the count goes under the step's own last file listed)
 test("changes past a step's MAX_LIST are counted: one note in the step, one under its last file in the Review tab", () => {
   const files = Array.from({ length: MAX_LIST + 3 }, (_, i) => ({ path: `/home/u/proj/f${i}.txt`, oldText: "a\n", newText: "b\n" }));
   const s = chat(edit("many", "completed", ...files), edit("one", "completed", { path: "/home/u/proj/x.txt", oldText: "x\n", newText: "y\n" }));
@@ -308,13 +308,17 @@ test("changes past a step's MAX_LIST are counted: one note in the step, one unde
   const review = reviewOf(s);
   assert.equal(review.length, MAX_LIST + 1);
   assert.ok(review.every((f) => f.path), "no file without its path");
-  assert.deepEqual(review[MAX_LIST - 1], { path: `/home/u/proj/f${MAX_LIST - 1}.txt`, diff: ["@@ -1,1 +1,1 @@", "-a", "+b", "… and 3 more changes not shown"] });
+  assert.deepEqual(review[MAX_LIST - 1], { path: `/home/u/proj/f${MAX_LIST - 1}.txt`, diff: ["@@ -1,1 +1,1 @@", "-a", "+b"], notShown: 3 });
   assert.deepEqual(review[MAX_LIST], { path: "/home/u/proj/x.txt", diff: ["@@ -1,1 +1,1 @@", "-x", "+y"] });
-  // (its last file back as it was, not listed: under the last file listed)
-  const back = chat(edit("many", "completed", ...files), edit("undo", "completed", { path: `/home/u/proj/f${MAX_LIST - 1}.txt`, oldText: "b\n", newText: "a\n" }));
+  // (its last file back as it was, another step's file listed after it: under the step's own last file listed)
+  const one = edit("one", "completed", { path: "/home/u/proj/x.txt", oldText: "x\n", newText: "y\n" });
+  const back = chat(edit("many", "completed", ...files), edit("undo", "completed", { path: `/home/u/proj/f${MAX_LIST - 1}.txt`, oldText: "b\n", newText: "a\n" }), one);
   const listed = reviewOf(back);
-  assert.equal(listed.length, MAX_LIST - 1);
-  assert.equal(listed[MAX_LIST - 2].diff.at(-1), "… and 3 more changes not shown");
+  assert.deepEqual(listed.map((f) => [f.path, f.notShown]).slice(-2), [[`/home/u/proj/f${MAX_LIST - 2}.txt`, 3], ["/home/u/proj/x.txt", undefined]]);
+  // (all its files back as they were: under its last file, listed for that alone)
+  const undo = files.slice(0, MAX_LIST).map((f) => ({ path: f.path, oldText: "b\n", newText: "a\n" }));
+  const gone = reviewOf(chat(edit("many", "completed", ...files), edit("undo", "completed", ...undo), one));
+  assert.deepEqual(gone, [{ path: "/home/u/proj/x.txt", diff: ["@@ -1,1 +1,1 @@", "-x", "+y"] }, { path: `/home/u/proj/f${MAX_LIST - 1}.txt`, diff: [], notShown: 3 }]);
 });
 
 // A change of 600 lines, too many to compare (DIFF_EDITS): what differs shows replaced, between the alike lines

@@ -1926,16 +1926,49 @@ test("an agent's chat reads from the agents' host, its review too; a Claude chat
     assert.deepEqual(agentPage.of("conversation").map((m) => m.answer.items), [toPaneItems(state, "Gemini CLI")]);
     assert.equal(agentPage.of("conversation")[0].answer.agentName, "Gemini CLI");
     assert.deepEqual(claudePage.of("conversation")[0].answer.items, [{ kind: "claude", key: "c1", text: "Claude's", at: NOW }]);
-    assert.ok(asked.length > 0 && asked.every((a) => a[1] !== "g1"), "pane.py: the Claude chat's alone");
+    assert.ok(asked.length > 0 && asked.every((a) => !a.includes("g1")), "pane.py: the Claude chat's alone");
     // its Review tab: its changes, not pane.py's comparison
     agentPage.say({ type: "review" });
     await tick();
     assert.deepEqual(agentPage.of("review").map((m) => [m.error, m.answer?.files.map((f) => [f.label, f.diff])]),
                      [["", [["a.ts", ["@@ -1,1 +1,1 @@", "-a", "+b"]]]]]);
     assert.ok(!asked.some((a) => a[0] === "--review"));
+    // what works on Claude's own backups and marks: refused, pane.py never asked (it would find a Claude chat of that id)
+    for (const m of [{ type: "diff", path: "/w/app/a.ts" }, { type: "undo", path: "*" }, { type: "commit", message: "Fix it" }, { type: "reviewed", on: true }])
+      agentPage.say(m);
+    await tick();
+    const refused = "Compare, Undo, Commit and Reviewed work on Claude Code's chats only.";
+    assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.message]),
+                     ["diff", "undo", "commit", "reviewed"].map((kind) => [kind, false, refused]));
+    assert.ok(asked.every((a) => !a.includes("g1")), "nothing of it asked of pane.py");
     // closed: the host let go of it
     agentPage.dispose();
     assert.deepEqual(shows, [key, `-${key}`]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+test("an agent's chat with a Claude chat's id (claude-acp) has its own pane; an SSH host's isn't watched as Claude's", () => {
+  const { surfaces, panes, state: demo, dash } = setup();
+  const told: string[][] = [];
+  (dash as unknown as { setPaneHosts: (hosts: Iterable<string>) => void }).setPaneHosts = (hosts) => void told.push([...hosts]);
+  try {
+    const claude = chatRefOf(demo.status!.groups[0].sessions[0]);
+    const id = claude.chatId || claude.sessionId;
+    const agent: ChatRef = { key: `acp||acp:claude-acp|${id}`, sessionId: id, chatId: id, profileDir: "acp:claude-acp", name: "Same id", cwd: "/w", kind: "chat", pid: null };
+    panes.open(claude);
+    panes.open(agent);
+    assert.equal(surfaces.opened.length, 2, "each its own pane");
+    panes.open(agent);
+    panes.open(claude);
+    assert.equal(surfaces.opened.length, 2, "each brought up again, not the other's");
+    panes.close(agent);
+    assert.deepEqual(surfaces.opened.map((s) => s.disposed), [false, true], "closing the agent's leaves Claude's");
+    // (on an SSH host: no host watcher, which reads Claude's chats there)
+    panes.open({ ...agent, key: `acp|lab|acp:claude-acp|${id}`, host: "lab" });
+    assert.equal(surfaces.opened.length, 3);
+    assert.deepEqual(told.at(-1), []);
   } finally {
     panes.dispose();
   }

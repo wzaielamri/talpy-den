@@ -46,7 +46,19 @@ export type { ReadPlace };
 
 // (what a reach's answer says of where to go: its asker's alone)
 const REACHED = ["reach", "reached"];
-export const withoutReach = (answer: Record<string, any>) => Object.fromEntries(Object.entries(answer).filter(([k]) => !REACHED.includes(k)));
+const withoutReach = (answer: Record<string, any>) => Object.fromEntries(Object.entries(answer).filter(([k]) => !REACHED.includes(k)));
+
+/** Show earlier (earlier) or later in the past view, or into it from the newest part, from the items a place shows: the
+ * items to read around the first one it shows (earlier) or its last, PAST_PAGE more that way, what it shows kept on the
+ * other side up to LIMIT_MAX; none: no item to go from. ChatRead's and AcpRead's (agents/acp/read.ts) */
+export function pastStep(items: readonly Record<string, any>[], earlier: boolean): { key: string; above: number; below: number } | null {
+  const findable = (it: Record<string, any>) => typeof it.key === "string" && it.kind !== "made";
+  let at = earlier ? items.findIndex(findable) : items.length - 1;
+  if (!earlier) while (at >= 0 && !findable(items[at])) at--;
+  if (at < 0) return null;
+  const kept = Math.max(0, Math.min(earlier ? items.length - 1 - at : at, LIMIT_MAX - PAST_PAGE - 1));
+  return earlier ? { key: items[at].key, above: PAST_PAGE, below: kept } : { key: items[at].key, above: kept, below: PAST_PAGE };
+}
 
 // What a read needs of its window: pane.py, the dashboard (its state, an SSH host's watcher, live mode), whether
 // replies are suggested (--suggest), this computer's extra Claude folders
@@ -203,12 +215,8 @@ export class ChatRead implements ChatReader {
   // (Show earlier or later in the past view, or into it from the newest part: from the first item it shows (earlier)
   // or its last, one pane.py finds, PAST_PAGE more that way, what it shows kept on the other side up to LIMIT_MAX)
   private pastFrom(place: ReadPlace, items: Record<string, any>[], earlier: boolean): Promise<void> {
-    const findable = (it: Record<string, any>) => typeof it.key === "string" && it.kind !== "made";
-    let at = earlier ? items.findIndex(findable) : items.length - 1;
-    if (!earlier) while (at >= 0 && !findable(items[at])) at--;
-    if (at < 0) return Promise.resolve();
-    const kept = Math.max(0, Math.min(earlier ? items.length - 1 - at : at, LIMIT_MAX - PAST_PAGE - 1));
-    return earlier ? this.slice(place, items[at].key, PAST_PAGE, kept) : this.slice(place, items[at].key, kept, PAST_PAGE);
+    const step = pastStep(items, earlier);
+    return step ? this.slice(place, step.key, step.above, step.below) : Promise.resolve();
   }
 
   // The past view around key for a place (pane.py --slice): shown once read, with the newest part's answer for the

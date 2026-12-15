@@ -71,11 +71,12 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
  * file's whole texts give one change, from its first old text (nothing, for a new file) to its last new text; any
  * other change (a snippet, a long change's part) shows as its own hunks, in turn. A file back as it was isn't listed.
  * created: the chat made it (its first change has no old text). Changes past a step's MAX_LIST, not kept, are counted
- * under the last file of that step (moreChanges(n), the last line of its lines; that file back as it was: under the
- * last file listed), never as a file of their own: the Review tab lists files by their paths. */
-export function reviewOf(s: AcpChatState): { path: string; diff: string[]; created?: true }[] {
+ * (notShown: moreChanges(n) says it after the file's lines) under the step's own last file that's listed; none of its
+ * files listed (all back as they were): under its last file, listed for that alone. Never a file without its path: the
+ * Review tab lists files by their paths. */
+export function reviewOf(s: AcpChatState): ReviewedFile[] {
   const files = new Map<string, { created: boolean; parts: { was: string; now: string; from: number; cut: boolean; whole: boolean }[] }>();
-  const more = new Map<string, number>(); // by the path of its step's last file
+  const more: { paths: string[]; n: number }[] = []; // (each such step's: its files, and how many more it had)
   for (const e of s.entries) {
     const t = e.kind === "tool" ? s.tools.get(e.id) : undefined;
     if (t?.status !== "completed") continue;
@@ -88,24 +89,35 @@ export function reviewOf(s: AcpChatState): { path: string; diff: string[]; creat
       if (whole && last?.whole && d.oldText === last.now) last.now = d.newText;
       else parts.push({ was: d.oldText ?? "", now: d.newText, from: d.from ?? 0, cut: !!d.cut, whole });
     }
-    if (t.moreDiffs) {
-      const at = t.diffs[t.diffs.length - 1]?.path ?? "";
-      more.set(at, (more.get(at) ?? 0) + t.moreDiffs);
-    }
+    if (t.moreDiffs && t.diffs.length) more.push({ paths: t.diffs.map((d) => d.path), n: t.moreDiffs });
   }
-  const out: { path: string; diff: string[]; created?: true }[] = [];
+  const out: ReviewedFile[] = [];
   for (const [path, file] of files) {
     const diff = file.parts.flatMap((p) => changeLines(path, p.was, p.now, p.from, p.cut));
     if (diff.length) out.push(file.created ? { path, diff, created: true } : { path, diff });
   }
-  let unlisted = 0;
-  for (const [path, n] of more) {
-    const under = out.find((f) => f.path === path);
-    if (under) under.diff.push(moreChanges(n));
-    else unlisted += n;
+  if (!more.length) return out;
+  const listed = new Map(out.map((f) => [f.path, f]));
+  for (const { paths, n } of more) {
+    let under: ReviewedFile | undefined;
+    for (let i = paths.length - 1; i >= 0 && !under; i--) under = listed.get(paths[i]);
+    if (!under) {
+      const path = paths[paths.length - 1];
+      listed.set(path, (under = { path, diff: [] }));
+      out.push(under);
+    }
+    under.notShown = (under.notShown ?? 0) + n;
   }
-  if (unlisted && out.length) out[out.length - 1].diff.push(moreChanges(unlisted));
   return out;
+}
+
+/** A file of the Review tab, as reviewOf makes it: its path, its hunk lines; created: the chat made it; notShown: how
+ * many more changes its step had, past MAX_LIST (moreChanges says it, after its lines) */
+export interface ReviewedFile {
+  path: string;
+  diff: string[];
+  created?: true;
+  notShown?: number;
 }
 
 function toolItem(t: AcpToolCall, cwd: string, at: number): PaneItem {

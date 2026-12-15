@@ -17,30 +17,32 @@
 
 import { homedir } from "node:os";
 import type { AcpAgentId, Capabilities } from "../../agents";
-import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, withoutReach } from "../../chatRead";
+import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, pastStep } from "../../chatRead";
 import type { ChatReader, ReadPlace } from "../../chatReader";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
-import { madeOf, type ContextLeft, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import { madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import { agentInfo } from "../info";
 import type { AcpChatState } from "./chat";
 import type { AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
-import { reviewOf, toPaneItems } from "./items";
+import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
 import { nameOf, permissionOf, shortPath } from "./status";
 
 export const TICK_MS = 16; // (an animation frame: what the page draws at most)
-// pane.py's: the items above a message a bookmark goes to; a prompt's or a reply's words; a step's input and output,
-// unfolded; an edit's change in the chat, all the changes of one answer (the newest first: older ones keep a glimpse),
-// and each of their lines
-const REACH_ABOVE = 3;
-const TEXT_CHARS = 20000;
-const DETAIL_CHARS = 1200, DETAIL_LINES = 24;
-const EDIT_DIFF_LINES = 40, DIFF_BUDGET = 600, DIFF_GLIMPSE = 6, DIFF_LINE_CHARS = 500;
-// talpy_den.py's DIFF_LINES and DIFF_CHARS: of a file's change in the Review tab; a commit message's first line
-const REVIEW_LINES = 400, REVIEW_CHARS = 60000;
-const TITLE_CHARS = 72;
+/** pane.py's, by its names (a test reads them there): the items a page gets at first and at most; the items above a
+ * message a bookmark goes to; a prompt's or a reply's words; a step's input and output, unfolded; an edit's change in
+ * the chat, all the changes of one answer (the newest first: older ones keep a glimpse), and each of their lines */
+export const PANE_CAPS = Object.freeze({
+  PANE_ITEMS: LIMIT, PANE_ITEMS_MAX: LIMIT_MAX, REACH_ABOVE: 3, TEXT_CHARS: 20000, DETAIL_CHARS: 1200, DETAIL_LINES: 24,
+  EDIT_DIFF_LINES: 40, DIFF_BUDGET: 600, DIFF_GLIMPSE: 6, DIFF_LINE_CHARS: 500,
+});
+/** talpy_den.py's, by its names: of a file's change in the Review tab */
+export const REVIEW_CAPS = Object.freeze({ DIFF_LINES: 400, DIFF_CHARS: 60000 });
+const { REACH_ABOVE, TEXT_CHARS, DETAIL_CHARS, DETAIL_LINES, EDIT_DIFF_LINES, DIFF_BUDGET, DIFF_GLIMPSE, DIFF_LINE_CHARS } = PANE_CAPS;
+const { DIFF_LINES: REVIEW_LINES, DIFF_CHARS: REVIEW_CHARS } = REVIEW_CAPS;
+const TITLE_CHARS = 72; // (a commit message's first line)
 const NOT_OPEN = "This chat isn't open any more.";
 const NO_AGENTS = "Coding agents aren't available here.";
 
@@ -51,7 +53,10 @@ export interface AcpReadDeps {
 }
 
 // A place's past view: the items around key, and whether the chat has more before and after (chatRead.ts's)
-interface Past { key: string; items: Record<string, any>[]; earlier: boolean; later: boolean }
+interface Past { key: string; items: PaneItem[]; earlier: boolean; later: boolean }
+// pane.py --slice's answer
+type Slice = { ok: true; key: string; found: false } | { ok: true; key: string; found: true; items: PaneItem[]; earlier: boolean; later: boolean }
+  | { ok: false; message: string };
 
 const done = Promise.resolve();
 
@@ -60,8 +65,7 @@ export class AcpRead implements ChatReader {
   private readonly places = new Set<ReadPlace>();
   private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it)
   private readonly pasts = new Map<ReadPlace, Past>();
-  private answer: Record<string, any> | null = null; // (the last one sent, without a reach)
-  private sentJson = "";
+  private answer: Conversation | null = null; // (the last one sent, without a reach)
   private view: AcpChatView | undefined; // (the chat as the host last had it: one that closed keeps its conversation)
   private seen = false; // (a place shows it)
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,7 +125,7 @@ export class AcpRead implements ChatReader {
     const past = this.pasts.get(place);
     if (past) {
       if (past.earlier) this.pastFrom(place, past.items, true);
-    } else if (this.limit >= LIMIT_MAX && this.answer?.ok && this.answer.more && Array.isArray(this.answer.items)) {
+    } else if (this.limit >= LIMIT_MAX && this.answer?.ok && this.answer.more && this.answer.items) {
       this.pastFrom(place, this.answer.items, true);
     } else {
       this.wants.set(place, Math.min(LIMIT_MAX, this.limit * 2));
@@ -143,7 +147,7 @@ export class AcpRead implements ChatReader {
   reach(place: ReadPlace, key: string): Promise<void> {
     if (!this.places.has(place)) return done;
     if (this.pasts.has(place)) {
-      if (this.answer?.ok && Array.isArray(this.answer.items) && this.answer.items.some((it: Record<string, any>) => it.key === key)) {
+      if (this.answer?.ok && this.answer.items?.some((it) => it.key === key)) {
         this.pasts.delete(place);
         place.show({ ...this.answer, reach: key, reached: "here" });
       } else this.slice(place, key, PAST_ABOVE, PAST_PAGE - PAST_ABOVE, key);
@@ -248,9 +252,7 @@ export class AcpRead implements ChatReader {
   private send(force = false, reach?: { place: ReadPlace; key: string }): boolean {
     if (this.disposed) return false;
     const answer = this.build();
-    const json = JSON.stringify(answer);
-    if (!force && json === this.sentJson) return false;
-    this.sentJson = json;
+    if (!force && this.answer && same(answer, this.answer)) return false;
     this.answer = answer;
     for (const p of this.places) {
       if (!p.reading) continue;
@@ -274,7 +276,7 @@ export class AcpRead implements ChatReader {
 
   // The conversation: its newest items, as far back as its places want, and the rest as Claude's (shared/pane.ts
   // Conversation) with its agent's own: its name, icon, what it can do, its settings, what it asks
-  private build(): Record<string, any> {
+  private build(): Conversation {
     const now = this.chatNow();
     if (!now) return { ok: false, missing: true, message: NOT_OPEN };
     const { view: v, live } = now;
@@ -304,22 +306,17 @@ export class AcpRead implements ChatReader {
   }
 
   // What a place is shown of an answer: the newest part's, or its past view's items with the newest part's rest
-  private shownTo(place: ReadPlace, answer: Record<string, any>): Record<string, any> {
+  private shownTo(place: ReadPlace, answer: Conversation): Conversation {
     const past = this.pasts.get(place);
     if (!past || !answer.ok) return answer;
-    return { ...withoutReach(answer), items: past.items, more: past.earlier, past: { key: past.key, later: past.later } };
+    const { reach: _reach, reached: _reached, reachError: _error, ...rest } = answer; // (where to go: its asker's alone)
+    return { ...rest, items: past.items, more: past.earlier, past: { key: past.key, later: past.later } };
   }
 
-  // (Show earlier or later in the past view, or into it from the newest part: from the first item it shows (earlier)
-  // or its last, PAST_PAGE more that way, what it shows kept on the other side up to LIMIT_MAX; chatRead.ts's)
-  private pastFrom(place: ReadPlace, items: Record<string, any>[], earlier: boolean): void {
-    const findable = (it: Record<string, any>) => typeof it.key === "string" && it.kind !== "made";
-    let at = earlier ? items.findIndex(findable) : items.length - 1;
-    if (!earlier) while (at >= 0 && !findable(items[at])) at--;
-    if (at < 0) return;
-    const kept = Math.max(0, Math.min(earlier ? items.length - 1 - at : at, LIMIT_MAX - PAST_PAGE - 1));
-    if (earlier) this.slice(place, items[at].key, PAST_PAGE, kept);
-    else this.slice(place, items[at].key, kept, PAST_PAGE);
+  // (Show earlier or later in the past view, or into it from the newest part: chatRead.ts pastStep)
+  private pastFrom(place: ReadPlace, items: PaneItem[], earlier: boolean): void {
+    const step = pastStep(items, earlier);
+    if (step) this.slice(place, step.key, step.above, step.below);
   }
 
   // The past view around key for a place, with the newest part's answer for the rest (its newest part, which it doesn't
@@ -328,7 +325,7 @@ export class AcpRead implements ChatReader {
     const r = this.sliceNow(key, above, below);
     const base = this.answer ?? this.build();
     if (!r.ok || !r.found) {
-      if (reach) place.show({ ...this.shownTo(place, base), reach, reached: r.ok ? "gone" : "failed", ...(r.ok ? {} : { reachError: String(r.message ?? "") }) });
+      if (reach) place.show({ ...this.shownTo(place, base), reach, reached: r.ok ? "gone" : "failed", ...(r.ok ? {} : { reachError: r.message }) });
       return;
     }
     this.pasts.set(place, { key, items: r.items, earlier: r.earlier, later: r.later });
@@ -340,7 +337,7 @@ export class AcpRead implements ChatReader {
   }
 
   // (pane.py --slice's answer: above items before key and below after it, LIMIT_MAX at most each way)
-  private sliceNow(key: string, above: number, below: number): Record<string, any> {
+  private sliceNow(key: string, above: number, below: number): Slice {
     if (!this.chatNow()) return { ok: false, message: NOT_OPEN };
     const all = this.itemsNow();
     const n = all.findIndex((it) => it.key === key);
@@ -401,6 +398,25 @@ class NoAgents implements ChatReader {
   }
 }
 
+// Whether two answers are alike, as their JSON would be: the same values, arrays and objects. From an array's end, where
+// a chat changes (a reply streaming in: found at its last item), and by reference first (its settings, its items' words:
+// the state's own), so no answer is made into text to compare
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = a.length - 1; i >= 0; i--) if (!same(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  if (keys.length !== Object.keys(y).length) return false;
+  for (const k of keys) if (!(k in y) || !same(x[k], y[k])) return false;
+  return true;
+}
+
 // pane.py's reach_limit: the limit that shows need items, doubled as Show earlier doubles it, LIMIT_MAX at most
 function reachLimit(limit: number, need: number): number {
   let n = Math.max(limit, LIMIT);
@@ -426,7 +442,7 @@ function modelOf(st: AcpChatState): string | null {
 // one its first DIFF_GLIMPSE lines and how many more (pane.py within_budget)
 function shownItems(items: PaneItem[]): PaneItem[] {
   const out = items.map(shownItem);
-  let left = DIFF_BUDGET;
+  let left: number = DIFF_BUDGET;
   for (let i = out.length - 1; i >= 0; i--) {
     const diff = out[i].diff;
     if (!diff?.length) continue;
@@ -494,8 +510,9 @@ function capped(lines: string[]): string[] {
 
 // A file of the Review tab as pane.py gives Claude's: its name (in the chat's folder, else as the dashboard shortens a
 // path), its lines added and taken out, its first REVIEW_LINES lines (REVIEW_CHARS in all, each DIFF_LINE_CHARS) and
-// how many more; what the chat made, new. An agent keeps no backup: no earlier version to say, nothing binary
-function reviewFile(f: { path: string; diff: string[]; created?: true }, cwd: string, home: string | null): ReviewFile {
+// how many more; what the chat made, new; the changes its step had past what's kept, said after all that (never among
+// the lines cut). An agent keeps no backup: no earlier version to say, nothing binary
+function reviewFile(f: ReviewedFile, cwd: string, home: string | null): ReviewFile {
   let added = 0, removed = 0, size = 0, more = 0;
   const diff: string[] = [];
   for (const l of f.diff) {
@@ -509,6 +526,7 @@ function reviewFile(f: { path: string; diff: string[]; created?: true }, cwd: st
     size += diff[diff.length - 1].length;
   }
   if (more) diff.push(`… (${more} more lines)`);
+  if (f.notShown) diff.push(moreChanges(f.notShown));
   const dir = cwd.endsWith("/") ? cwd : `${cwd}/`;
   const label = cwd && f.path.startsWith(dir) ? f.path.slice(dir.length) : shortPath(f.path, home);
   return { label, path: f.path, added, removed, diff, created: !!f.created, deleted: false, binary: false, unknown: false };

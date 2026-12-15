@@ -495,6 +495,30 @@ test("an agent's chat the Recap opens goes to Talpy Chat alone", async () => {
   assert.deepEqual([helpers, terminals.runs], [[], []], "nothing of Claude's");
 });
 
+// (an agents' group Claude Code's profile is listed under too: a Claude chat it found would reopen in a Claude Code panel)
+test("an agent's chat Find a Chat found opens in Talpy Chat at its match, where chats reopen in Claude Code", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chat = { key: "acp||acp:gemini|g1", sessionId: "g1", name: "Fix the parser", cwd: "/w/app", cwdShort: "~/app", lastActive: Date.now(),
+                 profile: "Gemini CLI", profileDir: "acp:gemini", groupId: "", account: "", shared: false, match: "the parser" };
+  const agents = { ...work(), id: "acp:gemini", chatProfile: "acp:gemini", profileKeys: ["acp:gemini", ".claude-work"] } as unknown as Group;
+  const { fake, actions, opened, helpers, terminals } = setup({ claudeCode: true, groups: [work(), agents] });
+  fake.values.set("clickOpens", "claudeCode");
+  (actions as unknown as { backend: { find: () => Promise<FindAnswer> } }).backend.find = async () =>
+    ({ ok: true, more: false, message: "", plans: [], memories: [], projects: [], results: [chat] });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  qp.type("parser");
+  qp.accept();
+  await settle();
+  qp.accept(qp.items.find((i) => i.label === "Fix the parser"));
+  await finding;
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).profileDir, o[2]]), [["openAt", "acp:gemini", { words: "parser" }]]);
+  assert.deepEqual([helpers, fake.recorded.external, terminals.runs], [[], [], []], "nothing of Claude's");
+});
+
 // This computer's answer shows as soon as it comes; each SSH host's after it,
 // as it answers, a line saying it's searching till then; the line with the cursor stays the one it's on
 test("Find a Chat shows this computer's answer at once and each host's as it comes", async (t) => {

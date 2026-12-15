@@ -69,6 +69,15 @@ function acpRead(): typeof import("./agents/acp/read") {
   return require("./agents/acp/read") as typeof import("./agents/acp/read");
 }
 
+/** A chat's key among the panes, their tiles and reads: "<host>|<chat id>"; another agent's "<host>|<its profile>|<chat
+ * id>" (a claude-acp chat has the id of the Claude chat it is: each has its own pane) */
+export function paneKeyOf(host: string, profileDir: string, chatId: string): string {
+  return isAcp(profileDir as AgentId) ? `${host}|${profileDir}|${chatId}` : `${host}|${chatId}`;
+}
+
+// What the Review tab does with Claude's own backups and marks, which another agent's chat has none of
+const CLAUDE_REVIEW_ONLY = "Compare, Undo, Commit and Reviewed work on Claude Code's chats only.";
+
 // A change side by side (talpyDen.diffSideBySide), where the page is wide enough
 function sideBySide(host: HostServices): boolean {
   return host.settings.get<unknown>("diffSideBySide", true) !== false;
@@ -123,7 +132,7 @@ export function openPlace(tile: boolean | undefined, opensIn: ChatsOpenIn, hasWi
 }
 
 export class ChatPanes implements Disposable, ChatPanesPort {
-  private panes = new Map<string, Pane>(); // "<host>|<chat id>" -> its tab
+  private panes = new Map<string, Pane>(); // its paneKeyOf -> its tab
   // ... -> its tile of the app's chat area: a pane per place, so a chat can be in its own window and in a tile
   // at once, each told what it does, each its own surface (its page a tile's: ChatPage.tile)
   private tiles = new Map<string, Pane>();
@@ -173,7 +182,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // A pane's chat's read (its other pane's, if that has one: once for both), the one it had left
   readFor(pane: Pane, was?: ChatReader): ChatReader {
     const acp = isAcp(pane.profileDir as AgentId);
-    const key = acp ? `${pane.host}|${pane.profileDir}|${pane.chatIdNow}` : `${pane.host}|${pane.chatIdNow}`;
+    const key = paneKeyOf(pane.host, pane.profileDir, pane.chatIdNow);
     let read = this.reads.get(key);
     if (read === was && read) return read;
     if (was) this.leaveRead(pane, was);
@@ -195,7 +204,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     for (const [k, r] of this.reads) if (r === read) this.reads.delete(k);
   }
 
-  // A chat's panes (its window's, its tile's), by its "<host>|<chat id>"
+  // A chat's panes (its window's, its tile's), by its paneKeyOf
   private panesOf(key: string): Pane[] {
     return [this.panes.get(key), this.tiles.get(key)].filter((p): p is Pane => !!p);
   }
@@ -295,10 +304,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     });
   }
 
-  // The chat's "<host>|<chat id>": by the id it had, or the new id Claude moved it to (its pane, if one has it so)
+  // The chat's paneKeyOf: by the id it had, or the new id Claude moved it to (its pane, if one has it so); another
+  // agent's by its id (none moves, and a Claude chat of its id isn't it)
   private keyOf(chat: ChatRef): string {
-    const chatId = chat.chatId || chat.sessionId;
-    return `${chat.host ?? ""}|${findPaneRow(this.dash.state(), chat.host ?? "", chatId).movedTo ?? chatId}`;
+    const host = chat.host ?? "", chatId = chat.chatId || chat.sessionId;
+    if (isAcp(chat.profileDir as AgentId)) return paneKeyOf(host, chat.profileDir, chatId);
+    return paneKeyOf(host, chat.profileDir, findPaneRow(this.dash.state(), host, chatId).movedTo ?? chatId);
   }
 
   // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false; where "tab": in
@@ -357,7 +368,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const open: OpenChat[] = [];
     for (const p of panes) {
       const o = p.inSideBar && p.made < side ? null : p.openChat;
-      if (o && !open.some((x) => x.host === o.host && x.chatId === o.chatId)) open.push(o);
+      if (o && !open.some((x) => paneKeyOf(x.host, x.profileDir, x.chatId) === paneKeyOf(o.host, o.profileDir, o.chatId))) open.push(o);
     }
     this.dash.setOpenChats?.(open);
   }
@@ -378,11 +389,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   close(chat: ChatRef): void {
     const key = this.keyOf(chat);
     this.panes.get(key)?.dispose();
-    if (this.tiles.has(key)) this.closedTile(key);
+    const tile = this.tiles.get(key);
+    if (tile) this.closedTile(tile.placeKey);
   }
 
-  // (a tile of the chat area to close, by its "<host>|<chat id>": DashboardPages sets it as the panes are given to it,
-  // and tells the dashboard's pages)
+  // (a tile of the chat area to close, by its "<host>|<chat id>" (the page's key of it: Pane.placeKey): DashboardPages
+  // sets it as the panes are given to it, and tells the dashboard's pages)
   closedTile: (key: string) => void = () => undefined;
 
   // A new chat in a tab of its own, for that account and folder, with nothing started yet: your first
@@ -403,7 +415,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
                            task: task || (plan ? "Implement this plan." : ""), ...(draft ? { draft } : {}), ...(options ? { options: { ...options } } : {}) };
     const created = this.making(() => new Pane(this, chat, "chat", fresh, tile, undefined, tile && this.opensIn() === "full"));
     const place = tile ? this.tiles : this.panes;
-    place.set(`${host}|${id}`, created);
+    place.set(paneKeyOf(host, group.chatProfile, id), created);
     created.onClosed(() => (place.forEach((p, k) => p === created && place.delete(k)), this.watchesChanged()));
     this.watchesChanged();
     if (tile) created.reveal("chat"); // (the dashboard's window in front, the area showing it, as Open side by side)
@@ -447,8 +459,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       ? ["--answer", request]
       : ["--keys", session.sessionId, ...(session.profileDir ? ["--profile", session.profileDir] : []), ...(toolUse ? ["--expect", toolUse] : [])];
     // (shown at once as yours where it's open, its window and its tile, till the conversation has it)
-    const asked = this.panesOf(`${host}|${chat.chatId || chat.sessionId}`);
-    const tabs = asked.length ? asked : this.panesOf(`${host}|${session.chatId || session.sessionId}`);
+    const asked = this.panesOf(paneKeyOf(host, chat.profileDir, chat.chatId || chat.sessionId));
+    const tabs = asked.length ? asked : this.panesOf(paneKeyOf(host, session.profileDir, session.chatId || session.sessionId));
     const id = ++this.answers;
     for (const tab of tabs) tab.answering({ type: "answering", id, ask: p, decision, note, ...(given ? { answers: given } : {}) });
     // (your note and answers on its stdin, never in its command line: Backend.pane's texts)
@@ -527,7 +539,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // The chat's tab, open with text as its unsent reply
   draft(chat: ChatRef, text: string): void {
     this.open(chat, "chat");
-    this.panes.get(`${chat.host ?? ""}|${chat.chatId || chat.sessionId}`)?.draft(text);
+    this.panes.get(paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId))?.draft(text);
   }
 
   // Your message to a chat: typed into this window's terminal it runs in, or
@@ -544,7 +556,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     text = text.trim();
     if (!text) return { ok: false, message: "Write your message first" };
     if (text.length > TEXT_MAX) return { ok: false, message: "That message is too long" };
-    const key = `${chat.host ?? ""}|${chat.chatId || chat.sessionId}`;
+    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
     const before = this.sending.get(key) ?? Promise.resolve(undefined);
     let result: SendResult = { ok: false, message: "" };
     const now = before.then(async (copy) => {
@@ -567,7 +579,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
   }
 
-  // "<host>|<chat id>": the last message on its way to it, done with the id of the copy one before it went on as, if any
+  // A chat's paneKeyOf: the last message on its way to it, done with the id of the copy one before it went on as, if any
   private sending = new Map<string, Promise<string | undefined>>();
 
   // A message that couldn't go because Claude doesn't trust the folder its chat goes on (or starts) in,
@@ -625,7 +637,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // (woken in the background as a copy, Claude's new chat: its tabs go on with that one, so the next message isn't
     // copied again from the chat it was; nor one that waited behind it, send's copiedTo)
     const copiedTo = r.ok && typeof r.chat === "string" && CHAT_ID.test(r.chat) && r.chat !== chatId ? r.chat : undefined;
-    if (copiedTo) for (const place of [this.panes, this.tiles]) place.get(`${host}|${chatId}`)?.goOnWith(copiedTo);
+    if (copiedTo) for (const place of [this.panes, this.tiles]) place.get(paneKeyOf(host, chat.profileDir, chatId))?.goOnWith(copiedTo);
     if (r.ok && r.how === "vscode" && typeof r.link === "string" && r.link.startsWith("vscode://anthropic.claude-code/open?")) {
       // (your message in the clipboard: one open in the panel takes it only so, one it opens if a tab still had it)
       await this.host.clipboard.write(text);
@@ -950,7 +962,7 @@ class Pane implements Disposable, ReadPlace {
                              ...(this.settings.talpyLevel() === "still" ? { still: true } : {}),
                              ...(this.settings.clock() === "12h" ? { hour12: true } : {}) };
     // (Talpy Chat's view in the side bar, where that's its place: chatPlace; else, or asked, a tab of its own)
-    this.surface = owner.ext.surfaces.open(`${this.host}|${this.chatId}`, chat.name || this.chatId.slice(0, 8), page, where, dropped);
+    this.surface = owner.ext.surfaces.open(this.placeKey, chat.name || this.chatId.slice(0, 8), page, where, dropped);
     this.shown = this.surface.visible;
     this.read = owner.readFor(this);
     this.disposables.push(
@@ -1252,7 +1264,7 @@ class Pane implements Disposable, ReadPlace {
   // closed): the same conversation goes on there, so the tab goes on with it,
   // its new transcript read now (a read for the id it had is left out)
   private follow(to: string): void {
-    this.owner.moved(this, `${this.host}|${this.chatId}`, `${this.host}|${to}`);
+    this.owner.moved(this, paneKeyOf(this.host, this.chat.profileDir, this.chatId), paneKeyOf(this.host, this.chat.profileDir, to));
     this.chatId = to;
     if ((this.chat.chatId || this.chat.sessionId) !== to) this.chat = { ...this.chat, chatId: to, sessionId: to }; // (its row may come a check later)
     if (this.host) this.owner.watchesChanged();   // (its host's watcher watches the new id)
@@ -1275,6 +1287,16 @@ class Pane implements Disposable, ReadPlace {
   // (its row's key: another agent's chat is read by it from the agents' host)
   get chatKey(): string {
     return this.chat.key;
+  }
+
+  // Its surface's key, as the page and the app know a chat's window or tile: "<host>|<chat id>" (shared/area.ts tileKey)
+  get placeKey(): string {
+    return `${this.host}|${this.chatId}`;
+  }
+
+  // (another coding agent's chat: no pane.py, no Claude backups or host watcher for it)
+  private get agentChat(): boolean {
+    return isAcp(this.chat.profileDir as AgentId);
   }
 
   // What the dashboard lists of it while it's open (ViewState.open): its chat now, as it knows it; none for a new chat
@@ -1378,7 +1400,7 @@ class Pane implements Disposable, ReadPlace {
       this.fresh = null;
       this.startedAt = Date.now();
       this.rowAwaited = true;
-      this.owner.moved(this, `${this.host}|${from}`, `${this.host}|${r.chat}`);
+      this.owner.moved(this, paneKeyOf(this.host, this.chat.profileDir, from), paneKeyOf(this.host, this.chat.profileDir, r.chat));
       this.chatId = r.chat;
       this.chat = { ...this.chat, key: r.chat, chatId: r.chat, sessionId: r.chat, profileDir: typeof r.profileDir === "string" ? r.profileDir : this.chat.profileDir };
       this.owner.openChanged();   // (started: its new chat's place in the list is its row's, once a check lists it)
@@ -1497,7 +1519,7 @@ class Pane implements Disposable, ReadPlace {
     const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
     const editedAt = (session?.review ?? recent?.review)?.editedAt ?? null;
     const changes = (session?.changes ?? recent?.changes)?.count ?? 0;
-    const due = !this.disposed && !this.host && !this.fresh && this.ready && this.surface.visible && changes > 0 && session?.state !== "working"
+    const due = !this.disposed && !this.host && !this.agentChat && !this.fresh && this.ready && this.surface.visible && changes > 0 && session?.state !== "working"
       && editedAt !== null && editedAt !== (this.reviewKept?.editedAt ?? null) && editedAt !== this.aheadFor && !this.reviewing;
     if (!due) {
       if (this.aheadTimer) clearTimeout(this.aheadTimer);
@@ -1726,9 +1748,14 @@ class Pane implements Disposable, ReadPlace {
         await this.loadReview(m.again === true);
         break;
       case "diff":
-        if (typeof m.path === "string") await (this.host ? this.diffThere(this.host, m.path) : this.diff(m.path));
+        if (this.agentChat) this.result("diff", { ok: false, message: CLAUDE_REVIEW_ONLY });
+        else if (typeof m.path === "string") await (this.host ? this.diffThere(this.host, m.path) : this.diff(m.path));
         break;
       case "undo": {
+        if (this.agentChat) {
+          this.result("undo", { ok: false, message: CLAUDE_REVIEW_ONLY });
+          break;
+        }
         if (typeof m.path !== "string") break;
         const r = await backend.pane(["--undo", this.chatId, ...(m.path !== "*" ? ["--file", m.path] : []), ...profile, ...where]);
         this.result("undo", { ok: !!r.ok, message: String(r.message ?? "") });
@@ -1737,6 +1764,10 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "commit": {
+        if (this.agentChat) {
+          this.result("commit", { ok: false, message: CLAUDE_REVIEW_ONLY });
+          break;
+        }
         if (typeof m.message !== "string" || !m.message.trim()) break;
         const r = await backend.pane(["--commit", this.chatId, ...profile, ...where], 180000, undefined, { "--message": m.message });
         this.result("commit", { ok: !!r.ok, message: String(r.message ?? "") });
@@ -1744,6 +1775,10 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "reviewed": {
+        if (this.agentChat) {
+          this.result("reviewed", { ok: false, message: CLAUDE_REVIEW_ONLY });
+          break;
+        }
         // (kept on this computer, for a host's chat too)
         const r = await backend.pane(["--reviewed", this.chatId, ...(m.on ? [] : ["--off"]), ...(this.host ? ["--host", this.host] : [])]);
         this.result("reviewed", { ok: !!r.ok, message: String(r.message ?? "") });
@@ -2130,7 +2165,7 @@ class Pane implements Disposable, ReadPlace {
 
   // Its host's watcher is wanted: a chat there that shows, or one starting there
   wantsWatch(): boolean {
-    return !this.disposed && !!this.host && (this.surface.visible || !!this.starting);
+    return !this.disposed && !!this.host && !this.agentChat && (this.surface.visible || !!this.starting);
   }
 
   // The chat its host's watcher watches for it (said when it's written there): one there that shows
