@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, mock, test } from "node:test";
 import * as assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
-import { AGENT_DIRS, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
+import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
 import { findAgents, forgetFound, launchOf } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
@@ -71,6 +70,8 @@ test("a command here runs as it is, in the process env with the overrides", asyn
   // (a command by its path: its folder first on PATH, so the node beside it is the one it gets)
   assert.equal((await runLine(HERE, [`${NVM}/gemini`, "--acp"], {}, d)).env.PATH, `${NVM}:/usr/bin`);
   assert.equal((await runLine(HERE, [`${NVM}/gemini`], {}, deps({ HOME: home }))).env.PATH, NVM);
+  // (not one in a system folder: /usr/bin doesn't move before your own folders)
+  assert.equal((await runLine(HERE, ["/usr/bin/gemini", "--acp"], {}, deps({ PATH: "/bin", HOME: home }))).env.PATH, "/bin");
   assert.equal(d.calls.length, 0);
 });
 
@@ -88,10 +89,21 @@ test("here as on a host: nvm's, fnm's and Volta's folders after PATH, to find an
   ]);
   const npx = launchOf(gemini, undefined, undefined)!;
   const d = deps({ PATH: "/usr/bin", HOME: home });
-  assert.equal((await runLine(HERE, npx.argv, npx.env, d)).env.PATH, ["/usr/bin", volta, v18, v20].join(":"));
+  assert.equal((await runLine(HERE, npx.argv, npx.env, d)).env.PATH, ["/usr/bin", volta, v20, v18].join(":"));
   assert.equal((await runLine(HERE, [stub, "--acp"], {}, d)).env.PATH, [v20, "/usr/bin", volta, v18].join(":"));
   assert.equal((await runLine(HERE, npx.argv, {}, deps({ PATH: `${volta}:/usr/bin`, HOME: home }))).env.PATH,
-    [volta, "/usr/bin", v18, v20].join(":"));
+    [volta, "/usr/bin", v20, v18].join(":"));
+});
+
+test("nvm's versions newest first, by number; other names left out", async () => {
+  const home = join(tmp, "home");
+  const node = join(home, ".nvm", "versions", "node");
+  for (const v of ["v9.0.0", "v18.20.0", "v22.1.0", "v20.9.0", "v20.11.0", "lts", "v20"]) mkdirSync(join(node, v, "bin"), { recursive: true });
+  assert.deepEqual(
+    await agentDirs(home),
+    ["v22.1.0", "v20.11.0", "v20.9.0", "v18.20.0", "v9.0.0"].map((v) => join(node, v, "bin")),
+  );
+  assert.deepEqual(await agentDirs(join(tmp, "nobody")), []);
 });
 
 test("the folders searched here are remote.py's for a host", () => {
@@ -112,15 +124,24 @@ test("a command on a host or in a container: remote.py's line, the overrides in 
   await runLine(machineOf("docker:web"), ["my gemini"], { K: "v w" }, d);
   await runLine(lab, [`${NVM}/gemini`, "--acp"], { OLLAMA_HOST: OLLAMA }, d);
   await runLine(lab, [`${NVM}/gemini`, "--acp"], {}, d);
+  await runLine(lab, ["/srv/two words/.nvm/versions/node/v20.11.0/bin/gemini"], {}, d);
+  await runLine(lab, ["/home/u/.volta/bin/gemini"], {}, d);
+  await runLine(lab, ["/home/u/.local/share/fnm/aliases/default/bin/gemini"], {}, d);
+  await runLine(lab, ["/usr/bin/gemini", "--acp"], {}, d);
   await runLine(lab, ["/opt/my tools/agent"], {}, d);
   assert.deepEqual(d.calls, [
-    [["remote.py", "--agent-line", "lab", `env OLLAMA_HOST=${OLLAMA} gemini --acp`], 15000],
-    [["remote.py", "--agent-line", "lab", "gemini --acp"], 15000],
-    [["remote.py", "--agent-line", "docker:web", "env 'K=v w' 'my gemini'"], 15000],
-    // (a command by its path: its folder first on the PATH there, "$PATH" the machine's own)
-    [["remote.py", "--agent-line", "lab", `env PATH=${NVM}:"$PATH" OLLAMA_HOST=${OLLAMA} ${NVM}/gemini --acp`], 15000],
-    [["remote.py", "--agent-line", "lab", `env PATH=${NVM}:"$PATH" ${NVM}/gemini --acp`], 15000],
-    [["remote.py", "--agent-line", "lab", `env 'PATH=/opt/my tools':"$PATH" '/opt/my tools/agent'`], 15000],
+    [["remote.py", "--agent-line", "lab", `env OLLAMA_HOST=${OLLAMA} gemini --acp`], 25000],
+    [["remote.py", "--agent-line", "lab", "gemini --acp"], 25000],
+    [["remote.py", "--agent-line", "docker:web", "env 'K=v w' 'my gemini'"], 25000],
+    // (a command in a Node version manager's folder: that folder first on the PATH there, "$PATH" the machine's own)
+    [["remote.py", "--agent-line", "lab", `env PATH=${NVM}:"$PATH" OLLAMA_HOST=${OLLAMA} ${NVM}/gemini --acp`], 25000],
+    [["remote.py", "--agent-line", "lab", `env PATH=${NVM}:"$PATH" ${NVM}/gemini --acp`], 25000],
+    [["remote.py", "--agent-line", "lab", `env 'PATH=/srv/two words/.nvm/versions/node/v20.11.0/bin':"$PATH" '/srv/two words/.nvm/versions/node/v20.11.0/bin/gemini'`], 25000],
+    [["remote.py", "--agent-line", "lab", `env PATH=/home/u/.volta/bin:"$PATH" /home/u/.volta/bin/gemini`], 25000],
+    [["remote.py", "--agent-line", "lab", `env PATH=/home/u/.local/share/fnm/aliases/default/bin:"$PATH" /home/u/.local/share/fnm/aliases/default/bin/gemini`], 25000],
+    // (any other: PATH as it is)
+    [["remote.py", "--agent-line", "lab", "/usr/bin/gemini --acp"], 25000],
+    [["remote.py", "--agent-line", "lab", "'/opt/my tools/agent'"], 25000],
   ]);
   // what a launch shows is the command that runs there
   const own = launchOf(gemini, { agentId: "gemini", bin: "gemini", path: `${NVM}/gemini` }, undefined)!;
@@ -225,7 +246,7 @@ test("how an agent starts: your command, else the one installed, else npx/uvx, e
     argv: ["/opt/my tools/gemini", "--acp"],
     env: {},
     needsYes: false,
-    shown: `env 'PATH=/opt/my tools':"$PATH" '/opt/my tools/gemini' --acp`,
+    shown: "'/opt/my tools/gemini' --acp",
   });
   assert.deepEqual(launchOf(gemini, found, []), launchOf(gemini, found, undefined));
   const npx = launchOf(gemini, undefined, undefined)!;

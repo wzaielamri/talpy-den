@@ -142,19 +142,26 @@ export function launch(kind: Launch["kind"], argv: string[], env: Record<string,
 }
 
 /** The POSIX shell line that runs argv with env (first, through `env K=V …`), each word quoted as it needs: what a
- * launch shows, and the command a host or a container runs (machine.ts runLine). A command named by its path runs
- * with its folder first on the machine's PATH (`env PATH=DIR:"$PATH" …`; runLine does the same here), so a found
- * agent's `#!/usr/bin/env node` gets the node beside it (its nvm version's), not another one on PATH. */
+ * launch shows, and the command a host or a container runs (machine.ts runLine). A command in a Node version
+ * manager's folder (nodeDir) runs with that folder first on the machine's PATH (`env PATH=DIR:"$PATH" …`; runLine
+ * does the same here), so a found agent's `#!/usr/bin/env node` gets the node beside it (its nvm version's), not
+ * another one on PATH; any other command runs with PATH as it is. */
 export function commandLine(argv: string[], env?: Record<string, string>): string {
   const vars = Object.entries(env ?? {}).map(([k, v]) => shellQuote(`${k}=${v}`));
-  const dir = commandDir(argv);
+  const dir = nodeDir(argv);
   if (dir) vars.unshift(`${shellQuote(`PATH=${dir}`)}:"$PATH"`);
   const words = argv.map(shellQuote);
   return (vars.length ? ["env", ...vars, ...words] : words).join(" ");
 }
 
-/** The folder of a command named by its absolute path (argv[0]), else "" */
-export function commandDir(argv: readonly string[]): string {
+// The folders Node's version managers keep a Node in, with what was installed with it: an nvm version's, Volta's,
+// fnm's default (~/.local/share/fnm, or the older ~/.fnm), by their shape (a host's home isn't known here)
+const NODE_DIR = /\/(?:\.nvm\/versions\/node\/[^/]+\/bin|\.volta\/bin|\.?fnm\/aliases\/default\/bin)$/;
+
+/** The folder of a command named by its absolute path (argv[0]) when it's a Node version manager's (NODE_DIR), else
+ * "": a command in /usr/bin doesn't move /usr/bin before your own folders on PATH */
+export function nodeDir(argv: readonly string[]): string {
   const bin = argv[0] ?? "";
-  return bin.startsWith("/") ? bin.slice(0, bin.lastIndexOf("/")) || "/" : "";
+  const dir = bin.startsWith("/") ? bin.slice(0, bin.lastIndexOf("/")) : "";
+  return NODE_DIR.test(dir) ? dir : "";
 }

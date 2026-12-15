@@ -920,19 +920,24 @@ def attach_line(ident, command):
 
 AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's command name, whole (find.ts: COMMAND_NAME)
 AGENT_MARK = "@@talpy-den-agent@@"
-# Folders agents' installers and Node's version managers put them in (nvm's every version, fnm's default, Volta's):
-# machine.ts AGENT_DIRS, the same list in the same order, for this computer (a test keeps the two equal)
+# Folders agents' installers and Node's version managers put them in (Volta's, fnm's default, and last nvm's every
+# version): machine.ts AGENT_DIRS, the same list in the same order, for this computer (a test keeps the two equal)
 AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin", ".volta/bin",
               ".local/share/fnm/aliases/default/bin", ".nvm/versions/node/*/bin")
+NVM_VERSIONS = AGENT_DIRS[-1].split("/*/")[0]
 # First in an agent's sh there, its search's and its start's alike (one found is one that starts, its node too): the
 # PATH the login sets in ~/.profile, read in a subshell, its output dropped (sh leaves on a `.` of a file that isn't
 # there, as on Fedora, or that fails, and an `exec zsh` in it can't take the shell: the PATH stays as it was then),
-# then each of AGENT_DIRS that's there (nvm writes to ~/.bashrc, not ~/.profile; a glob that matched nothing stays
-# as it is, and isn't a folder)
+# then each of AGENT_DIRS that's there (nvm writes to ~/.bashrc, not ~/.profile), nvm's versions newest first (vX.Y.Z
+# by number, POSIX sort; other names left out): a node or npx by name is the newest one
 AGENT_PATH = ('td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); '
               '[ -n "$td_login" ] && PATH=$td_login; '
-              'for td_dir in' + "".join(' "$HOME"/' + d for d in AGENT_DIRS) + '; do '
-              '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; export PATH; ')
+              'for td_dir in' + "".join(' "$HOME"/' + d for d in AGENT_DIRS[:-1]) + '; do '
+              '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
+              'for td_v in $(ls -1 "$HOME"/' + NVM_VERSIONS + " 2>/dev/null | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' "
+              "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do "
+              'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
+              'export PATH; ')
 
 
 def agent_which(ident, names):

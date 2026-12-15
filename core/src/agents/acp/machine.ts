@@ -6,7 +6,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { commandDir, commandLine } from "./registry";
+import { commandLine, nodeDir } from "./registry";
 
 export type Machine = { kind: "here" } | { kind: "remote"; ident: string }; // ident: an SSH host or a container id as remote.py's place() reads it
 
@@ -28,13 +28,15 @@ export interface MachineDeps {
   backendJson(argv: string[], timeoutMs: number): Promise<unknown>;
 }
 
-const LINE_MS = 15000;
+// remote.py's worst: a container's user asked first (CONTAINER_STATE_TIMEOUT, 15 s), and 10 s to spare for Python
+// (and ssh, for a host's container) to start
+const LINE_MS = 25000;
 
 // Folders under HOME that agents and Node get installed in, in the order they come after PATH: agents' installers'
 // (npm's user prefix, Bun's, OpenCode's), then Node's version managers' (Volta's, fnm's default, each nvm version's:
-// their own PATH is set in ~/.bashrc, which Talpy Den's service never reads). An agent is looked for there after
-// PATH, and runs with them after PATH (its node, npx). remote.py's AGENT_DIRS is the same list, for a host and a
-// container (a test keeps the two equal).
+// their own PATH is set in ~/.bashrc, which Talpy Den's service never reads; nvm's versions newest first, by number,
+// so a node or npx by name is the newest). An agent is looked for there after PATH, and runs with them after PATH
+// (its node, npx). remote.py's AGENT_DIRS is the same list, for a host and a container (a test keeps the two equal).
 export const AGENT_DIRS: readonly string[] = Object.freeze([
   ".local/bin",
   ".npm-global/bin",
@@ -45,7 +47,7 @@ export const AGENT_DIRS: readonly string[] = Object.freeze([
   ".nvm/versions/node/*/bin",
 ]);
 
-/** AGENT_DIRS under home that are there, in order (one with a `*`: each folder it matches, by name) */
+/** AGENT_DIRS under home that are there, in order (one with a `*`: each version there, vX.Y.Z, newest first) */
 export async function agentDirs(home: string): Promise<string[]> {
   const each = await Promise.all(
     AGENT_DIRS.map(async (d) => {
@@ -53,12 +55,22 @@ export async function agentDirs(home: string): Promise<string[]> {
       if (star < 0) return [join(home, d)];
       const parent = join(home, d.slice(0, star));
       const names = await readdir(parent).catch(() => [] as string[]);
-      return names.sort().map((name) => join(parent, name, d.slice(star + 1)));
+      return newestFirst(names).map((name) => join(parent, name, d.slice(star + 1)));
     }),
   );
   const dirs = each.flat();
   const there = await Promise.all(dirs.map((d) => stat(d).then((s) => s.isDirectory(), () => false)));
   return dirs.filter((_, i) => there[i]);
+}
+
+/** The names that are versions (vX.Y.Z), newest first, by number (remote.py's AGENT_PATH sorts them the same) */
+function newestFirst(names: string[]): string[] {
+  const version = (n: string) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(n)?.slice(1).map(Number);
+  return names
+    .map((n) => [n, version(n)] as const)
+    .filter((x): x is readonly [string, number[]] => !!x[1])
+    .sort(([, a], [, b]) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])
+    .map(([n]) => n);
 }
 
 /** The home folder of env (its HOME, else this process's) */
@@ -81,7 +93,7 @@ export async function runLine(
 ): Promise<{ file: string; args: string[]; env: NodeJS.ProcessEnv }> {
   if (!argv.length) throw new Error("No command to run.");
   if (m.kind === "here") {
-    const dir = commandDir(argv);
+    const dir = nodeDir(argv);
     const onPath = (deps.env.PATH ?? "").split(":");
     const more = (await agentDirs(homeOf(deps.env))).filter((d) => d !== dir && !onPath.includes(d));
     const PATH = [dir, deps.env.PATH ?? "", ...more].filter(Boolean).join(":");

@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import shlex
+import shutil
 import subprocess
 import sys
 import unittest
@@ -18,6 +19,12 @@ from test_containers import DEV_LABELS, FakeEngines  # noqa: E402
 
 
 class AgentTests(FakeEngines):
+    def setUp(self):
+        tools = {tool: shutil.which(tool) for tool in ("ls", "grep", "sort")}  # (a host's own, for nvm's: AGENT_PATH)
+        super().setUp()
+        for tool, found in tools.items():
+            (self.tools / tool).symlink_to(found)
+
     def run_main(self, *args):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -66,9 +73,10 @@ class AgentLineTests(AgentTests):
 
     def test_an_nvm_agent_starts_with_its_node(self):
         # (found in nvm's folder with no profile naming it, and started there: its `#!/usr/bin/env node` gets the
-        # node beside it, as the core's line puts its folder first, not another version's)
+        # node beside it, as the core's line puts its folder first, not another version's; by name, the newest
+        # version's, by number: v22 before v20, v18 and v9; a folder that isn't a version left out)
         nvm = self.fake_home / ".nvm/versions/node"
-        for version in ("v18.20.0", "v20.11.0"):
+        for version in ("v9.0.0", "v18.20.0", "v20.11.0", "v22.1.0", "lts"):
             node = nvm / version / "bin/node"
             node.parent.mkdir(parents=True)
             node.write_text(f'#!/bin/sh\nprintf "node {version} %s %s\\n" "${{1##*/}}" "$2"\nexec cat\n')
@@ -76,15 +84,16 @@ class AgentLineTests(AgentTests):
         gemini = nvm / "v20.11.0/bin/gemini"
         gemini.write_text("#!/usr/bin/env node\n")
         gemini.chmod(0o755)
-        self.assertEqual(self.run_main("--agent-which", "lab", "gemini")["found"], {"gemini": str(gemini)})
+        qwen = [self.installed(nvm / version, "bin", "qwen") for version in ("v18.20.0", "v22.1.0", "lts")][1]
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "qwen")["found"],
+                         {"gemini": str(gemini), "qwen": str(qwen)})
         command = f"env {shlex.quote('PATH=' + str(gemini.parent))}:\"$PATH\" {shlex.quote(str(gemini))} --acp"
         argv = self.run_main("--agent-line", "lab", command)["argv"]
         r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, "node v20.11.0 gemini --acp\nping\n"), r.stderr)
         argv = self.run_main("--agent-line", "lab", "gemini --acp")["argv"]   # (by its name: found the same way)
         r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertRegex(r.stdout, r"^node v\d+\.\d+\.\d+ gemini --acp\n$")
+        self.assertEqual((r.returncode, r.stdout), (0, "node v22.1.0 gemini --acp\n"), r.stderr)
 
     def test_not_a_place(self):
         self.assertFalse(self.run_main("--agent-line", "-oProxyCommand=x", "gemini --acp")["ok"])
