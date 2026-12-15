@@ -2,16 +2,22 @@
 // notifications (version-neutral: an update is an upsert by id, as ACP v2 has them), your messages, and how each turn
 // ended. items.ts makes Talpy Chat's items of it.
 // - Bounded: the newest MAX_ENTRIES entries (once older ones are dropped, a note first says so; a dropped step leaves
-//   `tools` too), each text cut at MAX_TEXT with "… (cut)", a step's diffs and locations to MAX_LIST each, its raw
-//   input kept as it came only while its JSON fits in MAX_TEXT. An update costs little: a chunk goes on the last
-//   entry or starts one, a step is found by its id, nothing walks the entries.
+//   `tools`, and its later updates are ignored), each text cut at MAX_TEXT with "… (cut)" (a name, a path or a line
+//   at LINE_CHARS, a kind at KIND_CHARS), each list to MAX_LIST, a step's raw input kept as it came only while its
+//   JSON fits in MAX_TEXT, all of a step's changes in STEP_DIFF_CHARS. An update costs little: a chunk goes on the
+//   last entry or starts one, a step is found by its id, nothing walks the entries.
 // - The agent's words, titles and paths are kept as plain text, as it sent them: nothing here reads them as HTML.
 // - A chunk goes on the last entry while it's the same message: the same messageId, or none on either (thinking
 //   after a reply's text starts the next reply, so the chat reads in order). Another messageId, or anything else
-//   between, starts a new one. Your own message (turnStarted) is never added to by the agent's chunks.
+//   between, starts a new one. Your own message (turnStarted) is never added to by the agent's chunks; while it
+//   works on it, chunks that only repeat it (an agent echoing the prompt) are dropped.
 // - A step's update changes only what it carries. Its content, as the SDK has it, replaces the step's: its texts
 //   are the step's whole output so far; its diffs replace the step's when it has any (a text after an edit keeps
 //   the edit's change, for the chat and the Review tab).
+// - A change is kept whole while both its sides fit in MAX_TEXT. A longer one keeps only the lines that differ, with
+//   CONTEXT lines around them, and the count of lines left out before them (`from`); still too long, it's cut at
+//   whole lines (`cut`). So a change past the first MAX_TEXT of a file still shows, at its line, and a cut never
+//   reads as a change.
 // - Unknown kinds of update, and those 2.0.0 doesn't show (plan_update, plan_removed, subagent_update,
 //   session_message, session_message_chunk, compaction_summary_chunk), leave the state as it was.
 
@@ -25,6 +31,18 @@ export type { ChatConfigOption };
 // closed: it left the list
 export type TurnState = "starting" | "idle" | "working" | "waiting" | "stopped" | "closed";
 
+// A file a step changes. oldText null: a new file. from: the sides are a part of the texts the agent sent, the lines
+// that differ and CONTEXT lines around them, from this line on (0-based: the count of lines left out before; none:
+// the whole texts). cut: more of the change isn't kept (cut at whole lines, or past the step's STEP_DIFF_CHARS: no
+// text at all)
+export interface AcpDiff {
+  path: string;
+  oldText: string | null;
+  newText: string;
+  from?: number;
+  cut?: boolean;
+}
+
 export interface AcpToolCall {
   id: string;
   title: string;
@@ -32,14 +50,14 @@ export interface AcpToolCall {
   status: "pending" | "in_progress" | "completed" | "failed";
   input?: unknown; // its rawInput
   output: string; // the text of its content
-  diffs: { path: string; oldText: string | null; newText: string }[]; // oldText null: a new file
+  diffs: AcpDiff[];
   locations: { path: string; line?: number }[];
 }
 
 // messageId: the agent's id of the message the chunks came with, null when it sent none; your own message from
-// turnStarted has none at all
+// turnStarted has none at all, and echo: what the agent repeated of it so far (dropped)
 export type AcpEntry =
-  | { kind: "you"; id: string; text: string; at: number; messageId?: string | null }
+  | { kind: "you"; id: string; text: string; at: number; messageId?: string | null; echo?: string }
   | { kind: "reply"; id: string; text: string; thinking: string; at: number; messageId?: string | null }
   | { kind: "tool"; id: string; at: number } // its step's id; the step itself is in tools
   | { kind: "note"; id: string; text: string; error?: boolean; at: number };
@@ -52,6 +70,7 @@ export interface AcpChatState {
   stoppedWhy: string | null;
   entries: AcpEntry[];
   tools: Map<string, AcpToolCall>;
+  droppedTools: Set<string>; // the steps whose entries were dropped (the newest MAX_ENTRIES): their updates are ignored
   plan: { content: string; status: string }[];
   commands: { name: string; description: string; hint?: string }[];
   mode: string | null;
@@ -65,7 +84,11 @@ export interface AcpChatState {
 export const MAX_ENTRIES = 2000, MAX_TEXT = 64 * 1024;
 export const CUT = "… (cut)";
 export const EARLIER = "Earlier messages aren't kept here.";
-const MAX_LIST = 100; // of a step's diffs, and of its locations
+export const CONTEXT = 3; // lines around a change
+export const MAX_LIST = 200; // of a step's diffs and locations, the plan, the commands, the config options and choices
+export const LINE_CHARS = 4096; // of a path, a name, a command's description or hint, a plan's task
+export const KIND_CHARS = 64; // of a step's kind
+export const STEP_DIFF_CHARS = 4 * MAX_TEXT; // of all of a step's changes' sides together
 const INPUT_FIELD = 4096; // of a field of a raw input whose JSON doesn't fit in MAX_TEXT
 const EARLIER_ID = "acp-earlier";
 const TURN_FAILED = "The agent's turn ended with an error.";
@@ -78,7 +101,7 @@ const STOP_NOTES: Partial<Record<acp.StopReason, { text: string; error: boolean 
   cancelled: { text: "Stopped.", error: false },
 };
 
-// Entry ids: distinct in the core's process (a step's is its toolCallId)
+// Entry ids: distinct in the core's process (a step's is its toolCallId; items.ts keys a step's item apart)
 let lastId = 0;
 function nextId(): string {
   return `acp-${++lastId}`;
@@ -93,6 +116,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     stoppedWhy: null,
     entries: [],
     tools: new Map(),
+    droppedTools: new Set(),
     plan: [],
     commands: [],
     mode: null,
@@ -121,11 +145,13 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
       step(s, u, now);
       break;
     case "plan":
-      s.plan = u.entries.map((e) => ({ content: e.content, status: e.status }));
+      s.plan = u.entries.slice(0, MAX_LIST).map((e) => ({ content: cut(e.content, LINE_CHARS), status: e.status }));
       break;
     case "available_commands_update":
-      s.commands = u.availableCommands.map((c) =>
-        c.input?.hint ? { name: c.name, description: c.description, hint: c.input.hint } : { name: c.name, description: c.description });
+      s.commands = u.availableCommands.slice(0, MAX_LIST).map((c) => {
+        const command = { name: cut(c.name, LINE_CHARS), description: cut(c.description, LINE_CHARS) };
+        return c.input?.hint ? { ...command, hint: cut(c.input.hint, LINE_CHARS) } : command;
+      });
       break;
     case "current_mode_update":
       s.mode = u.currentModeId;
@@ -178,16 +204,21 @@ export function addNote(s: AcpChatState, text: string, error: boolean, now: numb
 }
 
 /** An agent's session config options (session/new's, session/load's, config_option_update's) as the chat keeps them:
- * a select's groups flattened to their choices */
+ * a select's groups flattened to their choices; names and descriptions cut, ids and values as they came (they go
+ * back to the agent) */
 export function configOptionsOf(list: readonly acp.SessionConfigOption[] | null | undefined): ChatConfigOption[] {
   const out: ChatConfigOption[] = [];
-  for (const o of list ?? []) {
-    const base = o.category ? { id: o.id, name: o.name, category: o.category } : { id: o.id, name: o.name };
+  for (const o of (list ?? []).slice(0, MAX_LIST)) {
+    const name = cut(o.name, LINE_CHARS);
+    const base = o.category ? { id: o.id, name, category: cut(o.category, KIND_CHARS) } : { id: o.id, name };
     if (o.type === "boolean") out.push({ ...base, type: "boolean", value: o.currentValue });
     else if (o.type === "select") {
       const all = o.options as readonly (acp.SessionConfigSelectOption | acp.SessionConfigSelectGroup)[];
-      const choices = all.flatMap((c) => ("group" in c ? c.options : [c]));
-      const options = choices.map((c) => (c.description ? { value: c.value, name: c.name, description: c.description } : { value: c.value, name: c.name }));
+      const choices = all.flatMap((c) => ("group" in c ? c.options : [c])).slice(0, MAX_LIST);
+      const options = choices.map((c) => {
+        const choice = { value: c.value, name: cut(c.name, LINE_CHARS) };
+        return c.description ? { ...choice, description: cut(c.description, LINE_CHARS) } : choice;
+      });
       out.push({ ...base, type: "select", value: o.currentValue, options });
     }
   }
@@ -203,20 +234,26 @@ export function cut(text: string, max = MAX_TEXT): string {
   return text.slice(0, end) + CUT;
 }
 
-// a + b, cut at MAX_TEXT; a text cut already takes nothing more
+// a + b, cut at MAX_TEXT; a text cut already (MAX_TEXT long, or one less where the cut kept a character whole)
+// takes nothing more
 function append(a: string, b: string): string {
-  if (a.length + b.length <= MAX_TEXT) return a + b;
-  return a.length >= MAX_TEXT - 1 && a.endsWith(CUT) ? a : cut(a + b);
+  if (a.length >= MAX_TEXT - 1 && a.endsWith(CUT)) return a;
+  return a.length + b.length <= MAX_TEXT ? a + b : cut(a + b);
 }
 
-// An entry at the end, the oldest dropped past MAX_ENTRIES (and their steps with them), the note first
+// An entry at the end, the oldest dropped past MAX_ENTRIES (their steps with them, remembered), the note first
 function push(s: AcpChatState, e: AcpEntry): void {
   const list = s.entries;
   list.push(e);
   if (list.length <= MAX_ENTRIES) return;
   const noted = list[0].kind === "note" && list[0].id === EARLIER_ID;
   const gone = list.splice(noted ? 1 : 0, list.length - MAX_ENTRIES + (noted ? 0 : 1));
-  for (const g of gone) if (g.kind === "tool") s.tools.delete(g.id);
+  for (const g of gone) {
+    if (g.kind !== "tool") continue;
+    s.tools.delete(g.id);
+    s.droppedTools.add(g.id);
+    if (s.droppedTools.size > MAX_ENTRIES) s.droppedTools.delete(s.droppedTools.values().next().value!);
+  }
   if (!noted) list.unshift({ kind: "note", id: EARLIER_ID, text: EARLIER, at: gone[0].at });
 }
 
@@ -240,6 +277,13 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
   const messageId = u.messageId ?? null;
   const last = s.entries[s.entries.length - 1];
   if (as === "you") {
+    if (last?.kind === "you" && last.messageId === undefined && s.state === "working") {
+      const echo = (last.echo ?? "") + text; // (your message, repeated by the agent as it takes it)
+      if (last.text.startsWith(echo)) {
+        last.echo = echo;
+        return;
+      }
+    }
     if (last?.kind === "you" && last.messageId === messageId) last.text = append(last.text, text);
     else push(s, { kind: "you", id: nextId(), text: cut(text), at: now, messageId });
     return;
@@ -256,27 +300,105 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
 function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number): void {
   let t = s.tools.get(u.toolCallId);
   if (!t) {
+    if (s.droppedTools.has(u.toolCallId)) return; // (its entry was dropped: it doesn't come back nameless at the end)
     t = { id: u.toolCallId, title: "", kind: "other", status: "pending", output: "", diffs: [], locations: [] };
     s.tools.set(t.id, t);
     push(s, { kind: "tool", id: t.id, at: now });
   }
   if (u.title != null) t.title = cut(u.title);
-  if (u.kind != null) t.kind = u.kind;
+  if (u.kind != null) t.kind = cut(u.kind, KIND_CHARS);
   if (u.status != null) t.status = u.status;
   if (u.rawInput !== undefined) t.input = keptInput(u.rawInput);
   if (u.locations != null)
-    t.locations = u.locations.slice(0, MAX_LIST).map((l) => (l.line != null ? { path: l.path, line: l.line } : { path: l.path }));
+    t.locations = u.locations.slice(0, MAX_LIST).map((l) => {
+      const path = cut(l.path, LINE_CHARS);
+      return l.line != null ? { path, line: l.line } : { path };
+    });
   if (u.content != null) {
     const texts: string[] = [];
-    const diffs: AcpToolCall["diffs"] = [];
+    const diffs: AcpDiff[] = [];
+    let left = STEP_DIFF_CHARS;
     for (const c of u.content) {
       if (c.type === "content" && c.content.type === "text") texts.push(c.content.text);
-      else if (c.type === "diff" && diffs.length < MAX_LIST)
-        diffs.push({ path: c.path, oldText: c.oldText == null ? null : cut(c.oldText), newText: cut(c.newText) });
+      else if (c.type === "diff" && diffs.length < MAX_LIST) {
+        const d = keptDiff(cut(c.path, LINE_CHARS), c.oldText ?? null, c.newText);
+        const size = (d.oldText?.length ?? 0) + d.newText.length;
+        if (size > left) diffs.push({ path: d.path, oldText: "", newText: "", cut: true });
+        else {
+          left -= size;
+          diffs.push(d);
+        }
+      }
     }
     t.output = cut(texts.join("\n"));
     if (diffs.length) t.diffs = diffs;
   }
+}
+
+// A change as kept: whole while both its sides fit in MAX_TEXT; else the lines that differ with CONTEXT lines around
+// them (from), cut at whole lines if they still don't fit (cut)
+function keptDiff(path: string, oldText: string | null, newText: string): AcpDiff {
+  if ((oldText?.length ?? 0) <= MAX_TEXT && newText.length <= MAX_TEXT) return { path, oldText, newText };
+  const part = differing(oldText ?? "", newText);
+  const [a, b, wasCut] = cutSides(part.a, part.b);
+  const d: AcpDiff = { path, oldText: oldText === null ? null : a, newText: b, from: part.from };
+  if (wasCut) d.cut = true;
+  return d;
+}
+
+// The two texts less the whole lines they start and end with alike, but CONTEXT lines each side; from: the count of
+// lines left out before
+function differing(a: string, b: string): { a: string; b: string; from: number } {
+  const n = Math.min(a.length, b.length);
+  let same = 0;
+  while (same < n && a.charCodeAt(same) === b.charCodeAt(same)) same++;
+  let start = lineStart(a, same);
+  for (let k = 0; k < CONTEXT && start > 0; k++) start = lineStart(a, start - 1);
+  let alike = 0; // (alike at the end, not reaching into what's alike at the start)
+  while (alike < n - same && a.charCodeAt(a.length - 1 - alike) === b.charCodeAt(b.length - 1 - alike)) alike++;
+  let end = a.length - alike;
+  if (end > 0 && a.charCodeAt(end - 1) !== 10) end = nextLine(a, end);
+  for (let k = 0; k < CONTEXT && end < a.length; k++) end = nextLine(a, end);
+  let from = 0;
+  for (let i = a.indexOf("\n"); i !== -1 && i < start; i = a.indexOf("\n", i + 1)) from++;
+  return { a: a.slice(start, end), b: b.slice(start, b.length - (a.length - end)), from };
+}
+
+// Where the line with text[i] starts
+function lineStart(text: string, i: number): number {
+  return i <= 0 ? 0 : text.lastIndexOf("\n", i - 1) + 1;
+}
+
+// Where the line after the one with text[i] starts (the text's end, after its last line)
+function nextLine(text: string, i: number): number {
+  const nl = text.indexOf("\n", i);
+  return nl === -1 ? text.length : nl + 1;
+}
+
+// Sides still over MAX_TEXT, cut at whole lines: those over to the same count of lines (lines that match stay matched)
+function cutSides(a: string, b: string): [string, string, boolean] {
+  const overA = a.length > MAX_TEXT, overB = b.length > MAX_TEXT;
+  if (!overA && !overB) return [a, b, false];
+  const k = Math.min(overA ? fitting(a) : Infinity, overB ? fitting(b) : Infinity);
+  return [overA ? firstLines(a, k) : a, overB ? firstLines(b, k) : b, true];
+}
+
+// How many whole lines of text fit in MAX_TEXT
+function fitting(text: string): number {
+  let k = 0;
+  for (let i = text.indexOf("\n"); i !== -1 && i < MAX_TEXT; i = text.indexOf("\n", i + 1)) k++;
+  return k;
+}
+
+// Its first k lines; none (its first line alone is over MAX_TEXT): that line, cut
+function firstLines(text: string, k: number): string {
+  if (k === 0) {
+    const nl = text.indexOf("\n");
+    return cut(nl === -1 ? text : text.slice(0, nl));
+  }
+  let end = 0;
+  for (let j = 0; j < k; j++) end = nextLine(text, end);
+  return text.slice(0, end);
 }
 
 // A raw input as kept: as it came while its JSON fits in MAX_TEXT; else (a write's whole file, say) its fields, each

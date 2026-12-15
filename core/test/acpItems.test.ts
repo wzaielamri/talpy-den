@@ -4,8 +4,8 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
-import { addNote, applyUpdate, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { reviewOf, toPaneItems } from "../src/agents/acp/items";
+import { addNote, applyUpdate, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { DIFF_CUT, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
 const NAME = "Gemini CLI";
@@ -24,8 +24,8 @@ function edit(id: string, status: acp.ToolCallStatus, ...diffs: { path: string; 
   return { sessionUpdate: "tool_call", toolCallId: id, title: `Edit ${id}`, kind: "edit", status, content: diffs.map((d) => ({ type: "diff", ...d })) };
 }
 
-function diffOf(s: AcpChatState, key: string): string[] | undefined {
-  return toPaneItems(s, NAME).find((it) => it.key === key)?.diff;
+function diffOf(s: AcpChatState, toolCallId: string): string[] | undefined {
+  return toPaneItems(s, NAME).find((it) => it.key === toolKey(toolCallId))?.diff;
 }
 
 test("your message, then the agent's thinking and its reply under the agent's name", () => {
@@ -57,7 +57,7 @@ test("a step: its title as its name and line, its kind, status, input, output an
   assert.deepEqual(toPaneItems(s, NAME), [
     {
       kind: "tool",
-      key: "t1",
+      key: "tool/t1",
       name: "npm test",
       line: "npm test",
       toolKind: "execute",
@@ -147,10 +147,84 @@ test("items keep the entries' order, keyed by their ids", () => {
   applyUpdate(s, said("agent_message_chunk", "Looking."), T0 + 2);
   applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "t9", title: "ls" }, T0 + 3);
   addNote(s, "Stopped.", false, T0 + 4);
-  assert.deepEqual(toPaneItems(s, NAME).map((it) => [it.kind, it.key]), s.entries.map((e) => [e.kind === "reply" ? "claude" : e.kind, e.id]));
+  assert.deepEqual(toPaneItems(s, NAME).map((it) => [it.kind, it.key]), s.entries.map((e) =>
+    e.kind === "reply" ? ["claude", e.id] : e.kind === "tool" ? ["tool", `tool/${e.id}`] : [e.kind, e.id]));
 });
 
-test("the Review tab: each file's first old text against its last new text, from finished edits only", () => {
+test("a step's key stays apart from the others', whatever id the agent gives it", () => {
+  const s = newChatState("sess-1", "/home/u/proj", T0);
+  applyUpdate(s, said("agent_thought_chunk", "Hmm.", "m1"), T0 + 1);
+  applyUpdate(s, said("agent_message_chunk", "Done.", "m1"), T0 + 2);
+  const reply = s.entries[0].id;
+  applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: reply, title: "ls" }, T0 + 3);
+  applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `${reply}/thinking`, title: "cat" }, T0 + 4);
+  const keys = toPaneItems(s, NAME).map((it) => it.key);
+  assert.deepEqual(keys, [`${reply}/thinking`, reply, `tool/${reply}`, `tool/${reply}/thinking`]);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(s.tools.get(reply)!.title, "ls"); // (an ask finds its step by its toolCallId)
+});
+
+test("items made again reuse a step's lines and input text", () => {
+  const s = chat(
+    edit("e1", "completed", { path: "f.txt", oldText: "a\n", newText: "b\n" }),
+    { sessionUpdate: "tool_call", toolCallId: "r", title: "Write", rawInput: "x".repeat(MAX_TEXT) },
+  );
+  const [one, two] = [toPaneItems(s, NAME), toPaneItems(s, NAME)];
+  assert.equal(one[0].diff, two[0].diff);
+  assert.ok(one[1].input!.length <= 2048 && one[1].input!.startsWith('"xxx') && one[1].input!.endsWith("… (cut)"));
+  // (a new update's diffs: new lines)
+  applyUpdate(s, { sessionUpdate: "tool_call_update", toolCallId: "e1", content: [{ type: "diff", path: "f.txt", oldText: "a\n", newText: "c\n" }] }, T0 + 50);
+  assert.deepEqual(diffOf(s, "e1"), ["--- a/f.txt", "+++ b/f.txt", "@@ -1,1 +1,1 @@", "-a", "+c"]);
+});
+
+// A 4,000-line file of 30 characters a line (120 KB): over MAX_TEXT
+const LONG = Array.from({ length: 4000 }, (_, i) => `line ${String(i + 1).padStart(4, "0")} ${"x".repeat(19)}`);
+const longText = (lines: string[]) => lines.join("\n") + "\n";
+
+test("a change past the first MAX_TEXT of a long file shows, at its line", () => {
+  assert.ok(longText(LONG).length > MAX_TEXT);
+  const now = LONG.map((l, i) => (i === 3499 ? "changed" : l));
+  const s = chat(edit("far", "completed", { path: "/home/u/proj/long.txt", oldText: longText(LONG), newText: longText(now) }));
+  const hunk = ["@@ -3497,7 +3497,7 @@", ...LONG.slice(3496, 3499).map((l) => ` ${l}`), `-${LONG[3499]}`, "+changed", ...LONG.slice(3500, 3503).map((l) => ` ${l}`)];
+  assert.deepEqual(diffOf(s, "far"), ["--- a/long.txt", "+++ b/long.txt", ...hunk]);
+  assert.deepEqual(reviewOf(s), [{ path: "/home/u/proj/long.txt", diff: hunk }]);
+});
+
+test("a line added near the top of a long file shows alone: no change made up where it's cut", () => {
+  const now = [...LONG.slice(0, 10), "added", ...LONG.slice(10)];
+  const s = chat(edit("top", "completed", { path: "/home/u/proj/long.txt", oldText: longText(LONG), newText: longText(now) }));
+  const hunk = ["@@ -8,6 +8,7 @@", ...LONG.slice(7, 10).map((l) => ` ${l}`), "+added", ...LONG.slice(10, 13).map((l) => ` ${l}`)];
+  assert.deepEqual(diffOf(s, "top"), ["--- a/long.txt", "+++ b/long.txt", ...hunk]);
+  assert.deepEqual(reviewOf(s), [{ path: "/home/u/proj/long.txt", diff: hunk }]);
+});
+
+test("a change still over MAX_TEXT once its alike lines are left out is cut at whole lines, and says so", () => {
+  // (every line from the 2nd to the 3,999th changed: what differs is 120 KB)
+  const now = LONG.map((l, i) => (i === 0 || i === 3999 ? l : l.toUpperCase()));
+  const s = chat(edit("all", "completed", { path: "/home/u/proj/long.txt", oldText: longText(LONG), newText: longText(now) }));
+  const d = diffOf(s, "all")!;
+  assert.deepEqual(d.slice(0, 3), ["--- a/long.txt", "+++ b/long.txt", d[2]]);
+  assert.match(d[2], /^@@ -1,\d+ \+1,\d+ @@$/); // (too many lines changed to compare: the kept part as replaced)
+  assert.equal(d[d.length - 1], DIFF_CUT);
+  assert.ok(d.every((l) => l === DIFF_CUT || /^(?:[-+ @]|\+\+\+|---)/.test(l)));
+  assert.equal(reviewOf(s)[0].diff[reviewOf(s)[0].diff.length - 1], DIFF_CUT);
+  // a change past the step's budget: its path, and the note
+  const sides = (c: string) => `${c}\n`.repeat(MAX_TEXT / 2 - 10);
+  const many = chat(edit(
+    "many",
+    "completed",
+    ...Array.from({ length: 3 }, (_, i) => ({ path: `/home/u/proj/f${i}.txt`, oldText: sides("a"), newText: sides("b") })),
+  ));
+  const lines = diffOf(many, "many")!;
+  assert.deepEqual(lines.slice(-3), ["--- a/f2.txt", "+++ b/f2.txt", DIFF_CUT]);
+  assert.deepEqual(reviewOf(many).map((f) => [f.path, f.diff[f.diff.length - 1]]), [
+    ["/home/u/proj/f0.txt", "+b"],
+    ["/home/u/proj/f1.txt", "+b"],
+    ["/home/u/proj/f2.txt", DIFF_CUT],
+  ]);
+});
+
+test("the Review tab: a file's whole texts give one change, from its first old text to its last new text, from finished edits only", () => {
   const s = chat(
     edit("e1", "completed", { path: "/home/u/proj/f.txt", oldText: "a\nb\n", newText: "a\nc\n" }),
     edit("e2", "failed", { path: "/home/u/proj/g.txt", oldText: "g\n", newText: "G\n" }),
@@ -163,4 +237,19 @@ test("the Review tab: each file's first old text against its last new text, from
     { path: "/home/u/proj/f.txt", diff: ["@@ -1,2 +1,2 @@", " a", "-b", "+d"] },
     { path: "/home/u/proj/new.txt", diff: ["@@ -0,0 +1,1 @@", "+n"] },
   ]);
+});
+
+test("the Review tab: snippet edits of one file show as their own hunks, in turn, none made up", () => {
+  const s = chat(
+    edit("s1", "completed", { path: "/home/u/proj/a.ts", oldText: "const a = 1;", newText: "const a = 2;" }),
+    edit("s2", "completed", { path: "/home/u/proj/a.ts", oldText: "const b = 1;", newText: "const b = 3;" }),
+    // (one going on from the snippet before: one change with it)
+    edit("s3", "completed", { path: "/home/u/proj/a.ts", oldText: "const b = 3;", newText: "const b = 4;" }),
+  );
+  assert.deepEqual(reviewOf(s), [{
+    path: "/home/u/proj/a.ts",
+    diff: ["@@ -1,1 +1,1 @@", "-const a = 1;", "+const a = 2;", "@@ -1,1 +1,1 @@", "-const b = 1;", "+const b = 4;"],
+  }]);
+  // and in the chat, each step its own
+  assert.deepEqual(diffOf(s, "s2"), ["--- a/a.ts", "+++ b/a.ts", "@@ -1,1 +1,1 @@", "-const b = 1;", "+const b = 3;"]);
 });

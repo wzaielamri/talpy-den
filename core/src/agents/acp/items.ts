@@ -1,26 +1,36 @@
 // A coding agent's chat (chat.ts's state) as Talpy Chat's items, and its changes as the Review tab's, file by file.
 // - Your message → "you"; the agent's reply → "claude" (the item's kind keeps its internal name; its name is the
 //   agent's), its thinking an item of its own before it (thinking: true, key "<its reply's>/thinking"); a step →
-//   "tool"; a note → "note". Keys are the entries' ids (a step's: its toolCallId).
+//   "tool"; a note → "note". Keys are the entries' ids; a step's is toolKey(its toolCallId), apart from the others
+//   whatever id the agent gave it (an ask finds its step through the state's `tools`).
 // - A step's changes are unified diff lines: per file "--- a/<path>" and "+++ b/<path>" (the path in the chat's
-//   folder; a file elsewhere by its own path), then each hunk's "@@" line and its lines (jsdiff, 3 lines of context).
-//   A side over DIFF_SIDE_LINES lines, or a change of more than DIFF_EDITS lines (too slow to compare: jsdiff's time
-//   grows with their square), shows as the whole file replaced. Each step's lines and input text are made once
-//   (kept per diff and per input; the reducer replaces those, never changes them).
+//   folder; a file elsewhere by its own path), then each hunk's "@@" line (at the file's line numbers: a long
+//   change's kept part starts at its `from`) and its lines (jsdiff, CONTEXT lines around), DIFF_CUT after a change
+//   not all kept. A side over DIFF_SIDE_LINES lines, or a change of more than DIFF_EDITS lines (too slow to compare:
+//   jsdiff's time grows with their square), shows as the whole part replaced. jsdiff's "\ No newline at end of file"
+//   lines are left out (an agent's change is often a snippet without one), as Claude's diffs have none.
+// - Each step's lines and input text are made once: kept per diffs list and per input, which the reducer replaces,
+//   never changes. The lines are shared between calls: read only.
 
 import { structuredPatch } from "diff";
 import type { PaneItem } from "../../shared/pane";
-import { cut, type AcpChatState, type AcpToolCall } from "./chat";
+import { CONTEXT, cut, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
 
 export const INPUT_CHARS = 2048; // of a step's input, as JSON
 export const DIFF_SIDE_LINES = 5000;
 export const DIFF_EDITS = 500;
+export const DIFF_CUT = "\\ … (cut)"; // (codeview.mjs draws a line it doesn't know as a note)
+const NO_NEWLINE = "\\ No newline at end of file";
 
 const STATUS = { pending: "open", in_progress: "open", completed: "ok", failed: "error" } as const;
 
-type Diff = AcpToolCall["diffs"][number];
-const DIFF_LINES = new WeakMap<Diff, string[]>();
+const STEP_LINES = new WeakMap<AcpDiff[], string[]>();
 const INPUT_TEXT = new WeakMap<object, string>();
+
+/** A step's item key: its toolCallId, apart from the keys of the chat's other items */
+export function toolKey(toolCallId: string): string {
+  return `tool/${toolCallId}`;
+}
 
 export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
   const items: PaneItem[] = [];
@@ -46,23 +56,27 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
   return items;
 }
 
-/** What the chat changed, per file: its first oldText (nothing, for a new file) against its last newText, from the
- * steps that completed (a failed or a refused one changed nothing); hunk lines only, as the Review tab reads them. A
- * file back as it was isn't listed. */
+/** What the chat changed, per file, from the steps that completed (a failed or a refused one changed nothing); hunk
+ * lines only, as the Review tab reads them. A step whose old text is the file's text so far goes on from it, so a
+ * file's whole texts give one change, from its first old text (nothing, for a new file) to its last new text; any
+ * other change (a snippet, a long change's part) shows as its own hunks, in turn. A file back as it was isn't listed. */
 export function reviewOf(s: AcpChatState): { path: string; diff: string[] }[] {
-  const files = new Map<string, { was: string; now: string }>();
+  const files = new Map<string, { was: string; now: string; from: number; cut: boolean; whole: boolean }[]>();
   for (const e of s.entries) {
     const t = e.kind === "tool" ? s.tools.get(e.id) : undefined;
     if (t?.status !== "completed") continue;
     for (const d of t.diffs) {
-      const f = files.get(d.path);
-      if (f) f.now = d.newText;
-      else files.set(d.path, { was: d.oldText ?? "", now: d.newText });
+      let parts = files.get(d.path);
+      if (!parts) files.set(d.path, (parts = []));
+      const whole = d.from === undefined && !d.cut;
+      const last = parts[parts.length - 1];
+      if (whole && last?.whole && d.oldText === last.now) last.now = d.newText;
+      else parts.push({ was: d.oldText ?? "", now: d.newText, from: d.from ?? 0, cut: !!d.cut, whole });
     }
   }
   const out: { path: string; diff: string[] }[] = [];
-  for (const [path, f] of files) {
-    const diff = hunkLines(path, f.was, f.now);
+  for (const [path, parts] of files) {
+    const diff = parts.flatMap((p) => changeLines(path, p.was, p.now, p.from, p.cut));
     if (diff.length) out.push({ path, diff });
   }
   return out;
@@ -71,13 +85,13 @@ export function reviewOf(s: AcpChatState): { path: string; diff: string[] }[] {
 function toolItem(t: AcpToolCall, cwd: string, at: number): PaneItem {
   const it: PaneItem = {
     kind: "tool",
-    key: t.id,
+    key: toolKey(t.id),
     name: t.title,
     line: t.title,
     toolKind: t.kind,
     status: STATUS[t.status],
     output: t.output,
-    diff: t.diffs.flatMap((d) => diffLines(d, cwd)),
+    diff: stepLines(t.diffs, cwd),
     at,
   };
   if (t.input !== undefined) it.input = inputText(t.input);
@@ -85,21 +99,26 @@ function toolItem(t: AcpToolCall, cwd: string, at: number): PaneItem {
   return it;
 }
 
+// A step's input as JSON, cut to INPUT_CHARS (a long string cut before it's made JSON)
 function inputText(input: unknown): string {
+  if (typeof input === "string") return cut(JSON.stringify(input.length > INPUT_CHARS ? input.slice(0, INPUT_CHARS) : input), INPUT_CHARS);
   if (input === null || typeof input !== "object") return cut(JSON.stringify(input) ?? "", INPUT_CHARS);
   let text = INPUT_TEXT.get(input);
   if (text === undefined) INPUT_TEXT.set(input, (text = cut(JSON.stringify(input, null, 2), INPUT_CHARS)));
   return text;
 }
 
-// One file's change in a step: its headers and hunks (none when it's the same)
-function diffLines(d: Diff, cwd: string): string[] {
-  let lines = DIFF_LINES.get(d);
+// A step's changes: each file's headers and its lines (a file the same as it was: none)
+function stepLines(diffs: AcpDiff[], cwd: string): string[] {
+  let lines = STEP_LINES.get(diffs);
   if (!lines) {
-    const hunks = hunkLines(d.path, d.oldText ?? "", d.newText);
-    const [a, b] = headsOf(d.path, cwd);
-    lines = hunks.length ? [`--- ${a}`, `+++ ${b}`, ...hunks] : [];
-    DIFF_LINES.set(d, lines);
+    lines = diffs.flatMap((d) => {
+      const change = changeLines(d.path, d.oldText ?? "", d.newText, d.from ?? 0, !!d.cut);
+      if (!change.length) return [];
+      const [a, b] = headsOf(d.path, cwd);
+      return [`--- ${a}`, `+++ ${b}`, ...change];
+    });
+    STEP_LINES.set(diffs, lines);
   }
   return lines;
 }
@@ -111,14 +130,26 @@ function headsOf(path: string, cwd: string): [string, string] {
   return rel === null ? [path, path] : [`a/${rel}`, `b/${rel}`];
 }
 
-function hunkLines(path: string, was: string, now: string): string[] {
+// One change's hunks, at the file's lines (from: the lines before its kept part), DIFF_CUT after when not all of it
+// is kept
+function changeLines(path: string, was: string, now: string, from: number, wasCut: boolean): string[] {
+  const lines = hunkLines(path, was, now, from);
+  if (wasCut) lines.push(DIFF_CUT);
+  return lines;
+}
+
+function hunkLines(path: string, was: string, now: string, from: number): string[] {
   if (was === now) return [];
   if (!longer(was, DIFF_SIDE_LINES) && !longer(now, DIFF_SIDE_LINES)) {
-    const patch = structuredPatch(path, path, was, now, "", "", { context: 3, maxEditLength: DIFF_EDITS });
-    if (patch) return patch.hunks.flatMap((h) => [hunkHead(h.oldStart, h.oldLines, h.newStart, h.newLines), ...h.lines]);
+    const patch = structuredPatch(path, path, was, now, "", "", { context: CONTEXT, maxEditLength: DIFF_EDITS });
+    if (patch)
+      return patch.hunks.flatMap((h) => [
+        hunkHead(h.oldStart + from, h.oldLines, h.newStart + from, h.newLines),
+        ...h.lines.filter((l) => l !== NO_NEWLINE),
+      ]);
   }
   const a = linesOf(was), b = linesOf(now);
-  return [hunkHead(1, a.length, 1, b.length), ...a.map((l) => `-${l}`), ...b.map((l) => `+${l}`)];
+  return [hunkHead(1 + from, a.length, 1 + from, b.length), ...a.map((l) => `-${l}`), ...b.map((l) => `+${l}`)];
 }
 
 // "@@ -1,2 +1,2 @@"; an empty side starts at the line before (0 for an empty file), as unified diffs have it

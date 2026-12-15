@@ -8,9 +8,13 @@ import type * as acp from "@agentclientprotocol/sdk";
 import {
   addNote,
   applyUpdate,
+  KIND_CHARS,
+  LINE_CHARS,
   MAX_ENTRIES,
+  MAX_LIST,
   MAX_TEXT,
   newChatState,
+  STEP_DIFF_CHARS,
   turnEnded,
   turnStarted,
   type AcpChatState,
@@ -42,6 +46,7 @@ test("a new chat starts empty, starting", () => {
   assert.equal(s.stoppedWhy, null);
   assert.deepEqual(s.entries, []);
   assert.equal(s.tools.size, 0);
+  assert.equal(s.droppedTools.size, 0);
   assert.equal(s.startedAt, T0);
   assert.equal(s.lastAt, T0);
 });
@@ -82,14 +87,24 @@ test("chunks without a messageId go on the last message while nothing else came 
   assert.ok(last.kind === "reply" && last.thinking === "Anything else?" && last.text === "");
 });
 
-test("your own message isn't added to by the agent's chunks", () => {
+test("your own message isn't added to by the agent's chunks; while it works, its echo of it is dropped", () => {
   const s = fresh();
-  turnStarted(s, "hi", T0 + 5);
+  turnStarted(s, "hi there", T0 + 5);
   assert.equal(s.state, "working");
   assert.equal(s.lastAt, T0 + 5);
   assert.deepEqual(s.entries.map((e) => e.kind), ["you"]);
-  apply(s, chunk("user_message_chunk", "hi"));
-  assert.deepEqual(s.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "hi"], ["you", "hi"]]);
+  // (an agent repeating the prompt as it takes it, in pieces)
+  apply(s, chunk("user_message_chunk", "hi "), chunk("user_message_chunk", "there"));
+  assert.deepEqual(s.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "hi there"]]);
+  // more than the prompt: a message of its own, not added to yours
+  apply(s, chunk("user_message_chunk", "and more"));
+  assert.deepEqual(s.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "hi there"], ["you", "and more"]]);
+  // the same words when it isn't at work on yours (a history read back): kept
+  const idle = fresh();
+  turnStarted(idle, "hi", T0 + 1);
+  turnEnded(idle, "end_turn", null, T0 + 2);
+  apply(idle, chunk("user_message_chunk", "hi"));
+  assert.deepEqual(idle.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "hi"], ["you", "hi"]]);
 });
 
 test("a step goes pending → in_progress → completed, each update changing only what it carries", () => {
@@ -330,6 +345,16 @@ test("bounds: a dropped step leaves the tools map too", () => {
   assert.equal(s.tools.size, MAX_ENTRIES - 1);
   assert.ok(!s.tools.has("t0") && !s.tools.has("t50") && s.tools.has("t51"));
   assert.deepEqual([...s.tools.keys()].sort(), s.entries.filter((e) => e.kind === "tool").map((e) => e.id).sort());
+  // a late update for a dropped step doesn't bring it back, nameless, at the end
+  const ids = s.entries.map((e) => e.id);
+  applyUpdate(s, { sessionUpdate: "tool_call_update", toolCallId: "t0", status: "completed" }, T0 + 9000);
+  applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "t50", title: "step 50 again" }, T0 + 9001);
+  assert.deepEqual(s.entries.map((e) => e.id), ids);
+  assert.ok(!s.tools.has("t0") && !s.tools.has("t50"));
+  // (the dropped ones it remembers are bounded too: the newest MAX_ENTRIES)
+  for (let i = MAX_ENTRIES + 50; i < 2 * MAX_ENTRIES + 100; i++) applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `t${i}`, title: `step ${i}` }, T0 + i);
+  assert.equal(s.droppedTools.size, MAX_ENTRIES);
+  assert.ok(!s.droppedTools.has("t0") && s.droppedTools.has(`t${2 * MAX_ENTRIES + 100 - MAX_ENTRIES}`));
 });
 
 test("bounds: a 1 MB tool output and a long reply are cut to MAX_TEXT, ending … (cut)", () => {
@@ -348,7 +373,7 @@ test("bounds: a 1 MB tool output and a long reply are cut to MAX_TEXT, ending �
   assert.equal(r.text.length, MAX_TEXT);
   assert.ok(r.text.endsWith("… (cut)"));
   assert.equal(r.text.indexOf("… (cut)"), MAX_TEXT - "… (cut)".length);
-  // a diff's sides, and a huge raw input, too
+  // a raw input too, by its fields; a change past MAX_TEXT keeps what differs (chat.ts keptDiff: acpItems.test.ts)
   const huge = "line\n".repeat(30_000);
   apply(s, {
     sessionUpdate: "tool_call",
@@ -358,8 +383,7 @@ test("bounds: a 1 MB tool output and a long reply are cut to MAX_TEXT, ending �
     content: [{ type: "diff", path: "/home/u/proj/a.txt", oldText: huge, newText: huge + "end\n" }],
   });
   const w = s.tools.get("w")!;
-  assert.equal(w.diffs[0].oldText!.length, MAX_TEXT);
-  assert.equal(w.diffs[0].newText.length, MAX_TEXT);
+  assert.deepEqual(w.diffs, [{ path: "/home/u/proj/a.txt", oldText: "line\nline\nline\n", newText: "line\nline\nline\nend\n", from: 29_997 }]);
   const input = w.input as { path: string; content: string };
   assert.equal(input.path, "/home/u/proj/a.txt");
   assert.ok(input.content.length < MAX_TEXT && input.content.endsWith("… (cut)"));
@@ -367,4 +391,76 @@ test("bounds: a 1 MB tool output and a long reply are cut to MAX_TEXT, ending �
   const small = { command: "ls", args: ["-l"] };
   apply(s, { sessionUpdate: "tool_call", toolCallId: "s", title: "ls", rawInput: small });
   assert.equal(s.tools.get("s")!.input, small);
+});
+
+test("bounds: a text cut where a character would be split takes nothing more", () => {
+  // (the cut steps back over the emoji's first half: MAX_TEXT - 1 long, ending … (cut))
+  const s = apply(fresh(), chunk("agent_message_chunk", "y".repeat(MAX_TEXT - "… (cut)".length - 1) + "😀" + "y".repeat(100), "m"));
+  const r = s.entries[0];
+  assert.ok(r.kind === "reply");
+  assert.equal(r.text.length, MAX_TEXT - 1);
+  assert.ok(r.text.endsWith("y… (cut)"));
+  const was = r.text;
+  apply(s, chunk("agent_message_chunk", "z", "m"), chunk("agent_message_chunk", "z", "m"));
+  assert.equal(r.text, was);
+});
+
+test("bounds: names, paths, kinds and lists are cut too", () => {
+  const long = "n".repeat(MAX_TEXT * 2);
+  const many = <T>(f: (i: number) => T) => Array.from({ length: MAX_LIST + 50 }, (_, i) => f(i));
+  const s = apply(
+    fresh(),
+    { sessionUpdate: "plan", entries: many(() => ({ content: long, priority: "low" as const, status: "pending" as const })) },
+    { sessionUpdate: "available_commands_update", availableCommands: many((i) => ({ name: `c${i}${long}`, description: long, input: { hint: long } })) },
+    {
+      sessionUpdate: "config_option_update",
+      configOptions: [{
+        type: "select",
+        id: "model",
+        name: long,
+        category: long,
+        currentValue: "m0",
+        options: many((i) => ({ value: `m${i}`, name: long, description: long })),
+      }],
+    },
+    {
+      sessionUpdate: "tool_call",
+      toolCallId: "t",
+      title: "Read",
+      kind: long as acp.ToolKind,
+      locations: many(() => ({ path: long, line: 1 })),
+      content: many(() => ({ type: "diff" as const, path: long, oldText: "a\n", newText: "b\n" })),
+    },
+  );
+  assert.equal(s.plan.length, MAX_LIST);
+  assert.equal(s.plan[0].content.length, LINE_CHARS);
+  assert.equal(s.commands.length, MAX_LIST);
+  assert.deepEqual([s.commands[0].name.length, s.commands[0].description.length, s.commands[0].hint!.length], [LINE_CHARS, LINE_CHARS, LINE_CHARS]);
+  const o = s.config[0];
+  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [LINE_CHARS, KIND_CHARS, MAX_LIST]);
+  assert.deepEqual([o.options![0].value, o.options![0].name.length, o.options![0].description!.length], ["m0", LINE_CHARS, LINE_CHARS]);
+  const t = s.tools.get("t")!;
+  assert.equal(t.kind.length, KIND_CHARS);
+  assert.equal(t.locations.length, MAX_LIST);
+  assert.equal(t.locations[0].path.length, LINE_CHARS);
+  assert.equal(t.diffs.length, MAX_LIST);
+  assert.ok(t.diffs[0].path.length === LINE_CHARS && t.diffs[0].path.endsWith("… (cut)"));
+});
+
+test("bounds: a step's changes keep to STEP_DIFF_CHARS together; past it, only their paths", () => {
+  const side = (c: string) => `${c}\n`.repeat(MAX_TEXT / 2 - 10); // (just under MAX_TEXT)
+  const s = apply(fresh(), {
+    sessionUpdate: "tool_call",
+    toolCallId: "e",
+    title: "Edit 6 files",
+    content: Array.from({ length: 6 }, (_, i) => ({ type: "diff" as const, path: `/home/u/proj/f${i}.txt`, oldText: side("a"), newText: side("b") })),
+  });
+  const kept = s.tools.get("e")!.diffs;
+  assert.equal(kept.length, 6);
+  const whole = Math.floor(STEP_DIFF_CHARS / (2 * side("a").length));
+  assert.equal(whole, 2);
+  kept.slice(0, whole).forEach((d, i) => assert.deepEqual(d, { path: `/home/u/proj/f${i}.txt`, oldText: side("a"), newText: side("b") }));
+  kept.slice(whole).forEach((d, i) => assert.deepEqual(d, { path: `/home/u/proj/f${whole + i}.txt`, oldText: "", newText: "", cut: true }));
+  const chars = kept.reduce((n, d) => n + (d.oldText?.length ?? 0) + d.newText.length, 0);
+  assert.ok(chars <= STEP_DIFF_CHARS);
 });
