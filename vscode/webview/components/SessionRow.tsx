@@ -164,7 +164,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
     <RowShell tone={`${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
-      stop={stop && s.state === "working" ? { label: stop, title: stopTitle(chat), onClick: () => post({ type: "stop", chat }) } : null}>
+      stop={stop && s.state === "working" ? { label: stop, title: menu.facts.stopTitle ?? stopTitle(chat),
+                                                // (another agent's: its turn stops through its own interrupt, as its menu's Stop)
+                                                onClick: () => post(agent ? { type: "chatAct", chat, act: { act: "stop" } } : { type: "stop", chat }) } : null}>
         <div class="session-line">
           <button
             type="button"

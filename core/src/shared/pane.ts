@@ -3,9 +3,9 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { afterTurnWaits, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
+import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
 import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
-import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type Capabilities } from "../agents";
+import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
@@ -644,7 +644,7 @@ export type PaneMessage =
   | { type: "typeIn"; text: string } // a command for Claude's own panel: in its terminal, typed in or on the clipboard (commandRun "terminal")
   | { type: "openPermissions" } // /permissions: Talpy Den's Permissions tab (commandRun "page")
   | { type: "setOptions"; model?: string; effort?: string } // /model, /effort: for this chat alone (commandRun "picker"; result "options")
-  | { type: "setOption"; id: string; value: string | boolean } // another agent's setting (its configOptions' id), for this chat (result "options")
+  | { type: "setOption"; id: string; value: string | boolean; seq?: number } // another agent's setting (its configOptions' id), for this chat (result "options", its id seq)
   | { type: "replies" } // your usual replies (answered with "replies")
   | { type: "hideReply"; text: string } // a chip's Don't suggest this
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
@@ -1932,12 +1932,11 @@ export function chatAgentOf(chat: Pick<PaneChat, "profileDir" | "agent" | "agent
   if (!isAcp(id)) return CLAUDE_CHAT;
   return {
     acp: true,
-    name: oneLineName(chat?.agentName || conv?.agentName || registryIdOf(id)),
+    name: agentNameOf({ agent: id, agentName: chat?.agentName || conv?.agentName }),
     icon: agentIconSrc(chat?.agentIcon ?? conv?.agentIcon ?? null),
     can: conv?.capabilities ?? ACP_CAPABILITIES,
   };
 }
-const oneLineName = (name: string) => name.replace(/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, 60);
 // An agent's icon, only as the core gives it (a base64 SVG data URI, which an <img> draws without running anything in
 // it), else none
 export function agentIconSrc(icon: unknown): string | null {
@@ -1949,10 +1948,23 @@ export function agentTag(name: string): { tag: string; title: string } {
   return { tag: name, title: `${name}'s chat: Talpy Den runs ${name} for it and shows its replies, steps and requests here.` };
 }
 
-// The line under the box of another agent's chat: where your message goes (busy: it works, so it waits for its turn's end)
-export function agentHint(name: string, host: string, busy: boolean): string {
+// The line under the box of another agent's chat: where your message goes (at work, or waiting for your answer to what
+// it asks: once its turn ends)
+export function agentHint(name: string, host: string, state: string | undefined): string {
   const where = host ? ` (on ${hostLabel(host)})` : "";
-  return (busy ? `${name} is working: your message is sent when its turn ends.` : `Your message goes to ${name}.`) + where;
+  const said = state === "working" ? `${name} is working: your message is sent when its turn ends.`
+    : state === "waiting" ? `${name} is waiting for your answer above. A message you send now goes once its turn ends.`
+    : `Your message goes to ${name}.`;
+  return said + where;
+}
+// While it asks a permission with a No of its own (no: that choice's name), your reply picks that No, then goes as your
+// next message: the line under the box, and its send button's words
+export function agentAnswerHint(name: string, no: string, host: string): string {
+  const where = host ? ` (on ${hostLabel(host)})` : "";
+  return `${name} is asking for a permission: your message picks “${no}”, then goes to ${name} as your next message.${where}`;
+}
+export function agentAnswerSend(no: string): string {
+  return `${no} with this note`;
 }
 
 // Stop on another agent's working line: what it does now stops (its turn cancelled), the chat stays and takes your next
@@ -1962,8 +1974,10 @@ export function agentStopOf(chat: Pick<PaneChat, "state" | "atWork"> | null | un
     ? { can: true, title: agentStopTitle(name), elsewhere: "" }
     : { can: false, title: "", elsewhere: "" };
 }
-export function agentStopTitle(name: string): string {   // (its chat menu's Stop says the same)
-  return `Stop what ${name} is doing now: the chat stays and takes your next message.`;
+// (its chat menu's Stop says the same; waiting: it asks something, which is cancelled with its turn)
+export function agentStopTitle(name: string, waiting = false): string {
+  return waiting ? `Stop ${name}'s turn: what it asks is cancelled, and the chat takes your next message.`
+    : `Stop what ${name} is doing now: the chat stays and takes your next message.`;
 }
 
 // Another agent's chat settings as its pickers: a list for each "select" with choices, model first, then mode, then
@@ -1979,6 +1993,25 @@ export function optionPickers(options: readonly ChatConfigOption[] | null | unde
   const selects = all.filter((o) => o.type === "select" && !!o.options?.length).map((o, i) => ({ o, i }))
     .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o);
   return { selects, toggles: all.filter((o) => o.type === "boolean") };
+}
+
+// Another agent's settings picked on its page, by the setting's id: each shown picked till the agent answers that pick
+// (seq: the page's number for it, which the answer carries), then the agent's own value. was: the value it said as it
+// was picked
+export interface OptionPick { value: string | boolean; seq: number; was: string | boolean | undefined; answered: boolean }
+export type OptionPicks = Readonly<Record<string, OptionPick>>;
+const picksWithout = (picks: OptionPicks, ids: string[]): OptionPicks => Object.fromEntries(Object.entries(picks).filter(([id]) => !ids.includes(id)));
+// The agent's answer to a pick (said: its settings' values as it last said them): not taken, its own value at once; taken,
+// the pick shown till it says its value (at once where it said a new one already)
+export function picksAnswered(picks: OptionPicks, seq: number, ok: boolean, said: ReadonlyMap<string, unknown>): OptionPicks {
+  const id = Object.keys(picks).find((k) => picks[k].seq === seq);
+  if (id === undefined) return picks;
+  return !ok || said.get(id) !== picks[id].was ? picksWithout(picks, [id]) : { ...picks, [id]: { ...picks[id], answered: true } };
+}
+// What the agent says of its settings now: a pick it says, and one it answered, go (its own value shows)
+export function picksSaid(picks: OptionPicks, said: ReadonlyMap<string, unknown>): OptionPicks {
+  const gone = Object.keys(picks).filter((id) => picks[id].answered || said.get(id) === picks[id].value);
+  return gone.length ? picksWithout(picks, gone) : picks;
 }
 
 // Another agent's ask (answer "acp"): a button for each of its choices, in its order, by its names; a No (reject kinds)
@@ -2037,11 +2070,16 @@ function regexOf(pattern: string, flags: string): RegExp | null {
     return null;
   }
 }
+// (cheap: no backreference, no quantified group, at most 3 open-ended repeats and 3 alternatives or optional parts,
+// 4 of them in all: each alternative or optional part can double what a match that fails tries, each repeat multiply it
+// by the words' length, at most 200)
 function patternCheap(pattern: string): boolean {
   if (pattern.length > 200 || /\\[1-9k]/.test(pattern)) return false;
-  // (escapes and character classes left out: what's left is groups and repeats)
-  const bare = pattern.replace(/\\./g, "a").replace(/\[(?:[^\]\\]|\\.)*\]/g, "a");
+  // (escapes and character classes left out, and a group's own (?: (?= (?! (?<= (?<! (?<name>: what's left is groups,
+  // alternatives and repeats)
+  const bare = pattern.replace(/\\./g, "a").replace(/\[(?:[^\]\\]|\\.)*\]/g, "a").replace(/\(\?(?:[:=!]|<[=!]|<[^>]*>)/g, "(");
   if (/\)(?:[*+?]|\{\d)/.test(bare)) return false;
-  const open = bare.match(/[*+]|\{\d+,\d*\}/g) ?? [];
-  return open.length <= 3;
+  const open = (bare.match(/[*+]|\{\d+,\d*\}/g) ?? []).length;
+  const either = (bare.match(/[|?]|\{0,\d*\}/g) ?? []).length;
+  return open <= 3 && either <= 3 && open + either <= 4;
 }

@@ -5,7 +5,7 @@
 // (its Nos as Deny, with a note), and its form's questions as Claude's are.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { askChoiceFor, askChoices, formWrong, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, askChoiceFor, askChoices, formWrong, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -31,12 +31,16 @@ const ARG_ROWS = 3;
 
 // What a waiting chat asks, with Allow once / Always allow / Deny (a note);
 // Claude's questions: each with its options, Send answers / Decline (a note)
-export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
+export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
   ask: PermissionAsk;
   // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow once / Always allow / Deny… (a plan: Approve /
   // Approve, accept edits / Keep planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
-  // ask: Enter, its first allow_once; Esc, its first reject_once, at once)
-  pressed?: { key: "allow" | "always" | "deny" | "enter" | "escape"; at: number } | null;
+  // ask: Enter, its first allow_once; Esc, its first reject_once, at once. ask: the prompt it was pressed for (askKey),
+  // which only that one takes, and only while it showed: never the next prompt, nor one shown after it was pressed)
+  pressed?: { key: "allow" | "always" | "deny" | "enter" | "escape"; at: number; ask: string } | null;
+  // (Talpy Chat's tab, another agent's permission with no No of its own: Stop, its turn and what it asks cancelled)
+  onStop?: () => void;
+  stopping?: boolean;
   who?: string; // whose chat it is: Claude, or another agent's name
   // (Talpy Chat's tab: what came of the last answer; a No's note stays in its box till one went. None: it goes at once)
   answered?: { at: number; ok: boolean } | null;
@@ -51,11 +55,13 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
   const k = askKey(ask);
   const what = [ask.tool, ask.line, ask.command, ask.file].join("\n");
   const request = ask.request ?? "";
-  const shown = useRef({ k, what, request, changed: 0 });
+  // (at: when it showed, for the keys: a press before it showed was for another)
+  const shown = useRef({ k, what, request, changed: 0, at: Date.now() });
   if (shown.current.k !== k) {
     const other = what !== shown.current.what || (!!request && !!shown.current.request && request !== shown.current.request);
-    shown.current = { k, what, request, changed: other ? Date.now() : 0 };
+    shown.current = { k, what, request, changed: other ? Date.now() : 0, at: Date.now() };
   }
+  const press = pressed && pressed.ask === k && pressed.at > shown.current.at ? pressed : null;
   const since = shown.current.changed ? Date.now() - shown.current.changed : Infinity;
   const settling = since < SETTLE_MS;
   const fresh = since < FRESH_MS;
@@ -94,19 +100,21 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
   };
   // A key, as its button's click (none while the buttons wait, or where that button doesn't show)
   useEffect(() => {
-    if (!pressed || off || !canAnswer || denying) return;
+    if (!press || off || !canAnswer || denying) return;
     if (choices.length) {
-      const c = askChoiceFor(choices, pressed.key);
+      const c = askChoiceFor(choices, press.key);
       if (!c) return;
-      if (pressed.key === "deny") noteFor(c);
+      if (press.key === "deny") noteFor(c);
       else pick(c);
-    } else if (pressed.key === "enter" || pressed.key === "escape") return;
-    else if (pressed.key === "deny") noteFor(null);
-    else if (plan) onAnswer(pressed.key === "always" ? "approve-edits" : "approve", "");
+    } else if (press.key === "enter" || press.key === "escape") return;
+    else if (press.key === "deny") noteFor(null);
+    else if (plan) onAnswer(press.key === "always" ? "approve-edits" : "approve", "");
     else if (questions.length) return;
-    else if (pressed.key === "allow") onAnswer("allow", "");
+    else if (press.key === "allow") onAnswer("allow", "");
     else if (ask.always) onAnswer("always", "");
-  }, [pressed?.at]);
+  }, [press?.at]);
+  // (another agent's permission with no No of its own: its way out, Stop)
+  const stopOnly = !!onStop && choices.length > 0 && !choices.some((c) => c.no);
   // (its note stays till its answer went: one that didn't can be sent again)
   const noteOut = useRef(false);
   const noteGone = () => {
@@ -166,7 +174,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
           compact={compact}
           onSend={(answers) => onAnswer("answer", "", answers)}
           onDecline={() => noteFor(null)}
-          sendKey={pressed && pressed.key === "allow" && !off && canAnswer && !denying ? pressed.at : 0}
+          sendKey={press && press.key === "allow" && !off && canAnswer && !denying ? press.at : 0}
         />
       ) : null}
       {canAnswer && !denying && choices.length ? (
@@ -178,6 +186,11 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
               {c.no ? `${c.label}…` : c.label}
             </button>
           ))}
+          {stopOnly ? (
+            <button type="button" class="btn secondary" disabled={stopping} title={agentStopTitle(who, true)} onClick={onStop}>
+              <Icon name={I.stopTurn} />{stopping ? "Stopping…" : "Stop"}
+            </button>
+          ) : null}
         </div>
       ) : null}
       {canAnswer && !denying && !questions.length && !plan && !choices.length ? (

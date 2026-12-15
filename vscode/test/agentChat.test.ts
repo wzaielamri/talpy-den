@@ -7,8 +7,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
-import { agentHint, agentIconSrc, agentStopOf, agentTag, answerHint, askChoiceFor, askChoices, boxAfterAnswer, chatAgentOf, formWrong, optionPickers,
-         replyAnswers, routeHint, type ChatConfigOption } from "../../core/src/shared/pane";
+import { agentNameOf } from "../../core/src/shared/model";
+import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, askChoiceFor, askChoices, boxAfterAnswer,
+         chatAgentOf, formWrong, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption, type OptionPicks } from "../../core/src/shared/pane";
 import type { PermissionAsk } from "../../core/src/shared/types";
 
 const ICON = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString("base64");
@@ -26,6 +27,10 @@ test("whose chat it is: an agent's name, icon and capabilities; Claude's otherwi
   assert.equal(chatAgentOf(null).acp, false);
   // (its name one line; an icon only as a base64 SVG data URI)
   assert.equal(chatAgentOf({ profileDir: "acp:x", agentName: "Bad\n‮Name" }).name, "Bad Name");
+  // (the dashboard's and the core's name of it, the same one line)
+  assert.equal(agentNameOf({ agent: "acp:x", agentName: "Bad\n‮Name" }), "Bad Name");
+  assert.equal(agentNameOf({ agent: "acp:x", agentName: "x".repeat(90) }).length, 60);
+  assert.equal(agentNameOf({}), "Claude");
   for (const bad of ["javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "data:image/svg+xml,<svg onload=alert(1)>", 'data:image/svg+xml;base64,AA" onerror="x'])
     assert.equal(agentIconSrc(bad), null, bad);
   assert.equal(agentIconSrc(ICON), ICON);
@@ -33,11 +38,19 @@ test("whose chat it is: an agent's name, icon and capabilities; Claude's otherwi
 
 test("an agent's words: its tag, the line under the box, Stop and the answer hint name it", () => {
   assert.deepEqual(agentTag("Gemini CLI").tag, "Gemini CLI");
-  assert.equal(agentHint("Gemini CLI", "", false), "Your message goes to Gemini CLI.");
-  assert.equal(agentHint("Gemini CLI", "lab", true), "Gemini CLI is working: your message is sent when its turn ends. (on lab)");
+  assert.equal(agentHint("Gemini CLI", "", "idle"), "Your message goes to Gemini CLI.");
+  assert.equal(agentHint("Gemini CLI", "lab", "working"), "Gemini CLI is working: your message is sent when its turn ends. (on lab)");
+  // (it waits for you: what it asks, above; never "working")
+  assert.equal(agentHint("Gemini CLI", "", "waiting"), "Gemini CLI is waiting for your answer above. A message you send now goes once its turn ends.");
   assert.deepEqual(agentStopOf({ state: "working", atWork: true }, "Gemini CLI"),
                    { can: true, title: "Stop what Gemini CLI is doing now: the chat stays and takes your next message.", elsewhere: "" });
   assert.equal(agentStopOf({ state: "waiting", atWork: false }, "Gemini CLI").can, false);
+  assert.equal(agentStopTitle("Gemini CLI", true), "Stop Gemini CLI's turn: what it asks is cancelled, and the chat takes your next message.");
+  // (your reply while it asks with a No of its own: that No, by its own name, then your words as your next message)
+  assert.equal(agentAnswerHint("Gemini CLI", "Reject", ""),
+               "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
+  assert.match(agentAnswerHint("Gemini CLI", "Reject", "lab"), /next message\. \(on lab\)$/);
+  assert.equal(agentAnswerSend("Reject"), "Reject with this note");
   assert.match(answerHint("deny", "Gemini CLI"), /goes to Gemini CLI with the No/);
   assert.equal(routeHint("background", true, "bg", "", "deny"), answerHint("deny"), "Claude's as it was");
 });
@@ -61,6 +74,25 @@ const agentAsk = (o: Partial<PermissionAsk> = {}): PermissionAsk => ({
   options: [{ id: "once", label: "Allow", kind: "allow_once" }, { id: "always", label: "Always allow npm", kind: "allow_always" },
             { id: "no", label: "Reject", kind: "reject_once" }, { id: "never", label: "Never", kind: "reject_always" }],
   ...o,
+});
+
+test("an agent's settings picked: each shown picked till the agent answers that pick, then its own value", () => {
+  const said = (v: Record<string, string | boolean>) => new Map(Object.entries(v));
+  let picks: OptionPicks = {};
+  picks = { ...picks, model: { value: "pro", seq: 1, was: "flash", answered: false }, sandbox: { value: false, seq: 2, was: true, answered: false } };
+  // (the agent says its model is the one picked: that pick goes, its switch's waits for its own answer)
+  picks = picksSaid(picks, said({ model: "pro", sandbox: true }));
+  assert.deepEqual(Object.keys(picks), ["sandbox"]);
+  // (taken, and the agent hasn't said it yet: shown till it does; then its value, whatever it is)
+  picks = picksAnswered(picks, 2, true, said({ model: "pro", sandbox: true }));
+  assert.equal(picks.sandbox.answered, true);
+  assert.deepEqual(picksSaid(picks, said({ model: "pro", sandbox: true })), {});
+  // (not taken: the agent's value again at once; an answer to no pick shown changes nothing)
+  const one: OptionPicks = { model: { value: "pro", seq: 3, was: "flash", answered: false } };
+  assert.deepEqual(picksAnswered(one, 3, false, said({ model: "flash" })), {});
+  assert.equal(picksAnswered(one, 9, true, said({ model: "flash" })), one);
+  // (taken, and it said another value already: that value)
+  assert.deepEqual(picksAnswered(one, 3, true, said({ model: "flash-lite" })), {});
 });
 
 test("an agent's ask: a button per choice in its order, its Nos as Deny; Enter, Esc and Alt keys pick their kind", () => {
@@ -112,6 +144,15 @@ test("a form field's pattern: checked before it's sent, said in plain words; one
   for (const slow of ["^(a+)+$", "(.*a){12}", "^(\\w|\\w)*$", "(a)\\1", ".*.*.*.*x", "a{1,}b{2,}c*d+"])
     assert.equal(formWrong({ question: "Slow", pattern: slow }, "a".repeat(40) + "!"), null, slow);
   assert.equal(formWrong({ question: "Long", pattern: "^x$" }, "y".repeat(201)), null);
+  // (alternatives and optional parts each double what a failed match tries: past a few, not checked here)
+  const started = Date.now();
+  const doubling = "^" + "(?:a|a)".repeat(26) + "c";
+  assert.equal(formWrong({ question: "Branches", pattern: doubling }, "a".repeat(26) + "b"), null);
+  assert.equal(formWrong({ question: "Optional", pattern: "^" + "a?".repeat(26) + "a".repeat(26) + "$" }, "a".repeat(26) + "b"), null);
+  assert.ok(Date.now() - started < 50, "nothing slow ran");
+  // (a few still are: a branch name's)
+  assert.equal(formWrong({ question: "Branch", pattern: "^(?:feat|fix|chore)/[a-z0-9-]+$" }, "fix/week-53"), null);
+  assert.equal(formWrong({ question: "Branch", pattern: "^(?:feat|fix|chore)/[a-z0-9-]+$" }, "main"), "\"Branch\" must match the pattern ^(?:feat|fix|chore)/[a-z0-9-]+$");
 });
 
 test("the page draws no HTML from a string: no innerHTML nor dangerouslySetInnerHTML in vscode/webview", () => {

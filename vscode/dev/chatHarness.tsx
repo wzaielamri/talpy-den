@@ -211,7 +211,8 @@ const items: PaneItem[] = [
 ];
 
 // ?agent=acp:gemini: another coding agent's chat (Gemini CLI's, as the core's agents' host reads it: agents/acp/read.ts):
-// at work, asking a permission with four choices of its own (&ask=form: a form of its own instead; &ask=none: nothing),
+// at work, asking a permission with four choices of its own (&ask=form: a form of its own instead; &ask=allowonly: a
+// permission with no No of its own, only its Stop; &ask=none: nothing),
 // its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
 // mode and a switch of its own as pickers (&pictures=1: it takes pictures)
 const agentId = params.get("agent") as AgentId | null;
@@ -232,7 +233,7 @@ if (agentId) {
                     { question: "Open a pull request?", header: "Pull request", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: "Yes", required: false }] }
     : { tool: "execute", line: "npm test -- parser", key: "ask-1", command: "npm test -- parser", file: "", diff: [], always: "", request: "ask-1", toolUse: "tool/t9", answer: "acp" as const,
         options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
-                  { id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }] };
+                  ...(asks === "allowonly" ? [] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] };
   Object.assign(chat, {
     profileDir: agentId, agent: agentId, agentName, agentIcon, profile: agentName, state: permission ? "waiting" : "working",
     stateText: permission ? "Needs input · 1m" : "Working · 6m", stateShort: permission ? "Needs input" : "Working", route: "background", canMove: false,
@@ -455,6 +456,7 @@ if (params.get("chipmenu") === "1")
     last.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom + 2 }));
   }, 400);
 
+let nextAsked = false;   // (?next=1: the next prompt asked once)
 window.addEventListener("harness-post", (e: Event) => {
   const m = (e as CustomEvent).detail as { type: string };
   if (m.type === "ready") {
@@ -514,9 +516,18 @@ window.addEventListener("harness-post", (e: Event) => {
     const o = m as unknown as { id: string; value: string | boolean };
     agentOptions = agentOptions!.map((x) => (x.id === o.id ? { ...x, value: o.value } : x));
     setTimeout(() => send({ type: "result", kind: "options", ok: true, message: "" }), 200);
-  } else if (m.type === "answer" && agentId) {
-    setTimeout(() => send({ type: "result", kind: "answer", ok: params.get("answer") !== "fail",
-                            message: params.get("answer") === "fail" ? "Gemini CLI isn't asking that any more" : "" }), 300);
+  } else if (m.type === "answer" && (agentId || params.get("next") === "1")) {
+    const fail = params.get("answer") === "fail";
+    setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? `${agentId ? agentName : "Claude"} isn't asking that any more` : "" }), 300);
+    // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
+    // answers the next)
+    if (!fail && params.get("next") === "1" && !nextAsked && chat.permission) {
+      nextAsked = true;
+      const next = { ...chat.permission, tool: agentId ? "execute" : "Bash", line: agentId ? "rm -rf build" : "Bash: rm -rf build", command: "rm -rf build",
+                     file: "", diff: [], request: "ask-next", key: "ask-next", toolUse: null };
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), 350);
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), 900);
+    }
   } else if (m.type === "complete") {
     send({ type: "offers", offers: {
       commands: [{ name: "/compact", about: "Free up context by summarizing the conversation so far", kind: "Claude", run: "here" },

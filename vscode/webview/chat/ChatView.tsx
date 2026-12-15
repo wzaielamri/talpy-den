@@ -27,10 +27,11 @@ import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { agentOf, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
-import { agentHint, agentStopOf, agentTag, answerHint, askChoices, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, type ChatConfigOption } from "../../../core/src/shared/pane";
+import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, picksAnswered, picksSaid,
+         type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
-import { AskBox } from "../components/AskBox";
+import { AskBox, askKey as askKeyOf } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { CardSummary } from "../area/CardSummary";
 import { GoneNote } from "../components/GoneNote";
@@ -56,7 +57,7 @@ import { Markdown } from "../util/markdown";
 import { ribbonCss } from "../util/ribbons";
 import { shell, titleBar } from "../util/shell";
 import { FieldHold, ViewSeen } from "../util/unseen";
-import { words } from "../util/words";
+import { fillAgent, words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
 import { type ChatChannel, clearFindMarks, setFindMarks, useViewScope, type ViewPlace } from "./scope";
@@ -86,12 +87,6 @@ function agentSaidOf(was: AgentSaid, a: Conversation): AgentSaid {
   const same = was.agent === now.agent && was.agentName === now.agentName && was.agentIcon === now.agentIcon && was.closed === now.closed
     && JSON.stringify([was.capabilities, was.configOptions]) === JSON.stringify([now.capabilities, now.configOptions]);
   return same ? was : now;
-}
-
-// Another agent's reply box: its name where Claude's says Claude; a file alone where it takes no pictures
-function agentPlaceholder(claudes: string, who: string, pictures: boolean): string {
-  const said = claudes.replace("Reply to Claude…", `Reply to ${who}…`);
-  return pictures ? said : said.replace("Ctrl+V or drop", "drop").replace(": a picture or a file too", ": a file too");
 }
 
 // In the app (no VS Code to bind them), the keys VS Code's commands give a chat tab (keys.mjs's commands: package.json
@@ -352,7 +347,22 @@ const TILE_WHAT: Record<string, string> = {
   chats: "The next tile of the chat area, in order (with Shift: the one before)",
   close: "Close the tile",
 };
-function KeysHelp({ onClose, place }: { onClose: () => void; place: ViewPlace }) {
+// Another agent's chat (agent: its name and what it can do): none of Claude Code's own keys (suggested replies, the grey
+// rest of a usual reply, Send now's 5 s wait, a background send, bookmarks, its window), a picture's paste only where
+// it takes pictures, Claude's name its; and the keys of its own choices when it asks
+const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
+const AGENT_KEY_WHAT: Record<string, string> = {
+  allow: "Its first allow-once choice (questions: Send answers)",
+  always: "Its first always-allow choice",
+  deny: "Its first reject-once choice, with a note (questions: Decline…)",
+};
+const AGENT_ASK_KEYS: [string, string][] = [
+  ["Enter", "Its first allow-once choice, outside the box"],
+  ["Esc", "Its first reject-once choice, outside the box"],
+];
+function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place: ViewPlace; agent?: { who: string; pictures: boolean } | null }) {
+  const shows = (id: string) => !agent || !(AGENT_NO_KEYS.has(id) || (id === "paste" && !agent.pictures));
+  const whatOf = (id: string, what: string) => (agent ? AGENT_KEY_WHAT[id] ?? what.replace(/\bClaude\b/g, agent.who) : what);
   return (
     <div class="pane-keys-at" onClick={onClose}>
       <div class="pane-keys" role="dialog" aria-label="Talpy Chat's keys" onClick={(e) => e.stopPropagation()}>
@@ -364,12 +374,18 @@ function KeysHelp({ onClose, place }: { onClose: () => void; place: ViewPlace })
           {KEY_GROUPS.map((g) => (
             <Fragment key={g}>
               <div class="pane-keys-group">{g}</div>
-              {KEYS.filter((k) => k.group === g && keyText(k.id, shell)).map((k) => (
+              {KEYS.filter((k) => k.group === g && keyText(k.id, shell) && shows(k.id)).map((k) => (
                 <Fragment key={k.id}>
                   <dt><kbd>{keyText(k.id, shell, MAC)}</kbd></dt>
-                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || k.what}</dd>
+                  <dd>{(place === "tile" && TILE_WHAT[k.id]) || whatOf(k.id, k.what)}</dd>
                 </Fragment>
               ))}
+              {agent && g === "Answering" ? AGENT_ASK_KEYS.map(([key, what]) => (
+                <Fragment key={key}>
+                  <dt><kbd>{key}</kbd></dt>
+                  <dd>{what}</dd>
+                </Fragment>
+              )) : null}
             </Fragment>
           ))}
         </dl>
@@ -463,7 +479,7 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
   const used = contextUsed(ctx);
   if (plain)
     return (
-      <span class={`pane-ctx lvl-${contextLevel(ctx)}`} title={`${contextText(ctx)}\n${formatTokens(ctx.used)} of its ${formatTokens(ctx.window)} tokens of context are used.`}>
+      <span class={`pane-ctx pane-ctx-plain lvl-${contextLevel(ctx)}`} title={`${contextText(ctx)}\n${formatTokens(ctx.used)} of its ${formatTokens(ctx.window)} tokens of context are used.`}>
         <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
         {contextText(ctx)}
       </span>
@@ -726,16 +742,16 @@ function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>
 
 // Another agent's own settings for this chat (its configOptions; the ⚙ line a new chat's has, in the same place): a list
 // for each of its choices, its model first, then its mode, how hard it thinks, then the others, by its own names; a
-// switch for each of its yes/no ones. A pick goes to the agent at once (setOption), shown picked till it says otherwise
+// switch for each of its yes/no ones. A pick goes to the agent at once (setOption), shown picked till it answers it
 function AgentOptions({ options, who, picked, onPick }: {
-  options: ChatConfigOption[]; who: string; picked: Readonly<Record<string, string | boolean>>; onPick: (o: ChatConfigOption, value: string | boolean) => void;
+  options: ChatConfigOption[]; who: string; picked: OptionPicks; onPick: (o: ChatConfigOption, value: string | boolean) => void;
 }) {
   const { selects, toggles } = useMemo(() => optionPickers(options), [options]);
   return (
     <div class="pane-options pane-agent-options" role="group" aria-label={`${who}'s settings for this chat`}>
       <Icon name={I.settings} />
       {selects.map((o) => {
-        const value = String(picked[o.id] ?? o.value);
+        const value = String(picked[o.id]?.value ?? o.value);
         const choices = o.options ?? [];
         return (
           <select key={o.id} class="pane-option" aria-label={o.name} title={`${o.name}\n${who}'s own setting, for this chat`} value={value}
@@ -747,7 +763,7 @@ function AgentOptions({ options, who, picked, onPick }: {
       })}
       {toggles.map((o) => (
         <label key={o.id} class="pane-option-switch" title={`${o.name}\n${who}'s own setting, for this chat`}>
-          <input type="checkbox" checked={(picked[o.id] ?? o.value) === true} onChange={(e) => onPick(o, (e.currentTarget as HTMLInputElement).checked)} />
+          <input type="checkbox" checked={(picked[o.id]?.value ?? o.value) === true} onChange={(e) => onPick(o, (e.currentTarget as HTMLInputElement).checked)} />
           {o.name}
         </label>
       ))}
@@ -785,19 +801,20 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const whoNow = useRef(who);   // (for what's made once: the name now)
   whoNow.current = who;
   const can = agent.can;
-  // (its own settings, picked: shown so till the agent says it's set, or the pick failed)
-  const [optionsPicked, setOptionsPicked] = useState<Readonly<Record<string, string | boolean>>>({});
-  const optionPick = useRef<string | null>(null);
+  const canNow = useRef(can);
+  canNow.current = can;
+  // (its own settings, picked: each shown so till the agent answers that pick, then what the agent says: picksAnswered)
+  const [optionsPicked, setOptionsPicked] = useState<OptionPicks>({});
+  const optionSeq = useRef(0);
+  const saidOptions = useRef<ReadonlyMap<string, unknown>>(new Map());   // (for its answers' handler, made once)
+  saidOptions.current = useMemo(() => new Map((agentSaid.configOptions ?? []).map((o) => [o.id, o.value])), [agentSaid]);
   const pickOption = (o: ChatConfigOption, value: string | boolean) => {
-    optionPick.current = o.id;
-    setOptionsPicked((was) => ({ ...was, [o.id]: value }));
-    post({ type: "setOption", id: o.id, value });
+    const seq = ++optionSeq.current;
+    const was = saidOptions.current.get(o.id) as string | boolean | undefined;
+    setOptionsPicked((picks) => ({ ...picks, [o.id]: { value, seq, was, answered: false } }));
+    post({ type: "setOption", id: o.id, value, seq });
   };
-  useEffect(() => {
-    const said = new Map((agentSaid.configOptions ?? []).map((o) => [o.id, o.value]));
-    setOptionsPicked((was) => (Object.keys(was).some((id) => said.get(id) === was[id])
-      ? Object.fromEntries(Object.entries(was).filter(([id, v]) => said.get(id) !== v)) : was));
-  }, [agentSaid]);
+  useEffect(() => setOptionsPicked((picks) => picksSaid(picks, saidOptions.current)), [agentSaid]);
   const [items, setItems] = useState<PaneItem[]>([]);
   const [more, setMore] = useState(false);
   // (the past view: the items around a message further back, its key and whether there are newer ones before the
@@ -840,7 +857,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     open[key] ?? (allOpen || !firstRead.current || key === firstRead.current.last || (at ?? 0) > firstRead.current.at);
   const [text, setText] = useState(kept?.draft ?? "");
   const [askHow, setAskHow] = useState<boolean | "panel">(false);   // (asked how it goes: true, a terminal that takes no text; "panel", a chat that isn't open, last open in VS Code's Claude panel)
-  const [info, setInfo] = useState<{ ok: boolean; message: string } | null>(null);
+  // (warn: it went, but something didn't: the caution colour)
+  const [info, setInfo] = useState<{ ok: boolean; message: string; warn?: boolean } | null>(null);
   const [answering, setAnswering] = useState(0);
   const [stopping, setStopping] = useState(false); // (Stop clicked: "Stopping…" till its turn ends, it says why not, or 15 s)
   const [rcAsking, setRcAsking] = useState(false); // (Remote Control on or off asked: its button waits for the answer)
@@ -1509,6 +1527,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setSaving((n) => Math.max(0, n - 1));
         if (!m.path) {
           if (m.error) setInfo({ ok: false, message: m.error });
+        } else if (!canNow.current.pictures) {   // (a picture picked for an agent that takes none: not put in)
+          setInfo({ ok: false, message: `${whoNow.current} doesn't take pictures` });
         } else if (p) {
           if (p.url) setThumbs((t) => ({ ...t, [m.path]: p.url }));
           setText((t) => {
@@ -1719,7 +1739,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           if (m.ask) setAskHow(m.ask);
           // (warn: it went, but the line says what's wrong: no permission hook for it, say; tell: it went, and the
           // line says how: a copy the tab follows now, a chat taken over from its Claude Code panel)
-          if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message } : null);
+          if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message, warn: m.ok && !!m.warn } : null);
           if (holdsSends.current === id) {   // (a copy or takeover on its way: the box sends again now)
             holdsSends.current = 0;
             sendingNow.current = false;
@@ -1745,11 +1765,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           if (p) setChatOptions((was) => withPick(was, p.kind, p.value, m.how ?? ""));   // (marked at once: what it uses now)
         }
         if (m.kind === "options") picking.current = null;
-        if (m.kind === "options" && optionPick.current) {   // (another agent's setting not taken: its picker shows what it is)
-          const id = optionPick.current;
-          optionPick.current = null;
-          if (!m.ok) setOptionsPicked((was) => Object.fromEntries(Object.entries(was).filter(([k]) => k !== id)));
-        }
+        if (m.kind === "options" && typeof m.id === "number")   // (another agent's answer to a pick of its settings)
+          setOptionsPicked((picks) => picksAnswered(picks, m.id!, m.ok, saidOptions.current));
         if ((m.kind === "send" || m.kind === "later") && m.ok) {
           setText("");
           setAskHow(false);
@@ -1758,7 +1775,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setCommitOpen(false);
           setCommitEdited(false);
         }
-        setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message } : null);
+        setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message, warn: m.ok && m.kind === "answer" && !!m.warn } : null);
       }
     };
     const unlisten = channel.listen(onMessage);
@@ -2041,8 +2058,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       post({ type: "send", text: typed, how, afterTurn });
       return;
     }
-    // (Claude at work: it waits a moment, queued, to be taken back, as ↑ does in Claude's terminal)
-    const holds = !!chat?.atWork && !now;
+    // (Claude at work: it waits a moment, queued, to be taken back, as ↑ does in Claude's terminal; another agent takes
+    // nothing during its turn: its own line says it's sent when the turn ends, with Cancel)
+    const holds = !acp && !!chat?.atWork && !now;
     // (one open in VS Code's Claude panel, a copy or takeover on its way: nothing else is sent till it went, as the
     // next would go to the chat it was, not the copy the tab follows then, and Enter would take the panel over)
     const swaps = !holds && route === "vscode" && (how === "background" || how === "takeover");
@@ -2308,7 +2326,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
 
   // The ? list of Talpy Chat's keys; Alt+Y / Alt+A / Alt+N for what it asks (AskBox does it, as a click)
   const [help, setHelp] = useState(false);
-  const [askKey, setAskKey] = useState<{ key: "allow" | "always" | "deny" | "enter" | "escape"; at: number } | null>(null);
+  // (ask: the prompt the key was pressed for: only that one takes it, AskBox)
+  const [askKey, setAskKey] = useState<{ key: "allow" | "always" | "deny" | "enter" | "escape"; at: number; ask: string } | null>(null);
   // (what came of the last answer: the prompt's note box keeps its words till one went)
   const [answered, setAnswered] = useState<{ at: number; ok: boolean } | null>(null);
   const [ghostOff, setGhostOff] = useState<string | null>(null);   // (Esc on the grey completion: none for that text)
@@ -2332,6 +2351,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // it works there, copied for the panel)
   const enterHow: SendHow = inPanel && !chat?.busy ? "takeover" : "enter";
   const asks = replyAnswers(chat);
+  // (another agent's permission with a No of its own: your reply picks that No, by its own name, then goes as your next
+  // message; the box's button, the line under it and the prompt's note row say that name)
+  const agentNo = acp && asks === "deny" ? (askChoiceFor(askChoices(chat?.permission), "deny")?.label ?? "") : "";
   // (a command in the box: where it runs, commandRun; its line under the box and the Send button say so)
   const ran = asks ? null : commandRun(text, offers, chat);
   const elsewhere = ran && ran.run !== "here" ? ran.run : "";
@@ -2745,7 +2767,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const rowActs = useMemo(() => rowActsOf(rowDo), [scope]);
   const steps = useMemo(() => {
     const out: ComponentChildren[] = [];
-    const page: RowPage = { open, allOpen, whole, asking, going, split, local: config.local, answering: answeringFor, now: held ? now : 0, who, agent: acp };
+    const page: RowPage = { open, allOpen, whole, asking, going, split, local: config.local, answering: answeringFor, now: held ? now : 0, who };
     const onSteps = tab === "steps";
     shownItems.forEach((it, i) => {
       const item = rowShown(it, onSteps, answeringFor)
@@ -2914,7 +2936,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       case "allow":
       case "always":
       case "deny":
-        if (chat?.permission) setAskKey({ key: k, at: Date.now() });
+        if (chat?.permission && conversation) setAskKey({ key: k, at: Date.now(), ask: askKeyOf(chat.permission) });
         return;
       case "promptUp":
       case "promptDown":
@@ -3178,8 +3200,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   askingNow.current = !!chat?.permission;
   // (another agent's permission, its choices showing: Enter picks its first allow_once, Esc its first reject_once, as
   // in its own terminal; not from a field, where they're the field's)
-  const agentAskNow = useRef(false);
-  agentAskNow.current = acp && askChoices(chat?.permission).length > 0 && answering === 0;
+  const agentAskNow = useRef("");   // (the prompt's askKey, while its choices show on the Chat or Steps tab)
+  agentAskNow.current = conversation && acp && chat?.permission && askChoices(chat.permission).length > 0 && answering === 0 ? askKeyOf(chat.permission) : "";
   // (a view's keys act only while it has the keyboard: the chat page's always, a tile while the focus or the last
   // press went into it, scope.ts)
   useEffect(() => {
@@ -3194,7 +3216,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         } else if (agentAskNow.current && !e.isComposing && !inField(e.target)) {
           e.preventDefault();
           e.stopPropagation();
-          setAskKey({ key: "escape", at: Date.now() });
+          setAskKey({ key: "escape", at: Date.now(), ask: agentAskNow.current });
         }
         return;
       }
@@ -3202,7 +3224,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           && !(e.target as HTMLElement | null)?.closest?.("button, a, [role=menuitem], [role=tab]")) {
         e.preventDefault();
         e.stopPropagation();
-        setAskKey({ key: "enter", at: Date.now() });
+        setAskKey({ key: "enter", at: Date.now(), ask: agentAskNow.current });
         return;
       }
       // Ctrl+A outside a field: the whole conversation, as the right-click menu's Select all (not the
@@ -3309,9 +3331,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       class="pane-reply"
       rows={card ? 2 : 3}
       ref={reply}
-      placeholder={chat?.permission && !asks ? "It's asking you something: answer that first"
+      placeholder={chat?.permission && !asks && !acp ? "It's asking you something: answer that first"
         : chat?.fresh && !starting ? words(shell).newChatPlaceholder
-        : acp ? agentPlaceholder(words(shell).replyPlaceholder, who, can.pictures)
+        : acp ? fillAgent(words(shell)[can.pictures ? "agentReplyPlaceholder" : "agentReplyPlaceholderFiles"], who)
         : words(shell).replyPlaceholder}
       value={text}
       onInput={(e) => {
@@ -3408,9 +3430,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       ))}
     </div>
   ) : null;
+  // (another agent's: a file is named in your message for it to read, a picture goes in where it takes pictures)
   const attachButton = (
     <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
-      title={chat?.host ? `Attach pictures (copied to ${chat.host})` : words(shell).attachTip}
+      title={chat?.host ? `Attach pictures (copied to ${chat.host})`
+        : acp ? fillAgent(words(shell)[can.pictures ? "agentAttachTip" : "agentAttachTipFiles"], who) : words(shell).attachTip}
       onClick={() => post({ type: "pickFiles" })} />
   );
   // (its send buttons: Copy and open its terminal for a terminal that takes no text, Open in its Claude Code panel for
@@ -3459,7 +3483,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         : inPanel && !asks ? keyed("Stops Claude in its Claude Code panel, as its Stop button does, and continues this same "
         + "chat here, in the background. The panel can continue it once this background chat is stopped (its ⋯ menu: Stop this background chat…).", "sendBackground")
         : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
-        : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while ${who} works)` : "Enter"}
+        : chat?.atWork && !asks ? (acp ? `Send (Enter): it goes once ${who}'s turn ends` : `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while ${who} works)`)
+        : "Enter"}
       disabled={!text.trim() || sending || elsewhere === "off" || (goesOn && !!chat?.busy && !elsewhere)
                 || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
       onClick={() => send(goesOn && !elsewhere ? goesHow : "auto", false)}
@@ -3468,7 +3493,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         : elsewhere === "terminal" ? <><Icon name={I.terminal} />Open in a terminal</>
         : elsewhere === "page" ? <><Icon name={I.permissions} />Open Permissions</>
         : elsewhere === "picker" ? <><Icon name={I.send} />{ran?.arg ? "Set for this chat" : "List them"}</>
-        : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{REPLY_ANSWERS[asks].send}</>
+        : asks ? <><Icon name={asks === "plan" ? I.edit : asks === "question" ? I.send : I.deny} tone={asks === "deny" || asks === "decline" ? T.deny : undefined} />{agentNo ? agentAnswerSend(agentNo) : REPLY_ANSWERS[asks].send}</>
         : <><Icon name={I.send} />{sending ? "Sending…" : panel ? "Go on in Talpy Chat" : inPanel ? "Take over here" : terminal ? "Send, go on in the background" : chat?.fresh && !starting ? "Start" : "Send"}</>}
     </button>
     </>
@@ -3609,14 +3634,14 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       <AgentChatOpen.Provider value={agentOpener}>
       <div class="chat-view card" ref={root} data-chat-view={scope.id} tabIndex={-1}>
         <div class={"pane pane-card" + (column ? "" : " pane-fill")} style={textStyle}>
-          {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
+          {help ? <KeysHelp onClose={() => setHelp(false)} place={place} agent={acp ? { who, pictures: can.pictures } : null} /> : null}
           {row}
           {goneNote}
           <CardSummary items={items} chat={chat} />
           {/* (its machine out of reach: the tag its window's header has) */}
           {chat?.host && chat.watchTrouble ? <Tag text={chat.host} caution
             title={`This chat runs on the SSH host ${chat.host}.\n\nWhat it asks shows at its next check: Talpy Den can't watch ${chat.host} right now (${chat.watchTrouble === "check" ? "it couldn't be reached" : chat.watchTrouble}).`} /> : null}
-          {info ? <div class={info.ok ? "pane-info" : "pane-info bad"}>{info.message}</div> : null}
+          {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
           {offersList}
           {editPopup}
           {replyBox}
@@ -3676,7 +3701,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </div>
         </div>
       ) : null}
-      {help ? <KeysHelp onClose={() => setHelp(false)} place={place} /> : null}
+      {help ? <KeysHelp onClose={() => setHelp(false)} place={place} agent={acp ? { who, pictures: can.pictures } : null} /> : null}
       <div class="pane-folder">
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(acp ? agentTag(who)
           : whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}
@@ -3751,7 +3776,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </button>
         ) : null}
       </div>
-      {info ? <div class={info.ok ? "pane-info" : "pane-info bad"}>{info.message}</div> : null}
+      {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
       {goneNote}
 
       {conversation ? (
@@ -3897,7 +3922,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <div class="pane-away-recap-text"><strong>{RECAP_HEAD}</strong> {awayRecap(away, claudeRecap, items, recapBefore)}</div>
           ) : null}
           {chat?.permission ? <AskBox ask={chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
-            onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined} /> : null}
+            onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}
+            onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /> : null}
           {chat?.queued ? (
             <div class="pane-queued">
               {/* (its background service refused it while the chat ran something in the background: tried again
@@ -4015,7 +4041,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           <div class="pane-hint">{(chat ? commandHint(ran, chat.route, chat.host, chatOptions) : null)
             ?? (chat?.fresh || starting ? newChatHint(chat?.fresh ?? { account: "", folder: "", plan: "", model: "", effort: "", mode: "" }, starting)
-            : chat && acp ? (asks ? answerHint(asks, who) : agentHint(who, chat.host, !!chat.busy))
+            : chat && acp ? (agentNo ? agentAnswerHint(who, agentNo, chat.host) : agentHint(who, chat.host, chat.state))
             : chat ? routeHint(chat.route, chat.state !== "done" || !!chat.busy, chat.where === "background" ? "bg" : "", chat.host, asks, !!chat.busy) : "")}</div>
           <div class="pane-buttons">
             {/* (icons, as in the widget; what dictation is doing shows beside the microphone) */}
@@ -4033,7 +4059,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             {dictating === "recording" ? (
               <IconButton icon={I.cancel} tone={T.cancel} label="Stop, don't write it down" onClick={() => post({ type: "dictate", action: "cancel" })} />
             ) : null}
-            {can.pictures ? attachButton : null}
+            {can.pictures || !chat?.host ? attachButton : null}
             {can.pictures ? <IconButton icon={I.screenshot} class="pane-shot" label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
               onClick={screenshot} /> : null}
             {sendButtons}
@@ -4057,7 +4083,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                   {tests ? <TestsTag tests={tests} /> : null}
                   {/* (every file side by side in VS Code's changes view, as the dashboard's ±N did; a host's or a
                       container's chat: in VS Code connected to it, its files there, as each file's Diff) */}
-                  {can.undo ? (
+                  {can.reviewActs ? (
                     <button type="button" class="btn secondary small"
                       title={"Every file as it was before the chat and now, side by side, in VS Code's changes view" + (config.local ? "" : REMOTE_DIFF_TIP)}
                       onClick={() => post({ type: "diff", path: "*" })}>
@@ -4082,7 +4108,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                       {f.added !== null ? <span class="add mono">+{f.added}</span> : null}
                       {f.removed !== null ? <span class="del mono">−{f.removed}</span> : null}
                       {f.binary || f.unknown ? <span class="muted small">{f.binary ? "binary" : "no earlier version kept"}</span> : null}
-                      {!f.unknown && can.undo ? (
+                      {!f.unknown && can.reviewActs ? (
                         <button type="button" class="btn secondary small" title={"In VS Code's diff editor" + (config.local ? "" : REMOTE_DIFF_TIP)}
                           onClick={() => post({ type: "diff", path: f.path })}>
                           Diff
@@ -4148,10 +4174,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <IconButton icon={I.refresh} label="Compare again"
               onClick={() => { setReviewLoading(true); post({ type: "review", again: true }); }} />
             <span class="spacer" />
-            {/* (Claude Code's: another agent's chat has no record to undo, commit or mark from) */}
+            {/* (Claude Code's: another agent's chat keeps no record to undo from (undo), nor acts on its changes from here
+                (reviewActs: commit them, mark them reviewed); Compare again is everyone's) */}
             {can.undo ? (
+              <button type="button" class="btn secondary" disabled={!review?.files.length} onClick={() => setUndoAsk("*")}><Icon name={I.undo} />Undo all…</button>
+            ) : null}
+            {can.reviewActs ? (
               <>
-                <button type="button" class="btn secondary" disabled={!review?.files.length} onClick={() => setUndoAsk("*")}><Icon name={I.undo} />Undo all…</button>
                 <button type="button" class="btn secondary" disabled={!review?.files.length || !review.repos.length} onClick={() => setCommitOpen(!commitOpen)}>
                   <Icon name={I.commit} />Commit these files…
                 </button>

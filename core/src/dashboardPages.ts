@@ -8,6 +8,7 @@ import type { Actions } from "./actions";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
+import { isAcp, type AgentId } from "./agents";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
@@ -379,7 +380,9 @@ export class DashboardPages implements Disposable {
         if (chat) void this.actions.moveToClaudeCode(chat);
         break;
       case "stop":
-        if (chat) void this.actions.stop(chat);
+        // (another coding agent's: its turn stops through its own interrupt, as its menu's Stop; never Claude's stop)
+        if (chat && isAcp(chat.profileDir as AgentId)) void runChatAct(this.acts(), chat, { act: "stop" });
+        else if (chat) void this.actions.stop(chat);
         break;
       case "dismiss":
         if (chat) void this.actions.dismiss(chat);

@@ -2253,7 +2253,9 @@ class Pane implements Disposable, ReadPlace {
         const ok = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200;
         if (this.fresh || !ok(m.id) || !(typeof m.value === "boolean" || ok(m.value))) break;
         const driver = this.owner.driverOf(this.chat);
-        this.result("options", driver ? await driver.setOption(this.chat, m.id, m.value) : { ok: false, message: SETTING_CLAUDE });
+        // (seq: the page's number for this pick, which its answer carries: each setting picked waits for its own)
+        const seq = typeof m.seq === "number" && Number.isSafeInteger(m.seq) ? m.seq : undefined;
+        this.result("options", driver ? await driver.setOption(this.chat, m.id, m.value) : { ok: false, message: SETTING_CLAUDE }, seq);
         break;
       }
       case "replies": {

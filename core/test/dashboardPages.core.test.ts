@@ -155,6 +155,20 @@ test("a chat the page names is the extension's own row, not what the page says a
   assert.deepEqual(calls[0].args[0], chatRefOf(remote, hostName));
 });
 
+// A row's Stop on another coding agent's chat: its turn stops through Talpy Chat (the agent's own interrupt), never
+// Claude's stop (its "claude attach resumes it", jump.py's --interrupt)
+test("a row's Stop on another agent's chat stops its turn through its agent, not Claude's way", async () => {
+  const { state, calls, pages, receive } = setup();
+  const s = state.status!.groups[0].sessions[0];
+  Object.assign(s, { profileDir: "acp:gemini", agent: "acp:gemini", agentName: "Gemini CLI", pid: null, entrypoint: "acp", kind: "chat", state: "working" });
+  const interrupted: unknown[] = [];
+  pages.panes = { interrupt: (chat: unknown) => (interrupted.push(chat), Promise.resolve({ ok: true, message: "" })) } as never;
+  receive({ type: "stop", chat: { key: s.key } });
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(interrupted, [chatRefOf(s, undefined)]);
+  assert.deepEqual(calls.filter((c) => c.name === "stop"), [], "not Claude's");
+});
+
 test("a chat that isn't in the extension's state, and a message that isn't one, do nothing", () => {
   const { state, calls, receive } = setup();
   const local = state.status!.groups[0].sessions[0];

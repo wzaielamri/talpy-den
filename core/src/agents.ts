@@ -34,6 +34,7 @@ export interface Capabilities {
   sshHosts: boolean; // chats on other machines
   keepGoing: boolean; // going on by itself after a limit or a stop
   undo: boolean; // taking back a turn and its edits
+  reviewActs: boolean; // acting on a chat's changes from its Review tab: a diff in VS Code, commit them, mark them reviewed
   sideQuestions: boolean; // asking aside without adding to the chat (/btw)
   vscodePanel: boolean; // VS Code's own panel for its chats
   pictures: boolean; // pictures in a message
@@ -63,6 +64,7 @@ export const CLAUDE_CODE: AgentInfo = Object.freeze({
     sshHosts: true,
     keepGoing: true,
     undo: true,
+    reviewActs: true,
     sideQuestions: true,
     vscodePanel: true,
     pictures: true,
@@ -83,6 +85,7 @@ export const ACP_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
   sshHosts: true,
   keepGoing: false,
   undo: false,
+  reviewActs: false,
   sideQuestions: false,
   vscodePanel: false,
   pictures: false,

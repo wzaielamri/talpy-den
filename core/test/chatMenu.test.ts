@@ -404,6 +404,10 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
   assert.deepEqual([facts.keep, facts.goOnAt, facts.go], ["none", null, []]);
   const idle = chatMenu(chatMenuFacts({ session: { ...s, state: "idle" } }, gemini, undefined, v), "row", "vscode", NOW);
   assert.equal(item(idle, "stop"), undefined);
+  // (waiting for you, on a prompt that may have no No of its own: Stop cancels its turn, and what it asks with it)
+  const waiting = chatMenu(chatMenuFacts({ session: { ...s, state: "waiting" } }, gemini, undefined, v), "row", "app", NOW);
+  assert.deepEqual([item(waiting, "stop")?.act, item(waiting, "stop")?.title],
+                   [{ act: "stop" }, "Stop Gemini CLI's turn: what it asks is cancelled, and the chat takes your next message."]);
   const old = chatMenu(chatMenuFacts({ recent: recent({ profileDir: "acp:gemini", openCommand: null }) }, gemini, undefined, v), "row", "app", NOW);
   for (const id of ["keepGoing", "goOn", "rename", "moveAccount", "terminal", "claudeCode", "place"] as const)
     assert.equal(item(old, id), undefined, `recent: ${id}`);

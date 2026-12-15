@@ -37,7 +37,6 @@ export interface RowView {
   local: boolean;   // the chat is on this computer (a made file's Open)
   left: number;   // a message of yours held back: its seconds till it goes to Claude (0: none)
   who: string;   // a message of yours held back or queued: whose chat it goes to (Claude, another agent's name)
-  agent: boolean;   // …another agent's, which takes it once its turn ends (Claude: at its next step)
 }
 
 // What a row does: the view's own, made once per view (rowActsOf), so it never draws a row again
@@ -65,7 +64,6 @@ export interface RowPage {
   answering: ReadonlySet<string>;
   now: number;   // (while one of yours is held: the clock, for its countdown)
   who?: string;   // whose chat it is (none: Claude's)
-  agent?: boolean;   // another agent's
 }
 
 export interface ItemRowProps {
@@ -91,12 +89,9 @@ export function rowShown(it: PaneItem, steps: boolean, answering: ReadonlySet<st
 // A row's view (prev: the item before it in the list; last: it's the list's last)
 export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean, page: RowPage): RowView {
   const v: RowView = { gap: gapOf(it.kind, prev?.kind, !!it.answered), open: false, whole: true, outWhole: true, asking: false, going: false,
-                       answering: false, split: false, local: false, left: 0, who: "Claude", agent: false };
+                       answering: false, split: false, local: false, left: 0, who: "Claude" };
   if (it.kind === "you") {
-    if (it.until || it.queued) {
-      v.who = page.who ?? "Claude";
-      v.agent = !!page.agent;
-    }
+    if (it.until || it.queued) v.who = page.who ?? "Claude";
     if (textFold(it)) v.whole = page.whole(it.key, it.at);
     if (it.command?.output && outFold(it)) v.outWhole = page.whole(`${it.key}/out`, it.at);
     if (it.until) v.left = Math.max(1, Math.ceil((it.until - page.now) / 1000));
@@ -120,7 +115,7 @@ export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean,
 }
 
 const sameView = (a: RowView, b: RowView) => a === b || (a.gap === b.gap && a.open === b.open && a.whole === b.whole && a.outWhole === b.outWhole
-  && a.asking === b.asking && a.going === b.going && a.answering === b.answering && a.split === b.split && a.local === b.local && a.left === b.left && a.who === b.who && a.agent === b.agent);
+  && a.asking === b.asking && a.going === b.going && a.answering === b.answering && a.split === b.split && a.local === b.local && a.left === b.left && a.who === b.who);
 
 // A view's acts for its rows, once: each calls the view's latest (its handlers are made anew each time it's drawn)
 export function rowActsOf(latest: { readonly current: RowActs }): RowActs {
@@ -182,7 +177,7 @@ export class ItemRow extends Component<ItemRowProps> {
                     <>
                       <button type="button" class="btn secondary small" title="Back in the box, to change it (↑ in an empty box too)"
                               onClick={() => act.takeBack(id, true)}><Icon name={I.edit} />Edit</button>
-                      <button type="button" class="btn secondary small" title={keyed(v.agent ? `To ${v.who} now: sent when its turn ends` : `To ${v.who} now: it takes it in at its next step`, "sendNow").replace("(", "(Enter or ").replace(")", ", in an empty box)")}
+                      <button type="button" class="btn secondary small" title={keyed(`To ${v.who} now: it takes it in at its next step`, "sendNow").replace("(", "(Enter or ").replace(")", ", in an empty box)")}
                               onClick={() => act.release(id)}><Icon name={I.send} />Send now</button>
                       <button type="button" class="btn secondary small" title="Don't send it"
                               onClick={() => act.takeBack(id, false)}><Icon name={I.cancel} tone={T.cancel} />Cancel</button>

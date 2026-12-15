@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
 import { keyText, withKey } from "../vendor/keys.mjs";
-import { fill, words, type WordKey } from "../webview/util/words";
+import { fill, fillAgent, words, type WordKey } from "../webview/util/words";
 
 const repo = path.resolve(__dirname, "..", "..", "..");
 
@@ -173,7 +173,13 @@ test("the UI's VS Code words are today's", () => {
     newChatPlaceholder: "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)",
     replyPlaceholder: "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)",
     attachTip: "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer).",
+    agentReplyPlaceholder: "Reply to {agent}… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)",
+    agentReplyPlaceholderFiles: "Reply to {agent}… (Enter sends, Shift+Enter: new line; drop with Shift: a file too; ?: the keys)",
+    agentAttachTip: "Attach files: a picture goes in as one, another file is named for {agent} to read. You can drop them on the tab too (hold Shift from the Explorer).",
+    agentAttachTipFiles: "Attach files: each is named in your message for {agent} to read. You can drop them on the tab too (hold Shift from the Explorer).",
   } satisfies Record<WordKey, string>);
+  assert.equal(fillAgent(words("vscode").agentAttachTipFiles, "Gemini CLI"),
+               "Attach files: each is named in your message for Gemini CLI to read. You can drop them on the tab too (hold Shift from the Explorer).");
   assert.equal(fill(words("vscode").memoryOnHost, "lab"), "Open it from a VS Code window connected to lab.");
 });
 
@@ -197,6 +203,12 @@ test("the app's UI words never name VS Code as where you are, nor what only VS C
     "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too)",
     "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",
     "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the chat too.",
+  ]);
+  assert.deepEqual([app.agentReplyPlaceholder, app.agentReplyPlaceholderFiles, app.agentAttachTip, app.agentAttachTipFiles], [
+    "Reply to {agent}… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",
+    "Reply to {agent}… (Enter sends, Shift+Enter: new line; drop: a file too; ?: the keys)",
+    "Attach files: a picture goes in as one, another file is named for {agent} to read. You can drop them on the chat too.",
+    "Attach files: each is named in your message for {agent} to read. You can drop them on the chat too.",
   ]);
 });
 

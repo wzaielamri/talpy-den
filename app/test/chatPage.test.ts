@@ -611,6 +611,81 @@ describe("another coding agent's chat", () => {
     await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("<img src=x onerror=alert(1)>"), 5000);
     assert.equal(await page.locator('img[src="x"]').count(), 0);
   });
+
+  test("its reply box says its own No, the same word as its button and its note's", skip, async () => {
+    await show("theme=dark&agent=acp:gemini");
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    await page.locator("textarea.pane-reply").first().fill("Run only the parser tests");
+    const buttons = await texts(".pane-buttons button.btn");
+    assert.ok(buttons.includes("Reject with this note") && !buttons.some((t) => /Deny/.test(t)), buttons.join(", "));
+    assert.equal((await page.locator(".pane-hint").last().innerText()).trim(),
+                 "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
+  });
+
+  test("a permission with no No of its own: Stop, its way out, stops its turn; the line under the box says it waits for you", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=allowonly");
+    await listen();
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    assert.deepEqual(await texts(".ask-choices button"), ["Allow once", "Always allow npm", "Stop"]);
+    assert.match(await page.locator(".ask-choices button", { hasText: "Stop" }).getAttribute("title") ?? "", /^Stop Gemini CLI's turn: what it asks is cancelled/);
+    assert.equal((await page.locator(".pane-hint").last().innerText()).trim(),
+                 "Gemini CLI is waiting for your answer above. A message you send now goes once its turn ends.");
+    assert.match(await page.locator("textarea.pane-reply").first().getAttribute("placeholder") ?? "", /^Reply to Gemini CLI… /);
+    await page.locator(".ask-choices button", { hasText: "Stop" }).click();
+    await until(async () => (await posted("stop")).length === 1, 3000);
+    assert.equal(await page.locator(".ask-choices button", { hasText: "Stopping…" }).count(), 1);
+  });
+
+  test("a note whose answer didn't go stays in its box, to send again", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&answer=fail");
+    await listen();
+    await page.locator('.ask-choices button[data-option="cancel"]').click();
+    await page.locator(".ask-note").fill("Run only the parser tests");
+    await page.locator(".ask-buttons button", { hasText: /^Reject$/ }).click();
+    await until(async () => (await posted("answer")).length === 1, 3000);
+    await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("isn't asking that any more"), 3000);
+    assert.equal(await page.locator(".ask-note").inputValue(), "Run only the parser tests");
+  });
+});
+
+// A key pressed for one prompt answers that one only: never the next one the chat asks, which you haven't seen yet
+// (&next=1: answered, the chat asks its next thing a moment later)
+describe("a key pressed for a prompt", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
+  const nextShown = async (line: string) => {
+    await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes(line), 5000);
+    await awhile(1200);   // (past its buttons' wait: a key or a click could act on it by now)
+  };
+
+  for (const key of ["Enter", "Escape"])
+    test(`another agent's: ${key} answers the prompt shown, not the one asked after it`, skip, async () => {
+      await show("theme=dark&agent=acp:gemini&next=1");
+      await listen();
+      await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press(key);
+      await until(async () => (await posted("answer")).length === 1, 3000);
+      await nextShown("rm -rf build");
+      assert.equal((await posted("answer")).length, 1);
+      assert.equal(await page.locator(".ask-choices button:not([disabled])", { hasText: "Allow once" }).count(), 1);
+      const [answer] = (await posted("answer")) as unknown as { answers: Record<string, string[]> }[];
+      assert.deepEqual(answer.answers, { option: [key === "Enter" ? "proceed_once" : "cancel"] });
+    });
+
+  test("Claude's: Alt+Y answers the prompt shown, not the one asked after it", skip, async () => {
+    await show("theme=dark&ask=hook&next=1");
+    await listen();
+    await page.locator(".ask-buttons button", { hasText: "Allow once" }).first().waitFor({ timeout: 10000 });
+    await page.evaluate(() => window.postMessage({ type: "key", key: "allow" }, "*"));
+    await until(async () => (await posted("answer")).length === 1, 3000);
+    await nextShown("Bash: rm -rf build");
+    assert.equal((await posted("answer")).length, 1);
+    assert.equal(await page.locator(".ask-buttons button:not([disabled])", { hasText: "Allow once" }).count(), 1);
+  });
 });
 
 describe("a chat Find a Chat found", () => {

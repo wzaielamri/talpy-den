@@ -136,15 +136,15 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 }
 
 // Another coding agent's chat: none of Claude Code's own items (Keep going after limits, Go on at …, Rename…, another
-// account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in); Stop while it works, which
-// stops its turn through Talpy Chat (chatActs.ts)
+// account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in); Stop while it works or waits
+// for you (what it asks, which may have no No of its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
-  const working = s?.state === "working";
+  const turn = s?.state === "working" || s?.state === "waiting";
   return {
     ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false, moveAccount: false, moveWhy: null,
     moveToClaudeCode: false, remote: null, remoteCan: false, go: [],
-    stop: working ? "Interrupt this chat" : null,
-    ...(working ? { stopTitle: agentStopTitle(agentNameOf(s ?? group)) } : {}),
+    stop: turn ? "Interrupt this chat" : null,
+    ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
   };
 }
 

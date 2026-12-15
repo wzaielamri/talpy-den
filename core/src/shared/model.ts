@@ -2345,9 +2345,15 @@ export function capabilitiesOf(group: Pick<Group, "agent" | "capabilities">): Re
   return group.capabilities ?? (isAcp(group.agent) ? ACP_CAPABILITIES : CLAUDE_CODE.capabilities);
 }
 
-// The agent's name for the UI: what the core put on it, else an ACP agent's registry id, else Claude.
+// The agent's name for the UI: what the core put on it, else an ACP agent's registry id, else Claude; one line
+// (agentNameText)
 export function agentNameOf(x: { agent?: AgentId; agentName?: string }): string {
-  return x.agentName ?? (isAcp(x.agent) ? registryIdOf(x.agent) : CLAUDE_CODE.name);
+  return agentNameText(x.agentName || (isAcp(x.agent) ? registryIdOf(x.agent) : "")) || CLAUDE_CODE.name;
+}
+// An agent's name as one line of at most 60 characters: no line breaks, control or bidi characters (an agent's
+// registry entry names it, so its name is drawn as words only)
+export function agentNameText(name: string): string {
+  return name.replace(/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, 60);
 }
 
 // Claude Code's accounts among groups: the dashboard lists another agent's chats as a group too (one per agent on each

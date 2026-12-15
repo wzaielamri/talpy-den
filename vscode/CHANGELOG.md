@@ -14,6 +14,11 @@
 - Talpy Chat works with other agents: their replies, steps, diffs, plans, / commands, model and mode pickers, and their
   permission prompts with their own choices.
 
+### Fixed
+
+- Talpy Chat's Alt+Y, Alt+A and Alt+N answer only the prompt shown when you press them: the next prompt the chat asks
+  isn't answered by the same key press.
+
 ## 1.32.0
 
 ### New

@@ -23,7 +23,13 @@ export type WordKey =
   | "keysNote" // under Talpy Chat's keys: where other keys are picked ("": nowhere)
   | "newChatPlaceholder" // a new chat's box: what goes in it (a drop from VS Code's Explorer needs Shift; a file manager's doesn't)
   | "replyPlaceholder" // a chat's reply box
-  | "attachTip"; // the attach button's: where files can be dropped too
+  | "attachTip" // the attach button's: where files can be dropped too
+  // another coding agent's chat ({agent}: its name): its reply box, and its attach button's; Files: one that takes no
+  // pictures (a file is named in your message)
+  | "agentReplyPlaceholder"
+  | "agentReplyPlaceholderFiles"
+  | "agentAttachTip"
+  | "agentAttachTipFiles";
 
 const WORDS: Record<Shell, Record<WordKey, string>> = {
   vscode: {
@@ -44,6 +50,10 @@ const WORDS: Record<Shell, Record<WordKey, string>> = {
     newChatPlaceholder: "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too)",
     replyPlaceholder: "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)",
     attachTip: "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the tab too (hold Shift from the Explorer).",
+    agentReplyPlaceholder: "Reply to {agent}… (Enter sends, Shift+Enter: new line; Ctrl+V or drop with Shift: a picture or a file too; ?: the keys)",
+    agentReplyPlaceholderFiles: "Reply to {agent}… (Enter sends, Shift+Enter: new line; drop with Shift: a file too; ?: the keys)",
+    agentAttachTip: "Attach files: a picture goes in as one, another file is named for {agent} to read. You can drop them on the tab too (hold Shift from the Explorer).",
+    agentAttachTipFiles: "Attach files: each is named in your message for {agent} to read. You can drop them on the tab too (hold Shift from the Explorer).",
   },
   // (Plasma's words where it has them: "In your picture viewer", "In the app for it", "in your text editor (VS Code,
   // if the settings open plans there)"; no status bar, no editor tabs, no terminal of its own: a chat's terminal is
@@ -66,6 +76,10 @@ const WORDS: Record<Shell, Record<WordKey, string>> = {
     newChatPlaceholder: "What should Claude do? (Enter starts the chat, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too)",
     replyPlaceholder: "Reply to Claude… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",
     attachTip: "Attach files: a picture goes in as one, another file is named for Claude to read. You can drop them on the chat too.",
+    agentReplyPlaceholder: "Reply to {agent}… (Enter sends, Shift+Enter: new line; Ctrl+V or drop: a picture or a file too; ?: the keys)",
+    agentReplyPlaceholderFiles: "Reply to {agent}… (Enter sends, Shift+Enter: new line; drop: a file too; ?: the keys)",
+    agentAttachTip: "Attach files: a picture goes in as one, another file is named for {agent} to read. You can drop them on the chat too.",
+    agentAttachTipFiles: "Attach files: each is named in your message for {agent} to read. You can drop them on the chat too.",
   },
 };
 
@@ -76,4 +90,8 @@ export function words(shell: Shell): Readonly<Record<WordKey, string>> {
 // A word with a host in it: {host}, its name as the page shows it
 export function fill(word: string, host: string): string {
   return word.replace("{host}", () => host);
+}
+// A word with another coding agent in it: {agent}, its name
+export function fillAgent(word: string, agent: string): string {
+  return word.replace("{agent}", () => agent);
 }

@@ -2388,11 +2388,12 @@ test("setOption: an agent's setting through its driver; a Claude chat's refused,
     panes.open(chatRefOf(demo.status!.groups[0].sessions[0]));
     const [agentPage, claudePage] = surfaces.opened;
     for (const p of [agentPage, claudePage]) p.say({ type: "ready" });
-    agentPage.say({ type: "setOption", id: "model_id", value: "pro" });
+    agentPage.say({ type: "setOption", id: "model_id", value: "pro", seq: 7 });
     claudePage.say({ type: "setOption", id: "model", value: "opus" });
     await until(() => agentPage.of("result").length > 0 && claudePage.of("result").length > 0, 2000);
     assert.deepEqual(agents.asked, [["setConfig", agents.key, "model_id", "pro"]]);
-    assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.message]), [["options", true, ""]]);
+    // (the pick it answers, by the page's number for it: each of its settings picked has its own)
+    assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.message, r.id]), [["options", true, "", 7]]);
     assert.deepEqual(claudePage.of("result").map((r) => [r.kind, r.ok, r.message]),
                      [["options", false, "A Claude Code chat's model and effort are set with /model and /effort."]]);
     assert.ok(asked.every((a) => a[0] !== "--set-options"));

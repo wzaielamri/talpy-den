@@ -628,6 +628,18 @@ button:focus-visible {
   transition: none;
 }
 
+/* another agent's: nothing to click (no Compact now): a tag's border and words, its bar alone in its level's colour */
+.pane-ctx.pane-ctx-plain {
+  border-color: var(--td-tag-border);
+  color: inherit;
+  opacity: 0.9;
+  cursor: default;
+}
+
+.pane-info.caution {
+  color: var(--td-usage-medium);
+}
+
 button.pane-ctx {
   background: none;
   font-family: inherit;
