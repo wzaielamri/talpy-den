@@ -41,6 +41,7 @@ import {
   chatRefOf,
   claudeCodeHere,
   claudeCommandHint,
+  claudeGroups,
   cliInstalled,
   containerOf,
   containerPlaces,
@@ -297,6 +298,8 @@ export class Actions {
   async open(chat: ChatRef, direct = false, terminal = false, find?: ChatFind): Promise<void> {
     if (this.demoOnly()) return;
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
+    // Another coding agent's chat (its rows' profileDir: the agent's id): in Talpy Chat alone, never Claude's ways
+    if (isAcp(chat.profileDir as AgentId)) return void (find ? this.panes?.openAt(chat, find) : this.panes?.open(chat, "chat"));
     // A chat no Claude has open: where Click opens says (from its row, its tab, the search alike); with Talpy Chat, also
     // a background chat no terminal shows (it has no window of its own)
     if (!direct && this.panes && this.opensInTalpyChat(chat)) return find ? this.panes.openAt(chat, find) : this.panes.open(chat, "chat");
@@ -1266,7 +1269,7 @@ export class Actions {
     if (this.demoOnly()) return;
     if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
     const state = this.dash.state();
-    const groups = allGroups(state.status, state.hosts);
+    const groups = claudeGroups(allGroups(state.status, state.hosts)); // (another agent's chats: not an account to start one on)
     let group = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     if (!group) {
       if (!groups.length) return this.fail(NO_ACCOUNT);
@@ -1436,12 +1439,12 @@ export class Actions {
   // again next time; where it opened, too. plan: its account's alone
   private async newChatInDialog(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: Project): Promise<void> {
     const state = this.dash.state();
-    const groups = allGroups(state.status, state.hosts);
+    const groups = claudeGroups(allGroups(state.status, state.hosts));
     if (!groups.length) return this.fail(NO_ACCOUNT);
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     const shown = plan && given ? [given] : groups;
     const offers = await Promise.all(shown.map((g) => this.newChatOffer(g, plan, g === given ? first : undefined)));
-    const opened = given ?? defaultGroup(state.status?.groups ?? []) ?? groups[0];
+    const opened = given ?? defaultGroup(claudeGroups(state.status?.groups ?? [])) ?? groups[0];
     const kept = this.host.state.get<unknown>(NEW_CHAT_PLACE, "talpy");
     const form: NewChatForm = {
       title: plan ? `Carry out “${plan.title}”` : "New chat",
@@ -1723,7 +1726,7 @@ export class Actions {
     const host = this.dash.currentHost;
     const open = windowFolders(this.host.workspaceFolders(), host, host);
     const folder = uri ? open.find((f) => f.uri === uri) : open[0];
-    const group = defaultGroup(machineStatus(this.dash.state(), host)?.groups ?? []);
+    const group = defaultGroup(claudeGroups(machineStatus(this.dash.state(), host)?.groups ?? []));
     if (!folder || !group) return this.newChat();
     return this.newChat(group.id, host, undefined, undefined, undefined, folder.path);
   }

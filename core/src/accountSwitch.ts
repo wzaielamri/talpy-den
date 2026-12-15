@@ -23,7 +23,7 @@ import type { HostServices, PickItem } from "./host";
 import { noLinks } from "./notify";
 import type { EditorPort } from "./ports";
 import { type Settings, settingsOf } from "./settings";
-import { hostLabel, machineStatus } from "./shared/model";
+import { claudeGroups, hostLabel, machineStatus } from "./shared/model";
 import type { Group, ViewState } from "./shared/types";
 
 function tildify(p: string): string {
@@ -102,7 +102,7 @@ export class AccountSwitch {
   // VS Code window whose panel's account was switched elsewhere offers to reload
   update(state: ViewState): AccountShown | null {
     if (this.host.environment.remoteName) return this.updateOnHost(state);
-    const groups = state.status?.groups ?? [];
+    const groups = claudeGroups(state.status?.groups ?? []);
     if (state.demo || groups.length < 2) return null;
     const words = wordsFor(this.host);
     const key = this.claudeKey();
@@ -141,7 +141,7 @@ export class AccountSwitch {
   // runs on (its backend reads the VS Code server's settings)
   private updateOnHost(state: ViewState): AccountShown | null {
     const host = this.dash.currentHost;
-    const groups = host ? (machineStatus(state, host)?.groups ?? []) : [];
+    const groups = host ? claudeGroups(machineStatus(state, host)?.groups ?? []) : [];
     if (!host || state.demo || groups.length < 2) return null;
     const on = groups.find((g) => g.vscodeHere);
     return {
@@ -159,7 +159,7 @@ export class AccountSwitch {
       void this.host.message("info", noLinks(`The Claude Code extension isn't installed, so there's no ${words.name} Claude to switch.`));
       return;
     }
-    const groups = this.dash.state().status?.groups ?? [];
+    const groups = claudeGroups(this.dash.state().status?.groups ?? []);
     const hidden = this.dash.state().status?.hiddenGroups ?? [];
     if (groups.length < 2 && hidden.length) {
       const names = hidden.map((g) => g.name).join(", ");
@@ -364,7 +364,7 @@ export class AccountSwitch {
       );
       return;
     }
-    const groups = machineStatus(this.dash.state(), host)?.groups ?? [];
+    const groups = claudeGroups(machineStatus(this.dash.state(), host)?.groups ?? []);
     if (groups.length < 2) {
       const hidden = machineStatus(this.dash.state(), host)?.hiddenGroups?.length ?? 0;
       void this.host.message("info",

@@ -1,0 +1,188 @@
+// The coding agents' chats as the dashboard lists them (agents/acp/status.ts): a row per open chat in the shape of
+// Claude Code's (Session), its state, words and ask as the rows, notifications and pets read them; a group per agent
+// on each machine (Group), with its registry name, its recent chats and what it can do.
+
+import assert from "node:assert/strict";
+import * as os from "node:os";
+import { test } from "node:test";
+import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
+import { applyUpdate, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import type { AcpAsk, AcpChatView, AgentOffers } from "../src/agents/acp/host";
+import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
+import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
+import type { ChatRecord } from "../src/agents/acp/records";
+import { acpGroups, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
+
+const NOW = 1_800_000_000_000;
+const GEMINI: AcpAgentId = "acp:gemini";
+const CODEX: AcpAgentId = "acp:codex-acp";
+
+const offers = (image: boolean): AgentOffers =>
+  ({ load: true, resume: false, list: true, close: false, image, authStatus: false, authMethods: [], agentInfo: null });
+
+function chatOf(o: { agent?: AcpAgentId; machine?: Machine; sessionId?: string; cwd?: string; state?: AcpChatState["state"]; asks?: AcpAsk[];
+                     image?: boolean; at?: number; build?: (s: AcpChatState) => void } = {}): AcpChatView {
+  const agent = o.agent ?? GEMINI;
+  const machine = o.machine ?? HERE;
+  const sessionId = o.sessionId ?? "s-1";
+  const state = newChatState(sessionId, o.cwd ?? `${os.homedir()}/src/parser`, o.at ?? NOW - 60_000);
+  o.build?.(state);
+  if (o.state) state.state = o.state;
+  return { key: chatKeyOf(machine, agent, sessionId), machine, agent, chatId: chatIdOf(sessionId), state, asks: o.asks ?? [], queued: [],
+           process: "running", offers: o.image === undefined ? null : offers(o.image) };
+}
+
+const askOf = (o: Partial<AcpAsk> = {}): AcpAsk => ({
+  id: "ask-1", chatKey: "", toolCallId: "call-1", title: "Run npm test", kind: "execute",
+  options: [
+    { id: "always", label: "Always allow", kind: "allow_always" },
+    { id: "once", label: "Allow", kind: "allow_once" },
+    { id: "no", label: "Reject", kind: "reject_once" },
+  ],
+  diff: [], command: "npm test", at: NOW - 5000, ...o,
+});
+
+test("a chat's row: its state as Claude's rows have theirs, an ask's kind in waitingFor", () => {
+  const states: [AcpChatState["state"], AcpAsk[], string, string, string][] = [
+    ["starting", [], "working", "", ""],
+    ["working", [], "working", "", ""],
+    ["waiting", [askOf()], "waiting", "permission", "permission prompt"],
+    ["waiting", [askOf({ options: [], questions: [{ question: "Which branch?", header: "Branch", multiSelect: false, options: [], other: true, preset: "main", required: true }] })],
+     "waiting", "question", "question"],
+    ["idle", [], "idle", "", ""],
+  ];
+  for (const [state, asks, shown, reason, waitingFor] of states) {
+    const s = sessionOf(chatOf({ state, asks }), NOW);
+    assert.deepEqual([s.state, s.reason, s.waitingFor], [shown, reason, waitingFor], state);
+    assert.equal(!!s.permission, state === "waiting", state);
+  }
+  const stopped = sessionOf(chatOf({ build: (st) => (st.stoppedWhy = "Gemini CLI's process ended."), state: "stopped" }), NOW);
+  assert.deepEqual([stopped.state, stopped.reason], ["idle", "Gemini CLI's process ended."]);
+});
+
+test("a chat's row: its key, ids, agent, folder, words and numbers", () => {
+  const c = chatOf({
+    sessionId: "sess/1:2 x",
+    build: (st) => {
+      st.title = "Fix the parser";
+      turnStarted(st, "fix it", NOW - 30_000);
+      applyUpdate(st, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Looking at it.\nFound the bug\n\n" } }, NOW - 20_000);
+      st.usage = { used: 33_000, size: 200_000, cost: { amount: 0.42, currency: "USD" } };
+      st.config = [{ id: "model", name: "Model", category: "model", type: "select", value: "pro", options: [{ value: "pro", name: "Gemini 3 Pro" }] }];
+    },
+    state: "working",
+  });
+  const s = sessionOf(c, NOW);
+  assert.equal(s.key, chatKeyOf(HERE, GEMINI, "sess/1:2 x"));
+  assert.equal(s.chatId, chatIdOf("sess/1:2 x"));
+  assert.equal(s.sessionId, s.chatId, "the route-safe id: the agent's own is in the key");
+  assert.deepEqual([s.profileDir, s.agent, s.agentName, s.profile, s.kind, s.entrypoint, s.pid], [GEMINI, GEMINI, "Gemini CLI", "Gemini CLI", "chat", "acp", null]);
+  assert.equal(s.name, "Fix the parser");
+  assert.equal(s.cwdShort, "~/src/parser");
+  assert.equal(s.detail, "Found the bug", "the reply's latest line");
+  assert.deepEqual([s.since, s.startedAt], [NOW - 30_000, NOW - 60_000], "at work since your message");
+  assert.deepEqual([s.context, s.model, s.costUsd], [17, "Gemini 3 Pro", 0.42]);
+  assert.deepEqual([s.agents, s.shared, s.jobId, s.jobSessionId], [null, null, null, null]);
+  // a step after the reply: its title; a cost in another currency: none
+  applyUpdate(c.state, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read src/parse.ts", kind: "read", status: "in_progress" }, NOW - 10_000);
+  c.state.usage = { used: 1, size: 0, cost: { amount: 3, currency: "EUR" } };
+  const later = sessionOf(c, NOW);
+  assert.deepEqual([later.detail, later.context, later.costUsd], ["Read src/parse.ts", null, null]);
+});
+
+test("an agent's words in a row: one line, its unseen characters left out, at most 120 characters", () => {
+  const c = chatOf({
+    build: (st) => {
+      st.title = "Fix\u202e the\nparser\x1b[31m " + "x".repeat(300);
+      applyUpdate(st, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Run\u200b\tthis\r\nnow", kind: "execute", status: "pending" }, NOW);
+    },
+    state: "idle",
+  });
+  const s = sessionOf(c, NOW);
+  assert.ok(s.name.startsWith("Fix the parser[31m xxx"), s.name);
+  assert.equal(s.name.length, 120);
+  assert.ok(s.name.endsWith("…"));
+  assert.equal(s.detail, "Run this now");
+  // no title: your first message's line, else the folder's name
+  const untitled = sessionOf(chatOf({ build: (st) => turnStarted(st, "\n  add a test\nfor it", NOW), state: "idle" }), NOW);
+  assert.equal(untitled.name, "add a test");
+  assert.equal(sessionOf(chatOf({ state: "idle" }), NOW).name, "parser");
+});
+
+test("an ask as a row's permission: the agent's choices, answered through the host", () => {
+  const p = permissionOf(askOf({ command: "rm -rf build\necho \x1b[2Jdone\u202e", diff: ["--- a", "+++ b"], title: "Clean\nup\u202e" }));
+  assert.deepEqual(p, {
+    tool: "execute",
+    line: "Clean up",
+    key: "ask-1",
+    command: "rm -rf build\necho \\x1b[2Jdone\\u202e",
+    file: "",
+    diff: ["--- a", "+++ b"],
+    always: "",
+    request: "ask-1",
+    toolUse: toolKey("call-1"),
+    answer: "acp",
+    options: [
+      { id: "always", label: "Always allow", kind: "allow_always" },
+      { id: "once", label: "Allow", kind: "allow_once" },
+      { id: "no", label: "Reject", kind: "reject_once" },
+    ],
+  });
+  // no kind, no step, an empty or odd label: its kind's words
+  const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));
+  assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);
+  // a form's questions as they are (your answers go back keyed by their words); a link's address shown
+  const questions = [{ question: "Which branch?", header: "Branch", multiSelect: false, options: [{ label: "main", description: "" }], other: false, preset: "main", required: true }];
+  const form = permissionOf(askOf({ options: [], questions, kind: null, command: "" }));
+  assert.deepEqual(form.questions, questions);
+  assert.notEqual(form.questions![0], questions[0], "a copy");
+  const link = permissionOf(askOf({ options: [{ id: "open", label: "Open", kind: "allow_once" }], url: "https://example.com/login", kind: null, command: "" }));
+  assert.deepEqual([link.args, link.options], [["Link: https://example.com/login"], [{ id: "open", label: "Open Link", kind: "allow_once" }]]);
+});
+
+test("one group per agent on the machine: its registry name, the featured agents' order, its chats and what it can do", () => {
+  const lab = machineOf("lab");
+  const chats = [
+    chatOf({ agent: CODEX, sessionId: "c1", state: "idle" }),
+    chatOf({ agent: GEMINI, sessionId: "g1", state: "idle", at: NOW - 10_000 }),
+    chatOf({ agent: GEMINI, sessionId: "g2", state: "waiting", asks: [askOf()], image: true }),
+    chatOf({ agent: GEMINI, sessionId: "g3", state: "working", at: NOW - 50_000 }),
+    chatOf({ agent: GEMINI, sessionId: "closed", state: "closed" }),
+    chatOf({ agent: GEMINI, sessionId: "l1", machine: lab, state: "idle" }),
+  ];
+  const groups = acpGroups(chats, [], new Map(), "", NOW);
+  assert.deepEqual(groups.map((g) => [g.id, g.name, g.title, g.agent, g.agentName]),
+                   [["acp:gemini@", "Gemini CLI", "Gemini CLI", GEMINI, "Gemini CLI"], ["acp:codex-acp@", "Codex", "Codex", CODEX, "Codex"]]);
+  const [gemini, codex] = groups;
+  assert.deepEqual(gemini.sessions.map((s) => s.chatId), ["g2", "g3", "g1"], "waiting first, then by start; a closed chat not listed");
+  assert.equal(gemini.host, undefined);
+  assert.ok(!("host" in gemini), "this computer's: no host");
+  assert.deepEqual(gemini.capabilities, { ...ACP_CAPABILITIES, pictures: true }, "its process takes pictures");
+  assert.equal(codex.capabilities, ACP_CAPABILITIES);
+  assert.deepEqual([gemini.plan, gemini.limits, gemini.profiles, gemini.profileKeys, gemini.chatProfile, gemini.shareProfile, gemini.projects, gemini.sharedHere],
+                   [null, null, [], [], "", null, [], []]);
+  const there = acpGroups(chats, [], new Map(), "lab", NOW);
+  assert.deepEqual(there.map((g) => [g.id, g.host, g.sessions.map((s) => s.chatId)]), [["acp:gemini@lab", "lab", ["l1"]]]);
+  assert.deepEqual(acpGroups(chats, [], new Map(), "docker:web", NOW), [], "no chat, record or agent added there: none");
+});
+
+test("an agent's recent chats: its own list and Talpy Den's records, the open ones left out, newest first", () => {
+  const record = (sessionId: string, lastAt: number, more: Partial<ChatRecord> = {}): ChatRecord =>
+    ({ machine: "", agent: GEMINI, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: `chat ${sessionId}`, startedAt: lastAt - 1000, lastAt, ...more });
+  const records = [record("open", NOW - 1000), record("r1", NOW - 5000), record("r2", NOW - 9000, { title: null }), record("lab1", NOW, { machine: "lab" }),
+                   record("x1", NOW - 3000, { agent: CODEX })];
+  const listed = listedChats("", GEMINI, [{ sessionId: "r1", cwd: "/work/api", title: "Its own title", updatedAt: NOW - 4000 },
+                                          { sessionId: "a1", cwd: "/work/web", title: null, updatedAt: NOW - 2000 }]);
+  const groups = acpGroups([chatOf({ sessionId: "open", state: "idle" })], records, new Map([[GEMINI, listed]]), "", NOW, { recentMax: 3 });
+  const gemini = groups.find((g) => g.agent === GEMINI)!;
+  assert.deepEqual(gemini.recent.map((r) => [r.sessionId, r.name, r.lastActive]),
+                   [["a1", "web", NOW - 2000], ["r1", "Its own title", NOW - 4000], ["r2", "api", NOW - 9000]]);
+  assert.equal(gemini.recentCount, 3);
+  assert.deepEqual(gemini.recent[1], { key: chatKeyOf(HERE, GEMINI, "r1"), sessionId: "r1", name: "Its own title", cwd: "/work/api", cwdShort: "/work/api",
+                                       lastActive: NOW - 4000, profile: "Gemini CLI", profileDir: GEMINI, shared: false });
+  assert.deepEqual(groups.map((g) => g.agent), [GEMINI, CODEX], "a record alone makes its agent's group");
+  assert.equal(acpGroups([], records, new Map(), "", NOW, { recentMax: 1 })[0].recent.length, 1);
+  // an agent you added, with nothing yet: its group, empty
+  assert.deepEqual(acpGroups([], [], new Map(), "", NOW, { enabled: ["acp:opencode"] }).map((g) => [g.id, g.name, g.sessions.length, g.recent.length]),
+                   [["acp:opencode@", "OpenCode", 0, 0]]);
+});

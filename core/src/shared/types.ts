@@ -411,7 +411,11 @@ export interface PermissionAsk {
   // the id of the tool use it asks about (pane.py --keys --expect checks it's
   // still the one asked), or null; older backends leave it out
   toolUse?: string | null;
-  answer: "hook" | "keys" | ""; // how it can be answered from here ("": only in the chat)
+  // how it can be answered from here ("": only in the chat; "acp": another coding agent's ask, answered through the
+  // agents' host by its request, the ask's id, with one of its options)
+  answer: "hook" | "keys" | "acp" | "";
+  // An agent's ask (answer "acp"): its choices, by the agent's names for them; Claude's have none
+  options?: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
 }
 
 // The prompt an answer is to (shared/pane.ts: shownAsk): its hook request,
@@ -438,6 +442,11 @@ export interface Question {
   header: string; // a short label, e.g. "Database"
   multiSelect: boolean;
   options: { label: string; description: string }[];
+  // An agent's form's (agents/acp/forms.ts FormQuestion); Claude's have none: other, words of your own (a field
+  // without choices); preset, its default; required, it must be answered
+  other?: boolean;
+  preset?: string | null;
+  required?: boolean;
 }
 
 // Answers to Claude's questions: {question: [the labels chosen, or what you typed]}

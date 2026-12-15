@@ -112,8 +112,9 @@ export class TransitionTracker {
   private lastStates = new Map<string, Map<string, SessionState>>();
   private turnStarts = new Map<string, Map<string, number>>();
   private lastEnded = new Map<string, Map<string, { took: number; at: number }>>(); // the turns that ended lately (a minute, while idle or done), told as finished: how long they took, when
-  // a chat's last "needs input" alert, what it asked, and whether the minute's quiet held a wait back since (heldBack)
-  private lastWaitingAlert = new Map<string, { at: number; ask: AskShown | null; heldBack?: true }>();
+  // a chat's last "needs input" alert, what it asked, and whether the minute's quiet held a wait back since (heldBack);
+  // source: the source that tracks it (its key alone can't say: an agent's chat here has no "|" either)
+  private lastWaitingAlert = new Map<string, { at: number; ask: AskShown | null; heldBack?: true; source: string }>();
   private lastWindows = new Map<string, number>();
   private toldAsks = new Map<string, AskShown>(); // chats told about with Allow / Deny buttons while they wait: the prompt told
 
@@ -154,7 +155,7 @@ export class TransitionTracker {
         // (a poll or two later too, with polls coming quickly: for a minute,
         // while it stays idle or done)
         if (endedTurn && (s.state === "idle" || s.state === "done") && nowMs - endedTurn.at < 60000) ends.set(sid, endedTurn);
-        const asks = s.state === "waiting" && !!s.permission && (s.permission.answer === "hook" || s.permission.answer === "keys");
+        const asks = s.state === "waiting" && !!s.permission && (s.permission.answer === "hook" || s.permission.answer === "keys" || s.permission.answer === "acp");
         if (s.state !== "waiting") this.toldAsks.delete(sid);
         const told = this.toldAsks.get(sid);
         if (prev === "waiting" && asks) {
@@ -163,7 +164,7 @@ export class TransitionTracker {
           const last = this.lastWaitingAlert.get(sid);
           const heldBack = !!last?.heldBack && !s.held && !(last.ask && sameAsk(last.ask, s.permission!));
           if (heldBack) {
-            this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission) });
+            this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission), source });
             changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: petKeyOf(s, host) });
             if (!quiet) (changes.alerts ??= []).push({ id: sid, session: s, host });
           }
@@ -191,7 +192,7 @@ export class TransitionTracker {
             this.lastWaitingAlert.set(sid, { ...last, heldBack: true }); // (a new prompt seen a poll later: alerted then)
             continue;
           }
-          this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission) });
+          this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission), source });
           changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: pk });
           if (!quiet) (changes.alerts ??= []).push({ id: sid, session: s, host });
           if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!);
@@ -214,8 +215,7 @@ export class TransitionTracker {
         }
       }
     }
-    for (const key of [...this.lastWaitingAlert.keys()])
-      if ((source ? key.startsWith(source + "|") : !key.includes("|")) && !next.has(key)) this.lastWaitingAlert.delete(key);
+    for (const [key, alert] of [...this.lastWaitingAlert]) if (alert.source === source && !next.has(key)) this.lastWaitingAlert.delete(key);
     this.lastStates.set(source, next);
     this.turnStarts.set(source, starts);
     this.lastEnded.set(source, ends);

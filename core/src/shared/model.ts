@@ -2312,3 +2312,9 @@ export function capabilitiesOf(group: Pick<Group, "agent" | "capabilities">): Re
 export function agentNameOf(x: { agent?: AgentId; agentName?: string }): string {
   return x.agentName ?? (isAcp(x.agent) ? registryIdOf(x.agent) : CLAUDE_CODE.name);
 }
+
+// Claude Code's accounts among groups: the dashboard lists another agent's chats as a group too (one per agent on each
+// machine), never an account to switch to, start a Claude chat on, or count as one
+export function claudeGroups(groups: Group[]): Group[] {
+  return groups.filter((g) => !isAcp(g.agent));
+}

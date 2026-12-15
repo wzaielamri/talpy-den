@@ -11,7 +11,7 @@ import { Notifier, poseOf } from "../src/notify";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost } from "../src/remote/serveHost";
 import { demoState } from "../src/shared/demo";
-import type { Session } from "../src/shared/types";
+import type { Question, Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { holdablePair } from "./support/pair";
 
@@ -289,6 +289,40 @@ test("a question with an option named Open: its own Open button opens the chat, 
   fake.answer.message = () => 0; // the option: Open
   await notify();
   assert.deepEqual([opened.length, answers], [1, [["answer", { [q.question]: ["Open"] }]]], "the option answered");
+  notifier.dispose();
+});
+
+// Another coding agent's form (answer "acp"): its one question's choices as buttons, a box for words of your own (its
+// default in it), else one question after the other; the answers go to its host, by the ask's id
+test("an agent's form: a button per choice, your own words where it takes them, answered through its host", async () => {
+  const { fake, notifier } = setup();
+  const answered: unknown[] = [];
+  notifier.agents = () => ({ answer: (id: string, option: string | null, answers?: unknown) => (answered.push([id, option, answers]), { ok: true, message: "" }) }) as never;
+  const asking = (questions: Question[]) => ({
+    ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name: "api",
+    permission: { tool: "tool", line: "Pick one", command: "", file: "", diff: [], always: "", questions, request: "ask-9", answer: "acp", options: [] },
+  }) as unknown as Session;
+  const notify = async (s: Session) => {
+    notifier.handle({ notices: [{ key: s.key, kind: "waiting", title: "api asks you", body: "", session: s }], petEvents: [], sound: "", finished: [] });
+    await new Promise((r) => setTimeout(r, 10));
+  };
+  const branch = { question: "Which branch?", header: "Branch", multiSelect: false, options: [{ label: "main", description: "" }, { label: "dev", description: "" }],
+                   other: false, preset: "main", required: true };
+  fake.answer.message = () => "dev";
+  await notify(asking([branch]));
+  assert.deepEqual(fake.recorded.messages[0].actions, ["main", "dev", "Open"], "no words of its own: no Other…");
+  assert.deepEqual(answered, [["ask-9", "accept", { "Which branch?": ["dev"] }]]);
+  const name = { question: "Your name?", header: "Name", multiSelect: false, options: [], other: true, preset: "Ada", required: true };
+  fake.answer.message = () => "Answer…";
+  fake.answer.input = (o) => (o.value === "Ada" ? " Ada L. " : undefined);
+  await notify(asking([name]));
+  assert.deepEqual(fake.recorded.messages[1].actions, ["Answer…", "Open"]);
+  assert.deepEqual(answered[1], ["ask-9", "accept", { "Your name?": ["Ada L."] }], "its default in the box");
+  fake.answer.pick = (items) => items.find((i) => i.label === "main");
+  fake.answer.input = () => "Grace";
+  await notify(asking([branch, name]));
+  assert.deepEqual(fake.recorded.picks.at(-1)!.items.map((i) => i.label), ["main", "dev"], "a choice: no Other…");
+  assert.deepEqual(answered[2], ["ask-9", "accept", { "Which branch?": ["main"], "Your name?": ["Grace"] }]);
   notifier.dispose();
 });
 

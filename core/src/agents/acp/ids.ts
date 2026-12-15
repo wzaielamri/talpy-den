@@ -27,3 +27,9 @@ export function profileDirOf(agent: AcpAgentId): string {
 export function chatKeyOf(machine: Machine, agent: AcpAgentId, sessionId: string): string {
   return `acp|${machineKey(machine)}|${agent}|${sessionId}`;
 }
+
+/** A step's item key (items.ts) and its asks' PermissionAsk.toolUse: its toolCallId, apart from the keys of the chat's
+ * other items */
+export function toolKey(toolCallId: string): string {
+  return `tool/${toolCallId}`;
+}

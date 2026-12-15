@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { AcpHost } from "./agents/acp/host";
 import type { Backend } from "./agents/claudeCode/backend";
 import type { Disposable } from "./events";
 import { type HostServices, type MessageLevel, type NoticeKind, type NoticePose, type PickItem, REPLY_ACTION } from "./host";
@@ -25,7 +26,7 @@ import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
-import type { Answers, AskShown, ChatRef, Question, Session } from "./shared/types";
+import type { Answers, AskShown, ChatRef, PermissionAsk, Question, Session } from "./shared/types";
 import { askHead, type Changes } from "./transitions";
 
 export function chatRef(s: Session, host?: string): ChatRef {
@@ -151,6 +152,8 @@ export class Notifier implements Disposable {
   private readonly waitingShown = new Map<string, object>();
   private readonly poses = new Map<NoticePose, string | null>(); // (each pose's picture, once looked for: none, null)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
+  // The coding agents' host once a window used an agent (never made here): another agent's asks are answered there
+  agents?: () => AcpHost | undefined;
 
   constructor(
     private host: HostServices,
@@ -384,6 +387,10 @@ export class Notifier implements Disposable {
       // (the chat's title, given apart too: the app's desktop notification shows it as its title)
       const show = this.noticeShower(n, chat, level, noLinks(n.title));
       const p = n.kind === "waiting" ? n.session.permission : null;
+      if (p?.answer === "acp") {
+        this.agentAsk(text, show, chat, n.session, p);
+        continue;
+      }
       const asks = !!p && (p.answer === "hook" || p.answer === "keys") && !!this.panes;
       // its buttons answer the prompt this notification shows, never one the chat asks after it
       const shown = shownAsk(p);
@@ -466,6 +473,49 @@ export class Notifier implements Disposable {
     });
   }
 
+  // Another coding agent's ask (answer "acp"): its own choices as buttons, by its names for them: its first to allow it
+  // once, its first to deny it once and its first to always allow it (none for a command the notification can't show
+  // whole: askHead), then Open; a form's questions as agentQuestions asks them. A click answers that ask (by its id)
+  // through the agents' host; one answered meanwhile (in its chat, another window) is said to be
+  private agentAsk(text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
+    if (questionsOf(p).length) return this.agentQuestions(text, show, chat, s, p);
+    const first = (kind: string) => p.options?.find((o) => o.kind === kind);
+    const choices = [first("allow_once"), first("reject_once"), askHead(p).cut ? undefined : first("allow_always")]
+      .filter((o) => o !== undefined);
+    const items: { title: string; option: string | null }[] = [...choices.map((o) => ({ title: o.label, option: o.id })), { title: "Open", option: null }];
+    void show(text, ...items).then((item) => {
+      if (!item) return;
+      if (item.option === null) this.openChat(chat);
+      else this.told(chat, this.answerAgent(p, item.option));
+    });
+  }
+
+  // An agent's form: one question with a few choices, a button for each (Other… only where it takes words of your own);
+  // one of words alone, Answer…: a box, its default in it; else Answer… asks them one after the other. Its answers go
+  // to the agents' host, accepted; Open shows the chat
+  private agentQuestions(text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
+    const questions = questionsOf(p);
+    const one = questions.length === 1 && !questions[0].multiSelect && questions[0].options.length <= 4 ? questions[0] : null;
+    const items: { title: string; run: () => Promise<Answers | null | "open"> }[] = [
+      ...(one ? one.options.map((o) => ({ title: o.label, run: async () => ({ [one.question]: [o.label] }) })) : []),
+      ...(one?.other ? [{ title: one.options.length ? "Other…" : "Answer…", run: () => this.ownWords(s, one) }] : []),
+      ...(one ? [] : [{ title: "Answer…", run: () => this.pickAnswers(s, questions, true) }]),
+      { title: "Open", run: async () => "open" as const },
+    ];
+    void show(text, ...items).then(async (item) => {
+      const answer = item ? await item.run() : null;
+      if (answer === "open") this.openChat(chat);
+      else if (answer) this.told(chat, this.answerAgent(p, "accept", answer));
+    });
+  }
+
+  // An agent's ask answered through the agents' host (by its id: p.request); none there: the chat isn't open any more
+  private answerAgent(p: PermissionAsk, option: string, answers?: Answers): { ok: boolean; message: string } {
+    const host = this.agents?.();
+    if (!host || !p.request) return { ok: false, message: "This chat isn't open any more." };
+    return host.answer(p.request, option, answers);
+  }
+
   // An answer from a notification that didn't go through (the chat asks
   // something else now, or the helper failed): said, with the chat to open
   private told(chat: ChatRef, answer: { ok: boolean; message: string }): void {
@@ -486,20 +536,29 @@ export class Notifier implements Disposable {
     });
   }
 
-  // A question answered in your own words (null: you closed the box)
+  // A question answered in your own words (null: you closed the box); an agent's form's: its default in the box
   private async ownWords(s: Session, q: Question): Promise<Answers | null> {
-    const text = await this.host.input({ title: `${s.name}: ${q.header || "your answer"}`, prompt: q.question, ignoreFocusOut: true });
+    const text = await this.host.input({ title: `${s.name}: ${q.header || "your answer"}`, prompt: q.question, ignoreFocusOut: true,
+                                         ...(q.preset ? { value: q.preset } : {}) });
     return text?.trim() ? { [q.question]: [text.trim()] } : null;
   }
 
   // Each question in a picker of its options (several to tick for a
-  // multiSelect one), with "Other…" for your own words; null if you stop
-  private async pickAnswers(s: Session, questions: Question[]): Promise<Answers | null> {
+  // multiSelect one), with "Other…" for your own words; null if you stop.
+  // form: an agent's form's, Other… only where it takes words of your own,
+  // and one of words alone in a box
+  private async pickAnswers(s: Session, questions: Question[], form = false): Promise<Answers | null> {
     const answers: Answers = {};
     for (const [i, q] of questions.entries()) {
+      if (form && !q.options.length) {
+        const own = await this.ownWords(s, q);
+        if (!own) return null;
+        answers[q.question] = own[q.question];
+        continue;
+      }
       const items: (PickItem & { own?: boolean })[] = [
         ...q.options.map((o) => ({ label: o.label, detail: o.description || undefined })),
-        { label: "Other…", description: "answer in your own words", own: true },
+        ...(!form || q.other ? [{ label: "Other…", description: "answer in your own words", own: true }] : []),
       ];
       const title = `${s.name}: ${q.header || "question"}${questions.length > 1 ? ` (${i + 1}/${questions.length})` : ""}`;
       const opts = { title, placeHolder: q.question, ignoreFocusOut: true, matchOnDetail: true };

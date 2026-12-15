@@ -29,7 +29,7 @@ import { randomUUID } from "node:crypto";
 import type * as net from "node:net";
 import { type AcpHost, agentHostOf } from "../agents/agentHost";
 import { WorkerPool } from "../agents/claudeCode/worker";
-import type { Disposable } from "../events";
+import { type Disposable, Emitter } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
 import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED, streamFailed } from "../protocol/connection";
 import { type ClientKind, coreHello, type Hello, welcome } from "../protocol/hello";
@@ -100,6 +100,7 @@ export class CoreService implements Disposable {
   private pool?: WorkerPool;
   private lockWatch?: LockWatch;
   private agents?: AcpHost;
+  private readonly agentsMade = new Emitter<AcpHost>(); // (told to the sessions: their dashboards read it from then on)
   private agentsKept?: Disposable; // (no window, an agent at work: its host ends once none is)
   private readonly hosts = new Map<Connection, RemoteHost>(); // (the windows', the newest last: the agents' Python and links)
   private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool, the lock watch and the agents' host end when it fires)
@@ -143,6 +144,7 @@ export class CoreService implements Disposable {
     this.disposed = true;
     for (const conn of [...this.connections]) conn.close(STOPPING);
     this.release(true);
+    this.agentsMade.dispose();
   }
 
   // A rejection nothing waited for (main.ts's unhandledRejection): one of a window's requests (a message shown and
@@ -207,6 +209,7 @@ export class CoreService implements Disposable {
       session = startSession(host, ports, {
         codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock,
         journal: (m) => log(`Window #${number}: ${m}`), agents: () => this.agentsOf(),
+        agentsIfMade: () => this.agents, onAgentsMade: this.agentsMade.event,
       });
       parts.push(session); // (before serveSession: one that throws still disposes it)
       parts.push(serveSession(conn, session));
@@ -268,6 +271,7 @@ export class CoreService implements Disposable {
         openExternal: async (url) => (await newest()?.openExternal(url)) ?? false,
       });
       this.idle(); // (no window by now: it ends as the others do)
+      if (this.agents) this.agentsMade.fire(this.agents);
     }
     return this.agents;
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Other coding agents (Gemini CLI, Codex, OpenCode, Goose, Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi) show on the
+  dashboard with their chats, on this computer, SSH hosts and containers.
+
 ## 1.32.0
 
 ### New

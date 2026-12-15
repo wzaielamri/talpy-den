@@ -8,10 +8,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isAcp, type AcpAgentId } from "../../agents";
 import { sweepTemps, tempOf } from "../../app/stateFile";
-import { xdgDir } from "../../settings";
 import { chatIdOf } from "./ids";
 
-export const RECORDS_FILE = "agent-chats.json";
+export { RECORDS_FILE, recordsPath } from "./recordsPath";
 export const RECORDS_PER_AGENT = 200; // newest lastAt kept per (machine, agent)
 export const RECORDS_MAX = 2000; // newest lastAt kept in all
 // The file's largest: a larger one reads as none (and is replaced at the next write), and a write keeps the newest
@@ -26,11 +25,6 @@ const CHECK_MS = 2000;
 // How often a write finds that another core wrote the file meanwhile and makes its change again on that, before it
 // gives up (updateObjectFile's)
 const TRIES = 6;
-
-/** $XDG_STATE_HOME/talpy-den/agent-chats.json (else under ~/.local/state) */
-export function recordsPath(env: Readonly<NodeJS.ProcessEnv>): string {
-  return path.join(xdgDir(env, "XDG_STATE_HOME", path.join(".local", "state")), "talpy-den", RECORDS_FILE);
-}
 
 export interface ChatRecord {
   machine: string; // machineKey: "" this computer, else the host's or the container's ident

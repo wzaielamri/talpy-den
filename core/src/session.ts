@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { Accounts } from "./accounts";
 import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
+import { isAcp } from "./agents";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
 import { Backend } from "./agents/claudeCode/backend";
 import type { AcpHost } from "./agents/acp/host";
@@ -19,7 +20,7 @@ import { ChatPanes } from "./chatPanes";
 import { Dashboard } from "./dashboard";
 import { DashboardPages } from "./dashboardPages";
 import { dictationModels } from "./dictation";
-import type { Disposable } from "./events";
+import type { Disposable, Event } from "./events";
 import type { HostServices } from "./host";
 import { noLinks, Notifier } from "./notify";
 import { findJobRef, OpenWatch } from "./openRequests";
@@ -53,6 +54,10 @@ export interface SessionOptions {
   // windows, or a VS Code window's own. Its maker's, as the workers are: the session doesn't dispose it. undefined:
   // the core is ending. None: no other agents
   agents?: () => AcpHost | undefined;
+  // The same host only once it's made (none: not yet, or ended), never making it: what the dashboard, its
+  // notifications, the pets and the tray read; and told as it's made. Only something you do with an agent calls agents
+  agentsIfMade?: () => AcpHost | undefined;
+  onAgentsMade?: Event<AcpHost>;
 }
 
 // A command of the window, as the session runs it:
@@ -145,6 +150,9 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   };
   const dash = new Dashboard(host, editor, backend, notifier, options.lock);
   held.push(dash);
+  // (other agents' chats with Claude's, their asks answered from the notifications: once a window made their host)
+  notifier.agents = options.agentsIfMade;
+  if (options.agentsIfMade) dash.useAgents(options.agentsIfMade, options.onAgentsMade);
   // (a chat's menu offers Open in ▸ Side Bar and Editor Tab where the window has Talpy Chat's side bar, the default
   // marked: from the first state on, told again as that changes)
   const chatPlace = () => (surfaces.place.sideCan ? (surfaces.place.sideBar ? "sideBar" : "tab") : null);
@@ -379,7 +387,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           // (the account as the core knows it now: one gone since the menu was made, nothing; a made-up one, never;
           // the default one, nothing, as the widget's: Electron clicks a radio that's checked already)
           if (actions.demoOnly()) return;
-          const group = dash.state().status?.groups.find((g) => g.chatProfile === call.profile);
+          const group = dash.state().status?.groups.find((g) => g.chatProfile === call.profile && !isAcp(g.agent));
           if (group && !group.defaultHere) await account.switchTo(group);
           return;
         }

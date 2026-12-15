@@ -17,6 +17,9 @@
 import { structuredPatch } from "diff";
 import type { PaneItem } from "../../shared/pane";
 import { CONTEXT, cut, differing, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
+import { toolKey } from "./ids";
+
+export { toolKey };
 
 export const INPUT_CHARS = 2048; // of a step's input, as JSON
 export const DIFF_SIDE_LINES = 5000;
@@ -34,11 +37,6 @@ const STATUS = { pending: "open", in_progress: "open", completed: "ok", failed: 
 
 const STEP_LINES = new WeakMap<AcpDiff[], string[]>();
 const INPUT_TEXT = new WeakMap<object, string>();
-
-/** A step's item key: its toolCallId, apart from the keys of the chat's other items */
-export function toolKey(toolCallId: string): string {
-  return `tool/${toolCallId}`;
-}
 
 export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
   const items: PaneItem[] = [];

@@ -8,6 +8,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, mock, test } from "node:test";
+import type { AcpAgentId } from "../src/agents";
+import { newChatState } from "../src/agents/acp/chat";
+import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
+import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
+import { HERE, machineKey, machineOf, type Machine } from "../src/agents/acp/machine";
+import { recordsPath } from "../src/agents/acp/records";
+import type { Launch } from "../src/agents/acp/registry";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { WorkerPool } from "../src/agents/claudeCode/worker";
 import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
@@ -15,21 +22,22 @@ import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
 import { holdSaid, petKeyOf } from "../src/shared/model";
-import type { HostState, QueuedTask, Session, Status } from "../src/shared/types";
+import type { Answers, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
 
-// (a home and a cache of the tests' own: the live watch, and away's mark file, go there; HOME and
-// XDG_CACHE_HOME as they were after)
-const saved = { HOME: process.env.HOME, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
+// (a home, a cache and a state folder of the tests' own: the live watch, away's mark file and the agents' chat records
+// go there; HOME, XDG_CACHE_HOME and XDG_STATE_HOME as they were after)
+const saved = { HOME: process.env.HOME, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME, XDG_STATE_HOME: process.env.XDG_STATE_HOME };
 let home = "";
 before(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-dashboard-core-"));
   process.env.HOME = home;
   process.env.XDG_CACHE_HOME = path.join(home, ".cache");
+  process.env.XDG_STATE_HOME = path.join(home, ".local", "state");
 });
 after(() => {
   for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
@@ -983,5 +991,171 @@ test("a hold put on a waiting chat withdraws its notice at the next poll", async
   } finally {
     dash.dispose();
     notifier.dispose();
+  }
+});
+
+// ---------------------------------------------------------------- other coding agents' chats
+
+const GEMINI: AcpAgentId = "acp:gemini";
+
+// The agents' host as the dashboard reads it (agents/acp/host.ts AcpHost): its chats, its events, an ask's answer and
+// an agent's own list of its chats, what was asked of it noted
+class StubAgents {
+  private readonly emitter = new Emitter<HostEvent>();
+  readonly events = this.emitter.event;
+  list: AcpChatView[] = [];
+  answered: [string, string | null, Answers | undefined][] = [];
+  listed: string[] = [];
+  chats(): AcpChatView[] {
+    return this.list;
+  }
+  chat(key: string): AcpChatView | undefined {
+    return this.list.find((c) => c.key === key);
+  }
+  answer(askId: string, optionId: string | null, answers?: Answers): { ok: boolean; message: string } {
+    this.answered.push([askId, optionId, answers]);
+    return { ok: true, message: "" };
+  }
+  async listSessions(machine: Machine, agent: AcpAgentId): Promise<{ sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]> {
+    this.listed.push(`${machineKey(machine)}|${agent}`);
+    return [{ sessionId: "old-1", cwd: "/work/api", title: "An older chat", updatedAt: NOW - HOUR }];
+  }
+  fire(e: HostEvent): void {
+    this.emitter.fire(e);
+  }
+}
+
+const agentChat = (sessionId: string, state: AcpChatView["state"]["state"], machine: Machine = HERE): AcpChatView => {
+  const st = newChatState(sessionId, "/work/api", NOW - MIN);
+  st.state = state;
+  return { key: chatKeyOf(machine, GEMINI, sessionId), machine, agent: GEMINI, chatId: chatIdOf(sessionId), state: st, asks: [], queued: [], process: "running", offers: null };
+};
+
+const agentAsk = (chatKey: string): AcpAsk => ({
+  id: "ask-1", chatKey, toolCallId: "call-1", title: "Run npm test", kind: "execute", diff: [], command: "npm test", at: NOW,
+  options: [
+    { id: "always", label: "Always allow", kind: "allow_always" },
+    { id: "never", label: "Never", kind: "reject_always" },
+    { id: "once", label: "Allow", kind: "allow_once" },
+    { id: "no", label: "Reject", kind: "reject_once" },
+  ],
+});
+
+test("an agent's chats show as its own group after Claude's, on this computer and on a host; the answers kept stay as they were", () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab"]);
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  priv.status = statusOf(NOW, [rowOf("claude-1", "idle", NOW)]);
+  priv.hosts.set("lab", lab(statusOf(NOW, [rowOf("claude-2", "idle", NOW)])));
+  const agents = new StubAgents();
+  agents.list = [agentChat("g1", "idle"), agentChat("l1", "working", machineOf("lab"))];
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const state = dash.state();
+    assert.deepEqual(state.status!.groups.map((g) => [g.agent, g.sessions.map((s) => s.chatId)]), [["claude-code", ["claude-1"]], [GEMINI, ["g1"]]]);
+    assert.equal(state.status!.groups[1].name, "Gemini CLI");
+    assert.deepEqual(state.hosts[0].result!.groups.map((g) => [g.agent, g.host, g.sessions.map((s) => s.chatId)]),
+                     [["claude-code", undefined, ["claude-2"]], [GEMINI, "lab", ["l1"]]]);
+    assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1], "the checks' answers: as they came");
+    dash.state();
+    assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+test("an agent's chat that begins to wait: it needs you, once; one notification with the agent's choices, answered through its host", async () => {
+  const fake = new FakeHost();
+  const backend = { sound: () => undefined, codeDir: path.join(home, "no-core", "code") } as unknown as Backend;
+  const notifier = new Notifier(fake, backend, () => undefined);
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const peek = () => agents as unknown as AcpHost;
+  notifier.agents = peek;
+  fake.answer.message = () => "Allow";
+  try {
+    dash.useAgents(peek);
+    const chat = agentChat("g1", "working");
+    agents.list = [chat];
+    agents.fire({ type: "changed", chatKey: chat.key });
+    await settle();
+    assert.deepEqual([dash.needingYou().length, dash.unseenWaitingCount()], [0, 0]);
+    chat.state.state = "waiting";
+    chat.asks = [agentAsk(chat.key)];
+    agents.fire({ type: "ask", ask: chat.asks[0] });
+    await settle();
+    assert.deepEqual([dash.needingYou().length, dash.unseenWaitingCount()], [1, 1]);
+    const told = fake.recorded.messages.filter((m) => m.level === "warning");
+    assert.equal(told.length, 1);
+    assert.equal(told[0].text, "api asks for a permission — npm test · /work/api");
+    assert.deepEqual(told[0].actions, ["Allow", "Reject", "Always allow", "Open"], "its first allow once, deny once and always allow, by its names");
+    assert.deepEqual(agents.answered, [["ask-1", "once", undefined]], "Allow: the agent's option, through its host");
+    agents.fire({ type: "changed", chatKey: chat.key });
+    await settle();
+    assert.equal(fake.recorded.messages.filter((m) => m.level === "warning").length, 1, "the same ask: told once");
+  } finally {
+    dash.dispose();
+    notifier.dispose();
+  }
+});
+
+test("no agent used, none added, no record of a chat: no group of theirs; a record or an added agent: its group", () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const file = recordsPath(process.env);
+  try {
+    dash.useAgents(() => undefined);
+    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s 1", chatId: chatIdOf("s 1"), cwd: "/work/api", title: "Fix it", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    fake.set("agents", ["opencode", "no-such-agent"]); // (an agent you added: this computer's; the rows made again)
+    const groups = dash.state().status!.groups;
+    assert.deepEqual(groups.map((g) => g.agent), ["claude-code", GEMINI, "acp:opencode"]);
+    assert.deepEqual(groups[1].recent.map((r) => [r.name, r.sessionId]), [["Fix it", chatIdOf("s 1")]], "a record's chat");
+    assert.deepEqual([groups[2].name, groups[2].sessions, groups[2].recent], ["OpenCode", [], []], "an agent added: its group, empty");
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+test("a session with no agents (the app's own, its core not there): none of theirs, whatever is recorded or added", () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const file = recordsPath(process.env);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s1", chatId: "s1", cwd: "/work/api", title: null, startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    fake.set("agents", ["gemini"]);
+    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"]);
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+test("an agent's own list of its chats: asked through its host only once one was made, kept a minute", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  let made = false;
+  const launch = { kind: "binary", argv: ["gemini", "--acp"], env: {}, needsYes: false, shown: "gemini --acp" } as unknown as Launch;
+  try {
+    dash.useAgents(() => (made ? (agents as unknown as AcpHost) : undefined));
+    await dash.listAgentChats("", GEMINI, launch);
+    assert.deepEqual(agents.listed, [], "no host: nothing started for it");
+    made = true;
+    await dash.listAgentChats("", GEMINI, launch);
+    await dash.listAgentChats("", GEMINI, launch);
+    assert.deepEqual(agents.listed, ["|acp:gemini"]);
+    const gemini = dash.state().status!.groups.find((g) => g.agent === GEMINI);
+    assert.deepEqual(gemini?.recent.map((r) => r.name), ["An older chat"]);
+  } finally {
+    dash.dispose();
   }
 });

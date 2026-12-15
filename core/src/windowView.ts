@@ -18,7 +18,7 @@ import { windowFolders } from "./actions";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, claudeCodeGroup, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
 import type { GameName, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
@@ -110,7 +110,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   }
   // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their
   // machine (named when it has more), or any other
-  const groups = machine?.groups ?? [];
+  const groups = claudeGroups(machine?.groups ?? []);
   return {
     status: statusBarView(state, account, settings.showUsageInStatusBar()),
     badge: { waiting, finished: unseen.finished },

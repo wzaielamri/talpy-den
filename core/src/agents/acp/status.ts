@@ -1,0 +1,291 @@
+// The coding agents' chats as the dashboard lists them: on each machine (this computer, an SSH host, a container), a
+// group per agent that has a chat open there, a record of one Talpy Den started (records.ts), chats in its own list,
+// or that you added (talpyDen.agents: this computer's), with a row per open chat, in the shapes Claude Code's accounts
+// and chats have (Group, Session): the rows, the needs-you count, the notifications, the pets and the tray take them
+// as they are. The dashboard loads this only once a window used an agent, or a record or an added agent is there (it
+// reads the agents' registry).
+// - An agent's words in a row (a title, a reply's line, a step's title, an ask's line and choices) are one line of at
+//   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command keeps its lines, each with them
+//   written out (showControls), as a command to confirm is shown. A form's questions stay as the agent asked them:
+//   your answers go back keyed by their words.
+
+import { homedir } from "node:os";
+import { basename } from "node:path";
+import { ACP_CAPABILITIES, isAcp, registryIdOf, acpId, type AcpAgentId } from "../../agents";
+import { showControls, UNSEEN_CHARS } from "../../shared/model";
+import type { Group, PermissionAsk, RecentChat, Session } from "../../shared/types";
+import { agentInfo } from "../info";
+import type { AcpAsk, AcpChatView } from "./host";
+import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
+import { machineKey, machineOf } from "./machine";
+import type { ChatRecord } from "./records";
+import { FEATURED, registryAgent } from "./registry";
+
+export const ROW_CHARS = 120; // of an agent's words in a row
+const LABEL_CHARS = 40; // of an ask's choice, a button
+const MODEL_CHARS = 60;
+const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
+// (the longest tool use id an answer from a page carries: shared/pane.ts askShownOf's)
+const TOOL_USE_CHARS = 200;
+
+// An ask's choice with no words of the agent's: its kind's
+const CHOICE_WORDS: Record<NonNullable<PermissionAsk["options"]>[number]["kind"], string> = {
+  allow_once: "Allow once",
+  allow_always: "Always allow",
+  reject_once: "Deny",
+  reject_always: "Always deny",
+};
+
+/** An agent's text as one line of at most max characters: its unseen characters left out (one that breaks a line or
+ * spaces: a space), spaces run together, cut with "…" (never in a character's middle) */
+export function rowText(text: string | null | undefined, max = ROW_CHARS): string {
+  if (!text) return "";
+  const head = text.length > max * 4 ? text.slice(0, max * 4) : text; // (a long text: its start)
+  const line = head.replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : "")).replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  let end = max - 1;
+  const c = line.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end--;
+  return line.slice(0, end).trimEnd() + "…";
+}
+
+/** The first line of text with words, as rowText has it */
+function firstLine(text: string): string {
+  let start = 0;
+  while (start < text.length) {
+    let end = text.indexOf("\n", start);
+    if (end < 0) end = text.length;
+    const line = rowText(text.slice(start, end));
+    if (line) return line;
+    start = end + 1;
+  }
+  return "";
+}
+
+/** The last line of text with words, as rowText has it */
+function lastLine(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const start = text.lastIndexOf("\n", end - 1) + 1;
+    const line = rowText(text.slice(start, end));
+    if (line) return line;
+    end = start - 1;
+  }
+  return "";
+}
+
+/** talpy_den.py's short_path: ~ for the home folder, "…/a/b" for a longer path (home: none on another machine) */
+function shortPath(path: string, home: string | null): string {
+  if (!path) return "";
+  let p = path;
+  if (home && p === home) return "~";
+  if (home && p.startsWith(home + "/")) p = "~/" + p.slice(home.length + 1);
+  const parts = p.split("/");
+  if (parts.length > 4) p = "…/" + parts.slice(-2).join("/");
+  return rowText(p);
+}
+
+const homeOf = (machine: string): string | null => (machine ? null : homedir());
+
+/** A chat's row: its state as Claude's rows have theirs (starting and working: working; waiting, with what it asks;
+ * idle; stopped, its process gone: idle, saying why), its words, numbers and ask */
+export function sessionOf(c: AcpChatView, now: number): Session {
+  const st = c.state;
+  const info = agentInfo(c.agent);
+  const machine = machineKey(c.machine);
+  const ask = c.asks[0] ?? null;
+  const state: Session["state"] = st.state === "starting" || st.state === "working" ? "working" : st.state === "waiting" ? "waiting" : "idle";
+  const asksYou = !!ask && (!!ask.questions || !!ask.url); // (an agent's form or link: a question, not a permission)
+  return {
+    key: c.key,
+    profileDir: profileDirOf(c.agent),
+    sessionId: c.chatId, // (the route-safe id: the agent's own is in the key)
+    chatId: c.chatId,
+    agent: c.agent,
+    agentName: info.name,
+    agentIcon: info.icon,
+    pid: null,
+    name: rowText(st.title) || youFirst(st) || rowText(basename(st.cwd)) || c.chatId.slice(0, 8),
+    cwd: st.cwd,
+    cwdShort: shortPath(st.cwd, homeOf(machine)),
+    profile: info.name,
+    kind: "chat",
+    entrypoint: "acp",
+    state,
+    reason: state === "waiting" ? (asksYou ? "question" : "permission") : st.state === "stopped" ? rowText(st.stoppedWhy) : "",
+    waitingFor: state === "waiting" ? (asksYou ? "question" : "permission prompt") : "",
+    detail: detailOf(st),
+    since: sinceOf(c, state, now),
+    startedAt: st.startedAt,
+    context: st.usage && st.usage.size > 0 ? Math.min(100, Math.max(0, Math.round((st.usage.used / st.usage.size) * 100))) : null,
+    model: modelOf(st),
+    costUsd: st.usage?.cost?.currency === "USD" && Number.isFinite(st.usage.cost.amount) ? st.usage.cost.amount : null,
+    agents: null,
+    shared: null,
+    jobId: null,
+    jobSessionId: null,
+    permission: state === "waiting" && ask ? permissionOf(ask) : null,
+  };
+}
+
+type State = AcpChatView["state"];
+
+// Your first message's first line (a chat's name till the agent gives it a title)
+function youFirst(st: State): string {
+  const you = st.entries.find((e) => e.kind === "you");
+  return you?.kind === "you" ? firstLine(you.text) : "";
+}
+
+// What it's on, since your last message: its latest step's title, or its reply's latest line
+function detailOf(st: State): string {
+  for (let i = st.entries.length - 1; i >= 0; i--) {
+    const e = st.entries[i];
+    if (e.kind === "you") break;
+    const line = e.kind === "tool" ? rowText(st.tools.get(e.id)?.title) : e.kind === "reply" ? lastLine(e.text) : "";
+    if (line) return line;
+  }
+  return "";
+}
+
+// Since when it's in its state: waiting, since its oldest ask; at work, since your last message (the start of a chat
+// that's starting); otherwise, since its last change
+function sinceOf(c: AcpChatView, state: Session["state"], now: number): number {
+  const st = c.state;
+  if (state === "waiting" && c.asks.length) return Math.min(...c.asks.map((a) => a.at));
+  if (state === "working") {
+    for (let i = st.entries.length - 1; i >= 0; i--) if (st.entries[i].kind === "you") return st.entries[i].at;
+    return st.startedAt;
+  }
+  return st.lastAt || now;
+}
+
+// The model its session config option says (category "model"): that choice's name
+function modelOf(st: State): string | null {
+  const o = st.config.find((x) => x.category === "model");
+  if (!o) return null;
+  const name = o.options?.find((x) => x.value === o.value)?.name ?? (typeof o.value === "string" ? o.value : "");
+  return rowText(name, MODEL_CHARS) || null;
+}
+
+/** An ask as a row's permission (answer "acp": through the agents' host, by its id): the agent's choices, by its
+ * names for them (a link's Open: Open Link), its step's command and change; a form's questions as asked */
+export function permissionOf(ask: AcpAsk): PermissionAsk {
+  const tool = ask.toolCallId === null ? null : toolKey(ask.toolCallId);
+  return {
+    tool: rowText(ask.kind, LABEL_CHARS) || "tool",
+    line: rowText(ask.title),
+    key: ask.id,
+    command: ask.command ? ask.command.split("\n").map(showControls).join("\n") : "",
+    file: "",
+    diff: ask.diff.slice(),
+    ...(ask.url ? { args: [`Link: ${showControls(ask.url)}`] } : {}),
+    always: "",
+    ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),
+    request: ask.id,
+    toolUse: tool && tool.length <= TOOL_USE_CHARS ? tool : null,
+    answer: "acp",
+    options: ask.options.map((o) => ({
+      id: o.id,
+      label: ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS) || CHOICE_WORDS[o.kind],
+      kind: o.kind,
+    })),
+  };
+}
+
+/** The agents of talpyDen.agents that the registry has (ids as it names them: "gemini") */
+export function enabledAgents(ids: readonly string[]): AcpAgentId[] {
+  return ids.filter((id) => !!registryAgent(id)).map(acpId);
+}
+
+/** An agent's own list of its chats on a machine (AcpHost.listSessions) as recent chats */
+export function listedChats(machine: string, agent: AcpAgentId, listed: readonly { sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]): RecentChat[] {
+  const info = agentInfo(agent);
+  return listed.map((l) => recentOf(machine, agent, info.name, l.sessionId, l.cwd, l.title, l.updatedAt ?? 0));
+}
+
+function recentOf(machine: string, agent: AcpAgentId, profile: string, sessionId: string, cwd: string, title: string | null, lastActive: number): RecentChat {
+  const chatId = chatIdOf(sessionId);
+  return {
+    key: chatKeyOf(machineOf(machine), agent, sessionId),
+    sessionId: chatId,
+    name: rowText(title) || rowText(basename(cwd)) || chatId.slice(0, 8),
+    cwd,
+    cwdShort: shortPath(cwd, homeOf(machine)),
+    lastActive,
+    profile,
+    profileDir: profileDirOf(agent),
+    shared: false,
+  };
+}
+
+// Featured agents first, in FEATURED's order, then by name
+function agentOrder(a: AcpAgentId, b: AcpAgentId): number {
+  const rank = (id: AcpAgentId) => {
+    const i = FEATURED.indexOf(registryIdOf(id));
+    return i < 0 ? FEATURED.length : i;
+  };
+  return rank(a) - rank(b) || agentInfo(a).name.localeCompare(agentInfo(b).name, "en") || a.localeCompare(b, "en");
+}
+
+// The chats that need you first (the one asking longest first), the others in the order they started (newest
+// last), as talpy_den.py orders Claude's
+function rowOrder(a: Session, b: Session): number {
+  const wa = a.state === "waiting", wb = b.state === "waiting";
+  if (wa !== wb) return wa ? -1 : 1;
+  const ta = (wa ? a.since : a.startedAt ?? a.since) ?? 0;
+  const tb = (wb ? b.since : b.startedAt ?? b.since) ?? 0;
+  return ta - tb || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+}
+
+/** The agents' groups on a machine (its key: "" this computer): one per agent with a chat open there (one that closed
+ * isn't listed), a record, chats in recents (by agent: the agent's own list, AcpHost.listSessions) or one of enabled;
+ * each with its rows, and its recent chats (the agent's list and the records, newest first, the open ones left out:
+ * at most recentMax) */
+export function acpGroups(
+  chats: readonly AcpChatView[],
+  records: readonly ChatRecord[],
+  recents: ReadonlyMap<AcpAgentId, readonly RecentChat[]>,
+  machine: string,
+  now: number,
+  o: { enabled?: readonly AcpAgentId[]; recentMax?: number } = {},
+): Group[] {
+  const open = chats.filter((c) => machineKey(c.machine) === machine && c.state.state !== "closed");
+  const kept = records.filter((r) => r.machine === machine && isAcp(r.agent));
+  const agents = new Set<AcpAgentId>([...open.map((c) => c.agent), ...kept.map((r) => r.agent), ...o.enabled ?? []]);
+  for (const [agent, list] of recents) if (list.length) agents.add(agent);
+  const max = Math.max(0, o.recentMax ?? RECENT_MAX);
+  return [...agents].sort(agentOrder).map((agent): Group => {
+    const info = agentInfo(agent);
+    const mine = open.filter((c) => c.agent === agent);
+    const rows = mine.map((c) => sessionOf(c, now)).sort(rowOrder);
+    const live = new Set(rows.map((s) => s.chatId));
+    const recent = new Map<string, RecentChat>();
+    for (const r of recents.get(agent) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId)) recent.set(r.sessionId, r);
+    for (const r of kept)
+      if (r.agent === agent && !live.has(r.chatId) && !recent.has(r.chatId))
+        recent.set(r.chatId, recentOf(machine, agent, info.name, r.sessionId, r.cwd, r.title, r.lastAt));
+    const all = [...recent.values()].sort((a, b) => b.lastActive - a.lastActive);
+    const pictures = mine.some((c) => c.offers?.image);
+    return {
+      id: `${agent}@${machine}`,
+      agent,
+      agentName: info.name,
+      agentIcon: info.icon,
+      capabilities: pictures ? Object.freeze({ ...ACP_CAPABILITIES, pictures: true }) : ACP_CAPABILITIES,
+      name: info.name,
+      plan: null,
+      title: info.name,
+      profiles: [],
+      profileKeys: [],
+      sessions: rows,
+      limits: null,
+      chatProfile: "",
+      shareProfile: null,
+      projects: [],
+      sharedHere: [],
+      recent: all.slice(0, max),
+      recentCount: all.length,
+      ...(machine ? { host: machine } : {}),
+    };
+  });
+}
