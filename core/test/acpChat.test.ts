@@ -1,0 +1,370 @@
+// One chat's state from its agent's session/update notifications (core/src/agents/acp/chat.ts): messages merged
+// chunk by chunk, steps and their changes, the notes a turn's end adds, and the bounds a long chat or a huge output
+// keeps to.
+
+import * as assert from "node:assert/strict";
+import { test } from "node:test";
+import type * as acp from "@agentclientprotocol/sdk";
+import {
+  addNote,
+  applyUpdate,
+  MAX_ENTRIES,
+  MAX_TEXT,
+  newChatState,
+  turnEnded,
+  turnStarted,
+  type AcpChatState,
+} from "../src/agents/acp/chat";
+
+const T0 = 1_765_000_000_000;
+type ChunkKind = "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk";
+
+function chunk(kind: ChunkKind, text: string, messageId?: string): acp.SessionUpdate {
+  return { sessionUpdate: kind, content: { type: "text", text }, ...(messageId ? { messageId } : {}) };
+}
+
+function fresh(): AcpChatState {
+  return newChatState("sess-1", "/home/u/proj", T0);
+}
+
+function apply(s: AcpChatState, ...updates: acp.SessionUpdate[]): AcpChatState {
+  let at = s.lastAt;
+  for (const u of updates) applyUpdate(s, u, ++at);
+  return s;
+}
+
+test("a new chat starts empty, starting", () => {
+  const s = fresh();
+  assert.equal(s.sessionId, "sess-1");
+  assert.equal(s.cwd, "/home/u/proj");
+  assert.equal(s.state, "starting");
+  assert.equal(s.title, null);
+  assert.equal(s.stoppedWhy, null);
+  assert.deepEqual(s.entries, []);
+  assert.equal(s.tools.size, 0);
+  assert.equal(s.startedAt, T0);
+  assert.equal(s.lastAt, T0);
+});
+
+test("chunks with one messageId merge into one reply, its thinking beside its text", () => {
+  const s = apply(
+    fresh(),
+    chunk("agent_thought_chunk", "Looking at ", "m1"),
+    chunk("agent_thought_chunk", "the tests.", "m1"),
+    chunk("agent_message_chunk", "All ", "m1"),
+    chunk("agent_message_chunk", "pass.", "m1"),
+  );
+  assert.equal(s.entries.length, 1);
+  const r = s.entries[0];
+  assert.ok(r.kind === "reply");
+  assert.equal(r.text, "All pass.");
+  assert.equal(r.thinking, "Looking at the tests.");
+  assert.equal(r.at, T0 + 1);
+  assert.equal(s.lastAt, T0 + 4);
+  // (a new messageId is a new message)
+  apply(s, chunk("agent_message_chunk", "Next.", "m2"));
+  assert.equal(s.entries.length, 2);
+  assert.ok(s.entries[1].kind === "reply" && s.entries[1].text === "Next.");
+  assert.notEqual(s.entries[0].id, s.entries[1].id);
+});
+
+test("chunks without a messageId go on the last message while nothing else came after", () => {
+  const s = apply(fresh(), chunk("user_message_chunk", "Fix "), chunk("user_message_chunk", "the build"));
+  apply(s, chunk("agent_message_chunk", "On "), chunk("agent_message_chunk", "it."));
+  assert.deepEqual(s.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "Fix the build"], ["reply", "On it."]]);
+  // a step in between: the next words are a reply of their own, after it
+  apply(s, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Run tests" }, chunk("agent_message_chunk", "Done."));
+  assert.deepEqual(s.entries.map((e) => e.kind), ["you", "reply", "tool", "reply"]);
+  // thinking after a reply's text starts the next reply, so the chat reads in order
+  apply(s, chunk("agent_thought_chunk", "Anything else?"));
+  assert.equal(s.entries.length, 5);
+  const last = s.entries[4];
+  assert.ok(last.kind === "reply" && last.thinking === "Anything else?" && last.text === "");
+});
+
+test("your own message isn't added to by the agent's chunks", () => {
+  const s = fresh();
+  turnStarted(s, "hi", T0 + 5);
+  assert.equal(s.state, "working");
+  assert.equal(s.lastAt, T0 + 5);
+  assert.deepEqual(s.entries.map((e) => e.kind), ["you"]);
+  apply(s, chunk("user_message_chunk", "hi"));
+  assert.deepEqual(s.entries.map((e) => [e.kind, "text" in e ? e.text : ""]), [["you", "hi"], ["you", "hi"]]);
+});
+
+test("a step goes pending → in_progress → completed, each update changing only what it carries", () => {
+  const s = apply(fresh(), {
+    sessionUpdate: "tool_call",
+    toolCallId: "t1",
+    title: "npm test",
+    kind: "execute",
+    status: "pending",
+    rawInput: { command: "npm test" },
+    locations: [{ path: "/home/u/proj/package.json", line: 3 }],
+  });
+  assert.deepEqual(s.entries.map((e) => [e.kind, e.id]), [["tool", "t1"]]);
+  const t = s.tools.get("t1")!;
+  assert.deepEqual({ ...t }, {
+    id: "t1",
+    title: "npm test",
+    kind: "execute",
+    status: "pending",
+    input: { command: "npm test" },
+    output: "",
+    diffs: [],
+    locations: [{ path: "/home/u/proj/package.json", line: 3 }],
+  });
+  apply(s, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "in_progress" });
+  assert.equal(t.status, "in_progress");
+  assert.equal(t.title, "npm test");
+  assert.deepEqual(t.input, { command: "npm test" });
+  apply(s, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "t1",
+    content: [{ type: "content", content: { type: "text", text: "1 passing" } }],
+  });
+  assert.equal(t.output, "1 passing");
+  // (the SDK: an update's content replaces the step's content, so its texts are all of the output so far)
+  apply(s, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "t1",
+    status: "completed",
+    content: [
+      { type: "content", content: { type: "text", text: "1 passing" } },
+      { type: "content", content: { type: "text", text: "2 passing" } },
+    ],
+    locations: null,
+  });
+  assert.equal(t.status, "completed");
+  assert.equal(t.output, "1 passing\n2 passing");
+  assert.deepEqual(t.locations, [{ path: "/home/u/proj/package.json", line: 3 }]);
+  assert.equal(s.entries.length, 1);
+});
+
+test("a diff update records the file's path, old text and new text", () => {
+  const s = apply(
+    fresh(),
+    { sessionUpdate: "tool_call", toolCallId: "e1", title: "Edit f.txt", kind: "edit", status: "pending" },
+    {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "e1",
+      content: [
+        { type: "diff", path: "/home/u/proj/f.txt", oldText: "a\nb\n", newText: "a\nc\n" },
+        { type: "diff", path: "/home/u/proj/new.txt", newText: "new\n" },
+      ],
+    },
+  );
+  const t = s.tools.get("e1")!;
+  assert.deepEqual(t.diffs, [
+    { path: "/home/u/proj/f.txt", oldText: "a\nb\n", newText: "a\nc\n" },
+    { path: "/home/u/proj/new.txt", oldText: null, newText: "new\n" },
+  ]);
+  // (an update with text only keeps the step's changes: the Review tab still has them)
+  apply(s, {
+    sessionUpdate: "tool_call_update",
+    toolCallId: "e1",
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: "Edited 2 files" } }],
+  });
+  assert.equal(t.output, "Edited 2 files");
+  assert.equal(t.diffs.length, 2);
+});
+
+test("an update for a step not seen yet makes it; a second tool_call for one step adds no entry", () => {
+  const s = apply(fresh(), { sessionUpdate: "tool_call_update", toolCallId: "late", status: "in_progress" });
+  assert.deepEqual(s.entries.map((e) => [e.kind, e.id]), [["tool", "late"]]);
+  const t = s.tools.get("late")!;
+  assert.equal(t.title, "");
+  assert.equal(t.kind, "other");
+  assert.equal(t.status, "in_progress");
+  apply(s, { sessionUpdate: "tool_call", toolCallId: "late", title: "Read a.ts", kind: "read", status: "completed" });
+  assert.equal(s.entries.length, 1);
+  assert.equal(t.title, "Read a.ts");
+  assert.equal(t.kind, "read");
+  assert.equal(t.status, "completed");
+});
+
+test("an unknown update kind, or one ignored in 2.0.0, leaves the state as it was", () => {
+  const s = apply(fresh(), chunk("agent_message_chunk", "hello", "m1"), { sessionUpdate: "tool_call", toolCallId: "t1", title: "ls" });
+  const before = structuredClone(s);
+  const ignored = [
+    { sessionUpdate: "something_new", text: "x" },
+    { sessionUpdate: "plan_update", plan: { type: "markdown", planId: "p", content: "# Plan" } },
+    { sessionUpdate: "plan_removed", planId: "p" },
+    { sessionUpdate: "subagent_update" },
+    { sessionUpdate: "session_message" },
+    { sessionUpdate: "session_message_chunk" },
+    { sessionUpdate: "compaction_summary_chunk", compactionId: "c", content: { type: "text", text: "sum" } },
+  ];
+  for (const u of ignored) applyUpdate(s, u as unknown as acp.SessionUpdate, T0 + 999);
+  assert.deepEqual(s, before);
+});
+
+test("plan, commands, mode, config options, title and usage", () => {
+  const s = apply(
+    fresh(),
+    {
+      sessionUpdate: "plan",
+      entries: [
+        { content: "Read the code", priority: "high", status: "completed" },
+        { content: "Fix it", priority: "medium", status: "in_progress" },
+      ],
+    },
+    {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [
+        { name: "init", description: "Write AGENTS.md" },
+        { name: "review", description: "Review changes", input: { hint: "what to review" } },
+      ],
+    },
+    { sessionUpdate: "current_mode_update", currentModeId: "plan" },
+    {
+      sessionUpdate: "config_option_update",
+      configOptions: [
+        {
+          type: "select",
+          id: "model",
+          name: "Model",
+          category: "model",
+          currentValue: "pro",
+          options: [{ group: "g", name: "Gemini", options: [{ value: "pro", name: "2.5 Pro", description: "Best" }, { value: "flash", name: "Flash" }] }],
+        },
+        { type: "boolean", id: "web", name: "Web search", currentValue: true },
+      ],
+    },
+    { sessionUpdate: "session_info_update", title: "Fix the build" },
+    { sessionUpdate: "usage_update", used: 1200, size: 200000, cost: { amount: 0.25, currency: "USD" } },
+  );
+  assert.deepEqual(s.plan, [{ content: "Read the code", status: "completed" }, { content: "Fix it", status: "in_progress" }]);
+  assert.deepEqual(s.commands, [{ name: "init", description: "Write AGENTS.md" }, { name: "review", description: "Review changes", hint: "what to review" }]);
+  assert.equal(s.mode, "plan");
+  assert.deepEqual(s.config, [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      value: "pro",
+      options: [{ value: "pro", name: "2.5 Pro", description: "Best" }, { value: "flash", name: "Flash" }],
+    },
+    { id: "web", name: "Web search", type: "boolean", value: true },
+  ]);
+  assert.equal(s.title, "Fix the build");
+  assert.deepEqual(s.usage, { used: 1200, size: 200000, cost: { amount: 0.25, currency: "USD" } });
+  apply(s, { sessionUpdate: "usage_update", used: 5, size: 10 }, { sessionUpdate: "session_info_update", updatedAt: "2026-12-15T10:00:00Z" });
+  assert.deepEqual(s.usage, { used: 5, size: 10 });
+  assert.equal(s.title, "Fix the build"); // (no title in the update: the name stays)
+  assert.deepEqual(s.entries, []);
+});
+
+test("a notice is a note; a finished compaction notes it", () => {
+  const s = apply(
+    fresh(),
+    { sessionUpdate: "notice", severity: "warning", title: "Rate limited", description: "Retrying in 5 s." },
+    { sessionUpdate: "notice", severity: "error", title: "Quota used up." },
+    { sessionUpdate: "compaction_update", compactionId: "c1", status: "in_progress" },
+    { sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" },
+  );
+  assert.deepEqual(s.entries.map((e) => (e.kind === "note" ? [e.text, !!e.error] : null)), [
+    ["Rate limited: Retrying in 5 s.", false],
+    ["Quota used up.", true],
+    ["Context compacted", false],
+  ]);
+});
+
+test("how a turn ended: a note for each stop reason but end_turn, and the chat idle", () => {
+  const notes: [acp.StopReason | "error", string | null, string | null, boolean][] = [
+    ["end_turn", null, null, false],
+    ["refusal", null, "The agent refused this request.", true],
+    ["max_tokens", null, "The reply hit the agent's output limit.", true],
+    ["max_turn_requests", null, "The agent stopped after too many steps in one turn.", true],
+    ["cancelled", null, "Stopped.", false],
+    ["error", "Internal error: model overloaded", "Internal error: model overloaded", true],
+    ["error", null, "The agent's turn ended with an error.", true],
+  ];
+  for (const [stop, message, text, error] of notes) {
+    const s = fresh();
+    turnStarted(s, "go", T0 + 1);
+    turnEnded(s, stop, message, T0 + 2);
+    assert.equal(s.state, "idle", stop);
+    assert.equal(s.lastAt, T0 + 2);
+    const last = s.entries[s.entries.length - 1];
+    if (text === null) assert.equal(last.kind, "you", stop);
+    else assert.deepEqual(last.kind === "note" ? [last.text, !!last.error] : null, [text, error], stop);
+  }
+  // a chat whose process ended meanwhile stays stopped, saying why, till your next message
+  const s = fresh();
+  turnStarted(s, "go", T0 + 1);
+  s.state = "stopped";
+  s.stoppedWhy = "The agent crashed.";
+  turnEnded(s, "error", "Connection closed", T0 + 2);
+  assert.equal(s.state, "stopped");
+  assert.equal(s.stoppedWhy, "The agent crashed.");
+  turnStarted(s, "again", T0 + 3);
+  assert.equal(s.state, "working");
+  assert.equal(s.stoppedWhy, null);
+});
+
+test("bounds: the newest MAX_ENTRIES entries are kept, a note first says earlier ones aren't", () => {
+  const s = fresh();
+  for (let i = 0; i < 5000; i++) applyUpdate(s, chunk("agent_message_chunk", `reply ${i}`, `m${i}`), T0 + i);
+  assert.equal(s.entries.length, MAX_ENTRIES);
+  const first = s.entries[0];
+  assert.ok(first.kind === "note");
+  assert.equal(first.text, "Earlier messages aren't kept here.");
+  const second = s.entries[1];
+  assert.ok(second.kind === "reply" && second.text === `reply ${5000 - MAX_ENTRIES + 1}`);
+  const last = s.entries[MAX_ENTRIES - 1];
+  assert.ok(last.kind === "reply" && last.text === "reply 4999");
+  // (one note, however many more are dropped; ids stay distinct)
+  addNote(s, "one more", false, T0 + 6000);
+  assert.equal(s.entries.length, MAX_ENTRIES);
+  assert.equal(s.entries.filter((e) => e.kind === "note" && e.text === first.text).length, 1);
+  assert.equal(new Set(s.entries.map((e) => e.id)).size, MAX_ENTRIES);
+});
+
+test("bounds: a dropped step leaves the tools map too", () => {
+  const s = fresh();
+  for (let i = 0; i < MAX_ENTRIES + 50; i++) applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `t${i}`, title: `step ${i}` }, T0 + i);
+  assert.equal(s.entries.length, MAX_ENTRIES);
+  assert.equal(s.tools.size, MAX_ENTRIES - 1);
+  assert.ok(!s.tools.has("t0") && !s.tools.has("t50") && s.tools.has("t51"));
+  assert.deepEqual([...s.tools.keys()].sort(), s.entries.filter((e) => e.kind === "tool").map((e) => e.id).sort());
+});
+
+test("bounds: a 1 MB tool output and a long reply are cut to MAX_TEXT, ending … (cut)", () => {
+  const s = apply(fresh(), { sessionUpdate: "tool_call", toolCallId: "big", title: "cat big.log" });
+  const mb = "x".repeat(1024 * 1024);
+  apply(s, { sessionUpdate: "tool_call_update", toolCallId: "big", content: [{ type: "content", content: { type: "text", text: mb } }] });
+  const out = s.tools.get("big")!.output;
+  assert.equal(out.length, MAX_TEXT);
+  assert.ok(out.endsWith("… (cut)"));
+  assert.ok(out.startsWith("xxxx"));
+  // a reply that grows past it chunk by chunk is cut once, and stays so
+  const piece = "y".repeat(10_000);
+  for (let i = 0; i < 20; i++) apply(s, chunk("agent_message_chunk", piece, "long"));
+  const r = s.entries[s.entries.length - 1];
+  assert.ok(r.kind === "reply");
+  assert.equal(r.text.length, MAX_TEXT);
+  assert.ok(r.text.endsWith("… (cut)"));
+  assert.equal(r.text.indexOf("… (cut)"), MAX_TEXT - "… (cut)".length);
+  // a diff's sides, and a huge raw input, too
+  const huge = "line\n".repeat(30_000);
+  apply(s, {
+    sessionUpdate: "tool_call",
+    toolCallId: "w",
+    title: "Write",
+    rawInput: { path: "/home/u/proj/a.txt", content: huge },
+    content: [{ type: "diff", path: "/home/u/proj/a.txt", oldText: huge, newText: huge + "end\n" }],
+  });
+  const w = s.tools.get("w")!;
+  assert.equal(w.diffs[0].oldText!.length, MAX_TEXT);
+  assert.equal(w.diffs[0].newText.length, MAX_TEXT);
+  const input = w.input as { path: string; content: string };
+  assert.equal(input.path, "/home/u/proj/a.txt");
+  assert.ok(input.content.length < MAX_TEXT && input.content.endsWith("… (cut)"));
+  // (an input that fits is kept as it came)
+  const small = { command: "ls", args: ["-l"] };
+  apply(s, { sessionUpdate: "tool_call", toolCallId: "s", title: "ls", rawInput: small });
+  assert.equal(s.tools.get("s")!.input, small);
+});

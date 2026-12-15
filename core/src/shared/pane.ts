@@ -5,6 +5,7 @@
 
 import { afterTurnWaits, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
 import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
+import type { AgentId, Capabilities } from "../agents";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
@@ -48,13 +49,15 @@ export interface PaneItem {
   key: string; // the same in the next answer, while it's listed
   text?: string; // you, claude (markdown), note
   thinking?: boolean; // claude: a line Claude Code wrote while Claude thought, summing it up (thinking shown as updates), not its reply: dimmed, in italics, after ∴ (key "<its reply's>/thinking")
-  name?: string; // tool: its name, e.g. "Bash"
+  name?: string; // tool: its name, e.g. "Bash"; claude: another coding agent's reply, the agent's name ("Gemini CLI")
   line?: string; // tool: one line, e.g. "Bash: npm test"
   status?: "ok" | "error" | "open"; // tool: how it went ("open": no result yet)
   input?: string; // tool: what it ran or changed
   output?: string; // tool: what came back
   summary?: string; // tool: what came of it, in a line ("3 lines", "1 failed", …)
   diff?: string[]; // tool: an edit's change (unified lines, @@ at the file's line numbers when known)
+  toolKind?: string; // tool: another coding agent's kind of step ("read", "edit", "execute", … "other")
+  locations?: { path: string; line?: number }[]; // tool: another coding agent's files it works on (line: 1-based)
   error?: boolean; // note: an API error (a usage limit…)
   at: number | null;
   sending?: boolean; // you: the tab's own, your message on its way (PendingSent)
@@ -184,6 +187,24 @@ export interface Conversation {
   // since a Talpy Chat window last showed it, or since your last message; null: nothing to tell
   away?: Away | null;
   recap?: { text: string; at: number } | null; // Claude's own recap, written when you came back to its terminal (none after it)
+  // the coding agent whose chat it is (none: Claude Code), its name and icon (data:image/svg+xml;base64,…, drawn only
+  // as an <img>), what it can do, and another agent's own chat settings (its model, mode, … pickers)
+  agent?: AgentId;
+  agentName?: string;
+  agentIcon?: string | null;
+  capabilities?: Readonly<Capabilities>;
+  configOptions?: ChatConfigOption[];
+}
+
+// One of another coding agent's chat settings (ACP's session config options): a list to pick from (its model, its
+// mode, how hard it thinks: category "model", "mode", "thought_level", …) or a switch; value: what it's set to now
+export interface ChatConfigOption {
+  id: string;
+  name: string;
+  category?: string;
+  type: "select" | "boolean";
+  value: string | boolean;
+  options?: { value: string; name: string; description?: string }[]; // select: its choices
 }
 
 // Since you last looked (pane.py --conversation --away: turns.Away; Plasma AwayLine.qml: the same words
