@@ -21,7 +21,7 @@ import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { demoState } from "../src/shared/demo";
-import { holdSaid, petKeyOf } from "../src/shared/model";
+import { holdAsk, holdSaid, petKeyOf } from "../src/shared/model";
 import type { Answers, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
@@ -1155,6 +1155,130 @@ test("an agent's own list of its chats: asked through its host only once one was
     assert.deepEqual(agents.listed, ["|acp:gemini"]);
     const gemini = dash.state().status!.groups.find((g) => g.agent === GEMINI);
     assert.deepEqual(gemini?.recent.map((r) => r.name), ["An older chat"]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// An ask answered or let go (the host's askGone): its row no longer asks, nothing needs you, its notification withdrawn
+test("an agent's ask gone: its row's permission cleared, nothing needs you, its notification withdrawn", async () => {
+  const fake = new FakeHost({ client: "app", notices: true });
+  fake.answer.notice = () => new Promise(() => undefined); // (open, unanswered)
+  const backend = { sound: () => undefined, codeDir: path.join(home, "no-core", "code") } as unknown as Backend;
+  const notifier = new Notifier(fake, backend, () => undefined);
+  const dash = new Dashboard(fake, new FakeEditor(), backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const peek = () => agents as unknown as AcpHost;
+  notifier.agents = peek;
+  const row = () => dash.state().status!.groups.find((g) => g.agent === GEMINI)!.sessions[0];
+  try {
+    dash.useAgents(peek);
+    const chat = agentChat("g1", "working");
+    agents.list = [chat];
+    agents.fire({ type: "changed", chatKey: chat.key });
+    await settle();
+    chat.state.state = "waiting";
+    chat.asks = [agentAsk(chat.key)];
+    agents.fire({ type: "ask", ask: chat.asks[0] });
+    await settle();
+    assert.deepEqual([fake.notices.map((n) => n.kind), dash.needingYou().length, dash.unseenWaitingCount()], [["waiting"], 1, 1]);
+    chat.state.state = "working";
+    chat.asks = [];
+    agents.fire({ type: "askGone", askId: "ask-1", why: "answered" });
+    await settle();
+    assert.deepEqual([row().permission, dash.needingYou().length, dash.unseenWaitingCount()], [null, 0, 0]);
+    assert.deepEqual(fake.withdrawn, [fake.notices[0].key]);
+  } finally {
+    dash.dispose();
+    notifier.dispose();
+  }
+});
+
+// Mark as done and Snooze on an agent's chat: held as Claude's are (this computer's marks, by its chat id) while it asks
+// what it asked then; another ask clears the hold (its mark, by when it was put) and it needs you again
+test("an agent's chat put aside: held while it asks the same, let go at its next ask", async () => {
+  const { fake, editor, notifier } = setup();
+  const helpers: string[][] = [];
+  const backend = { action: async (_script: string, args: string[]) => (helpers.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")), { ok: true, message: "" }) } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const priv = dash as unknown as { status: Status; acpUpdate(): void };
+  priv.status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const row = () => dash.state().status!.groups.find((g) => g.agent === GEMINI)!.sessions[0];
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const chat = agentChat("g1", "waiting");
+    chat.asks = [agentAsk(chat.key)];
+    agents.list = [chat];
+    agents.fire({ type: "ask", ask: chat.asks[0] });
+    await settle();
+    assert.equal(dash.needingYou().length, 1);
+    const hold = { kind: "done" as const, at: NOW, until: null, said: holdSaid(row()), ask: holdAsk(row().permission) };
+    assert.equal(hold.ask, "ask-1", "an agent's ask: by its own id");
+    priv.status = statusOf(NOW, [], [{ chat: chat.chatId, hold }]);
+    priv.acpUpdate(); // (as this computer's status with the mark comes in)
+    assert.deepEqual([row().held, dash.needingYou().length], [hold, 0], "marked done");
+    chat.asks = [{ ...agentAsk(chat.key), id: "ask-2" }];
+    agents.fire({ type: "ask", ask: chat.asks[0] });
+    await settle();
+    assert.deepEqual([row().held, dash.needingYou().length], [undefined, 1], "it asks something else: it needs you again");
+    assert.deepEqual(helpers, [["--mark", chat.chatId, "--hold", "none", "--held-at", String(NOW)]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// Before this computer's check answers (or while it fails): its agents' chats show all the same, and what needs you;
+// a Claude chat noted as needing you isn't let go for that (nothing of Claude's is listed yet)
+test("an agent's chat shows before this computer's check answers; Claude's chats noted aren't let go for it", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { unseenWaiting: Set<string> };
+  const agents = new StubAgents();
+  try {
+    assert.equal(dash.state().status, null);
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const chat = agentChat("g1", "waiting");
+    chat.asks = [agentAsk(chat.key)];
+    agents.list = [chat];
+    agents.fire({ type: "ask", ask: chat.asks[0] });
+    await settle();
+    const status = dash.state().status!;
+    assert.deepEqual([status.agentsOnly, status.overall, status.groups.map((g) => g.agent), dash.needingYou().length], [true, "waiting", [GEMINI], 1]);
+    priv.unseenWaiting.add(".claude/claude-1");
+    priv.unseenWaiting.add(`${GEMINI}/gone`);
+    dash.unseenWaitingCount();
+    assert.deepEqual([...priv.unseenWaiting].sort(), [".claude/claude-1", `${GEMINI}/${chat.chatId}`].sort(), "an agent's chat gone: let go; Claude's kept");
+  } finally {
+    dash.dispose();
+  }
+});
+
+// An agent's own list that couldn't be asked: nothing kept for it (asked again next time), nothing thrown at the page
+// that asked; a host taken off the list takes its agents' lists along
+test("an agent's own list: a failed ask is asked again, a host taken off forgets its lists", async () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab"]);
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; acpListed: Map<string, unknown>; syncHosts(): void };
+  priv.status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const listSessions = agents.listSessions.bind(agents);
+  let fails = true;
+  agents.listSessions = async (machine, agent) => (agents.listed.push(`${machineKey(machine)}|${agent}`), fails ? Promise.reject(new Error("no")) : listSessions(machine, agent));
+  const launch = {} as Launch;
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    await dash.listAgentChats("", GEMINI, launch);
+    assert.deepEqual([...priv.acpListed.keys()], [], "nothing kept");
+    fails = false;
+    await dash.listAgentChats("", GEMINI, launch);
+    await dash.listAgentChats("lab", GEMINI, launch);
+    assert.deepEqual([...priv.acpListed.keys()], ["|acp:gemini", "lab|acp:gemini"]);
+    fake.values.set("sshHosts", []);
+    priv.syncHosts();
+    assert.deepEqual([...priv.acpListed.keys()], ["|acp:gemini"]);
   } finally {
     dash.dispose();
   }

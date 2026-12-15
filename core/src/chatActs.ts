@@ -6,7 +6,7 @@ import type { Actions, ActResult } from "./actions";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { ChatAct } from "./shared/chatMenu";
-import { goOnAt, holdSaid, machineStatus, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
+import { goOnAt, holdAsk, holdSaid, machineStatus, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
 import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
 
 // (queueContinue: what came of it, as runChatAct's)
@@ -153,7 +153,7 @@ function rowOf(dash: Dashboard, chat: ChatRef): Session | null {
 }
 
 // Mark as done, Snooze (for how long) or back (none), for a chat that waits for you as the core sees it now: what it had
-// said then goes with it (holdSaid, its permission's tool use), so a change shows (holds.ts)
+// said then goes with it (holdSaid, its ask: holdAsk), so a change shows (holds.ts)
 const NOT_WAITING = "It doesn't wait for you now: nothing to put aside.";
 async function holdAct(o: ChatActDeps, chat: ChatRef, hold: "done" | SnoozeFor | "none"): Promise<ActResult> {
   if (hold === "none") return outcome(await o.actions.hold(chat, null));
@@ -164,6 +164,6 @@ async function holdAct(o: ChatActDeps, chat: ChatRef, hold: "done" | SnoozeFor |
   }
   return outcome(await o.actions.hold(chat, {
     kind: hold === "done" ? "done" : "snooze", until: hold === "done" ? null : snoozeUntil(hold, new Date()),
-    said: holdSaid(s), ask: s.permission?.toolUse ?? null,
+    said: holdSaid(s), ask: holdAsk(s.permission),
   }));
 }

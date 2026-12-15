@@ -104,7 +104,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const session = keepSession({
     env: process.env, build: BUILD, client: "vscode", host, ports, settingKeys, settingsQuery, log: (m) => log.info(m),
     environmentChanged: vscode.window.onDidChangeVisibleTextEditors,
-    inProcess: () => startSession(host, ports, { codeDir, settingsQuery, workers, agents: agentsOf, agentsIfMade, onAgentsMade: agentsMade.event }),
+    inProcess: () => startSession(host, ports, { codeDir, settingsQuery, workers, agents: agentsOf, agentsIfMade, onAgentsMade: agentsMade.event,
+                                                agentsOwn: true }),
     waiting: (on) => viewHost.holdMessages(on),
   });
   windowSession = session;

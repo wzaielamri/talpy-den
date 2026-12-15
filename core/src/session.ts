@@ -58,6 +58,9 @@ export interface SessionOptions {
   // notifications, the pets and the tray read; and told as it's made. Only something you do with an agent calls agents
   agentsIfMade?: () => AcpHost | undefined;
   onAgentsMade?: Event<AcpHost>;
+  // The host is this window's own (VS Code's without the core service): its agents' chats are listed in this window
+  // alone, so it notifies of them whether or not it leads the notifications
+  agentsOwn?: boolean;
 }
 
 // A command of the window, as the session runs it:
@@ -152,6 +155,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   held.push(dash);
   // (other agents' chats with Claude's, their asks answered from the notifications: once a window made their host)
   notifier.agents = options.agentsIfMade;
+  notifier.ownAgents = !!options.agentsOwn;
   if (options.agentsIfMade) dash.useAgents(options.agentsIfMade, options.onAgentsMade);
   // (a chat's menu offers Open in ▸ Side Bar and Editor Tab where the window has Talpy Chat's side bar, the default
   // marked: from the first state on, told again as that changes)

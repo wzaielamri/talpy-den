@@ -30,7 +30,7 @@ import type { Notifier } from "./notify";
 import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
-import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, countStates, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, overallState, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
@@ -604,6 +604,8 @@ export class Dashboard implements Disposable {
 
   private syncHosts(): void {
     const shown = this.shownHosts();
+    // (a host taken off: its agents' own lists of their chats go too)
+    for (const [key, listed] of [...this.acpListed]) if (listed.machine && !shown.includes(listed.machine)) this.acpListed.delete(key);
     for (const name of [...this.hosts.keys()]) {
       if (!shown.includes(name)) {
         const was = this.hosts.get(name);
@@ -1204,14 +1206,23 @@ export class Dashboard implements Disposable {
     if (this.demoPhase !== null) return;
     if (every) this.holdNext.clear();
     const marks = (status ?? this.status)?.marks;
-    const apply = (source: string, groups: Group[], judge: boolean) => {
-      const { stale, next } = applyHolds(groups, source, marks, now, this.holdsCleared, judge);
-      for (const s of stale) this.clearHold(s);
-      if (next === null) this.holdNext.delete(source);
-      else this.holdNext.set(source, next);
-    };
-    if (status) apply("", status.groups, true);
-    for (const h of hosts) if (h.result) apply(h.name, h.result.groups, h.ok);
+    if (status) this.holdOn("", "", status.groups, marks, true, now);
+    for (const h of hosts) if (h.result) this.holdOn(h.name, h.name, h.result.groups, marks, h.ok, now);
+    // (the agents' chats, as they were made: with this computer's marks as they come, or a snooze's end)
+    if (status || every) for (const [m, groups] of this.acpNow) this.holdOn("acp:" + m, m, groups, marks, true, now);
+    this.holdTimed(now);
+  }
+
+  // One source's rows' holds (host: the marks' machine, "": this computer), its next snooze's end noted (holdNext)
+  private holdOn(source: string, host: string, groups: Group[], marks: Status["marks"], judge: boolean, now: number): void {
+    const { stale, next } = applyHolds(groups, host, marks, now, this.holdsCleared, judge);
+    for (const s of stale) this.clearHold(s);
+    if (next === null) this.holdNext.delete(source);
+    else this.holdNext.set(source, next);
+  }
+
+  // The next snooze's end, timed: its chat counts again then
+  private holdTimed(now: number): void {
     const next = this.holdNext.size ? Math.min(...this.holdNext.values()) : null;
     if (next === this.holdTimerAt) return;
     clearTimeout(this.holdTimer);
@@ -1735,6 +1746,11 @@ export class Dashboard implements Disposable {
     const machines = ["", ...this.shownHosts()];
     const now = Date.now();
     const made = this.acpMade(host, machines, now);
+    // (the chats you put aside held, before they're tracked: no alert while that holds)
+    const marks = this.status?.marks;
+    for (const key of [...this.holdNext.keys()]) if (key.startsWith("acp:") && !made.has(key.slice(4))) this.holdNext.delete(key);
+    for (const [m, groups] of made) this.holdOn("acp:" + m, m, groups, marks, true, now);
+    this.holdTimed(now);
     this.acpNow = made;
     let changes: Changes = { notices: [], petEvents: [], sound: "", finished: [] };
     for (const m of machines) {
@@ -1793,7 +1809,7 @@ export class Dashboard implements Disposable {
     if (!this.acpNow.size) return st;
     const here = this.acpNow.get("");
     return {
-      status: st.status && here ? { ...st.status, groups: [...st.status.groups, ...here] } : st.status,
+      status: st.status && here ? { ...st.status, groups: [...st.status.groups, ...here] } : here?.some((g) => g.sessions.length) ? agentsOnly(here) : st.status,
       hosts: st.hosts.map((h) => {
         const groups = this.acpNow.get(h.name);
         return groups && h.result ? { ...h, result: { ...h.result, groups: [...h.result.groups, ...groups] } } : h;
@@ -1809,10 +1825,22 @@ export class Dashboard implements Disposable {
     const key = `${machine}|${agent}`;
     const kept = this.acpListed.get(key);
     if (!host || this.disposed || this.demoPhase !== null || (kept && Date.now() - kept.at < ACP_LIST_MS)) return;
-    this.acpListed.set(key, { machine, agent, at: Date.now(), chats: kept?.chats ?? [] }); // (asked once at a time)
+    const asking = { machine, agent, at: Date.now(), chats: kept?.chats ?? [] };
+    this.acpListed.set(key, asking); // (asked once at a time)
     const { machineOf } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
-    const listed = await host.listSessions(machineOf(machine), agent, launch);
-    if (this.disposed) return;
+    let listed: Awaited<ReturnType<AcpHost["listSessions"]>>;
+    try {
+      listed = await host.listSessions(machineOf(machine), agent, launch);
+    } catch {
+      // (it couldn't be asked: what it listed before stays, asked again next time; nothing to tell, the agent's own
+      // list is only a help)
+      if (this.acpListed.get(key) === asking) {
+        if (kept) this.acpListed.set(key, kept);
+        else this.acpListed.delete(key);
+      }
+      return;
+    }
+    if (this.disposed || this.acpListed.get(key) !== asking) return; // (its machine taken off the list meanwhile)
     const { listedChats } = require("./agents/acp/status") as typeof import("./agents/acp/status");
     this.acpListed.set(key, { machine, agent, at: Date.now(), chats: listedChats(machine, agent, listed) });
     this.acpUpdate();
@@ -1830,7 +1858,16 @@ export class Dashboard implements Disposable {
 // once it answered without an error (allGroups leaves out one that failed, or that shows its last answer from before,
 // and its chats aren't gone then)
 function sourceChecked(id: string, status: Status | null, hosts: readonly HostState[]): boolean {
-  return id.startsWith("ssh:") ? hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && !!h.result && !h.error && !h.cached) : !!status;
+  if (id.startsWith("ssh:")) return hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && !!h.result && !h.error && !h.cached);
+  // (this computer's agents' chats are listed before its check answers, with nothing of Claude's: agentsOnly)
+  return !!status && (!status.agentsOnly || id.startsWith("acp:"));
+}
+
+// This computer's status while its check hasn't answered (or doesn't), its agents' chats there: their rows show, and
+// what needs you, as the notifications say
+function agentsOnly(groups: Group[]): Status {
+  const counts = countStates(groups);
+  return { ok: true, generatedAt: Date.now(), overall: overallState(groups, counts), counts, groups, dismissed: 0, canShare: false, errors: [], agentsOnly: true };
 }
 
 // An agent's chat's state and asks, as a word (none: ""): a change of it is made again at once

@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { AwayWatch } from "../src/away";
+import { REPLY_ACTION } from "../src/host";
 import { Notifier, poseOf } from "../src/notify";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost } from "../src/remote/serveHost";
@@ -323,7 +324,52 @@ test("an agent's form: a button per choice, your own words where it takes them, 
   await notify(asking([branch, name]));
   assert.deepEqual(fake.recorded.picks.at(-1)!.items.map((i) => i.label), ["main", "dev"], "a choice: no Other…");
   assert.deepEqual(answered[2], ["ask-9", "accept", { "Which branch?": ["main"], "Your name?": ["Grace"] }]);
+  // (a choice's words on a button: one line, short; the agent's own label its answer)
+  const long = "release/2027-q1\nthe one with the parser fix and the new tests";
+  const pick = { ...branch, options: [{ label: long, description: "" }, { label: "\u202e", description: "" }] };
+  fake.answer.message = (_text, actions) => actions[0];
+  await notify(asking([pick]));
+  assert.deepEqual(fake.recorded.messages.at(-1)!.actions, ["release/2027-q1 the one with the parser…", "Choice 2", "Open"]);
+  assert.deepEqual(answered[3], ["ask-9", "accept", { "Which branch?": [long] }]);
   notifier.dispose();
+});
+
+// Until Talpy Chat sends to another agent's chat: its notifications have no Reply…, Claude's still do
+test("an agent's finished chat: Open only, no Reply…", async () => {
+  const { fake, notifier } = setup();
+  notifier.panes = {} as never;
+  const s = demoState(Date.now()).status!.groups[0].sessions[0];
+  const done = (session: Session) => notifier.handle({ notices: [{ key: session.key, kind: "done", title: `${session.name} finished`, body: "", session }],
+                                                       petEvents: [], sound: "", finished: [] });
+  done(s);
+  done({ ...s, key: "acp:gemini/c1", entrypoint: "acp" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(fake.recorded.messages.map((m) => m.actions), [[REPLY_ACTION, "Open"], ["Open"]]);
+  notifier.dispose();
+});
+
+// VS Code's windows without the core service: each has its own agents' host, its chats listed in that window alone, so
+// that window notifies of them though another leads (the leading one only of its own: never twice); Claude's chats,
+// which every window lists, the leading one alone
+test("a window's own agents: notified there though another window leads; Claude's only by the leading one", async () => {
+  const [one, two, three] = windowsOfOneProcess("s1", "s2", "s3");
+  const sounds: string[] = [];
+  for (const w of [one, two, three]) (w.notifier as unknown as { backend: unknown }).backend = { sound: (file: string) => sounds.push(file) };
+  one.fake.setFocused(true);
+  assert.equal(one.notifier.isLeader(), true);
+  two.notifier.ownAgents = true;
+  const s = demoState(Date.now()).status!.groups[0].sessions[0];
+  const agent = { ...s, key: "acp:gemini/c1", name: "fix it", entrypoint: "acp", reason: "failed" } as Session;
+  const changes = { notices: [{ key: s.key, kind: "done" as const, title: `${s.name} finished`, body: "", session: s },
+                              { key: agent.key, kind: "done" as const, title: "fix it failed", body: "", session: agent }],
+                    petEvents: [], sound: "done" as const, finished: [] };
+  two.notifier.handle(changes);
+  three.notifier.handle(changes);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(two.fake.recorded.messages.map((m) => m.text), ["fix it failed — "], "its own agent's chat, not Claude's");
+  assert.deepEqual(three.fake.recorded.messages, [], "no agents of its own: nothing, another window leads");
+  assert.equal(sounds.length, 1, "its notice's sound");
+  for (const w of [one, two, three]) w.notifier.dispose();
 });
 
 // The app and VS Code share one lead: the lead file says which kind of window leads and whether it's

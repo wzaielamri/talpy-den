@@ -162,7 +162,7 @@ export function App() {
             groups={groups}
             hosts={state.hosts}
             answered={!!state.status || groups.length > 0}
-            unavailable={!state.status && !!state.errorText}
+            unavailable={(!state.status || !!state.status.agentsOnly) && !!state.errorText}
             heroShown={state.settings.showPet}
             containers={state.settings.showContainers !== false}
             still={level === "still"}
@@ -196,7 +196,7 @@ export function App() {
         <Kept shown={chatsTab} state={state}>
           <main key="chats" hidden={!chatsTab} {...tabIn}>
             <Messages state={state} />
-            {!state.status && !state.errorText ? <Reading text="Looking for your chats…" /> : null}
+            {(!state.status || state.status.agentsOnly) && !state.errorText ? <Reading text="Looking for your chats…" /> : null}
             {focus && state.status ? (
               <Guarded what="the focus view">
                 <FocusView groups={groups} />

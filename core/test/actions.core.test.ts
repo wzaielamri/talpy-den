@@ -816,3 +816,18 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
     assert.ok(text.includes(`values: ${JSON.stringify(efforts).replace(/,/g, ", ")}`), `${qml}'s efforts`);
   }
 });
+
+// Another coding agent's chat opens in Talpy Chat alone: never a Claude Code panel or a terminal of Claude's; a window
+// without Talpy Chat says why nothing opens
+test("an agent's chat opens in Talpy Chat alone, Open in Claude Code too; without Talpy Chat, said why", async () => {
+  const agentChat = { key: "acp||acp:gemini|g1", sessionId: "g1", chatId: "g1", profileDir: "acp:gemini", name: "Fix it", cwd: "/w/app", pid: null,
+                      state: "idle", kind: "chat" } as unknown as ChatRef;
+  const { fake, actions, opened, helpers, terminals } = setup();
+  await actions.open(agentChat);
+  await actions.openInClaudeCode(agentChat);
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).key, o[2]]), [["open", agentChat.key, "chat"], ["open", agentChat.key, "chat"]]);
+  assert.deepEqual([helpers, fake.recorded.external, terminals.runs, terminals.finds], [[], [], [], []], "nothing of Claude's");
+  actions.panes = undefined;
+  await actions.open(agentChat);
+  assert.deepEqual(fake.recorded.messages.map((m) => m.text), ["This chat opens only in Talpy Chat, which isn't available in this window."]);
+});

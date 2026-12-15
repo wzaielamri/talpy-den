@@ -12,7 +12,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, acpId, type AcpAgentId } from "../../agents";
-import { showControls, UNSEEN_CHARS } from "../../shared/model";
+import { oneLine, showControls } from "../../shared/model";
 import type { Group, PermissionAsk, RecentChat, Session } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
@@ -36,17 +36,9 @@ const CHOICE_WORDS: Record<NonNullable<PermissionAsk["options"]>[number]["kind"]
   reject_always: "Always deny",
 };
 
-/** An agent's text as one line of at most max characters: its unseen characters left out (one that breaks a line or
- * spaces: a space), spaces run together, cut with "…" (never in a character's middle) */
+/** An agent's text as one line of at most max characters (model.ts oneLine) */
 export function rowText(text: string | null | undefined, max = ROW_CHARS): string {
-  if (!text) return "";
-  const head = text.length > max * 4 ? text.slice(0, max * 4) : text; // (a long text: its start)
-  const line = head.replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : "")).replace(/\s+/g, " ").trim();
-  if (line.length <= max) return line;
-  let end = max - 1;
-  const c = line.charCodeAt(end - 1);
-  if (c >= 0xd800 && c <= 0xdbff) end--;
-  return line.slice(0, end).trimEnd() + "…";
+  return oneLine(text, max);
 }
 
 /** The first line of text with words, as rowText has it */
@@ -87,14 +79,18 @@ function shortPath(path: string, home: string | null): string {
 
 const homeOf = (machine: string): string | null => (machine ? null : homedir());
 
-/** A chat's row: its state as Claude's rows have theirs (starting and working: working; waiting, with what it asks;
- * idle; stopped, its process gone: idle, saying why), its words, numbers and ask */
+/** A chat's row: its state as Claude's rows have theirs, its words, numbers and ask. A turn is yours alone: working
+ * once you sent a message (waiting, with what it asks, while it does); starting (opening, opening again: its history
+ * replayed) is idle, as is idle, so an open is never a turn that finished; stopped (its process ended, its open failed)
+ * is idle, failed, saying why (detail): a turn it broke off reads as failed, never as finished, and one that wasn't at
+ * work raises nothing (the tracker sees idle stay idle) */
 export function sessionOf(c: AcpChatView, now: number): Session {
   const st = c.state;
   const info = agentInfo(c.agent);
   const machine = machineKey(c.machine);
   const ask = c.asks[0] ?? null;
-  const state: Session["state"] = st.state === "starting" || st.state === "working" ? "working" : st.state === "waiting" ? "waiting" : "idle";
+  const state: Session["state"] = st.state === "working" ? "working" : st.state === "waiting" ? "waiting" : "idle";
+  const stopped = st.state === "stopped";
   const asksYou = !!ask && (!!ask.questions || !!ask.url); // (an agent's form or link: a question, not a permission)
   return {
     key: c.key,
@@ -112,9 +108,9 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     kind: "chat",
     entrypoint: "acp",
     state,
-    reason: state === "waiting" ? (asksYou ? "question" : "permission") : st.state === "stopped" ? rowText(st.stoppedWhy) : "",
+    reason: state === "waiting" ? (asksYou ? "question" : "permission") : stopped ? "failed" : "",
     waitingFor: state === "waiting" ? (asksYou ? "question" : "permission prompt") : "",
-    detail: detailOf(st),
+    detail: (stopped && rowText(st.stoppedWhy)) || detailOf(st),
     since: sinceOf(c, state, now),
     startedAt: st.startedAt,
     context: st.usage && st.usage.size > 0 ? Math.min(100, Math.max(0, Math.round((st.usage.used / st.usage.size) * 100))) : null,
@@ -147,15 +143,13 @@ function detailOf(st: State): string {
   return "";
 }
 
-// Since when it's in its state: waiting, since its oldest ask; at work, since your last message (the start of a chat
-// that's starting); otherwise, since its last change
+// Since when it's in its state: waiting, since its oldest ask; at work, since your last message (its turn's start: never
+// the chat's own start, which a chat opened again has from its record); otherwise, since its last change
 function sinceOf(c: AcpChatView, state: Session["state"], now: number): number {
   const st = c.state;
   if (state === "waiting" && c.asks.length) return Math.min(...c.asks.map((a) => a.at));
-  if (state === "working") {
+  if (state === "working")
     for (let i = st.entries.length - 1; i >= 0; i--) if (st.entries[i].kind === "you") return st.entries[i].at;
-    return st.startedAt;
-  }
   return st.lastAt || now;
 }
 

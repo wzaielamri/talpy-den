@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type Capabilities } from "../agents";
-import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
+import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PermissionAsk, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -495,11 +495,17 @@ export function holdSaid(s: Pick<Session, "detail" | "peek">): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+// The ask a hold notes, to tell another one: its tool use (Claude's); another agent's ask, by its own id (two can be of
+// one step)
+export function holdAsk(p: PermissionAsk | null | undefined): string | null {
+  return (p?.answer === "acp" ? p.request : p?.toolUse) ?? null;
+}
+
 // A hold put on a chat, now: "on" while the chat waits as it did then; "changed" once it doesn't (it went on or ended,
 // it said something new, it asks another permission); "ended" once a snooze's time came
 export function holdNow(hold: ChatHold, s: Pick<Session, "state" | "detail" | "peek" | "permission">, now: number): "on" | "changed" | "ended" {
   if (s.state !== "waiting" || holdSaid(s) !== hold.said) return "changed";
-  const ask = s.permission?.toolUse ?? null;
+  const ask = holdAsk(s.permission);
   if (hold.ask && ask && ask !== hold.ask) return "changed";
   return hold.kind === "snooze" && hold.until !== null && now >= hold.until ? "ended" : "on";
 }
@@ -1065,6 +1071,20 @@ export function showControls(text: string): string {
     const hex = code.toString(16);
     return code < 0x100 ? `\\x${hex.padStart(2, "0")}` : code < 0x10000 ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
   });
+}
+
+// Another agent's text (or anything not to be trusted) as one line of at most max characters: its unseen characters
+// (UNSEEN_CHARS) left out (one that breaks a line or spaces: a space), spaces run together, cut with "…" (never in a
+// character's middle). Only the text's start is looked at (4 × max)
+export function oneLine(text: string | null | undefined, max: number): string {
+  if (!text) return "";
+  const head = text.length > max * 4 ? text.slice(0, max * 4) : text;
+  const line = head.replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : "")).replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  let end = max - 1;
+  const c = line.charCodeAt(end - 1);
+  if (c >= 0xd800 && c <= 0xdbff) end--;
+  return line.slice(0, end).trimEnd() + "…";
 }
 
 // Words as a list: "A", "A and B", "A, B and C"

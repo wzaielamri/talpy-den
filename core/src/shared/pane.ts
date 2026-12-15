@@ -999,6 +999,8 @@ export function askShownOf(x: unknown): AskShown | null {
 // its key, the exact call (talpy_den.ask_key). Never by its line, which two
 // calls can share ("Edit: config.py"): with neither, it's not the same
 export function sameAsk(shown: AskShown, now: PermissionAsk): boolean {
+  // (another agent's: each ask its own, by its id, though two can be of one step)
+  if (now.answer === "acp") return !!shown.request && shown.request === now.request;
   const toolUse = now.toolUse ?? null;
   if (shown.toolUse && toolUse) return shown.toolUse === toolUse;
   if (shown.request && now.request) return shown.request === now.request;

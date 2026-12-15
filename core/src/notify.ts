@@ -25,9 +25,10 @@ import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
+import { oneLine } from "./shared/model";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, PermissionAsk, Question, Session } from "./shared/types";
-import { askHead, type Changes } from "./transitions";
+import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
 
 export function chatRef(s: Session, host?: string): ChatRef {
   return {
@@ -138,6 +139,13 @@ const PRESENT_MS = 60000;
 // claims the lead and shows its own
 const APP_DIGEST_WAIT_MS = 1000;
 
+// The sound of notices told without the lead (a window's own agents' chats): the most urgent one's, as the tracker's
+function soundOf(notices: readonly Notice[]): SoundKind {
+  if (notices.some((n) => n.kind === "waiting")) return "waiting";
+  if (notices.some((n) => n.kind === "stopped" || n.session.reason === "failed")) return "failed";
+  return notices.some((n) => n.kind === "done") ? "done" : "";
+}
+
 export class Notifier implements Disposable {
   private leaderFile: string;
   private subscription: Disposable;
@@ -154,6 +162,9 @@ export class Notifier implements Disposable {
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
   // The coding agents' host once a window used an agent (never made here): another agent's asks are answered there
   agents?: () => AcpHost | undefined;
+  // That host is this window's own (VS Code's without the core service): its agents' chats are listed here alone, so
+  // this window notifies of them though another one leads
+  ownAgents = false;
 
   constructor(
     private host: HostServices,
@@ -378,8 +389,11 @@ export class Notifier implements Disposable {
 
   // holdDone: you're away; finished (and stopped) chats wait for the digest (away.ts)
   handle(changes: Changes, opts: { holdDone?: boolean } = {}): void {
-    const notices = opts.holdDone ? changes.notices.filter((n) => n.kind === "waiting" || n.kind === "overlap") : changes.notices;
-    if (!notices.length || !this.isLeader()) return;
+    const all = opts.holdDone ? changes.notices.filter((n) => n.kind === "waiting" || n.kind === "overlap") : changes.notices;
+    if (!all.length) return;
+    const leads = this.isLeader();
+    const notices = leads ? all : this.ownAgents ? all.filter((n) => n.session.entrypoint === "acp") : [];
+    if (!notices.length) return;
     for (const n of notices) {
       const text = noLinks(`${n.title} — ${n.body}`);
       const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
@@ -422,7 +436,8 @@ export class Notifier implements Disposable {
       const alwaysButton = (asks && p!.alwaysLabel) || "Always allow";
       const buttons = cut ? ["Open", "Allow once", "Deny"]
         : asks ? ["Allow once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
-        : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
+        // (another agent's chat: no Reply… till Talpy Chat sends to it)
+        : this.panes && n.session.entrypoint !== "acp" && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
       // (what Always allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
       const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
@@ -442,7 +457,8 @@ export class Notifier implements Disposable {
         }
       });
     }
-    const sound = opts.holdDone && changes.sound !== "waiting" ? "" : changes.sound;
+    const loudest = leads ? changes.sound : soundOf(notices);
+    const sound = opts.holdDone && loudest !== "waiting" ? "" : loudest;
     if (sound && this.settings.notifySound()) {
       const file =
         sound === "waiting" ? this.settings.soundWaiting() : sound === "failed" ? this.settings.soundFailed() : this.settings.soundDone();
@@ -497,7 +513,8 @@ export class Notifier implements Disposable {
     const questions = questionsOf(p);
     const one = questions.length === 1 && !questions[0].multiSelect && questions[0].options.length <= 4 ? questions[0] : null;
     const items: { title: string; run: () => Promise<Answers | null | "open"> }[] = [
-      ...(one ? one.options.map((o) => ({ title: o.label, run: async () => ({ [one.question]: [o.label] }) })) : []),
+      // (a button's words on one line and short, the agent's own label its answer)
+      ...(one ? one.options.map((o, i) => ({ title: oneLine(o.label, 40) || `Choice ${i + 1}`, run: async () => ({ [one.question]: [o.label] }) })) : []),
       ...(one?.other ? [{ title: one.options.length ? "Other…" : "Answer…", run: () => this.ownWords(s, one) }] : []),
       ...(one ? [] : [{ title: "Answer…", run: () => this.pickAnswers(s, questions, true) }]),
       { title: "Open", run: async () => "open" as const },

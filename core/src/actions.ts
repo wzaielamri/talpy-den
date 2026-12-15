@@ -291,6 +291,14 @@ export class Actions {
 
   // ---------------------------------------------------------------- open
 
+  // Another coding agent's chat (its rows' profileDir: the agent's id): in Talpy Chat alone, never Claude's ways (find:
+  // its find bar open on those words); a window without Talpy Chat says why nothing opens
+  private openAgentChat(chat: ChatRef, find?: ChatFind): void {
+    if (!this.panes) return void this.host.message("info", "This chat opens only in Talpy Chat, which isn't available in this window.");
+    if (find) this.panes.openAt(chat, find);
+    else this.panes.open(chat, "chat");
+  }
+
   // direct: its own window all the same (Talpy Chat's Open in a terminal: a background chat's terminal, claude attach; a
   // chat that isn't running reopens as Click opens says, but not in Talpy Chat); terminal: one that isn't running reopens
   // in a terminal, not in a Claude Code panel (Open in ▸ Terminal), unless the machine has no claude command; find: in
@@ -298,8 +306,7 @@ export class Actions {
   async open(chat: ChatRef, direct = false, terminal = false, find?: ChatFind): Promise<void> {
     if (this.demoOnly()) return;
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
-    // Another coding agent's chat (its rows' profileDir: the agent's id): in Talpy Chat alone, never Claude's ways
-    if (isAcp(chat.profileDir as AgentId)) return void (find ? this.panes?.openAt(chat, find) : this.panes?.open(chat, "chat"));
+    if (isAcp(chat.profileDir as AgentId)) return this.openAgentChat(chat, find);
     // A chat no Claude has open: where Click opens says (from its row, its tab, the search alike); with Talpy Chat, also
     // a background chat no terminal shows (it has no window of its own)
     if (!direct && this.panes && this.opensInTalpyChat(chat)) return find ? this.panes.openAt(chat, find) : this.panes.open(chat, "chat");
@@ -408,6 +415,7 @@ export class Actions {
   // app has no panel: always VS Code's, as Plasma's openChatsIn "vscode".
   async openInClaudeCode(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
+    if (isAcp(chat.profileDir as AgentId)) return this.openAgentChat(chat); // (not Claude's: no panel of Claude Code's)
     const id = chat.chatId || chat.sessionId;
     const host = chat.host;
     const here = host ? true : chat.profileDir === this.editor.localPanelProfileKey();

@@ -12,6 +12,7 @@ import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
 import { acpGroups, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
+import { TransitionTracker } from "../src/transitions";
 
 const NOW = 1_800_000_000_000;
 const GEMINI: AcpAgentId = "acp:gemini";
@@ -44,7 +45,7 @@ const askOf = (o: Partial<AcpAsk> = {}): AcpAsk => ({
 
 test("a chat's row: its state as Claude's rows have theirs, an ask's kind in waitingFor", () => {
   const states: [AcpChatState["state"], AcpAsk[], string, string, string][] = [
-    ["starting", [], "working", "", ""],
+    ["starting", [], "idle", "", ""],
     ["working", [], "working", "", ""],
     ["waiting", [askOf()], "waiting", "permission", "permission prompt"],
     ["waiting", [askOf({ options: [], questions: [{ question: "Which branch?", header: "Branch", multiSelect: false, options: [], other: true, preset: "main", required: true }] })],
@@ -56,8 +57,9 @@ test("a chat's row: its state as Claude's rows have theirs, an ask's kind in wai
     assert.deepEqual([s.state, s.reason, s.waitingFor], [shown, reason, waitingFor], state);
     assert.equal(!!s.permission, state === "waiting", state);
   }
+  // (a chat that stopped: failed, why in its detail; never "finished")
   const stopped = sessionOf(chatOf({ build: (st) => (st.stoppedWhy = "Gemini CLI's process ended."), state: "stopped" }), NOW);
-  assert.deepEqual([stopped.state, stopped.reason], ["idle", "Gemini CLI's process ended."]);
+  assert.deepEqual([stopped.state, stopped.reason, stopped.detail], ["idle", "failed", "Gemini CLI's process ended."]);
 });
 
 test("a chat's row: its key, ids, agent, folder, words and numbers", () => {
@@ -185,4 +187,56 @@ test("an agent's recent chats: its own list and Talpy Den's records, the open on
   // an agent you added, with nothing yet: its group, empty
   assert.deepEqual(acpGroups([], [], new Map(), "", NOW, { enabled: ["acp:opencode"] }).map((g) => [g.id, g.name, g.sessions.length, g.recent.length]),
                    [["acp:opencode@", "OpenCode", 0, 0]]);
+});
+
+// A chat's turn is the one you start with a message: an open, a reopen (its start from its record) or
+// a failed open is none, and raises nothing; a chat that stops while at work failed, never finished
+test("an agent's chat in the tracker: a reopen or a failed open raises nothing; a stop at work failed", () => {
+  const t = new TransitionTracker();
+  const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 };
+  const track = (at: number, ...chats: AcpChatView[]) => t.track("acp:", acpGroups(chats, [], new Map(), "", at), at, undefined, OPTS);
+  const quietNow = (r: ReturnType<typeof track>, why: string) =>
+    assert.deepEqual([r.notices, r.petEvents, r.finished, r.sound], [[], [], [], ""], why);
+  const stoppedAt = (at: number) => (st: AcpChatState) => {
+    st.state = "stopped";
+    st.stoppedWhy = "Gemini CLI's process ended.";
+    st.lastAt = at;
+  };
+  const OLD = NOW - 3 * 3600_000;
+  track(NOW, chatOf({ sessionId: "a", state: "idle", at: OLD }), chatOf({ sessionId: "b", state: "idle", at: OLD }));
+  quietNow(track(NOW + 1000, chatOf({ sessionId: "a", state: "starting", at: OLD }), chatOf({ sessionId: "b", state: "starting", at: OLD })),
+           "reopened, its start hours ago");
+  quietNow(track(NOW + 2000, chatOf({ sessionId: "a", state: "idle", at: OLD }), chatOf({ sessionId: "b", build: stoppedAt(NOW + 2000), at: OLD })),
+           "open again; the other's open failed");
+  quietNow(track(NOW + 3000, chatOf({ sessionId: "a", build: stoppedAt(NOW + 3000), at: OLD })), "stopped while idle");
+
+  // working (your message) → its process ended: failed
+  const work = (st: AcpChatState) => turnStarted(st, "fix it", NOW + 10_000);
+  track(NOW + 10_000, chatOf({ sessionId: "c", build: work, at: OLD }));
+  const failed = track(NOW + 70_000, chatOf({ sessionId: "c", build: (st) => (work(st), stoppedAt(NOW + 70_000)(st)), at: OLD }));
+  assert.deepEqual(failed.notices.map((n) => [n.kind, n.title, n.body]), [["done", "fix it failed", "Gemini CLI's process ended. · Took 1m · ~/src/parser"]]);
+  assert.deepEqual([failed.sound, failed.petEvents.map((e) => [e.kind, e.text]), failed.finished.length], ["failed", [["failed", "fix it failed…"]], 1]);
+
+  // waiting on you → its process ended: failed too
+  const ask = askOf({ at: NOW + 120_000 });
+  track(NOW + 100_000, chatOf({ sessionId: "d", build: (st) => turnStarted(st, "go", NOW + 100_000), at: OLD }));
+  track(NOW + 120_000, chatOf({ sessionId: "d", build: (st) => (turnStarted(st, "go", NOW + 100_000), (st.state = "waiting")), asks: [ask], at: OLD }));
+  const gone = track(NOW + 160_000, chatOf({ sessionId: "d", build: (st) => (turnStarted(st, "go", NOW + 100_000), stoppedAt(NOW + 160_000)(st)), at: OLD }));
+  assert.deepEqual(gone.notices.map((n) => [n.kind, n.title]), [["done", "go failed"]]);
+});
+
+// An agent can ask twice about one step (its tool call): each ask is its own (by its id), told as it comes
+test("an agent's second ask about the same step is told too", () => {
+  const t = new TransitionTracker();
+  const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 };
+  const asking = (at: number, ...asks: AcpAsk[]) => {
+    const c = chatOf({ sessionId: "e", build: (st) => (turnStarted(st, "go", NOW), (st.state = asks.length ? "waiting" : "working")), asks });
+    return t.track("acp:", acpGroups([c], [], new Map(), "", at), at, undefined, OPTS);
+  };
+  asking(NOW);
+  assert.equal(asking(NOW + 1000, askOf({ id: "ask-1" })).notices.length, 1);
+  assert.equal(asking(NOW + 2000, askOf({ id: "ask-1" })).notices.length, 0, "the same ask: told once");
+  assert.equal(asking(NOW + 3000, askOf({ id: "ask-2" })).notices.length, 1, "another ask, same tool call");
+  asking(NOW + 4000);
+  assert.equal(asking(NOW + 5000, askOf({ id: "ask-3" })).notices.length, 1, "again within the minute: a new ask");
 });

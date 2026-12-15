@@ -671,6 +671,8 @@ export interface Status {
   // accounts.py --default can point something at one of its accounts there (VS Code's Claude, or plain claude where
   // ~/.claude is a link): the tray's Default Account radios. Older backends leave it out
   canDefault?: boolean;
+  // Not this computer's check's: its other agents' chats alone, listed before that check answers (or while it fails)
+  agentsOnly?: boolean;
 }
 
 export interface Counts {

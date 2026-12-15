@@ -94,6 +94,11 @@ export function askTitle(s: Session): string {
 }
 const WAITING_QUIET_MS = 60000;
 
+// Another coding agent's chat whose process ended, or whose open failed, at work (agents/acp/status.ts sessionOf)
+function agentFailed(s: Session): boolean {
+  return s.entrypoint === "acp" && s.reason === "failed";
+}
+
 // b's notices, pet events, finished chats and the chats that began to need you after a's; the more urgent sound
 export function mergeChanges(a: Changes, b: Changes): Changes {
   return {
@@ -207,8 +212,9 @@ export class TransitionTracker {
             });
             queueSound("waiting");
           }
-        } else if ((prev === "working" || (stop && prev === "waiting")) && (s.state === "idle" || s.state === "done")) {
-          // (a background session a limit stops can say it waits for a moment first)
+        } else if ((prev === "working" || (prev === "waiting" && (stop || agentFailed(s)))) && (s.state === "idle" || s.state === "done")) {
+          // (a background session a limit stops can say it waits for a moment first; another agent's chat whose
+          // process ended while it asked you: its turn failed)
           const took = (s.since ?? nowMs) - (startedAt.get(sid) ?? nowMs);
           this.turnEnded(changes, sid, s, host, took, nowMs, opts, queueSound);
           if (!stop) ends.set(sid, { took, at: nowMs });
