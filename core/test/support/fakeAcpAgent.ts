@@ -19,6 +19,8 @@ export interface FakeScenario {
   protocolVersion?: unknown; // what its initialize answers as its ACP version (unset: PROTOCOL_VERSION)
   authMethods?: { id: string; name: string; type?: string; args?: string[]; env?: Record<string, string>; vars?: { name: string }[] }[];
   needsAuth?: boolean; // session/new fails -32000 until authenticate
+  authHangs?: boolean; // authenticate never answers
+  newDelayMs?: number; // how long session/new takes (whether it's signed in is read as it comes, before)
   // offers auth/status (agentCapabilities.auth.status): this state and these accounts once signed in, else
   // "unauthenticated" and none; sends auth/status_update as authenticate signs it in
   authStatus?: { state: string; accounts?: { label: string; email?: string; name?: string; active?: boolean }[] };
@@ -38,7 +40,8 @@ export interface FakeScenario {
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }
 
-export interface FakeRequestAsk { message: string; url?: string; properties?: Record<string, unknown> }
+// (requestId: the id it names instead of its request's: another request's)
+export interface FakeRequestAsk { message: string; url?: string; properties?: Record<string, unknown>; requestId?: number | string }
 
 export type FakeStep =
   | { say: string }
@@ -113,6 +116,7 @@ function main(): void {
       };
     })
     .onRequest(acp.methods.agent.authenticate, async ({ client, requestId }) => {
+      if (scenario.authHangs) await new Promise(() => undefined);
       if (scenario.authAsk) {
         const answer = await requestAsk(client, requestId, scenario.authAsk);
         record({ answered: answer });
@@ -124,8 +128,10 @@ function main(): void {
     })
     .onRequest(acp.methods.agent.auth.status, () => statusOf())
     .onRequest(acp.methods.agent.session.new, async ({ client, requestId }) => {
+      const was = signedIn;
       if (scenario.newAsk) record({ answered: await requestAsk(client, requestId, scenario.newAsk) });
-      if (!signedIn) throw acp.RequestError.authRequired();
+      await new Promise((done) => setTimeout(done, scenario.newDelayMs ?? 0));
+      if (!was) throw acp.RequestError.authRequired();
       const sessionId = `fake-session-${process.pid}-${++made}`; // (distinct between processes too)
       open(sessionId);
       return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[], ...(scenario.modes ? { modes: scenario.modes } : {}) };
@@ -204,7 +210,8 @@ function main(): void {
 }
 
 // An elicitation scoped to the request (no session): a link to open, else a form
-function requestAsk(client: acp.AgentContext, requestId: acp.RequestId, ask: FakeRequestAsk): Promise<acp.CreateElicitationResponse> {
+function requestAsk(client: acp.AgentContext, ownId: acp.RequestId, ask: FakeRequestAsk): Promise<acp.CreateElicitationResponse> {
+  const requestId = ask.requestId ?? ownId;
   if (ask.url !== undefined) return client.request(acp.methods.client.elicitation.create, { mode: "url", requestId, message: ask.message, url: ask.url, elicitationId: "auth" });
   const requestedSchema = { type: "object", properties: ask.properties ?? {} } as acp.ElicitationSchema;
   return client.request(acp.methods.client.elicitation.create, { mode: "form", requestId, message: ask.message, requestedSchema });

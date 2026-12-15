@@ -3,8 +3,9 @@
 // login: each agent keeps its own, as it would in a terminal; nor a key: an env action only says what to set.
 // - An agent's own method (authenticate {methodId}: the agent signs in itself, its browser opening) here; on a host or
 //   in a container its browser would open there, so it's the agent's own command in a terminal there instead, one
-//   for all of them ("Sign in on lab in a terminal"): its command without its ACP arguments (its sign-in asks there),
-//   or, where nothing comes off (an ACP adapter, your own command), a login shell there to sign in by hand.
+//   for all of them ("Sign in on lab in a terminal"; a container's: "on web"): its command without its ACP arguments
+//   (its sign-in asks there), or, where nothing comes off (an ACP adapter, your own command), a login shell there to
+//   sign in by hand.
 // - A terminal method: the agent's command with the method's arguments, the launch's environment and the method's
 //   (which wins: ACP's terminal auth), run in a terminal on the machine. Never a chat's environment overrides (a
 //   model server's key): only the launch's.
@@ -14,14 +15,14 @@
 // An agent's strings (a method's name, an account's) are made one line and cut.
 
 import type * as acp from "@agentclientprotocol/sdk";
-import { hostWhere } from "../../shared/model";
+import { hostLabel, UNSEEN_CHARS } from "../../shared/model";
 import { cut, LINE_CHARS, MAX_LIST } from "./chat";
 import type { Machine } from "./machine";
 import { commandLine, type Launch } from "./registry";
 
 // agent: the agent signs in itself (authenticate {methodId}: it opens the browser); terminal: its command with the
 // method's arguments, run in a terminal on the machine, then the agent starts again; env: a variable to set first
-// ("Set GEMINI_API_KEY and start again": Talpy Den never stores it)
+// (Talpy Den never stores it)
 export type AuthAction =
   | { kind: "agent"; methodId: string; label: string }
   | { kind: "terminal"; methodId: string; label: string; argv: string[]; env: Record<string, string>; shown: string }
@@ -46,8 +47,6 @@ export const UNKNOWN_AUTH: Readonly<AuthState> = Object.freeze({ signedIn: null,
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // A login shell on the machine, to sign in by hand there
 const LOGIN_SHELL: readonly string[] = ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -l'];
-// Characters that break a line, or reorder or hide text: a space in a one-line string
-const UNSEEN = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
 /** The ways to sign in an agent's initialize answer offers, in its order, as actions for a launch of it on machine;
  * read defensively: a method that isn't one (no id, arguments that aren't words, a variable's name that isn't one, a
@@ -67,7 +66,7 @@ export function authActions(init: acp.InitializeResponse, launch: Launch, machin
       if (machine.kind === "here") out.push({ kind: "agent", methodId: id, label });
       else if (!there) {
         there = true;
-        out.push(terminalOf(id, `Sign in ${hostWhere(machine.ident)} in a terminal`, ownCli(launch) ?? [...LOGIN_SHELL], { ...launch.env }));
+        out.push(terminalOf(id, `Sign in on ${hostLabel(machine.ident)} in a terminal`, ownCli(launch) ?? [...LOGIN_SHELL], { ...launch.env }));
       }
     } else if (type === "terminal") {
       const args = method.args === undefined ? [] : wordsOf(method.args);
@@ -122,9 +121,10 @@ function envOf(v: unknown): Record<string, string> | null {
   return entries.length <= MAX_LIST && entries.every(([k, value]) => ENV_NAME.test(k) && typeof value === "string") ? Object.fromEntries(entries) : null;
 }
 
-// An agent's string as one line: what breaks a line, or reorders or hides text, a space; spaces made one; cut
+// An agent's string as one line: what breaks a line, or reorders, hides or blanks out text (UNSEEN_CHARS), a space;
+// spaces made one; cut
 function oneLine(s: string): string {
-  return cut(s.replace(UNSEEN, " ").replace(/\s+/g, " ").trim(), LINE_CHARS);
+  return cut(s.replace(UNSEEN_CHARS, " ").replace(/\s+/g, " ").trim(), LINE_CHARS);
 }
 
 function objectOf(v: unknown): Record<string, any> | null {

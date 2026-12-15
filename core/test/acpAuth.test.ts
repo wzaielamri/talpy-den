@@ -1,9 +1,9 @@
 // Signing in to a coding agent (core/src/agents/acp/auth.ts, the host's signIn and authState, the actions' sign-in):
 // what an agent's initialize offers as ways to sign in (the agent's own, a command in a terminal, a variable to set),
 // a start that needs a sign-in saying so with them, each way run, what auth/status says (its account's label for
-// display, never in the log), an ask the agent sends as it signs in (no chat of its own), and the confirm a terminal's
-// command needs. The agent is the fake one (test/support/fakeAcpAgent.ts, bundled as out/test/fake-acp-agent.js); no
-// real terminal opens (FakeTerminals).
+// display, never in the log), an ask the agent sends as it signs in or starts (no chat of its own), a sign-in's time
+// limit, the processes a sign-in retires, and the confirm a terminal's command needs. The agent is the fake one
+// (test/support/fakeAcpAgent.ts, bundled as out/test/fake-acp-agent.js); no real terminal opens (FakeTerminals).
 
 import * as assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import { acpId } from "../src/agents";
 import { authActions, type AuthAction } from "../src/agents/acp/auth";
-import { AcpHost, type HostEvent } from "../src/agents/acp/host";
+import { AcpHost, type HostDeps, type HostEvent } from "../src/agents/acp/host";
 import { HERE, type Machine } from "../src/agents/acp/machine";
 import { commandLine, type Launch } from "../src/agents/acp/registry";
 import type { Backend } from "../src/agents/claudeCode/backend";
@@ -90,7 +90,7 @@ function launchOf(w: Written): Launch {
 
 let hostsMade = 0;
 
-function hostOf() {
+function hostOf(more: Partial<HostDeps> = {}) {
   const log: string[] = [];
   const events: HostEvent[] = [];
   const h = new AcpHost({
@@ -99,6 +99,7 @@ function hostOf() {
     stateDir: join(root, `state-${++hostsMade}`),
     log: (m) => void log.push(m),
     openExternal: async () => true,
+    ...more,
   });
   hosts.push(h);
   h.events((e) => void events.push(e));
@@ -133,7 +134,7 @@ test("on a host the agent's own sign-in (its browser would open there) is its co
   // a package runner's: its package, without the ACP arguments; in a container, said so
   const npx: Launch = { kind: "npx", argv: ["npx", "-y", "@google/gemini-cli@0.73.0", "--acp"], env: {}, needsYes: true, shown: "" };
   assert.deepEqual(authActions(init([OAUTH]), npx, { kind: "remote", ident: "docker:web" })[0], {
-    kind: "terminal", methodId: "oauth", label: "Sign in in web in a terminal", argv: ["npx", "-y", "@google/gemini-cli@0.73.0"], env: {}, shown: "npx -y @google/gemini-cli@0.73.0",
+    kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: ["npx", "-y", "@google/gemini-cli@0.73.0"], env: {}, shown: "npx -y @google/gemini-cli@0.73.0",
   });
   // an ACP adapter (nothing to take off its command) or your own command: a login shell there, to sign in by hand
   const shell = ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -l'];
@@ -165,11 +166,13 @@ test("ways to sign in read defensively: what isn't one is left out, names made o
     { id: "novars", name: "No variable", type: "env_var", vars: [{ name: "1BAD" }, { label: "x" }, "GEMINI_API_KEY"] },
     { id: "noname", type: "agent" },
     { id: "lines", name: "Sign\nin\u202e  with\tGoogle  ", type: null },
+    { id: "blank", name: "\u3164Sign\u00adin\u{e0020}now\u061c", type: "agent" },
     { id: "two", name: "Keys", type: "env_var", vars: [{ name: "A_KEY" }, { name: "B_KEY" }, { name: "A_KEY" }] },
   ]), launch, HERE);
   assert.deepEqual(actions, [
     { kind: "agent", methodId: "noname", label: "noname" },
     { kind: "agent", methodId: "lines", label: "Sign in with Google" },
+    { kind: "agent", methodId: "blank", label: "Sign in now" },
     { kind: "env", methodId: "two", label: "Keys", vars: ["A_KEY", "B_KEY"] },
   ]);
 });
@@ -179,6 +182,10 @@ test("a command's control characters (and those that reorder or hide text) are s
   assert.equal(showControls("a\nb\rc\td\x1b[2Je\x7f"), "a\\nb\\rc\\td\\x1b[2Je\\x7f");
   assert.equal(showControls("x\u202eevil\u2066\u200b\u2028\ufeffy\u0085"), "x\\u202eevil\\u2066\\u200b\\u2028\\ufeffy\\x85");
   assert.equal(showControls("Grüße 日本"), "Grüße 日本");
+  // soft hyphen, Arabic letter mark, combining grapheme joiner, Mongolian vowel separator, Hangul fillers, tags
+  assert.equal(showControls("a\u00adb\u061cc\u034fd\u180ee\u115f\u1160\u3164\uffa0f\u{e0041}\u{e007f}g"),
+    "a\\xadb\\u061cc\\u034fd\\u180ee\\u115f\\u1160\\u3164\\uffa0f\\u{e0041}\\u{e007f}g");
+  assert.equal(showControls("😀 \u{1f600}"), "😀 😀", "other characters beyond the first plane as they are");
 });
 
 // ---------------------------------------------------------------- the host
@@ -260,13 +267,41 @@ test("a link the agent asks to open as it signs in (no chat of its own): shown b
 });
 
 test("an ask of no chat that can't be shown is declined: a form as it signs in (said), anything outside a sign-in", async () => {
-  const w = scenario({ needsAuth: true, authMethods: [OAUTH], authAsk: { message: "Your key", properties: { key: { type: "string" } } }, turns: [[]] });
+  const form = { message: "Your key", properties: { key: { type: "string" } } };
+  const w = scenario({ needsAuth: true, authMethods: [OAUTH], authAsk: form, turns: [[]] });
   const { h } = hostOf();
   await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
   const s = await h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" }, async () => true);
   assert.equal(s.ok, false);
-  assert.match(s.message, /\nGemini CLI asked for something Talpy Den can't show here: sign in in a terminal instead\.$/);
+  assert.match(s.message, /^Gemini CLI didn't sign in: .*\nGemini CLI asked for something Talpy Den can't show here\.$/, "no terminal sign-in to point to");
   assert.deepEqual(recordOf(w.record).answered, [{ action: "decline" }]);
+
+  // with a terminal sign-in offered: pointed to
+  const wt = scenario({ needsAuth: true, authMethods: [OAUTH, TTY], authAsk: form, turns: [[]] });
+  const t = hostOf();
+  await t.h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wt) });
+  const st = await t.h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" }, async () => true);
+  assert.match(st.message, /\nGemini CLI asked for something Talpy Den can't show here\. Use its terminal sign-in instead\.$/);
+
+  // a link as the sign-in runs, with nothing to show it (no link given): declined, said
+  const wl = scenario({ needsAuth: true, authMethods: [OAUTH], authAsk: { message: "Open it", url: "https://example.com/device" }, turns: [[]] });
+  const l = hostOf();
+  await l.h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wl) });
+  const sl = await l.h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" });
+  assert.equal(sl.ok, false);
+  assert.match(sl.message, /\nGemini CLI asked for something Talpy Den can't show here\.$/);
+  assert.deepEqual(recordOf(wl.record).answered, [{ action: "decline" }]);
+
+  // one scoped to another request (its requestId isn't the sign-in's): not the sign-in's, declined, not said
+  const wo = scenario({ needsAuth: true, authMethods: [OAUTH], authAsk: { message: "Open it", url: "https://example.com/device", requestId: 999 }, turns: [[]] });
+  const o = hostOf();
+  await o.h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wo) });
+  let shown = 0;
+  const so = await o.h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" }, async () => (shown++, true));
+  assert.equal(so.ok, false);
+  assert.ok(!so.message.includes("can't show"), so.message);
+  assert.equal(shown, 0, "not shown");
+  assert.deepEqual(recordOf(wo.record).answered, [{ action: "decline" }]);
 
   // a link as a chat starts (no sign-in under way): declined, nothing opened
   const w2 = scenario({ newAsk: { message: "Open it", url: "https://example.com/" }, turns: [[]] });
@@ -276,7 +311,57 @@ test("an ask of no chat that can't be shown is declined: a form as it signs in (
   assert.deepEqual(recordOf(w2.record).answered, [{ action: "decline" }]);
 });
 
-test("a terminal's sign-in, or a variable set: the agent's idle processes there end, so its next start reads it", async () => {
+test("an ask of no chat as a chat starts: declined, and a start that fails says the agent asked for it", async () => {
+  const form = { message: "Your key", properties: { key: { type: "string" } } };
+  const w = scenario({ needsAuth: true, authMethods: [OAUTH, TTY], newAsk: form, turns: [[]] });
+  const { h } = hostOf();
+  const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
+  assert.equal(r.ok, false);
+  assert.equal(r.ok ? "" : r.message, "Sign in to Gemini CLI first.\nGemini CLI asked for something Talpy Den can't show here. Use its terminal sign-in instead.");
+  assert.deepEqual(recordOf(w.record).answered, [{ action: "decline" }]);
+  // no terminal sign-in offered: none pointed to
+  const w2 = scenario({ needsAuth: true, authMethods: [OAUTH], newAsk: form, turns: [[]] });
+  const two = hostOf();
+  const r2 = await two.h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w2) });
+  assert.equal(r2.ok ? "" : r2.message, "Sign in to Gemini CLI first.\nGemini CLI asked for something Talpy Den can't show here.");
+  // nothing asked: nothing said
+  const w3 = scenario({ needsAuth: true, authMethods: [OAUTH], turns: [[]] });
+  const r3 = await hostOf().h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w3) });
+  assert.equal(r3.ok ? "" : r3.message, "Sign in to Gemini CLI first.");
+});
+
+test("a sign-in the agent never answers: over after its time limit, its process ended; another can start", async () => {
+  const w = scenario({ needsAuth: true, authMethods: [OAUTH], authHangs: true, turns: [[]] });
+  const { h } = hostOf({ signInTimeoutMs: 300 });
+  await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
+  const oauth: AuthAction = { kind: "agent", methodId: "oauth", label: "" };
+  const first = h.signIn(HERE, GEMINI, oauth);
+  await until(() => authenticates(w).length === 1);
+  assert.deepEqual(await h.signIn(HERE, GEMINI, oauth), { ok: false, message: "Signing in to Gemini CLI is under way." });
+  assert.deepEqual(await first, { ok: false, message: "Signing in to Gemini CLI timed out." });
+  const [pid] = recordOf(w.record).pids;
+  await until(() => !alive(pid));
+  // tried again: a new process, not refused as under way
+  assert.deepEqual(await h.signIn(HERE, GEMINI, oauth), { ok: false, message: "Signing in to Gemini CLI timed out." });
+  assert.equal(recordOf(w.record).pids.length, 2);
+});
+
+test("a start the agent refused for a sign-in before one worked doesn't say signed out over it", async () => {
+  const w = scenario({ needsAuth: true, authMethods: [OAUTH], newDelayMs: 500, turns: [[]] });
+  const { h } = hostOf();
+  const launch = launchOf(w);
+  // (the first start: so the sign-in knows how to start the agent; it's refused)
+  assert.equal((await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch })).ok, false);
+  assert.equal(h.authState(HERE, GEMINI).signedIn, false);
+  const late = h.start({ machine: HERE, agent: GEMINI, cwd: root, launch });
+  await until(() => recordOf(w.record).got.filter((m) => m.method === "session/new").length === 2);
+  assert.deepEqual(await h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" }), { ok: true, message: "" });
+  const r = await late;
+  assert.equal(r.ok ? "" : r.message, "Sign in to Gemini CLI first.", "(it asked before the sign-in)");
+  assert.equal(h.authState(HERE, GEMINI).signedIn, true, "the sign-in is newer");
+});
+
+test("a terminal's sign-in, or a variable set on a host: the agent's idle processes there end, so its next start reads it", async () => {
   const w = scenario({ needsAuth: true, authMethods: METHODS, turns: [[]] });
   const { h } = hostOf();
   const launch = launchOf(w);
@@ -290,11 +375,50 @@ test("a terminal's sign-in, or a variable set: the agent's idle processes there 
   await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch });
   assert.equal(recordOf(w.record).pids.length, 2, "a new process");
   const [, second] = recordOf(w.record).pids;
-  assert.deepEqual(await h.signIn(HERE, GEMINI, ways[2]), { ok: true, message: "Set GEMINI_API_KEY and start again. Talpy Den doesn't keep it." });
-  await until(() => !alive(second));
+  // a variable here: Talpy Den's own environment, which its agents' get as it starts (so ending them does nothing)
+  assert.deepEqual(await h.signIn(HERE, GEMINI, ways[2]), { ok: true, message: "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den." });
+  await sleep(200);
+  assert.ok(alive(second), "kept");
   assert.deepEqual(await h.signIn(LAB, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY", "B_KEY"] }),
-    { ok: true, message: "Set A_KEY, B_KEY on lab and start again. Talpy Den doesn't keep them." });
+    { ok: true, message: "Set A_KEY and B_KEY in the environment on lab, then start a chat again." });
+  assert.deepEqual(await h.signIn({ kind: "remote", ident: "docker:web" }, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY"] }),
+    { ok: true, message: "Set A_KEY in the environment on web, then start a chat again." });
   assert.equal(authenticates(w).length, 0, "never authenticate: a terminal's method isn't the agent's");
+});
+
+test("a terminal's sign-in spares a process a chat works or asks on till it's done; a chat only shown keeps none", async () => {
+  const ask = { toolCallId: "t1", options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }] };
+  const wShown = scenario({ authMethods: METHODS, turns: [[{ say: "hi" }]] });
+  const wAsking = scenario({ authMethods: METHODS, turns: [[{ ask }, { say: "done" }]] });
+  const { h, events } = hostOf();
+  const shown = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wShown), text: "hello" });
+  assert.ok(shown.ok);
+  const shownKey = shown.ok ? shown.key : "";
+  await until(() => h.chat(shownKey)?.state.state === "idle");
+  const showing = h.showing(shownKey);
+  const asking = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wAsking), text: "go" });
+  assert.ok(asking.ok);
+  const askingKey = asking.ok ? asking.key : "";
+  await until(() => (h.chat(askingKey)?.asks.length ?? 0) === 1);
+  const [shownPid] = recordOf(wShown.record).pids;
+  const [askingPid] = recordOf(wAsking.record).pids;
+
+  const tty = h.signInActions(HERE, GEMINI).find((a) => a.methodId === "tty")!;
+  assert.deepEqual(await h.signIn(HERE, GEMINI, tty), { ok: true, message: "" });
+  await until(() => !alive(shownPid));
+  await sleep(200);
+  assert.ok(alive(askingPid), "its chat asks: spared");
+  assert.equal(h.chat(askingKey)?.asks.length, 1);
+  // a start meanwhile gets a new process (the one asking holds the sign-in it started with)
+  assert.ok((await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wAsking) })).ok);
+  assert.equal(recordOf(wAsking.record).pids.length, 2);
+  const [, fresh] = recordOf(wAsking.record).pids;
+  // answered: its turn ends, then its process
+  const askId = (events.find((e) => e.type === "ask") as { ask: { id: string } }).ask.id;
+  assert.deepEqual(h.answer(askId, "yes"), { ok: true, message: "" });
+  await until(() => !alive(askingPid));
+  assert.ok(alive(fresh));
+  showing.dispose();
 });
 
 test("the agent's own sign-in with no start of it yet: said", async () => {
@@ -307,8 +431,8 @@ test("the agent's own sign-in with no start of it yet: said", async () => {
 
 // Actions over a FakeHost with a stand-in for the agents' host: its ways to sign in (by machine key) and what its
 // signIn was asked (and answers); made: whether the actions asked for the host at all
-function actionsOf(o: { ways?: Record<string, AuthAction[]>; answer?: { ok: boolean; message: string }; currentHost?: string; visible?: boolean } = {}) {
-  const fake = new FakeHost();
+function actionsOf(o: { ways?: Record<string, AuthAction[]>; answer?: { ok: boolean; message: string }; currentHost?: string; visible?: boolean; client?: "app" } = {}) {
+  const fake = new FakeHost({ client: o.client });
   const terminals = new FakeTerminals();
   const errors: string[] = [];
   const infos: string[] = [];
@@ -345,7 +469,7 @@ test("a terminal's sign-in asks first, showing the command (escaped) and the var
   const [asked] = t.fake.recorded.messages;
   assert.deepEqual([asked.level, asked.text, asked.options, asked.actions], [
     "warning", "Sign in to Gemini CLI in a terminal?",
-    { modal: true, detail: `It runs:\n${showControls(TERMINAL.kind === "terminal" ? TERMINAL.shown : "")}\n\nIt sets GEMINI_CLI_IDE, NODE_OPTIONS. NODE_OPTIONS: This changes how programs start.` },
+    { modal: true, detail: `It runs:\n${showControls(TERMINAL.kind === "terminal" ? TERMINAL.shown : "")}\n\nIt sets GEMINI_CLI_IDE and NODE_OPTIONS. NODE_OPTIONS changes how programs start.` },
     ["Run"],
   ]);
   assert.ok(!asked.options?.detail?.includes("--login\nrm"), "no line break hides part of it");
@@ -361,6 +485,47 @@ test("a terminal's sign-in asks first, showing the command (escaped) and the var
   assert.deepEqual(t.signIns.map((s) => s.a.methodId), ["tty", "tty"]);
   t.terminals.close(t.terminals.handles[0]);
   assert.equal(t.signIns.length, 2, "once");
+
+  // more variables that change how programs start: said of them all
+  const two: AuthAction = { kind: "terminal", methodId: "t2", label: "", argv: ["/usr/bin/gemini"], env: { PATH: "/x", NODE_OPTIONS: "--y" }, shown: "env PATH=/x NODE_OPTIONS=--y /usr/bin/gemini" };
+  const p = actionsOf({ ways: { "": [two] } });
+  p.fake.answer.message = () => undefined;
+  await p.actions.agentSignIn(GEMINI, "t2");
+  assert.match(p.fake.recorded.messages[0].options?.detail ?? "", /\n\nIt sets PATH and NODE_OPTIONS\. PATH and NODE_OPTIONS change how programs start\.$/);
+});
+
+test("a terminal's sign-in: one listener for the terminals' ends, let go of with the last; none in the app or once the window's gone", async () => {
+  const t = actionsOf({ ways: { "": [TERMINAL] } });
+  t.fake.answer.message = () => "Run";
+  let listening = 0;
+  const real = t.terminals.onDidClose;
+  Object.defineProperty(t.terminals, "onDidClose", {
+    value: (cb: (h: unknown) => void) => {
+      listening++;
+      const d = real(cb as never);
+      return { dispose: () => (listening--, d.dispose()) };
+    },
+  });
+  await t.actions.agentSignIn(GEMINI, "tty");
+  await t.actions.agentSignIn(GEMINI, "tty");
+  assert.equal(listening, 1);
+  t.terminals.close(t.terminals.handles[0]);
+  assert.equal(listening, 1, "one still open");
+  t.terminals.close(t.terminals.handles[1]);
+  assert.equal(listening, 0);
+  await t.actions.agentSignIn(GEMINI, "tty");
+  assert.equal(listening, 1);
+  t.actions.dispose();
+  assert.equal(listening, 0, "let go of with the window's session");
+  t.terminals.close(t.terminals.handles[2]);
+  assert.equal(t.signIns.length, 5, "(two each, the last one's end not waited for)");
+
+  const app = actionsOf({ ways: { "": [TERMINAL] }, client: "app" });
+  app.fake.answer.message = () => "Run";
+  assert.equal((await app.actions.agentSignIn(GEMINI, "tty")).ok, true);
+  assert.equal(app.signIns.length, 1, "as it opens");
+  app.terminals.close(app.terminals.handles[0]);
+  assert.equal(app.signIns.length, 1, "its end isn't seen there: not waited for");
 });
 
 test("a terminal's sign-in on a host: ssh's line there, in a terminal here that closes once it ended well", async () => {
@@ -378,6 +543,16 @@ test("a terminal's sign-in on a host: ssh's line there, in a terminal here that 
   w.fake.answer.message = () => "Run";
   await w.actions.agentSignIn(GEMINI, "oauth", "lab");
   assert.deepEqual(w.terminals.runs.map((r) => [r.command, r.place]), [["/usr/bin/gemini && exit", { kind: "windowHost" }]]);
+  // a container: remote.py's attach line, in a terminal here
+  const shown = "npx -y @google/gemini-cli@0.73.0";
+  const onWeb: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: shown.split(" "), env: {}, shown };
+  const c = actionsOf({ ways: { "docker:web": [onWeb] } });
+  c.fake.answer.message = () => "Run";
+  assert.equal((await c.actions.agentSignIn(GEMINI, "oauth", "docker:web")).ok, true);
+  assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on web?");
+  assert.deepEqual(c.terminals.runs.map((r) => [r.command, r.place]),
+    [[`python3 -I /opt/talpy/code/remote.py --attach docker:web 'npx -y @google/gemini-cli@0.73.0' && exit`, { kind: "local" }]]);
+  assert.deepEqual(c.signIns.map((s) => s.machine), [{ kind: "remote", ident: "docker:web" }]);
 });
 
 test("the agent's own sign-in: a link it asks to open is shown first; a failure is said, its words not logged", async () => {
@@ -397,6 +572,15 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
   assert.equal(t.fake.recorded.external.length, 1);
   assert.equal(t.fake.recorded.messages[1].options?.detail, "Go to the page\nand enter \\x1b[8mABCD\n\nhttps://example.com/\\u202edevice", "its lines as lines, other controls escaped");
 
+  // the window's session ends while the link is shown: declined
+  t.fake.message = (() => new Promise(() => undefined)) as typeof t.fake.message;
+  const pending = t.link()!({ message: "Enter the code", url: "https://example.com/device" });
+  await sleep(10);
+  t.actions.dispose();
+  assert.equal(await pending, false);
+  assert.equal(await t.link()!({ message: "Enter the code", url: "https://example.com/device" }), false, "(none shown after)");
+  assert.equal(t.fake.recorded.external.length, 1);
+
   const failing = actionsOf({ ways: { "": [{ kind: "agent", methodId: "oauth", label: "" }] }, answer: { ok: false, message: "Gemini CLI didn't sign in: me@example.com isn't allowed" } });
   assert.equal((await failing.actions.agentSignIn(GEMINI, "oauth")).ok, false);
   assert.deepEqual(failing.errors, ["Gemini CLI didn't sign in: me@example.com isn't allowed"]);
@@ -404,9 +588,10 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
 });
 
 test("a variable to set: said; a way the agent doesn't offer, or no agents' host: refused", async () => {
-  const t = actionsOf({ ways: { "": [{ kind: "env", methodId: "key", label: "API key", vars: ["GEMINI_API_KEY"] }] }, answer: { ok: true, message: "Set GEMINI_API_KEY and start again. Talpy Den doesn't keep it." } });
+  const said = "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den.";
+  const t = actionsOf({ ways: { "": [{ kind: "env", methodId: "key", label: "API key", vars: ["GEMINI_API_KEY"] }] }, answer: { ok: true, message: said } });
   assert.equal((await t.actions.agentSignIn(GEMINI, "key")).ok, true);
-  assert.deepEqual(t.infos, ["Set GEMINI_API_KEY and start again. Talpy Den doesn't keep it."]);
+  assert.deepEqual(t.infos, [said]);
   assert.equal(t.terminals.runs.length, 0);
 
   const other = actionsOf();

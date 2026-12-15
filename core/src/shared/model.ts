@@ -1045,19 +1045,31 @@ export function usageLevel(pct: number): "high" | "medium" | "low" {
   return pct >= 90 ? "high" : pct >= 70 ? "medium" : "low";
 }
 
-// The escapes showControls writes for these (any other: \xHH, \uHHHH)
+// Characters that break a line, or reorder, hide or blank out text: control characters, the soft hyphen, the
+// combining grapheme joiner, the Arabic letter mark, the Mongolian vowel separator, zero widths and direction marks,
+// the line and paragraph separators, embeddings and overrides, word joiners and isolates, the Hangul fillers, the
+// byte order mark, tags. (One list for every check of an agent's or a command's text: showControls, auth.ts.)
+export const UNSEEN_CHARS =
+  /[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufeff\uffa0\u{e0000}-\u{e007f}]/gu;
+
+// The escapes showControls writes for these (any other: \xHH, \uHHHH, \u{HHHHH})
 const SHOWN_CONTROLS: Readonly<Record<string, string>> = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
 
-// Text shown as it is, but its control characters and those that reorder or hide text (a line break inside a
-// command's quoted word, a right-to-left override) written as escapes (\n, \x1b, \u202e): a command to confirm can't
-// hide part of itself
+// Text shown as it is, but its UNSEEN_CHARS (a line break inside a command's quoted word, a right-to-left override)
+// written as escapes (\n, \x1b, \u202e, \u{e0041}): a command to confirm can't hide part of itself
 export function showControls(text: string): string {
-  return text.replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, (c) => {
+  return text.replace(UNSEEN_CHARS, (c) => {
     const named = SHOWN_CONTROLS[c];
     if (named) return named;
-    const code = c.charCodeAt(0);
-    return code < 0x100 ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
+    const code = c.codePointAt(0)!;
+    const hex = code.toString(16);
+    return code < 0x100 ? `\\x${hex.padStart(2, "0")}` : code < 0x10000 ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
   });
+}
+
+// Words as a list: "A", "A and B", "A, B and C"
+export function wordList(words: readonly string[]): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
 // The same quoting as Python's shlex.quote, so commands built here match the

@@ -16,6 +16,8 @@
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind.
 // - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), else
 //   "crashed"; requests still waiting for an answer reject.
+// - Each request's JSON-RPC id is noted as it goes, by its params (idOf): an ask the agent sends for one of them names
+//   it so (an elicitation's requestId).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
@@ -107,6 +109,7 @@ export class AcpProcess implements Disposable {
   private killer?: NodeJS.Timeout;
   private grace?: NodeJS.Timeout;
   private readonly gone: Promise<void>; // it exited and its output was read (or PIPE_GRACE_MS passed)
+  private readonly sentIds = new WeakMap<object, acp.JsonRpcId>(); // a request's params -> the id it went with
 
   /** The agent's process, started and initialized; else an AcpStartError once it's gone. signal: cancels the start
    * ("ended"), not the process once it has started (dispose ends that) */
@@ -175,13 +178,23 @@ export class AcpProcess implements Disposable {
         done();
       });
     });
+    const stream = acp.ndJsonStream(Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(this.filter) as ReadableStream<Uint8Array>);
+    // (what goes to it, in order, each request's id noted by its params as it goes)
+    const noted = new TransformStream<acp.AnyMessage, acp.AnyMessage>({
+      transform: (m, out) => {
+        const r = m as { id?: acp.JsonRpcId; method?: unknown; params?: unknown };
+        if (typeof r.method === "string" && r.id !== undefined && r.params !== null && typeof r.params === "object") this.sentIds.set(r.params, r.id);
+        out.enqueue(m);
+      },
+    });
+    void noted.readable.pipeTo(stream.writable).catch(() => undefined);
     this.connection = acp
       .client({ name: "talpy-den" })
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => handlers.permission(params))
       .onRequest(acp.methods.client.elicitation.create, ({ params }) => handlers.elicitation(params))
       .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
       .onNotification(acp.methods.client.auth.statusUpdate, ({ params }) => handlers.authStatus?.(params))
-      .connect(acp.ndJsonStream(Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(this.filter) as ReadableStream<Uint8Array>));
+      .connect({ readable: stream.readable, writable: noted.writable });
     this.agent = this.connection.agent;
     // (once it's gone, the SDK reads what it printed to its end, which its handlers get, before it's closed)
     void this.gone.then(() => within(this.connection.closed, PIPE_GRACE_MS)).then(() => this.exited(ssh));
@@ -190,6 +203,12 @@ export class AcpProcess implements Disposable {
   /** The agent's answer to initialize */
   get init(): acp.InitializeResponse {
     return this.initialized!;
+  }
+
+  /** The JSON-RPC id the request sent with these params (the very object passed to agent.request) went with, once it
+   * went; else undefined */
+  idOf(params: object): acp.JsonRpcId | undefined {
+    return this.sentIds.get(params);
   }
 
   /** cb once it has ended, with why (at once, if it has) */

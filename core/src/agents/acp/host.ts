@@ -16,17 +16,21 @@
 // - Your yes (consent.ts) to a package runner's launch, and to an environment override that changes how programs
 //   start (RISKY_ENV), whatever the launch: asked for before the agent runs.
 // - Signing in (auth.ts): a start the agent refuses for a sign-in (-32000) says so with its ways to sign in, kept for
-//   the agent and machine (signInActions). signIn runs one: the agent's own (authenticate, on its process there; a
-//   link it asks to open meanwhile, an ask of no chat, is shown by the sign-in), or, once a terminal's sign-in ran or a
-//   variable is to be set, its processes there that nothing uses end, so its next start reads the new one. What it
-//   says of its sign-in (auth/status after initialize where it offers that, and auth/status_update) is kept for
-//   display (authState); its account's label never reaches the log. An ask of no chat outside a sign-in is declined.
+//   the agent and machine (signInActions). signIn runs one: the agent's own (authenticate, on its process there,
+//   SIGN_IN_TIMEOUT_MS at most, then that process ends; a link it asks to open meanwhile, an ask of no chat, is shown
+//   by the sign-in), or, once a terminal's sign-in ran (or a variable is to be set on a host), its processes there
+//   are retired: one nothing at work uses ends now (a chat shown keeps none), one at work once it's done, and the next
+//   start gets a new one, which reads the new sign-in. What it says of its sign-in (auth/status after initialize
+//   where it offers that, and auth/status_update) is kept for display (authState); its account's label never reaches
+//   the log. An ask of no chat is for the request its requestId names (else the process's sign-in, else its starts):
+//   any but a sign-in's link is declined, and that request's failure says the agent asked for something it couldn't
+//   show.
 // - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when a turn ends
 //   (at most once a minute a chat) and when it closes, never per update; what wasn't written yet, once more as the
 //   host ends.
 // - Light: a core makes this only when a window first uses an agent (agents/agentHost.ts loads it then), and it
 //   makes, reads or starts nothing before the first chat (or list) of an agent; no timer runs but a process's idle
-//   end. busy() looks only at the chats.
+//   end and a sign-in's time limit, while it runs. busy() looks only at the chats.
 // - The log says only an agent's id, its machine and how its process started and ended (process.ts), and a fixed
 //   line when the chats' record can't be read or written, never a prompt, a reply, a title, a path, an error's
 //   message or anything the agent printed.
@@ -36,7 +40,7 @@ import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter, type Disposable, type Event } from "../../events";
-import { hostWhere } from "../../shared/model";
+import { hostLabel, wordList } from "../../shared/model";
 import type { Answers } from "../../shared/types";
 import { agentInfo } from "../info";
 import { authActions, authStateOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
@@ -57,6 +61,7 @@ const LIST_PAGES = 10, LIST_MAX = 500; // session/list
 // comes: this many sessions, this many updates each
 const EARLY_SESSIONS = 16, EARLY_UPDATES = 256;
 const AUTH_REQUIRED = -32000;
+export const SIGN_IN_TIMEOUT_MS = 300000; // an agent's own sign-in (authenticate), at most
 // How long a request that failed because the connection went waits for its process's end (which says how it ended):
 // process.ts sees the exit, then reads what's left of its output, PIPE_GRACE_MS each
 const ENDING_MS = 5000;
@@ -70,7 +75,7 @@ const ANSWERED = "Already answered";
 const NOT_A_CHOICE = "That isn't one of this prompt's choices.";
 const NOT_RUNNING = "The agent isn't running: send a message to start it.";
 const NOT_OPENED = "The link couldn't be opened.";
-const UNSHOWN = "asked for something Talpy Den can't show here: sign in in a terminal instead.";
+const UNSHOWN = "asked for something Talpy Den can't show here.";
 
 // A chat in these is the agent's at work (or about to be)
 const AT_WORK: ReadonlySet<TurnState> = new Set<TurnState>(["starting", "working", "waiting"]);
@@ -151,6 +156,7 @@ export type HostDeps = MachineDeps & {
   now?: () => number;
   openExternal?(url: string): Promise<boolean>; // (a link an agent asks to open)
   idleMs?: number; // (AGENT_IDLE_MS; a test's shorter)
+  signInTimeoutMs?: number; // (SIGN_IN_TIMEOUT_MS; a test's shorter)
 };
 
 type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolean };
@@ -167,23 +173,30 @@ interface Proc {
   idleTimer?: ReturnType<typeof setTimeout>;
   readonly abort: AbortController; // (its start, as the host ends)
   readonly early: Map<string, acp.SessionUpdate[]>; // by session id
-  signingIn?: SignInWatch; // (its authenticate under way: an ask of no chat is that sign-in's)
+  readonly watches: Set<AskWatch>; // (the host's requests under way on it an ask of no chat may be for)
+  retired?: boolean; // (its agent's sign-in changed: it ends once nothing at work uses it, shown or not)
 }
 
-// A sign-in under way on a process: how it shows a link the agent asks to open (none: it can't), and whether the agent
-// asked for something it couldn't show
-interface SignInWatch {
-  link?: (l: SignInLink) => Promise<boolean>;
+// A request of the host's under way on a process that an ask of no chat (scoped to a request) may be for: a sign-in's
+// authenticate (signIn: a link it asks to open shown through link; none: it can't be) or a start's session/new
+// (nothing shown). params: the request's own (its JSON-RPC id is the process's idOf them); unshown: the agent asked
+// for something that couldn't be shown
+interface AskWatch {
+  readonly params: object;
+  readonly signIn: boolean;
+  readonly link?: (l: SignInLink) => Promise<boolean>;
   unshown: boolean;
 }
 
 // An agent on a machine, as its processes there had it: the launch (and overrides) it last started with, which a
-// sign-in starts it with; its ways to sign in, as its last initialize offered them; what it says of its sign-in
+// sign-in starts it with; its ways to sign in, as its last initialize offered them; what it says of its sign-in; its
+// own sign-ins that worked, so far (a start's refusal from before one isn't newer than it)
 interface AgentThere {
   launch: Launch;
   env: Record<string, string>;
   actions: AuthAction[];
   auth: AuthState;
+  signIns: number;
 }
 
 interface Picture { mime: string; data: string }
@@ -231,6 +244,7 @@ export class AcpHost implements Disposable {
   private readonly asks = new Map<string, OpenAsk>();
   private readonly shown = new Map<string, number>(); // chat key -> the windows that show it
   private readonly there = new Map<string, AgentThere>(); // by thereKey
+  private readonly retired = new Set<Proc>(); // (out of procs, till they end)
   private readonly now: () => number;
   private pending = 0; // starts in flight
   private recordsFile?: ChatRecords;
@@ -271,14 +285,24 @@ export class AcpHost implements Disposable {
         return { ok: false, message: startFailed(error, name) };
       }
       let r: unknown;
+      const params = { cwd: o.cwd, mcpServers: [] };
+      const watch: AskWatch = { params, signIn: false, unshown: false };
+      const signIns = this.there.get(thereKey(o.machine, o.agent))?.signIns;
+      proc.watches.add(watch);
       try {
-        r = await p.agent.request(acp.methods.agent.session.new, { cwd: o.cwd, mcpServers: [] });
+        r = await p.agent.request(acp.methods.agent.session.new, params);
       } catch (error) {
+        const ways = authActions(p.init, o.launch, o.machine);
+        const unshown = watch.unshown ? `\n${unshownOf(name, ways)}` : "";
         if (error instanceof acp.RequestError && error.code === AUTH_REQUIRED) {
-          this.setAuth(o.machine, o.agent, { signedIn: false, label: null });
-          return { ok: false, message: `Sign in to ${name} first.`, signIn: authActions(p.init, o.launch, o.machine) };
+          // (not over a sign-in under way, or one that worked since this asked: what that says is newer)
+          if (!signingIn(proc) && this.there.get(thereKey(o.machine, o.agent))?.signIns === signIns)
+            this.setAuth(o.machine, o.agent, { signedIn: false, label: null });
+          return { ok: false, message: `Sign in to ${name} first.${unshown}`, signIn: ways };
         }
-        return { ok: false, message: `${name} couldn't start a chat: ${messageOf(error)}` };
+        return { ok: false, message: `${name} couldn't start a chat: ${messageOf(error)}${unshown}` };
+      } finally {
+        proc.watches.delete(watch);
       }
       const sessionId = objectOf(r)?.sessionId;
       if (this.disposed) return { ok: false, message: GONE };
@@ -458,29 +482,36 @@ export class AcpHost implements Disposable {
 
   /** Signs in to the agent on the machine, one of its ways (signInActions'). agent: authenticate {methodId} on its
    * process there (started as it last was, if it isn't running), a link it asks to open meanwhile shown through link
-   * (none: declined); done once the agent answered. terminal (once its command ran in a terminal, or as it opens
-   * where its end can't be seen) and env: its processes there that nothing uses end (each holds the sign-in and the
-   * environment it started with), so its next start reads the new ones; env's message says what to set */
+   * (none: declined); done once the agent answered, or after SIGN_IN_TIMEOUT_MS (that process ended: a sign-in left
+   * waiting ends with it). terminal (once its command ran in a terminal, or as it opens where its end can't be seen),
+   * and env on a host: its processes there are retired (each holds the sign-in and the environment it started with),
+   * so its next start reads the new ones. env's message says what to set: here, in Talpy Den's environment, which its
+   * agents' get as it starts (so restart it) */
   async signIn(machine: Machine, agent: AcpAgentId, a: AuthAction, link?: (l: SignInLink) => Promise<boolean>): Promise<{ ok: boolean; message: string }> {
     if (this.disposed) return { ok: false, message: GONE };
     const name = nameOf(agent);
-    if (a.kind !== "agent") {
+    if (a.kind === "env") {
+      if (machine.kind === "here") return { ok: true, message: `Set ${wordList(a.vars)} in Talpy Den's environment, then restart Talpy Den.` };
       this.restart(machine, agent);
-      if (a.kind === "terminal") return { ok: true, message: "" };
-      const where = machine.kind === "remote" ? ` ${hostWhere(machine.ident)}` : "";
-      return { ok: true, message: `Set ${a.vars.join(", ")}${where} and start again. Talpy Den doesn't keep ${a.vars.length === 1 ? "it" : "them"}.` };
+      return { ok: true, message: `Set ${wordList(a.vars)} in the environment on ${hostLabel(machine.ident)}, then start a chat again.` };
+    }
+    if (a.kind === "terminal") {
+      this.restart(machine, agent);
+      return { ok: true, message: "" };
     }
     const there = this.there.get(thereKey(machine, agent));
     if (!there) return { ok: false, message: `Start a chat with ${name} first.` };
     const refused = this.refusal(agent, there.launch, there.env);
     if (refused) return { ok: false, message: refused };
     const proc = this.claim(machine, agent, there.launch, there.env);
-    if (proc.signingIn) {
+    if (signingIn(proc)) {
       this.unclaim(proc);
       return { ok: false, message: `Signing in to ${name} is under way.` };
     }
-    const watch: SignInWatch = { link, unshown: false };
-    proc.signingIn = watch;
+    const params = { methodId: a.methodId };
+    const watch: AskWatch = { params, signIn: true, link, unshown: false };
+    proc.watches.add(watch);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       let p: AcpProcess;
       try {
@@ -488,17 +519,26 @@ export class AcpHost implements Disposable {
       } catch (error) {
         return { ok: false, message: startFailed(error, name) };
       }
+      const late = new Promise<false>((done) => {
+        timer = setTimeout(() => done(false), this.deps.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS);
+        timer.unref?.();
+      });
       try {
-        await p.agent.request(acp.methods.agent.authenticate, { methodId: a.methodId });
+        if (!(await Promise.race([p.agent.request(acp.methods.agent.authenticate, params).then(() => true), late]))) {
+          this.endNow(proc);
+          return { ok: false, message: `Signing in to ${name} timed out.` };
+        }
       } catch (error) {
-        return { ok: false, message: `${name} didn't sign in: ${messageOf(error)}${watch.unshown ? `\n${name} ${UNSHOWN}` : ""}` };
+        return { ok: false, message: `${name} didn't sign in: ${messageOf(error)}${watch.unshown ? `\n${unshownOf(name, there.actions)}` : ""}` };
       }
       if (this.disposed) return { ok: false, message: GONE };
+      there.signIns++;
       this.setAuth(machine, agent, { signedIn: true, label: this.authState(machine, agent).label });
       if (proc.offers?.authStatus) void this.readAuth(proc, p);
       return { ok: true, message: "" };
     } finally {
-      if (proc.signingIn === watch) proc.signingIn = undefined;
+      clearTimeout(timer);
+      proc.watches.delete(watch);
       this.unclaim(proc);
     }
   }
@@ -545,12 +585,13 @@ export class AcpHost implements Disposable {
     if (this.recordsFile) for (const c of this.chatList.values()) if (c.unrecorded) this.record(c, true);
     for (const open of this.asks.values()) open.drop();
     this.asks.clear();
-    for (const proc of this.procs.values()) {
+    for (const proc of [...this.procs.values(), ...this.retired]) {
       clearTimeout(proc.idleTimer);
       proc.abort.abort();
       proc.process?.dispose();
     }
     this.procs.clear();
+    this.retired.clear();
     this.chatList.clear();
     this.shown.clear();
     this.there.clear();
@@ -610,7 +651,7 @@ export class AcpHost implements Disposable {
     there.env = env;
     let proc = this.procs.get(key);
     if (!proc || proc.status === "gone") {
-      const made: Proc = (proc = { key, machine, agent, status: "starting", ready: undefined!, users: 0, abort: new AbortController(), early: new Map() });
+      const made: Proc = (proc = { key, machine, agent, status: "starting", ready: undefined!, users: 0, abort: new AbortController(), early: new Map(), watches: new Set() });
       this.procs.set(key, made);
       const handlers: ClientHandlers = {
         update: (n) => this.updated(made, n),
@@ -636,7 +677,7 @@ export class AcpHost implements Disposable {
         },
         (error) => {
           made.status = "gone";
-          if (this.procs.get(key) === made) this.procs.delete(key);
+          this.forget(made);
           throw error;
         },
       );
@@ -654,7 +695,8 @@ export class AcpHost implements Disposable {
   }
 
   // Its idle end: on its way when nothing uses it (no request of the host's in flight, none of its chats at work, with
-  // an ask, or shown), else not
+  // an ask, or shown), else not; a retired one's at once (after what's under way now: a turn's end sends the next
+  // queued message first)
   private idleCheck(proc: Proc | null | undefined): void {
     if (!proc || this.disposed || proc.status !== "running") return;
     if (this.inUse(proc)) {
@@ -666,33 +708,52 @@ export class AcpHost implements Disposable {
     proc.idleTimer = setTimeout(() => {
       proc.idleTimer = undefined;
       this.endIdle(proc);
-    }, this.deps.idleMs ?? AGENT_IDLE_MS);
+    }, proc.retired ? 0 : this.deps.idleMs ?? AGENT_IDLE_MS);
     proc.idleTimer.unref?.();
   }
 
-  // A running process nothing uses ended. (gone at once, not at its exit: a message sent meanwhile starts another
-  // process rather than go to this one)
+  // A running process nothing uses ended
   private endIdle(proc: Proc): void {
-    if (proc.status !== "running" || this.inUse(proc)) return;
+    if (proc.status === "running" && !this.inUse(proc)) this.endNow(proc);
+  }
+
+  // A process ended now, whatever uses it (its chats stop as its end comes). (gone at once, not at its exit: a message
+  // sent meanwhile starts another process rather than go to this one)
+  private endNow(proc: Proc): void {
     clearTimeout(proc.idleTimer);
     proc.idleTimer = undefined;
     proc.status = "gone";
-    if (this.procs.get(proc.key) === proc) this.procs.delete(proc.key);
+    this.forget(proc);
     proc.process?.dispose();
   }
 
-  // The agent's processes on the machine that nothing uses end (each holds the sign-in, and the environment, it
-  // started with: its next start reads the new ones), and what they said of its sign-in goes with them
+  // A process out of the host's lists (it ended, or its start failed)
+  private forget(proc: Proc): void {
+    if (this.procs.get(proc.key) === proc) this.procs.delete(proc.key);
+    this.retired.delete(proc);
+  }
+
+  // The agent's processes on the machine retired (each holds the sign-in, and the environment, it started with): out
+  // of procs, so its next start gets a new one, which reads the new ones; each ends once nothing at work uses it (at
+  // once, for most). What they said of its sign-in goes with them
   private restart(machine: Machine, agent: AcpAgentId): void {
     const m = machineKey(machine);
-    for (const proc of [...this.procs.values()]) if (machineKey(proc.machine) === m && proc.agent === agent) this.endIdle(proc);
+    for (const proc of [...this.procs.values()]) {
+      if (machineKey(proc.machine) !== m || proc.agent !== agent) continue;
+      proc.retired = true;
+      this.procs.delete(proc.key);
+      this.retired.add(proc);
+      clearTimeout(proc.idleTimer);
+      proc.idleTimer = undefined;
+      this.idleCheck(proc);
+    }
     this.setAuth(machine, agent, UNKNOWN_AUTH);
   }
 
   private thereOf(machine: Machine, agent: AcpAgentId): AgentThere {
     const key = thereKey(machine, agent);
     let there = this.there.get(key);
-    if (!there) this.there.set(key, (there = { launch: undefined!, env: {}, actions: [], auth: { ...UNKNOWN_AUTH } }));
+    if (!there) this.there.set(key, (there = { launch: undefined!, env: {}, actions: [], auth: { ...UNKNOWN_AUTH }, signIns: 0 }));
     return there;
   }
 
@@ -714,18 +775,19 @@ export class AcpHost implements Disposable {
       return; // (no answer: as it was)
     }
     const auth = authStateOf(r);
-    if (auth && proc.status !== "gone") this.setAuth(proc.machine, proc.agent, auth);
+    if (auth && proc.status !== "gone" && !proc.retired) this.setAuth(proc.machine, proc.agent, auth);
   }
 
   private authSaid(proc: Proc, n: acp.AuthStatusUpdateNotification): void {
     const auth = authStateOf(n);
-    if (auth && proc.status !== "gone") this.setAuth(proc.machine, proc.agent, auth);
+    if (auth && proc.status !== "gone" && !proc.retired) this.setAuth(proc.machine, proc.agent, auth);
   }
 
+  // (a chat shown keeps a process that isn't retired)
   private inUse(proc: Proc): boolean {
     if (proc.users > 0) return true;
     for (const c of this.chatList.values()) {
-      if (c.proc === proc && (c.prompting || c.asks.size || AT_WORK.has(c.state.state) || this.shown.has(c.key))) return true;
+      if (c.proc === proc && (c.prompting || c.asks.size || AT_WORK.has(c.state.state) || (!proc.retired && this.shown.has(c.key)))) return true;
     }
     return false;
   }
@@ -735,7 +797,7 @@ export class AcpHost implements Disposable {
     proc.status = "gone";
     clearTimeout(proc.idleTimer);
     proc.idleTimer = undefined;
-    if (this.procs.get(proc.key) === proc) this.procs.delete(proc.key);
+    this.forget(proc);
     if (this.disposed) return;
     const said = stoppedWhyOf(why, proc.machine);
     for (const chat of [...this.chatList.values()]) {
@@ -985,7 +1047,7 @@ export class AcpHost implements Disposable {
 
   private elicitation(proc: Proc, r: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse> {
     const request = r as unknown as Record<string, unknown>;
-    if (request.sessionId === undefined || request.sessionId === null) return this.signInAsk(proc, request);
+    if (request.sessionId === undefined || request.sessionId === null) return this.requestAsk(proc, request);
     const chat = this.chatOn(proc, request.sessionId);
     if (!chat) return Promise.resolve({ action: "decline" });
     const now = this.now();
@@ -1057,14 +1119,16 @@ export class AcpHost implements Disposable {
     return Promise.resolve({ action: "decline" });
   }
 
-  // An elicitation of no chat (scoped to a request: the agent's sign-in, as authenticate runs): a link to open, shown
-  // by the sign-in under way on its process (signIn's link: accepted once opened, else declined); anything else, or
-  // any with no sign-in under way, declined (a sign-in's failure then says it asked for something it couldn't show)
-  private signInAsk(proc: Proc, request: Record<string, unknown>): Promise<acp.CreateElicitationResponse> {
-    const watch = proc.signingIn;
+  // An elicitation of no chat (scoped to a request: requestId, the id of a request of the host's it's for; a sign-in's
+  // authenticate, a start's session/new): a link to open as a sign-in runs, shown by that sign-in (signIn's link:
+  // accepted once opened, else declined); anything else declined, the request it's for marked (its failure then says
+  // the agent asked for something it couldn't show)
+  private requestAsk(proc: Proc, request: Record<string, unknown>): Promise<acp.CreateElicitationResponse> {
+    const watches = watchesFor(proc, request.requestId);
+    const watch = watches.length === 1 ? watches[0] : undefined;
     const url = request.mode === "url" ? webAddress(request.url) : null;
-    if (!watch || !watch.link || !url) {
-      if (watch) watch.unshown = true;
+    if (!watch?.signIn || !watch.link || !url) {
+      for (const w of watches) w.unshown = true;
       return Promise.resolve({ action: "decline" });
     }
     const message = cut(typeof request.message === "string" ? request.message : "", LINE_CHARS);
@@ -1122,6 +1186,30 @@ export function offersOf(init: unknown): AgentOffers {
 // An agent on a machine, as a key
 function thereKey(machine: Machine, agent: AcpAgentId): string {
   return `${machineKey(machine)}|${agent}`;
+}
+
+// Whether a sign-in is under way on the process
+function signingIn(proc: Proc): boolean {
+  return [...proc.watches].some((w) => w.signIn);
+}
+
+// The requests of the host's an ask of no chat is for: the one its requestId names (none of them: none); with no
+// requestId, or where no id is known, the process's sign-in under way, else its starts (which of them can't be told)
+function watchesFor(proc: Proc, requestId: unknown): AskWatch[] {
+  const all = [...proc.watches];
+  const p = proc.process;
+  if (p && (typeof requestId === "number" || typeof requestId === "string")) {
+    const ids = all.map((w) => p.idOf(w.params));
+    if (ids.some((id) => id !== undefined)) return all.filter((_, i) => ids[i] === requestId);
+  }
+  const signIn = all.find((w) => w.signIn);
+  return signIn ? [signIn] : all;
+}
+
+// What a request's failure adds when the agent asked for something that couldn't be shown: so, and its terminal
+// sign-in where it offers one on the machine
+function unshownOf(name: string, ways: readonly AuthAction[]): string {
+  return `${name} ${UNSHOWN}${ways.some((a) => a.kind === "terminal") ? " Use its terminal sign-in instead." : ""}`;
 }
 
 function objectOf(v: unknown): Record<string, any> | null {
