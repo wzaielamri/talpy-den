@@ -32,6 +32,7 @@ export interface ClientHandlers {
   update(n: acp.SessionNotification): void;
   permission(r: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse>;
   elicitation(r: acp.CreateElicitationRequest): Promise<acp.CreateElicitationResponse>;
+  authStatus?(n: acp.AuthStatusUpdateNotification): void; // (what it says of its sign-in changed: display only)
 }
 
 export type ExitWhy = "ended" | "crashed" | "not-acp" | "timeout" | "lost";
@@ -179,6 +180,7 @@ export class AcpProcess implements Disposable {
       .onRequest(acp.methods.client.session.requestPermission, ({ params }) => handlers.permission(params))
       .onRequest(acp.methods.client.elicitation.create, ({ params }) => handlers.elicitation(params))
       .onNotification(acp.methods.client.session.update, ({ params }) => handlers.update(params))
+      .onNotification(acp.methods.client.auth.statusUpdate, ({ params }) => handlers.authStatus?.(params))
       .connect(acp.ndJsonStream(Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>, Readable.toWeb(this.filter) as ReadableStream<Uint8Array>));
     this.agent = this.connection.agent;
     // (once it's gone, the SDK reads what it printed to its end, which its handlers get, before it's closed)

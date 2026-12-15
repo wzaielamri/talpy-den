@@ -17,8 +17,15 @@ export interface FakeScenario {
   ignoreTerm?: boolean; // SIGTERM doesn't end it, nor its input's end: only SIGKILL does
   initDelayMs?: number;
   protocolVersion?: unknown; // what its initialize answers as its ACP version (unset: PROTOCOL_VERSION)
-  authMethods?: { id: string; name: string; type?: "agent" | "terminal"; args?: string[] }[];
+  authMethods?: { id: string; name: string; type?: string; args?: string[]; env?: Record<string, string>; vars?: { name: string }[] }[];
   needsAuth?: boolean; // session/new fails -32000 until authenticate
+  // offers auth/status (agentCapabilities.auth.status): this state and these accounts once signed in, else
+  // "unauthenticated" and none; sends auth/status_update as authenticate signs it in
+  authStatus?: { state: string; accounts?: { label: string; email?: string; name?: string; active?: boolean }[] };
+  // an elicitation without a session (scoped to the request), answer recorded as {answered}: authAsk as authenticate
+  // runs (it signs in only when accepted), newAsk as session/new does. A url one is a link to open, else a form
+  authAsk?: FakeRequestAsk;
+  newAsk?: FakeRequestAsk;
   loadSession?: boolean;
   history?: FakeStep[]; // what session/load replays, as updates, before it answers
   loadDelayMs?: number; // how long session/load takes
@@ -30,6 +37,8 @@ export interface FakeScenario {
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }
+
+export interface FakeRequestAsk { message: string; url?: string; properties?: Record<string, unknown> }
 
 export type FakeStep =
   | { say: string }
@@ -97,16 +106,25 @@ function main(): void {
             ...(scenario.list ? { list: {} } : {}),
             ...(scenario.close ? { close: {} } : {}),
           },
+          ...(scenario.authStatus ? { auth: { status: {} } } : {}),
         },
         authMethods: (scenario.authMethods ?? []) as acp.AuthMethod[],
         agentInfo: { name: "fake", version: "1.0.0" },
       };
     })
-    .onRequest(acp.methods.agent.authenticate, () => {
+    .onRequest(acp.methods.agent.authenticate, async ({ client, requestId }) => {
+      if (scenario.authAsk) {
+        const answer = await requestAsk(client, requestId, scenario.authAsk);
+        record({ answered: answer });
+        if (answer.action !== "accept") throw acp.RequestError.authRequired();
+      }
       signedIn = true;
+      if (scenario.authStatus) await client.notify(acp.methods.client.auth.statusUpdate, statusOf());
       return {};
     })
-    .onRequest(acp.methods.agent.session.new, () => {
+    .onRequest(acp.methods.agent.auth.status, () => statusOf())
+    .onRequest(acp.methods.agent.session.new, async ({ client, requestId }) => {
+      if (scenario.newAsk) record({ answered: await requestAsk(client, requestId, scenario.newAsk) });
       if (!signedIn) throw acp.RequestError.authRequired();
       const sessionId = `fake-session-${process.pid}-${++made}`; // (distinct between processes too)
       open(sessionId);
@@ -138,6 +156,12 @@ function main(): void {
   if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
   if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), {}));
   if (scenario.list) app.onRequest(acp.methods.agent.session.list, () => ({ sessions: scenario.list ?? [] }));
+
+  // What auth/status says: the scenario's state and accounts once signed in
+  function statusOf(): acp.AuthStatusResponse {
+    const status = scenario.authStatus ?? { state: "unknown" };
+    return signedIn ? { state: status.state, accounts: status.accounts ?? [] } : { state: "unauthenticated", accounts: [] };
+  }
 
   const input = Readable.toWeb(process.stdin) as unknown as ReadableStream<Uint8Array>;
   const output = Writable.toWeb(process.stdout) as unknown as WritableStream<Uint8Array>;
@@ -177,6 +201,13 @@ function main(): void {
     }
     return { stopReason: "end_turn" };
   }
+}
+
+// An elicitation scoped to the request (no session): a link to open, else a form
+function requestAsk(client: acp.AgentContext, requestId: acp.RequestId, ask: FakeRequestAsk): Promise<acp.CreateElicitationResponse> {
+  if (ask.url !== undefined) return client.request(acp.methods.client.elicitation.create, { mode: "url", requestId, message: ask.message, url: ask.url, elicitationId: "auth" });
+  const requestedSchema = { type: "object", properties: ask.properties ?? {} } as acp.ElicitationSchema;
+  return client.request(acp.methods.client.elicitation.create, { mode: "form", requestId, message: ask.message, requestedSchema });
 }
 
 // A step that is only an update, as that update (null: a step of another kind)

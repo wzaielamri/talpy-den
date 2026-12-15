@@ -167,6 +167,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     dash.refreshAll();
   };
   const actions = new Actions(host, terminals, editor, backend, dash, account);
+  actions.agents = options.agents; // (made only when a sign-in asks for it)
   opener = actions;
   const accounts = new Accounts(host, backend, dash, terminals, account);
   // (the app's settings page's rows the core fills in: told to every page; its picker of hosts is the session's)

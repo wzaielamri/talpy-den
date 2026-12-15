@@ -1045,6 +1045,21 @@ export function usageLevel(pct: number): "high" | "medium" | "low" {
   return pct >= 90 ? "high" : pct >= 70 ? "medium" : "low";
 }
 
+// The escapes showControls writes for these (any other: \xHH, \uHHHH)
+const SHOWN_CONTROLS: Readonly<Record<string, string>> = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+
+// Text shown as it is, but its control characters and those that reorder or hide text (a line break inside a
+// command's quoted word, a right-to-left override) written as escapes (\n, \x1b, \u202e): a command to confirm can't
+// hide part of itself
+export function showControls(text: string): string {
+  return text.replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, (c) => {
+    const named = SHOWN_CONTROLS[c];
+    if (named) return named;
+    const code = c.charCodeAt(0);
+    return code < 0x100 ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
+  });
+}
+
 // The same quoting as Python's shlex.quote, so commands built here match the
 // backend's.
 export function shellQuote(s: string): string {

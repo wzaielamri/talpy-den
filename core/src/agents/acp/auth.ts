@@ -1,5 +1,23 @@
 // Signing in to a coding agent: what its initialize answer offers (authMethods), as the actions Talpy Den shows on the
-// agent's group. Talpy Den never stores an agent's login: each agent keeps its own, as it would in a terminal.
+// agent's group, and what it says of its sign-in (auth/status), for display only. Talpy Den never stores an agent's
+// login: each agent keeps its own, as it would in a terminal; nor a key: an env action only says what to set.
+// - An agent's own method (authenticate {methodId}: the agent signs in itself, its browser opening) here; on a host or
+//   in a container its browser would open there, so it's the agent's own command in a terminal there instead, one
+//   for all of them ("Sign in on lab in a terminal"): its command without its ACP arguments (its sign-in asks there),
+//   or, where nothing comes off (an ACP adapter, your own command), a login shell there to sign in by hand.
+// - A terminal method: the agent's command with the method's arguments, the launch's environment and the method's
+//   (which wins: ACP's terminal auth), run in a terminal on the machine. Never a chat's environment overrides (a
+//   model server's key): only the launch's.
+// - An env_var method (not in ACP's stable schema; some agents send it): the variables to set.
+// - auth/status: the agent's state (signed in, not, or not known) and its account's label (the one in use: its email,
+//   else its name, else its label). The label is for display only: never logged, never in a message that may be.
+// An agent's strings (a method's name, an account's) are made one line and cut.
+
+import type * as acp from "@agentclientprotocol/sdk";
+import { hostWhere } from "../../shared/model";
+import { cut, LINE_CHARS, MAX_LIST } from "./chat";
+import type { Machine } from "./machine";
+import { commandLine, type Launch } from "./registry";
 
 // agent: the agent signs in itself (authenticate {methodId}: it opens the browser); terminal: its command with the
 // method's arguments, run in a terminal on the machine, then the agent starts again; env: a variable to set first
@@ -8,3 +26,107 @@ export type AuthAction =
   | { kind: "agent"; methodId: string; label: string }
   | { kind: "terminal"; methodId: string; label: string; argv: string[]; env: Record<string, string>; shown: string }
   | { kind: "env"; methodId: string; label: string; vars: string[] };
+
+// What an agent says of its sign-in: signed in (or none needed), not, or not known (null); the account in use's label,
+// for display only (never logged)
+export interface AuthState {
+  signedIn: boolean | null;
+  label: string | null;
+}
+
+// A link an agent asks to open as it signs in (an elicitation of no chat: its device code's page), its message with it
+export interface SignInLink {
+  message: string;
+  url: string;
+}
+
+export const UNKNOWN_AUTH: Readonly<AuthState> = Object.freeze({ signedIn: null, label: null });
+
+// A variable's name, as a shell's `env NAME=value` takes it
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// A login shell on the machine, to sign in by hand there
+const LOGIN_SHELL: readonly string[] = ["sh", "-c", 'exec "${SHELL:-/bin/sh}" -l'];
+// Characters that break a line, or reorder or hide text: a space in a one-line string
+const UNSEEN = /[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+
+/** The ways to sign in an agent's initialize answer offers, in its order, as actions for a launch of it on machine;
+ * read defensively: a method that isn't one (no id, arguments that aren't words, a variable's name that isn't one, a
+ * type Talpy Den doesn't know) is left out */
+export function authActions(init: acp.InitializeResponse, launch: Launch, machine: Machine): AuthAction[] {
+  const methods = objectOf(init)?.authMethods;
+  if (!Array.isArray(methods)) return [];
+  const out: AuthAction[] = [];
+  let there = false; // (an agent's own method on a host or in a container: one terminal for them all)
+  for (const m of methods.slice(0, MAX_LIST)) {
+    const method = objectOf(m);
+    if (!method || typeof method.id !== "string" || !method.id) continue;
+    const id: string = method.id;
+    const label = oneLine(typeof method.name === "string" && oneLine(method.name) ? method.name : id);
+    const type = method.type ?? "agent"; // (none: the agent's own, as ACP has it)
+    if (type === "agent") {
+      if (machine.kind === "here") out.push({ kind: "agent", methodId: id, label });
+      else if (!there) {
+        there = true;
+        out.push(terminalOf(id, `Sign in ${hostWhere(machine.ident)} in a terminal`, ownCli(launch) ?? [...LOGIN_SHELL], { ...launch.env }));
+      }
+    } else if (type === "terminal") {
+      const args = method.args === undefined ? [] : wordsOf(method.args);
+      const env = method.env === undefined ? {} : envOf(method.env);
+      if (args && env) out.push(terminalOf(id, label, [...launch.argv, ...args], { ...launch.env, ...env }));
+    } else if (type === "env_var") {
+      const vars = Array.isArray(method.vars) ? method.vars.slice(0, MAX_LIST).map((v: unknown) => objectOf(v)?.name) : [];
+      const names = [...new Set(vars.filter((n: unknown): n is string => typeof n === "string" && ENV_NAME.test(n)))];
+      if (names.length) out.push({ kind: "env", methodId: id, label, vars: names });
+    }
+  }
+  return out;
+}
+
+/** What an auth/status answer (or an auth/status_update) says, read defensively; null when it isn't one */
+export function authStateOf(r: unknown): AuthState | null {
+  const answer = objectOf(r);
+  if (!answer) return null;
+  const state = answer.state;
+  const signedIn = state === "authenticated" || state === "not_required" ? true : state === "unauthenticated" ? false : null;
+  const accounts = (Array.isArray(answer.accounts) ? answer.accounts.slice(0, MAX_LIST) : []).flatMap((a: unknown) => {
+    const account = objectOf(a);
+    return account ? [account] : [];
+  });
+  const account = accounts.find((a) => a.active === true) ?? accounts[0];
+  const shown = account ? [account.email, account.name, account.label].find((v) => typeof v === "string" && oneLine(v)) : undefined;
+  return { signedIn, label: typeof shown === "string" ? oneLine(shown) : null };
+}
+
+function terminalOf(methodId: string, label: string, argv: string[], env: Record<string, string>): AuthAction {
+  return { kind: "terminal", methodId, label, argv, env, shown: commandLine(argv, env) };
+}
+
+// The agent's own command without its ACP arguments (its own command alone; a package runner's run of its package),
+// null when nothing comes off (an ACP adapter, whose command speaks only ACP; your own command, whose arguments
+// aren't known)
+function ownCli(launch: Launch): string[] | null {
+  const keep = launch.kind === "own" ? 1 : launch.kind === "npx" ? 3 : launch.kind === "uvx" ? 2 : launch.argv.length;
+  return launch.argv.length > keep ? launch.argv.slice(0, keep) : null;
+}
+
+// Words, or null when any isn't one
+function wordsOf(v: unknown): string[] | null {
+  return Array.isArray(v) && v.length <= MAX_LIST && v.every((w) => typeof w === "string") ? [...v] : null;
+}
+
+// Variables (names a shell takes, values words), or null
+function envOf(v: unknown): Record<string, string> | null {
+  const env = objectOf(v);
+  if (!env) return null;
+  const entries = Object.entries(env);
+  return entries.length <= MAX_LIST && entries.every(([k, value]) => ENV_NAME.test(k) && typeof value === "string") ? Object.fromEntries(entries) : null;
+}
+
+// An agent's string as one line: what breaks a line, or reorders or hides text, a space; spaces made one; cut
+function oneLine(s: string): string {
+  return cut(s.replace(UNSEEN, " ").replace(/\s+/g, " ").trim(), LINE_CHARS);
+}
+
+function objectOf(v: unknown): Record<string, any> | null {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : null;
+}
