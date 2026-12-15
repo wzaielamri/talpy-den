@@ -16,8 +16,8 @@
 
 ### Fixed
 
-- Talpy Chat's Alt+Y, Alt+A and Alt+N answer only the prompt shown when you press them: the next prompt the chat asks
-  isn't answered by the same key press.
+- Talpy Chat's Alt+Y, Alt+A and Alt+N answer only the prompt shown when you press them, once: the next prompt the
+  chat asks isn't answered by the same key press, and one Alt+Y on Claude's questions doesn't send the answers twice.
 
 ## 1.32.0
 

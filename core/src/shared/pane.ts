@@ -2053,33 +2053,3 @@ export function boxAfterAnswer(box: string, said: string, note: string, r: { ok:
   return !back || has ? box : boxWith(back, box);
 }
 
-// Whether your words fit an agent's form field's pattern (its regular expression), said in plain words, else null.
-// Checked here only when it's cheap to (a pattern with no quantified group or backreference, at most three open-ended
-// repeats, words of at most 200 characters): an agent's pattern must never hang the page; the agent checks its own too
-export function formWrong(q: Pick<Question, "question" | "pattern">, words: string): string | null {
-  const pattern = q.pattern;
-  if (!pattern || !words || words.length > 200 || !patternCheap(pattern)) return null;
-  const re = regexOf(pattern, "u") ?? regexOf(pattern, "");
-  if (!re) return null;
-  return re.test(words) ? null : `"${q.question}" must match the pattern ${pattern}`;
-}
-function regexOf(pattern: string, flags: string): RegExp | null {
-  try {
-    return new RegExp(pattern, flags);
-  } catch {
-    return null;
-  }
-}
-// (cheap: no backreference, no quantified group, at most 3 open-ended repeats and 3 alternatives or optional parts,
-// 4 of them in all: each alternative or optional part can double what a match that fails tries, each repeat multiply it
-// by the words' length, at most 200)
-function patternCheap(pattern: string): boolean {
-  if (pattern.length > 200 || /\\[1-9k]/.test(pattern)) return false;
-  // (escapes and character classes left out, and a group's own (?: (?= (?! (?<= (?<! (?<name>: what's left is groups,
-  // alternatives and repeats)
-  const bare = pattern.replace(/\\./g, "a").replace(/\[(?:[^\]\\]|\\.)*\]/g, "a").replace(/\(\?(?:[:=!]|<[=!]|<[^>]*>)/g, "(");
-  if (/\)(?:[*+?]|\{\d)/.test(bare)) return false;
-  const open = (bare.match(/[*+]|\{\d+,\d*\}/g) ?? []).length;
-  const either = (bare.match(/[|?]|\{0,\d*\}/g) ?? []).length;
-  return open <= 3 && either <= 3 && open + either <= 4;
-}

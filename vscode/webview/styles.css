@@ -6498,11 +6498,6 @@ button.pane-side-from:hover {
   margin: 0;
 }
 
-/* a form field's words that don't match what it asks for */
-.ask-wrong {
-  margin-top: 4px;
-}
-
 /* a new chat, before your first message */
 .pane-new {
   margin-top: 1.5em;

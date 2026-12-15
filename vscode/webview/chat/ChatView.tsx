@@ -352,13 +352,13 @@ const TILE_WHAT: Record<string, string> = {
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
 const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
 const AGENT_KEY_WHAT: Record<string, string> = {
-  allow: "Its first allow-once choice (questions: Send answers)",
-  always: "Its first always-allow choice",
-  deny: "Its first reject-once choice, with a note (questions: Decline…)",
+  allow: "Its first allow-once choice, if it offers one (questions: Send answers)",
+  always: "Its first always-allow choice, if it offers one",
+  deny: "Its first reject-once choice, with a note, if it offers one (questions: Decline…)",
 };
 const AGENT_ASK_KEYS: [string, string][] = [
-  ["Enter", "Its first allow-once choice, outside the box"],
-  ["Esc", "Its first reject-once choice, outside the box"],
+  ["Enter", "Its first allow-once choice, if it offers one (outside the reply box)"],
+  ["Esc", "Its first reject-once choice, if it offers one (outside the reply box)"],
 ];
 function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place: ViewPlace; agent?: { who: string; pictures: boolean } | null }) {
   const shows = (id: string) => !agent || !(AGENT_NO_KEYS.has(id) || (id === "paste" && !agent.pictures));
@@ -466,6 +466,8 @@ const FIND_SKIP = ".pane-gutter, .md-code-head, .pane-fold-more, .cv-no, .cv-pro
 // as far, chatRead.ts: to its most, 2000 items), and how long a read back to a reply of Claude's may take (a host's: 60 s)
 const FIND_MORES = 5;
 const FIND_REACH_MS = 65000;
+// Another agent's setting it took: shown as picked till it says its value, at most this long after its answer
+const PICK_SETTLE_MS = 1500;
 function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
   const k = CSS.escape(key);
   return [...list.querySelectorAll<HTMLElement>(`:scope > [data-key="${k}"], :scope > [data-of="${k}"]`)];
@@ -800,6 +802,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const who = agent.name;
   const whoNow = useRef(who);   // (for what's made once: the name now)
   whoNow.current = who;
+  const acpNow = useRef(acp);
+  acpNow.current = acp;
   const can = agent.can;
   const canNow = useRef(can);
   canNow.current = can;
@@ -815,6 +819,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     post({ type: "setOption", id: o.id, value, seq });
   };
   useEffect(() => setOptionsPicked((picks) => picksSaid(picks, saidOptions.current)), [agentSaid]);
+  // (a pick it answered: its own value shows once it says it, or a moment after the answer, whether or not it changed)
+  const pickAnswered = Object.values(optionsPicked).some((p) => p.answered);
+  useEffect(() => {
+    if (!pickAnswered) return;
+    const t = setTimeout(() => setOptionsPicked((picks) => picksSaid(picks, saidOptions.current)), PICK_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [optionsPicked]);
   const [items, setItems] = useState<PaneItem[]>([]);
   const [more, setMore] = useState(false);
   // (the past view: the items around a message further back, its key and whether there are newer ones before the
@@ -1739,7 +1750,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           if (m.ask) setAskHow(m.ask);
           // (warn: it went, but the line says what's wrong: no permission hook for it, say; tell: it went, and the
           // line says how: a copy the tab follows now, a chat taken over from its Claude Code panel)
-          if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message, warn: m.ok && !!m.warn } : null);
+          if (!m.ok || m.ask || !m.went || m.warn || m.tell) setInfo(m.message ? { ok: m.ok && !m.ask && !m.warn, message: m.message, warn: m.ok && !!m.warn && acpNow.current } : null);
           if (holdsSends.current === id) {   // (a copy or takeover on its way: the box sends again now)
             holdsSends.current = 0;
             sendingNow.current = false;
@@ -1775,7 +1786,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setCommitOpen(false);
           setCommitEdited(false);
         }
-        setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message, warn: m.ok && m.kind === "answer" && !!m.warn } : null);
+        setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message, warn: m.ok && m.kind === "answer" && !!m.warn && acpNow.current } : null);
       }
     };
     const unlisten = channel.listen(onMessage);
@@ -1881,11 +1892,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     return () => clearTimeout(t);
   }, [shown, today]);
 
-  // Stop's "Stopping…": till its turn ends (or another chat shows), else back in 15 s
-  const stopCan = stopOf(chat).can;
+  // Stop's "Stopping…": till its turn ends (or another chat shows), else back in 15 s. Another agent's: also as its state
+  // changes or what it asks goes (its prompt's Stop is pressed while it waits, when it has no working Stop)
+  const stopCan = acp ? agentStopOf(chat, who).can : stopOf(chat).can;
   useEffect(() => {
     if (!stopCan) setStopping(false);
   }, [stopCan, chat?.chatId]);
+  const agentTurn = acp ? `${chat?.state}|${chat?.atWork}|${chat?.permission ? askKeyOf(chat.permission) : ""}` : "";
+  useEffect(() => {
+    if (agentTurn) setStopping(false);
+  }, [agentTurn]);
   useEffect(() => {
     if (!stopping) return;
     const t = setTimeout(() => setStopping(false), 15000);
@@ -3200,8 +3216,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   askingNow.current = !!chat?.permission;
   // (another agent's permission, its choices showing: Enter picks its first allow_once, Esc its first reject_once, as
   // in its own terminal; not from a field, where they're the field's)
-  const agentAskNow = useRef("");   // (the prompt's askKey, while its choices show on the Chat or Steps tab)
-  agentAskNow.current = conversation && acp && chat?.permission && askChoices(chat.permission).length > 0 && answering === 0 ? askKeyOf(chat.permission) : "";
+  // (the prompt's askKey, while its choices show on the Chat or Steps tab; Enter and Esc: whether it offers the choice
+  // each picks, else the key goes on as it would)
+  const agentAskNow = useRef({ ask: "", enter: false, escape: false });
+  const agentChoices = conversation && acp && chat?.permission && answering === 0 ? askChoices(chat.permission) : [];
+  agentAskNow.current = agentChoices.length && chat?.permission
+    ? { ask: askKeyOf(chat.permission), enter: !!askChoiceFor(agentChoices, "enter"), escape: !!askChoiceFor(agentChoices, "escape") }
+    : { ask: "", enter: false, escape: false };
   // (a view's keys act only while it has the keyboard: the chat page's always, a tile while the focus or the last
   // press went into it, scope.ts)
   useEffect(() => {
@@ -3213,18 +3234,18 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (escapeNow.current()) {
           e.preventDefault();
           e.stopPropagation();
-        } else if (agentAskNow.current && !e.isComposing && !inField(e.target)) {
+        } else if (agentAskNow.current.escape && !e.isComposing && !inField(e.target)) {
           e.preventDefault();
           e.stopPropagation();
-          setAskKey({ key: "escape", at: Date.now(), ask: agentAskNow.current });
+          setAskKey({ key: "escape", at: Date.now(), ask: agentAskNow.current.ask });
         }
         return;
       }
-      if (e.key === "Enter" && plain && !e.isComposing && agentAskNow.current && !inField(e.target)
+      if (e.key === "Enter" && plain && !e.isComposing && agentAskNow.current.enter && !inField(e.target)
           && !(e.target as HTMLElement | null)?.closest?.("button, a, [role=menuitem], [role=tab]")) {
         e.preventDefault();
         e.stopPropagation();
-        setAskKey({ key: "enter", at: Date.now(), ask: agentAskNow.current });
+        setAskKey({ key: "enter", at: Date.now(), ask: agentAskNow.current.ask });
         return;
       }
       // Ctrl+A outside a field: the whole conversation, as the right-click menu's Select all (not the
@@ -3430,7 +3451,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       ))}
     </div>
   ) : null;
-  // (another agent's: a file is named in your message for it to read, a picture goes in where it takes pictures)
+  // (another agent's: a file is named in your message for it to read, a picture goes in where it takes pictures; none on
+  // an SSH host where it takes no pictures, whose files here it can't read: the box's form and a card's alike)
+  const attachShown = can.pictures || !chat?.host;
   const attachButton = (
     <IconButton icon={I.attach} class="pane-attach" label="Attach files…"
       title={chat?.host ? `Attach pictures (copied to ${chat.host})`
@@ -3464,7 +3487,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         Copy and open its terminal
       </button>
     ) : null}
-    {chat?.busy ? (
+    {/* (another agent's: its Send goes once its turn ends too, so it has this one only while Send answers what it asks) */}
+    {chat?.busy && (!acp || asks) ? (
       <button
         type="button"
         class="btn secondary"
@@ -3483,7 +3507,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         : inPanel && !asks ? keyed("Stops Claude in its Claude Code panel, as its Stop button does, and continues this same "
         + "chat here, in the background. The panel can continue it once this background chat is stopped (its ⋯ menu: Stop this background chat…).", "sendBackground")
         : terminal && !asks ? keyed("Send, go on in the background", "sendBackground")
-        : chat?.atWork && !asks ? (acp ? `Send (Enter): it goes once ${who}'s turn ends` : `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while ${who} works)`)
+        : acp && chat?.busy && !asks ? `Send (Enter): it goes once ${who}'s turn ends`
+        : chat?.atWork && !asks ? `Send (Enter; ${keyText("sendNow", shell, MAC)}: without the 5 s wait while ${who} works)`
         : "Enter"}
       disabled={!text.trim() || sending || elsewhere === "off" || (goesOn && !!chat?.busy && !elsewhere)
                 || (asks ? answering > 0 : !elsewhere && !!chat?.permission && (chat.route === "tmux" || chat.where === "background"))}
@@ -3649,7 +3674,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {pictureOffer}
           {pictureSaving}
           <div class="pane-buttons">
-            {attachButton}
+            {attachShown ? attachButton : null}
             {sendButtons}
           </div>
         </div>
@@ -4059,7 +4084,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             {dictating === "recording" ? (
               <IconButton icon={I.cancel} tone={T.cancel} label="Stop, don't write it down" onClick={() => post({ type: "dictate", action: "cancel" })} />
             ) : null}
-            {can.pictures || !chat?.host ? attachButton : null}
+            {attachShown ? attachButton : null}
             {can.pictures ? <IconButton icon={I.screenshot} class="pane-shot" label="Screenshot…" title="Screenshot: pick a region of the screen, its picture goes in your reply"
               onClick={screenshot} /> : null}
             {sendButtons}

@@ -6,7 +6,7 @@
 - **Talpy Chat shows another agent's chat:** its messages, steps and changes, what it asks, its context left, and its Review tab.
 - **Talpy Chat sends to another agent's chat:** your messages and pictures (one sent while it works waits for its turn, and Cancel puts it back in the box), its own `/` commands, Stop and your answers to what it asks; a notification's **Reply…** sends there too.
 - **Talpy Chat works with other agents:** their replies, steps, diffs, plans, / commands, model and mode pickers, and their permission prompts with their own choices.
-- **A key answers only the prompt shown:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press.
+- **A key answers only the prompt shown, once:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press, and one Alt+Y on Claude's questions could send the answers twice.
 
 ## 1.32.0 (2026-12-14)
 

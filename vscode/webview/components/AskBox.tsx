@@ -5,7 +5,7 @@
 // (its Nos as Deny, with a note), and its form's questions as Claude's are.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { agentStopTitle, askChoiceFor, askChoices, formWrong, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, askChoiceFor, askChoices, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -61,7 +61,9 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
     const other = what !== shown.current.what || (!!request && !!shown.current.request && request !== shown.current.request);
     shown.current = { k, what, request, changed: other ? Date.now() : 0, at: Date.now() };
   }
-  const press = pressed && pressed.ask === k && pressed.at > shown.current.at ? pressed : null;
+  // (a press acts once, as it comes: used, it never acts again, its answer out or back, failed or not)
+  const used = useRef(0);
+  const press = pressed && pressed.ask === k && pressed.at > shown.current.at && pressed.at > used.current ? pressed : null;
   const since = shown.current.changed ? Date.now() - shown.current.changed : Infinity;
   const settling = since < SETTLE_MS;
   const fresh = since < FRESH_MS;
@@ -100,6 +102,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   };
   // A key, as its button's click (none while the buttons wait, or where that button doesn't show)
   useEffect(() => {
+    if (press) used.current = press.at;
     if (!press || off || !canAnswer || denying) return;
     if (choices.length) {
       const c = askChoiceFor(choices, press.key);
@@ -288,7 +291,6 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     if (!q.preset) return [];
     return [[i, q.options.some((o) => o.label === q.preset) ? { labels: [q.preset], text: "" } : { labels: [], text: q.preset }]];
   })));
-  const [wrong, setWrong] = useState("");
   const stateOf = (i: number): Chosen => chosen[i] ?? { labels: [], text: "" };
   // a click on an option: the one answer (instead of what you typed), or one more of several
   const choose = (i: number, label: string) => {
@@ -313,12 +315,8 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     return out;
   };
   const complete = questions.every((q, i) => q.required === false || stateOf(i).labels.length > 0 || stateOf(i).text.trim() !== "");
-  // (words a field's pattern doesn't match: said, nothing sent)
-  const send = () => {
-    const why = questions.map((q, i) => formWrong(q, stateOf(i).text.trim())).find(Boolean) ?? "";
-    setWrong(why);
-    if (!why) onSend(answers());
-  };
+  // (as typed: an agent's form checks its own words, and says why if they don't fit; the words stay to change)
+  const send = () => onSend(answers());
   useEffect(() => {
     if (sendKey && enabled && complete) send();
   }, [sendKey]);
@@ -352,15 +350,11 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
               placeholder={q.options.length ? "Or answer in your own words…" : "Your answer…"}
               disabled={!enabled}
               value={stateOf(i).text}
-              onInput={(e) => {
-                setWrong("");
-                type(i, (e.target as HTMLInputElement).value);
-              }}
+              onInput={(e) => type(i, (e.target as HTMLInputElement).value)}
             />
           ) : null}
         </div>
       ))}
-      {wrong ? <div class="ask-wrong bad small" role="alert">{wrong}</div> : null}
       {buttons ? (
         <div class="ask-buttons">
           <button type="button" class="btn secondary" disabled={!enabled || !complete} onClick={send}><Icon name={I.send} />Send answers</button>

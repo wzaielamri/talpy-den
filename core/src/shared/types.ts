@@ -443,11 +443,11 @@ export interface Question {
   multiSelect: boolean;
   options: { label: string; description: string }[];
   // An agent's form's (agents/acp/forms.ts FormQuestion); Claude's have none: other, words of your own (a field
-  // without choices); preset, its default; required, it must be answered; pattern, what its words must match
+  // without choices); preset, its default; required, it must be answered (a field's pattern isn't here: the agent
+  // checks its own, Talpy Den never runs an agent's regular expression)
   other?: boolean;
   preset?: string | null;
   required?: boolean;
-  pattern?: string; // (a field's own words: the regular expression they must match, which the agent checks too)
 }
 
 // Answers to Claude's questions: {question: [the labels chosen, or what you typed]}

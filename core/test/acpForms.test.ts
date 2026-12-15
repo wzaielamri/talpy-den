@@ -87,14 +87,10 @@ test("words of a format: an email address, a web address, a date, a date and tim
   });
 });
 
-// A field's pattern goes with its question, for the page to check your words against before they're sent (the agent
-// checks its own too); a choice's, or one that isn't a string, doesn't
-test("a field's pattern goes with its question; none for a choice or one that isn't words", () => {
-  const f = form({
-    ticket: { type: "string", title: "Ticket", pattern: "^[A-Z]+-\\d+$" },
-    branch: { type: "string", title: "Branch", pattern: 42 },
-    size: { type: "string", title: "Size", enum: ["s", "m"], pattern: "^s$" },
-  });
-  assert.deepEqual(f.questions.map((q) => q.pattern), ["^[A-Z]+-\\d+$", undefined, undefined]);
-  assert.equal(form({ long: { type: "string", pattern: "a".repeat(5000) } }).questions[0].pattern, undefined, "too long: only the agent checks it");
+// A field's pattern is the agent's to check: it never goes with its question (no agent's regular expression runs in
+// Talpy Den, on the page or here), and your words go as typed, matching it or not
+test("a field's pattern stays the agent's: not with its question, your words go as typed", () => {
+  const f = form({ ticket: { type: "string", title: "Ticket", pattern: "^[A-Z]+-\\d+$" }, slow: { type: "string", title: "Slow", pattern: "^(a+)+$" } });
+  assert.deepEqual(f.questions.map((q) => Object.keys(q).includes("pattern")), [false, false]);
+  assert.deepEqual(f.content({ Ticket: ["not a ticket"], Slow: ["a".repeat(40) + "!"] }), { content: { ticket: "not a ticket", slow: "a".repeat(40) + "!" } });
 });

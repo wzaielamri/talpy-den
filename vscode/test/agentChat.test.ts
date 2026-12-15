@@ -1,5 +1,5 @@
 // Another coding agent's chat on Talpy Chat's page (core/src/shared/pane.ts): whose chat it is and what it can do, its
-// own pickers and its own choices when it asks, your words in the box after an answer, a form field's pattern; and the
+// own pickers and its own choices when it asks, your words in the box after an answer, a form's words sent as typed; and the
 // page draws an agent's words only as text (vscode/webview: no innerHTML anywhere).
 
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
 import { agentNameOf } from "../../core/src/shared/model";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, askChoiceFor, askChoices, boxAfterAnswer,
-         chatAgentOf, formWrong, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption, type OptionPicks } from "../../core/src/shared/pane";
+         chatAgentOf, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption, type OptionPicks } from "../../core/src/shared/pane";
 import type { PermissionAsk } from "../../core/src/shared/types";
 
 const ICON = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString("base64");
@@ -135,24 +135,11 @@ test("the box after an answer: the reply that answered leaves it; a note that di
   assert.equal(boxAfterAnswer("draft", "", "note", ok), "draft");
 });
 
-test("a form field's pattern: checked before it's sent, said in plain words; one that could hang the page isn't", () => {
-  const q = { question: "Ticket", pattern: "^[A-Z]+-\\d+$" };
-  assert.equal(formWrong(q, "ABC-12"), null);
-  assert.equal(formWrong(q, "abc"), "\"Ticket\" must match the pattern ^[A-Z]+-\\d+$");
-  assert.equal(formWrong({ question: "Any" }, "x"), null);
-  assert.equal(formWrong({ question: "Bad", pattern: "(" }, "x"), null, "not a regular expression: the agent's to check");
-  for (const slow of ["^(a+)+$", "(.*a){12}", "^(\\w|\\w)*$", "(a)\\1", ".*.*.*.*x", "a{1,}b{2,}c*d+"])
-    assert.equal(formWrong({ question: "Slow", pattern: slow }, "a".repeat(40) + "!"), null, slow);
-  assert.equal(formWrong({ question: "Long", pattern: "^x$" }, "y".repeat(201)), null);
-  // (alternatives and optional parts each double what a failed match tries: past a few, not checked here)
-  const started = Date.now();
-  const doubling = "^" + "(?:a|a)".repeat(26) + "c";
-  assert.equal(formWrong({ question: "Branches", pattern: doubling }, "a".repeat(26) + "b"), null);
-  assert.equal(formWrong({ question: "Optional", pattern: "^" + "a?".repeat(26) + "a".repeat(26) + "$" }, "a".repeat(26) + "b"), null);
-  assert.ok(Date.now() - started < 50, "nothing slow ran");
-  // (a few still are: a branch name's)
-  assert.equal(formWrong({ question: "Branch", pattern: "^(?:feat|fix|chore)/[a-z0-9-]+$" }, "fix/week-53"), null);
-  assert.equal(formWrong({ question: "Branch", pattern: "^(?:feat|fix|chore)/[a-z0-9-]+$" }, "main"), "\"Branch\" must match the pattern ^(?:feat|fix|chore)/[a-z0-9-]+$");
+test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {
+  const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
+  assert.doesNotMatch(box, /new RegExp|RegExp\(|\.pattern\b|formWrong/);
+  const shared = readFileSync(join(__dirname, "..", "..", "..", "core", "src", "shared", "pane.ts"), "utf8");
+  assert.doesNotMatch(shared, /formWrong|patternCheap/);
 });
 
 test("the page draws no HTML from a string: no innerHTML nor dangerouslySetInnerHTML in vscode/webview", () => {

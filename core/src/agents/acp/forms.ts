@@ -7,9 +7,9 @@
 //   none (the host declines it).
 // - Your answers (keyed by question, as Claude's) make its content only when the form takes them: each required
 //   field answered, a choice one of its choices, words within their lengths and of their format (an email address, a
-//   web address, a date, a date and time); else why not, and the form stays asked. (A pattern isn't checked here:
-//   the agent checks its own. A string field's pattern, of at most PATTERN_CHARS, goes with its question, for the
-//   page to check your words before they're sent.)
+//   web address, a date, a date and time); else why not, and the form stays asked. (A pattern isn't checked, here or
+//   on the page, and doesn't go with its question: no regular expression of an agent's runs in Talpy Den. The agent
+//   checks its own, and says so if your words don't fit.)
 
 import type { Answers, Question } from "../../shared/types";
 import { cut, LINE_CHARS, MAX_LIST } from "./chat";
@@ -17,7 +17,6 @@ import { cut, LINE_CHARS, MAX_LIST } from "./chat";
 export const MAX_QUESTIONS = 4;
 const HEADER_CHARS = 40; // a question's short label
 const SAID_CHARS = 80; // of your words, as a message quotes them
-const PATTERN_CHARS = 1024; // of a pattern the page checks (a longer one only the agent checks)
 
 export interface FormQuestion extends Question {
   other: boolean; // words of your own (a text box): a field without choices; never a choice's or a yes/no's
@@ -65,7 +64,6 @@ export function formOf(schema: unknown): Form | null {
       choices.length ? (choices.find((c) => c.value === p.default)?.label ?? null)
       : typeof p.default === "string" ? cut(p.default, LINE_CHARS)
       : null;
-    const pattern = !choices.length && typeof p.pattern === "string" && p.pattern.length <= PATTERN_CHARS ? p.pattern : null;
     fields.push({
       key,
       question: {
@@ -76,7 +74,6 @@ export function formOf(schema: unknown): Form | null {
         other: !choices.length,
         preset,
         required: required.has(key),
-        ...(pattern ? { pattern } : {}),
       },
       choices,
       minLength: lengthOf(p.minLength),

@@ -229,7 +229,7 @@ if (agentId) {
   const asks = params.get("ask") ?? "permission";
   const permission = asks === "none" ? null : asks === "form"
     ? { tool: "tool", line: "Which branch should the fix go on?", command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [],
-        questions: [{ question: "Which branch should the fix go on?", header: "Branch", multiSelect: false, options: [], other: true, preset: "fix/week-53", required: true, pattern: "^[a-z0-9/._-]+$" },
+        questions: [{ question: "Which branch should the fix go on?", header: "Branch", multiSelect: false, options: [], other: true, preset: "fix/week-53", required: true },
                     { question: "Open a pull request?", header: "Pull request", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: "Yes", required: false }] }
     : { tool: "execute", line: "npm test -- parser", key: "ask-1", command: "npm test -- parser", file: "", diff: [], always: "", request: "ask-1", toolUse: "tool/t9", answer: "acp" as const,
         options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
@@ -457,11 +457,8 @@ if (params.get("chipmenu") === "1")
   }, 400);
 
 let nextAsked = false;   // (?next=1: the next prompt asked once)
-window.addEventListener("harness-post", (e: Event) => {
-  const m = (e as CustomEvent).detail as { type: string };
-  if (m.type === "ready") {
-    send({ type: "chat", chat });
-    const first = () => send({ type: "conversation", answer: { ok: true, items: fresh ? [] : items, more: !fresh, stamp: "1", ...turnEnd, ...marksOf(), ...sidesOfHarness(),
+// The conversation as the core reads it (again: as another agent's chat changes, its settings say their values now)
+const conversationNow = () => ({ type: "conversation" as const, answer: { ok: true, items: fresh ? [] : items, more: !fresh, stamp: "1", ...turnEnd, ...marksOf(), ...sidesOfHarness(),
       // (?recap=1: Claude's own recap, written when you came back: Since you last looked shows it)
       recap: params.get("recap") === "1" ? { text: "You asked to fix the week numbers in the date parser. It's fixed, the parser tests pass, and the next step is to decide whether to merge.", at: now } : null,
       // (what /model and /effort's lists mark: ?ultracode for a chat with it on)
@@ -469,6 +466,11 @@ window.addEventListener("harness-post", (e: Event) => {
       // (?agent=acp:gemini: Gemini CLI's, as the core reads another agent's chat)
       ...(agentId ? { agent: agentId, agentName, agentIcon, configOptions: agentOptions, permissions: chat.permission ? [chat.permission] : [], closed: false,
                       capabilities: { ...ACP_CAPABILITIES, pictures: params.get("pictures") === "1" }, options: undefined, recap: null } : {}) } });
+window.addEventListener("harness-post", (e: Event) => {
+  const m = (e as CustomEvent).detail as { type: string };
+  if (m.type === "ready") {
+    send({ type: "chat", chat });
+    const first = () => send(conversationNow());
     // ?findWords=…(&findKey=…): opened by Find a Chat, as a pane made for it says it at ready (chatPanes.ts): the box's
     // focus, the words found, then the conversation, once it's read
     const findWords = params.get("findWords");
@@ -501,6 +503,13 @@ window.addEventListener("harness-post", (e: Event) => {
     setTimeout(() => send({ type: "picture", id, path: `/home/alice/.cache/talpy-den/images/20261026-1015${id.slice(-2)}.png`, error: "" }), 200);
   } else if (m.type === "review") {
     send({ type: "review", answer: review, error: "" });
+  } else if (m.type === "stop" && agentId && params.get("stop") !== "fail") {
+    // (another agent's: its turn ends, what it asked cancelled; &restart=1: a moment later it works again, as on your next
+    // message: its Stop is a Stop again, not still Stopping…)
+    setTimeout(() => send({ type: "chat", chat: { ...chat, state: "idle", stateText: "Idle · now", stateShort: "Idle", busy: false, atWork: false, permission: null } }), 300);
+    if (params.get("restart") === "1")
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", stateText: "Working · now", stateShort: "Working", busy: true, atWork: true, permission: null } }), 900);
+    setTimeout(() => send({ type: "result", kind: "stop", ok: true, message: "" }), 300);
   } else if (m.type === "stop") {
     // (?stop=fail: it says why not, and Stop is back)
     setTimeout(() => send({ type: "result", kind: "stop", ok: params.get("stop") !== "fail",
@@ -513,12 +522,17 @@ window.addEventListener("harness-post", (e: Event) => {
                  { name: "/stats", about: "Usage of this session", kind: agentName, run: "here" }],
       files: ["src/parse.ts", "tests/parser.test.ts"], history: ["Fix the date parser"], typed: {} } });
   } else if (m.type === "setOption" && agentId) {   // (its driver's: the conversation has the new value next)
-    const o = m as unknown as { id: string; value: string | boolean };
-    agentOptions = agentOptions!.map((x) => (x.id === o.id ? { ...x, value: o.value } : x));
-    setTimeout(() => send({ type: "result", kind: "options", ok: true, message: "" }), 200);
-  } else if (m.type === "answer" && (agentId || params.get("next") === "1")) {
-    const fail = params.get("answer") === "fail";
-    setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? `${agentId ? agentName : "Claude"} isn't asking that any more` : "" }), 300);
+    // (&option=keep: it takes the pick and keeps its value, the conversation saying the same as before)
+    const o = m as unknown as { id: string; value: string | boolean; seq?: number };
+    if (params.get("option") !== "keep") agentOptions = agentOptions!.map((x) => (x.id === o.id ? { ...x, value: o.value } : x));
+    setTimeout(() => send({ type: "result", kind: "options", ok: true, message: "", ...(o.seq ? { id: o.seq } : {}) }), 200);
+    setTimeout(() => send(conversationNow()), 400);
+  } else if (m.type === "answer" && (agentId || params.has("next") || params.has("answer"))) {
+    // (&answer=fail: it isn't asking that any more; &answer=refuse: the agent didn't take your words, saying why)
+    const fail = params.get("answer") === "fail" || params.get("answer") === "refuse";
+    const why = params.get("answer") === "refuse" ? `${agentName} didn't take that answer: a branch name has no spaces or capitals.`
+      : `${agentId ? agentName : "Claude"} isn't asking that any more`;
+    setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? why : "" }), 300);
     // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
     // answers the next)
     if (!fail && params.get("next") === "1" && !nextAsked && chat.permission) {
