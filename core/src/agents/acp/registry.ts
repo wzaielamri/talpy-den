@@ -6,6 +6,7 @@
 // Registry strings (names, descriptions, icons) are the agents' own: icons are only ever drawn as an <img> of their
 // data URL, text only as text.
 
+import { acpId, type AcpAgentId } from "../../agents";
 import { shellQuote } from "../../shared/model";
 import snapshot from "./registry.json";
 
@@ -105,6 +106,11 @@ export function registryAgents(): RegistryAgent[] {
 export function registryAgent(id: string): RegistryAgent | undefined {
   byId ??= new Map(SNAPSHOT.agents.map((a) => [a.id, a]));
   return byId.get(id);
+}
+
+/** The agents of talpyDen.agents that the registry has (ids as it names them: "gemini"), each once */
+export function enabledAgents(ids: readonly string[]): AcpAgentId[] {
+  return [...new Set(ids)].filter((id) => !!registryAgent(id)).map(acpId);
 }
 
 // The binary a Linux machine runs: linux-x86_64's, else another Linux one's

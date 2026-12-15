@@ -1,7 +1,8 @@
 // The app's New chat dialog (core/src/shared/newChat.ts: the core asks it for New Chat… in the app, everywhere it starts
-// one; VS Code keeps its quick pick). Calm and compact, its choices as controls: the agent (once you added another
-// coding agent: Claude, then each one, its icon plain; one found nowhere greyed, with why) and the account in the title
-// line (a menu where there are several; another agent's: the machines it's on, why not where it isn't ready), the task,
+// one; VS Code keeps its quick pick). Calm and compact, its choices as controls: the agent (where another coding agent
+// is offered: Claude, then each one, its icon plain, why it doesn't start right away; one that can't, greyed) and the
+// account in the title line (a menu where there are several; another agent's: the machines it's on, why not where it
+// isn't ready), the task,
 // the folder (the newest preselected; a menu of the others, Home and Choose a folder… or Type a folder…; none known yet:
 // those two up front), where it opens (Talpy Chat, Terminal, Claude Code: only those the account offers; another
 // agent's: Talpy Chat), and the model, effort and mode it starts with, for this chat alone (Claude's). Start, or its ▾:
@@ -20,7 +21,7 @@ import { CODICONS } from "../util/dialogs";
 import type { NewChatOpen, Shown } from "../util/dialogState";
 import { I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
-  accountOf, agentChoices, agentOf, answerFor, chipText, folderLabel, folderPicked, initialState, laterChoices, machineChoices, menuStep, needsSignIn,
+  accountOf, agentChoices, agentOf, answerFor, chipText, folderLabel, folderPicked, followForm, initialState, laterChoices, machineChoices, menuStep, needsSignIn,
   type NewChatState, placeHint, placeShown, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
 } from "../util/newChat";
 
@@ -65,6 +66,9 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     const chosen = n.chosen;
     setSt((x) => ({ ...x, chosen, folder: { kind: "chosen", path: chosen } }));
   }, [n.told]);
+
+  // A newer form (agents found meanwhile): what's picked stays, unless it can't start and one found now can
+  useLayoutEffect(() => setSt((x) => followForm(form, x)), [form]);
 
   // The keyboard in the task as it shows, the caret at its end; again once a modal message over it is gone
   useLayoutEffect(() => {
@@ -112,7 +116,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     switch (which) {
       case "agent":
         return choices.map((c) => ({
-          key: c.agent, label: c.name, picture: c.icon, detail: c.problem || undefined, problem: c.problem || undefined, checked: c.checked,
+          key: c.agent, label: c.name, picture: c.icon, detail: c.why || undefined, problem: c.problem || undefined, checked: c.checked,
           pick: () => setSt((x) => withAgent(form, x, c.index)),
         }));
       case "account": {
@@ -257,6 +261,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const accountWord = agent ? WORDS.machine : WORDS.account;
   const accountIcon = agent ? (agent.machine ? I.host : I.computer) : a.where ? I.host : I.account;
   const accounts = agent ? machines.length : form.accounts.length;
+  const claudeless = !agent && !form.accounts.length; // (Claude with no account: no folder or place, why under Start)
   const hint = taskHint(form, st);
 
   return (
@@ -279,7 +284,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
               {menuFor("agent", WORDS.agent)}
             </span>
           ) : null}
-          {accounts > 1 && !form.fixed ? (
+          {claudeless ? null : accounts > 1 && !form.fixed ? (
             <span class="nc-wrap">
               <button type="button" class="nc-account nc-ghost" title={accountWord} aria-label={`${accountWord}: ${a.label}${where}`} {...menuButton("account")}>
                 <Icon name={accountIcon} />
@@ -299,7 +304,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
-        <div class="nc-fields">
+        <div class="nc-fields" style={claudeless ? { display: "none" } : undefined}>
           <span class="nc-label" id={id("folder-label")}>{WORDS.folder}</span>
           <div class="nc-control">
             {typing ? (
@@ -391,7 +396,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             </span>
             <button type="button" class="btn secondary" onClick={cancel}>{WORDS.cancel}</button>
           </div>
-          {problem && !a.blocked ? <span class="nc-why">{problem}</span> : null}
+          {problem && (!a.blocked || claudeless) ? <span class="nc-why">{problem}</span> : null}
         </div>
       </div>
     </div>

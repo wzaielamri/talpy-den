@@ -4,9 +4,9 @@
 // typed, none known yet); accounts=1: that one alone; plan=1: a plan it carries out; limit=1: the account at its usage
 // limit; effort=ultracode (or another): the effort it starts with (Extra high); agents=1: other agents beside Claude
 // (Gemini CLI here and on gpu-lab, goose found nowhere, Qwen Code asking for a sign-in here); agent=N: it opens on
-// that one of them
+// that one of them; claude=0: no Claude account (none of its accounts, Claude greyed)
 
-import { claudeAgent, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
+import { claudeAgent, NO_CLAUDE, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "../../core/src/shared/pane";
 
 export function newChatForm(params: URLSearchParams): NewChatForm {
@@ -34,7 +34,8 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     other: "type", homeDir: "/home/alice", otherTalpy: "Opens in a terminal: Claude may not trust this folder yet", otherBackground: false,
     places: places.slice(0, 2), off: [], blocked: "", needsTask: "", limit: "", later: true,
   };
-  const accounts = params.get("accounts") === "1" ? [here] : [
+  const claude = params.get("claude") !== "0";
+  const accounts = !claude ? [] : params.get("accounts") === "1" ? [here] : [
     here, { ...here, label: "personal · Pro", limit: "" }, host,
     { ...host, label: "build · Max", where: "in web on gpu-lab", machine: "web on gpu-lab", places: places.slice(1, 2),
       off: ["Talpy Chat isn't offered: web on gpu-lab is stopped"] },
@@ -48,13 +49,13 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   const agentLab: NewChatAccount = { ...agentHere, label: "gpu-lab", where: "on gpu-lab", machine: "gpu-lab", folders: [], other: "type" };
   const icon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNOCAxbDIgNWg1bC00IDMgMiA2LTUtNC01IDQgMi02LTQtM2g1eiIvPjwvc3ZnPg==";
   const agents: NewChatAgent[] = params.get("agents") === "1" ? [
-    claudeAgent(),
-    { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "", ready: true, why: "", account: agentHere },
-    { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "gpu-lab", ready: true, why: "", account: agentLab },
-    { agent: "acp:goose", name: "goose", icon, machine: "", ready: false, why: "Not installed on this computer", account: { ...agentHere, blocked: "Not installed on this computer" } },
-    { agent: "acp:goose", name: "goose", icon, machine: "gpu-lab", ready: false, why: "Not installed on gpu-lab", account: { ...agentLab, blocked: "Not installed on gpu-lab" } },
-    { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: false, why: SIGN_IN_FIRST, account: { ...agentHere, blocked: SIGN_IN_FIRST } },
-  ] : [claudeAgent()];
+    claudeAgent(claude ? "" : NO_CLAUDE),
+    { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "", ready: true, signIn: false, why: "", account: agentHere },
+    { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "gpu-lab", ready: true, signIn: false, why: "", account: agentLab },
+    { agent: "acp:goose", name: "goose", icon, machine: "", ready: false, signIn: false, why: "Not installed on this computer", account: { ...agentHere, blocked: "Not installed on this computer" } },
+    { agent: "acp:goose", name: "goose", icon, machine: "gpu-lab", ready: false, signIn: false, why: "Not installed on gpu-lab", account: { ...agentLab, blocked: "Not installed on gpu-lab" } },
+    { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: false, signIn: true, why: SIGN_IN_FIRST, account: { ...agentHere, blocked: SIGN_IN_FIRST } },
+  ] : [claudeAgent(claude ? "" : NO_CLAUDE)];
   const agent = params.get("agent");
   const plan = params.get("plan") === "1";
   return {

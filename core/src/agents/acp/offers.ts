@@ -12,12 +12,12 @@ import { SIGN_IN_FIRST } from "../../shared/newChat";
 import { agentInfo } from "../info";
 import { findAgents, foundKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
-import { FEATURED, registryAgent, type RegistryAgent } from "./registry";
+import { enabledAgents, FEATURED, registryAgent, type RegistryAgent } from "./registry";
 
-// An agent on a machine as New Chat… offers it: ready to start there, or why not (SIGN_IN_FIRST: Sign In… offered
-// there); looking: that machine hasn't answered yet; found: its own command there
+// An agent on a machine as New Chat… offers it: ready to start there, or why not; signIn: it said it wants a sign-in
+// there (why: SIGN_IN_FIRST, Sign In… offered); looking: that machine hasn't answered yet; found: its own command there
 export interface AgentOffer {
-  agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; why: string; looking: boolean; found?: Found;
+  agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; signIn: boolean; why: string; looking: boolean; found?: Found;
 }
 
 // How an agent stands across the machines: ready on one; else asks for a sign-in on one; else still looked for; else
@@ -27,13 +27,15 @@ export type AgentState = "ready" | "signIn" | "looking" | "missing";
 export interface SearchDeps extends MachineDeps {
   // whether the agent said it isn't signed in there (the agents' host, if it's made: never made for this)
   signedOut(m: Machine, agent: AcpAgentId): boolean;
+  // how a machine is searched: findAgents (a test's own, to take its time)
+  find?: typeof findAgents;
 }
 
 /** The agents New Chat… offers: those of ids (talpyDen.agents) the registry has, each once, listed on every machine;
  * none: the featured ones, listed only where found. also: an agent's group's (its +), listed too */
 export function offeredAgents(ids: readonly string[], also?: AcpAgentId): { agents: AcpAgentId[]; listed: Set<AcpAgentId> } {
-  const added = [...new Set(ids.filter((id) => !!registryAgent(id)).map((id) => `acp:${id}` as AcpAgentId))];
-  const agents = added.length ? added : FEATURED.filter((id) => !!registryAgent(id)).map((id) => `acp:${id}` as AcpAgentId);
+  const added = enabledAgents(ids);
+  const agents = added.length ? added : enabledAgents(FEATURED);
   const listed = new Set(added);
   if (also && registryAgent(registryIdOf(also))) {
     if (!agents.includes(also)) agents.push(also);
@@ -64,19 +66,24 @@ export class AgentSearch {
     const all = this.known.map((k) => k.a);
     for (const m of machines) {
       const kept = all.length ? foundKept(machineOf(m), all) : undefined;
-      if (kept) this.answers.set(m, kept.found);
+      if (kept) this.answers.set(m, kept);
     }
     this.list();
     if (!all.length) return;
     for (const m of machines) {
       this.asking.add(m);
-      findAgents(machineOf(m), all, deps).then((found) => this.answered(m, found), () => this.answered(m, null));
+      (deps.find ?? findAgents)(machineOf(m), all, deps).then((found) => this.answered(m, found), () => this.answered(m, null));
     }
   }
 
   // Some machine's answer still to come
   get busy(): boolean {
     return this.asking.size > 0;
+  }
+
+  // Whether nothing can be picked, now or later: no offer ready or asking for a sign-in, and every machine answered
+  get nothingToPick(): boolean {
+    return !this.busy && !this.offers().some((o) => o.ready || o.signIn);
   }
 
   // The offers, in the order they were listed
@@ -97,7 +104,7 @@ export class AgentSearch {
     if (!k) return "missing";
     const offers = this.machines.map((m) => this.offerOf(k, m));
     if (offers.some((o) => o.ready)) return "ready";
-    if (offers.some((o) => o.why === SIGN_IN_FIRST)) return "signIn";
+    if (offers.some((o) => o.signIn)) return "signIn";
     return offers.some((o) => o.looking) ? "looking" : "missing";
   }
 
@@ -114,15 +121,17 @@ export class AgentSearch {
     return places.length ? `${name} isn't installed ${listed(places, "or")}.${says}` : `${name} wasn't found:${says}`;
   }
 
-  // Till done() or every machine answered
-  until(done: () => boolean): Promise<void> {
+  // Till that machine's own answer is in, ms at most (never longer: the rest are told as they come)
+  heard(machine: string, ms: number): Promise<void> {
     return new Promise((resolve) => {
-      if (done() || !this.busy) return resolve();
-      const heard = this.onDidChange(() => {
-        if (!done() && this.busy) return;
+      if (!this.asking.has(machine) || this.stopped) return resolve();
+      const done = () => {
+        clearTimeout(timer);
         heard.dispose();
         resolve();
-      });
+      };
+      const timer = setTimeout(done, ms);
+      const heard = this.onDidChange(() => !this.asking.has(machine) && done());
     });
   }
 
@@ -152,12 +161,13 @@ export class AgentSearch {
   private offerOf(k: AgentSearch["known"][number], machine: string): AgentOffer {
     const answer = this.answers.get(machine);
     const found = answer?.find((f) => f.agentId === k.a.id);
-    const where = machine ? hostWhere(machine) : "on this computer";
-    const why = found ? (this.deps.signedOut(machineOf(machine), k.agent) ? SIGN_IN_FIRST : "")
-      : answer === undefined ? `Looking ${where}…`
-      : answer === null ? `${machine ? hostLabel(machine) : "This computer"} didn't answer`
-      : `Not installed ${where}`;
-    return { agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, why, looking: answer === undefined, ...(found ? { found } : {}) };
+    const signIn = !!found && this.deps.signedOut(machineOf(machine), k.agent);
+    const label = machine ? hostLabel(machine) : "this computer";
+    const why = found ? (signIn ? SIGN_IN_FIRST : "")
+      : answer === undefined ? `Checking ${label}…`
+      : answer === null ? `${machine ? label : "This computer"} didn't answer`
+      : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
+    return { agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: answer === undefined, ...(found ? { found } : {}) };
   }
 }
 

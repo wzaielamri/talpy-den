@@ -14,7 +14,7 @@
 
 import * as path from "node:path";
 import type { AccountShown } from "./accountSwitch";
-import { windowFolders } from "./actions";
+import { windowFolders } from "./folders";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";

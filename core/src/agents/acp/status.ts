@@ -11,7 +11,7 @@
 
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { ACP_CAPABILITIES, isAcp, registryIdOf, acpId, type AcpAgentId } from "../../agents";
+import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, markIdOf, shortLine, showControls } from "../../shared/model";
 import { LINK_ARG } from "../../shared/pane";
 import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
@@ -20,7 +20,7 @@ import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
 import { machineKey, machineOf } from "./machine";
 import type { ChatRecord } from "./records";
-import { FEATURED, registryAgent } from "./registry";
+import { FEATURED } from "./registry";
 
 export const ROW_CHARS = 120; // of an agent's words in a row
 const LABEL_CHARS = 40; // of an ask's choice, a button
@@ -208,10 +208,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
   };
 }
 
-/** The agents of talpyDen.agents that the registry has (ids as it names them: "gemini") */
-export function enabledAgents(ids: readonly string[]): AcpAgentId[] {
-  return ids.filter((id) => !!registryAgent(id)).map(acpId);
-}
+export { enabledAgents } from "./registry";
 
 /** An agent's own list of its chats on a machine (AcpHost.listSessions) as recent chats */
 export function listedChats(machine: string, agent: AcpAgentId, listed: readonly { sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]): RecentChat[] {

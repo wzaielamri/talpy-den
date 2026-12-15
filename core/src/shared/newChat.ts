@@ -47,26 +47,35 @@ export interface NewChatAccount {
 }
 
 // Who a new chat is with (the dialog's Agent): Claude (on its accounts, NewChatForm.accounts), or another coding agent
-// you added (talpyDen.agents), once per machine ("" this computer, else its SSH host or container): ready to start
-// there, or not and why ("Not installed on lab", SIGN_IN_FIRST). account: that machine as the dialog's account list
-// offers it for the agent (in its place: the machine's folders, Talpy Chat alone, now alone; blocked: why it isn't
-// ready); Claude's has none
+// (one you added, else one found), once per machine ("" this computer, else its SSH host or container): ready to
+// start there, or not and why ("Not installed on lab", "Checking lab…"); signIn: it asks you to sign in there first
+// (why: SIGN_IN_FIRST, its Sign In… offered). account: that machine as the dialog's account list offers it for the
+// agent (in its place: the machine's folders, Talpy Chat alone, now alone; blocked: why it isn't ready); Claude's has
+// none
 export interface NewChatAgent {
   agent: AgentId;
   name: string;
   icon: string | null; // its icon's data URL (drawn only as an <img>); null: none (Claude's)
   machine: string;
   ready: boolean;
+  signIn: boolean;
   why: string;
   account?: NewChatAccount;
 }
 
-// An agent's why when it asks you to sign in first (its Sign In… offered there)
+// An agent's why when it asks you to sign in first (only words: signIn says it)
 export const SIGN_IN_FIRST = "Sign in first";
 
-// Claude's place among the agents: first, ready while it has an account (why not: NO_ACCOUNT's words)
+// An agent that can be picked: ready, or asking you to sign in first (its Sign In… there)
+export const startable = (e: { ready: boolean; signIn: boolean }): boolean => e.ready || e.signIn;
+
+// No Claude account to start a chat on: Claude's why among the agents, and New Chat…'s words when nothing can start
+export const NO_CLAUDE = "No Claude Code account found yet";
+export const NO_ACCOUNT = `${NO_CLAUDE}: run \`claude\` once in a terminal.`;
+
+// Claude's place among the agents: first, ready while it has an account (why not: NO_CLAUDE)
 export function claudeAgent(why = ""): NewChatAgent {
-  return { agent: CLAUDE_CODE.id, name: CLAUDE_CODE.name, icon: null, machine: "", ready: !why, why };
+  return { agent: CLAUDE_CODE.id, name: CLAUDE_CODE.name, icon: null, machine: "", ready: !why, signIn: false, why };
 }
 
 // A choice of the model, effort or permission mode: its value (claude's; "": Claude's own default), its words, and
@@ -80,7 +89,7 @@ export interface NewChatForm {
   taskHint: string; // the box's placeholder
   accounts: NewChatAccount[];
   account: number; // the one it opens on
-  agents: NewChatAgent[]; // Claude first, then each agent you added on each machine (none added: Claude alone)
+  agents: NewChatAgent[]; // Claude first, then each other agent offered on each machine (none: Claude alone)
   agent?: number; // the agent and machine it opens on, of agents (none: Claude, on account)
   fixed: boolean; // the account can't change (a plan's: Claude's)
   place: NewChatPlace; // where it opens, as last time
@@ -95,7 +104,7 @@ export type NewChatFolderAnswer =
 
 // The page's answer. go: Start (false: cancelled, task kept for next time); agent: another coding agent's chat (none:
 // Claude's), account then its entry in agents (the machine it's on), in Talpy Chat, now; signIn: that agent's Sign In…
-// where it said SIGN_IN_FIRST (go false: nothing starts, the task kept)
+// where it asks for one (go false: nothing starts, the task kept)
 export interface NewChatAnswer {
   go: boolean;
   account: number;
@@ -111,7 +120,7 @@ export interface NewChatAnswer {
 const MAX_TEXT = 100_000;
 
 // A typed folder as its machine names it: a full path, or one in its home folder (~/project, home: the machine's);
-// null for any other (actions.ts typedFolder, the same rule)
+// null for any other (folders.ts typedFolder, the same rule)
 export function typedPath(typed: string, home: string): string | null {
   const t = typed.trim();
   if (t.startsWith("/")) return t;
@@ -128,7 +137,7 @@ const isText = (v: unknown, max = MAX_TEXT): v is string => typeof v === "string
 
 // The page's answer as the core takes it: every part checked against what the form offered, else null (a page that
 // says something else is ignored, and the chat doesn't start). An agent's: one of its entries, that agent's, where it's
-// ready (Sign In…: where it said SIGN_IN_FIRST), in Talpy Chat, now
+// ready (Sign In…: where it asks for one), in Talpy Chat, now
 export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
@@ -138,7 +147,7 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
   if (a.agent !== undefined) {
     const e = form.agents[index];
     if (!e?.account || !isAcp(e.agent) || e.agent !== a.agent || form.fixed) return null;
-    if (a.signIn !== undefined && (a.signIn !== true || a.go || e.ready || e.why !== SIGN_IN_FIRST)) return null;
+    if (a.signIn !== undefined && (a.signIn !== true || a.go || e.ready || !e.signIn)) return null;
     if ((a.go && !e.ready) || a.place !== "talpy" || a.when !== "now") return null;
     account = e.account;
   } else {
@@ -162,6 +171,15 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
     go: a.go, account: index, ...(a.agent !== undefined ? { agent: a.agent as AgentId } : {}), ...(a.signIn ? { signIn: true } : {}), task: a.task, folder,
     place: a.place as NewChatPlace, when: a.when as NewChatWhen, model: a.model as string, effort: a.effort as string, mode: a.mode as string,
   };
+}
+
+// The other agent's entry an answer would start that can't start now (it was ready when it was picked; a newer form
+// says why not), else null
+export function notReadyNow(raw: unknown, form: NewChatForm): NewChatAgent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  const e = typeof a.account === "number" ? form.agents[a.account] : undefined;
+  return a.go === true && e?.account && isAcp(e.agent) && e.agent === a.agent && !e.ready ? e : null;
 }
 
 // The path of the folder picked on an account (its own, Home, one chosen where folders are chosen, one typed where

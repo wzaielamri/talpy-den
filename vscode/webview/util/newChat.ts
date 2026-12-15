@@ -5,7 +5,7 @@
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import {
   type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
-  SIGN_IN_FIRST, tildePath, typedPath,
+  startable, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 import { effortWords } from "../../../core/src/shared/pane";
 
@@ -67,13 +67,18 @@ export function agentOf(form: NewChatForm, s: NewChatState): NewChatAgent | null
   return e?.account && isAcp(e.agent) ? e : null;
 }
 
-// The account it starts on: Claude's picked, or the agent's machine
+// The account it starts on: Claude's picked, or the agent's machine; Claude with none (none found yet): nothing to
+// start on, Claude's why
 export function accountOf(form: NewChatForm, s: NewChatState): NewChatAccount {
-  return agentOf(form, s)?.account ?? form.accounts[s.account] ?? form.accounts[0];
+  return agentOf(form, s)?.account ?? form.accounts[s.account] ?? form.accounts[0] ?? noAccount(form);
 }
 
-// An agent that can be picked: ready, or asking you to sign in first (its Sign In… there)
-const startable = (e: NewChatAgent) => e.ready || e.why === SIGN_IN_FIRST;
+function noAccount(form: NewChatForm): NewChatAccount {
+  return {
+    label: "", where: "", machine: "", folders: [], home: null, other: "choose", homeDir: "", otherTalpy: "", otherBackground: false,
+    places: [], off: [], blocked: form.agents[0]?.why || WORDS.noPlace, needsTask: "", limit: "", later: false,
+  };
+}
 
 // The folder an account opens on: its newest one; none known: none (Choose a folder… and Home are offered)
 export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
@@ -129,9 +134,10 @@ function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState): 
 }
 
 // The Agent menu: Claude, then each agent once; picked, the entry it goes to (on the machine picked now where it can
-// start there, else where it's ready, else where it asks for a sign-in); problem: why it can't be picked (it starts
-// nowhere: why not on the machine picked now, else on its first)
-export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; index: number; name: string; icon: string | null; problem: string; checked: boolean }[] {
+// start there, else where it's ready, else where it asks for a sign-in); why: why it doesn't start there right away
+// ("Sign in first"), or, where it starts nowhere, why not on the machine picked now, else on its first; problem: it
+// can't be picked (that why)
+export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean }[] {
   const now = form.agents[s.agent] ?? form.agents[0];
   const where = accountOf(form, s)?.where;
   const out: ReturnType<typeof agentChoices> = [];
@@ -140,8 +146,8 @@ export function agentChoices(form: NewChatForm, s: NewChatState): { agent: Agent
     const mine = form.agents.map((x, i) => ({ x, i })).filter(({ x }) => x.agent === e.agent);
     const can = mine.filter(({ x }) => startable(x));
     const to = can.find(({ x }) => x.account?.where === where) ?? can.find(({ x }) => x.ready) ?? can[0] ?? mine[0];
-    const why = (mine.find(({ x }) => x.account?.where === where)?.x ?? e).why;
-    out.push({ agent: e.agent, index: to.i, name: e.name, icon: e.icon, problem: can.length ? "" : why, checked: e.agent === now?.agent });
+    const why = can.length ? to.x.why : (mine.find(({ x }) => x.account?.where === where)?.x ?? e).why;
+    out.push({ agent: e.agent, index: to.i, name: e.name, icon: e.icon, why, problem: can.length ? "" : why, checked: e.agent === now?.agent });
   });
   return out;
 }
@@ -158,7 +164,15 @@ export function machineChoices(form: NewChatForm, s: NewChatState): { index: num
 // The agent picked asks you to sign in on its machine first (Start waits; its Sign In… is offered)
 export function needsSignIn(form: NewChatForm, s: NewChatState): boolean {
   const e = agentOf(form, s);
-  return !!e && !e.ready && e.why === SIGN_IN_FIRST;
+  return !!e && !e.ready && e.signIn;
+}
+
+// A newer form (other agents found meanwhile): what's picked stays, unless it can't start and the form names an entry
+// that can (no Claude account: the first agent found)
+export function followForm(form: NewChatForm, s: NewChatState): NewChatState {
+  const now = form.agents[s.agent];
+  const to = form.agent !== undefined ? form.agents[form.agent] : undefined;
+  return to && startable(to) && !(now && startable(now)) ? withAgent(form, s, form.agent!) : s;
 }
 
 // The task box's placeholder: Claude's (the core's words), or what the agent picked should do

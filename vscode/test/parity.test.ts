@@ -80,6 +80,13 @@ function zoneAt(hour: number, now = Date.now()): string {
 }
 process.env.TZ = zoneAt(12);
 
+// Another coding agent installed here, the same for every run (Gemini CLI's own command, first on PATH, for this
+// process and the cores alike): New Chat… asks the agent first, whatever this computer has installed
+const agentBin = path.join(environment.root, "agent-bin");
+fs.mkdirSync(agentBin, { recursive: true });
+fs.writeFileSync(path.join(agentBin, "gemini"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+process.env.PATH = [agentBin, process.env.PATH ?? ""].join(path.delimiter);
+
 // fake_chats.py with its clock at now (seconds since 1970): the chats as old, from then, each time
 const FAKE_CHATS_AT = [
   "import runpy, sys, time",
@@ -470,17 +477,15 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   await rec.quiet();
   rec.record("Find Chat: Escape");
 
-  // New Chat: its pick or folder dialog, cancelled (the stub's answer: none). Another coding agent installed where the
-  // test runs (one of the featured ones) shows the Agent step first, once it's been looked for (New Chat… looks as it
-  // opens): Escape there, Claude in it below
+  // New Chat: with Gemini CLI installed here (agentBin), the Agent step first: Escape there; Claude in it below
   const agentStep = (from: number) =>
     rec.quickPicks().slice(from).find((q) => q.visible && q.placeholder === "New chat with which agent?");
   const before = stub.calls.length;
   const picksBefore = rec.quickPicks().length;
   run("talpyDen.newChat");
-  assert.ok(await until(() => asked("showQuickPick", before).length + asked("showOpenDialog", before).length > 0 || !!agentStep(picksBefore), 20000),
-    "New Chat asks");
-  agentStep(picksBefore)?.hide();
+  assert.ok(await until(() => !!agentStep(picksBefore)?.items.some((i) => i.label === "Gemini CLI"), 20000), "New Chat asks the agent first");
+  assert.deepEqual([asked("showQuickPick", before).length, asked("showOpenDialog", before).length], [0, 0], "nothing of Claude's asked yet");
+  agentStep(picksBefore)!.hide();
   await rec.quiet();
   rec.record("New Chat cancelled");
 
@@ -496,14 +501,11 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
     const opened = stub.calls.length;
     const picksAt = rec.quickPicks().length;
     run("talpyDen.newChat");
-    const claudeFirst = () => {
-      const step = agentStep(picksAt);
-      const claude = step?.items.find((i) => i.label === "Claude");
-      if (!step || !claude) return;
-      step.select([claude]);
-      step.accept();
-    };
-    assert.ok(await until(() => (claudeFirst(), asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0), 20000), "its terminal");
+    assert.ok(await until(() => !!agentStep(picksAt), 20000), "the Agent step");
+    const step = agentStep(picksAt)!;
+    step.select(step.items.filter((i) => i.label === "Claude"));
+    step.accept();
+    assert.ok(await until(() => asked("createTerminal", opened).length > 0 || rec.terminalsMade() > 0, 20000), "its terminal");
     await rec.quiet();
     rec.record("New Chat in a terminal");
   } finally {

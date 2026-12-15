@@ -1,0 +1,445 @@
+// New Chat… with another coding agent, beside Claude's (actions.ts newChat, newChatInDialog): the agents offered on
+// each machine ("" this computer, else an SSH host or a container: acp/offers.ts), VS Code's Agent step and where the
+// chat starts, the app dialog's agents (each machine in Claude's account list's place), and the start or Sign In…
+// picked. The agents are looked for as New Chat… opens, never before: their code (acp/*) is loaded then, so a window
+// whose New Chat… never opens loads none of it. This computer's answer is waited for, LOOK_HERE_MS at most, before
+// New Chat… shows (it decides whether VS Code asks the agent first); each host's and container's is told as it comes,
+// never waited for.
+
+import * as os from "node:os";
+import { registryIdOf, type AcpAgentId } from "../agents";
+import type { Dashboard } from "../dashboard";
+import { Emitter, type Disposable } from "../events";
+import { folderOf, tildeFolder, typedFolder, windowFolders } from "../folders";
+import type { HostServices, NewChatForms, PickItem } from "../host";
+import { noLinks } from "../notify";
+import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere } from "../shared/model";
+import {
+  answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, startable, type NewChatAccount, type NewChatAgent, type NewChatAnswer,
+  type NewChatFolder, type NewChatForm,
+} from "../shared/newChat";
+import type { ChatRef, Project } from "../shared/types";
+import type { AuthAction } from "./acp/auth";
+import type { AcpHost } from "./acp/host";
+import type { AgentOffer, AgentSearch, AgentState, SearchDeps } from "./acp/offers";
+import type { Backend } from "./claudeCode/backend";
+
+// (this computer's answer, at most this long before New Chat… shows: what it finds then decides it)
+export const LOOK_HERE_MS = 150;
+export const AGENTS_GONE = "Coding agents aren't available here.";
+export const TALPY_CHAT_ONLY = "This chat opens only in Talpy Chat, which isn't available in this window.";
+const SIGN_IN = "Sign In…";
+
+// What New Chat… with an agent asks of the actions: the window, the dashboard, the backend; the agents' host (made at
+// agents()' call: a start, a sign-in; agentsIfMade: once made, never making it); where an agent's command is looked
+// for here (env) and how a machine is searched (find: findAgents, unless a test's own); Talpy Chat (talpyChat: it's
+// in this window; openChat: on a chat); a failure said (failSaying: logged in other words); an agent's sign-in run;
+// the task typed and not yet started (task)
+export interface AgentChatPorts {
+  host: HostServices;
+  dash: Dashboard;
+  backend: Backend;
+  agents(): AcpHost | undefined;
+  agentsIfMade(): AcpHost | undefined;
+  env(): Readonly<NodeJS.ProcessEnv>;
+  find(): SearchDeps["find"];
+  disposed(): boolean;
+  talpyChat(): boolean;
+  openChat(chat: ChatRef): void;
+  fail(message: string): void;
+  failSaying(message: string, logged: string): void;
+  signIn(agent: AcpAgentId, methodId: string, host?: string): Promise<unknown>;
+  task: { get(): string; set(text: string): void };
+}
+
+// The other agents' code (acp/offers.ts), loaded as New Chat… first looks for them
+let offers: typeof import("./acp/offers") | undefined;
+const offersCode = () => (offers ??= require("./acp/offers") as typeof import("./acp/offers"));
+
+// The Agent step's words for how an agent stands
+const STATE_WORDS: Record<AgentState, string> = { ready: "", signIn: "sign in first", looking: "checking…", missing: "not installed" };
+
+// a sentence of why: "Not installed on lab." ("Checking lab…" as it is)
+const sentence = (why: string) => (/[.…]$/.test(why) ? why : `${why}.`);
+
+export class AgentChats {
+  constructor(private readonly p: AgentChatPorts) {}
+
+  // The agents you added (talpyDen.agents, as it's set: the registry's ids)
+  added(): string[] {
+    const added = this.p.host.settings.get<unknown>("agents", []);
+    return Array.isArray(added) ? added.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  }
+
+  // A search for other coding agents, started now (its code loaded now), on this computer and each host or container
+  // that answers (group: an agent's group's +; host: that agent on that machine alone): those you added, else the
+  // featured ones it finds; ready unless it said it wants a sign-in there
+  search(group?: AcpAgentId, host?: string): AgentSearch {
+    const code = offersCode();
+    const alone = group && host !== undefined;
+    const { agents, listed } = alone ? { agents: [group], listed: new Set([group]) } : code.offeredAgents(this.added(), group);
+    const machines = alone ? [host] : ["", ...this.p.dash.answeringHosts()];
+    return new code.AgentSearch(agents, listed, machines, {
+      env: this.p.env(),
+      backendJson: (argv, ms) => this.p.backend.helperJson(argv, ms),
+      signedOut: (m, agent) => this.p.agentsIfMade()?.authState(m, agent).signedIn === false,
+      find: this.p.find(),
+    });
+  }
+
+  // ---------------------------------------------------------------- VS Code's quick pick
+
+  // VS Code's New Chat…, before Claude's steps: once this computer answered (LOOK_HERE_MS at most), which agent, where
+  // one is offered (Claude first, greyed with why where it has no account), filled in as the hosts answer; none
+  // offered, with Claude: Claude's steps as they are (the hosts' answers kept for the next New Chat…). Nothing to
+  // pick at all: said why. "claude": Claude's steps; null: done (another agent's chat, or cancelled)
+  async first(claude: boolean): Promise<"claude" | null> {
+    const search = this.search();
+    try {
+      await search.heard("", LOOK_HERE_MS);
+      if (this.p.disposed()) return null;
+      if (claude && !search.offers().length) return "claude";
+      if (!claude && search.nothingToPick) return this.nothing(search);
+      const picked = await this.pickAgent(search, claude);
+      if (picked === "over") return this.nothing(search);
+      if (picked === "claude" && !claude) {
+        this.p.fail(NO_ACCOUNT);
+        return null;
+      }
+      if (!picked || picked === "claude") return picked ?? null;
+      await this.where(search, picked);
+      return null;
+    } finally {
+      search.stop();
+    }
+  }
+
+  // VS Code's New chat on an agent's group (its +): that agent on that machine, where it starts
+  async onGroup(agent: AcpAgentId, host: string, task?: string): Promise<void> {
+    const search = this.search(agent, host);
+    try {
+      await this.where(search, agent, task);
+    } finally {
+      search.stop();
+    }
+  }
+
+  // No Claude account, and no agent can start anywhere: why (and each agent offered, why not)
+  private nothing(search: AgentSearch): null {
+    const agents = [...new Set(search.offers().map((o) => o.agent))];
+    this.p.fail([NO_ACCOUNT, ...agents.map((a) => search.missingText(a))].join(" "));
+    return null;
+  }
+
+  // The Agent step: Claude, then each agent offered, why where it can't start (not installed, sign in first, still
+  // checked); "claude", the agent picked, or "over": nothing left to pick (no Claude account, and every agent offered
+  // found nowhere)
+  private async pickAgent(search: AgentSearch, claude: boolean): Promise<AcpAgentId | "claude" | "over" | undefined> {
+    type Item = PickItem & { agent: AcpAgentId | "claude" };
+    const items = () => {
+      const list: Item[] = [{ label: "Claude", ...(claude ? {} : { description: NO_CLAUDE[0].toLowerCase() + NO_CLAUDE.slice(1) }), agent: "claude" }];
+      for (const o of search.offers()) {
+        if (list.some((i) => i.agent === o.agent)) continue;
+        const why = STATE_WORDS[search.stateOf(o.agent)];
+        list.push({ label: o.name, ...(why ? { description: why } : {}), agent: o.agent });
+      }
+      return list;
+    };
+    const picked = await this.livePick(search, { placeHolder: "New chat with which agent?" }, items, (a, b) => a.agent === b.agent,
+      () => !claude && search.nothingToPick);
+    return picked === "over" ? "over" : picked?.agent;
+  }
+
+  // VS Code's New Chat… with another coding agent: where it starts, under each machine it's offered on: its folders
+  // where it's ready (folders: those this window has open, Claude's recent ones there) and a folder of your own, Sign
+  // In… where it wants one, Checking… while that machine is checked; filled in as machines answer. A task to start
+  // with first, if you like (asked, then this list again with it). Nothing to pick there, and nothing more to come:
+  // said why instead (Sign In… where it wants one)
+  private async where(search: AgentSearch, agent: AcpAgentId, task?: string): Promise<void> {
+    if (!search.knows(agent)) return this.p.fail("Talpy Den doesn't know that agent.");
+    const name = search.nameOf(agent);
+    const mine = () => search.offers().filter((o) => o.agent === agent);
+    const over = () => !mine().some((o) => o.ready || o.looking);
+    if (over()) return this.whyNot(search, agent);
+    type Where = PickItem & { go?: "task" | "start" | "signIn"; offer?: AgentOffer; folder?: string; choose?: "dialog" | "type" };
+    const items = () => {
+      const list: Where[] = [];
+      if (task === undefined && mine().some((o) => o.ready))
+        list.push({ label: "$(sparkle) Start with a task…", description: "say what it should do: it starts right away", go: "task" });
+      for (const o of mine()) {
+        if (!o.ready && !o.signIn && !o.looking) continue;
+        list.push({ label: o.machine ? hostLabel(o.machine) : "This computer", separator: true });
+        if (o.looking) list.push({ label: o.why });
+        else if (o.signIn) list.push({ label: `$(sign-in) Sign in to ${name}…`, go: "signIn", offer: o });
+        else list.push(...this.folderItems(o));
+      }
+      return list;
+    };
+    const same = (a: Where, b: Where) => a.label === b.label && a.go === b.go && a.offer?.machine === b.offer?.machine;
+    const pick = await this.livePick(search, {
+      title: task ? `“${task.length > 60 ? task.slice(0, 59) + "…" : task}” with ${name}` : undefined,
+      placeHolder: task ? "Start it in…" : `New chat with ${name} in…`,
+    }, items, same, over, (i) => !!i.go);
+    if (pick === "over") return this.whyNot(search, agent);
+    const o = pick?.offer;
+    if (pick?.go === "task") {
+      const text = await this.p.host.input({
+        title: `New chat with ${name}`,
+        prompt: `What should ${name} do? The chat starts with it.`,
+        placeHolder: "e.g. Fix the flaky test in tests/test_parser.py",
+        value: this.p.task.get(),
+        ignoreFocusOut: true,
+      });
+      if (!text?.trim()) return;
+      this.p.task.set(text.trim());
+      return this.where(search, agent, text.trim());
+    }
+    if (!o || !pick?.go) return;
+    if (pick.go === "signIn") return this.signInThere(o);
+    let folder = pick.folder ?? "";
+    const homeDir = this.folders(o.machine).homeDir;
+    if (pick.choose === "dialog") {
+      const picked = await this.p.host.choose({ kind: "folder", onRemote: !!o.machine, ...(homeDir ? { defaultPath: homeDir } : {}), openLabel: "Start Chat Here" });
+      if (!picked?.length) return;
+      folder = picked[0];
+    } else if (pick.choose === "type") {
+      const typed = await this.p.host.input({
+        prompt: `Folder ${hostWhere(o.machine)}`,
+        placeHolder: "/home/you/project",
+        validateInput: (v) => (!v.trim() || typedFolder(v, homeDir) ? null : "The folder's full path, e.g. /home/you/project or ~/project"),
+      });
+      folder = typedFolder(typed ?? "", homeDir) ?? "";
+      if (!folder) return;
+    }
+    return this.start(o, folder, task ?? "");
+  }
+
+  // A machine's lines in the where list, where the agent is ready there: its folders, its home (a host's), a folder of
+  // your own
+  private folderItems(o: AgentOffer): (PickItem & { go: "start"; offer: AgentOffer; folder?: string; choose?: "dialog" | "type" })[] {
+    const { folders, open, homeDir, canBrowse } = this.folders(o.machine);
+    return [
+      ...folders.map((f) => ({ label: `$(folder) ${f.short}${open.includes(f.path) ? "  (open here)" : ""}`, go: "start" as const, offer: o, folder: f.path })),
+      ...(o.machine && homeDir ? [{ label: "$(home) Home folder (~)", go: "start" as const, offer: o, folder: homeDir }] : []),
+      canBrowse ? { label: "$(folder-opened) Choose folder…", go: "start" as const, offer: o, choose: "dialog" as const }
+                : { label: "$(edit) Type a folder…", go: "start" as const, offer: o, choose: "type" as const },
+    ];
+  }
+
+  // Why an agent can't start anywhere: where it isn't installed and which machines didn't answer; one that wants a
+  // sign-in, with its Sign In…
+  private async whyNot(search: AgentSearch, agent: AcpAgentId): Promise<void> {
+    const o = search.offers().find((x) => x.agent === agent && x.signIn);
+    return o ? this.signInFirst(o) : void this.p.host.message("info", noLinks(search.missingText(agent)));
+  }
+
+  // "Sign in to Gemini CLI on lab first.", with its Sign In… there
+  private async signInFirst(o: AgentOffer): Promise<void> {
+    const said = await this.p.host.message("info", noLinks(`Sign in to ${o.name}${o.machine ? ` ${hostWhere(o.machine)}` : ""} first.`), {}, SIGN_IN);
+    if (said === SIGN_IN) await this.signInThere(o);
+  }
+
+  // A pick list kept up to date as the search's machines answer: its items again each time, the cursor kept on the
+  // one it was on (same: the same item, a new object), busy till every machine answered. The item accepted (one
+  // pickable: others leave the list open), undefined when it's hidden, or "over" once over() (nothing left to pick:
+  // it hides, its caller says why)
+  private livePick<T extends PickItem>(search: AgentSearch, options: { title?: string; placeHolder: string }, items: () => T[],
+                                       same: (a: T, b: T) => boolean, over: () => boolean, pickable: (item: T) => boolean = () => true): Promise<T | "over" | undefined> {
+    const qp = this.p.host.quickPick<T>(options);
+    qp.keepScrollPosition = true;
+    let heard: Disposable | undefined;
+    return new Promise<T | "over" | undefined>((resolve) => {
+      let ended = false;
+      const build = () => {
+        if (over()) {
+          ended = true;
+          resolve("over");
+          return qp.hide();
+        }
+        const was = qp.activeItems[0];
+        const list = items();
+        qp.items = list;
+        const on = was ? list.find((i) => same(i, was)) : undefined;
+        if (on) qp.activeItems = [on];
+        qp.busy = search.busy;
+      };
+      build();
+      if (ended) return;
+      heard = search.onDidChange(build);
+      qp.onDidAccept(() => {
+        const item = qp.selectedItems[0] ?? qp.activeItems[0];
+        if (!item || pickable(item)) resolve(item);
+      });
+      qp.onDidHide(() => resolve(undefined));
+      qp.show();
+    }).finally(() => {
+      heard?.dispose();
+      qp.dispose();
+    });
+  }
+
+  // ---------------------------------------------------------------- the app's dialog
+
+  // The dialog's other agents (newChatInDialog), from a search started as it opened: once this computer answered
+  // (LOOK_HERE_MS at most), Claude first (greyed with why, with no account), then each agent offered on each machine;
+  // it opens on the group's agent there (its +), else, with no Claude account, the first that can start. Nothing to
+  // pick at all (no Claude account, every agent found nowhere, every machine answered): said why, undefined
+  async dialog(search: AgentSearch, claude: boolean, form: Omit<NewChatForm, "agents" | "agent">, group?: { agent: AcpAgentId; host: string }): Promise<DialogAgents | undefined> {
+    await search.heard("", LOOK_HERE_MS);
+    if (this.p.disposed()) return undefined;
+    if (!claude && search.nothingToPick) return void this.nothing(search);
+    return new DialogAgents(this, search, claude, form, group);
+  }
+
+  // An agent on a machine as the dialog's account list offers it in Claude's place: the machine (its label), its folders
+  // (folders), Talpy Chat alone, now alone; why it isn't ready, as an account says why no chat can start there
+  entryOf(o: AgentOffer): NewChatAgent {
+    const { folders, open, homeDir, canBrowse } = this.folders(o.machine);
+    const label = o.machine ? hostLabel(o.machine) : "This computer";
+    const shown = (path: string, short: string, note = ""): NewChatFolder => ({ path, short, talpy: "", background: false, ...(note ? { note } : {}) });
+    const account: NewChatAccount = {
+      label, where: o.machine ? hostWhere(o.machine) : "", machine: label,
+      folders: folders.map((f) => shown(f.path, f.short, open.includes(f.path) ? "open here" : "")),
+      home: homeDir ? shown(homeDir, "~") : null,
+      other: canBrowse ? "choose" : "type",
+      homeDir, otherTalpy: "", otherBackground: false,
+      places: [{ place: "talpy", hint: "It starts now, Talpy Chat open on it", task: "It starts now with the task, Talpy Chat open on it" }],
+      off: [], blocked: o.why, needsTask: "", limit: "", later: false,
+    };
+    return { agent: o.agent, name: o.name, icon: o.icon, machine: o.machine, ready: o.ready, signIn: o.signIn, why: o.why, account };
+  }
+
+  // The dialog's answer for an agent: its chat started there, in the folder picked, with the task; or its Sign In…
+  async answered(o: AgentOffer, entry: NewChatAgent, answer: NewChatAnswer, text: string): Promise<void> {
+    if (answer.signIn) return this.signInThere(o);
+    if (!answer.go) return;
+    const cwd = folderPath(entry.account!, answer.folder);
+    return cwd ? this.start(o, cwd, text) : this.p.fail("Choose the folder it starts in first.");
+  }
+
+  // An answer for an entry that can't start now (it could when it was picked: a newer form says why not), said
+  async cantStartNow(o: AgentOffer): Promise<void> {
+    if (o.signIn) return this.signInFirst(o);
+    this.p.fail(`Couldn't start a chat with ${o.name}. ${sentence(o.why)}`);
+  }
+
+  // ---------------------------------------------------------------- both
+
+  // A machine's folders for another agent's new chat: those this window has open there, then Claude's recent ones
+  // there (its accounts', each once), the home folder apart (homeDir: "" where it isn't known); canBrowse: a folder
+  // there can be chosen in the folder dialog (else typed)
+  private folders(machine: string): { folders: Project[]; open: string[]; homeDir: string; canBrowse: boolean } {
+    const state = this.p.dash.state();
+    const host = machine || undefined;
+    const groups = claudeGroups(allGroups(state.status, state.hosts)).filter((g) => (g.host ?? "") === machine);
+    const homeDir = host ? (groups.map((g) => folderOf(g.homeChatCommand ?? "")).find((h) => !!h) ?? "") : os.homedir();
+    const open = windowFolders(this.p.host.workspaceFolders(), host, this.p.dash.currentHost).map((f) => f.path);
+    const seen = new Set<string>();
+    const folders = [...open.map((path) => ({ path, short: tildeFolder(path, homeDir) })), ...groups.flatMap((g) => g.projects)]
+      .filter((f) => !!f.path && f.short !== "~" && !seen.has(f.path) && (seen.add(f.path), true));
+    return { folders, open, homeDir, canBrowse: !host || host === this.p.dash.currentHost };
+  }
+
+  // A chat with another coding agent on its machine, in a folder there, with the task (or none): the agents' host
+  // (made now) starts the agent's own command found there, then the chat, and Talpy Chat opens on it. A start the
+  // agent refuses for a sign-in offers its ways (Sign In…); any other failure is said, never logged (it may hold the
+  // agent's words)
+  private async start(o: AgentOffer, cwd: string, task: string): Promise<void> {
+    if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
+    const acp = this.p.agents();
+    if (!acp) return this.p.fail(AGENTS_GONE);
+    const { launchOf } = require("./acp/find") as typeof import("./acp/find");
+    const { registryAgent } = require("./acp/registry") as typeof import("./acp/registry");
+    const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
+    const a = registryAgent(registryIdOf(o.agent));
+    const launch = a && o.found ? launchOf(a, o.found, undefined) : null;
+    if (!launch) return this.p.fail(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
+    const r = await this.p.host.progress({ where: "window", title: `Starting ${o.name}…` },
+      () => acp.start({ machine: machineOf(o.machine), agent: o.agent, cwd, launch, ...(task ? { text: task } : {}) }));
+    if (this.p.disposed()) return;
+    if (!r.ok) {
+      if (!r.signIn?.length) return this.p.failSaying(r.message, `Couldn't start a chat with ${o.name}.`);
+      if ((await this.p.host.message("warning", noLinks(r.message), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
+      return;
+    }
+    if (task && task === this.p.task.get()) this.p.task.set(""); // (it started with it)
+    const chat = acp.chat(r.key);
+    if (!chat || !this.p.talpyChat()) return;
+    const { sessionOf } = require("./acp/status") as typeof import("./acp/status");
+    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined));
+  }
+
+  // New Chat…'s Sign In… for an agent on a machine where it said it wants one: its ways there, as its process offered
+  // them
+  private async signInThere(o: AgentOffer): Promise<void> {
+    const acp = this.p.agents();
+    if (!acp) return this.p.fail(AGENTS_GONE);
+    const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
+    return this.signInWith(o, acp.signInActions(machineOf(o.machine), o.agent));
+  }
+
+  // One of an agent's ways to sign in on its machine (a list when it offers several), run as its sign-in runs them
+  private async signInWith(o: AgentOffer, ways: readonly AuthAction[]): Promise<void> {
+    if (!ways.length) return this.p.fail(`${o.name} offers no way to sign in ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
+    const way = ways.length === 1 ? ways[0] : (await this.p.host.pick(ways.map((w) => ({ label: w.label, way: w })), {
+      title: `Sign in to ${o.name}${o.machine ? ` ${hostWhere(o.machine)}` : ""}`, placeHolder: "How to sign in",
+    }))?.way;
+    if (way) await this.p.signIn(o.agent, way.methodId, o.machine || undefined);
+  }
+}
+
+// The New chat dialog's agents while it's open: its form (last: Claude's choices as given, the agents as found now),
+// told again as each machine answers (onDidChange: the page keeps what's picked; with no Claude account, it moves to
+// the first that can start once there is one), and its answer checked against the last form told
+export class DialogAgents implements NewChatForms {
+  last: NewChatForm;
+  private offers: AgentOffer[];
+  private readonly later = new Emitter<NewChatForm>();
+  readonly onDidChange = this.later.event;
+  private readonly heard: Disposable;
+
+  constructor(private readonly chats: AgentChats, private readonly search: AgentSearch, private readonly claude: boolean,
+              form: Omit<NewChatForm, "agents" | "agent">, private readonly group?: { agent: AcpAgentId; host: string }) {
+    this.offers = search.offers();
+    this.last = this.formOf(form);
+    this.heard = search.onDidChange(() => this.retell());
+  }
+
+  // The page's answer, checked against the last form told (null: one it didn't offer; one for an agent that can't
+  // start now, said why)
+  async answerOf(raw: unknown): Promise<NewChatAnswer | null> {
+    const answer = answerOf(raw, this.last);
+    const e = answer ? null : notReadyNow(raw, this.last);
+    if (e) await this.chats.cantStartNow(this.offers[this.last.agents.indexOf(e) - 1]);
+    return answer;
+  }
+
+  // An agent's answer (answerOf's): its chat, or its Sign In…
+  answered(answer: NewChatAnswer, text: string): Promise<void> {
+    return this.chats.answered(this.offers[answer.account - 1], this.last.agents[answer.account], answer, text);
+  }
+
+  stop(): void {
+    this.heard.dispose();
+    this.search.stop();
+    this.later.dispose();
+  }
+
+  // (Claude first: agents' entries are offers' places + 1)
+  private formOf(base: Omit<NewChatForm, "agents" | "agent">): NewChatForm {
+    const agents = [claudeAgent(this.claude ? "" : NO_CLAUDE), ...this.offers.map((o) => this.chats.entryOf(o))];
+    const g = this.group;
+    const at = g ? Math.max(this.offers.findIndex((o) => o.agent === g.agent && o.machine === g.host), this.offers.findIndex((o) => o.agent === g.agent))
+      : this.claude ? -1 : agents.slice(1).findIndex(startable);
+    const { agent: _, ...rest } = base as NewChatForm;
+    return { ...rest, agents, ...(at >= 0 ? { agent: at + 1 } : {}) };
+  }
+
+  private retell(): void {
+    this.offers = this.search.offers();
+    const form = this.formOf(this.last);
+    if (JSON.stringify(form.agents) === JSON.stringify(this.last.agents) && form.agent === this.last.agent) return; // (nothing new to show)
+    this.last = form;
+    this.later.fire(form);
+  }
+}

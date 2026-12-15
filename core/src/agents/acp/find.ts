@@ -28,7 +28,7 @@ const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 // per machine (machineKey): when it was searched, for which commands, and what it found (command -> path)
 const kept = new Map<string, { at: number; bins: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
 // per machine: its last answer (foundKept), kept while a newer search runs and after one that failed
-const answered = new Map<string, { at: number; bins: ReadonlySet<string>; paths: ReadonlyMap<string, string> }>();
+const answered = new Map<string, { bins: ReadonlySet<string>; paths: ReadonlyMap<string, string> }>();
 
 /** The agents of `agents` installed on m (kept 10 minutes per machine, and used for any of the commands searched
  * then: the Agents page's list, then a start of one, is one search; two asking at once share it). A host or a
@@ -44,7 +44,7 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
     const mine = { at: Date.now(), bins: new Set(bins), found };
     kept.set(key, mine);
     found.then((paths) => {
-      if (kept.get(key) === mine) answered.set(key, { at: mine.at, bins: mine.bins, paths });
+      if (kept.get(key) === mine) answered.set(key, { bins: mine.bins, paths });
     }, () => {
       if (kept.get(key) === mine) kept.delete(key);
     });
@@ -53,13 +53,12 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
   return foundIn(wanted, await entry.found);
 }
 
-/** What the last search on m found of agents, without searching (the answer may be older than 10 minutes: fresh
- * false), or undefined when none searched for all their commands has answered yet */
-export function foundKept(m: Machine, agents: readonly RegistryAgent[]): { found: Found[]; fresh: boolean } | undefined {
+/** What the last search on m found of agents, without searching (the answer may be older than 10 minutes), or
+ * undefined when none searched for all their commands has answered yet */
+export function foundKept(m: Machine, agents: readonly RegistryAgent[]): Found[] | undefined {
   const wanted = commandsOf(agents);
   const last = answered.get(machineKey(m));
-  if (!last || !wanted.every((w) => last.bins.has(w.bin))) return undefined;
-  return { found: foundIn(wanted, last.paths), fresh: Date.now() - last.at < KEPT_MS };
+  return last && wanted.every((w) => last.bins.has(w.bin)) ? foundIn(wanted, last.paths) : undefined;
 }
 
 // Each of agents' own command, where it has one remote.py takes
