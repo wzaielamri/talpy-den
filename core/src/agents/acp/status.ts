@@ -12,7 +12,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, acpId, type AcpAgentId } from "../../agents";
-import { oneLine, showControls } from "../../shared/model";
+import { shortLine, showControls } from "../../shared/model";
 import type { Group, PermissionAsk, RecentChat, Session } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
@@ -36,9 +36,9 @@ const CHOICE_WORDS: Record<NonNullable<PermissionAsk["options"]>[number]["kind"]
   reject_always: "Always deny",
 };
 
-/** An agent's text as one line of at most max characters (model.ts oneLine) */
+/** An agent's text as one line of at most max characters (model.ts shortLine) */
 export function rowText(text: string | null | undefined, max = ROW_CHARS): string {
-  return oneLine(text, max);
+  return shortLine(text, max);
 }
 
 /** The first line of text with words, as rowText has it */

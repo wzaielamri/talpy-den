@@ -18,7 +18,7 @@ import { windowFolders } from "./actions";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
 import type { GameName, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
@@ -48,7 +48,7 @@ export function statusBarView(state: ViewState, account: AccountShown | null, sh
     const own = !account || usage.group.id === account.group?.id;
     tail = own ? `${tail} ${pct}`.trim() : `${tail} · ${usage.group.name} ${pct}`;
   }
-  const lines = !state.status && state.errorText ? [state.errorText] : tooltipLines(groups, counts, state.hosts);
+  const lines = !hereChecked(state.status) && state.errorText ? [state.errorText] : tooltipLines(groups, counts, state.hosts);
   return {
     overall,
     count,
@@ -104,7 +104,7 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   // (Set Up Plan Usage Bars… in the view's ⋯ menu only while an account of the window's machine has no plan usage or
   // old numbers: usageBarsWanted; unsaid until its status is known, so the app's first start asks then as before)
   const machine = machineStatus(state, currentHost);
-  if (machine && !state.demo) {
+  if (machine && !machine.agentsOnly && !state.demo) {
     context["talpyDen.usageBarsWanted"] = usageBarsWanted(machine.groups, machine.generatedAt, settings.usageRefreshMinutes());
     context["talpyDen.planAccount"] = planAccount(machine.groups); // (the app's first start: why the bars aren't wanted)
   }

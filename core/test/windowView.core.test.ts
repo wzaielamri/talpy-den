@@ -48,6 +48,15 @@ test("the status bar shows Talpy still, never a spinner", () => {
     assert.doesNotMatch(fs.readFileSync(repoPath("core", "src", ...file), "utf8"), /~spin/);
 });
 
+// This computer's check failed and only its other agents' chats are listed (Status.agentsOnly): the hover says why, as
+// it did without them
+test("the status bar's hover says why this computer's status is unavailable, with its agents' chats listed", () => {
+  const state = withStates(demoState(NOW), ["waiting"]);
+  const failed = { ...state, hosts: [], errorText: "Talpy Den's check failed.", status: { ...state.status!, agentsOnly: true } };
+  assert.deepEqual(statusBarView(failed, null, true).lines, ["Talpy Den's check failed."]);
+  assert.notDeepEqual(statusBarView({ ...failed, status: state.status }, null, true).lines, ["Talpy Den's check failed."], "its check's answer: its chats");
+});
+
 // One item, not two: with two or more accounts it names the one VS Code's
 // Claude runs on, its 5-hour usage next to it; the hover links to switching
 test("the status bar item names VS Code's Claude's account, with its usage, and links to switching it", () => {

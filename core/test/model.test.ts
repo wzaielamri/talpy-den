@@ -45,6 +45,8 @@ import {
   formatTokens,
   handoverTarget,
   headlineText,
+  checkAnswered,
+  hereChecked,
   heroMood,
   limitReset,
   machineStatus,
@@ -114,6 +116,27 @@ test("the focus view lists what waits for you, what finished that you haven't op
   // a chat listed twice (a shared chat) counts once
   const twice = focusLists([...groups, groups[0]]);
   assert.equal(twice.needs.length + twice.working.length, lists.needs.length + lists.working.length);
+});
+
+// Before this computer's check answers, or while it fails, the dashboard lists its other agents' chats alone
+// (Status.agentsOnly): that's no answer of the check's, so Claude's headline, mood and summary say as before what
+// they said without one; a host's chats are an answer
+test("this computer's agents' chats alone aren't its check's answer: still Status unavailable, or still looking", () => {
+  const base = demoState(NOW).status!;
+  const waiting = { ...base.groups[0].sessions[0], state: "waiting" as const, entrypoint: "acp" };
+  const status: Status = { ...base, agentsOnly: true, groups: [{ ...base.groups[0], id: "acp:gemini@", agent: "acp:gemini", sessions: [waiting] }] };
+  const groups = allGroups(status, []);
+  const counts = countStates(groups);
+  assert.deepEqual([hereChecked(status), checkAnswered(status, groups), hereChecked(base), hereChecked(null)], [false, false, true, false]);
+  assert.equal(headlineText({ status, errorText: "Talpy Den's check failed." }, counts), "Status unavailable");
+  assert.equal(heroMood({ status, errorText: "Talpy Den's check failed." }, "waiting", groups), "error");
+  assert.equal(headlineText({ status, errorText: "" }, counts), "Looking for your chats…");
+  assert.equal(heroMood({ status, errorText: "" }, "waiting", groups), "loading");
+  // (a host answered: its chats count, as before)
+  const withHost = [...groups, { ...base.groups[0], host: "lab" }];
+  assert.equal(checkAnswered(status, withHost), true);
+  assert.equal(headlineText({ status, errorText: "Talpy Den's check failed." }, countStates(withHost), true), "2 chats need you");
+  assert.equal(heroMood({ status, errorText: "Talpy Den's check failed." }, "waiting", withHost), "needs");
 });
 
 test("a chat moves between the accounts of its own machine: this computer's or its SSH host's", () => {

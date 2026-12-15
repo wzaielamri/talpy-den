@@ -295,6 +295,7 @@ export class Actions {
   // its find bar open on those words); a window without Talpy Chat says why nothing opens
   private openAgentChat(chat: ChatRef, find?: ChatFind): void {
     if (!this.panes) return void this.host.message("info", "This chat opens only in Talpy Chat, which isn't available in this window.");
+    this.dash.opened(chat); // (looked at: off the focus view's Finished lines, once it opens)
     if (find) this.panes.openAt(chat, find);
     else this.panes.open(chat, "chat");
   }
@@ -305,8 +306,8 @@ export class Actions {
   // Talpy Chat, its find bar open on those words (a chat Find a Chat found)
   async open(chat: ChatRef, direct = false, terminal = false, find?: ChatFind): Promise<void> {
     if (this.demoOnly()) return;
-    this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
     if (isAcp(chat.profileDir as AgentId)) return this.openAgentChat(chat, find);
+    this.dash.opened(chat); // (looked at: off the focus view's Finished lines)
     // A chat no Claude has open: where Click opens says (from its row, its tab, the search alike); with Talpy Chat, also
     // a background chat no terminal shows (it has no window of its own)
     if (!direct && this.panes && this.opensInTalpyChat(chat)) return find ? this.panes.openAt(chat, find) : this.panes.open(chat, "chat");

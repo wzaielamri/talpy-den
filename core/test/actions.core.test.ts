@@ -80,7 +80,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const opened: unknown[][] = [];
   actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]),
                     openAt: (...args: unknown[]) => void opened.push(["openAt", ...args]) } as unknown as ChatPanesPort;
-  return { fake, terminals, helpers, errors, watched, refreshed, actions, opened, infos };
+  return { fake, terminals, helpers, errors, watched, refreshed, actions, opened, infos, dash };
 };
 
 // Hide This Computer: only while an SSH host or a container shows (else the dashboard's line says why, nothing set);
@@ -822,12 +822,16 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
 test("an agent's chat opens in Talpy Chat alone, Open in Claude Code too; without Talpy Chat, said why", async () => {
   const agentChat = { key: "acp||acp:gemini|g1", sessionId: "g1", chatId: "g1", profileDir: "acp:gemini", name: "Fix it", cwd: "/w/app", pid: null,
                       state: "idle", kind: "chat" } as unknown as ChatRef;
-  const { fake, actions, opened, helpers, terminals } = setup();
+  const { fake, actions, opened, helpers, terminals, dash } = setup();
+  const looked: string[] = [];
+  (dash as unknown as { opened(chat: ChatRef): void }).opened = (chat) => void looked.push(chat.key);
   await actions.open(agentChat);
   await actions.openInClaudeCode(agentChat);
   assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).key, o[2]]), [["open", agentChat.key, "chat"], ["open", agentChat.key, "chat"]]);
   assert.deepEqual([helpers, fake.recorded.external, terminals.runs, terminals.finds], [[], [], [], []], "nothing of Claude's");
+  assert.deepEqual(looked, [agentChat.key, agentChat.key], "opened: looked at");
   actions.panes = undefined;
   await actions.open(agentChat);
   assert.deepEqual(fake.recorded.messages.map((m) => m.text), ["This chat opens only in Talpy Chat, which isn't available in this window."]);
+  assert.equal(looked.length, 2, "nothing opened: not looked at");
 });

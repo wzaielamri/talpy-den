@@ -1,9 +1,11 @@
 import {
   agentsRunning,
   allGroups,
+  checkAnswered,
   countStates,
   firstWaiting,
   headlineText,
+  hereChecked,
   heroMood,
   highUsageText,
   maxFiveHour,
@@ -131,7 +133,7 @@ export function App() {
   const waiting = firstWaiting(groups);
   const hero: HeroInput = {
     mood: heroMood(state, overall, groups),
-    headline: headlineText(state, counts, groups.length > 0),
+    headline: headlineText(state, counts, groups.some((g) => !!g.host)),
     counts,
     highUsageText: highUsageText(groups),
     contextFullText: contextFullText(groups, (key) => pets.petColor(key)),
@@ -161,8 +163,8 @@ export function App() {
             counts={counts}
             groups={groups}
             hosts={state.hosts}
-            answered={!!state.status || groups.length > 0}
-            unavailable={(!state.status || !!state.status.agentsOnly) && !!state.errorText}
+            answered={checkAnswered(state.status, groups)}
+            unavailable={!hereChecked(state.status) && !!state.errorText}
             heroShown={state.settings.showPet}
             containers={state.settings.showContainers !== false}
             still={level === "still"}
@@ -196,7 +198,7 @@ export function App() {
         <Kept shown={chatsTab} state={state}>
           <main key="chats" hidden={!chatsTab} {...tabIn}>
             <Messages state={state} />
-            {(!state.status || state.status.agentsOnly) && !state.errorText ? <Reading text="Looking for your chats…" /> : null}
+            {!hereChecked(state.status) && !state.errorText ? <Reading text="Looking for your chats…" /> : null}
             {focus && state.status ? (
               <Guarded what="the focus view">
                 <FocusView groups={groups} />

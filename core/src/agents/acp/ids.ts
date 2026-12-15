@@ -9,8 +9,9 @@ import type { AcpAgentId } from "../../agents";
 import { machineKey, type Machine } from "./machine";
 
 // dashboardPages.ts's CHAT_ID, which checks the chat ids pages send (a test keeps the two equal: importing that file
-// here would bring the dashboard into every module of the ACP host)
-export const CHAT_ID = /^[A-Za-z0-9_-]{1,80}$/;
+// here would bring the dashboard into every module of the ACP host). Never "-" first: a chat id goes on helpers'
+// command lines (jump.py --mark, talpy_den.py valid_id), where that's a flag
+export const CHAT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
 
 /** The session id when it's safe in a route (CHAT_ID), else "x" + the first 40 hex digits of its SHA-256 */
 export function chatIdOf(sessionId: string): string {

@@ -369,6 +369,13 @@ test("a window's own agents: notified there though another window leads; Claude'
   assert.deepEqual(two.fake.recorded.messages.map((m) => m.text), ["fix it failed — "], "its own agent's chat, not Claude's");
   assert.deepEqual(three.fake.recorded.messages, [], "no agents of its own: nothing, another window leads");
   assert.equal(sounds.length, 1, "its notice's sound");
+  // You're away: the leading window holds finished chats back for its away digest, the only one shown as a
+  // notification, which doesn't list this window's agents: they're told here at once, so each is told once
+  two.notifier.handle(changes, { holdDone: true });
+  one.notifier.handle(changes, { holdDone: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(two.fake.recorded.messages.map((m) => m.text), ["fix it failed — ", "fix it failed — "], "not held back");
+  assert.deepEqual([one.fake.recorded.messages, sounds.length], [[], 2], "the leading window: held for its digest, no sound");
   for (const w of [one, two, three]) w.notifier.dispose();
 });
 

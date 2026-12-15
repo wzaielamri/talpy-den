@@ -27,8 +27,9 @@ import { isDecision } from "./shared/types";
 // (the go-on's reckoning, which a chat's menu queues too: chatActs.ts; DashboardPages and Talpy Chat's panes call it)
 export { queueContinueOf, queueGoOn } from "./chatActs";
 
-// (a chat id a page sends; agents/acp/ids.ts has a copy, which its chatIdOf's ids match: a test keeps the two equal)
-export const CHAT_ID = /^[A-Za-z0-9_-]{1,80}$/;
+// (a chat id a page sends, never "-" first, as the helpers take one (talpy_den.py valid_id); agents/acp/ids.ts has a
+// copy, which its chatIdOf's ids match: a test keeps the two equal)
+export const CHAT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
 const PROFILE_DIR = /^[A-Za-z0-9._-]{1,100}$/;
 const TIP_COMMAND = /^\/[a-z][a-z-]{0,30}( [a-z0-9-]{1,30})?$/; // what a Recap tab tip suggests, e.g. "/effort xhigh"
 // (a permission change the page asked for that isn't one: "Nothing changed: …")

@@ -690,11 +690,23 @@ export function containerPlaces(
   });
 }
 
+// This computer's check answered: its status came (one with its other agents' chats alone is not its answer:
+// Status.agentsOnly, while the check is still out or fails)
+export function hereChecked(status: Status | null | undefined): boolean {
+  return !!status && !status.agentsOnly;
+}
+
+// A check answered: this computer's (hereChecked), or a host's with chats (groups: allGroups's, a host's marked)
+export function checkAnswered(status: Status | null | undefined, groups: readonly Group[]): boolean {
+  return hereChecked(status) || groups.some((g) => !!g.host);
+}
+
 // The hero's headline: the most important thing on the dashboard
 // hostsAnswered: SSH hosts' chats count while this computer's status is missing
 export function headlineText(state: Pick<ViewState, "status" | "errorText">, counts: Counts, hostsAnswered = false): string {
-  if (!state.status && !hostsAnswered && state.errorText) return "Status unavailable";
-  if (!state.status && !hostsAnswered) return "Looking for your chats…";
+  const answered = hereChecked(state.status) || hostsAnswered;
+  if (!answered && state.errorText) return "Status unavailable";
+  if (!answered) return "Looking for your chats…";
   if (counts.waiting) return plural(counts.waiting, "%1 chat needs you", "%1 chats need you");
   if (counts.working) return plural(counts.working, "%1 chat working", "%1 chats working");
   if (counts.idle) return plural(counts.idle, "Your turn in %1 chat", "Your turn in %1 chats");
@@ -723,7 +735,7 @@ export function agentsRunning(groups: Group[]): number {
 
 // Talpy's mood for the whole dashboard (talpy.mjs MOODS)
 export function heroMood(state: Pick<ViewState, "status" | "errorText">, overall: Overall, groups: Group[]): string {
-  const answered = !!state.status || groups.length > 0; // a host's chats count too
+  const answered = checkAnswered(state.status, groups); // a host's chats count too
   if (!answered && state.errorText) return "error";
   if (!answered) return "loading";
   if (overall === "waiting") return "needs";
@@ -1076,7 +1088,7 @@ export function showControls(text: string): string {
 // Another agent's text (or anything not to be trusted) as one line of at most max characters: its unseen characters
 // (UNSEEN_CHARS) left out (one that breaks a line or spaces: a space), spaces run together, cut with "…" (never in a
 // character's middle). Only the text's start is looked at (4 × max)
-export function oneLine(text: string | null | undefined, max: number): string {
+export function shortLine(text: string | null | undefined, max: number): string {
   if (!text) return "";
   const head = text.length > max * 4 ? text.slice(0, max * 4) : text;
   const line = head.replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : "")).replace(/\s+/g, " ").trim();

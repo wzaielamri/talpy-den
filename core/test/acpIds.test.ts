@@ -63,7 +63,9 @@ test("unsafe session ids become x and 40 hex digits, stable and distinct; a safe
   assert.notEqual(one, two);
   assert.equal(chatIdOf("ses_ABC-12"), "ses_ABC-12");
   // (the edges: 80 safe characters stay, 81 don't; an empty id, a newline, a dot, non-ASCII are hashed)
-  const edges = ["b".repeat(80), "b".repeat(81), "", "line\nbreak", "a.b", "café", "../x", "x?y=1#z"];
+  // ("-" first: a flag on the helpers' command lines, talpy_den.py valid_id; "-" after the first is kept)
+  const edges = ["b".repeat(80), "b".repeat(81), "", "line\nbreak", "a.b", "café", "../x", "x?y=1#z", "-abc", "--mark"];
+  assert.equal(chatIdOf("a-b"), "a-b");
   assert.equal(chatIdOf(edges[0]), edges[0]);
   for (const id of edges.slice(1)) assert.match(chatIdOf(id), HASHED, JSON.stringify(id));
   for (const id of [unsafe, long, "ses_ABC-12", ...edges]) assert.match(chatIdOf(id), PAGE_CHAT_ID, JSON.stringify(id));

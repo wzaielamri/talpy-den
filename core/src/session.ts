@@ -29,7 +29,7 @@ import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort }
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
-import { chatRefOf, duration, findChatRef, findPaneRow, type HiddenKind, recentRef } from "./shared/model";
+import { chatRefOf, duration, findChatRef, findPaneRow, hereChecked, type HiddenKind, recentRef } from "./shared/model";
 import { type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
@@ -427,7 +427,7 @@ export async function chatById(dash: ChatByIdDash, host: string, id: string, wai
   const listed = await listedById(dash, host, id, waitMs);
   if (listed) return listed;
   const state = dash.state();
-  if (host ? !state.hosts.find((x) => x.name === host)?.result || !dash.shownHosts().includes(host) : !state.status) return null;
+  if (host ? !state.hosts.find((x) => x.name === host)?.result || !dash.shownHosts().includes(host) : !hereChecked(state.status)) return null;
   try {
     await (host ? dash.readHostProjects(host) : dash.projects());
   } catch {
@@ -443,7 +443,7 @@ function listedById(dash: ChatByIdDash, host: string, id: string, waitMs: number
   };
   const checked = () => {
     const state = dash.state();
-    if (!host) return !!state.status;
+    if (!host) return hereChecked(state.status);
     const h = state.hosts.find((x) => x.name === host);
     return h ? !!h.result || !!h.error : !dash.shownHosts().includes(host);
   };
