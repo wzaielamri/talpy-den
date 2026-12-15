@@ -8,8 +8,9 @@
 
 import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
-         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, type SnoozeFor } from "./model";
-import { remoteSwitchCan, remoteSwitchTitle } from "./pane";
+         cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, agentNameOf, type SnoozeFor } from "./model";
+import { agentStopTitle, remoteSwitchCan, remoteSwitchTitle } from "./pane";
+import { isAcp, type AgentId } from "../agents";
 import { CHAT_COLORS, type ChatColor, type ChatRef, type ChatsOpenIn, type Group, type KeptChat, type RecentChat, type ReopenIn, type Session, type Status, type ViewState } from "./types";
 
 // What the menu does to its chat (the page's chatAct, for its chat; Talpy Chat's, for its own)
@@ -58,6 +59,7 @@ export interface ChatMenuFacts {
   rename: boolean; share: boolean; moveAccount: boolean; moveToClaudeCode: boolean;
   remote: "on" | "off" | null; remoteCan: boolean;    // remoteCan false: shown disabled, remoteSwitchTitle's why as its title
   stop: string | null;                                // its label (the row's words), null: none
+  stopTitle?: string;                                 // its tooltip, another agent's (none: the page's, stopTitle)
   working: boolean; hide: boolean; remove: boolean;   // remove: Delete this chat… (the row's DeleteAsk)
   // it needs you ("needs": Mark as done, Snooze), or you put it aside ("done", "snooze": undone by Mark as needing me,
   // Unsnooze; the core's session.held); null: neither. Older facts leave it out
@@ -128,6 +130,25 @@ function opensInFact(view: ChatMenuView): Pick<ChatMenuFacts, "opensIn"> {
 // A chat's menu, from its row (a running or finished chat's, or one of its account's recent or starred chats) on group,
 // of host (an SSH host or a container; none: this computer), as the view has it now
 export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }, group: Group, host: string | undefined, view: ChatMenuView): ChatMenuFacts {
+  const facts = claudeMenuFacts(row, group, host, view);
+  const s = "session" in row ? row.session : null;
+  return isAcp(group.agent) || isAcp((s ?? (row as { recent: RecentChat }).recent).profileDir as AgentId) ? agentMenuFacts(facts, s, group) : facts;
+}
+
+// Another coding agent's chat: none of Claude Code's own items (Keep going after limits, Go on at …, Rename…, another
+// account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in); Stop while it works, which
+// stops its turn through Talpy Chat (chatActs.ts)
+function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
+  const working = s?.state === "working";
+  return {
+    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false, moveAccount: false, moveWhy: null,
+    moveToClaudeCode: false, remote: null, remoteCan: false, go: [],
+    stop: working ? "Interrupt this chat" : null,
+    ...(working ? { stopTitle: agentStopTitle(agentNameOf(s ?? group)) } : {}),
+  };
+}
+
+function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, group: Group, host: string | undefined, view: ChatMenuView): ChatMenuFacts {
   const status = machineStatus(view, host);
   const codeHere = claudeCodeHere({ ...group, host }, view.claudeCode);
   const place = talpyPlace(view, host);
@@ -358,7 +379,7 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
   ];
   // (Stop's, Hide's and Delete's tooltips are the page's: they say where you are, util/chat.ts)
   const last: ChatMenuItem[] = [
-    ...(f.stop ? [{ id: "stop" as const, label: f.stop, act: { act: "stop" as const } }] : []),
+    ...(f.stop ? [{ id: "stop" as const, label: f.stop, ...(f.stopTitle ? { title: f.stopTitle } : {}), act: { act: "stop" as const } }] : []),
     ...(f.hide ? [{ id: "hide" as const, label: "Hide this chat", act: { act: "hide" as const } }] : []),
     ...(f.remove && (where === "row" || where === "card") ? [{ id: "delete" as const, label: "Delete this chat…" }] : []),
   ];

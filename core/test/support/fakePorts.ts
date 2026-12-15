@@ -32,7 +32,7 @@ export class FakeTerminal implements TerminalHandle {
 // would: what's asked of it after is the caller's to leave out); refused: why a run opens nothing (the app's desktop
 // with no terminal app), which it rejects with once recorded (none: each opens)
 export class FakeTerminals implements TerminalPort {
-  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } }[] = [];
+  runs: { key: string; name: string; command: string; place: Place; opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string } }[] = [];
   finds: { ancestors: number[]; onWindowHost: boolean }[] = [];
   handles: FakeTerminal[] = [];
   found: FakeTerminal | undefined;
@@ -50,7 +50,7 @@ export class FakeTerminals implements TerminalPort {
   }
 
   async run(key: string, name: string, command: string, place: Place,
-            opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle> {
+            opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string }): Promise<TerminalHandle> {
     this.runs.push({ key, name, command, place, opts });
     if (this.refused !== undefined) throw new Error(this.refused);
     const handle = new FakeTerminal();

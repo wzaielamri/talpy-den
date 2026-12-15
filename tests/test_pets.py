@@ -2421,7 +2421,7 @@ class NewChatTests(unittest.TestCase):
             self.assertNotIn(key, code)
         memo = chat[chat.index("  const steps = useMemo("):]
         memo = memo[:memo.index("\n  // ")]
-        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12]", memo)
+        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who]", memo)
         rows = (webview / "chat/ItemRow.tsx").read_text()   # (a row: drawn again only when its item or its view changed)
         self.assertNotRegex(rows, r"(?i)bookmark|ribbon")
         self.assertIn("ribbonCss(", chat)

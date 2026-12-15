@@ -5,7 +5,7 @@
 
 import { afterTurnWaits, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
 import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
-import type { AgentId, Capabilities } from "../agents";
+import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type Capabilities } from "../agents";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
@@ -361,6 +361,11 @@ export interface PaneChat {
   fresh?: NewChat | null;
   starting?: boolean; // your first message started it, and it isn't listed yet: "Starting…"
   menu: ChatMenuFacts; // what its ⋯ offers (its row's, chatMenuFacts; bare where no list shows it; a new chat's: nothing)
+  // another coding agent's chat (its row's): the agent, its name and its icon (data:image/svg+xml;base64,…, drawn only as
+  // an <img>), so its page says whose it is before its conversation is read; none for Claude's
+  agent?: AgentId;
+  agentName?: string;
+  agentIcon?: string | null;
 }
 
 export interface NewChat {
@@ -1238,7 +1243,7 @@ export function clipboardCode(code: string): string {
 // over only once it's idle there)
 export function routeHint(route: PaneChat["route"], hasProcess: boolean, kind: string, host: string, asks: ReplyAnswer = "", busy = false): string {
   const where = host ? ` (on ${hostLabel(host)})` : "";
-  if (asks) return REPLY_ANSWERS[asks].hint + where;
+  if (asks) return answerHint(asks) + where;
   switch (route) {
     case "tmux":
       return `Typed into its tmux pane.${where}`;
@@ -1751,8 +1756,11 @@ export function newChatHint(fresh: NewChat, starting: boolean): string {
 // "question" (one): they're your answer, in your own words; "decline"
 // (several): declined, with them. "": your reply goes as routeHint says
 export type ReplyAnswer = "" | "deny" | "plan" | "question" | "decline";
+// (another agent's permission, with a No of its own: your words go with that No, as a note; its forms and links are
+// answered in their own box)
 export function replyAnswers(chat: Pick<PaneChat, "where" | "permission"> | null | undefined): ReplyAnswer {
   const p = chat?.permission;
+  if (p?.answer === "acp") return !p.questions?.length && !!p.options?.some((o) => o.kind === "reject_once") ? "deny" : "";
   if (!p || chat.where !== "background" || (p.answer !== "hook" && p.answer !== "keys")) return "";
   const questions = p.questions ?? [];
   return questions.length > 1 ? "decline" : questions.length ? "question" : p.plan ? "plan" : "deny";
@@ -1764,6 +1772,10 @@ export const REPLY_ANSWERS: Record<Exclude<ReplyAnswer, "">, { send: string; hin
   question: { send: "Send as your answer", hint: "It's asking you a question: your message is your answer, in your own words." },
   decline: { send: "Decline with this note", hint: "It's asking you questions: your message declines them and goes to Claude with the No." },
 };
+// The line under the box while your reply answers what it asks (who: the agent whose chat it is)
+export function answerHint(asks: Exclude<ReplyAnswer, "">, who = CLAUDE_CODE.name): string {
+  return REPLY_ANSWERS[asks].hint.replace("Claude", who);
+}
 
 // A recent chat as a row the tab can show (it has no process: finished)
 export function recentAsRow(c: RecentChat): Pick<Session, "sessionId" | "chatId" | "profileDir" | "name" | "cwd" | "state" | "pid" | "kind"> & {
@@ -1810,10 +1822,10 @@ export const AGENT_REPORT = "Its report";
 export const AGENT_REPORT_TIP = "What it handed back to the main chat";
 export const AGENT_EARLIER = "Its earlier steps aren't shown here: its whole run has them.";
 export const AGENT_PLACEHOLDER = "Ask the main chat to pass this on…";
-export const AGENT_RELAY_NOTE = "Claude Code can't write to an agent from outside: the main chat passes your words on with SendMessage, which " +
-  "costs it a turn, and the agent sees them as the main chat's.";
+export const AGENT_RELAY_NOTE = "Claude Code can't write to a subagent from outside: the main chat passes your words on with SendMessage, which " +
+  "costs it a turn, and the subagent sees them as the main chat's.";
 export const AGENT_RELAY_WAITS = "The main chat asks you something: your words wait till its turn ends, never as the answer to what it asks, " +
-  "and may reach the agent only once it's done.";
+  "and may reach the subagent only once it's done.";
 export const AGENT_NOT_RUNNING = "It isn't running any more: a message would start it again as a new run";
 // (while the main chat asks something your words wait for its turn's end, where one message of yours waits per chat, a
 // new one taking the old one's place: they never take the place of a reply you queued)
@@ -1899,4 +1911,137 @@ export function agentAnswerOf(v: unknown): AgentConversation | null {
   return { ok: true, agentId: r.agentId, items: Array.isArray(r.items) ? r.items : [], more: r.more === true,
            agent: { description: str(a.description), name: str(a.name), type: str(a.type), model: str(a.model) || null, status,
                     activity: str(a.activity), finished: a.finished === true, started: ms(a.started), updated: ms(a.updated) } };
+}
+
+// ---------------------------------------------------------------- another coding agent's chat on the page
+
+// Whose chat a page shows: Claude Code's, or another coding agent's (an "acp:" profile): its name (what the page calls
+// the one who replies, "Gemini CLI"), its icon (a data:image/svg+xml;base64 URI, drawn only as an <img>; null: Talpy's
+// head) and what it can do (its conversation's, else its kind's): the page hides what it can't do, and Claude Code's own
+// parts (bookmarks, suggested replies, Recap, Rename, a Claude Code panel, its terminal) for another agent's
+export interface ChatAgent {
+  acp: boolean;
+  name: string;
+  icon: string | null;
+  can: Readonly<Capabilities>;
+}
+const CLAUDE_CHAT: ChatAgent = Object.freeze({ acp: false, name: CLAUDE_CODE.name, icon: null, can: CLAUDE_CODE.capabilities });
+export function chatAgentOf(chat: Pick<PaneChat, "profileDir" | "agent" | "agentName" | "agentIcon"> | null | undefined,
+                            conv?: Pick<Conversation, "agent" | "agentName" | "agentIcon" | "capabilities"> | null): ChatAgent {
+  const id = chat?.agent ?? conv?.agent ?? (chat?.profileDir as AgentId | undefined);
+  if (!isAcp(id)) return CLAUDE_CHAT;
+  return {
+    acp: true,
+    name: oneLineName(chat?.agentName || conv?.agentName || registryIdOf(id)),
+    icon: agentIconSrc(chat?.agentIcon ?? conv?.agentIcon ?? null),
+    can: conv?.capabilities ?? ACP_CAPABILITIES,
+  };
+}
+const oneLineName = (name: string) => name.replace(/[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, 60);
+// An agent's icon, only as the core gives it (a base64 SVG data URI, which an <img> draws without running anything in
+// it), else none
+export function agentIconSrc(icon: unknown): string | null {
+  return typeof icon === "string" && icon.length < 200_000 && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/.test(icon) ? icon : null;
+}
+
+// The tag under another agent's chat's name: whose chat it is (in place of where Claude runs it)
+export function agentTag(name: string): { tag: string; title: string } {
+  return { tag: name, title: `${name}'s chat: Talpy Den runs ${name} for it and shows its replies, steps and requests here.` };
+}
+
+// The line under the box of another agent's chat: where your message goes (busy: it works, so it waits for its turn's end)
+export function agentHint(name: string, host: string, busy: boolean): string {
+  const where = host ? ` (on ${hostLabel(host)})` : "";
+  return (busy ? `${name} is working: your message is sent when its turn ends.` : `Your message goes to ${name}.`) + where;
+}
+
+// Stop on another agent's working line: what it does now stops (its turn cancelled), the chat stays and takes your next
+// message
+export function agentStopOf(chat: Pick<PaneChat, "state" | "atWork"> | null | undefined, name: string): { can: boolean; title: string; elsewhere: string } {
+  return chat?.state === "working" && chat.atWork
+    ? { can: true, title: agentStopTitle(name), elsewhere: "" }
+    : { can: false, title: "", elsewhere: "" };
+}
+export function agentStopTitle(name: string): string {   // (its chat menu's Stop says the same)
+  return `Stop what ${name} is doing now: the chat stays and takes your next message.`;
+}
+
+// Another agent's chat settings as its pickers: a list for each "select" with choices, model first, then mode, then
+// thought_level, then the others in the agent's order; then a switch for each "boolean". Its labels are the agent's own
+// names. (Claude's own lists, CHAT_MODELS, CHAT_EFFORTS and CHAT_MODES, are for Claude's chats only)
+const PICKER_ORDER = ["model", "mode", "thought_level"];
+export function optionPickers(options: readonly ChatConfigOption[] | null | undefined): { selects: ChatConfigOption[]; toggles: ChatConfigOption[] } {
+  const all = Array.isArray(options) ? options : [];
+  const rank = (o: ChatConfigOption) => {
+    const at = PICKER_ORDER.indexOf(o.category ?? "");
+    return at < 0 ? PICKER_ORDER.length : at;
+  };
+  const selects = all.filter((o) => o.type === "select" && !!o.options?.length).map((o, i) => ({ o, i }))
+    .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o);
+  return { selects, toggles: all.filter((o) => o.type === "boolean") };
+}
+
+// Another agent's ask (answer "acp"): a button for each of its choices, in its order, by its names; a No (reject kinds)
+// looks as Deny does and takes a note. A link to open (its args' first line LINK_ARG), which has no No of its own, gets a
+// Deny (it's cancelled); a permission with none gets none, as the agent asks it
+export interface AskChoice {
+  id: string; // its option's id ("": the Deny a link gets: decision "deny")
+  label: string;
+  kind: NonNullable<PermissionAsk["options"]>[number]["kind"];
+  no: boolean;
+}
+export function askChoices(ask: Pick<PermissionAsk, "answer" | "options" | "questions" | "args"> | null | undefined): AskChoice[] {
+  if (!ask || ask.answer !== "acp" || ask.questions?.length) return [];
+  const choices = (ask.options ?? []).map((o): AskChoice => ({ id: o.id, label: o.label, kind: o.kind, no: o.kind.startsWith("reject") }));
+  const link = !!ask.args?.[0]?.startsWith(LINK_ARG);
+  return link && choices.length && !choices.some((c) => c.no) ? [...choices, { id: "", label: "Deny", kind: "reject_once", no: true }] : choices;
+}
+export const LINK_ARG = "Link: ";   // (a link ask's first line: agents/acp/status.ts permissionOf)
+// The choice a key picks: Enter and Alt+Y the first allow_once, Alt+A the first allow_always, Esc and Alt+N the first
+// reject_once; none when it has no such choice
+export function askChoiceFor(choices: readonly AskChoice[], key: "enter" | "allow" | "always" | "escape" | "deny"): AskChoice | null {
+  const kind = key === "always" ? "allow_always" : key === "escape" || key === "deny" ? "reject_once" : "allow_once";
+  return choices.find((c) => c.kind === kind) ?? null;
+}
+
+// Your words back in the box before what's in it (a message that didn't go, a note)
+export function boxWith(back: string, box: string): string {
+  return back + (box.trim() ? "\n" + box : "");
+}
+// The box once what it asked is answered (said: your reply that answered it, typed in the box or a chip's; note: the
+// ask's own note box's): answered, your reply leaves the box; answered but its note didn't go (warn), the box keeps it,
+// or has it back (a chip's, or the note box's); not answered, the box as it is
+export function boxAfterAnswer(box: string, said: string, note: string, r: { ok: boolean; warn?: boolean }): string {
+  const words = said.trim();
+  const has = !!words && box.trimStart().startsWith(words);
+  if (!r.ok) return box;
+  if (!r.warn) return has ? box.trimStart().slice(words.length).replace(/^\s+/, "") : box;
+  const back = words || note.trim();
+  return !back || has ? box : boxWith(back, box);
+}
+
+// Whether your words fit an agent's form field's pattern (its regular expression), said in plain words, else null.
+// Checked here only when it's cheap to (a pattern with no quantified group or backreference, at most three open-ended
+// repeats, words of at most 200 characters): an agent's pattern must never hang the page; the agent checks its own too
+export function formWrong(q: Pick<Question, "question" | "pattern">, words: string): string | null {
+  const pattern = q.pattern;
+  if (!pattern || !words || words.length > 200 || !patternCheap(pattern)) return null;
+  const re = regexOf(pattern, "u") ?? regexOf(pattern, "");
+  if (!re) return null;
+  return re.test(words) ? null : `"${q.question}" must match the pattern ${pattern}`;
+}
+function regexOf(pattern: string, flags: string): RegExp | null {
+  try {
+    return new RegExp(pattern, flags);
+  } catch {
+    return null;
+  }
+}
+function patternCheap(pattern: string): boolean {
+  if (pattern.length > 200 || /\\[1-9k]/.test(pattern)) return false;
+  // (escapes and character classes left out: what's left is groups and repeats)
+  const bare = pattern.replace(/\\./g, "a").replace(/\[(?:[^\]\\]|\\.)*\]/g, "a");
+  if (/\)(?:[*+?]|\{\d)/.test(bare)) return false;
+  const open = bare.match(/[*+]|\{\d+,\d*\}/g) ?? [];
+  return open.length <= 3;
 }

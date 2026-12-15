@@ -110,9 +110,10 @@ export class Terminals implements vscode.Disposable, TerminalPort {
   // then the chat's row doesn't say it runs, nor finds this terminal: a
   // second click would start it again next to the first); chatOnCheckedAt:
   // when that host's last check that answered started, as the click came (a
-  // key names the chat's host: a second click's is the first's)
+  // key names the chat's host: a second click's is the first's); agent: the
+  // coding agent it's for, its name before the terminal's ("Claude" without)
   async run(key: string, name: string, command: string, place: Place,
-            opts: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } = {}): Promise<TerminalHandle> {
+            opts: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string } = {}): Promise<TerminalHandle> {
     const existing = this.byKey.get(key);
     if (existing && !existing.exitStatus) {
       // just opened (its command may not have started yet, and a host's can't
@@ -133,7 +134,7 @@ export class Terminals implements vscode.Disposable, TerminalPort {
     // Ctrl+C belongs to Claude, not to the wrapper; the shell stays afterwards.
     const script = `trap : INT; ${line}; exec "\${SHELL:-/bin/sh}"`;
     const options: vscode.TerminalOptions = {
-      name: `Claude: ${name}`.slice(0, 48),
+      name: `${opts.agent || "Claude"}: ${name}`.slice(0, 48),
       iconPath: new vscode.ThemeIcon("sparkle"),
       shellPath: "/bin/sh",
       shellArgs: ["-c", script],

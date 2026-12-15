@@ -701,6 +701,12 @@ button.pane-ctx[aria-expanded="true"] {
   min-height: 22px;
 }
 
+/* another coding agent's group: its own icon before its name */
+.group-icon {
+  flex: none;
+  margin-right: 4px;
+}
+
 .group-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -6466,6 +6472,23 @@ button.pane-side-from:hover {
   border-radius: 2px;
   font: inherit;
   font-size: 0.9em;
+}
+
+/* another agent's switch among its settings (a select's look: the same size and colours) */
+.pane-option-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.9em;
+}
+
+.pane-option-switch > input {
+  margin: 0;
+}
+
+/* a form field's words that don't match what it asks for */
+.ask-wrong {
+  margin-top: 4px;
 }
 
 /* a new chat, before your first message */

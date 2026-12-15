@@ -55,7 +55,7 @@ export interface WireEditor { claudeCodeInstalled: boolean; localPanelConfigDir:
 // place one opened now shows in (PaneSurfaces.place)
 export interface WireChats extends ChatPlace { openLater: boolean }
 
-type RunOptions = { private?: boolean; chatOn?: string; chatOnCheckedAt?: number };
+type RunOptions = { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string };
 
 // Requests the core makes of a window
 export interface ToWindow {

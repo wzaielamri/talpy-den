@@ -32,9 +32,10 @@ export interface TerminalPort {
   // (a login); chatOn: the window's host a chat runs on (actions' open, openSystem, share and handOver: those
   // that run a chat's own command; the others pass none), with chatOnCheckedAt: when that host's last check that
   // answered started (Dashboard.hostCheckedAt; none yet: undefined), so the terminal counts as running the chat
-  // until a check lists it
+  // until a check lists it; agent: the coding agent's name it's for (VS Code names the terminal "Gemini CLI: …";
+  // none: "Claude: …")
   run(key: string, name: string, command: string, place: Place,
-      opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle>;
+      opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string }): Promise<TerminalHandle>;
   // A terminal of the window closed: by you, or its shell ended. Any of its terminals, also one it never gave
   // (VS Code: window.onDidCloseTerminal); a listener goes by the handles it holds and lets the others be (the core's
   // own: Actions, for a coding agent's sign-in in a terminal). A window across the connection forgets a handle it

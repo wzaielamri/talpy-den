@@ -2290,6 +2290,41 @@ test("an agent's chat: a No's note is sent, said when it waits, and back in the 
   }
 });
 
+// Your words back in a chat's box when its Talpy Chat isn't open and the place it opens in isn't made yet (VS Code's side
+// bar before its view is): they wait for it, and are in its box once it's there; a Claude chat's draft (a reply its
+// terminal takes no text for) too
+test("words back in a box whose Talpy Chat opens once its place is made: an agent's note, a Claude chat's draft", async () => {
+  const agents = new FakeAgents();
+  const { surfaces, panes, state } = setup();
+  panes.agents = () => agents.host;
+  const page = () => surfaces.opened.at(-1)!;
+  try {
+    agents.sendAnswer = { ok: false, queued: false, message: "Allow this command first" };
+    agents.view.asks = [askOf("a1", agents.key)];
+    surfaces.openLaterNeeded = true;
+    const r = await panes.answer(agentRef(agents), "deny", agentShown("a1"), "Use the staging database");
+    assert.equal(r.warn, true);
+    assert.equal(surfaces.opened.length, 0, "waits for its place");
+    surfaces.ready();
+    assert.equal(surfaces.opened.length, 1);
+    page().say({ type: "ready" });
+    await tick();
+    assert.deepEqual(page().of("putBack").map((b) => b.text), ["Use the staging database"]);
+    // (a Claude chat's)
+    const claude = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!;
+    surfaces.openLaterNeeded = true;
+    panes.draft(chatRefOf(claude), "Run the tests again");
+    assert.equal(surfaces.opened.length, 1, "waits for its place");
+    surfaces.ready();
+    assert.equal(surfaces.opened.length, 2);
+    page().say({ type: "ready" });
+    await tick();
+    assert.deepEqual(page().of("result").filter((m) => m.kind === "draft").map((m) => m.message), ["Run the tests again"]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // Your pictures to an agent: refused before any is read when the agent takes none, one is gone or too big, or all of
 // them together are
 test("an agent's chat: a picture gone, too big, too many together, or to an agent that takes none: refused, nothing sent", async () => {

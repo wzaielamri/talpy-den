@@ -383,7 +383,7 @@ describe("the strip under a chat's header", () => {
   test("the subagents' line counts them beside a task list, one row high, and unfolds them (no tag in the header: the line says it)", skip, async () => {
     await show("theme=dark&tasks=1&agents=1&wf=1");
     assert.equal(await page.locator(".pane-tasks:not(.pane-agents) .pane-tasks-now").innerText(), "2/4 · Running the parser tests");
-    assert.equal(await page.locator(".pane-agents .pane-tasks-now").innerText(), "Agents 2/4 · 2 running");
+    assert.equal(await page.locator(".pane-agents .pane-tasks-now").innerText(), "Subagents 2/4 · 2 running");
     assert.equal(await page.locator(".pane-tasks-sub").count(), 0, "no heading");
     assert.equal(await page.locator(".agents").count(), 0, "folded: no tree is made");
     // (one row high, as the tasks' line; its fold arrow where a workflow's is: to a tenth of a pixel, past layout's rounding)
@@ -418,7 +418,7 @@ describe("the strip under a chat's header", () => {
     assert.equal(await page.locator(agentsLine).getAttribute("aria-expanded"), "false");
   });
 
-  test("its subagents: the newest first, the running ones before; past the 5 newest, Show N earlier agents", skip, async () => {
+  test("its subagents: the newest first, the running ones before; past the 5 newest, Show N earlier subagents", skip, async () => {
     await show("theme=dark&agents=many");
     await page.locator(agentsLine).click();
     await page.locator(".pane-agents .agents").waitFor({ timeout: 3000 });
@@ -429,12 +429,12 @@ describe("the strip under a chat's header", () => {
     // (the 5 newest of the chat's own: the running one, with the one it started, and 4 that ended; nothing more is made)
     assert.equal(first.length, 2 + 4);
     const more = page.locator(".pane-agents .agents-earlier");
-    assert.equal(await more.innerText(), "Show 12 earlier agents");
+    assert.equal(await more.innerText(), "Show 12 earlier subagents");
     await more.click();
     assert.ok(await until(async () => (await descs()).length === 6 + 13, 3000), "the 12 earlier ones, one with the one it started");
     assert.deepEqual((await descs()).slice(6), ["Check module-12", "Check module-11", "Check module-10", "Check module-9", "Check module-8",
       "Check module-7", "Check module-6", "Read module-6's tests", "Check module-5", "Check module-4", "Check module-3", "Check module-2", "Check module-1"]);
-    assert.equal(await more.innerText(), "12 earlier agents");   // (over them, as a group of their own)
+    assert.equal(await more.innerText(), "12 earlier subagents");   // (over them, as a group of their own)
     assert.ok(await page.evaluate(() => {
       const [line, under] = [".pane-agents .agents-earlier-line", ".pane-agents .agents-earlier-line + .agent"].map((s) => document.querySelector(s)!);
       return under.getBoundingClientRect().left === line.getBoundingClientRect().left && parseFloat(getComputedStyle(under).paddingLeft) > parseFloat(getComputedStyle(line).paddingLeft);
@@ -571,6 +571,48 @@ describe("an agent's own chat", () => {
 // A chat Find a Chat found opens with its find bar on the words: at the match in the reply they were found in (its
 // key), read back to it when it's further back than what's shown; else, or when that message is gone, at the newest
 // match, with nothing said about it
+// Another coding agent's chat (?agent=acp:gemini: Gemini CLI's): its name and icon, its own pickers and choices, none of
+// Claude Code's own parts; its words drawn as text, never as HTML
+describe("another coding agent's chat", () => {
+  const listen = () => page.evaluate(() => {
+    (window as unknown as { posts: unknown[] }).posts = [];
+    addEventListener("harness-post", (e) => (window as unknown as { posts: unknown[] }).posts.push((e as CustomEvent).detail));
+  });
+  const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
+  const texts = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText.trim()));
+
+  test("its name, icon, pickers and choices; Enter allows once; none of Claude Code's own parts; its titles as text", skip, async () => {
+    await show("theme=dark&agent=acp:gemini");
+    await listen();
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    assert.equal(await page.locator(".pane-folder .tag").first().innerText(), "Gemini CLI");
+    assert.match(await page.locator(".chat-bar-agent").first().getAttribute("src") ?? "", /^data:image\/svg\+xml;base64,/);
+    // (its model and its mode, in that order, and its switch; none of Claude's lists)
+    assert.deepEqual(await page.locator("select.pane-option").evaluateAll((all) => all.map((e) => (e as HTMLSelectElement).getAttribute("aria-label"))),
+                     ["Model", "Approval mode"]);
+    assert.equal(await page.locator(".pane-option-switch input[type=checkbox]").count(), 1);
+    const shown = await page.locator("select.pane-option option").evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText));
+    assert.ok(!shown.some((t) => /Opus|Sonnet|Manual/.test(t)), shown.join(", "));
+    // (its four choices in its order, its Nos asking a note first; Enter, outside the box, its first allow_once)
+    assert.deepEqual(await texts(".ask-choices button"), ["Allow once", "Always allow npm", "Reject…", "Always reject…"]);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Enter");
+    await until(async () => (await posted("answer")).length === 1, 3000);
+    const [answer] = (await posted("answer")) as unknown as { decision: string; answers: Record<string, string[]> }[];
+    assert.deepEqual([answer.decision, answer.answers], ["pick", { option: ["proceed_once"] }]);
+    // (none of Claude Code's own: side questions, Remote Control, its panel)
+    assert.equal(await page.locator(".pane-tabs-side").count(), 0);
+    // (a pick of its own goes to it)
+    await page.locator("select.pane-option").first().selectOption("gemini-3-flash");
+    await until(async () => (await posted("setOption")).length === 1, 3000);
+    assert.deepEqual((await posted("setOption")).map((m) => [(m as unknown as { id: string }).id, (m as unknown as { value: string }).value]), [["model", "gemini-3-flash"]]);
+    // (a step titled with HTML: its words, no picture made of them)
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Steps" }).click();
+    await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("<img src=x onerror=alert(1)>"), 5000);
+    assert.equal(await page.locator('img[src="x"]').count(), 0);
+  });
+});
+
 describe("a chat Find a Chat found", () => {
   const say = (m: unknown) => page.evaluate((x) => window.postMessage(x, "*"), m);
   const listen = () => page.evaluate(() => {

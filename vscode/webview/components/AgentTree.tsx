@@ -78,7 +78,7 @@ function AgentDetail({ agent: a, now, host, onOpenRun }: { agent: Agent; now: nu
 // (opened: by agentDetailKey) and open an agent's whole run (onOpenRun). There
 // (earlier) it lists them as agentsListed does: on each level the newest first,
 // the running ones before; past the 5 newest (the running ones counted, never
-// hidden), a "Show N earlier agents" line, which shows the others under it,
+// hidden), a "Show N earlier subagents" line, which shows the others under it,
 // indented, as a group of their own (kept in opened, by agentsEarlierKey), made
 // only then; an agent that started others has a fold arrow before it, which
 // folds them up under it (agentKidsFoldedKey). A workflow's phase gives its
@@ -96,16 +96,16 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
     <ul class="agents" aria-label="Subagents">
       {lines.map((line) => {
         if ("earlier" in line) {
-          // (a level's earlier ones: "Show N earlier agents", then, open, "N earlier agents" over them)
+          // (a level's earlier ones: "Show N earlier subagents", then, open, "N earlier subagents" over them)
           const key = agentsEarlierKey(rowKey, line.parent);
-          const words = line.open ? plural(line.earlier, "1 earlier agent", "%1 earlier agents") : `Show ${plural(line.earlier, "1 earlier agent", "%1 earlier agents")}`;
+          const words = line.open ? plural(line.earlier, "1 earlier subagent", "%1 earlier subagents") : `Show ${plural(line.earlier, "1 earlier subagent", "%1 earlier subagents")}`;
           const of = line.parent ? tree.find((a) => a.id === line.parent) : undefined;   // (whose they are, for a screen reader)
           return (
             <li key={`${line.parent ?? ""}:earlier`} class="agents-earlier-line" style={indent(line.indent)}>
               <button type="button" class="agents-earlier" aria-expanded={line.open} onClick={() => onToggle(key)}
                 aria-label={of ? `${words}, started by ${of.description || of.type}` : undefined}
                 title={line.open ? "Fold them up again"
-                  : `${line.parent ? "The agents it started" : "The subagents of this chat"} that ended before these, each with the ones it started`}>
+                  : `${line.parent ? "The subagents it started" : "The subagents of this chat"} that ended before these, each with the ones it started`}>
                 <Icon name={I.folded} class={"chevron" + (line.open ? " open" : "")} />
                 {words}
               </button>
@@ -123,8 +123,8 @@ export function AgentTree({ tree, now, rowKey, host, opened, onToggle, onOpenRun
             {line.kids ? (
               // (the ones it started: shown under it until folded up here)
               <button type="button" class="agent-twisty" aria-expanded={!line.folded} onClick={() => onToggle(agentKidsFoldedKey(rowKey, a.id))}
-                title={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the agent it started", "the %1 agents it started")}`}
-                aria-label={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the agent it started", "the %1 agents it started")}: ${title}`}>
+                title={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the subagent it started", "the %1 subagents it started")}`}
+                aria-label={`${line.folded ? "Show" : "Fold up"} ${plural(line.kids, "the subagent it started", "the %1 subagents it started")}: ${title}`}>
                 <Icon name={I.folded} class={"chevron" + (line.folded ? "" : " open")} />
               </button>
             ) : (

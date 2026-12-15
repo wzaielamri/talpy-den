@@ -11,7 +11,7 @@ With a task list, a muted "Subagents" heading sits over the subagents' tree
 whenever it is shown, so it doesn't look like part of the task line or list.
 
 VS Code and the app: a line each, one under the other: its tasks', its
-workflows', then its subagents' own ("Agents 1/3 · …"), each only when it has
+workflows', then its subagents' own ("Subagents 1/3 · …"), each only when it has
 them; a line unfolds what it says, the header's Agents tag the subagents' line.
 
 Hidden without any; what's unfolded is made only then, so the window opens as
@@ -126,7 +126,7 @@ class VsCodeStripTests(unittest.TestCase):
         header = CHAT[CHAT.index("{chat?.tasks ? (\n        <TaskStrip"):CHAT.index('<div class="pane-tabs"')]
         self.assertLess(header.index("<TaskStrip key={chat.chatId}"), header.index("<WorkflowStrip key={chat.chatId}"))
         self.assertLess(header.index("<WorkflowStrip key={chat.chatId}"), header.index("<AgentStrip key={chat.chatId}"))
-        self.assertIn("{chat?.agents && chat.agents.total > 0 ? (", header)   # (a new chat: its details folded again)
+        self.assertIn("{can.subagents && chat?.agents && chat.agents.total > 0 ? (", header)   # (a new chat: its details folded again)
         self.assertIn("stripOf.chatId === chat.chatId ? stripOf", CHAT)   # (and the strip itself)
         strip = self.strip()
         tasks = strip[:strip.index("// Its subagents, after its tasks")]
@@ -139,7 +139,7 @@ class VsCodeStripTests(unittest.TestCase):
         agents = strip[strip.index("function AgentStrip("):strip.index("function WorkflowStrip(")]
         self.assertIn('<div class="pane-tasks pane-agents">', agents)
         self.assertIn("const doing = agentsNow(agents);", agents)
-        self.assertIn("const line = `Agents ${agents.done}/${agents.total} · ${doing.what}`;", agents)
+        self.assertIn("const line = `Subagents ${agents.done}/${agents.total} · ${doing.what}`;", agents)
         self.assertIn('<span class="pane-tasks-doing">▸ {doing.doing}</span>', agents)
         self.assertIn("I.folded", agents)
         self.assertRegex(agents, re.compile(r"\{open \? \(\s*<div class=\"pane-tasks-list\">\s*<AgentTree tree=\{agents\.tree\} earlier", re.S))
@@ -173,7 +173,7 @@ class VsCodeStripTests(unittest.TestCase):
         for name, (text, order) in marks.items():
             at = [text.index(m) for m in order]
             self.assertEqual(at, sorted(at), name)
-        self.assertLess(row.index("<SharedTag shared={s.shared}"), row.index("text={`Agents ${agents.done}"))   # (the first click)
+        self.assertLess(row.index("<SharedTag shared={s.shared}"), row.index("text={`Subagents ${agents.done}"))   # (the first click)
         # (a fork of a shared chat says so on both)
         self.assertIn('text={shared.forkOf ? "Shared copy" : "Shared"}', (ROOT / "vscode/webview/components/Tag.tsx").read_text())
 
@@ -184,14 +184,14 @@ class VsCodeStripTests(unittest.TestCase):
         agents = self.strip()[self.strip().index("function AgentStrip("):]
         self.assertIn("const tip = `Subagents: ${agents.done} done, ${agents.running} running, ${agents.stopped} stopped", agents)
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
-        self.assertIn("Agents ", row)
+        self.assertIn("Subagents ", row)
 
     def test_a_dashboard_row_shows_its_workflows_then_its_subagents(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()
         self.assertLess(row.index("{showWorkflows && s.workflows ? ("), row.index("{showAgents && agents ? ("))
 
     # (the row's tree and Talpy Chat's list them by one rule, agentsListed: on each level the newest first, the running
-    # ones before, "Show N earlier agents" past the 5 newest (the running ones counted, never hidden), an agent's own
+    # ones before, "Show N earlier subagents" past the 5 newest (the running ones counted, never hidden), an agent's own
     # under it until folded, kept with what's unfolded; vscode/test/agentRun.test.ts)
     def test_the_row_and_the_strip_list_them_by_one_rule(self):
         row = (ROOT / "vscode/webview/components/SessionRow.tsx").read_text()

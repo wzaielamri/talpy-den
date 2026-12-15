@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import {
+  agentNameOf,
   changesTag,
   changesTitle,
   claudeCodeHere,
@@ -32,7 +33,8 @@ import {
   usageLevel,
   workflowTag,
 } from "../../../core/src/shared/model";
-import { attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewSeen, shownAsk, whereTag } from "../../../core/src/shared/pane";
+import { agentTag, attachedTag, chatWhere, remoteControlPage, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, reviewSeen, shownAsk, whereTag } from "../../../core/src/shared/pane";
+import { isAcp } from "../../../core/src/agents";
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
@@ -113,7 +115,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const showWorkflows = !!workflows && !!ui.workflows[rowKey];
   // where it runs, in the chat tab's words (whereTag)
   // (Talpy Chat, for one listed because it has it open: Claude doesn't run it, model.ts openRows)
-  const where = s.notRunning ? NOT_RUNNING_WHERE : whereTag(chatWhere(s, false), s.terminalApp ?? "");
+  // (another coding agent's chat: whose it is, as Talpy Chat's header says; it opens there only)
+  const agent = isAcp(s.agent) ? agentNameOf(s) : "";
+  const where = s.notRunning ? NOT_RUNNING_WHERE : agent ? agentTag(agent) : whereTag(chatWhere(s, false), s.terminalApp ?? "");
   const line = peekLine(s, liveMatch(s, useLiveView(s.sessionId, !host && !!s.pid)));
   const canPeek = hasPeek(s);
   const showPeek = canPeek && !!ui.peek[rowKey];
@@ -165,7 +169,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           <button
             type="button"
             class="link session-name"
-            title={paneFirst ? (s.notRunning ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
+            title={paneFirst || agent ? (s.notRunning ? "Show this chat in Talpy Chat, where it's open" : "Open this chat in Talpy Chat: its conversation as it goes, a box to reply, and what it changed")
               : openHint(s, host, reopenInCode, inTalpy)}
             onClick={() => post({ type: "open", chat })}
           >
@@ -207,7 +211,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           {kept ? <KeptTag kept={kept} onOff={() => post({ type: "keepGoing", chat, on: false })} /> : null}
           {agents ? (
             <Tag
-              text={`Agents ${agents.done}/${agents.total}`}
+              text={`Subagents ${agents.done}/${agents.total}`}
               active={agents.running > 0}
               pressed={showAgents}
               title={`Subagents: ${agents.done} done, ${agents.running} running, ${agents.stopped} stopped${agents.failed ? `, ${agents.failed} failed` : ""}. Click to ${showAgents ? "hide" : "show"} what each one is doing.`}
@@ -356,7 +360,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
         ) : null}
 
         {s.state === "waiting" && s.permission && !s.held ? (
-          <AskBox ask={s.permission} max={6} compact
+          <AskBox ask={s.permission} max={6} compact who={agentNameOf(s)}
             onAnswer={(decision, note, answers) => post({ type: "answerPermission", chat, decision, note, answers, shown: shownAsk(s.permission) })}
             onWholePlan={() => post({ type: "openPane", chat, tab: "chat" })} />
         ) : null}

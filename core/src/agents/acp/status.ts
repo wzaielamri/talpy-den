@@ -13,7 +13,8 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, acpId, type AcpAgentId } from "../../agents";
 import { shortLine, showControls } from "../../shared/model";
-import type { Group, PermissionAsk, RecentChat, Session } from "../../shared/types";
+import { LINK_ARG } from "../../shared/pane";
+import type { Group, PermissionAsk, RecentChat, Session, TaskProgress } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
@@ -117,10 +118,24 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     model: modelOf(st),
     costUsd: st.usage?.cost?.currency === "USD" && Number.isFinite(st.usage.cost.amount) ? st.usage.cost.amount : null,
     agents: null,
+    tasks: tasksOf(st),
     shared: null,
     jobId: null,
     jobSessionId: null,
     permission: state === "waiting" && ask ? permissionOf(ask) : null,
+  };
+}
+
+/** Its plan as a chat's tasks (Claude's task list has the same): each entry one line, how many are done, the one it's
+ * on; null without a plan */
+function tasksOf(st: State): TaskProgress | null {
+  if (!st.plan.length) return null;
+  const items = st.plan.map((e) => ({ subject: rowText(e.content), status: e.status }));
+  return {
+    done: items.filter((e) => e.status === "completed").length,
+    total: items.length,
+    current: items.find((e) => e.status === "in_progress")?.subject ?? "",
+    items,
   };
 }
 
@@ -179,7 +194,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     command: ask.command ? ask.command.split("\n").map(showControls).join("\n") : "",
     file: "",
     diff: ask.diff.slice(),
-    ...(ask.url ? { args: [`Link: ${showControls(ask.url)}`] } : {}),
+    ...(ask.url ? { args: [`${LINK_ARG}${showControls(ask.url)}`] } : {}),
     always: "",
     ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),
     request: ask.id,

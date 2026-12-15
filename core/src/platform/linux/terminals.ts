@@ -70,7 +70,7 @@ export class DesktopTerminals implements TerminalPort, Disposable {
   // click came). Rejects with jump.py's message when none opened (no terminal app). (private: VS Code's terminal
   // list, which the desktop doesn't keep)
   run(key: string, name: string, command: string, place: Place,
-      opts: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number } = {}): Promise<TerminalHandle> {
+      opts: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string } = {}): Promise<TerminalHandle> {
     const now = Date.now();
     for (const [k, r] of this.recent) if (now - r.at >= (r.chatOn ? UNLISTED_MS : JUST_STARTED_MS)) this.recent.delete(k);
     const just = this.recent.get(key);

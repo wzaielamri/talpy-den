@@ -86,3 +86,15 @@ test("words of a format: an email address, a web address, a date, a date and tim
     content: { email: "a@example.com", site: "https://example.com/x", day: "2026-12-15", at: "2026-12-15T10:30:00Z" },
   });
 });
+
+// A field's pattern goes with its question, for the page to check your words against before they're sent (the agent
+// checks its own too); a choice's, or one that isn't a string, doesn't
+test("a field's pattern goes with its question; none for a choice or one that isn't words", () => {
+  const f = form({
+    ticket: { type: "string", title: "Ticket", pattern: "^[A-Z]+-\\d+$" },
+    branch: { type: "string", title: "Branch", pattern: 42 },
+    size: { type: "string", title: "Size", enum: ["s", "m"], pattern: "^s$" },
+  });
+  assert.deepEqual(f.questions.map((q) => q.pattern), ["^[A-Z]+-\\d+$", undefined, undefined]);
+  assert.equal(form({ long: { type: "string", pattern: "a".repeat(5000) } }).questions[0].pattern, undefined, "too long: only the agent checks it");
+});

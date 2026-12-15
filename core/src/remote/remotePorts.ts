@@ -89,7 +89,7 @@ class RemoteTerminals implements TerminalPort, Disposable {
   }
 
   async run(key: string, name: string, command: string, place: Place,
-            opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number }): Promise<TerminalHandle> {
+            opts?: { private?: boolean; chatOn?: string; chatOnCheckedAt?: number; agent?: string }): Promise<TerminalHandle> {
     return this.handleOf(await call(this.conn, "terminals.run", { key, name, command, place, opts }));
   }
 

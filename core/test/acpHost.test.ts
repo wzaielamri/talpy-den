@@ -599,6 +599,40 @@ test("a chat closed with messages waiting: handed back, kept till taken; opened 
   assert.deepEqual(prompts(w), ["first", "third"]);
 });
 
+// A chat closed with a message handed back, opened again, and its open failing: the message is kept for its box, given
+// back once; closed again while that open is on its way, and taken meanwhile: never given back a second time
+test("a chat whose open fails keeps what it had back, to take once; closed during that open, never twice", async () => {
+  const w = scenario({ close: true, loadSession: true, loadDelayMs: 300, turns: [[{ waitCancel: true }], [{ waitCancel: true }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const sessionId = chatOf(h, key).state.sessionId;
+  const loads = () => recordOf(w.record).got.filter((m) => m.method === "session/load").length;
+  const queuedThenClosed = async (text: string) => {
+    await h.send(key, text === "second" ? "first" : "third");
+    await until(() => stateOf(h, key) === "working");
+    assert.equal((await h.send(key, text)).queued, true);
+    await h.close(key);
+  };
+  await queuedThenClosed("second");
+  // (opened again, its agent ending during the open: what it had back stays, to take once)
+  let opening = h.open(HERE, GEMINI, sessionId, root, launchOf(w));
+  await until(() => loads() === 1);
+  process.kill(recordOf(w.record).pids[0], "SIGKILL");
+  assert.equal((await opening).ok, false);
+  assert.deepEqual(h.takeBack(key), ["second"]);
+  assert.deepEqual(h.takeBack(key), [], "taken once");
+  // (again, closed while it opens, and taken meanwhile: its failed open gives nothing back again)
+  assert.equal((await h.open(HERE, GEMINI, sessionId, root, launchOf(w))).ok, true);
+  await queuedThenClosed("fourth");
+  opening = h.open(HERE, GEMINI, sessionId, root, launchOf(w));
+  await until(() => loads() === 3);
+  await h.close(key);
+  assert.deepEqual(h.takeBack(key), ["fourth"]);
+  process.kill(recordOf(w.record).pids.at(-1)!, "SIGKILL");
+  assert.equal((await opening).ok, false);
+  assert.deepEqual(h.takeBack(key), [], "never twice");
+});
+
 test("a chat's settings and mode go to the agent; closing it closes its session and it leaves the list", async () => {
   const configOptions = [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "fast", options: [{ value: "fast", name: "Fast" }, { value: "deep", name: "Deep" }] }];
   const modes = { currentModeId: "ask", availableModes: [{ id: "ask", name: "Ask" }, { id: "code", name: "Code" }] };

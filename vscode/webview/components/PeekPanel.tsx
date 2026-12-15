@@ -1,4 +1,4 @@
-import { hostLabel, plural, recapText, recapTitle } from "../../../core/src/shared/model";
+import { agentNameOf, hostLabel, plural, recapText, recapTitle } from "../../../core/src/shared/model";
 import { TaskList } from "./TaskList";
 import type { ChatRef, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -30,7 +30,7 @@ export function PeekPanel({ session: s, host, chat }: { session: Session; host?:
       ) : null}
       {peek?.reply ? (
         <div class="peek-msg">
-          <span class="peek-who">Claude</span>
+          <span class="peek-who">{agentNameOf(s)}</span>
           <div class="peek-text peek-reply">{peek.reply}</div>
         </div>
       ) : null}

@@ -507,7 +507,7 @@ test("a terminal's sign-in asks first, showing the command (escaped) and the var
   t.fake.answer.message = () => "Run";
   assert.deepEqual(await t.actions.agentSignIn(GEMINI, "tty"), { ok: true, message: "" });
   const shown = TERMINAL.kind === "terminal" ? TERMINAL.shown : "";
-  assert.deepEqual(t.terminals.runs, [{ key: `agent-sign-in||${GEMINI}|tty`, name: "sign in to Gemini CLI", command: `${shown} && exit`, place: { kind: "local" }, opts: { private: true } }]);
+  assert.deepEqual(t.terminals.runs, [{ key: `agent-sign-in||${GEMINI}|tty`, name: "sign in", command: `${shown} && exit`, place: { kind: "local" }, opts: { private: true, agent: "Gemini CLI" } }]);   // (VS Code's: "Gemini CLI: sign in")
   // its processes end as it opens (what started before holds the sign-in as it was), and again as it closes
   assert.deepEqual(t.signIns.map((s) => [s.machine, s.agent, s.a.methodId]), [[HERE, GEMINI, "tty"]]);
   t.terminals.close(t.terminals.handles[0]);

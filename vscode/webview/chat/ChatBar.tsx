@@ -41,14 +41,17 @@ export function hostTip(host: string, trouble: string): string {
 // What it says of its chat: Talpy Chat's icon, its name (the page's heading), its state (tone: its row's colour class,
 // stateClass; short: its words without the time, where the bar is narrow), the machine it runs on (trouble: its watcher
 // can't reach it). legacy: the classes each place had before (the tile's frame's, the page's header's), kept beside
+// (icon: another coding agent's chat's, its own icon in Talpy's head's place: a data:image/svg+xml;base64 URI, drawn
+// only as an <img>, never as markup)
 export function BarTitle(p: { name: string; state: string; short?: string; tone: string; host?: string; trouble?: string; heading?: boolean;
-                              legacy: "area-frame" | "pane" }): JSX.Element {
+                              legacy: "area-frame" | "pane"; icon?: string | null }): JSX.Element {
   const tile = p.legacy === "area-frame";
   const name = `chat-bar-name ${tile ? "area-frame-name" : "pane-name"}`;
   const short = p.short && p.short !== p.state ? p.short : "";
+  const icon = "chat-bar-icon" + (tile ? " area-frame-icon" : "");
   return (
     <>
-      <TalpyChatLogo class={"chat-bar-icon" + (tile ? " area-frame-icon" : "")} />
+      {p.icon ? <img class={"icon chat-bar-agent " + icon} src={p.icon} width={16} height={16} alt="" aria-hidden="true" /> : <TalpyChatLogo class={icon} />}
       {p.heading ? <h2 class={name} title={p.name}>{p.name}</h2> : <span class={name} title={p.name}>{p.name}</span>}
       {p.state ? (
         <span class={`chat-bar-state ${tile ? "area-frame-state" : "pane-state"} ${p.tone}`} title={p.state}>

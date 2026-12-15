@@ -24,6 +24,7 @@ import { ChatRead } from "./chatRead";
 import type { ChatReader, ReadPlace } from "./chatReader";
 import { isAcp, type AgentId } from "./agents";
 import type { AcpHost } from "./agents/acp/host";
+import { agentInfo } from "./agents/info";
 import type { Backend } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
 import { wordsFor } from "./clientWords";
@@ -563,8 +564,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // Your words back in the chat's Talpy Chat, before what's typed there, with why: the one open, else opened for them
+  // (once its place is made, where that waits: VS Code's side bar view not made yet)
   private draftBack(chat: ChatRef, text: string, message: string): void {
     const key = this.keyOf(chat);
+    if (!this.panesOf(key).length && this.surfaces.openLater(() => this.draftBack(chat, text, message))) return;
     if (!this.panesOf(key).length) this.open(chat, "chat");
     this.panesOf(key)[0]?.putBack(text, message);
   }
@@ -638,10 +641,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
   }
 
-  // The chat's tab, open with text as its unsent reply
+  // The chat's tab, open with text as its unsent reply (once its place is made, where that waits, as open)
   draft(chat: ChatRef, text: string): void {
+    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
+    if (!this.panes.has(key) && this.surfaces.openLater(() => this.draft(chat, text))) return;
     this.open(chat, "chat");
-    this.panes.get(paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId))?.draft(text);
+    this.panes.get(key)?.draft(text);
   }
 
   // Your message to a chat: typed into this window's terminal it runs in, or
@@ -1394,6 +1399,8 @@ class Pane implements Disposable, ReadPlace {
                             ...(this.fresh.options ?? { model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode() }) } : null,
       starting,
       menu: this.menuOf(state, session, recent),
+      // (another agent's: which, its name and icon, for the page to say and draw)
+      ...(this.agentChat ? this.agentOf(session) : {}),
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
@@ -1453,6 +1460,12 @@ class Pane implements Disposable, ReadPlace {
   // (another coding agent's chat: no pane.py, no Claude backups or host watcher for it; its driver drives it)
   private get agentChat(): boolean {
     return isAgentChat(this.chat);
+  }
+
+  // Another agent's chat: its agent, name and icon, as its row says them (else the registry's)
+  private agentOf(session: Session | undefined): Pick<PaneChat, "agent" | "agentName" | "agentIcon"> {
+    const info = agentInfo((session?.agent ?? this.chat.profileDir) as AgentId);
+    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon };
   }
 
   // Its chat's row now: of its own agent (a claude-acp chat has the id of the Claude chat it is: findPaneRow)

@@ -11,6 +11,8 @@
 - Talpy Chat sends to another agent's chat: your messages and pictures (one sent while it works waits for its turn,
   and Cancel puts it back in the box), its own `/` commands, Stop and your answers to what it asks; a notification's
   Reply… sends there too.
+- Talpy Chat works with other agents: their replies, steps, diffs, plans, / commands, model and mode pickers, and their
+  permission prompts with their own choices.
 
 ## 1.32.0
 

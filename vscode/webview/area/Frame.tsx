@@ -27,7 +27,7 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AreaTile } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
-import type { PaneChat } from "../../../core/src/shared/pane";
+import { chatAgentOf, type PaneChat } from "../../../core/src/shared/pane";
 import { BAR_KEYS, BAR_TOOLS, barColor, BarTitle, barSlot } from "../chat/ChatBar";
 import { ChatMenuButton, chatMenuOn } from "../components/ChatMenu";
 import type { MenuEntry } from "../components/ContextMenu";
@@ -108,7 +108,8 @@ export function Frame(p: {
           if (into && !into.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.(); // (no view yet: out of the other tile)
         }}
         onDblClick={(e) => onFrame(e) && p.onExpand()}>
-        <BarTitle name={name} state={said} short={chat?.stateShort} tone={tone} host={chat?.host || undefined} trouble={chat?.watchTrouble || ""} legacy="area-frame" />
+        <BarTitle name={name} state={said} short={chat?.stateShort} tone={tone} host={chat?.host || undefined} trouble={chat?.watchTrouble || ""} legacy="area-frame"
+          icon={chatAgentOf(chat).icon} />
         <div class="area-frame-actions chat-bar-actions" role="toolbar" aria-label={name} ref={bar.ref} {...bar.props}>
           {p.lead}
           <span class={BAR_TOOLS} ref={tools} />

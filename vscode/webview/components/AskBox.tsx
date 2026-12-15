@@ -1,9 +1,12 @@
 // What a chat waiting for a permission asks, with Allow once / Always allow /
 // Deny (with a note), or Claude's questions to answer: in its row and in its
-// chat tab (a change it asks for as CodeView.tsx draws it).
+// chat tab (a change it asks for as CodeView.tsx draws it). Another coding
+// agent's: a button for each of its own choices, in its order, by its names
+// (its Nos as Deny, with a note), and its form's questions as Claude's are.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Answers, Decision, PermissionAsk, Question } from "../../../core/src/shared/types";
+import { askChoiceFor, askChoices, formWrong, type AskChoice } from "../../../core/src/shared/pane";
+import { ACP_OPTION, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { Diff } from "./CodeView";
@@ -28,11 +31,15 @@ const ARG_ROWS = 3;
 
 // What a waiting chat asks, with Allow once / Always allow / Deny (a note);
 // Claude's questions: each with its options, Send answers / Decline (a note)
-export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, max = 12, compact = false, pressed = null, keyed }: {
+export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
   ask: PermissionAsk;
   // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow once / Always allow / Deny… (a plan: Approve /
-  // Approve, accept edits / Keep planning…; questions: Decline…); keyed: a button's tooltip with its key)
-  pressed?: { key: "allow" | "always" | "deny"; at: number } | null;
+  // Approve, accept edits / Keep planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
+  // ask: Enter, its first allow_once; Esc, its first reject_once, at once)
+  pressed?: { key: "allow" | "always" | "deny" | "enter" | "escape"; at: number } | null;
+  who?: string; // whose chat it is: Claude, or another agent's name
+  // (Talpy Chat's tab: what came of the last answer; a No's note stays in its box till one went. None: it goes at once)
+  answered?: { at: number; ok: boolean } | null;
   keyed?: (title: string, id: string) => string;
   onTerminal?: () => void; // (a background chat's, in its tab: where it can't be answered here, a terminal on it, claude attach)
   onWholePlan?: () => void; // (a row: the chat's tab shows all of it)
@@ -68,29 +75,55 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
   const [note, setNote] = useState("");
   const noteBox = useRef<HTMLInputElement>(null);
   const tip = (title: string, id: string) => (keyed ? keyed(title, id) : title);
-  const canAnswer = ask.answer === "hook" || ask.answer === "keys";
+  const canAnswer = ask.answer === "hook" || ask.answer === "keys" || ask.answer === "acp";
   const questions = ask.questions ?? [];
   const plan = ask.plan ?? null;
   const args = ask.args ?? [];
-  const title = plan ? "Claude has a plan, ready to start:" : questions.length
-    ? questions.length > 1 ? `Claude asks you ${questions.length} questions:` : "Claude asks you:"
-    : ask.command ? "Claude asks to run:" : ask.file ? `Claude asks to change ${ask.file}:` : `Claude asks: ${ask.line}`;
+  // (another agent's: its own choices, and the No a note goes with)
+  const choices = askChoices(ask);
+  const [noFor, setNoFor] = useState<{ k: string; c: AskChoice | null }>({ k: "", c: null });
+  const no = choices.length ? ((noFor.k === k ? noFor.c : null) ?? askChoiceFor(choices, "deny") ?? choices.find((c) => c.no) ?? null) : null;
+  const pick = (c: AskChoice, words = "") => (c.id ? onAnswer("pick", words, { [ACP_OPTION]: [c.id] }) : onAnswer("deny", words));
+  const title = plan ? `${who} has a plan, ready to start:` : questions.length
+    ? questions.length > 1 ? `${who} asks you ${questions.length} questions:` : `${who} asks you:`
+    : ask.command ? `${who} asks to run:` : ask.file ? `${who} asks to change ${ask.file}:` : `${who} asks: ${ask.line}`;
+  const noteFor = (c: AskChoice | null) => {
+    setNoFor({ k, c });
+    setDenying(true);
+    requestAnimationFrame(() => noteBox.current?.focus());
+  };
   // A key, as its button's click (none while the buttons wait, or where that button doesn't show)
   useEffect(() => {
     if (!pressed || off || !canAnswer || denying) return;
-    if (pressed.key === "deny") {
-      setDenying(true);
-      requestAnimationFrame(() => noteBox.current?.focus());
-    } else if (plan) onAnswer(pressed.key === "always" ? "approve-edits" : "approve", "");
+    if (choices.length) {
+      const c = askChoiceFor(choices, pressed.key);
+      if (!c) return;
+      if (pressed.key === "deny") noteFor(c);
+      else pick(c);
+    } else if (pressed.key === "enter" || pressed.key === "escape") return;
+    else if (pressed.key === "deny") noteFor(null);
+    else if (plan) onAnswer(pressed.key === "always" ? "approve-edits" : "approve", "");
     else if (questions.length) return;
     else if (pressed.key === "allow") onAnswer("allow", "");
     else if (ask.always) onAnswer("always", "");
   }, [pressed?.at]);
-  const deny = () => {
-    if (off) return;
-    onAnswer(plan ? "keep" : "deny", note);
+  // (its note stays till its answer went: one that didn't can be sent again)
+  const noteOut = useRef(false);
+  const noteGone = () => {
+    noteOut.current = false;
     setDenying(false);
     setNote("");
+  };
+  useEffect(() => {
+    if (answered && noteOut.current && answered.ok) noteGone();
+    else if (answered) noteOut.current = false;
+  }, [answered?.at]);
+  const deny = () => {
+    if (off) return;
+    if (no) pick(no, note);
+    else onAnswer(plan ? "keep" : "deny", note);
+    if (answered === undefined) noteGone();
+    else noteOut.current = true;
   };
   return (
     <div class="ask-box">
@@ -132,11 +165,22 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
           buttons={canAnswer && !denying}
           compact={compact}
           onSend={(answers) => onAnswer("answer", "", answers)}
-          onDecline={() => setDenying(true)}
+          onDecline={() => noteFor(null)}
           sendKey={pressed && pressed.key === "allow" && !off && canAnswer && !denying ? pressed.at : 0}
         />
       ) : null}
-      {canAnswer && !denying && !questions.length && !plan ? (
+      {canAnswer && !denying && choices.length ? (
+        <div class="ask-buttons ask-choices">
+          {choices.map((c) => (
+            <button key={c.id || "deny"} type="button" class="btn secondary" disabled={off} data-option={c.id} onClick={() => (c.no ? noteFor(c) : pick(c))}
+              title={keyed ? tip(choiceTip(c), choiceKey(choices, c)) : undefined}>
+              <Icon name={c.no ? I.deny : c.kind === "allow_always" ? I.always : I.allow} tone={c.no ? T.deny : c.kind === "allow_always" ? T.always : T.allow} />
+              {c.no ? `${c.label}…` : c.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {canAnswer && !denying && !questions.length && !plan && !choices.length ? (
         <div class="ask-buttons">
           <button type="button" class="btn secondary" disabled={off} onClick={() => onAnswer("allow", "")} title={keyed ? tip("Allow once", "allow") : undefined}><Icon name={I.allow} tone={T.allow} />Allow once</button>
           {/* (where it says what it lets through: with keys, an edit's alone, talpy_den.KEYS_ALWAYS) */}
@@ -152,7 +196,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
               <Icon name={I.always} tone={T.always} />{ask.alwaysLabel || "Always allow"}
             </button>
           ) : null}
-          <button type="button" class="btn secondary" disabled={off} onClick={() => setDenying(true)} title={keyed ? tip("Deny, with a note", "deny") : undefined}><Icon name={I.deny} tone={T.deny} />Deny…</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={() => noteFor(null)} title={keyed ? tip("Deny, with a note", "deny") : undefined}><Icon name={I.deny} tone={T.deny} />Deny…</button>
         </div>
       ) : null}
       {canAnswer && denying ? (
@@ -161,7 +205,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
             ref={noteBox}
             type="text"
             class="ask-note"
-            placeholder={plan ? "What should change in the plan? (optional)" : "What should Claude do instead? (optional)"}
+            placeholder={plan ? "What should change in the plan? (optional)" : `What should ${who} do instead? (optional)`}
             value={note}
             onInput={(e) => setNote((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => {
@@ -172,8 +216,8 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
               }
             }}
           />
-          <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan ? "Keep planning" : questions.length ? "Decline" : "Deny"}</button>
-          <button type="button" class="btn secondary" onClick={() => setDenying(false)}>Cancel</button>
+          <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan ? "Keep planning" : questions.length ? "Decline" : no ? no.label : "Deny"}</button>
+          <button type="button" class="btn secondary" onClick={() => noteGone()}>Cancel</button>
         </div>
       ) : null}
       {!canAnswer && onTerminal ? (
@@ -198,6 +242,15 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, busy = false, m
   );
 }
 
+// An agent's choice's tooltip, and the key that picks it (Alt+Y, Alt+A, Alt+N: the first of each kind's)
+function choiceTip(c: AskChoice): string {
+  return c.no ? `${c.label}, with a note` : c.label;
+}
+function choiceKey(choices: AskChoice[], c: AskChoice): string {
+  const first = (kind: "allow" | "always" | "deny") => askChoiceFor(choices, kind) === c;
+  return first("allow") ? "allow" : first("always") ? "always" : first("deny") ? "deny" : "";
+}
+
 interface Chosen {
   labels: string[];
   text: string;
@@ -205,7 +258,10 @@ interface Chosen {
 
 // Claude's questions (AskUserQuestion): each with its options, one to pick
 // (or any, for a multiSelect one), and a field to answer in your own words
-// instead (as "Type something." in Claude's dialog); then Send answers
+// instead (as "Type something." in Claude's dialog); then Send answers. An
+// agent's form's: words of your own only where its field takes them (other),
+// its defaults picked or typed first (preset), only its required ones needed,
+// and words its field's pattern doesn't match said before anything's sent
 function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline, sendKey }: {
   questions: Question[];
   enabled: boolean;
@@ -215,7 +271,11 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
   onDecline: () => void;
   sendKey: number; // Alt+Y pressed (its time): Send answers, once each one has an answer
 }) {
-  const [chosen, setChosen] = useState<Record<number, Chosen>>({});
+  const [chosen, setChosen] = useState<Record<number, Chosen>>(() => Object.fromEntries(questions.flatMap((q, i) => {
+    if (!q.preset) return [];
+    return [[i, q.options.some((o) => o.label === q.preset) ? { labels: [q.preset], text: "" } : { labels: [], text: q.preset }]];
+  })));
+  const [wrong, setWrong] = useState("");
   const stateOf = (i: number): Chosen => chosen[i] ?? { labels: [], text: "" };
   // a click on an option: the one answer (instead of what you typed), or one more of several
   const choose = (i: number, label: string) => {
@@ -239,9 +299,15 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     });
     return out;
   };
-  const complete = questions.every((_, i) => stateOf(i).labels.length > 0 || stateOf(i).text.trim() !== "");
+  const complete = questions.every((q, i) => q.required === false || stateOf(i).labels.length > 0 || stateOf(i).text.trim() !== "");
+  // (words a field's pattern doesn't match: said, nothing sent)
+  const send = () => {
+    const why = questions.map((q, i) => formWrong(q, stateOf(i).text.trim())).find(Boolean) ?? "";
+    setWrong(why);
+    if (!why) onSend(answers());
+  };
   useEffect(() => {
-    if (sendKey && enabled && complete) onSend(answers());
+    if (sendKey && enabled && complete) send();
   }, [sendKey]);
   return (
     <div class="ask-questions">
@@ -266,19 +332,25 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
               </span>
             </label>
           ))}
-          <input
-            type="text"
-            class="ask-note ask-own"
-            placeholder="Or answer in your own words…"
-            disabled={!enabled}
-            value={stateOf(i).text}
-            onInput={(e) => type(i, (e.target as HTMLInputElement).value)}
-          />
+          {q.other !== false ? (
+            <input
+              type="text"
+              class="ask-note ask-own"
+              placeholder={q.options.length ? "Or answer in your own words…" : "Your answer…"}
+              disabled={!enabled}
+              value={stateOf(i).text}
+              onInput={(e) => {
+                setWrong("");
+                type(i, (e.target as HTMLInputElement).value);
+              }}
+            />
+          ) : null}
         </div>
       ))}
+      {wrong ? <div class="ask-wrong bad small" role="alert">{wrong}</div> : null}
       {buttons ? (
         <div class="ask-buttons">
-          <button type="button" class="btn secondary" disabled={!enabled || !complete} onClick={() => onSend(answers())}><Icon name={I.send} />Send answers</button>
+          <button type="button" class="btn secondary" disabled={!enabled || !complete} onClick={send}><Icon name={I.send} />Send answers</button>
           <button type="button" class="btn secondary" disabled={!enabled} onClick={onDecline}><Icon name={I.deny} tone={T.deny} />Decline…</button>
         </div>
       ) : null}

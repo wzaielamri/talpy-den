@@ -1,5 +1,6 @@
 import { useRef } from "preact/hooks";
-import { colorLeft, colorShown, fetchingUsage, hostLabel, machineStatus, noColorText, openListed, openRows, planUsageText, stateText } from "../../../core/src/shared/model";
+import { capabilitiesOf, colorLeft, colorShown, fetchingUsage, hostLabel, machineStatus, noColorText, openListed, openRows, planUsageText, stateText } from "../../../core/src/shared/model";
+import { agentIconSrc } from "../../../core/src/shared/pane";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { fiveHourOf, groupKeyOf, listKeys, sharedRef, stageChats } from "../util/chat";
@@ -28,6 +29,8 @@ import { UsageBar } from "./UsageBar";
 // Under the colour filter (the header's Filter by Color: ui.colors) it shows only its chats of those colours, running,
 // recent or starred (core's colorShown), its usage kept; with none left, one line says so.
 // accounts: how many its machine has (with two or more, the default one is marked)
+// Another coding agent's group (its chats on a machine): its own icon before its name, and none of what it can't have
+// (plan limits, a default account)
 export function GroupSection({ group: g, accounts = 1 }: { group: Group; accounts?: number }) {
   const rowsRef = useRef<HTMLDivElement>(null);
   useFlip(rowsRef); // (a chat that moves slides there)
@@ -52,15 +55,18 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const sessions = filtered ? rows.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : rows;
   const noneLeft = filtered && !colorLeft(view.status, g, colors);
   const keys = listKeys(sessions, host); // (each row's own, also when one chat is on two rows)
+  const can = capabilitiesOf(g);
+  const icon = agentIconSrc(g.agentIcon);
 
   return (
     <section class="group" aria-label={(host ? hostLabel(host) + ": " : "") + g.title}>
       <div class="group-head">
         {/* (a host's name is in its section's head: not again before each of its accounts) */}
+        {icon ? <img class="icon group-icon" src={icon} width={16} height={16} alt="" aria-hidden="true" /> : null}
         <h3 class="group-title" title={(host ? hostLabel(host) + ": " : "") + g.title}>
           {g.title}
         </h3>
-        {g.defaultHere && accounts > 1 ? (
+        {g.defaultHere && accounts > 1 && can.accounts ? (
           <Tag
             text="Default"
             title={
@@ -120,7 +126,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
       ) : null}
 
       {/* Plan limits (from the status line); not where they show elsewhere (shareUsage) */}
-      {g.limitsHidden || g.loggedOut ? null : limits && limits.windows.length ? (
+      {g.limitsHidden || g.loggedOut || !can.planUsage ? null : limits && limits.windows.length ? (
         <>
           <div class="usage">
             {limits.windows.map((w) => (

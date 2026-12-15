@@ -494,7 +494,7 @@ export class AcpHost implements Disposable {
     chat.closed = true;
     this.handBack(chat);
     chat.queue.length = 0;
-    if (chat.handedBack.length) this.leftBack.set(key, [...(this.leftBack.get(key) ?? []), ...chat.handedBack]);
+    if (chat.handedBack.length) this.leftBack.set(key, [...(this.leftBack.get(key) ?? []), ...chat.handedBack.splice(0)]); // (moved: kept once)
     chat.state.state = "closed";
     this.record(chat, true);
     this.chatList.delete(key);
@@ -1050,7 +1050,8 @@ export class AcpHost implements Disposable {
       if (fresh) {
         chat.closed = true;
         if (this.chatList.get(chat.key) === chat) this.chatList.delete(chat.key);
-        if (chat.handedBack.length) this.leftBack.set(chat.key, chat.handedBack); // (what it had back from its close stays)
+        // (what it had back from its close stays, once: a close during this open moved it already)
+        if (chat.handedBack.length) this.leftBack.set(chat.key, [...(this.leftBack.get(chat.key) ?? []), ...chat.handedBack.splice(0)]);
       } else {
         chat.state.state = "stopped";
         chat.state.stoppedWhy = message;

@@ -2041,8 +2041,8 @@ export class Actions {
       const line = place.kind === "ssh" ? terminalLine(place, a.shown, this.settings.python(), this.backend.codeDir, this.host.environment.variables) : a.shown;
       let terminal: TerminalHandle;
       try {
-        terminal = await this.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, `sign in to ${name}`, `${line} && exit`,
-          place.kind === "ssh" ? { kind: "local" } : place, { private: true });
+        terminal = await this.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, "sign in", `${line} && exit`,
+          place.kind === "ssh" ? { kind: "local" } : place, { private: true, agent: name });
       } catch (e) {
         const message = `Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`;
         this.fail(message);

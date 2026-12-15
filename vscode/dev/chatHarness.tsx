@@ -8,6 +8,7 @@ import { heldText, shownState } from "../../core/src/shared/model";
 import type { Agent, ChatColor, ChatHold, WorkflowRun } from "../../core/src/shared/types";
 import { entryOf, unhookedText, type Asks, type Bookmark, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type ReviewAnswer, type Side, type UsualReplies } from "../../core/src/shared/pane";
 import type { AgentConversation, AgentFacts } from "../../core/src/shared/pane";
+import { ACP_CAPABILITIES, type AgentId } from "../../core/src/agents";
 
 const params = new URLSearchParams(location.search);
 const now = Date.now();
@@ -208,6 +209,53 @@ const items: PaneItem[] = [
   { kind: "you", key: "u2", text: "Go on, and run the parser tests again.", at: now - 80_000 },
   { kind: "tool", key: "t4", name: "Bash", line: "Bash: npm test -- parser", status: "open", input: "$ npm test -- parser", output: "", at: now - 10_000 },
 ];
+
+// ?agent=acp:gemini: another coding agent's chat (Gemini CLI's, as the core's agents' host reads it: agents/acp/read.ts):
+// at work, asking a permission with four choices of its own (&ask=form: a form of its own instead; &ask=none: nothing),
+// its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
+// mode and a switch of its own as pickers (&pictures=1: it takes pictures)
+const agentId = params.get("agent") as AgentId | null;
+const agentName = "Gemini CLI";
+const agentIcon = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
+let agentOptions: Conversation["configOptions"] = [
+  { id: "model", name: "Model", category: "model", type: "select", value: "gemini-3-pro",
+    options: [{ value: "gemini-3-pro", name: "Gemini 3 Pro" }, { value: "gemini-3-flash", name: "Gemini 3 Flash" }] },
+  { id: "sandbox", name: "Sandbox", category: "other", type: "boolean", value: true },
+  { id: "mode", name: "Approval mode", category: "mode", type: "select", value: "default",
+    options: [{ value: "default", name: "Ask first" }, { value: "auto_edit", name: "Accept edits" }, { value: "yolo", name: "Allow everything" }] },
+];
+if (agentId) {
+  const asks = params.get("ask") ?? "permission";
+  const permission = asks === "none" ? null : asks === "form"
+    ? { tool: "tool", line: "Which branch should the fix go on?", command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [],
+        questions: [{ question: "Which branch should the fix go on?", header: "Branch", multiSelect: false, options: [], other: true, preset: "fix/week-53", required: true, pattern: "^[a-z0-9/._-]+$" },
+                    { question: "Open a pull request?", header: "Pull request", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: "Yes", required: false }] }
+    : { tool: "execute", line: "npm test -- parser", key: "ask-1", command: "npm test -- parser", file: "", diff: [], always: "", request: "ask-1", toolUse: "tool/t9", answer: "acp" as const,
+        options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
+                  { id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }] };
+  Object.assign(chat, {
+    profileDir: agentId, agent: agentId, agentName, agentIcon, profile: agentName, state: permission ? "waiting" : "working",
+    stateText: permission ? "Needs input · 1m" : "Working · 6m", stateShort: permission ? "Needs input" : "Working", route: "background", canMove: false,
+    busy: true, atWork: !permission, bgStop: false, remoteControl: "", remoteSwitch: false, remoteCan: false, activity: "Running the parser tests",
+    permission, where: "closed", terminalApp: "", attached: null, shared: null, mode: "", modeSwitch: false, plan: null, agents: null, workflows: null,
+    changes: 0, reviewPending: false, reviewed: true, review: null,
+    tasks: { done: 1, total: 3, current: "Fix isoWeek for long years", items: [
+      { subject: "Find why week 53 becomes week 1", status: "completed" }, { subject: "Fix isoWeek for long years", status: "in_progress" },
+      { subject: "Add a test for 2026-12-31", status: "pending" }] },
+    menu: { ...chat.menu, ref: { ...chat.menu.ref, profileDir: agentId, pid: null, kind: "chat", tmux: false }, keep: "none", goOnAt: null, place: "", rename: false,
+            share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: permission ? null : "Interrupt this chat", go: [] },
+  });
+  items.splice(0, items.length,
+    { kind: "you", key: "u1", text: "Week 53 dates come out as week 1. Find out why and fix it, with a test.", at: now - 400_000 },
+    { kind: "claude", key: "m1", name: agentName, text: "I'll look at how **week numbers** are computed in `src/parse.ts` first.", at: now - 390_000 },
+    { kind: "tool", key: "t1", name: "Read src/parse.ts", line: "Read src/parse.ts", status: "ok", input: "", output: "", at: now - 380_000 },
+    { kind: "tool", key: "t2", name: "<img src=x onerror=alert(1)>", line: "<img src=x onerror=alert(1)>", status: "ok", input: "", output: "", at: now - 370_000 },
+    { kind: "claude", key: "m2", name: agentName, text: "Found it: `isoWeek` caps weeks at 52. I'll use `weeksInYear(date)` instead.", at: now - 200_000 },
+    { kind: "tool", key: "t3", name: "Edit src/parse.ts", line: "Edit src/parse.ts", status: "ok", input: "", output: "", summary: "1 line added, 1 removed", at: now - 100_000,
+      diff: ["@@ -12,3 +12,3 @@", "   const week = isoWeek(date);", "-  if (week > 52) return 1;", "+  if (week > weeksInYear(date)) return 1;", "   return week;"] },
+    { kind: "tool", key: "t9", name: "npm test -- parser", line: "npm test -- parser", status: "open", input: "", output: "", at: now - 10_000 },
+  );
+}
 
 const review: ReviewAnswer = {
   ok: true,
@@ -415,7 +463,10 @@ window.addEventListener("harness-post", (e: Event) => {
       // (?recap=1: Claude's own recap, written when you came back: Since you last looked shows it)
       recap: params.get("recap") === "1" ? { text: "You asked to fix the week numbers in the date parser. It's fixed, the parser tests pass, and the next step is to decide whether to merge.", at: now } : null,
       // (what /model and /effort's lists mark: ?ultracode for a chat with it on)
-      options: { model: "claude-opus-5-5", effort: params.has("ultracode") ? "xhigh" : "high", ultracode: params.has("ultracode"), next: false } } });
+      options: { model: "claude-opus-5-5", effort: params.has("ultracode") ? "xhigh" : "high", ultracode: params.has("ultracode"), next: false },
+      // (?agent=acp:gemini: Gemini CLI's, as the core reads another agent's chat)
+      ...(agentId ? { agent: agentId, agentName, agentIcon, configOptions: agentOptions, permissions: chat.permission ? [chat.permission] : [], closed: false,
+                      capabilities: { ...ACP_CAPABILITIES, pictures: params.get("pictures") === "1" }, options: undefined, recap: null } : {}) } });
     // ?findWords=…(&findKey=…): opened by Find a Chat, as a pane made for it says it at ready (chatPanes.ts): the box's
     // focus, the words found, then the conversation, once it's read
     const findWords = params.get("findWords");
@@ -454,6 +505,18 @@ window.addEventListener("harness-post", (e: Event) => {
                             message: params.get("stop") === "fail" ? "Claude's background service didn't answer" : "Stopped" }), 1500);
   } else if (m.type === "replies") {
     send({ type: "replies", replies: usual });
+  } else if (m.type === "complete" && agentId) {   // (another agent's own commands, as its driver offers them)
+    send({ type: "offers", offers: {
+      commands: [{ name: "/memory", about: "Show what <b>Gemini</b> remembers about this project", kind: agentName, run: "here" },
+                 { name: "/stats", about: "Usage of this session", kind: agentName, run: "here" }],
+      files: ["src/parse.ts", "tests/parser.test.ts"], history: ["Fix the date parser"], typed: {} } });
+  } else if (m.type === "setOption" && agentId) {   // (its driver's: the conversation has the new value next)
+    const o = m as unknown as { id: string; value: string | boolean };
+    agentOptions = agentOptions!.map((x) => (x.id === o.id ? { ...x, value: o.value } : x));
+    setTimeout(() => send({ type: "result", kind: "options", ok: true, message: "" }), 200);
+  } else if (m.type === "answer" && agentId) {
+    setTimeout(() => send({ type: "result", kind: "answer", ok: params.get("answer") !== "fail",
+                            message: params.get("answer") === "fail" ? "Gemini CLI isn't asking that any more" : "" }), 300);
   } else if (m.type === "complete") {
     send({ type: "offers", offers: {
       commands: [{ name: "/compact", about: "Free up context by summarizing the conversation so far", kind: "Claude", run: "here" },
