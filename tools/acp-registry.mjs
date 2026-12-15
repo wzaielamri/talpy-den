@@ -8,10 +8,10 @@
 // Per agent it keeps only what Talpy Den reads (core/src/agents/acp/registry.ts: RegistryAgent), and drops the
 // registry's legacy alias opencode-v2. An agent whose fields aren't of the shapes it reads is left out, and a
 // repository or website that isn't an https URL, each named on stderr. Each icon is kept as a
-// data:image/svg+xml;base64 URL when its answer (over https, redirects too) is an SVG of at most 16 KB, else null;
-// an icon that can't be fetched this time (an HTTP error, the network) stays as the snapshot had it. A registry that
-// can't be fetched or read ends the run with a line saying so, nothing written. Node 18 or newer (its fetch); no
-// dependencies.
+// data:image/svg+xml;base64 URL when its answer (over https, from its URL itself: no redirect is followed) is an SVG
+// of 1 byte to 16 KB, else null; an icon that can't be fetched this time (an HTTP error, a redirect, the network)
+// stays as the snapshot had it. A registry that can't be fetched or read ends the run with a line saying so, nothing
+// written. Node 18 or newer (its fetch); no dependencies.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -95,8 +95,8 @@ function agent(a) {
   return { ...out, icon: null, distribution, iconUrl: a.icon ?? null };
 }
 
-async function get(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT) });
+async function get(url, init = {}) {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) });
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error(`HTTP ${res.status}`);
@@ -124,19 +124,19 @@ async function capped(res, max) {
 // that failed this time
 class Refused extends Error {}
 
+// (the CDN answers each icon from its own URL, so a redirect, whose hops could leave https, is an error: "fetch
+// failed (unexpected redirect)")
 async function fetchIcon(url) {
   if (!isHttps(url)) throw new Refused("not https");
-  const res = await get(url);
+  const res = await get(url, { redirect: "error" });
   const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  let refused = null;
-  if (!isHttps(res.url)) refused = "redirected off https";
-  else if (type !== "image/svg+xml") refused = `type ${type || "none"}`;
-  if (refused) {
+  if (type !== "image/svg+xml") {
     await res.body?.cancel();
-    throw new Refused(refused);
+    throw new Refused(`type ${type || "none"}`);
   }
   const body = await capped(res, ICON_MAX);
   if (!body) throw new Refused(`over ${ICON_MAX} bytes`);
+  if (body.length === 0) throw new Refused("empty");
   return DATA + body.toString("base64");
 }
 
