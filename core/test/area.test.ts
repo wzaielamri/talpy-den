@@ -735,3 +735,20 @@ test("rowOf finds the chat's row, else its recent line, else none", () => {
   assert.equal(rowOf(state, "|gone"), null, "none: no list shows it");
   assert.equal(rowOf({ ...state, status: null }, tileKey(chatRefOf(s))), null, "no lists yet");
 });
+
+// A claude-acp chat has the id of the Claude chat it is: a tile of either finds its own row by the profile it keeps
+test("a tile's row, of its own agent: a claude-acp chat and its Claude chat of one id each find their own", () => {
+  const demo = demoState(NOW);
+  const groups = demo.status!.groups;
+  const claude = groups[0].sessions[0];
+  const id = claude.chatId || claude.sessionId;
+  const agent = { ...claude, key: `acp||acp:claude-acp|${id}`, profileDir: "acp:claude-acp", entrypoint: "acp", name: "Its agent's" };
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...groups[0], id: "acp:claude-acp", sessions: [agent], recent: [], starred: [] }, ...groups] } };
+  const key = `|${id}`;
+  assert.deepEqual(tileRow(state, key, claude.profileDir), kept(chatRefOf(claude)));
+  assert.deepEqual(tileRow(state, key, "acp:claude-acp"), kept(chatRefOf(agent)));
+  assert.equal(tileRow(state, key, "acp:gemini"), null);
+  const row = (profile: string) => { const r = rowOf(state, key, profile); return r && "session" in r ? r.session : null; };
+  assert.equal(row(claude.profileDir), claude);
+  assert.equal(row("acp:claude-acp"), agent);
+});

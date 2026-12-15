@@ -1028,7 +1028,7 @@ class StubAgents {
 const agentChat = (sessionId: string, state: AcpChatView["state"]["state"], machine: Machine = HERE): AcpChatView => {
   const st = newChatState(sessionId, "/work/api", NOW - MIN);
   st.state = state;
-  return { key: chatKeyOf(machine, GEMINI, sessionId), machine, agent: GEMINI, chatId: chatIdOf(sessionId), state: st, asks: [], queued: [], process: "running", offers: null };
+  return { key: chatKeyOf(machine, GEMINI, sessionId), machine, agent: GEMINI, chatId: chatIdOf(sessionId), state: st, asks: [], queued: [], handedBack: 0, process: "running", offers: null };
 };
 
 const agentAsk = (chatKey: string): AcpAsk => ({

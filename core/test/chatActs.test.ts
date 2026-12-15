@@ -82,8 +82,8 @@ test("an agent's chat: Claude Code's acts refused by name, Stop through Talpy Ch
   const deps: ChatActDeps = { actions, panes, dash, queueContinue: (chat, keep) => (calls.push({ name: "queueContinue", args: [chat, keep] }), Promise.resolve({ ok: true, message: "" })) };
   const chat = { key: "acp|lab|acp:claude-acp|c1", sessionId: "c1", chatId: "c1", profileDir: "acp:claude-acp", name: "Fix it", host: "lab", pid: null } as ChatRef;
   const refused: [ChatAct, string][] = [
-    [{ act: "keepGoing", on: true }, "Keep going after limits"], [{ act: "goOn" }, "Go on after a limit"], [{ act: "rename" }, "Rename"],
-    [{ act: "share" }, "Move to another account"], [{ act: "moveAccount" }, "Move to another account"],
+    [{ act: "keepGoing", on: true }, "Keep going after limits"], [{ act: "goOn" }, "Go on at the limit's reset"], [{ act: "rename" }, "Rename"],
+    [{ act: "share" }, "Share or move to another account"], [{ act: "moveAccount" }, "Move to another account"],
     [{ act: "moveToClaudeCode" }, "Move to a Claude Code panel"], [{ act: "remoteControl", on: true }, "Remote Control"],
     [{ act: "pickMode" }, "Permission mode"],
   ];

@@ -29,7 +29,7 @@ function chatOf(o: { agent?: AcpAgentId; machine?: Machine; sessionId?: string; 
   const state = newChatState(sessionId, o.cwd ?? `${os.homedir()}/src/parser`, o.at ?? NOW - 60_000);
   o.build?.(state);
   if (o.state) state.state = o.state;
-  return { key: chatKeyOf(machine, agent, sessionId), machine, agent, chatId: chatIdOf(sessionId), state, asks: o.asks ?? [], queued: [],
+  return { key: chatKeyOf(machine, agent, sessionId), machine, agent, chatId: chatIdOf(sessionId), state, asks: o.asks ?? [], queued: [], handedBack: 0,
            process: "running", offers: o.image === undefined ? null : offers(o.image) };
 }
 

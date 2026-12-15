@@ -2093,13 +2093,15 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
       { type: "unqueue" },
       { type: "diff", path: "*" }, { type: "undo", path: "*" }, { type: "commit", message: "Fix it" }, { type: "reviewed", on: true },
       { type: "send", text: "Copy it", how: "copy", afterTurn: false },
+      { type: "hideReply", text: "Thanks" },
+      { type: "picture", id: "p0", mime: "image/bmp", data: "Qk0=" },
       { type: "picture", id: "p1", mime: "image/png", data: "iVBORw0KGgo=" },
     ];
     for (const m of said) {
       page.say(m);
       await tick();
     }
-    await until(() => page.of("picture").length > 0, 2000);
+    await until(() => page.of("picture").length > 1, 2000);
     assert.deepEqual(asked, [], "pane.py never asked, nor the picture copied to its host");
     assert.deepEqual(acted, [], "no action of Claude's ran");
     assert.deepEqual(page.of("bookmarks").map((b) => [b.ok, b.message]), [[false, "Bookmarks are available for Claude Code chats only."]]);
@@ -2115,8 +2117,8 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
     const review = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
     assert.deepEqual(results(), [
       ["options", false, "Claude Agent has no such setting."],
-      ["typein", false, "That command is available for Claude Code chats only."],
-      ["openPlan", false, "Plans are available for Claude Code chats only."],
+      ["typein", false, "/config is available for Claude Code chats only."],
+      ["openPlan", false, "Opening the plan this chat made is available for Claude Code chats only."],
       ["openAgentRun", false, subagents],
       ["agentOpen", false, subagents],
       ["agentRelay", false, subagents],
@@ -2124,12 +2126,14 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
       ["remoteControl", false, "Remote Control is available for Claude Code chats only."],
       ["openRemoteControl", false, "Remote Control is available for Claude Code chats only."],
       ["moveToClaudeCode", false, "Move to a Claude Code panel is available for Claude Code chats only."],
-      ["unqueue", false, "Taking back a queued message is available for Claude Code chats only."],
       ["diff", false, review], ["undo", false, review], ["commit", false, review], ["reviewed", false, review],
       ["send", false, "Not available for Claude Agent."],
     ]);
     // (a picture for an SSH host's agent chat stays here: it goes to the agent in the message itself)
-    assert.deepEqual(page.of("picture").map((p) => [p.path, p.error]), [[path.join(picturesDir(fake.environment.variables), "p.png"), ""]]);
+    assert.deepEqual(page.of("picture").map((p) => [p.path, p.error]), [["", "Talpy Chat takes PNG, JPEG, WebP and GIF pictures"],
+                                                                       [path.join(picturesDir(fake.environment.variables), "p.png"), ""]]);
+    // (nothing taken back: none waits)
+    assert.deepEqual(page.of("putBack"), []);
   } finally {
     panes.dispose();
   }
@@ -2150,7 +2154,9 @@ test("an agent's chat: a picture of yours goes in the message, its place in the 
   try {
     const r = await panes.send(agentRef(agents), `Look at [Image: ${file}] and [Image: /elsewhere/b.png]`, "auto", false);
     assert.equal(r.ok, true, r.message);
-    assert.deepEqual(agents.asked, [["send", agents.key, "Look at [Image #1] and [Image: /elsewhere/b.png]", [{ mime: "image/png", data: "iVBORw0KGgo=" }]]]);
+    // (what you wrote goes with it: the box gets it back, picture and all, should it not go)
+    assert.deepEqual(agents.asked, [["send", agents.key, "Look at [Image #1] and [Image: /elsewhere/b.png]", [{ mime: "image/png", data: "iVBORw0KGgo=" }],
+                                     `Look at [Image: ${file}] and [Image: /elsewhere/b.png]`]]);
   } finally {
     panes.dispose();
     fs.rmSync(cache, { recursive: true, force: true });
@@ -2182,4 +2188,208 @@ test("findPaneRow: an agent's chat finds its own row, never a Claude chat's of t
   assert.equal(findPaneRow(state, "", id, true, "acp:claude-acp").session, agent);
   assert.equal(findPaneRow(state, "", id, true, claude.profileDir).session, claude);
   assert.equal(findPaneRow(state, "", id, true, "acp:gemini").session, undefined);
+});
+
+// What waits for an agent's turn to end shows as Claude's queued reply does, Cancel puts it back in the box (never sent
+// later unasked); what the host hands back (a Stop, a failed turn, the agent's end) goes back in the box, once
+test("an agent's chat: what waits is shown, Cancel puts it back in the box, and what's handed back goes there once", async () => {
+  const agents = new FakeAgents();
+  const { surfaces, panes } = setup();
+  panes.agents = () => agents.host;
+  try {
+    panes.open(agentRef(agents));
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    await tick();
+    const queuedNow = () => page.of("chat").at(-1)?.chat.queued;
+    assert.equal(queuedNow(), null);
+    turnStarted(agents.state, "Fix the tests", NOW + 1);
+    agents.sendAnswer = { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." };
+    page.say({ type: "send", text: "And the docs", how: "auto", afterTurn: false, id: 1 });
+    await until(() => !!queuedNow(), 2000);
+    assert.deepEqual(queuedNow(), { id: `${agents.key}#1`, prompt: "And the docs", error: "", back: true });
+    page.say({ type: "send", text: "Then commit\nwith a message", how: "auto", afterTurn: false, id: 2 });
+    await until(() => queuedNow()?.prompt === "And the docs (and 1 more)", 2000);
+    // Cancel: each one waiting back in the box, oldest first; the line goes
+    page.say({ type: "unqueue" });
+    await until(() => page.of("putBack").length > 0, 2000);
+    assert.deepEqual(page.of("putBack").map((b) => [b.text, b.message]), [["And the docs\nThen commit\nwith a message", ""]]);
+    await until(() => queuedNow() === null, 2000);
+    // a Stop: what waited handed back, back in the box once, with why
+    agents.queues("Run them again");
+    await until(() => !!queuedNow(), 2000);
+    agents.handsBack();
+    await until(() => page.of("putBack").length > 1, 2000);
+    assert.deepEqual(page.of("putBack").at(-1), { type: "putBack", text: "Run them again", message: "Your queued message wasn't sent. It's back in the box." });
+    assert.deepEqual(agents.back, []);
+    agents.queues("One");
+    agents.queues("Two");
+    agents.handsBack();
+    await until(() => page.of("putBack").length > 2, 2000);
+    assert.deepEqual(page.of("putBack").at(-1), { type: "putBack", text: "One\nTwo", message: "Your queued messages weren't sent. They're back in the box." });
+    await tick();
+    assert.equal(page.of("putBack").length, 3, "each once");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A No with a note (Deny, or a reject choice of the agent's own): the note goes as your next message; one that waits for
+// the turn's end is said; one that doesn't go is said, and back in the box. A Yes takes no note
+test("an agent's chat: a No's note is sent, said when it waits, and back in the box when it doesn't go", async () => {
+  const agents = new FakeAgents();
+  const { surfaces, panes } = setup();
+  panes.agents = () => agents.host;
+  const answerWith = async (id: string, decision: "deny" | "allow" | "pick", option?: string) => {
+    agents.view.asks = [askOf(id, agents.key)];
+    page().say({ type: "answer", decision, note: "Use the staging database", shown: agentShown(id), ...(option ? { answers: { [ACP_OPTION]: [option] } } : {}) });
+    await until(() => page().of("result").filter((r) => r.kind === "answer").length === answered + 1, 2000);
+    answered++;
+    return page().of("result").filter((r) => r.kind === "answer").at(-1);
+  };
+  let answered = 0;
+  const page = () => surfaces.opened[0];
+  try {
+    panes.open(agentRef(agents));
+    page().say({ type: "ready" });
+    await tick();
+    assert.deepEqual([(await answerWith("a1", "deny"))?.message], [""]);
+    assert.deepEqual(agents.asked.slice(-2), [["answer", "a1", "no"], ["send", agents.key, "Use the staging database", []]]);
+    // (a reject choice of its own, picked: the note goes too; a Yes of its own: no note)
+    await answerWith("a2", "pick", "never");
+    assert.deepEqual(agents.asked.slice(-2), [["answer", "a2", "never"], ["send", agents.key, "Use the staging database", []]]);
+    await answerWith("a3", "pick", "always");
+    await answerWith("a4", "allow");
+    assert.deepEqual(agents.asked.slice(-2), [["answer", "a3", "always"], ["answer", "a4", "yes"]]);
+    // (the agent works on: it waits for the turn's end, said)
+    agents.sendAnswer = { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." };
+    const waits = await answerWith("a5", "deny");
+    assert.deepEqual([waits?.ok, waits?.message], [true, "Answered. Your note goes when the agent's turn ends."]);
+    // (it doesn't go: said, and back in the box)
+    agents.sendAnswer = { ok: false, queued: false, message: "Allow this command first" };
+    const failed = await answerWith("a6", "deny");
+    assert.deepEqual([failed?.ok, failed?.message], [true, "Answered, but your note wasn't sent: Allow this command first. It's back in the box."]);
+    assert.deepEqual(page().of("putBack").map((b) => [b.text, b.message]), [["Use the staging database", ""]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// Your pictures to an agent: refused before any is read when the agent takes none, one is gone or too big, or all of
+// them together are
+test("an agent's chat: a picture gone, too big, too many together, or to an agent that takes none: refused, nothing sent", async () => {
+  const agents = new FakeAgents({ offers: offersWith({ image: true }) });
+  const { fake, panes } = setup();
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-agent-pictures-"));
+  fake.environment.variables.XDG_CACHE_HOME = cache;
+  const dir = picturesDir(fake.environment.variables);
+  fs.mkdirSync(dir, { recursive: true });
+  const sized = (name: string, mb: number) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, "");
+    fs.truncateSync(file, mb * 2 ** 20);   // (sparse: nothing written)
+    return `[Image: ${file}]`;
+  };
+  panes.agents = () => agents.host;
+  try {
+    const send = (text: string) => panes.send(agentRef(agents), text, "auto", false);
+    assert.deepEqual(await send(`Look [Image: ${path.join(dir, "gone.png")}]`), { ok: false, message: "That picture isn't there any more: gone.png" });
+    assert.deepEqual(await send(`Look ${sized("big.png", 21)}`), { ok: false, message: "That picture is too big (over 20 MB)." });
+    assert.deepEqual(await send(`Look ${sized("a.png", 15)} ${sized("b.png", 15)} ${sized("c.png", 15)}`),
+                     { ok: false, message: "Those pictures are too big together (over 40 MB)." });
+    const blind = new FakeAgents();
+    const other = setup();
+    other.fake.environment.variables.XDG_CACHE_HOME = cache;
+    other.panes.agents = () => blind.host;
+    assert.deepEqual(await other.panes.send(agentRef(blind), `Look ${sized("d.png", 1)}`, "auto", false), { ok: false, message: "Gemini CLI doesn't take pictures." });
+    other.panes.dispose();
+    assert.deepEqual(agents.asked, []);
+    assert.deepEqual(blind.asked, []);
+  } finally {
+    panes.dispose();
+    fs.rmSync(cache, { recursive: true, force: true });
+  }
+});
+
+// A held reply its agent didn't take: one line in the journal, never what it said
+test("an agent's chat: a held reply its agent didn't take is said in the journal", async () => {
+  const agents = new FakeAgents();
+  const { panes } = setup();
+  const journal: string[] = [];
+  panes.journal = (m) => void journal.push(m);
+  panes.agents = () => agents.host;
+  agents.sendAnswer = { ok: false, queued: false, message: "Allow this command first" };
+  panes.sendHeld(agentRef(agents), "Secret plans", "auto", Date.now() + 60_000);
+  await panes.dispose("cut off");
+  assert.deepEqual(journal, ["A held reply couldn't be sent: its agent didn't take it"]);
+});
+
+// A setting from the page: an agent's through its driver; a Claude chat has none (its /model and /effort), said
+test("setOption: an agent's setting through its driver; a Claude chat's refused, saying how", async () => {
+  const agents = new FakeAgents();
+  agents.state.config = [{ id: "model_id", name: "Model", category: "model", type: "select", value: "flash", options: [{ value: "flash", name: "Flash" }, { value: "pro", name: "Pro" }] }];
+  const { surfaces, panes, state: demo, backend } = setup();
+  const asked: string[][] = [];
+  const pane = (backend as unknown as { pane: (args: string[]) => Promise<unknown> }).pane;
+  (backend as unknown as { pane: unknown }).pane = (args: string[]) => (asked.push(args), pane(args));
+  panes.agents = () => agents.host;
+  try {
+    panes.open(agentRef(agents));
+    panes.open(chatRefOf(demo.status!.groups[0].sessions[0]));
+    const [agentPage, claudePage] = surfaces.opened;
+    for (const p of [agentPage, claudePage]) p.say({ type: "ready" });
+    agentPage.say({ type: "setOption", id: "model_id", value: "pro" });
+    claudePage.say({ type: "setOption", id: "model", value: "opus" });
+    await until(() => agentPage.of("result").length > 0 && claudePage.of("result").length > 0, 2000);
+    assert.deepEqual(agents.asked, [["setConfig", agents.key, "model_id", "pro"]]);
+    assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.message]), [["options", true, ""]]);
+    assert.deepEqual(claudePage.of("result").map((r) => [r.kind, r.ok, r.message]),
+                     [["options", false, "A Claude Code chat's model and effort are set with /model and /effort."]]);
+    assert.ok(asked.every((a) => a[0] !== "--set-options"));
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A new chat's pane of another agent's account (none is offered: an agent's chat starts from New Chat) never runs
+// pane.py --start; "pick" on a Claude chat is refused before pane.py is asked
+test("an agent's new chat pane never starts a Claude chat; a pick on a Claude chat's prompt is refused here", async () => {
+  const { surfaces, panes, state: demo, backend } = setup();
+  const asked: string[][] = [];
+  (backend as unknown as { pane: unknown }).pane = async (args: string[]) => (asked.push(args), { ok: true, items: [], more: false, stamp: "s1" });
+  panes.agents = () => new FakeAgents().host;
+  try {
+    panes.openNew({ ...demo.status!.groups[0], chatProfile: "acp:gemini" }, { path: "/w/app", short: "~/app" });
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    page.say({ type: "send", text: "Hello", how: "auto", afterTurn: false, id: 1 });
+    await until(() => page.of("result").some((r) => r.kind === "send"), 2000);
+    assert.deepEqual(page.of("result").filter((r) => r.kind === "send").map((r) => [r.ok, r.message]), [[false, "Start a chat with another agent from New Chat."]]);
+    const waiting = demo.status!.groups[0].sessions.find((s) => s.state === "waiting" && s.permission)!;
+    assert.deepEqual(await panes.answer(chatRefOf(waiting), "pick", shownAsk(waiting.permission!), "", { [ACP_OPTION]: ["yes"] }),
+                     { ok: false, message: "That isn't one of this prompt's choices." });
+    assert.ok(asked.every((a) => a[0] !== "--start" && !a.includes("--decision")), JSON.stringify(asked));
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A Claude chat's read looks at its own row's state for a turn's start and end (a read then), never at a claude-acp
+// chat's of the same id
+test("a Claude chat's read follows its own row's state, not a claude-acp chat's of its id", () => {
+  const demo = demoState(NOW);
+  const groups = demo.status!.groups;
+  const claude = groups[0].sessions.find((s) => s.state !== "waiting")!;
+  const id = claude.chatId || claude.sessionId;
+  const agent = { ...claude, key: `acp||acp:claude-acp|${id}`, profileDir: "acp:claude-acp", entrypoint: "acp", state: "waiting" as const };
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...groups[0], id: "acp:claude-acp", sessions: [agent], recent: [], starred: [] }, ...groups] } };
+  const read = new ChatRead("", id, {
+    backend: { pane: async () => ({ ok: true }) } as never, suggest: () => false, configDirArgs: () => [],
+    dash: { state: () => state, onState: () => ({ dispose() {} }), liveHook: false } as never,
+  });
+  try {
+    assert.equal((read as unknown as { stateNow(): string }).stateNow(), claude.state);
+  } finally {
+    read.dispose();
+  }
 });

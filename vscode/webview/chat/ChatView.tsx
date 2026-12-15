@@ -1398,6 +1398,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         setText(m.text);
         window.setTimeout(() => reply.current?.focus(), 0);
       }
+      else if (m.type === "putBack") {   // (another agent's message that won't go, or a note: back in the box, before what's typed)
+        setText((t) => m.text + (t.trim() ? "\n" + t : ""));
+        if (m.message) setInfo({ ok: false, message: m.message });
+      }
       else if (m.type === "focusReply")   // (opened: to write in; it asks you something: out of the box, typing won't answer it)
         window.setTimeout(() => (m.asking ? (focusedHere() as HTMLElement | null)?.blur() : reply.current?.focus()), 0);
       else if (m.type === "diffLayout") setSplit(m.split);
@@ -3783,7 +3787,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           {chat?.queued && unqueueAsk === chat.queued.id ? (
             <div class="confirm">
-              <span>{`Cancel your message to “${chat.name || "the chat"}”? It isn't sent, and its text is gone.`}</span>
+              <span>{`Cancel your message to “${chat.name || "the chat"}”? It isn't sent, and ${chat.queued.back ? "its text goes back in the box" : "its text is gone"}.`}</span>
               <button type="button" class="btn secondary small" onClick={() => { setUnqueueAsk(""); post({ type: "unqueue" }); }}><Icon name={I.cancel} tone={T.cancel} />Cancel it</button>
               <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk("")}>Keep it</button>
             </div>

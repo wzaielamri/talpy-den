@@ -60,6 +60,7 @@ export type FakeStep =
   | { waitCancel: true }
   | { untilCancel: true } // waits for session/cancel, then goes on with the turn's steps
   | { crash: true }
+  | { fail: string } // the prompt answered with an error (a turn that failed)
   | { stop: "end_turn" | "refusal" | "max_tokens" | "cancelled" };
 
 interface FakeSession {
@@ -203,7 +204,8 @@ function main(): void {
       } else if ("crash" in step) {
         process.stderr.write("fake agent: SECRET as it crashes\n");
         process.exit(scenario.exitCode ?? 1);
-      } else if ("stop" in step) return { stopReason: step.stop };
+      } else if ("fail" in step) throw new acp.RequestError(-32603, step.fail);
+      else if ("stop" in step) return { stopReason: step.stop };
     }
     return { stopReason: "end_turn" };
   }

@@ -1,20 +1,24 @@
 // Talpy Chat driving a coding agent's chat (ChatDriver): your message, Stop, an answer to what it asks, one of its
-// settings and its box's / list, each through the ACP host (host.ts), which keeps the chat in memory. Nothing runs
-// pane.py: a claude-acp chat has the id of the Claude chat it is, and pane.py would act on that one.
+// settings, its box's / list and what waits for its turn's end, each through the ACP host (host.ts), which keeps the
+// chat in memory. Nothing runs pane.py: a claude-acp chat has the id of the Claude chat it is, and pane.py would act on
+// that one.
 // - A message goes as Talpy Chat's box sends it (auto, Enter): sent now, or queued while the agent works (the host's
 //   words say so). A / command of the agent's goes as you typed it, which is how ACP agents take them; an @path as
 //   text (the agent reads files itself). Claude's other ways (copy, its panel, take over, the background): refused.
-//   Pictures go with it only to an agent that takes them (its promptCapabilities.image).
+//   Pictures go with it only to an agent that takes them (its promptCapabilities.image: the host's rule).
 // - A message the host didn't send (its agent must start again and can't, or its command needs your yes first) is
-//   said, with the host's words: Talpy Chat puts it back in the box.
+//   said, with the host's words: Talpy Chat puts it back in the box. One queued can be taken back (unqueue); one the
+//   host handed back (a Stop, a failed turn, the agent's end) goes back to the box too (handedBack), never to the agent
+//   unasked.
 // - An answer goes to the ask shown, by its id, only while it's still asked (as Claude's are checked); the first
 //   answer wins there (the host's rule, the notifications' buttons answer through it too). "pick" is one of the
 //   agent's own choices by its id; Allow, Always allow and Deny (older buttons, keys) the first choice of their kind;
 //   a form's answers accept it, Deny declines it; a link's Deny cancels it.
 // - The core loads this only as the first agent's chat is driven (chatPanes.ts driverOf).
 
-import type { AcpAgentId } from "../../agents";
+import { registryIdOf, type AcpAgentId } from "../../agents";
 import type { ChatDriver, Picture } from "../../chatDriver";
+import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
 import type { CommandOffer, Offers, SendHow, SendResult } from "../../shared/pane";
 import { ACP_OPTION, type Answers, type AskShown, type ChatRef, type Decision } from "../../shared/types";
@@ -24,10 +28,10 @@ import { machineKey } from "./machine";
 
 const GONE = "This chat isn't open any more.";
 const NO_AGENTS = "Coding agents aren't available here.";
-const NOTHING_TO_STOP = "It isn't working any more, so there's nothing to stop"; // (Claude's words, chatPanes.ts interrupt)
+const NOTHING_TO_STOP = "It isn't working any more, so there's nothing to stop.";
 const ANSWERED = "That prompt was already answered.";
 const NOT_A_CHOICE = "That isn't one of this prompt's choices."; // (the host's words)
-const NO_ANSWERS = "Choose your answers first"; // (Claude's words, chatPanes.ts answer)
+const NO_ANSWERS = "Choose your answers first.";
 const ABOUT_CHARS = 100; // a command's description in the / list (pane.py's)
 const HISTORY_MAX = 200; // your earlier messages ↑ goes through (pane.py's COMPLETE_HISTORY_MAX)
 
@@ -42,13 +46,22 @@ export function acpDriverOf(host: AcpHost | undefined): ChatDriver {
 export class AcpDriver implements ChatDriver {
   constructor(private readonly host: AcpHost) {}
 
-  async send(chat: ChatRef, text: string, pictures: Picture[], how: SendHow = "auto"): Promise<SendResult> {
-    const name = nameOf(chat);
-    if (how !== "auto" && how !== "enter") return { ok: false, message: `Not available for ${name}.` };
+  name(chat: ChatRef): string {
+    return nameOf(chat);
+  }
+
+  // (as the host has it: an agent that hasn't said yet, a chat still opening, may take them)
+  takesPictures(chat: ChatRef): boolean {
+    const offers = this.viewOf(chat)?.offers;
+    return !offers || offers.image;
+  }
+
+  async send(chat: ChatRef, text: string, pictures: Picture[], o: { how?: SendHow; draft?: string } = {}): Promise<SendResult> {
+    const how = o.how ?? "auto";
+    if (how !== "auto" && how !== "enter") return { ok: false, message: `Not available for ${nameOf(chat)}.` };
     const v = this.viewOf(chat);
     if (!v) return { ok: false, message: GONE };
-    if (pictures.length && !v.offers?.image) return { ok: false, message: `${name} doesn't take pictures.` };
-    const r = await this.host.send(v.key, text, pictures);
+    const r = await this.host.send(v.key, text, pictures, o.draft ?? text);
     if (!r.ok) return { ok: false, message: r.message };
     // (queued: the line under the box says so; it goes into the chat as the agent's turn ends)
     return r.queued ? { ok: true, message: r.message } : { ok: true, message: "", went: true };
@@ -62,14 +75,16 @@ export class AcpDriver implements ChatDriver {
     return { ok: true, message: "" };
   }
 
-  async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
+  async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean; rejected?: boolean }> {
     const v = this.viewOf(chat);
     if (!v) return { ok: false, message: GONE };
     const ask = shown?.request ? v.asks.find((a) => a.id === shown.request) : undefined;
     if (!ask) return { ok: false, message: ANSWERED, ...(v.asks.length ? { changed: true } : {}) };
     const pick = choiceOf(ask, decision, answers);
     if ("message" in pick) return { ok: false, message: pick.message };
-    return this.host.answer(ask.id, pick.option, pick.answers);
+    const r = this.host.answer(ask.id, pick.option, pick.answers);
+    const no = pick.option === null || pick.option === "decline" || !!ask.options.find((x) => x.id === pick.option)?.kind.startsWith("reject");
+    return r.ok && no ? { ...r, rejected: true } : r;
   }
 
   // id: one of the chat's settings, by its id (the page's pickers), else by its kind (Claude's /model and /effort
@@ -105,6 +120,34 @@ export class AcpDriver implements ChatDriver {
     return { commands, files: [], history };
   }
 
+  queued(chat: ChatRef): string[] {
+    return this.viewOf(chat)?.queued ?? [];
+  }
+
+  unqueue(chat: ChatRef): string[] {
+    const v = this.viewOf(chat);
+    return v ? this.host.unqueue(v.key) : [];
+  }
+
+  handedBack(chat: ChatRef): string[] {
+    const v = this.viewOf(chat);
+    return v?.handedBack ? this.host.takeBack(v.key) : [];
+  }
+
+  // (as the host says the chat changed: fn only when what waits, or what was handed back, did)
+  onQueue(chat: ChatRef, fn: () => void): Disposable {
+    const first = this.viewOf(chat);
+    const key = first?.key ?? chat.key;
+    let was = queueOf(first);
+    return this.host.events((e) => {
+      if (e.type !== "changed" || e.chatKey !== key) return;
+      const now = queueOf(this.host.chat(key));
+      if (now === was) return;
+      was = now;
+      fn();
+    });
+  }
+
   // The host's chat of a chat Talpy Chat has: by its row's key, else by its agent, machine and id
   private viewOf(chat: ChatRef): AcpChatView | undefined {
     if (chat.key.startsWith("acp|")) {
@@ -118,11 +161,22 @@ export class AcpDriver implements ChatDriver {
 
 // Where there's no agents' host (none in this window, or the core is ending): each of its chats refused, saying so
 class NoAgents implements ChatDriver {
+  name = (chat: ChatRef): string => registryIdOf(chat.profileDir as AcpAgentId);
+  takesPictures = (): boolean => true;
   send = async (): Promise<SendResult> => ({ ok: false, message: NO_AGENTS });
   interrupt = async () => ({ ok: false, message: NO_AGENTS });
   answer = async () => ({ ok: false, message: NO_AGENTS });
   setOption = async () => ({ ok: false, message: NO_AGENTS });
   offers = (): Offers => ({ commands: [], files: [], history: [] });
+  queued = (): string[] => [];
+  unqueue = (): string[] => [];
+  handedBack = (): string[] => [];
+  onQueue = (): Disposable => ({ dispose() {} });
+}
+
+// What waits in a chat, and how many were handed back, as one string (onQueue's: whether it changed)
+function queueOf(v: AcpChatView | undefined): string {
+  return v ? `${v.handedBack}\u0000${v.queued.join("\u0000")}` : "";
 }
 
 // The agent's name, as the registry has it ("Gemini CLI")

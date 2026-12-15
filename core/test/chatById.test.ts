@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Emitter } from "../src/events";
-import { chatById, type ChatByIdDash } from "../src/session";
+import { chatById, chatNowOf, type ChatByIdDash } from "../src/session";
+import { demoState } from "../src/shared/demo";
+import { chatRefOf } from "../src/shared/model";
 import type { ChatRef, ViewState } from "../src/shared/types";
 
 const ID = "d0000000-0000-4000-8000-000000000001";
@@ -79,4 +81,21 @@ test("chatById reads the Projects listing for a chat no list has yet", async () 
   Object.assign(dash, { projects: async () => (read.push(""), {}) });
   projectsRead = false;
   assert.equal(await chatById(dash, "", ID), null);
+});
+
+// The tray's item names a chat by its row's key, else its id: a claude-acp chat and the Claude chat of its id each by
+// the profile it names
+test("chatNowOf: a claude-acp chat and the Claude chat of its id, each found as its own", () => {
+  const demo = demoState(Date.now());
+  const groups = demo.status!.groups;
+  const claude = groups[0].sessions[0];
+  const id = claude.chatId || claude.sessionId;
+  const agent = { ...claude, key: `acp||acp:claude-acp|${id}`, profileDir: "acp:claude-acp", entrypoint: "acp", name: "Its agent's" };
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...groups[0], id: "acp:claude-acp", sessions: [agent], recent: [], starred: [] }, ...groups] } };
+  const dash = { state: () => state, moreChat: () => null };
+  const stale = (profileDir: string) => ({ key: "an/old/key", sessionId: id, chatId: id, profileDir, name: "x", kind: "chat", pid: null }) as ChatRef;
+  assert.deepEqual(chatNowOf(dash as never, stale("acp:claude-acp")), chatRefOf(agent));
+  assert.deepEqual(chatNowOf(dash as never, stale(claude.profileDir)), chatRefOf(claude));
+  // (by its row's key: that row, whatever the profile)
+  assert.deepEqual(chatNowOf(dash as never, { ...stale(claude.profileDir), key: agent.key }), chatRefOf(agent));
 });

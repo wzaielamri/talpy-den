@@ -726,3 +726,19 @@ test("an accountsPage reaches the accounts in the app only, checked first, answe
   assert.deepEqual(asking.map((p) => p.of("accountsPage").length), [2, 0], "answered to the page that asked");
   assert.deepEqual(others.map((p) => p.of("accountsPage").length), [0, 0], "and to no other");
 });
+
+// A tile asked again for a claude-acp chat, or for the Claude chat of its id: each by the profile the tile keeps
+test("openPane with tile: a claude-acp chat and the Claude chat of its id each open as their own", () => {
+  const demo = demoState(NOW);
+  const groups = demo.status!.groups;
+  const claude = groups[0].sessions[0];
+  const id = claude.chatId || claude.sessionId;
+  const agent = { ...claude, key: `acp||acp:claude-acp|${id}`, profileDir: "acp:claude-acp", entrypoint: "acp", name: "Its agent's" };
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...groups[0], id: "acp:claude-acp", sessions: [agent], recent: [], starred: [] }, ...groups] } };
+  const { pages, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
+  const opened: unknown[][] = [];
+  pages.panes = { open: (...args: unknown[]) => void opened.push(args) } as never;
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: id, chatId: id, profileDir: "acp:claude-acp" }, tile: true });
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: id, chatId: id, profileDir: claude.profileDir }, tile: true });
+  assert.deepEqual(opened, [[chatRefOf(agent), "chat", true, false], [chatRefOf(claude), "chat", true, false]]);
+});

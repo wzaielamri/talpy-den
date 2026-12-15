@@ -13,7 +13,7 @@ import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
 // What another coding agent's chat refuses of the menu (Claude Code's own: its helpers act on a Claude chat by its id,
 // and a claude-acp chat has the id of the Claude chat it is), each by its name in the menu
 const AGENT_REFUSED: Partial<Record<ChatAct["act"], string>> = {
-  keepGoing: "Keep going after limits", goOn: "Go on after a limit", rename: "Rename", share: "Move to another account",
+  keepGoing: "Keep going after limits", goOn: "Go on at the limit's reset", rename: "Rename", share: "Share or move to another account",
   moveAccount: "Move to another account", moveToClaudeCode: "Move to a Claude Code panel", remoteControl: "Remote Control",
   pickMode: "Permission mode",
 };

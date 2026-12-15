@@ -111,7 +111,7 @@ export class ChatRead implements ChatReader {
   }
 
   private stateNow(): string {
-    return findPaneRow(this.deps.dash.state(), this.host, this.chatId).session?.state ?? "done";
+    return findPaneRow(this.deps.dash.state(), this.host, this.chatId, true, "").session?.state ?? "done"; // (a Claude chat's: never an agent's of its id)
   }
 
   get empty(): boolean {

@@ -292,17 +292,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   showWindow(first);
   void dash.start();
 
-  // A chat a caller names (the tray's item), as the core knows it now: by its row's key, else one of a bigger check's
-  // or the Projects tab's; else by its id (its row's key changed: it ended, it moved); null when no list has it
-  const chatNow = (ref: ChatRef): ChatRef | null => {
-    const state = dash.state();
-    const byKey = findChatRef(state.status, state.hosts, ref.host, ref.key) ?? dash.moreChat(ref.host, ref.key);
-    if (byKey) return byKey;
-    const id = ref.chatId || ref.sessionId;
-    if (!id) return null;
-    const { session, recent } = findPaneRow(state, ref.host ?? "", id);
-    return session ? chatRefOf(session, ref.host) : recent ? recentRef(recent, ref.host) : null;
-  };
+  const chatNow = (ref: ChatRef): ChatRef | null => chatNowOf(dash, ref);
 
   let disposed = false;
   const session: StartedSession = {
@@ -414,6 +404,19 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     },
   };
   return session;
+}
+
+// A chat a caller names (the tray's item), as the core knows it now: by its row's key, else one of a bigger check's
+// or the Projects tab's; else by its id (its row's key changed: it ended, it moved), of its own agent (a claude-acp chat
+// has the id of the Claude chat it is); null when no list has it
+export function chatNowOf(dash: Pick<Dashboard, "state" | "moreChat">, ref: ChatRef): ChatRef | null {
+  const state = dash.state();
+  const byKey = findChatRef(state.status, state.hosts, ref.host, ref.key) ?? dash.moreChat(ref.host, ref.key);
+  if (byKey) return byKey;
+  const id = ref.chatId || ref.sessionId;
+  if (!id) return null;
+  const { session, recent } = findPaneRow(state, ref.host ?? "", id, true, ref.profileDir);
+  return session ? chatRefOf(session, ref.host) : recent ? recentRef(recent, ref.host) : null;
 }
 
 // A chat by its id (chatTab's): its row, its Recent line, the one Talpy Chat has open, or one a bigger check or the

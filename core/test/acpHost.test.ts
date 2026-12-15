@@ -1,6 +1,7 @@
 // The ACP host (core/src/agents/acp/host.ts): its agent processes (one per machine, agent and environment, shared by
 // that agent's chats, ended a while after its last chat went idle), its chats (started, opened again, sent to, a
-// message sent while the agent works queued till its turn ends), the agent's asks (permission prompts and forms: the
+// message sent while the agent works queued till its turn ends, handed back after a Stop, a failed turn or the agent's
+// end), the agent's asks (permission prompts and forms: the
 // first answer wins), what happens when the agent dies mid-turn, and what reaches the log. The agent is the fake one
 // (test/support/fakeAcpAgent.ts, bundled as out/test/fake-acp-agent.js), playing a scenario written to a temp file;
 // its record says what it was sent. And Consent (consent.ts): the yeses a package runner's launch, or a risky
@@ -256,14 +257,14 @@ test("messages sent while the agent works wait, and go in order as each turn end
   assert.equal(h.busy(), false);
 });
 
-test("the agent dies mid-turn: its ask goes, the chat is stopped, the queued message kept, and nothing starts till you send", async () => {
+test("the agent dies mid-turn: its ask goes, the chat is stopped, the queued message handed back, and nothing starts till you send", async () => {
   const w = scenario({ loadSession: true, turns: [[{ ask: { toolCallId: "t1", options: [ALLOW] } }, { say: "answered" }], [{ say: "and done" }]] });
   const { h, events, log } = hostOf();
   const key = await started(h, w);
   await h.send(key, "first");
   await until(() => asksOf(events).length === 1);
   const [ask] = asksOf(events);
-  assert.equal((await h.send(key, "keep me")).queued, true);
+  assert.equal((await h.send(key, "hand me back", [], "hand me back [Image: /p/a.png]")).queued, true);
   const [pid] = recordOf(w.record).pids;
   process.kill(pid, "SIGKILL");
   await until(() => stateOf(h, key) === "stopped");
@@ -274,25 +275,87 @@ test("the agent dies mid-turn: its ask goes, the chat is stopped, the queued mes
   assert.deepEqual(c.asks, []);
   assert.ok(events.some((e) => e.type === "askGone" && e.askId === ask.id && e.why === "ended"));
   assert.deepEqual(h.answer(ask.id, "allow"), { ok: false, message: "Already answered" });
-  assert.deepEqual(c.queued, ["keep me"]);
-  assert.equal(h.busy(), true, "queued text");
+  // (what was queued: handed back as you wrote it, for Talpy Chat's box; nothing at work)
+  assert.deepEqual(c.queued, []);
+  assert.equal(c.handedBack, 1);
+  assert.equal(h.busy(), false, "a queue nobody will send keeps nothing busy");
   await sleep(300);
   assert.equal(recordOf(w.record).pids.length, 1, "no new process unasked");
   assert.deepEqual(log, ["acp:gemini on this computer: started", "acp:gemini on this computer: ended (crashed)"]);
+  assert.deepEqual(h.takeBack(key), ["hand me back [Image: /p/a.png]"]);
+  assert.deepEqual(h.takeBack(key), [], "taken once");
+  assert.equal(chatOf(h, key).handedBack, 0);
 
-  // You send again: the agent starts, the chat is opened (session/load), and the queued message goes first
+  // You send again: the agent starts, the chat is opened (session/load), and your message alone goes
   const sent = await h.send(key, "and this");
   assert.equal(sent.ok, true, sent.message);
   assert.equal(recordOf(w.record).pids.length, 2);
   const got = recordOf(w.record).got;
   assert.ok(got.some((m) => m.method === "session/load" && m.params.sessionId === c.state.sessionId));
   await until(() => asksOf(events).length === 2);
-  assert.deepEqual(prompts(w), ["first", "keep me"]);
   h.answer(asksOf(events)[1].id, "allow");
-  await until(() => prompts(w).length === 3);
-  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).queued.length === 0);
-  assert.deepEqual(prompts(w), ["first", "keep me", "and this"]);
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["first", "and this"]);
   assert.equal(chatOf(h, key).process, "running");
+});
+
+test("after a Stop, or a turn that failed, what was queued is handed back, never sent unasked", async () => {
+  const w = scenario({ turns: [[{ waitCancel: true }], [{ fail: "Model overloaded" }], [{ say: "done" }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "first");
+  await until(() => stateOf(h, key) === "working");
+  assert.equal((await h.send(key, "second")).queued, true);
+  assert.equal((await h.send(key, "third")).queued, true);
+  await h.cancel(key);
+  await until(() => stateOf(h, key) === "idle");
+  assert.equal(notes(h, key).at(-1), "Stopped.");
+  assert.deepEqual(chatOf(h, key).queued, []);
+  assert.equal(chatOf(h, key).handedBack, 2);
+  assert.equal(h.busy(), false);
+  await sleep(200);
+  assert.deepEqual(prompts(w), ["first"], "nothing went after the Stop");
+  assert.deepEqual(h.takeBack(key), ["second", "third"]);
+  // (a turn that fails: the same)
+  await h.send(key, "fails");
+  await until(() => stateOf(h, key) === "working");
+  assert.equal((await h.send(key, "after the failure")).queued, true);
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).handedBack === 1);
+  await sleep(200);
+  assert.deepEqual(prompts(w), ["first", "fails"]);
+  assert.deepEqual(h.takeBack(key), ["after the failure"]);
+  assert.equal(h.busy(), false);
+});
+
+test("a queued message taken back: one of them by its place, or every one with what was handed back; one gone meanwhile, none", async () => {
+  const w = scenario({ turns: [[{ waitCancel: true }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "first");
+  await until(() => stateOf(h, key) === "working");
+  await h.send(key, "second", [], "second as written");
+  await h.send(key, "third");
+  await h.send(key, "fourth");
+  const changes = events.filter((e) => e.type === "changed").length;
+  assert.deepEqual(h.unqueue(key, 1), ["third"]);
+  assert.ok(events.filter((e) => e.type === "changed").length > changes, "said");
+  assert.deepEqual(chatOf(h, key).queued, ["second", "fourth"]);
+  assert.deepEqual(h.unqueue(key, 5), []);
+  assert.deepEqual(h.unqueue("acp||acp:gemini|gone"), []);
+  assert.deepEqual(h.unqueue(key), ["second as written", "fourth"]);
+  assert.deepEqual(chatOf(h, key).queued, []);
+  assert.deepEqual(h.unqueue(key), []);
+  await h.send(key, "fifth");
+  await h.cancel(key); // (its turn ends Stopped: fifth handed back)
+  await until(() => chatOf(h, key).handedBack === 1);
+  await h.send(key, "sixth");
+  await until(() => stateOf(h, key) === "working");
+  assert.equal((await h.send(key, "seventh")).queued, true);
+  assert.deepEqual(h.unqueue(key), ["fifth", "seventh"], "the handed back first, then what waits");
+  assert.equal(chatOf(h, key).handedBack, 0);
+  await h.cancel(key);
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["first", "sixth"]);
 });
 
 test("opening a chat: loaded (its history replayed), else resumed (a note), else refused", async () => {
@@ -333,9 +396,10 @@ test("a package runner's launch without your yes isn't started; with it, it is",
 });
 
 // A message to a chat whose agent must start again, refused (its command needs your yes again, say): not sent, and not
-// kept either, so Talpy Chat puts it back in its box and your next send has it once, never twice
-test("a message whose chat can't be opened again isn't kept: sent again, it goes once", async () => {
-  const w = scenario({ loadSession: true, turns: [[], []] });
+// kept either, so Talpy Chat puts it back in its box and your next send has it once, never twice; one sent while that
+// open was on its way is handed back, never sent later unasked
+test("a message whose chat can't be opened again isn't kept: sent again, it goes once; one queued meanwhile is handed back", async () => {
+  const w = scenario({ loadSession: true, loadDelayMs: 300, turns: [[], []] });
   const { h, stateDir } = hostOf();
   const allow = () => new Consent(join(stateDir, CONSENT_FILE)).allow("gemini", registryAgent("gemini")!.version, "npx", []);
   allow();
@@ -350,6 +414,19 @@ test("a message whose chat can't be opened again isn't kept: sent again, it goes
   assert.equal((await h.send(key, "hello")).ok, true);
   await until(() => prompts(w).length === 1);
   await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["hello"]);
+  // (its agent ends again; a send reopens it, one sent meanwhile waits for that open, which fails: handed back)
+  process.kill(recordOf(w.record).pids[1], "SIGKILL");
+  await until(() => chatOf(h, key).process === "gone");
+  const opening = h.send(key, "reopen it");
+  await until(() => recordOf(w.record).got.filter((m) => m.method === "session/load").length === 2);
+  assert.equal((await h.send(key, "while it opens")).queued, true);
+  process.kill(recordOf(w.record).pids[2], "SIGKILL");
+  assert.equal((await opening).ok, false);
+  assert.deepEqual(chatOf(h, key).queued, []);
+  assert.deepEqual(h.takeBack(key), ["while it opens"]);
+  assert.equal(h.busy(), false);
+  await sleep(200);
   assert.deepEqual(prompts(w), ["hello"]);
 });
 

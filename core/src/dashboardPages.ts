@@ -221,13 +221,14 @@ export class DashboardPages implements Disposable {
   // A tile's chat by its id and host (a tile is that, never its row's key, which changes as the chat runs and ends:
   // "…/chat", "…/recent"), as the extension knows it: its running chat's row, else its recent or starred line
   private tileChatOf(m: { chat?: unknown }): ChatRef | null {
-    const ref = m.chat && typeof m.chat === "object" ? (m.chat as { host?: unknown; chatId?: unknown; sessionId?: unknown }) : null;
+    const ref = m.chat && typeof m.chat === "object" ? (m.chat as { host?: unknown; chatId?: unknown; sessionId?: unknown; profileDir?: unknown }) : null;
     const id = ref && typeof ref.chatId === "string" && ref.chatId ? ref.chatId : ref && typeof ref.sessionId === "string" ? ref.sessionId : "";
     if (!ref || !id || (ref.host !== undefined && ref.host !== null && typeof ref.host !== "string")) return null;
     const host = typeof ref.host === "string" ? ref.host : "";
     const state = this.dash.state();
     if (host && !state.hosts.some((h) => h.name === host)) return null;
-    const { session, recent } = findPaneRow(state, host, id);
+    // (of its own agent, where the tile says which: a claude-acp chat has the id of the Claude chat it is)
+    const { session, recent } = findPaneRow(state, host, id, true, typeof ref.profileDir === "string" ? ref.profileDir : undefined);
     return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : null;
   }
 

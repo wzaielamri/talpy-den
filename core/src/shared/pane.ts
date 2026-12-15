@@ -340,7 +340,9 @@ export interface PaneChat {
   reviewPending: boolean;
   reviewed: boolean; // its changes since its last edit marked reviewed, whether it works now or not (the Reviewed ✓ button)
   review: Review | null;
-  queued: { id: string; prompt: string; error: string; refused?: string; retryAt?: number } | null; // a reply waiting for its turn to end (refused: why its chat's service didn't take it; retryAt: when it's tried again)
+  // a reply waiting for its turn to end (refused: why its chat's service didn't take it; retryAt: when it's tried again;
+  // back: Cancel puts it back in the box, another agent's)
+  queued: { id: string; prompt: string; error: string; refused?: string; retryAt?: number; back?: boolean } | null;
   canMove: boolean; // runs in a terminal, on the account Claude Code is on: it can move to a Claude Code panel
   where: ChatWhere;
   terminalApp: string; // the terminal it runs in, by name (Konsole, kitty…), or ""
@@ -508,6 +510,9 @@ export type PaneHostMessage =
   // the find bar's matches in what the page doesn't show (findAll's, its id): before its first item, after its last
   | { type: "findAll"; id: number; before: FindHit[]; after: FindHit[]; done: boolean }
   | { type: "prefill"; text: string } // a new chat's box filled in, not sent (Continue in a new chat's note)
+  // your words back in the box, before what's typed there, and why (message; "": none): another agent's message
+  // taken back (Cancel), handed back (it didn't go: a Stop, a failed turn, the agent's end), a note that didn't go
+  | { type: "putBack"; text: string; message: string }
   | { type: "focusReply"; asking: boolean } // the chat opened, or its tab brought up again: the cursor in its reply box, or (asking: it asks you something) out of it
   | { type: "review"; answer: ReviewAnswer | null; error: string }
   // ask: its terminal takes no text: choose; id: the message it's for (send); went: it went into the chat

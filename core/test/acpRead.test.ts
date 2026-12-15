@@ -59,7 +59,7 @@ function viewOf(build: (s: AcpChatState) => void = () => undefined, sessionId = 
   const state = newChatState(sessionId, "/home/u/proj", T0);
   build(state);
   state.state = state.state === "starting" ? "idle" : state.state;
-  return { key: chatKeyOf(HERE, GEMINI, sessionId), machine: HERE, agent: GEMINI, chatId: chatIdOf(sessionId), state, asks, queued: [], process: "running", offers: null };
+  return { key: chatKeyOf(HERE, GEMINI, sessionId), machine: HERE, agent: GEMINI, chatId: chatIdOf(sessionId), state, asks, queued: [], handedBack: 0, process: "running", offers: null };
 }
 
 // A place that shows the chat (a pane: its window's, its tile's)

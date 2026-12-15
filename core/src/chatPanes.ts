@@ -39,7 +39,7 @@ import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, picturesIn, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -80,6 +80,20 @@ function isAgentChat(chat: Pick<ChatRef, "profileDir">): boolean {
   return isAcp(chat.profileDir as AgentId);
 }
 
+// Another agent's messages waiting for its turn's end, as Talpy Chat's line shows Claude's (PaneChat.queued): the
+// oldest, and how many more; none, none
+function agentQueued(texts: string[], key: string): PaneChat["queued"] {
+  if (!texts.length) return null;
+  const first = oneLine(texts[0]);
+  return { id: `${key}#${texts.length}`, prompt: texts.length > 1 ? `${first} (and ${texts.length - 1} more)` : first, error: "", back: true };
+}
+
+// A command's name, as the box has it ("/config"; "!": a shell command), for what's said of it
+function commandNameOf(text: string): string {
+  const t = text.trim();
+  return /^\/[^\s/]+/.exec(t)?.[0] ?? (t.startsWith("!") ? "A shell command (!)" : "That command");
+}
+
 /** A chat's key among the panes, their tiles and reads: "<host>|<chat id>"; another agent's "<host>|<its profile>|<chat
  * id>" (a claude-acp chat has the id of the Claude chat it is: each has its own pane) */
 export function paneKeyOf(host: string, profileDir: string, chatId: string): string {
@@ -94,16 +108,20 @@ const claudeOnly = (feature: string, are = "is") => `${feature} ${are} available
 const BOOKMARKS_CLAUDE_ONLY = claudeOnly("Bookmarks", "are");
 const SIDE_CLAUDE_ONLY = claudeOnly("Side questions", "are");
 const SUBAGENTS_CLAUDE_ONLY = claudeOnly("Subagents", "are");
-const PLANS_CLAUDE_ONLY = claudeOnly("Plans", "are");
+const PLAN_CLAUDE_ONLY = claudeOnly("Opening the plan this chat made");
 const HANDOFF_CLAUDE_ONLY = claudeOnly("Continue in a new chat");
 const REMOTE_CLAUDE_ONLY = claudeOnly("Remote Control");
 const MOVE_CLAUDE_ONLY = claudeOnly("Move to a Claude Code panel");
-const UNQUEUE_CLAUDE_ONLY = claudeOnly("Taking back a queued message");
-const TYPE_IN_CLAUDE_ONLY = claudeOnly("That command");
 const START_HERE_CLAUDE_ONLY = "Start a chat with another agent from New Chat.";
+const NOT_A_CHOICE = "That isn't one of this prompt's choices."; // (a pick: another agent's own choices; agents/acp/driver.ts)
+const NOTE_QUEUED = "Answered. Your note goes when the agent's turn ends.";
+const SETTING_CLAUDE = "A Claude Code chat's model and effort are set with /model and /effort.";
+// (what was queued, handed back to the box: a Stop, a failed turn, the agent's end)
+const HANDED_BACK = (n: number) => (n > 1 ? "Your queued messages weren't sent. They're back in the box." : "Your queued message wasn't sent. It's back in the box.");
 // (your pictures in a message to another agent: read from Talpy Den's pictures folder, at most this big each: jump.py's
 // IMAGE_MAX)
 const PICTURE_MAX = 20 * 2 ** 20;
+const PICTURES_MAX = 40 * 2 ** 20; // (all of them in one message)
 const PICTURE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 
 // A change side by side (talpyDen.diffSideBySide), where the page is wide enough
@@ -484,6 +502,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note = "", answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
     const driver = this.driverOf(chat);
     if (driver) return this.driverAnswer(driver, chat, decision, shown, note, answers);
+    if (decision === "pick") return { ok: false, message: NOT_A_CHOICE }; // (another agent's own choices: Claude's have none)
     const host = chat.host ?? "";
     const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     const p = session?.state === "waiting" ? session.permission : null;
@@ -520,16 +539,27 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // Another agent's answer, through its driver (by the ask shown: its id); one that didn't go is said on the dashboard's
-  // line, as Claude's. Deny with a note: the note goes as your next message (the agent has no place for it in its answer)
+  // line, as Claude's. A No with a note (Deny, a reject choice of its own, a form declined): the note goes as your next
+  // message (the agent has no place for it in its answer), after its turn if it works on; one that doesn't go is said,
+  // and back in its Talpy Chat's box
   private async driverAnswer(driver: ChatDriver, chat: ChatRef, decision: Decision, shown: AskShown | null, note: string,
                              answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
-    const r = await driver.answer(chat, decision, shown, answers);
-    if (!r.ok) this.dash.setActionError(`Couldn't answer ${chat.name || "the chat"}: ${r.message}`);
-    else if (decision === "deny" && note.trim()) {
-      const sent = await this.send(chat, note, "auto", false);
-      if (!sent.ok) this.dash.setActionError(`Couldn't send your note to ${chat.name || "the chat"}: ${sent.message}`);
+    const { rejected, ...r } = await driver.answer(chat, decision, shown, answers);
+    if (!r.ok) {
+      this.dash.setActionError(`Couldn't answer ${chat.name || "the chat"}: ${r.message}`);
+      return r;
     }
-    return r;
+    if (!rejected || !note.trim()) return r;
+    const sent = await this.send(chat, note, "auto", false);
+    if (sent.ok) return sent.went ? r : { ...r, message: NOTE_QUEUED };
+    this.dash.setActionError(`Couldn't send your note to ${chat.name || "the chat"}: ${sent.message}`);
+    this.putBack(chat, note.trim());
+    return { ...r, message: `Answered, but your note wasn't sent: ${sent.message.replace(/\.$/, "")}. It's back in the box.` };
+  }
+
+  // Your words back in an open Talpy Chat of the chat, before what's typed there (a note that didn't go)
+  private putBack(chat: ChatRef, text: string): void {
+    this.panesOf(paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId))[0]?.putBack(text, "");
   }
 
   // A reply from a notification: sent the way the chat takes one; a chat in a
@@ -726,24 +756,32 @@ export class ChatPanes implements Disposable, ChatPanesPort {
              ...(tell ? { tell } : {}), ...(copiedTo ? { copiedTo } : {}) };
   }
 
-  // Your message to another agent's chat, through its driver: your pictures in it ([Image: path], as the box puts them)
-  // go with it, read from Talpy Den's pictures folder, "[Image #1]" where each was; a path elsewhere stays as it is
+  // Your message to another agent's chat, through its driver: your pictures in it ([Image: path], as the box puts them:
+  // picturesIn) go with it, read from Talpy Den's pictures folder, "[Image #1]" where each was; a path elsewhere stays
+  // as it is. Each is looked at before any is read: an agent that takes none, one gone, one too big, all of them too
+  // big together, refused first. What you wrote goes with it as its draft (the box gets it back should it not go)
   private async driverSend(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow): Promise<SendResult> {
     const dir = picturesDir(this.host.environment.variables) + path.sep;
-    const pictures: Picture[] = [];
-    const found = new Map<string, string>();
-    for (const m of text.matchAll(/\[Image: (\/[^\]\n]+)\]/g)) {
-      const file = path.resolve(m[1]);
-      const mime = PICTURE_MIME[path.extname(file).toLowerCase()];
-      if (!mime || !file.startsWith(dir) || found.has(m[0])) continue;
-      const st = await fs.promises.stat(file).catch(() => null);
-      if (!st?.isFile()) return { ok: false, message: `That picture isn't there any more: ${path.basename(file)}` };
-      if (st.size > PICTURE_MAX) return { ok: false, message: `That picture is too big (over ${PICTURE_MAX / 2 ** 20} MB)` };
-      pictures.push({ mime, data: (await fs.promises.readFile(file)).toString("base64") });
-      found.set(m[0], `[Image #${pictures.length}]`);
+    const files = picturesIn(text).map((p) => ({ token: `[Image: ${p}]`, file: path.resolve(p), mime: PICTURE_MIME[path.extname(p).toLowerCase()] }))
+      .filter((x) => !!x.mime && x.file.startsWith(dir));
+    if (files.length && !driver.takesPictures(chat)) return { ok: false, message: `${driver.name(chat)} doesn't take pictures.` };
+    let total = 0;
+    for (const x of files) {
+      const st = await fs.promises.stat(x.file).catch(() => null);
+      if (!st?.isFile()) return { ok: false, message: `That picture isn't there any more: ${path.basename(x.file)}` };
+      if (st.size > PICTURE_MAX) return { ok: false, message: `That picture is too big (over ${PICTURE_MAX / 2 ** 20} MB).` };
+      total += st.size;
+      if (total > PICTURES_MAX) return { ok: false, message: `Those pictures are too big together (over ${PICTURES_MAX / 2 ** 20} MB).` };
     }
-    const said = found.size ? text.replace(/\[Image: (\/[^\]\n]+)\]/g, (token) => found.get(token) ?? token) : text;
-    return driver.send(chat, said, pictures, how);
+    const pictures: Picture[] = [];
+    let said = text;
+    for (const x of files) {
+      const data = await fs.promises.readFile(x.file).catch(() => null);
+      if (!data) return { ok: false, message: `That picture isn't there any more: ${path.basename(x.file)}` };
+      pictures.push({ mime: x.mime, data: data.toString("base64") });
+      said = said.split(x.token).join(`[Image #${pictures.length}]`);
+    }
+    return driver.send(chat, said, pictures, { how, draft: text });
   }
 
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
@@ -766,7 +804,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // this window's terminals (and shown), or by pane.py --type-in into its tmux pane, its Claude
   // Code panel's input; else on the clipboard. Then its terminal comes up (as Open its window)
   async typeIn(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string }> {
-    if (this.driverOf(chat)) return { ok: false, message: TYPE_IN_CLAUDE_ONLY };
+    if (this.driverOf(chat)) return { ok: false, message: claudeOnly(commandNameOf(text)) };
     const host = chat.host ?? "";
     const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
@@ -1057,6 +1095,9 @@ class Pane implements Disposable, ReadPlace {
     this.surface = owner.ext.surfaces.open(this.placeKey, chat.name || this.chatId.slice(0, 8), page, where, dropped);
     this.shown = this.surface.visible;
     this.read = owner.readFor(this);
+    // (another agent's: what waits for its turn's end, as it changes: its line, and what's handed back to the box)
+    const driver = isAgentChat(chat) ? owner.driverOf(chat) : undefined;
+    if (driver) this.disposables.push(driver.onQueue(chat, () => void this.pushChat()));
     this.disposables.push(
       this.surface.onDidReceive((m: unknown) =>
         void this.receive(m).catch((e) => services.log.warn(`Talpy Chat's request failed: ${e instanceof Error ? e.message : String(e)}`))),
@@ -1174,6 +1215,15 @@ class Pane implements Disposable, ReadPlace {
     else this.pendingDraft = text;
   }
 
+  // Your words back in its box, before what's typed there, with why (message: "" none); before its page is ready, the
+  // box gets them once it is
+  putBack(text: string, message: string): void {
+    if (this.disposed) return;
+    if (this.ready) this.post({ type: "putBack", text, message });
+    else this.pendingBack.push({ text, message });
+  }
+  private pendingBack: { text: string; message: string }[] = [];
+
   // Its agent panel opened on that subagent (Open its chat on the dashboard, a card): its page opens it, and asks for it
   showAgent(agentId: string): void {
     if (this.disposed || this.fresh) return;
@@ -1286,7 +1336,8 @@ class Pane implements Disposable, ReadPlace {
     this.terminalHere = session ? await this.owner.routeHere(session, this.host) : false;
     if (this.disposed) return; // (closed meanwhile)
     const item = session ?? (recent ? { ...recent, chatId: recent.sessionId, state: "done" as const } : undefined);
-    const queued = this.agentChat ? null : queuedReply(state.status, this.chatId, this.host || undefined);
+    const driver = this.agentChat ? this.owner.driverOf(this.chat) : undefined;
+    const queued = driver ? null : queuedReply(state.status, this.chatId, this.host || undefined);
     // (a new chat: till it's listed, "Starting…" once your first message went)
     const starting = !!this.starting || (!!this.startedAt && !session && !recent);
     const chat: PaneChat = {
@@ -1318,7 +1369,8 @@ class Pane implements Disposable, ReadPlace {
       reviewPending: item ? reviewPending(item, state.status, this.host || undefined) : false,
       reviewed: item ? reviewSeen(item, state.status, this.host || undefined) : true,
       review: session?.review ?? recent?.review ?? null,
-      queued: queued ? { id: queued.id, prompt: queued.prompt, error: queued.error, refused: queued.refused ?? "", retryAt: queuedRetryAt(queued, Date.now()) } : null,
+      queued: driver ? agentQueued(driver.queued(this.chat), this.chatKey)
+        : queued ? { id: queued.id, prompt: queued.prompt, error: queued.error, refused: queued.refused ?? "", retryAt: queuedRetryAt(queued, Date.now()) } : null,
       canMove: !!session && this.owner.ext.actions.canMoveToClaudeCode(this.chat),
       where: starting ? "background" : this.fresh ? "new" : chatWhere(session, this.terminalHere),
       terminalApp: session?.terminalApp ?? "",
@@ -1338,6 +1390,11 @@ class Pane implements Disposable, ReadPlace {
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
+    // (what was queued and won't go: back in the box, once its page can take it)
+    if (driver && this.ready) {
+      const back = driver.handedBack(this.chat);
+      if (back.length) this.putBack(back.join("\n"), HANDED_BACK(back.length));
+    }
     this.reviewAhead();
     // (its turn beginning or ending reads the conversation: its read's, once for its panes)
   }
@@ -1668,6 +1725,7 @@ class Pane implements Disposable, ReadPlace {
           this.draft(this.pendingDraft);
           this.pendingDraft = "";
         }
+        for (const b of this.pendingBack.splice(0)) this.post({ type: "putBack", ...b });
         this.agentRead?.dispose();   // (a page loaded again: its panel is closed, till it opens one)
         this.agentRead = null;
         if (this.agentToShow) {   // (Open its chat on the dashboard, before its page was ready)
@@ -1855,8 +1913,11 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "unqueue": {
-        if (this.agentChat) {
-          this.result("unqueue", { ok: false, message: UNQUEUE_CLAUDE_ONLY });
+        // (another agent's: every message that waits taken back, into the box, before what's typed there)
+        const driver = this.owner.driverOf(this.chat);
+        if (driver) {
+          const taken = driver.unqueue(this.chat);
+          if (taken.length) this.putBack(taken.join("\n"), "");
           break;
         }
         const q = queuedReply(this.owner.ext.dash.state().status, this.chatId, this.host || undefined);
@@ -1911,7 +1972,7 @@ class Pane implements Disposable, ReadPlace {
       }
       case "openPlan": {
         if (this.agentChat) {
-          this.result("openPlan", { ok: false, message: PLANS_CLAUDE_ONLY });
+          this.result("openPlan", { ok: false, message: PLAN_CLAUDE_ONLY });
           break;
         }
         const { session } = this.row();
@@ -2099,7 +2160,7 @@ class Pane implements Disposable, ReadPlace {
         // saved where the widget keeps pasted pictures; an SSH host's chat gets a copy there
         // (the tab asked you first)
         if (typeof m.id !== "string" || typeof m.data !== "string" || !PICTURE_TYPES.includes(m.mime)) {
-          this.post({ type: "picture", id: String(m.id ?? ""), path: "", error: "Claude takes PNG, JPEG, WebP and GIF pictures" });
+          this.post({ type: "picture", id: String(m.id ?? ""), path: "", error: this.agentChat ? "Talpy Chat takes PNG, JPEG, WebP and GIF pictures" : "Claude takes PNG, JPEG, WebP and GIF pictures" });
           break;
         }
         const saved = await backend.saveImage(m.mime, m.data);
@@ -2121,7 +2182,9 @@ class Pane implements Disposable, ReadPlace {
           break;
         }
         if (m.type === "attach" && "picture" in got && got.picture === false) {
-          if (this.host) this.post({ type: "picture", id: m.id, path: "", error: `Only pictures go to ${hostLabel(this.host)}'s chat (copied there): that file is on this computer` });
+          if (this.host) this.post({ type: "picture", id: m.id, path: "", error: this.agentChat
+            ? `Only pictures go to a chat on ${hostLabel(this.host)} (in your message): that file is on this computer`
+            : `Only pictures go to ${hostLabel(this.host)}'s chat (copied there): that file is on this computer` });
           else this.post({ type: "file", id: m.id, path: got.path });
           break;
         }
@@ -2170,7 +2233,7 @@ class Pane implements Disposable, ReadPlace {
         const ok = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200;
         if (this.fresh || !ok(m.id) || !(typeof m.value === "boolean" || ok(m.value))) break;
         const driver = this.owner.driverOf(this.chat);
-        if (driver) this.result("options", await driver.setOption(this.chat, m.id, m.value));
+        this.result("options", driver ? await driver.setOption(this.chat, m.id, m.value) : { ok: false, message: SETTING_CLAUDE });
         break;
       }
       case "replies": {
@@ -2187,7 +2250,8 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "hideReply":
-        if (typeof m.text === "string" && m.text.trim()) await backend.pane(["--hide-reply", m.text, ...where]);
+        // (your usual replies are Claude's accounts': another agent's chat shows none)
+        if (!this.agentChat && typeof m.text === "string" && m.text.trim()) await backend.pane(["--hide-reply", m.text, ...where]);
         break;
       case "textSize":
         if (typeof m.scale === "number" && Number.isFinite(m.scale))

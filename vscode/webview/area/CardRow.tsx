@@ -19,7 +19,7 @@ import { RowShell, SessionRow, stateClass } from "../components/SessionRow";
 import { createStore, type Store, useStore } from "../util/store";
 import { LiveViewsContext } from "../util/stores";
 import { newestLive, newestState } from "./areaStore";
-import { tileChat, tileSeen } from "./tiles";
+import { tileChat, tileProfile, tileSeen } from "./tiles";
 
 // A store's value, followed only while on (seen); off, the one it had then
 function useStoreWhile<T>(store: Store<T>, on: boolean): T {
@@ -43,7 +43,7 @@ export function CardRow({ tileKey, channel }: { tileKey: string; channel: ChatCh
     return newestLive.subscribe(() => live.set(newestLive.get()));
   }, [seen]);
   const chat = useStore(tileChat(tileKey)); // (held by tiles.ts while it isn't seen)
-  const found = state ? rowOf(state, tileKey) : null;
+  const found = state ? rowOf(state, tileKey, chat?.profileDir ?? tileProfile(tileKey)) : null;
   if (state && found) {
     return (
       <ViewContext.Provider value={state}>

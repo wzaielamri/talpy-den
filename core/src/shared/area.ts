@@ -745,13 +745,15 @@ export function withoutTiles(a: AreaState, keys: ReadonlySet<string>, size?: Are
 
 // A tile's chat (its key: tileKey's "<host>|<chat id>") as the state lists it, by its id as a tile is, as Talpy Chat's
 // panes find theirs (findPaneRow): its running chat's row, else its recent or starred line, one Claude moved to a new
-// id found under that (its key then another: movedTile); kept as a tile keeps it. null: no list shows it now
-export function tileRow(state: Pick<ViewState, "status" | "hosts"> | null, key: string): ChatRef | null {
+// id found under that (its key then another: movedTile); kept as a tile keeps it. null: no list shows it now.
+// profileDir: the tile's chat's, where it's known (another agent's chat is a row of that agent's alone: a claude-acp
+// chat has the id of the Claude chat it is)
+export function tileRow(state: Pick<ViewState, "status" | "hosts"> | null, key: string, profileDir?: string): ChatRef | null {
   const at = key.indexOf("|");
   const host = key.slice(0, Math.max(0, at));
   const id = key.slice(at + 1);
   if (!state || (host && !state.hosts.some((h) => h.name === host))) return null;
-  const { session, recent } = findPaneRow(state, host, id);
+  const { session, recent } = findPaneRow(state, host, id, true, profileDir);
   return session ? keptChat(chatRefOf(session, host || undefined)) : recent ? keptChat(recentRef(recent, host || undefined)) : null;
 }
 
@@ -796,14 +798,14 @@ export function setCard(a: AreaState, key: string, card: boolean): AreaState {
 // (findPaneRow: a running chat's row, else its recent or starred line; one Claude moved to a new id under that one),
 // with the account it's under (its group) and its machine (an SSH host's or a container's; none: this computer).
 // null: no list shows it now (the card's line is its chat's own then: PaneChat). Read on the page's newest state
-// (newestState), so a card's row is current in every view, the area alone too
-export function rowOf(state: ViewState, key: string): { session: Session; group: Group; host?: string } | { recent: RecentChat; group: Group; host?: string } | null {
+// (newestState), so a card's row is current in every view, the area alone too. profileDir: the card's chat's, as tileRow
+export function rowOf(state: ViewState, key: string, profileDir?: string): { session: Session; group: Group; host?: string } | { recent: RecentChat; group: Group; host?: string } | null {
   const at = key.indexOf("|");
   const host = key.slice(0, Math.max(0, at));
   const id = key.slice(at + 1);
   const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
   if (!where) return null;
-  const { session, recent } = findPaneRow(state, host, id);
+  const { session, recent } = findPaneRow(state, host, id, true, profileDir);
   const on = host ? { host } : {};
   for (const group of where.groups ?? []) {
     if (session && (group.sessions ?? []).includes(session)) return { session, group, ...on };

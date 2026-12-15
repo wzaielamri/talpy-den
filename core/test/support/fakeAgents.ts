@@ -1,5 +1,6 @@
 // The agents' host as Talpy Chat reads and drives it (agents/acp/read.ts, agents/acp/driver.ts): one chat's view, its
-// changed events, who shows it, and what it was asked (sends, stops, answers, settings), each answered as told.
+// changed events, who shows it, and what it was asked (sends, stops, answers, settings), each answered as told; its queue
+// (queue: what waits, as you wrote it; back: what was handed back), taken back as the host's are.
 
 import { newChatState, type AcpChatState } from "../../src/agents/acp/chat";
 import type { AcpAsk, AcpAskOption, AcpChatView, AcpHost, AgentOffers, HostEvent } from "../../src/agents/acp/host";
@@ -28,6 +29,7 @@ export function askOf(id: string, chatKey: string, o: Partial<AcpAsk> = {}): Acp
 
 export type Asked =
   | ["send", string, string, { mime: string; data: string }[]]
+  | ["send", string, string, { mime: string; data: string }[], string]
   | ["cancel", string]
   | ["answer", string, string | null, ...unknown[]]
   | ["setConfig", string, string, string | boolean];
@@ -41,13 +43,16 @@ export class FakeAgents {
   readonly view: AcpChatView;
   // what send answers (the host's own words: queued, a launch that needs your yes first)
   sendAnswer: { ok: boolean; queued: boolean; message: string } = { ok: true, queued: false, message: "" };
+  // (what waits, as you wrote each: the view's queued is what goes; what was handed back)
+  readonly queue: { text: string; draft: string }[] = [];
+  readonly back: string[] = [];
 
   constructor(o: { sessionId?: string; agent?: AcpAgentId; machine?: Machine; offers?: AgentOffers | null; asks?: AcpAsk[] } = {}) {
     const sessionId = o.sessionId ?? "g1", agent = o.agent ?? "acp:gemini", machine = o.machine ?? HERE;
     this.state = newChatState(sessionId, "/w/app", AGENT_T0);
     this.state.state = "idle";
     this.view = { key: chatKeyOf(machine, agent, sessionId), machine, agent, chatId: sessionId, state: this.state, asks: o.asks ?? [],
-                  queued: [], process: "running", offers: o.offers === undefined ? offersWith() : o.offers };
+                  queued: [], handedBack: 0, process: "running", offers: o.offers === undefined ? offersWith() : o.offers };
   }
 
   get key(): string {
@@ -57,10 +62,34 @@ export class FakeAgents {
     return this as unknown as AcpHost;
   }
   chat(key: string): AcpChatView | undefined {
-    return key === this.view.key ? { ...this.view, asks: [...this.view.asks] } : undefined;
+    return key === this.view.key ? this.viewNow() : undefined;
   }
   chats(): AcpChatView[] {
-    return [this.view];
+    return [this.viewNow()];
+  }
+  private viewNow(): AcpChatView {
+    return { ...this.view, asks: [...this.view.asks], queued: this.queue.map((q) => q.text), handedBack: this.back.length };
+  }
+  // A message queued (as the host does while the agent works), or what waits handed back (a Stop, the agent's end)
+  queues(text: string, draft = text): void {
+    this.queue.push({ text, draft });
+    this.changed();
+  }
+  handsBack(): void {
+    this.back.push(...this.queue.splice(0).map((q) => q.draft));
+    this.changed();
+  }
+  unqueue(key: string): string[] {
+    if (key !== this.view.key) return [];
+    const taken = [...this.back.splice(0), ...this.queue.splice(0).map((q) => q.draft)];
+    if (taken.length) this.changed();
+    return taken;
+  }
+  takeBack(key: string): string[] {
+    if (key !== this.view.key || !this.back.length) return [];
+    const taken = this.back.splice(0);
+    this.changed();
+    return taken;
   }
   showing(key: string) {
     this.shows.push(key);
@@ -69,8 +98,9 @@ export class FakeAgents {
   changed(): void {
     this.emitter.fire({ type: "changed", chatKey: this.view.key });
   }
-  async send(key: string, text: string, pictures: { mime: string; data: string }[] = []) {
-    this.asked.push(["send", key, text, pictures]);
+  async send(key: string, text: string, pictures: { mime: string; data: string }[] = [], draft = text) {
+    this.asked.push(draft === text ? ["send", key, text, pictures] : ["send", key, text, pictures, draft]);
+    if (this.sendAnswer.ok && this.sendAnswer.queued) this.queues(text, draft);
     return this.sendAnswer;
   }
   async cancel(key: string): Promise<void> {
