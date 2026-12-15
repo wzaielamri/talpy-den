@@ -34,4 +34,7 @@ export interface ChatReader extends Disposable {
   // Its Review tab's answer, where the read has it (another agent's: its changes in memory); none: pane.py compares
   // Claude's files
   review?(): ReviewAnswer;
+  // A message's whole text by its item's key (Copy on one shown cut), where the read has it (another agent's: in
+  // memory; null: it isn't in the chat any more); none: pane.py reads Claude's transcript
+  textOf?(key: string): string | null;
 }

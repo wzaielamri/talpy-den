@@ -334,17 +334,22 @@ test("an agent's form: a button per choice, your own words where it takes them, 
   notifier.dispose();
 });
 
-// Until Talpy Chat sends to another agent's chat: its notifications have no Reply…, Claude's still do
-test("an agent's finished chat: Open only, no Reply…", async () => {
+// Another agent's finished chat: Reply… as Claude's have it, your words sent through Talpy Chat (its driver: the agents'
+// host)
+test("an agent's finished chat: Reply… sends your words through Talpy Chat", async () => {
   const { fake, notifier } = setup();
-  notifier.panes = {} as never;
+  const replies: [string, string, string][] = [];
+  notifier.panes = { reply: async (chat: { profileDir: string; key: string }, text: string) => (replies.push([chat.profileDir, chat.key, text]), { ok: true, message: "" }) } as never;
   const s = demoState(Date.now()).status!.groups[0].sessions[0];
   const done = (session: Session) => notifier.handle({ notices: [{ key: session.key, kind: "done", title: `${session.name} finished`, body: "", session }],
                                                        petEvents: [], sound: "", finished: [] });
   done(s);
-  done({ ...s, key: "acp:gemini/c1", entrypoint: "acp" });
+  fake.answer.message = (text, actions) => (text.startsWith("c1 finished") && actions.includes(REPLY_ACTION) ? REPLY_ACTION : undefined);
+  fake.answer.input = () => "Now the docs";
+  done({ ...s, key: "acp||acp:gemini|c1", name: "c1", chatId: "c1", sessionId: "c1", profileDir: "acp:gemini", entrypoint: "acp" });
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(fake.recorded.messages.map((m) => m.actions), [[REPLY_ACTION, "Open"], ["Open"]]);
+  assert.deepEqual(fake.recorded.messages.map((m) => m.actions), [[REPLY_ACTION, "Open"], [REPLY_ACTION, "Open"]]);
+  assert.deepEqual(replies, [["acp:gemini", "acp||acp:gemini|c1", "Now the docs"]]);
   notifier.dispose();
 });
 

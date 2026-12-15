@@ -634,6 +634,7 @@ export type PaneMessage =
   | { type: "typeIn"; text: string } // a command for Claude's own panel: in its terminal, typed in or on the clipboard (commandRun "terminal")
   | { type: "openPermissions" } // /permissions: Talpy Den's Permissions tab (commandRun "page")
   | { type: "setOptions"; model?: string; effort?: string } // /model, /effort: for this chat alone (commandRun "picker"; result "options")
+  | { type: "setOption"; id: string; value: string | boolean } // another agent's setting (its configOptions' id), for this chat (result "options")
   | { type: "replies" } // your usual replies (answered with "replies")
   | { type: "hideReply"; text: string } // a chip's Don't suggest this
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")

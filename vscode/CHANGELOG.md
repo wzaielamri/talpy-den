@@ -8,6 +8,8 @@
   dashboard with their chats, on this computer, SSH hosts and containers.
 - Talpy Chat shows another agent's chat: its messages, steps and changes, what it asks, its context left, and its
   Review tab.
+- Talpy Chat sends to another agent's chat: your messages and pictures, its own `/` commands, Stop and your answers
+  to what it asks; a notification's Reply… sends there too.
 
 ## 1.32.0
 

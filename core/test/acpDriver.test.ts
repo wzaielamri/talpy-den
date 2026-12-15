@@ -1,0 +1,133 @@
+// Talpy Chat's write side for another coding agent's chat (core/src/agents/acp/driver.ts): your message, Stop, an answer
+// to what it asks, one of its settings and its box's / list, each through the agents' host (a fake here: what it was
+// asked), never pane.py.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { turnStarted } from "../src/agents/acp/chat";
+import { AcpDriver } from "../src/agents/acp/driver";
+import { ACP_OPTION, type AskShown, type ChatRef } from "../src/shared/types";
+import { AGENT_T0, askOf, FakeAgents, offersWith } from "./support/fakeAgents";
+
+const chatOf = (agents: FakeAgents, o: Partial<ChatRef> = {}): ChatRef =>
+  ({ key: agents.key, sessionId: "g1", chatId: "g1", profileDir: "acp:gemini", name: "Fix it", cwd: "/w/app", kind: "chat", pid: null, ...o });
+const shownOf = (request: string): AskShown => ({ request, toolUse: "tool/t1", line: "Run npm test" });
+const PNG = { mime: "image/png", data: "iVBORw0KGgo=" };
+
+test("a message goes to the agents' host: sent now, or queued while it works; a refused send keeps the host's words", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  assert.deepEqual(await driver.send(chatOf(agents), "Fix the tests", []), { ok: true, message: "", went: true });
+  // (a / command of the agent's goes as it was typed: ACP agents take them as text)
+  assert.deepEqual(await driver.send(chatOf(agents), "/create_plan the parser", [], "enter"), { ok: true, message: "", went: true });
+  agents.sendAnswer = { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." };
+  assert.deepEqual(await driver.send(chatOf(agents), "And the docs", []), { ok: true, message: "Queued: it goes when the agent's turn ends." });
+  // (its launch needs your yes first: the message isn't sent, and back in the box with why)
+  agents.sendAnswer = { ok: false, queued: false, message: "Allow this command first" };
+  assert.deepEqual(await driver.send(chatOf(agents), "Once more", []), { ok: false, message: "Allow this command first" });
+  assert.deepEqual(agents.asked, [["send", agents.key, "Fix the tests", []], ["send", agents.key, "/create_plan the parser", []],
+                                  ["send", agents.key, "And the docs", []], ["send", agents.key, "Once more", []]]);
+});
+
+test("Claude's other ways to send, and pictures to an agent that takes none, are refused with the agent's name", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  for (const how of ["copy", "panel", "takeover", "background"] as const)
+    assert.deepEqual(await driver.send(chatOf(agents), "Fix it", [], how), { ok: false, message: "Not available for Gemini CLI." });
+  assert.deepEqual(await driver.send(chatOf(agents), "Look", [PNG]), { ok: false, message: "Gemini CLI doesn't take pictures." });
+  assert.deepEqual(agents.asked, []);
+  // (one that takes them: they go with the message)
+  const seeing = new FakeAgents({ offers: offersWith({ image: true }) });
+  assert.equal((await new AcpDriver(seeing.host).send(chatOf(seeing), "Look", [PNG])).ok, true);
+  assert.deepEqual(seeing.asked, [["send", seeing.key, "Look", [PNG]]]);
+  // (a chat the host doesn't have open)
+  assert.deepEqual(await driver.send(chatOf(agents, { key: "acp||acp:gemini|gone", chatId: "gone", sessionId: "gone" }), "Hi", []),
+                   { ok: false, message: "This chat isn't open any more." });
+});
+
+test("Stop cancels the agent's turn; one at rest has nothing to stop", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: false, message: "It isn't working any more, so there's nothing to stop" });
+  turnStarted(agents.state, "Fix it", AGENT_T0 + 1);
+  assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: true, message: "" });
+  assert.deepEqual(agents.asked, [["cancel", agents.key]]);
+});
+
+test("an answer picks the agent's own choice: by its id, or Allow, Always allow and Deny as the first of their kind", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  const ask = (id: string) => (agents.view.asks = [askOf(id, agents.key)]);
+  ask("a1");
+  assert.deepEqual(await driver.answer(chatOf(agents), "pick", shownOf("a1"), { [ACP_OPTION]: ["no"] }), { ok: true, message: "" });
+  ask("a2");
+  assert.deepEqual(await driver.answer(chatOf(agents), "allow", shownOf("a2")), { ok: true, message: "" });
+  ask("a3");
+  assert.deepEqual(await driver.answer(chatOf(agents), "always", shownOf("a3")), { ok: true, message: "" });
+  ask("a4");
+  assert.deepEqual(await driver.answer(chatOf(agents), "deny", shownOf("a4")), { ok: true, message: "" });
+  assert.deepEqual(agents.asked, [["answer", "a1", "no"], ["answer", "a2", "yes"], ["answer", "a3", "always"], ["answer", "a4", "no"]]);
+});
+
+test("an answer to a prompt that isn't asked any more is refused, nothing asked of the host; one it can't take, said", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  assert.deepEqual(await driver.answer(chatOf(agents), "allow", shownOf("old")), { ok: false, message: "That prompt was already answered." });
+  agents.view.asks = [askOf("now", agents.key)];
+  assert.deepEqual(await driver.answer(chatOf(agents), "allow", shownOf("old")), { ok: false, message: "That prompt was already answered.", changed: true });
+  assert.deepEqual(await driver.answer(chatOf(agents), "allow", null), { ok: false, message: "That prompt was already answered.", changed: true });
+  assert.deepEqual(agents.asked, []);
+  // (a plan's answers are Claude's; a choice of a kind it doesn't offer; a pick that names none)
+  for (const decision of ["approve", "approve-edits", "keep"] as const)
+    assert.deepEqual(await driver.answer(chatOf(agents), decision, shownOf("now")), { ok: false, message: "That isn't one of this prompt's choices." });
+  agents.view.asks = [askOf("now", agents.key, { options: [{ id: "yes", label: "Yes", kind: "allow_once" }] })];
+  assert.deepEqual(await driver.answer(chatOf(agents), "deny", shownOf("now")), { ok: false, message: "That isn't one of this prompt's choices." });
+  assert.deepEqual(await driver.answer(chatOf(agents), "pick", shownOf("now"), {}), { ok: false, message: "That isn't one of this prompt's choices." });
+  assert.deepEqual(agents.asked, []);
+});
+
+test("an agent's form: answered with your answers, or declined; a link: opened, or cancelled", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  const question = { question: "Which branch?", header: "Branch", multiSelect: false, options: [{ label: "main", description: "" }], other: false, preset: null, required: true };
+  agents.view.asks = [askOf("f1", agents.key, { options: [], questions: [question] })];
+  assert.deepEqual(await driver.answer(chatOf(agents), "answer", shownOf("f1")), { ok: false, message: "Choose your answers first" });
+  assert.deepEqual(await driver.answer(chatOf(agents), "answer", shownOf("f1"), { "Which branch?": ["main"] }), { ok: true, message: "" });
+  agents.view.asks = [askOf("f2", agents.key, { options: [], questions: [question] })];
+  assert.deepEqual(await driver.answer(chatOf(agents), "deny", shownOf("f2")), { ok: true, message: "" });
+  agents.view.asks = [askOf("l1", agents.key, { options: [{ id: "open", label: "Open", kind: "allow_once" }], url: "https://example.com/login" })];
+  assert.deepEqual(await driver.answer(chatOf(agents), "allow", shownOf("l1")), { ok: true, message: "" });
+  agents.view.asks = [askOf("l2", agents.key, { options: [{ id: "open", label: "Open", kind: "allow_once" }], url: "https://example.com/login" })];
+  assert.deepEqual(await driver.answer(chatOf(agents), "deny", shownOf("l2")), { ok: true, message: "" });
+  assert.deepEqual(agents.asked, [["answer", "f1", "accept", { "Which branch?": ["main"] }], ["answer", "f2", "decline"], ["answer", "l1", "open"],
+                                  ["answer", "l2", null]]);
+});
+
+test("a setting: by its id, or by its kind (Claude's /model and /effort pickers); its value one of its choices", async () => {
+  const agents = new FakeAgents();
+  const driver = new AcpDriver(agents.host);
+  agents.state.config = [
+    { id: "model_id", name: "Model", category: "model", type: "select", value: "flash", options: [{ value: "flash", name: "Flash" }, { value: "pro", name: "Pro" }] },
+    { id: "think", name: "Thinking", category: "thought_level", type: "select", value: "low", options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
+    { id: "yolo", name: "Auto-approve", type: "boolean", value: false },
+  ];
+  assert.deepEqual(await driver.setOption(chatOf(agents), "model_id", "pro"), { ok: true, message: "" });
+  assert.deepEqual(await driver.setOption(chatOf(agents), "thought_level", "high"), { ok: true, message: "" });
+  assert.deepEqual(await driver.setOption(chatOf(agents), "yolo", true), { ok: true, message: "" });
+  assert.deepEqual(agents.asked, [["setConfig", agents.key, "model_id", "pro"], ["setConfig", agents.key, "think", "high"], ["setConfig", agents.key, "yolo", true]]);
+  assert.deepEqual(await driver.setOption(chatOf(agents), "model_id", "ultra"), { ok: false, message: "That isn't one of Model's choices." });
+  assert.deepEqual(await driver.setOption(chatOf(agents), "yolo", "on"), { ok: false, message: "That isn't one of Auto-approve's choices." });
+  assert.deepEqual(await driver.setOption(chatOf(agents), "effort", "high"), { ok: false, message: "Gemini CLI has no such setting." });
+  assert.equal(agents.asked.length, 3);
+});
+
+test("the box's offers: the agent's commands, no files, your earlier messages in this chat (newest first, each once)", () => {
+  const agents = new FakeAgents();
+  agents.state.commands = [{ name: "review", description: "Review the changes" }, { name: "create_plan", description: "Write a plan", hint: "what to plan" }];
+  for (const [i, text] of ["Fix the tests", "Run them", "Fix the tests", "Commit"].entries()) turnStarted(agents.state, text, AGENT_T0 + i);
+  assert.deepEqual(new AcpDriver(agents.host).offers(chatOf(agents)), {
+    commands: [{ name: "/create_plan", about: "Write a plan", kind: "Gemini CLI" }, { name: "/review", about: "Review the changes", kind: "Gemini CLI" }],
+    files: [],
+    history: ["Commit", "Fix the tests", "Run them"],
+  });
+});

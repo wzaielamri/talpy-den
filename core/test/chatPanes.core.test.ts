@@ -16,7 +16,7 @@ import { toPaneItems } from "../src/agents/acp/items";
 import { HERE } from "../src/agents/acp/machine";
 import { AcpRead } from "../src/agents/acp/read";
 import type { Backend } from "../src/agents/claudeCode/backend";
-import { ChatPanes, openPlace } from "../src/chatPanes";
+import { ChatPanes, findPaneRow, openPlace, picturesDir } from "../src/chatPanes";
 import { ChatRead } from "../src/chatRead";
 import type { Dashboard } from "../src/dashboard";
 import { Emitter } from "../src/events";
@@ -25,8 +25,9 @@ import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
-import type { AskShown, ChatRef } from "../src/shared/types";
+import { ACP_OPTION, type AskShown, type ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
+import { askOf, FakeAgents, offersWith } from "./support/fakeAgents";
 import { FakeEditor, FakeSurfaces, FakeTerminal, FakeTerminals } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
@@ -1937,7 +1938,7 @@ test("an agent's chat reads from the agents' host, its review too; a Claude chat
     for (const m of [{ type: "diff", path: "/w/app/a.ts" }, { type: "undo", path: "*" }, { type: "commit", message: "Fix it" }, { type: "reviewed", on: true }])
       agentPage.say(m);
     await tick();
-    const refused = "Compare, Undo, Commit and Reviewed work on Claude Code's chats only.";
+    const refused = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
     assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.message]),
                      ["diff", "undo", "commit", "reviewed"].map((kind) => [kind, false, refused]));
     assert.ok(asked.every((a) => !a.includes("g1")), "nothing of it asked of pane.py");
@@ -1972,4 +1973,213 @@ test("an agent's chat with a Claude chat's id (claude-acp) has its own pane; an 
   } finally {
     panes.dispose();
   }
+});
+
+// ---------------------------------------------------------------- another coding agent's chat: sending, Stop, answers
+
+const agentRef = (agents: FakeAgents, o: Partial<ChatRef> = {}): ChatRef =>
+  ({ key: agents.key, sessionId: agents.view.chatId, chatId: agents.view.chatId, profileDir: agents.view.agent, name: "Fix it", cwd: "/w/app",
+     kind: "chat", pid: null, ...o });
+const agentShown = (request: string) => ({ request, toolUse: "tool/t1", line: "Run npm test" });
+
+// Talpy Chat drives another agent's chat through its driver (agents/acp/driver.ts, over the agents' host): a message,
+// Stop and an answer go to the host, never to pane.py; a Claude chat's message still goes as pane.py --send does
+test("an agent's chat: a send, Stop and an answer go to the agents' host; a Claude chat's send still runs pane.py once", async () => {
+  const agents = new FakeAgents();
+  const { surfaces, panes, state: demo, backend } = setup();
+  const asked: string[][] = [];
+  const pane = (backend as unknown as { pane: (args: string[]) => Promise<unknown> }).pane;
+  (backend as unknown as { pane: unknown }).pane = (args: string[]) => (asked.push(args), args[0] === "--send" ? { ok: true, how: "background" } : pane(args));
+  let made = 0;
+  panes.agents = () => (made++, agents.host);
+  try {
+    const claude = demo.status!.groups[0].sessions.find((s) => s.state !== "waiting")!;
+    panes.open(chatRefOf(claude));
+    const [claudePage] = surfaces.opened;
+    claudePage.say({ type: "ready" });
+    claudePage.say({ type: "send", text: "Go on", how: "auto", afterTurn: false, id: 1 });
+    await until(() => claudePage.of("result").some((r) => r.kind === "send"), 2000);
+    assert.equal(asked.filter((a) => a[0] === "--send").length, 1, "Claude's: pane.py --send, once");
+    assert.equal(made, 0, "a Claude chat makes no agents' host");
+
+    panes.open(agentRef(agents));
+    const agentPage = surfaces.opened[1];
+    agentPage.say({ type: "ready" });
+    agentPage.say({ type: "send", text: "Fix the tests", how: "enter", afterTurn: false, id: 2 });
+    await until(() => agentPage.of("result").length > 0, 2000);
+    assert.deepEqual(agents.asked, [["send", agents.key, "Fix the tests", []]]);
+    assert.deepEqual(agentPage.of("result").map((r) => [r.kind, r.ok, r.went, r.id]), [["send", true, true, 2]]);
+    // Stop: its turn cancelled
+    turnStarted(agents.state, "Fix the tests", NOW + 1);
+    agentPage.say({ type: "stop" });
+    await tick();
+    assert.deepEqual(agents.asked.at(-1), ["cancel", agents.key]);
+    // an answer: the agent's own choice by its id; Allow (a key, an older button) its first allow_once
+    agents.view.asks = [askOf("a1", agents.key)];
+    agentPage.say({ type: "answer", decision: "pick", note: "", answers: { [ACP_OPTION]: ["no"] }, shown: agentShown("a1") });
+    await tick();
+    agents.view.asks = [askOf("a2", agents.key)];
+    agentPage.say({ type: "answer", decision: "allow", note: "", shown: agentShown("a2") });
+    await tick();
+    assert.deepEqual(agents.asked.slice(-2), [["answer", "a1", "no"], ["answer", "a2", "yes"]]);
+    // (the prompt shown was answered meanwhile: refused, the host not asked)
+    agentPage.say({ type: "answer", decision: "allow", note: "", shown: agentShown("a2") });
+    await tick();
+    assert.equal(agents.asked.length, 4);
+    assert.deepEqual(agentPage.of("result").filter((r) => r.kind === "answer").map((r) => [r.ok, r.message]),
+                     [[true, ""], [true, ""], [false, "That prompt was already answered."]]);
+    assert.equal(asked.filter((a) => a[0] === "--send").length, 1);
+    assert.ok(asked.every((a) => !a.includes("g1")), "nothing of the agent's chat asked of pane.py");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A claude-acp chat has the id of the Claude chat it is, and pane.py finds a Claude chat by its id whatever profile it's
+// told: no action of an agent's Talpy Chat runs pane.py. Each goes to its driver, is answered from the agents' host, or
+// is refused, saying so
+test("an agent's Talpy Chat never runs pane.py with its chat's id: each action is driven, answered here or refused", async () => {
+  const fake = new FakeHost();
+  fake.environment.variables.XDG_CACHE_HOME = "/nonexistent-cache";
+  const surfaces = new FakeSurfaces();
+  const asked: string[][] = [];
+  const backend = {
+    pane: async (args: string[]) => (asked.push(args), { ok: true, items: [], more: false, stamp: "s1" }),
+    saveImage: async () => ({ path: path.join(picturesDir(fake.environment.variables), "p.png"), message: "" }),
+    putImage: async (host: string, file: string) => (asked.push(["--put-image", host, file]), { path: `/remote/${path.basename(file)}`, message: "" }),
+  } as unknown as Backend;
+  const demo = demoState(NOW);
+  const id = (demo.status!.groups[0].sessions[0].chatId || demo.status!.groups[0].sessions[0].sessionId);
+  const dash = {
+    opened() {}, state: () => demo, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+  } as unknown as Dashboard;
+  const acted: string[] = [];
+  const actions = new Proxy({}, { get: (_, k) => (k === "canMoveToClaudeCode" ? () => false : (...args: unknown[]) => void acted.push(`${String(k)}:${args.length}`)) }) as unknown as Actions;
+  const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), new FakeEditor());
+  const agents = new FakeAgents({ agent: "acp:claude-acp", sessionId: id, machine: { kind: "remote", ident: "lab" } });
+  const long = "x".repeat(30_000) + " the end";
+  applyUpdate(agents.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: long } }, NOW + 1);
+  const reply = toPaneItems(agents.state, "Claude Agent").find((it) => it.kind === "claude")!;
+  panes.agents = () => agents.host;
+  try {
+    panes.open(agentRef(agents, { host: "lab" }));
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    await tick();
+    const results = () => page.of("result").map((r) => [r.kind, r.ok, r.message]);
+    const said = [
+      { type: "bookmark", id: 1, key: reply.key, on: true, kind: "claude", at: 0, text: "x" },
+      { type: "sideAsk", id: 2, text: "Why?", pick: "" },
+      { type: "sideFold", id: 3, side: "all", on: true },
+      { type: "sideRemove", id: 4, side: "all" },
+      { type: "sidePart", id: 5, key: reply.key },
+      { type: "made", id: 6, path: "/w/app/shot.png" },
+      { type: "openMade", path: "/w/app/shot.png" },
+      { type: "saveMade", path: "/w/app/shot.png" },
+      { type: "copyItem", id: 7, key: reply.key, text: "x\n…" },
+      { type: "setOptions", model: "sonnet" },
+      { type: "replies" },
+      { type: "typeIn", text: "/config" },
+      { type: "complete" },
+      { type: "openPlan" },
+      { type: "openAgentRun", agentId: "a1" },
+      { type: "agentOpen", agentId: "a1" },
+      { type: "agentRelay", agentId: "a1", text: "Go on", id: 8 },
+      { type: "handoff", text: "Where we are" },
+      { type: "remoteControl", on: true },
+      { type: "openRemoteControl" },
+      { type: "moveToClaudeCode" },
+      { type: "unqueue" },
+      { type: "diff", path: "*" }, { type: "undo", path: "*" }, { type: "commit", message: "Fix it" }, { type: "reviewed", on: true },
+      { type: "send", text: "Copy it", how: "copy", afterTurn: false },
+      { type: "picture", id: "p1", mime: "image/png", data: "iVBORw0KGgo=" },
+    ];
+    for (const m of said) {
+      page.say(m);
+      await tick();
+    }
+    await until(() => page.of("picture").length > 0, 2000);
+    assert.deepEqual(asked, [], "pane.py never asked, nor the picture copied to its host");
+    assert.deepEqual(acted, [], "no action of Claude's ran");
+    assert.deepEqual(page.of("bookmarks").map((b) => [b.ok, b.message]), [[false, "Bookmarks are available for Claude Code chats only."]]);
+    const side = "Side questions are available for Claude Code chats only.";
+    assert.deepEqual(page.of("side").map((s) => [s.kind, s.ok, s.message]), [["ask", false, side], ["fold", false, side], ["remove", false, side], ["part", false, side]]);
+    assert.deepEqual(page.of("made").map((m) => [m.ok, m.message]), [[false, "Not a file this chat made"]]);
+    // (Copy on a reply shown cut: all of it, from the agents' host)
+    assert.deepEqual(page.of("copied").map((c) => [c.id, c.ok]), [[7, true]]);
+    assert.equal(fake.clip, long);
+    assert.deepEqual(page.of("replies").map((r) => r.replies), [null]);
+    assert.deepEqual(page.of("offers").map((o) => o.offers), [{ commands: [], files: [], history: [] }]);
+    const subagents = "Subagents are available for Claude Code chats only.";
+    const review = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
+    assert.deepEqual(results(), [
+      ["options", false, "Claude Agent has no such setting."],
+      ["typein", false, "That command is available for Claude Code chats only."],
+      ["openPlan", false, "Plans are available for Claude Code chats only."],
+      ["openAgentRun", false, subagents],
+      ["agentOpen", false, subagents],
+      ["agentRelay", false, subagents],
+      ["handoff", false, "Continue in a new chat is available for Claude Code chats only."],
+      ["remoteControl", false, "Remote Control is available for Claude Code chats only."],
+      ["openRemoteControl", false, "Remote Control is available for Claude Code chats only."],
+      ["moveToClaudeCode", false, "Move to a Claude Code panel is available for Claude Code chats only."],
+      ["unqueue", false, "Taking back a queued message is available for Claude Code chats only."],
+      ["diff", false, review], ["undo", false, review], ["commit", false, review], ["reviewed", false, review],
+      ["send", false, "Not available for Claude Agent."],
+    ]);
+    // (a picture for an SSH host's agent chat stays here: it goes to the agent in the message itself)
+    assert.deepEqual(page.of("picture").map((p) => [p.path, p.error]), [[path.join(picturesDir(fake.environment.variables), "p.png"), ""]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A picture in your message goes to an agent that takes them in the message itself, read from Talpy Den's pictures
+// folder ([Image #1] where it was); a path elsewhere stays text
+test("an agent's chat: a picture of yours goes in the message, its place in the text marked", async () => {
+  const agents = new FakeAgents({ offers: offersWith({ image: true }) });
+  const { fake, panes } = setup();
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-agent-picture-"));
+  fake.environment.variables.XDG_CACHE_HOME = cache;
+  const dir = picturesDir(fake.environment.variables);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "shot.png");
+  fs.writeFileSync(file, Buffer.from("iVBORw0KGgo=", "base64"));
+  panes.agents = () => agents.host;
+  try {
+    const r = await panes.send(agentRef(agents), `Look at [Image: ${file}] and [Image: /elsewhere/b.png]`, "auto", false);
+    assert.equal(r.ok, true, r.message);
+    assert.deepEqual(agents.asked, [["send", agents.key, "Look at [Image #1] and [Image: /elsewhere/b.png]", [{ mime: "image/png", data: "iVBORw0KGgo=" }]]]);
+  } finally {
+    panes.dispose();
+    fs.rmSync(cache, { recursive: true, force: true });
+  }
+});
+
+// A reply from a notification, or a held one sent as its window's session is cut off: through the driver too
+test("an agent's chat: a notification's reply and a held reply go through the agents' host", async () => {
+  const agents = new FakeAgents();
+  const { panes, backend } = setup();
+  const asked: string[][] = [];
+  (backend as unknown as { pane: unknown }).pane = async (args: string[]) => (asked.push(args), { ok: true });
+  panes.agents = () => agents.host;
+  assert.deepEqual(await panes.reply(agentRef(agents), "Thanks, go on"), { ok: true, message: "", went: true });
+  panes.sendHeld(agentRef(agents), "One more thing", "auto", Date.now() + 60_000);
+  await panes.dispose("cut off");
+  assert.deepEqual(agents.asked, [["send", agents.key, "Thanks, go on", []], ["send", agents.key, "One more thing", []]]);
+  assert.deepEqual(asked, []);
+});
+
+// A claude-acp chat and the Claude chat it is share an id: each pane finds its own row, by its profile too
+test("findPaneRow: an agent's chat finds its own row, never a Claude chat's of the same id, nor Claude's an agent's", () => {
+  const demo = demoState(NOW);
+  const claude = demo.status!.groups[0].sessions[0];
+  const id = claude.chatId || claude.sessionId;
+  const agent = { ...claude, key: `acp||acp:claude-acp|${id}`, profileDir: "acp:claude-acp", entrypoint: "acp", state: "waiting" as const };
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...demo.status!.groups[0], sessions: [agent] }, ...demo.status!.groups] } };
+  assert.equal(findPaneRow(state, "", id).session, agent, "by its id alone: the first row of it");
+  assert.equal(findPaneRow(state, "", id, true, "acp:claude-acp").session, agent);
+  assert.equal(findPaneRow(state, "", id, true, claude.profileDir).session, claude);
+  assert.equal(findPaneRow(state, "", id, true, "acp:gemini").session, undefined);
 });

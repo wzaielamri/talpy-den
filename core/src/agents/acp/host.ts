@@ -342,13 +342,15 @@ export class AcpHost implements Disposable {
 
   /** Your message to the chat (pictures only to an agent that takes them): sent now when the agent is idle, else
    * queued till its turn ends; a chat whose agent ended starts it again and opens the chat first. Done once it's sent
-   * or queued (not when the turn ends) */
+   * or queued (not when the turn ends). One that couldn't be opened (its command needs your yes again, the agent
+   * didn't start): not kept, the caller has it to send again (it would go twice); what was queued before it waits */
   async send(key: string, text: string, pictures: Picture[] = []): Promise<{ ok: boolean; queued: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat || this.disposed) return { ok: false, queued: false, message: GONE };
     if (!text.trim() && !pictures.length) return { ok: false, queued: false, message: "Write a message first." };
     if (pictures.length && chat.offers && !chat.offers.image) return { ok: false, queued: false, message: `${nameOf(chat.agent)} doesn't take pictures.` };
-    chat.queue.push({ text, pictures });
+    const mine = { text, pictures };
+    chat.queue.push(mine);
     if (chat.prompting || chat.opening || AT_WORK.has(chat.state.state)) {
       this.changed(chat);
       return { ok: true, queued: true, message: QUEUED };
@@ -356,7 +358,12 @@ export class AcpHost implements Disposable {
     if (chat.proc?.status !== "running") {
       this.changed(chat);
       const r = await this.openChat(chat.machine, chat.agent, chat.sessionId, chat.state.cwd, chat.launch, chat.env);
-      if (!r.ok) return { ok: false, queued: true, message: r.message };
+      if (!r.ok) {
+        const at = chat.queue.indexOf(mine);
+        if (at >= 0) chat.queue.splice(at, 1);
+        this.changed(chat);
+        return { ok: false, queued: false, message: r.message };
+      }
       if (chat.closed || this.disposed) return { ok: false, queued: false, message: GONE };
     }
     const queued = chat.queue.length > 1;

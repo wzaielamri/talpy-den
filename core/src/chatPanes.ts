@@ -18,6 +18,7 @@ import { type Actions, paneAsked, tildeFolder } from "./actions";
 import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
+import { ChatDrivers, type ChatDriver, type Picture } from "./chatDriver";
 import { ChatFinder } from "./chatFind";
 import { ChatRead } from "./chatRead";
 import type { ChatReader, ReadPlace } from "./chatReader";
@@ -69,14 +70,41 @@ function acpRead(): typeof import("./agents/acp/read") {
   return require("./agents/acp/read") as typeof import("./agents/acp/read");
 }
 
+// ... and its driver, as the first one is driven (a message, Stop, an answer, a setting, its box's offers)
+function acpDriver(): typeof import("./agents/acp/driver") {
+  return require("./agents/acp/driver") as typeof import("./agents/acp/driver");
+}
+
+// Another coding agent's chat (its profile is the agent's id: agents/acp/ids.ts)
+function isAgentChat(chat: Pick<ChatRef, "profileDir">): boolean {
+  return isAcp(chat.profileDir as AgentId);
+}
+
 /** A chat's key among the panes, their tiles and reads: "<host>|<chat id>"; another agent's "<host>|<its profile>|<chat
  * id>" (a claude-acp chat has the id of the Claude chat it is: each has its own pane) */
 export function paneKeyOf(host: string, profileDir: string, chatId: string): string {
   return isAcp(profileDir as AgentId) ? `${host}|${profileDir}|${chatId}` : `${host}|${chatId}`;
 }
 
-// What the Review tab does with Claude's own backups and marks, which another agent's chat has none of
-const CLAUDE_REVIEW_ONLY = "Compare, Undo, Commit and Reviewed work on Claude Code's chats only.";
+// What another agent's chat has none of: the Review tab's acts on Claude's own backups and marks, and the rest that works
+// on Claude Code's own chats, its transcripts and its helpers (pane.py, which would find a Claude chat of a claude-acp
+// chat's id), each refused by its name in the UI
+const CLAUDE_REVIEW_ONLY = "Diff, Undo, Commit and Mark reviewed are available for Claude Code chats only.";
+const claudeOnly = (feature: string, are = "is") => `${feature} ${are} available for Claude Code chats only.`;
+const BOOKMARKS_CLAUDE_ONLY = claudeOnly("Bookmarks", "are");
+const SIDE_CLAUDE_ONLY = claudeOnly("Side questions", "are");
+const SUBAGENTS_CLAUDE_ONLY = claudeOnly("Subagents", "are");
+const PLANS_CLAUDE_ONLY = claudeOnly("Plans", "are");
+const HANDOFF_CLAUDE_ONLY = claudeOnly("Continue in a new chat");
+const REMOTE_CLAUDE_ONLY = claudeOnly("Remote Control");
+const MOVE_CLAUDE_ONLY = claudeOnly("Move to a Claude Code panel");
+const UNQUEUE_CLAUDE_ONLY = claudeOnly("Taking back a queued message");
+const TYPE_IN_CLAUDE_ONLY = claudeOnly("That command");
+const START_HERE_CLAUDE_ONLY = "Start a chat with another agent from New Chat.";
+// (your pictures in a message to another agent: read from Talpy Den's pictures folder, at most this big each: jump.py's
+// IMAGE_MAX)
+const PICTURE_MAX = 20 * 2 ** 20;
+const PICTURE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 
 // A change side by side (talpyDen.diffSideBySide), where the page is wide enough
 function sideBySide(host: HostServices): boolean {
@@ -141,6 +169,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private reads = new Map<string, ChatReader>();
   // The agents' host (session.ts: SessionOptions.agents), made as an agent's chat opens; none where there's none
   agents?: () => AcpHost | undefined;
+  // What drives a chat that isn't Claude's (chatDriver.ts): another agent's, registered as the first of its chats is
+  // driven (driverOf); none for a Claude chat, whose messages, Stop and answers go as pane.py takes them
+  private readonly drivers = new ChatDrivers();
+  private agentsDriven = false;
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -194,6 +226,17 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
     read.join(pane);
     return read;
+  }
+
+  // The driver of a chat that isn't Claude's, else none: another agent's is loaded, its host made (this is something you
+  // do with an agent: send, stop, answer, set, complete), as the first of its chats is driven. Where there's no agents'
+  // host, one that refuses its chats, saying so: never pane.py
+  driverOf(chat: ChatRef): ChatDriver | undefined {
+    if (!this.agentsDriven && isAgentChat(chat)) {
+      this.agentsDriven = true;
+      this.drivers.register(isAgentChat, acpDriver().acpDriverOf(this.agents?.()));
+    }
+    return this.drivers.of(chat);
   }
 
   // A pane left its chat's read (closed, or its chat moved to a new id): the read ends with its last pane
@@ -309,7 +352,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private keyOf(chat: ChatRef): string {
     const host = chat.host ?? "", chatId = chat.chatId || chat.sessionId;
     if (isAcp(chat.profileDir as AgentId)) return paneKeyOf(host, chat.profileDir, chatId);
-    return paneKeyOf(host, chat.profileDir, findPaneRow(this.dash.state(), host, chatId).movedTo ?? chatId);
+    return paneKeyOf(host, chat.profileDir, findPaneRow(this.dash.state(), host, chatId, true, chat.profileDir).movedTo ?? chatId);
   }
 
   // (open's: true when its pane was made now, false when it was there, brought up unless reveal is false; where "tab": in
@@ -439,8 +482,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // still asks about that tool use (--expect); Claude's questions: decision
   // "answer" with the answers. changed: it asks something else now.
   async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note = "", answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
+    const driver = this.driverOf(chat);
+    if (driver) return this.driverAnswer(driver, chat, decision, shown, note, answers);
     const host = chat.host ?? "";
-    const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
+    const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     const p = session?.state === "waiting" ? session.permission : null;
     if (!session || !p || (p.answer !== "hook" && p.answer !== "keys")) return { ok: false, message: "It isn't asking anything you can answer from here" };
     // (keys only for the tool use shown, which pane.py checks it still asks about: --expect; one shown through its hook
@@ -472,6 +517,19 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (!answer.ok) this.dash.setActionError(`Couldn't answer ${session.name}: ${answer.message}`);
     this.refresh(host);
     return answer;
+  }
+
+  // Another agent's answer, through its driver (by the ask shown: its id); one that didn't go is said on the dashboard's
+  // line, as Claude's. Deny with a note: the note goes as your next message (the agent has no place for it in its answer)
+  private async driverAnswer(driver: ChatDriver, chat: ChatRef, decision: Decision, shown: AskShown | null, note: string,
+                             answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
+    const r = await driver.answer(chat, decision, shown, answers);
+    if (!r.ok) this.dash.setActionError(`Couldn't answer ${chat.name || "the chat"}: ${r.message}`);
+    else if (decision === "deny" && note.trim()) {
+      const sent = await this.send(chat, note, "auto", false);
+      if (!sent.ok) this.dash.setActionError(`Couldn't send your note to ${chat.name || "the chat"}: ${sent.message}`);
+    }
+    return r;
   }
 
   // A reply from a notification: sent the way the chat takes one; a chat in a
@@ -510,8 +568,15 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // is one line in the journal that says what happened, never what the reply said
   private async sendWithoutWindow(chat: ChatRef, text: string, how: HeldHow): Promise<void> {
     const said = (why: string) => this.journal(`A held reply couldn't be sent: ${why}`);
+    const driver = this.driverOf(chat);
+    if (driver) {
+      text = text.trim();
+      if (!text || text.length > TEXT_MAX) return;
+      const r = await this.driverSend(driver, chat, text, how).catch(() => ({ ok: false, message: "" }));
+      return r.ok ? undefined : said("its agent didn't take it");
+    }
     const host = chat.host ?? "";
-    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
+    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     if (inSomeTerminal(session, host)) return said("its window's terminal is gone");
     text = text.trim();
     if (!text || text.length > TEXT_MAX) return; // (as send: never sent)
@@ -600,10 +665,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   private async sendNow(chat: ChatRef, text: string, how: SendHow, afterTurn: boolean): Promise<SendResult & { copiedTo?: string }> {
+    const driver = this.driverOf(chat);
+    if (driver) return this.driverSend(driver, chat, text, how); // (one at work queues it: after its turn, as asked)
     const host = chat.host ?? "";
     // (to where the chat is now: one Claude moved to the background meanwhile
     // goes on under its new id, also for a message that waited its turn)
-    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
+    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const copy = async (said: string) => {
       await this.host.clipboard.write(text);
@@ -659,6 +726,26 @@ export class ChatPanes implements Disposable, ChatPanesPort {
              ...(tell ? { tell } : {}), ...(copiedTo ? { copiedTo } : {}) };
   }
 
+  // Your message to another agent's chat, through its driver: your pictures in it ([Image: path], as the box puts them)
+  // go with it, read from Talpy Den's pictures folder, "[Image #1]" where each was; a path elsewhere stays as it is
+  private async driverSend(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow): Promise<SendResult> {
+    const dir = picturesDir(this.host.environment.variables) + path.sep;
+    const pictures: Picture[] = [];
+    const found = new Map<string, string>();
+    for (const m of text.matchAll(/\[Image: (\/[^\]\n]+)\]/g)) {
+      const file = path.resolve(m[1]);
+      const mime = PICTURE_MIME[path.extname(file).toLowerCase()];
+      if (!mime || !file.startsWith(dir) || found.has(m[0])) continue;
+      const st = await fs.promises.stat(file).catch(() => null);
+      if (!st?.isFile()) return { ok: false, message: `That picture isn't there any more: ${path.basename(file)}` };
+      if (st.size > PICTURE_MAX) return { ok: false, message: `That picture is too big (over ${PICTURE_MAX / 2 ** 20} MB)` };
+      pictures.push({ mime, data: (await fs.promises.readFile(file)).toString("base64") });
+      found.set(m[0], `[Image #${pictures.length}]`);
+    }
+    const said = found.size ? text.replace(/\[Image: (\/[^\]\n]+)\]/g, (token) => found.get(token) ?? token) : text;
+    return driver.send(chat, said, pictures, how);
+  }
+
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
   private async paneSend(chat: ChatRef, text: string, how: HeldHow | "copy" | "panel", afterTurn: boolean, session: Session | undefined,
                          movedTo: string | undefined): Promise<Record<string, any>> {
@@ -679,8 +766,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // this window's terminals (and shown), or by pane.py --type-in into its tmux pane, its Claude
   // Code panel's input; else on the clipboard. Then its terminal comes up (as Open its window)
   async typeIn(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string }> {
+    if (this.driverOf(chat)) return { ok: false, message: TYPE_IN_CLAUDE_ONLY };
     const host = chat.host ?? "";
-    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
+    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const ref = session ? chatRefOf(session, host || undefined) : chat;
     const terminal = await this.windowTerminal(session, host);
@@ -712,6 +800,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // your prompts; null: they couldn't be read. freshCwd: a new chat's folder (its commands and your prompts there).
   // Talpy Chat's / list and Rename read them the same way
   async offersOf(chat: ChatRef, freshCwd?: string): Promise<Offers | null> {
+    const driver = this.driverOf(chat);
+    if (driver) return driver.offers(chat); // (another agent's: its own commands, in memory)
     const host = chat.host ?? "";
     const r = await this.backend.pane([...(freshCwd !== undefined ? ["--complete", "-", "--cwd", freshCwd] : ["--complete", chat.chatId || chat.sessionId]),
       ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(host ? ["--host", host] : this.settings.configDirArgs())], host ? 60000 : 20000);
@@ -731,7 +821,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (!name) return;
     const text = `/rename ${name}`;
     const host = chat.host ?? "";
-    const { session } = findPaneRow(this.dash.state(), host, id);
+    const { session } = findPaneRow(this.dash.state(), host, id, true, chat.profileDir);
     const terminalHere = session ? await this.routeHere(session, host) : false;
     // (its commands unread, a host slow to answer: said so, and nothing goes, as Talpy Den writes no name of its own)
     const offers = await this.offersOf(chat);
@@ -782,8 +872,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // pane, Esc into a background chat through Claude's background service; an
   // SSH host's there)
   async interrupt(chat: ChatRef): Promise<{ ok: boolean; message: string }> {
+    const driver = this.driverOf(chat);
+    if (driver) return driver.interrupt(chat); // (its turn ends as the agent says so: "Stopped.")
     const host = chat.host ?? "";
-    const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId);
+    const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
     if (!session || session.state !== "working") return { ok: false, message: "It isn't working any more, so there's nothing to stop" };
     const terminal = await this.windowTerminal(session, host);
     if (terminal) {
@@ -1060,7 +1152,7 @@ class Pane implements Disposable, ReadPlace {
       this.wantsFocus = true;
       return;
     }
-    const { session } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    const { session } = this.row();
     this.post({ type: "focusReply", asking: session?.state === "waiting" && !!session.permission });
   }
 
@@ -1112,7 +1204,7 @@ class Pane implements Disposable, ReadPlace {
       },
     });
     this.agentRead = read;
-    this.agentListed(findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId).session);   // (one that ended: read once)
+    this.agentListed(this.row().session);   // (one that ended: read once)
     read.viewChanged(this.surface.visible);
   }
 
@@ -1133,7 +1225,7 @@ class Pane implements Disposable, ReadPlace {
     const text = words.trim();
     if (!text) return { ok: false, message: "Write your message first" };
     const state = this.owner.ext.dash.state();
-    const { session } = findPaneRow(state, this.host, this.chatId);
+    const { session } = this.row(state);
     const listed = session ? agentOf(session, agentId) : null;
     const read = this.agentRead?.agentId === agentId ? this.agentRead.last?.agent : undefined;
     const status = listed?.status ?? read?.status;
@@ -1182,7 +1274,7 @@ class Pane implements Disposable, ReadPlace {
   private async pushChat(): Promise<void> {
     if (this.disposed) return;
     const state = this.owner.ext.dash.state();
-    const { session, recent, movedTo } = findPaneRow(state, this.host, this.chatId);
+    const { session, recent, movedTo } = this.row(state);
     if (session) this.chat = chatRefOf(session, this.host || undefined);
     else if (recent) this.chat = recentRef(recent, this.host || undefined);
     if (movedTo) this.follow(movedTo);
@@ -1194,7 +1286,7 @@ class Pane implements Disposable, ReadPlace {
     this.terminalHere = session ? await this.owner.routeHere(session, this.host) : false;
     if (this.disposed) return; // (closed meanwhile)
     const item = session ?? (recent ? { ...recent, chatId: recent.sessionId, state: "done" as const } : undefined);
-    const queued = queuedReply(state.status, this.chatId, this.host || undefined);
+    const queued = this.agentChat ? null : queuedReply(state.status, this.chatId, this.host || undefined);
     // (a new chat: till it's listed, "Starting…" once your first message went)
     const starting = !!this.starting || (!!this.startedAt && !session && !recent);
     const chat: PaneChat = {
@@ -1294,9 +1386,14 @@ class Pane implements Disposable, ReadPlace {
     return `${this.host}|${this.chatId}`;
   }
 
-  // (another coding agent's chat: no pane.py, no Claude backups or host watcher for it)
+  // (another coding agent's chat: no pane.py, no Claude backups or host watcher for it; its driver drives it)
   private get agentChat(): boolean {
-    return isAcp(this.chat.profileDir as AgentId);
+    return isAgentChat(this.chat);
+  }
+
+  // Its chat's row now: of its own agent (a claude-acp chat has the id of the Claude chat it is: findPaneRow)
+  private row(state: ViewState = this.owner.ext.dash.state()): ReturnType<typeof findPaneRow> {
+    return findPaneRow(state, this.host, this.chatId, true, this.chat.profileDir);
   }
 
   // What the dashboard lists of it while it's open (ViewState.open): its chat now, as it knows it; none for a new chat
@@ -1370,6 +1467,8 @@ class Pane implements Disposable, ReadPlace {
     }
     const f = this.fresh;
     if (!f) return this.owner.send(this.chat, text, "auto", false);
+    // (another agent's chat starts from New Chat, never as pane.py --start, which starts Claude's)
+    if (this.owner.driverOf(this.chat)) return { ok: false, message: START_HERE_CLAUDE_ONLY };
     // (never started again: that would be a second chat)
     if (this.startedNote) return { ok: false, message: this.startedNote };
     this.starting = (async () => {
@@ -1425,6 +1524,7 @@ class Pane implements Disposable, ReadPlace {
   // Claude saw (a Read's step) that isn't here any more, as a copy kept here (pane.py --made --as-file, as Plasma's Talpy
   // Chat shows it: a picture of at most 8 MB, an SVG 2 MB; kept in Talpy Den's pictures folder, gone after 30 days)
   private async madeHere(file: string, step: string | undefined): Promise<{ file: string } | { message: string }> {
+    if (this.agentChat) return { message: "it isn't a file this chat made" }; // (pane.py reads Claude's transcripts)
     if (!this.host && (!step || (await fs.promises.stat(file).catch(() => null))?.isFile())) return { file };
     if (!MADE_PICTURE.test(file)) return { message: "it's on the SSH host" };
     const r = await this.owner.ext.backend.pane([
@@ -1490,7 +1590,7 @@ class Pane implements Disposable, ReadPlace {
 
   // (its chat's last edit, as the dashboard's state says it: talpy_den.py's TestsCache)
   private editedAtNow(): number | null {
-    const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    const { session, recent } = this.row();
     return (session?.review ?? recent?.review)?.editedAt ?? null;
   }
 
@@ -1516,7 +1616,7 @@ class Pane implements Disposable, ReadPlace {
   // last edit); once that has held REVIEW_AHEAD_MS, and given to its page as the tab would get it. Each change of its
   // state looks again: at work again, hidden, closed, it isn't
   private reviewAhead(): void {
-    const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+    const { session, recent } = this.row();
     const editedAt = (session?.review ?? recent?.review)?.editedAt ?? null;
     const changes = (session?.changes ?? recent?.changes)?.count ?? 0;
     const due = !this.disposed && !this.host && !this.agentChat && !this.fresh && this.ready && this.surface.visible && changes > 0 && session?.state !== "working"
@@ -1636,6 +1736,10 @@ class Pane implements Disposable, ReadPlace {
         // kept by pane.py on this computer (a host's chat's too, as stars are), one write at a time
         // in click order; the answer is the chat's whole list, or why not (the page undoes it)
         if (typeof m.id !== "number" || typeof m.key !== "string" || this.fresh) break;
+        if (this.agentChat) {
+          this.post({ type: "bookmarks", id: m.id, chatId: this.chatId, ok: false, message: BOOKMARKS_CLAUDE_ONLY, bookmarks: [], bookmarksV: 0 });
+          break;
+        }
         const on = m.on === true;
         if (on ? !canBookmark({ kind: m.kind, key: m.key, at: null }) || typeof m.text !== "string" || typeof m.at !== "number"
                : !canBookmark({ kind: "you", key: m.key, at: null })) break;
@@ -1657,6 +1761,10 @@ class Pane implements Disposable, ReadPlace {
         // nothing added to the chat (pane.py --side-question: it waits for the answer); several go at once,
         // none waits for another. Kept on this computer, a host's chat's too (asked there)
         if (typeof m.id !== "number" || typeof m.text !== "string" || this.fresh) break;
+        if (this.agentChat) {
+          this.post(sideAnswerOf("ask", m.id, this.chatId, { ok: false, message: SIDE_CLAUDE_ONLY }));
+          break;
+        }
         const pick = sidePickOf(m.pick ?? "");
         const text = m.text.trim();
         const chatId = this.chatId;
@@ -1687,6 +1795,10 @@ class Pane implements Disposable, ReadPlace {
         if (typeof m.id !== "number" || typeof m.side !== "string" || !(m.side === "all" || /^[0-9a-f]{12}$/.test(m.side))
             || typeof m.on !== "boolean" || this.fresh) break;
         const chatId = this.chatId;
+        if (this.agentChat) {
+          this.post(sideAnswerOf("fold", m.id, chatId, { ok: false, message: SIDE_CLAUDE_ONLY }));
+          break;
+        }
         const r = await backend.pane(["--side-question", chatId, "--fold", m.side, ...(m.on ? [] : ["--off"]), ...where], this.host ? 30000 : 15000)
           .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
         this.post(sideAnswerOf("fold", m.id, chatId, r));
@@ -1696,6 +1808,10 @@ class Pane implements Disposable, ReadPlace {
         // one of the chat's side questions removed, or all of them (kept here, a host's chat's too)
         if (typeof m.id !== "number" || typeof m.side !== "string" || !(m.side === "all" || /^[0-9a-f]{12}$/.test(m.side)) || this.fresh) break;
         const chatId = this.chatId;
+        if (this.agentChat) {
+          this.post(sideAnswerOf("remove", m.id, chatId, { ok: false, message: SIDE_CLAUDE_ONLY }));
+          break;
+        }
         const r = await backend.pane(["--side-question", chatId, "--remove", m.side, ...where], this.host ? 30000 : 15000)
           .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
         this.post(sideAnswerOf("remove", m.id, chatId, r));
@@ -1706,6 +1822,10 @@ class Pane implements Disposable, ReadPlace {
         // --side-question --part, read where the chat is: a host's there); one call per message picked
         if (typeof m.id !== "number" || !sideKeyOk(m.key) || this.fresh) break;
         const chatId = this.chatId;
+        if (this.agentChat) {
+          this.post(sidePartAnswerOf(m.id, chatId, { ok: false, message: SIDE_CLAUDE_ONLY }));
+          break;
+        }
         const r = await backend.pane(["--side-question", chatId, "--part", m.key, ...profile, ...where], this.host ? 30000 : 15000)
           .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }) as Record<string, unknown>);
         this.post(sidePartAnswerOf(m.id, chatId, r));
@@ -1735,6 +1855,10 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "unqueue": {
+        if (this.agentChat) {
+          this.result("unqueue", { ok: false, message: UNQUEUE_CLAUDE_ONLY });
+          break;
+        }
         const q = queuedReply(this.owner.ext.dash.state().status, this.chatId, this.host || undefined);
         if (q) await actions.unqueue(q.id);
         break;
@@ -1786,22 +1910,29 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "openPlan": {
-        const { session } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+        if (this.agentChat) {
+          this.result("openPlan", { ok: false, message: PLANS_CLAUDE_ONLY });
+          break;
+        }
+        const { session } = this.row();
         if (session?.plan) void this.owner.ext.actions.openPlan({ ...session.plan, profileDir: this.chat.profileDir }, this.host || undefined, false);
         break;
       }
       case "openAgentRun":
-        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId)) await actions.openAgentRun(this.chat, m.agentId);
+        if (this.agentChat) this.result("openAgentRun", { ok: false, message: SUBAGENTS_CLAUDE_ONLY });
+        else if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId)) await actions.openAgentRun(this.chat, m.agentId);
         break;
       case "agentOpen":
-        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && !this.fresh) this.openAgentRead(m.agentId);
+        if (this.agentChat) this.result("agentOpen", { ok: false, message: SUBAGENTS_CLAUDE_ONLY });
+        else if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && !this.fresh) this.openAgentRead(m.agentId);
         break;
       case "agentClose":
         this.agentRead?.dispose();
         this.agentRead = null;
         break;
       case "agentRelay":
-        if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && typeof m.text === "string")   // (answered by its id: the page's for that agent)
+        if (this.agentChat) this.result("agentRelay", { ok: false, message: SUBAGENTS_CLAUDE_ONLY }, typeof m.id === "number" ? m.id : undefined);
+        else if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && typeof m.text === "string")   // (answered by its id: the page's for that agent)
           this.result("agentRelay", await this.relay(m.agentId, m.text), typeof m.id === "number" ? m.id : undefined);
         break;
       case "openWindow":
@@ -1811,6 +1942,10 @@ class Pane implements Disposable, ReadPlace {
       case "handoff": {
         // (Continue in a new chat: Claude's note, in a new chat's box in the same folder and account)
         if (this.fresh || typeof m.text !== "string" || !m.text.trim()) break;
+        if (this.agentChat) {   // (its account's group starts Claude's chats: pane.py --start)
+          this.result("handoff", { ok: false, message: HANDOFF_CLAUDE_ONLY });
+          break;
+        }
         const group = paneGroup(this.owner.ext.dash.state(), this.host, this.chatId, this.chat.profileDir);
         const cwd = this.chat.cwd ?? "";
         if (!group || !cwd) {
@@ -1824,18 +1959,27 @@ class Pane implements Disposable, ReadPlace {
         if (!this.fresh) this.result("stop", await this.owner.interrupt(this.chat));
         break;
       case "remoteControl": {
+        if (this.agentChat) {
+          this.result("remoteControl", { ok: false, message: REMOTE_CLAUDE_ONLY });
+          break;
+        }
         // (its row now: on or off, and whether Talpy Den can switch it)
-        const { session } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+        const { session } = this.row();
         if (!this.fresh && session) this.result("remoteControl", await actions.remoteControl(chatRefOf(session, this.host || undefined), m.on === true, false));
         break;
       }
       case "openRemoteControl": {
-        const { session } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+        if (this.agentChat) {
+          this.result("openRemoteControl", { ok: false, message: REMOTE_CLAUDE_ONLY });
+          break;
+        }
+        const { session } = this.row();
         if (session) await actions.openRemoteControl(chatRefOf(session, this.host || undefined));
         break;
       }
       case "moveToClaudeCode":
-        await actions.moveToClaudeCode(this.chat);
+        if (this.agentChat) this.result("moveToClaudeCode", { ok: false, message: MOVE_CLAUDE_ONLY });
+        else await actions.moveToClaudeCode(this.chat);
         break;
       case "chatAct": {
         // (an item of its header's menu: for this chat, as its row has it now; a new chat's menu has none). The page
@@ -1844,7 +1988,7 @@ class Pane implements Disposable, ReadPlace {
         const id = typeof m.id === "number" && Number.isSafeInteger(m.id) ? m.id : undefined;
         let r = { ok: false, message: "" };
         if (!this.fresh && isChatAct(m.act)) {
-          const { session, recent } = findPaneRow(this.owner.ext.dash.state(), this.host, this.chatId);
+          const { session, recent } = this.row();
           const chat = session ? chatRefOf(session, this.host || undefined) : recent ? recentRef(recent, this.host || undefined) : this.chat;
           // (its failure said under this pane's box, not in a message box too: paneAsked)
           const act = m.act;
@@ -1865,7 +2009,7 @@ class Pane implements Disposable, ReadPlace {
         // checks the transcript names it, and caps it); a picture as a data: URL, which the tab's CSP allows
         if (typeof m.id !== "number" || typeof m.path !== "string") break;
         const step = typeof m.step === "string" && this.read.made.steps.has(m.step) ? m.step : undefined;
-        if (!this.read.made.paths.has(m.path) || (m.step !== undefined && !step)) {
+        if (this.agentChat || !this.read.made.paths.has(m.path) || (m.step !== undefined && !step)) {
           this.post({ type: "made", id: m.id, ok: false, message: "Not a file this chat made" });
           break;
         }
@@ -1927,7 +2071,15 @@ class Pane implements Disposable, ReadPlace {
         // Copied is said once it's on the clipboard
         if (typeof m.text !== "string" || typeof m.key !== "string" || typeof m.id !== "number") break;
         let text = m.text;
-        if (copyCut(text) && !this.fresh) {
+        if (copyCut(text) && !this.fresh && (this.read.textOf || this.agentChat)) {
+          // (another agent's: from the agents' host, in memory)
+          const whole = this.read.textOf?.(m.key) ?? null;
+          if (whole === null) {
+            this.post({ type: "copied", id: m.id, ok: false, message: "Couldn't copy all of it: it isn't in the chat any more" });
+            break;
+          }
+          text = whole;
+        } else if (copyCut(text) && !this.fresh) {
           const r = await backend.pane(["--reply-text", this.chatId, "--key", m.key, ...profile, ...where], this.host ? 30000 : 15000);
           if (!r.ok || typeof r.text !== "string") {
             this.post({ type: "copied", id: m.id, ok: false, message: `Couldn't copy all of it: ${String(r.message ?? "it couldn't be read")}` });
@@ -1951,7 +2103,8 @@ class Pane implements Disposable, ReadPlace {
           break;
         }
         const saved = await backend.saveImage(m.mime, m.data);
-        const there = saved.path && this.host ? await backend.putImage(this.host, saved.path) : saved;
+        // (another agent's chat gets it in your message, from here: never copied to its host)
+        const there = saved.path && this.host && !this.agentChat ? await backend.putImage(this.host, saved.path) : saved;
         this.post({ type: "picture", id: m.id, path: there.path ?? "",
                     error: there.path ? "" : this.host && saved.path ? `Couldn't copy the picture to ${hostLabel(this.host)}: ${there.message}` : there.message });
         break;
@@ -1972,7 +2125,7 @@ class Pane implements Disposable, ReadPlace {
           else this.post({ type: "file", id: m.id, path: got.path });
           break;
         }
-        const there = this.host ? await backend.putImage(this.host, got.path) : got;
+        const there = this.host && !this.agentChat ? await backend.putImage(this.host, got.path) : got;
         this.post({ type: "picture", id: m.id, path: there.path ?? "",
                     error: there.path ? "" : `Couldn't copy the picture to ${hostLabel(this.host)}: ${there.message}` });
         break;
@@ -1996,6 +2149,15 @@ class Pane implements Disposable, ReadPlace {
         const pick = (v: unknown) => (typeof v === "string" && v.length <= 80 ? v : undefined);
         const model = pick(m.model), effort = pick(m.effort);
         if (this.fresh || (model === undefined && effort === undefined)) break;
+        const driver = this.owner.driverOf(this.chat);
+        if (driver) {
+          // (another agent's: its own settings of those kinds, its model and how hard it thinks)
+          let set = { ok: true, message: "" };
+          if (model !== undefined) set = await driver.setOption(this.chat, "model", model);
+          if (set.ok && effort !== undefined) set = await driver.setOption(this.chat, "thought_level", effort);
+          this.result("options", set);
+          break;
+        }
         const r = await backend.pane(["--set-options", this.chatId, ...(model !== undefined ? ["--model", model] : []),
           ...(effort !== undefined ? ["--effort", effort] : []), ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []),
           ...where], this.host ? 90000 : 60000);
@@ -2003,9 +2165,21 @@ class Pane implements Disposable, ReadPlace {
         if (r.ok) this.owner.refresh(this.host);
         break;
       }
+      case "setOption": {
+        // another agent's setting (its configOptions' id), for this chat: through its driver (Claude's have none)
+        const ok = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200;
+        if (this.fresh || !ok(m.id) || !(typeof m.value === "boolean" || ok(m.value))) break;
+        const driver = this.owner.driverOf(this.chat);
+        if (driver) this.result("options", await driver.setOption(this.chat, m.id, m.value));
+        break;
+      }
       case "replies": {
         // your usual replies, from the chats on its account (a first read can take some seconds: the tab doesn't wait)
         if (!suggests(this.owner.ext.host)) break;
+        if (this.agentChat) {   // (Claude's accounts' replies: none for another agent's chat)
+          this.post({ type: "replies", replies: null });
+          break;
+        }
         const r = await backend.pane([...(this.fresh ? ["--replies", "-", "--cwd", this.fresh.cwd] : ["--replies", this.chatId]),
           ...(this.chat.profileDir ? ["--profile", this.chat.profileDir] : []), ...where], this.host ? 90000 : 60000);
         if (r.ok) this.post({ type: "replies", replies: { chips: r.chips && typeof r.chips === "object" ? r.chips : {},

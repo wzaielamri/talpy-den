@@ -332,6 +332,27 @@ test("a package runner's launch without your yes isn't started; with it, it is",
   assert.equal(r2.ok, true);
 });
 
+// A message to a chat whose agent must start again, refused (its command needs your yes again, say): not sent, and not
+// kept either, so Talpy Chat puts it back in its box and your next send has it once, never twice
+test("a message whose chat can't be opened again isn't kept: sent again, it goes once", async () => {
+  const w = scenario({ loadSession: true, turns: [[], []] });
+  const { h, stateDir } = hostOf();
+  const allow = () => new Consent(join(stateDir, CONSENT_FILE)).allow("gemini", registryAgent("gemini")!.version, "npx", []);
+  allow();
+  const key = await started(h, w, { launch: launchOf(w, "npx") });
+  process.kill(recordOf(w.record).pids[0], "SIGKILL");
+  await until(() => chatOf(h, key).process === "gone");
+  rmSync(join(stateDir, CONSENT_FILE));
+  assert.deepEqual(await h.send(key, "hello"), { ok: false, queued: false, message: "Allow this command first" });
+  assert.deepEqual(chatOf(h, key).queued, []);
+  assert.equal(h.busy(), false);
+  allow();
+  assert.equal((await h.send(key, "hello")).ok, true);
+  await until(() => prompts(w).length === 1);
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["hello"]);
+});
+
 test("an agent that needs a sign-in: the start says so, with the ways to sign in", async () => {
   const w = scenario({ needsAuth: true, turns: [[]] });
   const { h } = hostOf();

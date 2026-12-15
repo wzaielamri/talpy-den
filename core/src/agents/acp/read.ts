@@ -212,6 +212,12 @@ export class AcpRead implements ChatReader {
     return { ok: true, message: shortLine(nameOf(v), TITLE_CHARS), files, tests: null, editedAt: null, repos: [], reviewedAt: null };
   }
 
+  // A message's whole text, by its item's key (Copy on one shown cut: as the host keeps it); null: it isn't there
+  textOf(key: string): string | null {
+    const it = this.itemsNow().find((x) => x.key === key);
+    return typeof it?.text === "string" ? it.text : null;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -392,6 +398,9 @@ class NoAgents implements ChatReader {
   }
   review(): ReviewAnswer {
     return { ok: false, message: NO_AGENTS, files: [], tests: null, editedAt: null, repos: [] };
+  }
+  textOf(): string | null {
+    return null;
   }
   dispose(): void {
     this.places.clear();

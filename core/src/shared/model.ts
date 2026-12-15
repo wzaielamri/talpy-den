@@ -78,17 +78,22 @@ export function sharedRef(p: SharedPointer, host?: string): ChatRef {
 
 // A chat's row now, by its id (a Talpy Chat pane's, a tile's): a listed session, else one of its account's recent or
 // starred chats. One Claude moved to the background under a new id (its terminal closed: the status's "moved") is that
-// one's, movedTo, unless a chat still runs under the old (chatPanes.ts's, and the dashboard's page's for its tiles)
-export function findPaneRow(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, follow = true): { session?: Session; recent?: RecentChat; movedTo?: string } {
+// one's, movedTo, unless a chat still runs under the old (chatPanes.ts's, and the dashboard's page's for its tiles).
+// profileDir, the chat's own (chatPanes.ts's): another coding agent's chat is a row of that agent's alone, and Claude's
+// never another agent's (a claude-acp chat has the id of the Claude chat it is); none: by its id alone
+export function findPaneRow(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, follow = true,
+                            profileDir?: string): { session?: Session; recent?: RecentChat; movedTo?: string } {
   const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
+  const agent = profileDir !== undefined && isAcp(profileDir as AgentId);
+  const mine = (x: { profileDir?: string }) => profileDir === undefined || (agent ? x.profileDir === profileDir : !isAcp(x.profileDir as AgentId));
   for (const g of where?.groups ?? []) {
-    const s = (g.sessions ?? []).find((x) => (x.chatId || x.sessionId) === chatId || x.sessionId === chatId);
-    if (s && (!follow || s.pid != null || !where?.moved?.[chatId])) return { session: s };
+    const s = (g.sessions ?? []).find((x) => ((x.chatId || x.sessionId) === chatId || x.sessionId === chatId) && mine(x));
+    if (s && (!follow || agent || s.pid != null || !where?.moved?.[chatId])) return { session: s };
   }
-  const to = follow ? where?.moved?.[chatId] : undefined;
-  if (to && to !== chatId) return { ...findPaneRow(state, host, to, false), movedTo: to };
+  const to = follow && !agent ? where?.moved?.[chatId] : undefined;
+  if (to && to !== chatId) return { ...findPaneRow(state, host, to, false, profileDir), movedTo: to };
   for (const g of where?.groups ?? []) {
-    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === chatId);
+    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === chatId && mine(x));
     if (c) return { recent: c };
   }
   return {};

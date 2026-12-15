@@ -1295,9 +1295,13 @@ export interface ChatRef {
   plan?: { slug: string; path: string } | null; // the plan it made
 }
 
-// "answer": Claude's questions, with Answers; approve / approve-edits / keep: a plan (ExitPlanMode)
-export type Decision = "allow" | "always" | "deny" | "answer" | "approve" | "approve-edits" | "keep";
-export const DECISIONS: readonly Decision[] = ["allow", "always", "deny", "answer", "approve", "approve-edits", "keep"];
+// Another coding agent's ask answered with one of its own choices (Decision "pick"): its id, as Answers[ACP_OPTION][0]
+export const ACP_OPTION = "option";
+
+// "answer": Claude's questions, with Answers; approve / approve-edits / keep: a plan (ExitPlanMode); "pick": one of another
+// coding agent's own choices, by its id (Answers[ACP_OPTION])
+export type Decision = "allow" | "always" | "deny" | "answer" | "approve" | "approve-edits" | "keep" | "pick";
+export const DECISIONS: readonly Decision[] = ["allow", "always", "deny", "answer", "approve", "approve-edits", "keep", "pick"];
 export function isDecision(d: unknown): d is Decision {
   return typeof d === "string" && (DECISIONS as readonly string[]).includes(d);
 }

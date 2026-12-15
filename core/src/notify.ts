@@ -438,8 +438,8 @@ export class Notifier implements Disposable {
       const alwaysButton = (asks && p!.alwaysLabel) || "Always allow";
       const buttons = cut ? ["Open", "Allow once", "Deny"]
         : asks ? ["Allow once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
-        // (another agent's chat: no Reply… till Talpy Chat sends to it)
-        : this.panes && n.session.entrypoint !== "acp" && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
+        // (another agent's chat too: Talpy Chat sends it through the agents' host)
+        : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
       // (what Always allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
       const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
