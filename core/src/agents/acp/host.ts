@@ -5,8 +5,9 @@
 //   closed, unless a window shows one of its chats (showing).
 // - A chat: its state (chat.ts) from the agent's updates, your messages, its open asks and its queue. A message sent
 //   while the agent works or waits goes into the queue, and the oldest goes when the turn ends; you can take one back
-//   till then (unqueue). After a turn you stopped, one that failed, the agent's end, or an open that failed, what was
-//   queued is handed back, as you wrote it, for Talpy Chat to put back in its box (takeBack): it never goes to the
+//   till then (unqueue; not one whose send waits for the chat's open: that send has it). After a turn you stopped, one
+//   that failed, the agent's end, an open that failed, or the chat's close, what was queued is handed back, as you
+//   wrote it, for Talpy Chat to put back in its box (takeBack; a closed chat's kept till taken): it never goes to the
 //   agent unasked. The agent ending mid-turn stops the chat ("The agent ended." / "The connection to <machine> was
 //   lost." / "The agent crashed."), its asks go, and nothing starts till you send again: that starts the agent and
 //   opens the chat first (session/load, else session/resume), then your message goes.
@@ -128,8 +129,9 @@ export interface AgentOffers {
 }
 
 // A chat as the host hands it out. state is the host's own, read only: it changes as the agent's updates come
-// (events say when). queued: your messages waiting for the agent's turn to end; handedBack: how many that won't go
-// wait for Talpy Chat's box (takeBack). offers: its agent's, as its process answered (null: none has yet)
+// (events say when). queued: your messages waiting for the agent's turn to end (not one whose send waits for the
+// chat's open: its send has it); handedBack: how many that won't go wait for Talpy Chat's box (takeBack). offers: its
+// agent's, as its process answered (null: none has yet)
 export interface AcpChatView {
   key: string;
   machine: Machine;
@@ -228,7 +230,7 @@ interface Chat {
   offers: AgentOffers | null;
   readonly asks: Map<string, OpenAsk>;
   readonly queue: Queued[];
-  readonly handedBack: Queued[]; // (messages that didn't go: Stop, a failed turn, the agent's end; takeBack)
+  readonly handedBack: Queued[]; // (messages that didn't go: Stop, a failed turn, the agent's end, its close; takeBack)
   prompting: boolean; // a session/prompt in flight
   opening?: Promise<OpenResult>;
   replayed: boolean;
@@ -253,6 +255,7 @@ export class AcpHost implements Disposable {
   private readonly shown = new Map<string, number>(); // chat key -> the windows that show it
   private readonly there = new Map<string, AgentThere>(); // by thereKey
   private readonly retired = new Set<Proc>(); // (out of procs, till they end)
+  private readonly leftBack = new Map<string, Queued[]>(); // chat key -> what a closed chat handed back, till taken
   private readonly now: () => number;
   private pending = 0; // starts in flight
   private recordsFile?: ChatRecords;
@@ -377,9 +380,9 @@ export class AcpHost implements Disposable {
       }
       if (chat.closed || this.disposed) return { ok: false, queued: false, message: GONE };
     }
-    const queued = chat.queue.length > 1;
+    // (said as it is: sent now, the oldest; else it waits, behind one sent while the chat opened, say)
     this.next(chat);
-    return queued ? { ok: true, queued: true, message: QUEUED } : { ok: true, queued: false, message: "" };
+    return chat.queue.includes(mine) ? { ok: true, queued: true, message: QUEUED } : { ok: true, queued: false, message: "" };
   }
 
   /** Stops the agent's turn: its open asks answered cancelled, then session/cancel. The turn ends when the agent says
@@ -397,17 +400,16 @@ export class AcpHost implements Disposable {
     await p.agent.notify(acp.methods.agent.session.cancel, { sessionId: chat.sessionId }).catch(() => undefined);
   }
 
-  /** Your queued messages taken back, as you wrote them: the one at index among those waiting, else every one waiting
-   * and every one handed back. None: nothing was there (one that went meanwhile) */
+  /** Your queued messages taken back, as you wrote them: the one at index among those waiting (queued), else every one
+   * waiting and every one handed back; never one whose send waits for the chat's open (that send has it, and says how
+   * it went). None: nothing was there (one that went meanwhile) */
   unqueue(key: string, index?: number): string[] {
     const chat = this.chatList.get(key);
     if (!chat) return [];
-    let taken: string[];
-    if (index === undefined) {
-      taken = [...chat.handedBack, ...chat.queue].map((q) => q.draft);
-      chat.handedBack.length = 0;
-      chat.queue.length = 0;
-    } else taken = Number.isInteger(index) && index >= 0 && index < chat.queue.length ? [chat.queue.splice(index, 1)[0].draft] : [];
+    const waiting = chat.queue.filter((q) => !q.opening);
+    const out = index === undefined ? waiting : Number.isInteger(index) && index >= 0 && index < waiting.length ? [waiting[index]] : [];
+    const taken = [...(index === undefined ? chat.handedBack.splice(0) : []), ...out].map((q) => q.draft);
+    if (out.length) chat.queue.splice(0, chat.queue.length, ...chat.queue.filter((q) => !out.includes(q)));
     if (taken.length) {
       this.changed(chat);
       this.idleCheck(chat.proc);
@@ -419,7 +421,12 @@ export class AcpHost implements Disposable {
    * wrote them, oldest first: taken, for Talpy Chat's box */
   takeBack(key: string): string[] {
     const chat = this.chatList.get(key);
-    if (!chat?.handedBack.length) return [];
+    if (!chat) {
+      const left = this.leftBack.get(key);
+      this.leftBack.delete(key);
+      return left?.map((q) => q.draft) ?? [];
+    }
+    if (!chat.handedBack.length) return [];
     const taken = chat.handedBack.splice(0).map((q) => q.draft);
     this.changed(chat);
     return taken;
@@ -471,7 +478,8 @@ export class AcpHost implements Disposable {
     }
   }
 
-  /** The chat leaves the list: its asks cancelled, its turn stopped, its record written, then session/close where the
+  /** The chat leaves the list: its asks cancelled, its turn stopped, what was queued handed back (kept till taken:
+   * takeBack; one whose send waits for its open: that send has it), its record written, then session/close where the
    * agent offers it (one being opened: once it's open) */
   async close(key: string): Promise<void> {
     const chat = this.chatList.get(key);
@@ -484,7 +492,9 @@ export class AcpHost implements Disposable {
     const p = chat.opening ? undefined : this.running(chat); // (one being opened: its open closes it, reopen)
     const working = chat.prompting;
     chat.closed = true;
+    this.handBack(chat);
     chat.queue.length = 0;
+    if (chat.handedBack.length) this.leftBack.set(key, [...(this.leftBack.get(key) ?? []), ...chat.handedBack]);
     chat.state.state = "closed";
     this.record(chat, true);
     this.chatList.delete(key);
@@ -644,6 +654,7 @@ export class AcpHost implements Disposable {
     this.procs.clear();
     this.retired.clear();
     this.chatList.clear();
+    this.leftBack.clear();
     this.shown.clear();
     this.there.clear();
     this.emitter.dispose();
@@ -657,7 +668,7 @@ export class AcpHost implements Disposable {
       chatId: c.chatId,
       state: c.state,
       asks: [...c.asks.values()].map((a) => a.ask),
-      queued: c.queue.map((q) => q.text),
+      queued: c.queue.filter((q) => !q.opening).map((q) => q.text),
       handedBack: c.handedBack.length,
       process: c.proc && c.proc.status !== "gone" ? c.proc.status : "gone",
       offers: c.offers,
@@ -668,11 +679,15 @@ export class AcpHost implements Disposable {
     this.emitter.fire({ type: "changed", chatKey: chat.key });
   }
 
+  // (one closed with messages handed back, opened again: it has them back, still to take)
   private newChat(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch, env: Record<string, string>, startedAt: number): Chat {
+    const key = chatKeyOf(machine, agent, sessionId);
+    const handedBack = this.leftBack.get(key) ?? [];
+    this.leftBack.delete(key);
     return {
-      key: chatKeyOf(machine, agent, sessionId), machine, agent, sessionId, chatId: chatIdOf(sessionId),
+      key, machine, agent, sessionId, chatId: chatIdOf(sessionId),
       state: newChatState(sessionId, cwd, this.now()), launch, env, proc: null, offers: null, asks: new Map(), queue: [],
-      handedBack: [], prompting: false, replayed: false, startedAt, recordedAt: -Infinity, unrecorded: false, closed: false,
+      handedBack, prompting: false, replayed: false, startedAt, recordedAt: -Infinity, unrecorded: false, closed: false,
     };
   }
 
@@ -1035,6 +1050,7 @@ export class AcpHost implements Disposable {
       if (fresh) {
         chat.closed = true;
         if (this.chatList.get(chat.key) === chat) this.chatList.delete(chat.key);
+        if (chat.handedBack.length) this.leftBack.set(chat.key, chat.handedBack); // (what it had back from its close stays)
       } else {
         chat.state.state = "stopped";
         chat.state.stoppedWhy = message;

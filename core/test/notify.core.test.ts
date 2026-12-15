@@ -799,6 +799,26 @@ const chatOf = (o: Record<string, unknown>) => ({ ...demoState(Date.now()).statu
 const noticed = (...notices: { key: string; kind: "waiting" | "done" | "stopped" | "overlap" | "reset"; title: string; body: string; session: Session }[]) =>
   ({ notices, petEvents: [], sound: "" as const, finished: [] });
 
+// Deny with a note…: its box asks what the chat's own agent should do instead (Claude's, or another's by its name)
+test("Deny with a note… asks what the chat's agent should do instead, by its name", async () => {
+  const { fake, notifier } = appNotifier();
+  try {
+    const answered: [string, string][] = [];
+    notifier.panes = { answer: async (c: { name: string }, _d: string, _s: unknown, note: string) => (answered.push([c.name, note]), { ok: true, message: "" }) } as never;
+    fake.answer.notice = (n) => ({ action: n.actions.indexOf("Deny with a note…") });
+    fake.answer.input = () => "  Use the staging database ";
+    const permission = { tool: "Bash", line: "Bash", command: "npm test", file: "", diff: [], always: "", request: "r1", answer: "hook" };
+    notifier.handle(noticed({ key: "k1", kind: "waiting", title: "fix-docs asks", body: "npm test", session: chatOf({ state: "waiting", name: "fix-docs", permission }) }));
+    notifier.handle(noticed({ key: "k2", kind: "waiting", title: "fix-api asks", body: "npm test",
+                              session: chatOf({ state: "waiting", name: "fix-api", agent: "acp:gemini", agentName: "Gemini CLI", permission }) }));
+    assert.ok(await waitFor(() => answered.length === 2));
+    assert.deepEqual(fake.recorded.inputs.map((i) => i.prompt), ["What should Claude do instead? (optional)", "What should Gemini CLI do instead? (optional)"]);
+    assert.deepEqual(answered, [["fix-docs", "Use the staging database"], ["fix-api", "Use the staging database"]]);
+  } finally {
+    notifier.dispose();
+  }
+});
+
 test("an inline reply is sent to the chat once", async () => {
   const { fake, notifier, pets } = appNotifier();
   try {

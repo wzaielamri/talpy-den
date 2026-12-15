@@ -2130,7 +2130,7 @@ test("an agent's Talpy Chat never runs pane.py with its chat's id: each action i
       ["send", false, "Not available for Claude Agent."],
     ]);
     // (a picture for an SSH host's agent chat stays here: it goes to the agent in the message itself)
-    assert.deepEqual(page.of("picture").map((p) => [p.path, p.error]), [["", "Talpy Chat takes PNG, JPEG, WebP and GIF pictures"],
+    assert.deepEqual(page.of("picture").map((p) => [p.path, p.error]), [["", "Talpy Chat takes PNG, JPEG, WebP and GIF pictures."],
                                                                        [path.join(picturesDir(fake.environment.variables), "p.png"), ""]]);
     // (nothing taken back: none waits)
     assert.deepEqual(page.of("putBack"), []);
@@ -2210,6 +2210,7 @@ test("an agent's chat: what waits is shown, Cancel puts it back in the box, and 
     assert.deepEqual(queuedNow(), { id: `${agents.key}#1`, prompt: "And the docs", error: "", back: true });
     page.say({ type: "send", text: "Then commit\nwith a message", how: "auto", afterTurn: false, id: 2 });
     await until(() => queuedNow()?.prompt === "And the docs (and 1 more)", 2000);
+    assert.equal(queuedNow()?.count, 2, "(Cancel's question says how many)");
     // Cancel: each one waiting back in the box, oldest first; the line goes
     page.say({ type: "unqueue" });
     await until(() => page.of("putBack").length > 0, 2000);
@@ -2235,7 +2236,8 @@ test("an agent's chat: what waits is shown, Cancel puts it back in the box, and 
 });
 
 // A No with a note (Deny, or a reject choice of the agent's own): the note goes as your next message; one that waits for
-// the turn's end is said; one that doesn't go is said, and back in the box. A Yes takes no note
+// the turn's end is said; one that doesn't go is said as a warning, and back in a box: the page that answered keeps it,
+// a notification's goes to the chat's Talpy Chat, opened for it where none is. A Yes takes no note
 test("an agent's chat: a No's note is sent, said when it waits, and back in the box when it doesn't go", async () => {
   const agents = new FakeAgents();
   const { surfaces, panes } = setup();
@@ -2248,7 +2250,7 @@ test("an agent's chat: a No's note is sent, said when it waits, and back in the 
     return page().of("result").filter((r) => r.kind === "answer").at(-1);
   };
   let answered = 0;
-  const page = () => surfaces.opened[0];
+  const page = () => surfaces.opened.at(-1)!;
   try {
     panes.open(agentRef(agents));
     page().say({ type: "ready" });
@@ -2265,11 +2267,24 @@ test("an agent's chat: a No's note is sent, said when it waits, and back in the 
     agents.sendAnswer = { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." };
     const waits = await answerWith("a5", "deny");
     assert.deepEqual([waits?.ok, waits?.message], [true, "Answered. Your note goes when the agent's turn ends."]);
-    // (it doesn't go: said, and back in the box)
+    // (it doesn't go, answered from the page: said as a warning; the page keeps the note, nothing put back from here)
     agents.sendAnswer = { ok: false, queued: false, message: "Allow this command first" };
     const failed = await answerWith("a6", "deny");
-    assert.deepEqual([failed?.ok, failed?.message], [true, "Answered, but your note wasn't sent: Allow this command first. It's back in the box."]);
-    assert.deepEqual(page().of("putBack").map((b) => [b.text, b.message]), [["Use the staging database", ""]]);
+    const notSent = "Answered, but your note wasn't sent: Allow this command first. It's back in the box.";
+    assert.deepEqual([failed?.ok, failed?.warn, failed?.message], [true, true, notSent]);
+    assert.deepEqual(page().of("putBack"), []);
+    // (a notification's No, its Talpy Chat open: back in that box, trimmed, with why)
+    agents.view.asks = [askOf("a7", agents.key)];
+    assert.deepEqual(await panes.answer(agentRef(agents), "deny", agentShown("a7"), "  Use the staging database \n"), { ok: true, message: notSent, warn: true });
+    assert.deepEqual(page().of("putBack").map((b) => [b.text, b.message]), [["Use the staging database", notSent]]);
+    // (none open: its Talpy Chat opens with it in the box)
+    page().dispose();
+    agents.view.asks = [askOf("a8", agents.key)];
+    await panes.answer(agentRef(agents), "deny", agentShown("a8"), "Use the staging database");
+    assert.equal(surfaces.opened.length, 2);
+    page().say({ type: "ready" });
+    await tick();
+    assert.deepEqual(page().of("putBack").map((b) => [b.text, b.message]), [["Use the staging database", notSent]]);
   } finally {
     panes.dispose();
   }

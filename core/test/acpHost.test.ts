@@ -421,6 +421,7 @@ test("a message whose chat can't be opened again isn't kept: sent again, it goes
   const opening = h.send(key, "reopen it");
   await until(() => recordOf(w.record).got.filter((m) => m.method === "session/load").length === 2);
   assert.equal((await h.send(key, "while it opens")).queued, true);
+  assert.deepEqual(chatOf(h, key).queued, ["while it opens"], "(the one whose send waits for the open: its send has it)");
   process.kill(recordOf(w.record).pids[2], "SIGKILL");
   assert.equal((await opening).ok, false);
   assert.deepEqual(chatOf(h, key).queued, []);
@@ -551,6 +552,51 @@ test("the chats an agent lists; none when it doesn't offer a list", async () => 
   ]);
   assert.deepEqual(recordOf(w.record).got.find((m) => m.method === "session/list")?.params, { cwd: "/work" });
   assert.deepEqual(await h.listSessions(HERE, GEMINI, launchOf(scenario({ turns: [[]] }))), []);
+});
+
+test("a message whose send waits for the chat's open: not listed, not taken back; it goes first, said as sent, one sent meanwhile after it", async () => {
+  const w = scenario({ loadSession: true, loadDelayMs: 300, turns: [[], [], []] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  process.kill(recordOf(w.record).pids[0], "SIGKILL");
+  await until(() => chatOf(h, key).process === "gone");
+  const opening = h.send(key, "reopen it");
+  await until(() => recordOf(w.record).got.some((m) => m.method === "session/load"));
+  assert.deepEqual(chatOf(h, key).queued, []);
+  assert.deepEqual(h.unqueue(key, 0), []);
+  assert.deepEqual(h.unqueue(key), [], "Cancel takes nothing its send has");
+  assert.equal(h.busy(), true);
+  assert.deepEqual(await h.send(key, "while it opens"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." });
+  assert.deepEqual(chatOf(h, key).queued, ["while it opens"]);
+  assert.deepEqual(await opening, { ok: true, queued: false, message: "" }, "its own message went first: sent, not queued");
+  await until(() => prompts(w).length === 2 && stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["reopen it", "while it opens"]);
+  assert.equal(chatOf(h, key).handedBack, 0);
+});
+
+test("a chat closed with messages waiting: handed back, kept till taken; opened again first, it has them back", async () => {
+  const w = scenario({ close: true, loadSession: true, turns: [[{ waitCancel: true }], [{ waitCancel: true }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const sessionId = chatOf(h, key).state.sessionId;
+  await h.send(key, "first");
+  await until(() => stateOf(h, key) === "working");
+  assert.equal((await h.send(key, "second", [], "second as written")).queued, true);
+  await h.close(key);
+  assert.equal(h.chat(key), undefined);
+  assert.equal(h.busy(), false);
+  assert.deepEqual(h.takeBack(key), ["second as written"]);
+  assert.deepEqual(h.takeBack(key), [], "taken once");
+  // (opened again before they're taken: the chat has them, to take)
+  assert.equal((await h.open(HERE, GEMINI, sessionId, root, launchOf(w))).ok, true);
+  await h.send(key, "third");
+  await until(() => stateOf(h, key) === "working");
+  assert.equal((await h.send(key, "fourth")).queued, true);
+  await h.close(key);
+  assert.equal((await h.open(HERE, GEMINI, sessionId, root, launchOf(w))).ok, true);
+  assert.equal(chatOf(h, key).handedBack, 1);
+  assert.deepEqual(h.takeBack(key), ["fourth"]);
+  assert.deepEqual(prompts(w), ["first", "third"]);
 });
 
 test("a chat's settings and mode go to the agent; closing it closes its session and it leaves the list", async () => {

@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isAcp } from "./agents";
 import type { AcpHost } from "./agents/acp/host";
 import type { Backend } from "./agents/claudeCode/backend";
 import type { Disposable } from "./events";
@@ -25,7 +26,7 @@ import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
-import { shortLine } from "./shared/model";
+import { agentNameOf, shortLine } from "./shared/model";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, PermissionAsk, Question, Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
@@ -138,6 +139,11 @@ const PRESENT_MS = 60000;
 // VS Code's (no window in use) end together at an unlock, and a VS Code window that gets the focus back meanwhile
 // claims the lead and shows its own
 const APP_DIGEST_WAIT_MS = 1000;
+
+// Who a note to a chat's agent asks about: Claude, or another agent by its name
+function whoOf(s: Session): string {
+  return isAcp(s.agent) ? agentNameOf(s) : "Claude";
+}
 
 // The sound of notices told without the lead (a window's own agents' chats): the most urgent one's, as the tracker's
 function soundOf(notices: readonly Notice[]): SoundKind {
@@ -451,7 +457,7 @@ export class Notifier implements Disposable {
         } else if (panes && (choice === "Allow once" || choice === alwaysButton || choice === "Deny")) {
           this.told(chat, await panes.answer(chat, choice === "Allow once" ? "allow" : choice === alwaysButton ? "always" : "deny", shown));
         } else if (panes && choice === "Deny with a note…") {
-          const note = await this.host.input({ title: `Deny ${n.session.name}`, prompt: "What should Claude do instead? (optional)", ignoreFocusOut: true });
+          const note = await this.host.input({ title: `Deny ${n.session.name}`, prompt: `What should ${whoOf(n.session)} do instead? (optional)`, ignoreFocusOut: true });
           if (note !== undefined) this.told(chat, await panes.answer(chat, "deny", shown, note.trim()));
         } else if (panes && choice === REPLY_ACTION) {
           const reply = await this.host.input({ title: `Reply to ${n.session.name}`, prompt: "Sent the way the chat takes it", ignoreFocusOut: true });

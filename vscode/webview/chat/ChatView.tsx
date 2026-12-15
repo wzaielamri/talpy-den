@@ -767,6 +767,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const holdsSends = useRef(0); // (a copy or takeover on its way, its id: shown as yours, and none other goes meanwhile)
   const [unqueueAsk, setUnqueueAsk] = useState(""); // (Cancel on your message for when this turn ends: asked first, as the view's queued line)
   const answeredWith = useRef(""); // (your reply that answers what a background chat asks: out of the box once it has)
+  const noteWith = useRef(""); // (the note of your last answer: back in the box should it not go, warn)
   // Yours on their way, shown after the conversation till it has them (send, pendingTaken)
   const [outgoing, setOutgoing] = useState<PendingSent[]>([]);
   const outgoingNow = useRef<PendingSent[]>([]); // (for the extension's answers: the handler is made once)
@@ -1602,9 +1603,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         }
         if (m.kind === "answer") {
           setAnswering((n) => Math.max(0, n - 1));
-          const said = answeredWith.current;
+          const said = answeredWith.current, note = noteWith.current;
           answeredWith.current = "";
-          if (m.ok && said) setText((t) => (t.startsWith(said) ? t.slice(said.length).replace(/^\s+/, "") : t));
+          noteWith.current = "";
+          // (another agent's note that didn't go, warn: the box keeps it, or has it back from the prompt's own note box)
+          if (m.ok && m.warn) {
+            if (!said && note) setText((t) => note + (t.trim() ? "\n" + t : ""));
+          } else if (m.ok && said) setText((t) => (t.startsWith(said) ? t.slice(said.length).replace(/^\s+/, "") : t));
         }
         if (m.kind === "send" && typeof m.id === "number") {
           // (one shown as you sent it: gone into the chat, it's shown as sent till the
@@ -1654,7 +1659,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           setCommitOpen(false);
           setCommitEdited(false);
         }
-        setInfo(m.message ? { ok: m.ok, message: m.message } : null);
+        setInfo(m.message ? { ok: m.ok && !(m.kind === "answer" && m.warn), message: m.message } : null);
       }
     };
     const unlisten = channel.listen(onMessage);
@@ -2210,6 +2215,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (to the prompt shown now: if the chat asks something else by then, it isn't answered)
   const answer = (decision: Decision, note: string, answers?: Answers) => {
     setAnswering((n) => n + 1);
+    noteWith.current = note.trim();
     post({ type: "answer", decision, note, answers, shown: shownAsk(chat?.permission) });
   };
 
@@ -3787,7 +3793,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           ) : null}
           {chat?.queued && unqueueAsk === chat.queued.id ? (
             <div class="confirm">
-              <span>{`Cancel your message to “${chat.name || "the chat"}”? It isn't sent, and ${chat.queued.back ? "its text goes back in the box" : "its text is gone"}.`}</span>
+              <span>{(chat.queued.count ?? 1) > 1
+                ? `Cancel your ${chat.queued.count} messages to “${chat.name || "the chat"}”? They aren't sent, and their text goes back in the box.`
+                : `Cancel your message to “${chat.name || "the chat"}”? It isn't sent, and ${chat.queued.back ? "its text goes back in the box" : "its text is gone"}.`}</span>
               <button type="button" class="btn secondary small" onClick={() => { setUnqueueAsk(""); post({ type: "unqueue" }); }}><Icon name={I.cancel} tone={T.cancel} />Cancel it</button>
               <button type="button" class="btn secondary small" onClick={() => setUnqueueAsk("")}>Keep it</button>
             </div>

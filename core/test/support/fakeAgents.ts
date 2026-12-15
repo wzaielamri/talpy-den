@@ -46,6 +46,7 @@ export class FakeAgents {
   // (what waits, as you wrote each: the view's queued is what goes; what was handed back)
   readonly queue: { text: string; draft: string }[] = [];
   readonly back: string[] = [];
+  closed = false; // (out of the host's list, as a closed chat: what it handed back still taken by its key)
 
   constructor(o: { sessionId?: string; agent?: AcpAgentId; machine?: Machine; offers?: AgentOffers | null; asks?: AcpAsk[] } = {}) {
     const sessionId = o.sessionId ?? "g1", agent = o.agent ?? "acp:gemini", machine = o.machine ?? HERE;
@@ -62,10 +63,10 @@ export class FakeAgents {
     return this as unknown as AcpHost;
   }
   chat(key: string): AcpChatView | undefined {
-    return key === this.view.key ? this.viewNow() : undefined;
+    return key === this.view.key && !this.closed ? this.viewNow() : undefined;
   }
   chats(): AcpChatView[] {
-    return [this.viewNow()];
+    return this.closed ? [] : [this.viewNow()];
   }
   private viewNow(): AcpChatView {
     return { ...this.view, asks: [...this.view.asks], queued: this.queue.map((q) => q.text), handedBack: this.back.length };

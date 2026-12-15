@@ -171,11 +171,14 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
   return { ok: true, message: "" };
 }
 
-// The chat's row as the core has it now (this computer's or its host's), by its row's key, else by its chat
+// The chat's row as the core has it now (this computer's or its host's), by its row's key, else by its chat: an agent's
+// among its own agent's rows, a Claude chat's among Claude's (a claude-acp chat has its Claude chat's id)
 function rowOf(dash: Dashboard, chat: ChatRef): Session | null {
   const sessions = (machineStatus(dash.state(), chat.host)?.groups ?? []).flatMap((g) => g.sessions ?? []);
   const id = chat.chatId || chat.sessionId;
-  return sessions.find((s) => s.key === chat.key) ?? sessions.find((s) => (s.chatId || s.sessionId) === id) ?? null;
+  const agent = isAcp(chat.profileDir as AgentId);
+  const mine = (s: Session) => (agent ? s.profileDir === chat.profileDir : !isAcp(s.profileDir as AgentId));
+  return sessions.find((s) => s.key === chat.key) ?? sessions.find((s) => (s.chatId || s.sessionId) === id && mine(s)) ?? null;
 }
 
 // Mark as done, Snooze (for how long) or back (none), for a chat that waits for you as the core sees it now: what it had

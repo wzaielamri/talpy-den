@@ -18,7 +18,7 @@ import { type Actions, paneAsked, tildeFolder } from "./actions";
 import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
-import { ChatDrivers, type ChatDriver, type Picture } from "./chatDriver";
+import { ChatDrivers, NOTHING_TO_STOP, type ChatDriver, type Picture } from "./chatDriver";
 import { ChatFinder } from "./chatFind";
 import { ChatRead } from "./chatRead";
 import type { ChatReader, ReadPlace } from "./chatReader";
@@ -85,7 +85,8 @@ function isAgentChat(chat: Pick<ChatRef, "profileDir">): boolean {
 function agentQueued(texts: string[], key: string): PaneChat["queued"] {
   if (!texts.length) return null;
   const first = oneLine(texts[0]);
-  return { id: `${key}#${texts.length}`, prompt: texts.length > 1 ? `${first} (and ${texts.length - 1} more)` : first, error: "", back: true };
+  return { id: `${key}#${texts.length}`, prompt: texts.length > 1 ? `${first} (and ${texts.length - 1} more)` : first, error: "", back: true,
+           ...(texts.length > 1 ? { count: texts.length } : {}) };
 }
 
 // A command's name, as the box has it ("/config"; "!": a shell command), for what's said of it
@@ -498,10 +499,12 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // something else now isn't answered. Through the hook's request shown, or
   // with keys in its tmux pane, which pane.py presses only while the chat
   // still asks about that tool use (--expect); Claude's questions: decision
-  // "answer" with the answers. changed: it asks something else now.
-  async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note = "", answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
+  // "answer" with the answers. changed: it asks something else now. fromPage: a Talpy Chat page's own answer (another
+  // agent's note that doesn't go: that page keeps it, or has it back in its box).
+  async answer(chat: ChatRef, decision: Decision, shown: AskShown | null, note = "", answers?: Answers,
+               fromPage = false): Promise<{ ok: boolean; message: string; changed?: boolean; warn?: boolean }> {
     const driver = this.driverOf(chat);
-    if (driver) return this.driverAnswer(driver, chat, decision, shown, note, answers);
+    if (driver) return this.driverAnswer(driver, chat, decision, shown, note, answers, fromPage);
     if (decision === "pick") return { ok: false, message: NOT_A_CHOICE }; // (another agent's own choices: Claude's have none)
     const host = chat.host ?? "";
     const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
@@ -540,10 +543,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // Another agent's answer, through its driver (by the ask shown: its id); one that didn't go is said on the dashboard's
   // line, as Claude's. A No with a note (Deny, a reject choice of its own, a form declined): the note goes as your next
-  // message (the agent has no place for it in its answer), after its turn if it works on; one that doesn't go is said,
-  // and back in its Talpy Chat's box
+  // message (the agent has no place for it in its answer), after its turn if it works on; one that doesn't go is said
+  // (warn: the answer went, the note didn't), and back in a box: the page's that answered (it does that), else its
+  // Talpy Chat's, opened for it where none is (a notification's No, a row's), as Claude's reply that didn't go
   private async driverAnswer(driver: ChatDriver, chat: ChatRef, decision: Decision, shown: AskShown | null, note: string,
-                             answers?: Answers): Promise<{ ok: boolean; message: string; changed?: boolean }> {
+                             answers: Answers | undefined, fromPage: boolean): Promise<{ ok: boolean; message: string; changed?: boolean; warn?: boolean }> {
     const { rejected, ...r } = await driver.answer(chat, decision, shown, answers);
     if (!r.ok) {
       this.dash.setActionError(`Couldn't answer ${chat.name || "the chat"}: ${r.message}`);
@@ -553,13 +557,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const sent = await this.send(chat, note, "auto", false);
     if (sent.ok) return sent.went ? r : { ...r, message: NOTE_QUEUED };
     this.dash.setActionError(`Couldn't send your note to ${chat.name || "the chat"}: ${sent.message}`);
-    this.putBack(chat, note.trim());
-    return { ...r, message: `Answered, but your note wasn't sent: ${sent.message.replace(/\.$/, "")}. It's back in the box.` };
+    const message = `Answered, but your note wasn't sent: ${sent.message.replace(/\.$/, "")}. It's back in the box.`;
+    if (!fromPage) this.draftBack(chat, note.trim(), message);
+    return { ...r, message, warn: true };
   }
 
-  // Your words back in an open Talpy Chat of the chat, before what's typed there (a note that didn't go)
-  private putBack(chat: ChatRef, text: string): void {
-    this.panesOf(paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId))[0]?.putBack(text, "");
+  // Your words back in the chat's Talpy Chat, before what's typed there, with why: the one open, else opened for them
+  private draftBack(chat: ChatRef, text: string, message: string): void {
+    const key = this.keyOf(chat);
+    if (!this.panesOf(key).length) this.open(chat, "chat");
+    this.panesOf(key)[0]?.putBack(text, message);
   }
 
   // A reply from a notification: sent the way the chat takes one; a chat in a
@@ -914,7 +921,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (driver) return driver.interrupt(chat); // (its turn ends as the agent says so: "Stopped.")
     const host = chat.host ?? "";
     const { session } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
-    if (!session || session.state !== "working") return { ok: false, message: "It isn't working any more, so there's nothing to stop" };
+    if (!session || session.state !== "working") return { ok: false, message: NOTHING_TO_STOP };
     const terminal = await this.windowTerminal(session, host);
     if (terminal) {
       terminal.sendText("\x03", false); // (Ctrl+C, as if pressed in it: Claude's terminal is raw, a key, not a signal)
@@ -1927,7 +1934,7 @@ class Pane implements Disposable, ReadPlace {
       case "answer":
         if (isDecision(m.decision))
           this.result("answer", await this.owner.answer(this.chat, m.decision, askShownOf(m.shown), typeof m.note === "string" ? m.note : "",
-                                                        answersOf(m.answers) ?? undefined));
+                                                        answersOf(m.answers) ?? undefined, true));
         break;
       case "review":
         await this.loadReview(m.again === true);
@@ -2160,7 +2167,7 @@ class Pane implements Disposable, ReadPlace {
         // saved where the widget keeps pasted pictures; an SSH host's chat gets a copy there
         // (the tab asked you first)
         if (typeof m.id !== "string" || typeof m.data !== "string" || !PICTURE_TYPES.includes(m.mime)) {
-          this.post({ type: "picture", id: String(m.id ?? ""), path: "", error: this.agentChat ? "Talpy Chat takes PNG, JPEG, WebP and GIF pictures" : "Claude takes PNG, JPEG, WebP and GIF pictures" });
+          this.post({ type: "picture", id: String(m.id ?? ""), path: "", error: this.agentChat ? "Talpy Chat takes PNG, JPEG, WebP and GIF pictures." : "Claude takes PNG, JPEG, WebP and GIF pictures" });
           break;
         }
         const saved = await backend.saveImage(m.mime, m.data);
@@ -2183,7 +2190,7 @@ class Pane implements Disposable, ReadPlace {
         }
         if (m.type === "attach" && "picture" in got && got.picture === false) {
           if (this.host) this.post({ type: "picture", id: m.id, path: "", error: this.agentChat
-            ? `Only pictures go to a chat on ${hostLabel(this.host)} (in your message): that file is on this computer`
+            ? `Only pictures go to a chat on ${hostLabel(this.host)} (in your message): that file is on this computer.`
             : `Only pictures go to ${hostLabel(this.host)}'s chat (copied there): that file is on this computer` });
           else this.post({ type: "file", id: m.id, path: got.path });
           break;

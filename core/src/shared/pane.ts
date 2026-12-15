@@ -341,8 +341,8 @@ export interface PaneChat {
   reviewed: boolean; // its changes since its last edit marked reviewed, whether it works now or not (the Reviewed ✓ button)
   review: Review | null;
   // a reply waiting for its turn to end (refused: why its chat's service didn't take it; retryAt: when it's tried again;
-  // back: Cancel puts it back in the box, another agent's)
-  queued: { id: string; prompt: string; error: string; refused?: string; retryAt?: number; back?: boolean } | null;
+  // back: Cancel puts it back in the box, another agent's; count: how many wait, more than one: Cancel takes them all)
+  queued: { id: string; prompt: string; error: string; refused?: string; retryAt?: number; back?: boolean; count?: number } | null;
   canMove: boolean; // runs in a terminal, on the account Claude Code is on: it can move to a Claude Code panel
   where: ChatWhere;
   terminalApp: string; // the terminal it runs in, by name (Konsole, kitty…), or ""

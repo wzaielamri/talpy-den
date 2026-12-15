@@ -54,7 +54,7 @@ test("Claude's other ways to send are refused with the agent's name; pictures as
 test("Stop cancels the agent's turn; one at rest has nothing to stop", async () => {
   const agents = new FakeAgents();
   const driver = new AcpDriver(agents.host);
-  assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: false, message: "It isn't working any more, so there's nothing to stop." });
+  assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: false, message: "It isn't working any more, so there's nothing to stop" });
   turnStarted(agents.state, "Fix it", AGENT_T0 + 1);
   assert.deepEqual(await driver.interrupt(chatOf(agents)), { ok: true, message: "" });
   assert.deepEqual(agents.asked, [["cancel", agents.key]]);
@@ -165,9 +165,18 @@ test("what waits for its turn's end: listed, taken back as you wrote it, handed 
   assert.equal(told, 5);
   assert.deepEqual(driver.handedBack(chatOf(agents)), ["Then commit"]);
   assert.deepEqual(driver.handedBack(chatOf(agents)), []);
+  // (a chat closed with one waiting: handed back, still taken by its row's key)
+  agents.queues("Last words");
+  agents.handsBack();
+  agents.closed = true;
+  agents.changed();
+  assert.deepEqual(driver.queued(chatOf(agents)), []);
+  assert.deepEqual(driver.handedBack(chatOf(agents)), ["Last words"]);
+  assert.deepEqual(driver.handedBack(chatOf(agents, { key: "lab/g1/recent" })), [], "(none by a ref without its key)");
+  agents.closed = false;
   watch.dispose();
   agents.queues("Unheard");
-  assert.equal(told, 6, "the take changed it; nothing after the watch ended");
+  assert.equal(told, 9, "the take changed it; nothing after the watch ended");
 });
 
 test("a chat found by its row's key, else by its agent, machine and id", async () => {

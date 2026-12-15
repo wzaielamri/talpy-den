@@ -17,7 +17,7 @@
 // - The core loads this only as the first agent's chat is driven (chatPanes.ts driverOf).
 
 import { registryIdOf, type AcpAgentId } from "../../agents";
-import type { ChatDriver, Picture } from "../../chatDriver";
+import { NOTHING_TO_STOP, type ChatDriver, type Picture } from "../../chatDriver";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
 import type { CommandOffer, Offers, SendHow, SendResult } from "../../shared/pane";
@@ -28,7 +28,6 @@ import { machineKey } from "./machine";
 
 const GONE = "This chat isn't open any more.";
 const NO_AGENTS = "Coding agents aren't available here.";
-const NOTHING_TO_STOP = "It isn't working any more, so there's nothing to stop.";
 const ANSWERED = "That prompt was already answered.";
 const NOT_A_CHOICE = "That isn't one of this prompt's choices."; // (the host's words)
 const NO_ANSWERS = "Choose your answers first.";
@@ -129,9 +128,11 @@ export class AcpDriver implements ChatDriver {
     return v ? this.host.unqueue(v.key) : [];
   }
 
+  // (a chat closed since: what it handed back, by its row's key)
   handedBack(chat: ChatRef): string[] {
     const v = this.viewOf(chat);
-    return v?.handedBack ? this.host.takeBack(v.key) : [];
+    if (v) return v.handedBack ? this.host.takeBack(v.key) : [];
+    return chat.key.startsWith("acp|") ? this.host.takeBack(chat.key) : [];
   }
 
   // (as the host says the chat changed: fn only when what waits, or what was handed back, did)

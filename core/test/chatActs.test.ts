@@ -227,6 +227,26 @@ test("Mark as done, Snooze and back are jump.py --mark --hold, for a chat that w
                    [["--dismiss"], ["--mark", "--hold", "none"]]);
 });
 
+// A row's key gone stale (the chat's row changed meanwhile): found by its id among its own kind's rows, so a claude-acp
+// chat and the Claude chat it is (one id) never stand in for each other; here the twin waits, the chat itself doesn't
+test("Mark as done by a stale key: an agent's chat and its Claude twin of one id never stand in for each other", async () => {
+  const ask = { tool: "Bash", line: "Bash: git push", command: "git push", file: "", diff: [], always: "", request: null, toolUse: "toolu_01A", answer: "hook" as const };
+  const claudeRow = (state: Session["state"]) => session({ state, ...(state === "waiting" ? { permission: ask } : {}) });
+  const agentRow = (state: Session["state"]) => session({ key: "acp||acp:claude|c1", profileDir: "acp:claude", agent: "acp:claude", state,
+                                                          ...(state === "waiting" ? { permission: { ...ask, request: "a1", answer: "acp" as const } } : {}) });
+  const agents = (row: Session) => account("Claude Agent", null, { agent: "acp:claude", sessions: [row] } as Partial<Group>);
+  // (a Claude chat's: the agent's row, listed first, waits; its own doesn't)
+  const claude = realActions(stateOf([agents(agentRow("waiting")), account("personal", 40, { sessions: [claudeRow("done")] })]));
+  const claudeChat = { key: ".claude-personal/c1/old", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
+  assert.equal((await runChatAct(claude.deps, claudeChat, { act: "hold", hold: "done" })).ok, false);
+  assert.deepEqual(claude.helpers, []);
+  // (an agent's: Claude's row, listed first, waits; its own doesn't)
+  const agent = realActions(stateOf([account("personal", 40, { sessions: [claudeRow("waiting")] }), agents(agentRow("done"))]));
+  const agentChat = { key: "acp||acp:claude|old", sessionId: "c1", chatId: "c1", profileDir: "acp:claude", name: "Fix it" } as ChatRef;
+  assert.equal((await runChatAct(agent.deps, agentChat, { act: "hold", hold: "done" })).ok, false);
+  assert.deepEqual(agent.helpers, []);
+});
+
 // Talpy Chat's panes over a FakeHost, with a backend whose pane.py answers --complete with offers (null: it fails)
 // and records the messages sent
 function panesOf(offers: Record<string, unknown> | null) {
