@@ -1,0 +1,71 @@
+// Your yeses to the agent commands Talpy Den asks about before it runs them: a package runner's launch (npx, uvx: they
+// fetch the agent's package and run it), for an agent at a version, and environment overrides that change how
+// programs start (RISKY_ENV: PATH, LD_PRELOAD, NODE_OPTIONS, a proxy…), by name. An installed command or your own
+// with no such override needs none. One small file in Talpy Den's state folder,
+// $XDG_STATE_HOME/talpy-den/agent-consent.json, 0600 ({"yes": [{agent, version, kind, env}]}), read at each question:
+// another core's yes counts at once. A file that can't be read, or isn't one of these, holds no yes (a yes is never
+// assumed); a yes written over it replaces it.
+
+import type { Launch } from "./registry";
+import { readObjectFile, updateObjectFile } from "../../app/stateFile";
+
+export const CONSENT_FILE = "agent-consent.json";
+export const RISKY_ENV = /^(PATH|LD_.*|DYLD_.*|NODE_OPTIONS|PYTHON.*|.*_PROXY|.*_proxy)$/;
+const KEPT = 500; // yeses kept, the newest
+
+interface Yes {
+  agent: string; // the registry id
+  version: string;
+  kind: Launch["kind"];
+  env: string[]; // the environment overrides' names it covers
+}
+
+const KINDS: readonly string[] = ["own", "npx", "uvx", "custom"];
+
+// The yeses a file's object holds (anything else in it isn't one)
+function yesesOf(values: Record<string, unknown>): Yes[] {
+  const list = values.yes;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((v) => {
+    if (!v || typeof v !== "object") return [];
+    const { agent, version, kind, env } = v as Record<string, unknown>;
+    if (typeof agent !== "string" || typeof version !== "string" || typeof kind !== "string" || !KINDS.includes(kind)) return [];
+    const names = Array.isArray(env) ? env.filter((e): e is string => typeof e === "string") : [];
+    return [{ agent, version, kind: kind as Launch["kind"], env: names }];
+  });
+}
+
+export class Consent {
+  constructor(private readonly file: string) {}
+
+  /** Whether a launch of this kind of the agent at this version, with these environment overrides, may run: one that
+   * needs no yes (an installed or your own command, no risky override), or one your yes covers (the same agent,
+   * version and kind, and each risky override's name) */
+  allowed(agentId: string, version: string, kind: Launch["kind"], envKeys: string[]): boolean {
+    const risky = envKeys.filter((k) => RISKY_ENV.test(k));
+    if (kind !== "npx" && kind !== "uvx" && !risky.length) return true;
+    const read = readObjectFile(this.file);
+    if (read.problem !== null) return false;
+    const yes = yesesOf(read.values).find((y) => y.agent === agentId && y.version === version && y.kind === kind);
+    return !!yes && risky.every((k) => yes.env.includes(k));
+  }
+
+  /** Your yes to it, kept (with the names of overrides a yes to it had before). Throws when the file can't be written */
+  allow(agentId: string, version: string, kind: Launch["kind"], envKeys: string[]): void {
+    this.change((yeses) => {
+      const same = (y: Yes) => y.agent === agentId && y.version === version && y.kind === kind;
+      const env = [...new Set([...(yeses.find(same)?.env ?? []), ...envKeys])].sort();
+      return [...yeses.filter((y) => !same(y)), { agent: agentId, version, kind, env }];
+    });
+  }
+
+  /** Every yes to the agent taken back. Throws when the file can't be written */
+  revoke(agentId: string): void {
+    this.change((yeses) => yeses.filter((y) => y.agent !== agentId));
+  }
+
+  private change(apply: (yeses: Yes[]) => Yes[]): void {
+    // (a file that isn't one of these holds no yes: written over)
+    updateObjectFile(this.file, (current) => ({ ...current, yes: apply(yesesOf(current)).slice(-KEPT) }), () => undefined);
+  }
+}

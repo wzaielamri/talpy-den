@@ -120,9 +120,10 @@ function inputText(input: unknown): string {
   return text;
 }
 
-// A step's changes: each file's headers and its lines (a file the same as it was: none), and how many more changes it
-// had (kept per diffs list: its count of more comes with it, in the same update)
-function stepLines(t: AcpToolCall, cwd: string): string[] {
+/** A step's changes as its item shows them: each file's headers and its lines (a file the same as it was: none), and
+ * how many more changes it had (kept per diffs list: its count of more comes with it, in the same update). Shared
+ * between calls: read only */
+export function stepLines(t: AcpToolCall, cwd: string): string[] {
   let lines = STEP_LINES.get(t.diffs);
   if (!lines) {
     lines = t.diffs.flatMap((d) => {

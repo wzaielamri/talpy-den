@@ -22,6 +22,8 @@ import { hear } from "../src/remote/methods";
 import { RemoteSession } from "../src/remote/remoteSession";
 import { serveHost } from "../src/remote/serveHost";
 import { servePorts } from "../src/remote/servePorts";
+import { acpId } from "../src/agents";
+import { HERE } from "../src/agents/acp/machine";
 import { CoreService, HELD_WAIT_MS, stopService } from "../src/service/core";
 import { demoState } from "../src/shared/demo";
 import { HOLD_MS } from "../src/shared/pane";
@@ -35,7 +37,7 @@ const SECRET = "the reply held a moment, word for word";
 // A core of the test's own: its socket in a private folder, its backend the stubs (chat: the row the status
 // lists; pane.py notes each call, a line of JSON each, and answers --send "sent in the background", or hangs a
 // while once told to), its journal kept. Stopped (and its server closed) when the test is done
-async function coreOf(t: TestContext, chat: Record<string, unknown>) {
+async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs?: number) {
   const dir = fs.mkdtempSync(path.join(environment.root, "core-service-"));
   const run = path.join(dir, "run");
   fs.mkdirSync(path.join(run, "talpy-den"), { recursive: true, mode: 0o700 });
@@ -71,7 +73,7 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>) {
   ].join("\n") + "\n");
   const journal: string[] = [];
   const locked = new Emitter<boolean>();
-  const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event } });
+  const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event }, idleGraceMs });
   const socket = path.join(run, "talpy-den", "core.sock");
   const server = net.createServer((s) => core.accept(s));
   server.listen(socket);
@@ -250,4 +252,47 @@ test("a held reply, then its window's connection is reset: it goes with the wind
   assert.ok(c.journal.some((l) => /^Connection #1: closed: the stream failed: (ECONNRESET|EPIPE)$/.test(l)), c.journal.join("\n"));
   await sleep(HOLD_MS + 1000);
   assert.deepEqual(c.sends(), [], "never sent");
+});
+
+// The coding agents' host: made with the window's session; with no window, it stays while an agent works (its process
+// too), and ends once none does (the fake agent: test/support/fakeAcpAgent.ts)
+test("no window: an agent at work keeps the agents' host till it's done, then it ends with its process", { timeout: 60000 }, async (t) => {
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50);
+  const before = c.core.agentHost;
+  assert.equal(before, undefined, "none before a window");
+  const w = await windowOn(c.socket);
+  const agents = c.core.agentHost;
+  assert.ok(agents);
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ waitCancel: true }]] }));
+  const pid = () => Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid);
+  t.after(() => {
+    try {
+      process.kill(pid(), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await agents.send(r.key, "PROMPT-WORDS");
+  w.close();
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  await sleep(500); // (well past the grace)
+  assert.equal(c.core.agentHost, agents, "kept while the agent works");
+  assert.ok(c.journal.includes("No window: the coding agents stay while one works, waits or has a message queued"), c.journal.join("\n"));
+  assert.doesNotThrow(() => process.kill(pid(), 0), "its process runs");
+  await agents.cancel(r.key);
+  assert.ok(await until(() => c.core.agentHost === undefined), "ended once it was done");
+  assert.ok(await until(() => {
+    try {
+      process.kill(pid(), 0);
+      return false;
+    } catch {
+      return true;
+    }
+  }), "its process ended");
+  assert.ok(!c.journal.join("\n").includes("PROMPT-WORDS"), "nothing said in the chat in the journal");
 });

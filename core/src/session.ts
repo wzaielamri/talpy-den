@@ -13,6 +13,7 @@ import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
 import { Backend } from "./agents/claudeCode/backend";
+import type { AcpHost } from "./agents/acp/host";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
 import { Dashboard } from "./dashboard";
@@ -47,6 +48,9 @@ export interface SessionOptions {
   // The core service's journal, for what happens once the window is gone (a held reply that couldn't go: what
   // happened, never what it said). None (VS Code's window): the window's log
   journal?: (m: string) => void;
+  // The coding agents' host (agents/acp/host.ts): the core service's, shared by its windows, or a VS Code window's
+  // own. Its maker's, as the workers are: the session doesn't dispose it. None: no other agents
+  agents?: AcpHost;
 }
 
 // A command of the window, as the session runs it:

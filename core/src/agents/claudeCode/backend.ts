@@ -544,6 +544,12 @@ export class Backend {
     void runProcess(this.python(), args, { timeoutMs: 30000, env: this.env });
   }
 
+  /** A helper's JSON answer (its last line), as the ACP host asks remote.py where a host's or a container's agent
+   * runs and what's installed there (MachineDeps.backendJson) */
+  helperJson(argv: string[], timeoutMs: number): Promise<Record<string, any> | null> {
+    return this.json(argv, timeoutMs);
+  }
+
   private async json(argv: string[], timeoutMs: number, input?: string, signal?: AbortSignal): Promise<Record<string, any> | null> {
     const [name, ...args] = argv;
     // (the Clock setting's 12-hour clock: the times in a helper's words, "it starts at 2:30 PM")

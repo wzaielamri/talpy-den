@@ -19,14 +19,19 @@ export interface FakeScenario {
   authMethods?: { id: string; name: string; type?: "agent" | "terminal"; args?: string[] }[];
   needsAuth?: boolean; // session/new fails -32000 until authenticate
   loadSession?: boolean;
+  history?: FakeStep[]; // what session/load replays, as updates, before it answers
   resume?: boolean;
+  close?: boolean; // offers session/close
+  image?: boolean; // takes pictures (promptCapabilities.image)
   list?: { sessionId: string; cwd: string; title?: string; updatedAt?: string }[];
-  configOptions?: unknown[]; // returned by session/new
+  configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
+  modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }
 
 export type FakeStep =
   | { say: string }
+  | { you: string } // a chunk of your message (a replayed history's)
   | { think: string }
   | { plan: { content: string; status: string }[] }
   | { tool: { id: string; title: string; kind?: string; diff?: { path: string; oldText?: string; newText: string }; output?: string; status?: string } }
@@ -35,6 +40,7 @@ export type FakeStep =
   | { commands: { name: string; description: string }[] }
   | { raw: string } // a line on stdout as it is, not a message (a debug line)
   | { elicit: { message: string; properties: Record<string, unknown> } } // a form (elicitation/create); waits for the answer, recorded as {answered}
+  | { openUrl: { message: string; url: string } } // a link to open (elicitation/create, url mode); waits for the answer, recorded as {answered}
   | { title: string }
   | { waitCancel: true }
   | { crash: true }
@@ -81,7 +87,12 @@ function main(): void {
         protocolVersion: ("protocolVersion" in scenario ? scenario.protocolVersion : acp.PROTOCOL_VERSION) as acp.ProtocolVersion,
         agentCapabilities: {
           loadSession: !!scenario.loadSession,
-          sessionCapabilities: { ...(scenario.resume ? { resume: {} } : {}), ...(scenario.list ? { list: {} } : {}) },
+          promptCapabilities: { image: !!scenario.image },
+          sessionCapabilities: {
+            ...(scenario.resume ? { resume: {} } : {}),
+            ...(scenario.list ? { list: {} } : {}),
+            ...(scenario.close ? { close: {} } : {}),
+          },
         },
         authMethods: (scenario.authMethods ?? []) as acp.AuthMethod[],
         agentInfo: { name: "fake", version: "1.0.0" },
@@ -93,10 +104,16 @@ function main(): void {
     })
     .onRequest(acp.methods.agent.session.new, () => {
       if (!signedIn) throw acp.RequestError.authRequired();
-      const sessionId = `fake-session-${++made}`;
+      const sessionId = `fake-session-${process.pid}-${++made}`; // (distinct between processes too)
       open(sessionId);
-      return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[] };
+      return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[], ...(scenario.modes ? { modes: scenario.modes } : {}) };
     })
+    .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
+      const options = (scenario.configOptions ?? []) as { id: string; currentValue: unknown }[];
+      for (const o of options) if (o.id === params.configId) o.currentValue = params.value;
+      return { configOptions: options as acp.SessionConfigOption[] };
+    })
+    .onRequest(acp.methods.agent.session.setMode, () => ({}))
     .onRequest(acp.methods.agent.session.prompt, ({ params, client }) => play(open(params.sessionId), params.sessionId, client))
     .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
       const s = sessions.get(params.sessionId);
@@ -104,7 +121,16 @@ function main(): void {
       s.cancelled = true;
       s.wake?.();
     });
-  if (scenario.loadSession) app.onRequest(acp.methods.agent.session.load, ({ params }) => void open(params.sessionId));
+  if (scenario.loadSession)
+    app.onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
+      open(params.sessionId);
+      for (const step of scenario.history ?? []) {
+        const u = updateOf(step);
+        if (u) await client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: u });
+      }
+      return {};
+    });
+  if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
   if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), {}));
   if (scenario.list) app.onRequest(acp.methods.agent.session.list, () => ({ sessions: scenario.list ?? [] }));
 
@@ -119,39 +145,20 @@ function main(): void {
     const steps = scenario.turns[Math.min(s.prompts++, scenario.turns.length - 1)] ?? [];
     const update = (u: acp.SessionUpdate) => client.notify(acp.methods.client.session.update, { sessionId, update: u });
     for (const step of steps) {
-      if ("say" in step) await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } });
-      else if ("think" in step) await update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: step.think } });
-      else if ("plan" in step)
-        await update({
-          sessionUpdate: "plan",
-          entries: step.plan.map((e) => ({ content: e.content, status: e.status as acp.PlanEntryStatus, priority: "medium" })),
-        });
-      else if ("tool" in step) {
-        const t = step.tool;
-        const content: acp.ToolCallContent[] = [];
-        if (t.diff) content.push({ type: "diff", ...t.diff });
-        if (t.output !== undefined) content.push({ type: "content", content: { type: "text", text: t.output } });
-        await update({
-          sessionUpdate: "tool_call",
-          toolCallId: t.id,
-          title: t.title,
-          kind: (t.kind ?? "other") as acp.ToolKind,
-          status: (t.status ?? "completed") as acp.ToolCallStatus,
-          content,
-        });
-      } else if ("ask" in step) {
+      const u = updateOf(step);
+      if (u) await update(u);
+      else if ("ask" in step) {
         const options = step.ask.options as acp.PermissionOption[];
         const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId: step.ask.toolCallId }, options });
         if (r.outcome.outcome === "cancelled") return { stopReason: "cancelled" };
-      } else if ("usage" in step) await update({ sessionUpdate: "usage_update", used: step.usage.used, size: step.usage.size });
-      else if ("commands" in step) await update({ sessionUpdate: "available_commands_update", availableCommands: step.commands });
-      else if ("title" in step) await update({ sessionUpdate: "session_info_update", title: step.title });
-      else if ("raw" in step) process.stdout.write(step.raw + "\n");
+      } else if ("raw" in step) process.stdout.write(step.raw + "\n");
       else if ("elicit" in step) {
         const requestedSchema = { type: "object", properties: step.elicit.properties } as acp.ElicitationSchema;
         record({ answered: await client.request(acp.methods.client.elicitation.create, { mode: "form", sessionId, message: step.elicit.message, requestedSchema }) });
-      }
-      else if ("waitCancel" in step) {
+      } else if ("openUrl" in step) {
+        const { message, url } = step.openUrl;
+        record({ answered: await client.request(acp.methods.client.elicitation.create, { mode: "url", sessionId, message, url, elicitationId: "e1" }) });
+      } else if ("waitCancel" in step) {
         await new Promise<void>((done) => (s.cancelled ? done() : (s.wake = done)));
         s.wake = undefined;
         return { stopReason: "cancelled" };
@@ -162,6 +169,26 @@ function main(): void {
     }
     return { stopReason: "end_turn" };
   }
+}
+
+// A step that is only an update, as that update (null: a step of another kind)
+function updateOf(step: FakeStep): acp.SessionUpdate | null {
+  if ("say" in step) return { sessionUpdate: "agent_message_chunk", content: { type: "text", text: step.say } };
+  if ("you" in step) return { sessionUpdate: "user_message_chunk", content: { type: "text", text: step.you } };
+  if ("think" in step) return { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: step.think } };
+  if ("plan" in step)
+    return { sessionUpdate: "plan", entries: step.plan.map((e) => ({ content: e.content, status: e.status as acp.PlanEntryStatus, priority: "medium" })) };
+  if ("tool" in step) {
+    const t = step.tool;
+    const content: acp.ToolCallContent[] = [];
+    if (t.diff) content.push({ type: "diff", ...t.diff });
+    if (t.output !== undefined) content.push({ type: "content", content: { type: "text", text: t.output } });
+    return { sessionUpdate: "tool_call", toolCallId: t.id, title: t.title, kind: (t.kind ?? "other") as acp.ToolKind, status: (t.status ?? "completed") as acp.ToolCallStatus, content };
+  }
+  if ("usage" in step) return { sessionUpdate: "usage_update", used: step.usage.used, size: step.usage.size };
+  if ("commands" in step) return { sessionUpdate: "available_commands_update", availableCommands: step.commands };
+  if ("title" in step) return { sessionUpdate: "session_info_update", title: step.title };
+  return null;
 }
 
 // input as it is, each JSON line in it recorded as it came ({got: message})

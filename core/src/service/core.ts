@@ -2,10 +2,12 @@
 // connects (VS Code's, the app's) gets a session of its own, the object graph the extension built in-process as it is
 // (startSession), reaching its window across the connection (RemoteHost, remotePorts; the window's commands through
 // serveSession). What the sessions share: one WorkerPool (the Python workers of the status check), one SharedState
-// per kind of client (what VS Code keeps for every window, globalState; the app's own, never mixed with VS Code's)
-// and one LockWatch (whether the screen is locked). The pool and the lock watch start with the first session and
-// stop idleGraceMs (30 s) after the last one closed, so a window that reloads (a VS Code reload, the one after an
-// account switch) finds them running, and a core with no window for longer runs no Python and no gdbus.
+// per kind of client (what VS Code keeps for every window, globalState; the app's own, never mixed with VS Code's),
+// one LockWatch (whether the screen is locked) and one AcpHost (the other coding agents' processes and chats). The
+// pool, the lock watch and the agents' host start with the first session and stop idleGraceMs (30 s) after the last
+// one closed, so a window that reloads (a VS Code reload, the one after an account switch) finds them running, and a
+// core with no window for longer runs no Python and no gdbus. An agent at work then (working, waiting for an answer,
+// or with a message queued) keeps its host till it's done, unless a window comes first.
 //
 // A connection:
 // - says hello within helloTimeoutMs, else it's closed; a hello of another build, protocol or client is refused,
@@ -24,6 +26,7 @@
 
 import { randomUUID } from "node:crypto";
 import type * as net from "node:net";
+import { type AcpHost, agentHostOf } from "../agents/acp/host";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import type { Disposable } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
@@ -34,10 +37,11 @@ import { RemoteHost, SharedState } from "../remote/remoteHost";
 import { remotePorts } from "../remote/remotePorts";
 import { serveSession } from "../remote/serveSession";
 import { type SessionEnd, type StartedSession, startSession } from "../session";
+import { settingsOf } from "../settings";
 
 export const HELLO_TIMEOUT_MS = 5000;
 export const HALF_OPEN_MS = 2000; // a closed connection's socket, dropped this long on if its window keeps its end open
-export const IDLE_GRACE_MS = 30000; // the pool and the lock watch, kept this long after the last window closed
+export const IDLE_GRACE_MS = 30000; // the pool, the lock watch and the agents' host, kept this long after the last window closed
 // The most a stop waits for the replies its windows' sessions held a moment, sent at once as they're cut off
 // (ChatPanes.dispose): the process exits then all the same
 export const HELD_WAIT_MS = 2000;
@@ -94,7 +98,10 @@ export class CoreService implements Disposable {
   private readonly shared = new Map<ClientKind, SharedState>(); // (by the hello's client)
   private pool?: WorkerPool;
   private lockWatch?: LockWatch;
-  private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool and the lock watch end when it fires)
+  private agents?: AcpHost;
+  private agentsKept?: Disposable; // (no window, an agent at work: its host ends once none is)
+  private readonly hosts = new Map<Connection, RemoteHost>(); // (the windows', the newest last: the agents' Python and links)
+  private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool, the lock watch and the agents' host end when it fires)
   private accepted = 0;
   private disposed = false;
   private readonly sending = new Set<Promise<void>>(); // (sessions cut off: the held replies they send, till they're on their way)
@@ -104,6 +111,11 @@ export class CoreService implements Disposable {
   // The windows with a session now
   get sessions(): number {
     return this.windows.size;
+  }
+
+  // The coding agents' host, while there is one (the tests')
+  get agentHost(): AcpHost | undefined {
+    return this.agents;
   }
 
   // A window's connection: its hello, then a session for it
@@ -129,7 +141,7 @@ export class CoreService implements Disposable {
     if (this.disposed) return;
     this.disposed = true;
     for (const conn of [...this.connections]) conn.close(STOPPING);
-    this.release();
+    this.release(true);
   }
 
   // A rejection nothing waited for (main.ts's unhandledRejection): one of a window's requests (a message shown and
@@ -142,10 +154,10 @@ export class CoreService implements Disposable {
     return true;
   }
 
-  // The pool's workers and the lock watch ended now (a crash's last act: main.ts crashed), the sessions left as
-  // they are
+  // The pool's workers, the lock watch and the agents' processes ended now (a crash's last act: main.ts crashed), the
+  // sessions left as they are
   endHelpers(): void {
-    this.release();
+    this.release(true);
   }
 
   // Done once the replies the sessions cut off send are on their way (sent, or they couldn't go), or after ms
@@ -173,8 +185,8 @@ export class CoreService implements Disposable {
         else this.sent(session.dispose(end));
       }
     };
+    let host: RemoteHost;
     try {
-      let host: RemoteHost;
       let ports: ReturnType<typeof remotePorts>;
       try {
         parts.push((host = new RemoteHost(conn, hello.window, this.sharedOf(hello.client), hello.client)));
@@ -185,13 +197,16 @@ export class CoreService implements Disposable {
         return conn.close("refused: a malformed hello");
       }
       welcome(conn, this.options.build, randomUUID());
-      clearTimeout(this.idleTimer); // (a window again: the pool and the lock watch stay)
+      clearTimeout(this.idleTimer); // (a window again: the pool, the lock watch and the agents' host stay)
       this.idleTimer = undefined;
+      this.agentsKept?.dispose();
+      this.agentsKept = undefined;
       this.pool ??= new WorkerPool({ log });
       const lock = this.options.lock ?? (this.lockWatch ??= new LockWatch(log));
+      this.agents ??= this.makeAgents();
       session = startSession(host, ports, {
         codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock,
-        journal: (m) => log(`Window #${number}: ${m}`),
+        journal: (m) => log(`Window #${number}: ${m}`), agents: this.agents,
       });
       parts.push(session); // (before serveSession: one that throws still disposes it)
       parts.push(serveSession(conn, session));
@@ -207,6 +222,7 @@ export class CoreService implements Disposable {
       return this.idle();
     }
     this.windows.add(conn);
+    this.hosts.set(conn, host);
     this.unawaited.set(conn, 0);
     log(`Window #${number} came: ${this.windows.size} open`);
     // (the other end closed, or reset the connection as its process ended: its window did, or ended, unless it said
@@ -217,6 +233,7 @@ export class CoreService implements Disposable {
     conn.onClose((reason) => {
       disposeParts(WINDOW_WENT.has(reason) && !said ? "window closed" : "cut off");
       this.windows.delete(conn);
+      this.hosts.delete(conn);
       log(`Window #${number} left: ${this.windows.size} open`);
       // (the requests its close rejected are told unhandled after it: counted till the next turn)
       setImmediate(() => {
@@ -235,11 +252,26 @@ export class CoreService implements Disposable {
     return shared;
   }
 
-  // No window left: the pool's workers and the lock watch end idleGraceMs on, unless a window comes meanwhile (at
-  // once when the core stops; made again for the next window)
+  // The coding agents' host, made with the pool (it starts nothing and reads nothing till an agent is used): remote.py
+  // with the Python of the newest window's settings, an agent's link opened through that window
+  private makeAgents(): AcpHost {
+    const newest = () => [...this.hosts.values()].pop();
+    return agentHostOf({
+      codeDir: this.options.codeDir,
+      python: () => {
+        const host = newest();
+        return host ? settingsOf(host).python() : "python3";
+      },
+      log: this.options.log,
+      openExternal: async (url) => (await newest()?.openExternal(url)) ?? false,
+    });
+  }
+
+  // No window left: the pool's workers, the lock watch and the agents' host end idleGraceMs on, unless a window comes
+  // meanwhile (at once when the core stops; made again for the next window)
   private idle(): void {
-    if (this.windows.size || this.idleTimer || (!this.pool && !this.lockWatch)) return;
-    if (this.disposed) return this.release();
+    if (this.windows.size || this.idleTimer || (!this.pool && !this.lockWatch && !this.agents)) return;
+    if (this.disposed) return this.release(true);
     this.idleTimer = setTimeout(() => this.release(), this.options.idleGraceMs ?? IDLE_GRACE_MS);
     this.idleTimer.unref();
   }
@@ -249,12 +281,35 @@ export class CoreService implements Disposable {
     void sending.finally(() => this.sending.delete(sending));
   }
 
-  private release(): void {
+  // (force: the core stops or crashed, so the agents' host ends too, at work or not)
+  private release(force = false): void {
     clearTimeout(this.idleTimer);
     this.idleTimer = undefined;
     this.pool?.dispose();
     this.pool = undefined;
     this.lockWatch?.dispose();
     this.lockWatch = undefined;
+    const agents = this.agents;
+    if (!agents || (!force && this.keepAgents(agents))) return;
+    this.agentsKept?.dispose();
+    this.agentsKept = undefined;
+    this.agents = undefined;
+    agents.dispose();
+  }
+
+  // An agent at work (busy): its host stays, and ends once a change leaves none at work, unless a window came
+  private keepAgents(agents: AcpHost): boolean {
+    if (!agents.busy()) return false;
+    if (!this.agentsKept) {
+      this.options.log("No window: the coding agents stay while one works, waits or has a message queued");
+      this.agentsKept = agents.events((e) => {
+        if (e.type !== "changed") return;
+        // (once the host is done with the change: it may go on with it after its event)
+        queueMicrotask(() => {
+          if (this.agents === agents && this.agentsKept && !this.windows.size && !agents.busy()) this.release();
+        });
+      });
+    }
+    return true;
   }
 }
