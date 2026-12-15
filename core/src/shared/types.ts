@@ -1,7 +1,7 @@
 // What vendor/code/talpy_den.py prints (its collect(), plus the --remote
 // additions), and the messages between the extension and its webview.
 
-import type { AgentId } from "../agents";
+import type { AgentId, Capabilities } from "../agents";
 import type { SettingAction } from "../app/schema";
 import type { ChatAct } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
@@ -303,6 +303,8 @@ export interface Session {
   chatId: string;
   starred?: boolean; // you starred it: once it isn't listed, it stays under Starred
   agent?: AgentId; // which coding agent; absent means "claude-code"
+  agentName?: string; // its name, as the core has it (absent: agentNameOf's)
+  agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
   pid: number | null;
   name: string;
   cwd: string;
@@ -566,6 +568,9 @@ export interface SharedPointer {
 export interface Group {
   id: string;
   agent?: AgentId; // which coding agent this account is of; absent means "claude-code"
+  agentName?: string; // its name, as the core has it (absent: agentNameOf's)
+  agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
+  capabilities?: Capabilities; // what it can do, as the core has it (absent: capabilitiesOf's)
   name: string;
   plan: string | null;
   title: string;

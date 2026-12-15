@@ -1,7 +1,7 @@
 // The dashboard's derived values, shared by the extension (status bar,
 // notifications) and the webview. Ported from the widget's main.qml.
 
-import { CLAUDE_CODE, type AgentId, type Capabilities } from "../agents";
+import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type Capabilities } from "../agents";
 import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
@@ -2276,7 +2276,12 @@ export function agentOf(chat: Pick<Session, "agent">): AgentId {
   return chat.agent ?? CLAUDE_CODE.id;
 }
 
-// What the account's agent can do, for hiding what it can't.
-export function capabilitiesOf(group: Pick<Group, "agent">): Capabilities {
-  return CLAUDE_CODE.capabilities;
+// What the account's agent can do, for hiding what it can't: what the core put on the group, else its kind's.
+export function capabilitiesOf(group: Pick<Group, "agent" | "capabilities">): Capabilities {
+  return group.capabilities ?? (isAcp(group.agent) ? ACP_CAPABILITIES : CLAUDE_CODE.capabilities);
+}
+
+// The agent's name for the UI: what the core put on it, else an ACP agent's registry id, else Claude.
+export function agentNameOf(x: { agent?: AgentId; agentName?: string }): string {
+  return x.agentName ?? (isAcp(x.agent) ? registryIdOf(x.agent) : CLAUDE_CODE.name);
 }
