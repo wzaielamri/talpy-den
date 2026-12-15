@@ -346,6 +346,35 @@ test("a sign-in the agent never answers: over after its time limit, its process 
   assert.equal(recordOf(w.record).pids.length, 2);
 });
 
+test("a sign-in that times out while a chat works on its process: kept, its link declined, a retry signs in there", async () => {
+  const url = "https://example.com/device";
+  const w = scenario({ authMethods: [OAUTH], authAsk: { message: "Enter the code", url }, turns: [[{ waitCancel: true }]] });
+  const { h } = hostOf({ signInTimeoutMs: 300 });
+  const started = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: "go" });
+  assert.ok(started.ok);
+  const key = started.ok ? started.key : "";
+  await until(() => h.chat(key)?.state.state === "working");
+  const oauth: AuthAction = { kind: "agent", methodId: "oauth", label: "" };
+  const never = () => new Promise<boolean>(() => undefined); // (a link prompt nobody answers)
+  assert.deepEqual(await h.signIn(HERE, GEMINI, oauth, never), { ok: false, message: "Signing in to Gemini CLI timed out." });
+  await until(() => recordOf(w.record).answered.length === 1);
+  assert.deepEqual(recordOf(w.record).answered, [{ action: "decline" }], "the link still shown: declined");
+  const [pid] = recordOf(w.record).pids;
+  assert.ok(alive(pid));
+  assert.equal(h.chat(key)?.state.state, "working", "the chat works on");
+  // a retry: accepted, on the same process
+  assert.deepEqual(await h.signIn(HERE, GEMINI, oauth, async () => true), { ok: true, message: "" });
+  assert.equal(authenticates(w).length, 2);
+  assert.deepEqual(recordOf(w.record).pids, [pid]);
+  // a chat only shown (its turn stopped) doesn't keep it
+  await h.cancel(key);
+  await until(() => h.chat(key)?.state.state !== "working");
+  const showing = h.showing(key);
+  assert.deepEqual(await h.signIn(HERE, GEMINI, oauth, never), { ok: false, message: "Signing in to Gemini CLI timed out." });
+  await until(() => !alive(pid));
+  showing.dispose();
+});
+
 test("a start the agent refused for a sign-in before one worked doesn't say signed out over it", async () => {
   const w = scenario({ needsAuth: true, authMethods: [OAUTH], newDelayMs: 500, turns: [[]] });
   const { h } = hostOf();

@@ -17,12 +17,12 @@
 //   start (RISKY_ENV), whatever the launch: asked for before the agent runs.
 // - Signing in (auth.ts): a start the agent refuses for a sign-in (-32000) says so with its ways to sign in, kept for
 //   the agent and machine (signInActions). signIn runs one: the agent's own (authenticate, on its process there,
-//   SIGN_IN_TIMEOUT_MS at most, then that process ends; a link it asks to open meanwhile, an ask of no chat, is shown
-//   by the sign-in), or, once a terminal's sign-in ran (or a variable is to be set on a host), its processes there
-//   are retired: one nothing at work uses ends now (a chat shown keeps none), one at work once it's done, and the next
-//   start gets a new one, which reads the new sign-in. What it says of its sign-in (auth/status after initialize
-//   where it offers that, and auth/status_update) is kept for display (authState); its account's label never reaches
-//   the log. An ask of no chat is for the request its requestId names (else the process's sign-in, else its starts):
+//   SIGN_IN_TIMEOUT_MS at most, then that process ends unless a chat at work uses it; a link it asks to open
+//   meanwhile, an ask of no chat, is shown by the sign-in, declined once it's over), or, once a terminal's sign-in
+//   ran (or a variable is to be set on a host), its processes there are retired: one nothing at work uses ends now (a
+//   chat shown keeps none), one at work once it's done, and the next start gets a new one, which reads the new
+//   sign-in. What it says of its sign-in (auth/status after initialize where it offers that, and auth/status_update)
+//   is kept for display (authState); its account's label never reaches the log. An ask of no chat is for the request its requestId names (else the process's sign-in, else its starts):
 //   any but a sign-in's link is declined, and that request's failure says the agent asked for something it couldn't
 //   show.
 // - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when a turn ends
@@ -180,12 +180,13 @@ interface Proc {
 // A request of the host's under way on a process that an ask of no chat (scoped to a request) may be for: a sign-in's
 // authenticate (signIn: a link it asks to open shown through link; none: it can't be) or a start's session/new
 // (nothing shown). params: the request's own (its JSON-RPC id is the process's idOf them); unshown: the agent asked
-// for something that couldn't be shown
+// for something that couldn't be shown; over: settled as the sign-in is over (a link still shown is declined then)
 interface AskWatch {
   readonly params: object;
   readonly signIn: boolean;
   readonly link?: (l: SignInLink) => Promise<boolean>;
   unshown: boolean;
+  over?: Promise<false>;
 }
 
 // An agent on a machine, as its processes there had it: the launch (and overrides) it last started with, which a
@@ -482,8 +483,9 @@ export class AcpHost implements Disposable {
 
   /** Signs in to the agent on the machine, one of its ways (signInActions'). agent: authenticate {methodId} on its
    * process there (started as it last was, if it isn't running), a link it asks to open meanwhile shown through link
-   * (none: declined); done once the agent answered, or after SIGN_IN_TIMEOUT_MS (that process ended: a sign-in left
-   * waiting ends with it). terminal (once its command ran in a terminal, or as it opens where its end can't be seen),
+   * (none: declined; one still shown as the sign-in ends: declined then); done once the agent answered, or after
+   * SIGN_IN_TIMEOUT_MS: that process ended (a sign-in left waiting ends with it), unless a chat on it works, waits,
+   * starts or has queued text (then it's kept, and a retry authenticates again there). terminal (once its command ran in a terminal, or as it opens where its end can't be seen),
    * and env on a host: its processes there are retired (each holds the sign-in and the environment it started with),
    * so its next start reads the new ones. env's message says what to set: here, in Talpy Den's environment, which its
    * agents' get as it starts (so restart it) */
@@ -509,7 +511,8 @@ export class AcpHost implements Disposable {
       return { ok: false, message: `Signing in to ${name} is under way.` };
     }
     const params = { methodId: a.methodId };
-    const watch: AskWatch = { params, signIn: true, link, unshown: false };
+    let over!: () => void;
+    const watch: AskWatch = { params, signIn: true, link, unshown: false, over: new Promise<false>((done) => (over = () => done(false))) };
     proc.watches.add(watch);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -525,7 +528,8 @@ export class AcpHost implements Disposable {
       });
       try {
         if (!(await Promise.race([p.agent.request(acp.methods.agent.authenticate, params).then(() => true), late]))) {
-          this.endNow(proc);
+          // (a chat at work on it keeps it: its lock goes, so a retry authenticates again there; else it ends)
+          if (!this.atWorkOn(proc)) this.endNow(proc);
           return { ok: false, message: `Signing in to ${name} timed out.` };
         }
       } catch (error) {
@@ -538,6 +542,7 @@ export class AcpHost implements Disposable {
       return { ok: true, message: "" };
     } finally {
       clearTimeout(timer);
+      over();
       proc.watches.delete(watch);
       this.unclaim(proc);
     }
@@ -781,6 +786,12 @@ export class AcpHost implements Disposable {
   private authSaid(proc: Proc, n: acp.AuthStatusUpdateNotification): void {
     const auth = authStateOf(n);
     if (auth && proc.status !== "gone" && !proc.retired) this.setAuth(proc.machine, proc.agent, auth);
+  }
+
+  // Whether a chat on the process works, waits (an ask open), starts or has queued text
+  private atWorkOn(proc: Proc): boolean {
+    for (const c of this.chatList.values()) if (c.proc === proc && (c.prompting || c.asks.size || c.queue.length || AT_WORK.has(c.state.state))) return true;
+    return false;
   }
 
   // (a chat shown keeps a process that isn't retired)
@@ -1134,7 +1145,7 @@ export class AcpHost implements Disposable {
     const message = cut(typeof request.message === "string" ? request.message : "", LINE_CHARS);
     const link = watch.link;
     return Promise.resolve()
-      .then(() => link({ message, url }))
+      .then(() => Promise.race([link({ message, url }), watch.over ?? false]))
       .then(
         (opened): acp.CreateElicitationResponse => ({ action: opened ? "accept" : "decline" }),
         (): acp.CreateElicitationResponse => ({ action: "decline" }),
