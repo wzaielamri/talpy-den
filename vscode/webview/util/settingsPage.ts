@@ -71,13 +71,14 @@ export function themeLine(theme: AppTheme): string {
 export const FIRST_SECTIONS: readonly string[] = ["Appearance"];
 
 // The settings in sections, in the order the schema lists them (each section where its first setting is; those of
-// FIRST_SECTIONS first), only those the shell shows; each row's value the host's (the default where it sent none), and
-// whether the file sets it (a system row's never: its value is the core's, rowValue)
+// FIRST_SECTIONS first), only those the shell shows, never one a page of its own edits (ownPage: a list of objects,
+// which no row's control takes); each row's value the host's (the default where it sent none), and whether the file
+// sets it (a system row's never: its value is the core's, rowValue)
 export function settingSections(settings: readonly SettingSpec[], values: Record<string, unknown>, set: readonly string[], shell: Shell):
     { title: string; rows: SettingRow[] }[] {
   const sections: { title: string; rows: SettingRow[] }[] = [];
   for (const spec of settings) {
-    if (spec.clients && !spec.clients.includes(shell)) continue;
+    if ((spec.clients && !spec.clients.includes(shell)) || spec.ownPage) continue;
     let section = sections.find((s) => s.title === spec.section);
     if (!section) sections.push((section = { title: spec.section, rows: [] }));
     const told = Object.prototype.hasOwnProperty.call(values, spec.key) ? values[spec.key] : undefined;

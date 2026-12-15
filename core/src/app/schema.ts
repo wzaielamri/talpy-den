@@ -1,5 +1,5 @@
 // One schema for every setting Talpy Den has: what each is, its default, bounds and words, so the settings page, the
-// settings file's reading and the tests agree. The first 52 are VS Code's (vscode/package.json's order, which a test
+// settings file's reading and the tests agree. The first 53 are VS Code's (vscode/package.json's order, which a test
 // checks), then the app's own. The page's text is plain; the VS Code editor shows the same from package.json.
 
 // (No import but shortcut.ts's, which has none: the app's pages read SettingSpec too, through shared/app.ts, and their
@@ -12,7 +12,7 @@ export type SettingClient = "vscode" | "app";   // protocol/hello.ts's ClientKin
 
 export interface SettingSpec {
   key: string;                // as settings.get takes it: "reopenIn"
-  section: string;            // VS Code's configuration title (General, Chats, Notifications, Usage & limits, Talpy, Recap, Hosts, Advanced); the app's own: App, Appearance
+  section: string;            // VS Code's configuration title (General, Chats, Notifications, Usage & limits, Talpy, Recap, Hosts, Agents, Advanced); the app's own: App, Appearance
   type: SettingType;
   default: unknown;           // VS Code's default; appDefault where the app's differs
   appDefault?: unknown;
@@ -34,6 +34,13 @@ export interface SettingSpec {
   // A key older versions wrote, kept so its value is still read (and imported) where its replacement isn't set: not on
   // the app's page (VS Code's package.json has it deprecated, which hides it there unless it's set)
   hidden?: true;
+  // A list's items when they're objects, not text: their fields, each text and all there (VS Code's items.properties
+  // and required, with no other property; problemWith lets another key in an item by, and nothing reads it)
+  fields?: readonly string[];
+  // No row on the app's settings page: a page of its own edits it, with what goes beside it (Model servers: their keys,
+  // which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it does any list of
+  // objects (Edit in settings.json)
+  ownPage?: true;
   // A text written only as its field is left (the keyboard leaves it, or the page is put away), never a second after
   // the last key: the global shortcut's key, each new one of which is a bind (on Plasma's Wayland a portal's request,
   // its window, and an entry kept in System Settings), so a key half typed ("Super+F") would be bound
@@ -96,6 +103,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
   { key: "showContainers", section: "Hosts", type: "boolean", default: true, title: "Show containers", description: "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in Talpy Den: Show Claude on SSH Hosts and Containers…. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs python3 there. Off, Talpy Den never runs docker, podman or nerdctl." },
   { key: "containerDays", section: "Hosts", type: "integer", default: 30, title: "Container days", description: "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.", minimum: 0, maximum: 365 },
+  { key: "modelServers", section: "Agents", type: "array", default: [], title: "Model servers", description: "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (https://…/v1, or http:// for one on this computer). Their keys are kept in your desktop keyring, never in this setting.", fields: ["name", "url"], ownPage: true },
   { key: "pollInterval", section: "Advanced", type: "integer", default: 2000, title: "Poll interval", description: "While a chat works, how often this computer's chats are checked while the view is open, in milliseconds: how often a working chat's line (what it's doing) is brought up to date (every 10 s while the view is hidden, 6 s at most often in a window that isn't focused). No effect with Live Mode… on: a working chat's steps show as they happen then, and it's checked every 6 s. A chat that starts, ends, starts working, asks for something or finishes its turn is checked the moment it does, either way.", minimum: 1000, maximum: 60000 },
   { key: "idlePollInterval", section: "Advanced", type: "integer", default: 20000, title: "Idle poll interval", description: "While no chat works, how often this computer's chats are checked, in milliseconds: for what changes while no chat does anything (plan usage and its forecast, a usage limit resetting, a queued task coming due, a Claude that crashed). Without Live Mode, never more often than \"Poll interval\". A chat that changes is checked at once anyway.", minimum: 1000, maximum: 300000 },
   { key: "extraConfigDirs", section: "Advanced", type: "array", default: [], title: "Extra config dirs", description: "More Claude Code config folders to read. ~/.claude, every ~/.claude-* folder and $CLAUDE_CONFIG_DIR are found without this." },
@@ -186,9 +194,13 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
     case "boolean":
       if (typeof value !== "boolean") return `${spec.key} must be true or false`;
       return null;
-    case "array":
-      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) return `${spec.key} must be a list of text`;
-      return null;
+    case "array": {
+      const fields = spec.fields;
+      if (!fields) return !Array.isArray(value) || value.some((v) => typeof v !== "string") ? `${spec.key} must be a list of text` : null;
+      const fine = Array.isArray(value) && value.every((v) => !!v && typeof v === "object" && !Array.isArray(v)
+        && fields.every((f) => typeof (v as Record<string, unknown>)[f] === "string"));
+      return fine ? null : `${spec.key} must be a list of objects, each with ${fields.map((f) => `"${f}"`).join(" and ")} as text`;
+    }
     case "string": {
       if (typeof value !== "string") return `${spec.key} must be text`;
       if (spec.enum && !spec.enum.includes(value)) return `${spec.key} must be one of ${spec.enum.map((v) => `"${v}"`).join(", ")}`;

@@ -3304,7 +3304,9 @@ class SettingsPageTests(unittest.TestCase):
             self.assertNotIn("KCM.SimpleKCM {", page, name)
             self.assertNotIn("function saveConfig()", page, name)   # (it would hide ConfigPage's)
         vscode = json.loads((ROOT.parent.parent / "vscode/package.json").read_text())["contributes"]["configuration"]
-        self.assertEqual([c["title"] for c in sorted(vscode, key=lambda c: c["order"])], CATEGORIES)
+        # (VS Code's has Agents too, before Advanced: other coding agents run from VS Code and the app, not from
+        # the Plasma widget or GNOME)
+        self.assertEqual([c["title"] for c in sorted(vscode, key=lambda c: c["order"])], CATEGORIES[:-1] + ["Agents", "Advanced"])
         prefs = (ROOT.parent.parent / "gnome/extension/prefs.js").read_text()
         self.assertEqual(re.findall(r"category\('([^']+)'", prefs), CATEGORIES)
         self.assertIn("new Adw.PreferencesPage({title: 'Accounts'", prefs)

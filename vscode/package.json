@@ -1520,8 +1520,40 @@
         }
       },
       {
-        "title": "Advanced",
+        "title": "Agents",
         "order": 8,
+        "properties": {
+            "talpyDen.modelServers": {
+              "scope": "application",
+              "ignoreSync": true,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The server's name, as Talpy Den shows it."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "The server's base address: https://…/v1, or http:// for one on this computer."
+                  }
+                },
+                "required": [
+                  "name",
+                  "url"
+                ],
+                "additionalProperties": false
+              },
+              "default": [],
+              "markdownDescription": "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (`https://…/v1`, or `http://` for one on this computer). Their keys are kept in your desktop keyring, never in this setting.",
+              "order": 1
+            }
+        }
+      },
+      {
+        "title": "Advanced",
+        "order": 9,
         "properties": {
             "talpyDen.pollInterval": {
               "type": "integer",

@@ -22,7 +22,9 @@ test("sections follow the schema's order, with the shell's settings only", () =>
   // (the app's Appearance first, where people look first, though the schema lists it last)
   assert.deepEqual(app.map((s) => s.title), ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
   const keys = app.flatMap((s) => s.rows.map((r) => r.spec.key));
-  const shown = SETTINGS.filter((s) => !s.clients || s.clients.includes("app"));
+  // (never one a page of its own edits: Model servers, a list of objects)
+  const shown = SETTINGS.filter((s) => (!s.clients || s.clients.includes("app")) && !s.ownPage);
+  assert.ok(!keys.includes("modelServers"), "modelServers: the Agents page's");
   // (each section where its first setting is, with its settings in the schema's order: an app's own row of a section of
   // VS Code's, keyboard answers in Chats, is listed with that section)
   const titles = [...new Set(["Appearance", ...shown.map((s) => s.section)])];

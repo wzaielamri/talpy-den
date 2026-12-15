@@ -72,12 +72,14 @@ rpm:
   # (depends replaces electron-builder's own list, so it names those too; and mesa-libgbm and alsa-lib, which Electron
   # links and electron-builder's list leaves out: a Fedora desktop has them, a minimal install may not, as the deb's
   # libgbm1 and libasound2t64; and jq, which the plan usage bars' status-line snippet runs: no desktop has it, and
-  # without it the bars stay empty, said nowhere but at Set Up Plan Usage Bars…)
+  # without it the bars stay empty, said nowhere but at Set Up Plan Usage Bars…; and libsecret, whose secret-tool
+  # keeps your model servers' keys in the desktop keyring)
   depends:
     - python3
     - jq
     - glib2
     - systemd
+    - libsecret
     - gtk3
     - libnotify
     - nss
@@ -123,12 +125,14 @@ deb:
   # it leaves out, libasound.so.2 and libgbm.so.1: ldd in a bare ubuntu container. Ubuntu 24.04's t64 libraries
   # provide the names without t64, so one list fits 24.04 and later; but liboss4-salsa-asound2 provides libasound2
   # too, without the ALSA symbols Electron needs ("undefined symbol: snd_device_name_get_hint"), and apt took it on a
-  # bare 24.04: so ALSA's own library first, by its t64 name; and jq, as the rpm's)
+  # bare 24.04: so ALSA's own library first, by its t64 name; and jq, as the rpm's; and libsecret-tools, secret-tool,
+  # as the rpm's libsecret)
   depends:
     - python3
     - jq
     - libglib2.0-bin
     - systemd
+    - libsecret-tools
     - "libasound2t64 | libasound2"
     - libgbm1
     - libgtk-3-0

@@ -181,6 +181,16 @@ test("the app's id is its windows' app id, its desktop file's name", () => {
 });
 
 const analyze = run("systemd-analyze", ["--version"]);
+// What the rpm requires besides the libraries Electron links (its depends replaces electron-builder's own list):
+// python3, jq, gdbus (glib2), systemd, and secret-tool, which keeps your model servers' keys in the desktop keyring
+// (Fedora's libsecret ships it)
+const RPM_NEEDS = ["python3", "jq", "glib2", "systemd", "libsecret"];
+test("the rpm's depends list python3, jq, glib2, systemd and libsecret", () => {
+  const rpm = /^rpm:\n((?: {2}.*\n|\n)*)/m.exec(builderConfig().text)?.[1] ?? "";
+  const depends = /^ {2}depends:\n((?: {4}- .*\n)+)/m.exec(rpm)?.[1].split("\n").filter(Boolean).map((l) => l.replace(/^ {4}- /, "")) ?? [];
+  for (const name of RPM_NEEDS) assert.ok(depends.includes(name), `it depends on ${name}`);
+});
+
 test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? false : `systemd-analyze can't run here (${analyze.error?.message ?? analyze.stderr.trim()})` }, () => {
   // copies whose ExecStart names a real file: this Node for the app's Electron, the app's own build of the core
   const units = path.join(temp, "units");
@@ -318,9 +328,9 @@ test("its Electron's fuses: Node for the core; no inspector, NODE_OPTIONS or fil
   assert.equal(others(packaged), others(stock));
 });
 
-test("it needs python3, jq, glib2 and systemd, and the libraries Electron links", { skip: RPM ? false : NO_RPM }, () => {
+test("it needs python3, jq, glib2, systemd and libsecret, and the libraries Electron links", { skip: RPM ? false : NO_RPM }, () => {
   const needs = ok("rpm", ["-qp", "--requires", RPM!]).split("\n").map((l) => l.trim());
-  for (const name of ["python3", "jq", "glib2", "systemd", "gtk3", "nss", "mesa-libgbm", "alsa-lib"]) assert.ok(needs.includes(name), `it requires ${name}`);
+  for (const name of [...RPM_NEEDS, "gtk3", "nss", "mesa-libgbm", "alsa-lib"]) assert.ok(needs.includes(name), `it requires ${name}`);
 });
 
 // Built anywhere (the release's on Ubuntu, whose rpm 6 makes format 6 by default), it's in the format Fedora's own

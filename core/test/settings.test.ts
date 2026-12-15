@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { plasmaFile, vscodeFiles } from "../src/app/importSettings";
 import { settingsPath } from "../src/app/settingsFile";
@@ -77,6 +78,24 @@ test("configDirArgs reads the extra config dirs", () => {
   delete fake.environment.variables.CLAUDE_CONFIG_DIR;
   fake.set("extraConfigDirs", ["/data/a", " ~/b "]);
   assert.deepEqual(settings.configDirArgs(), ["--config-dir", "/data/a", "--config-dir", path.join(os.homedir(), "b")]);
+});
+
+// Your model servers: the setting's name and address of each, checked (https://, or http:// on this computer), the
+// address ending in /v1 when it named no path, each with the id its key is kept under in the keyring
+test("modelServers: the setting's servers, checked, with their ids; none set, none", () => {
+  const { fake, settings } = make();
+  assert.deepEqual(settings.modelServers(), []);
+  fake.set("modelServers", [
+    { name: "Lab", url: "https://llm.example.org" },
+    { name: "Plain", url: "http://192.0.2.5:8000/v1" },
+    { name: "Here", url: "http://127.0.0.1:8080/v1/" },
+  ]);
+  assert.deepEqual(settings.modelServers(), [
+    { id: createHash("sha256").update("https://llm.example.org/v1").digest("hex").slice(0, 12), name: "Lab", url: "https://llm.example.org/v1" },
+    { id: createHash("sha256").update("http://127.0.0.1:8080/v1").digest("hex").slice(0, 12), name: "Here", url: "http://127.0.0.1:8080/v1" },
+  ]);
+  fake.set("modelServers", "https://llm.example.org");
+  assert.deepEqual(settings.modelServers(), [], "a value it doesn't take: none");
 });
 
 test("setSshHosts writes talpyDen.sshHosts", async () => {

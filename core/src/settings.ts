@@ -5,6 +5,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { ModelServer } from "./agents/acp/servers";
 import type { HostServices, HostSettings, SettingScope } from "./host";
 import { zoomOf } from "./shared/pane";
 import { type ChatsOpenIn, type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
@@ -71,6 +72,13 @@ export class Settings {
     return [...new Set((this.values.get<string[]>("sshHosts", []) ?? []).map((h) => String(h).trim()).filter(Boolean))];
   }
   includeCurrentRemote(): boolean { return this.values.get<boolean>("includeCurrentRemote", true); }
+  // Your model servers (each a name and an address; their keys are in the desktop keyring): those whose address is
+  // one (https://, or http:// on this computer), each with its id, the first of one address (servers.ts serversOf;
+  // its code loaded only once they're asked for)
+  modelServers(): ModelServer[] {
+    const { serversOf } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
+    return serversOf(this.values.get<unknown>("modelServers", []));
+  }
   // Hide This Computer: the dashboard shows the SSH hosts and containers alone, and of this computer only its chats that
   // run (Dashboard.thisComputerHidden: only while one of those shows)
   hideThisComputer(): boolean { return this.values.get<boolean>("hideThisComputer", false) === true; }

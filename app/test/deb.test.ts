@@ -264,10 +264,11 @@ test("the postrm: nothing on an upgrade or a reinstall, the link and the core on
   assert.ok(!purge.calls.some((c) => c.startsWith("update-alternatives")), "the link went with the remove");
 });
 
-test("the deb needs python3, jq, gdbus, systemd and the libraries Electron links; one list for Ubuntu 24.04 and later", () => {
+test("the deb needs python3, jq, gdbus, systemd, secret-tool and the libraries Electron links; one list for Ubuntu 24.04 and later", () => {
   const { deb } = builderConfig();
   const depends = /^ {2}depends:\n((?: {4}- .*\n)+)/m.exec(deb)?.[1].split("\n").filter(Boolean).map((l) => l.replace(/^ {4}- /, "").replace(/^"(.*)"$/, "$1")) ?? [];
-  for (const name of ["python3", "jq", "libglib2.0-bin", "systemd", "libgbm1", "libgtk-3-0", "libnss3", "xdg-utils"]) {
+  // (libsecret-tools: secret-tool, which keeps your model servers' keys in the desktop keyring)
+  for (const name of ["python3", "jq", "libglib2.0-bin", "systemd", "libsecret-tools", "libgbm1", "libgtk-3-0", "libnss3", "xdg-utils"]) {
     assert.ok(depends.includes(name), `it depends on ${name}`);
   }
   // ALSA's own library first: liboss4-salsa-asound2 provides libasound2 too, without the symbols Electron needs, and
@@ -436,7 +437,7 @@ test("its control fields: its name and the shared version, what it needs, and it
   assert.equal(JSON.parse(read(path.join(APP, "package.json"))).version, version);
   assert.deepEqual([field("Package"), field("Version"), field("Architecture"), field("Section")], ["talpy-den", version, "amd64", "utils"]);
   const depends = field("Depends").split(",").map((d) => d.trim());
-  for (const name of ["python3", "libglib2.0-bin", "systemd", "libasound2t64 | libasound2", "libgbm1"]) assert.ok(depends.includes(name), `Depends: ${name}`);
+  for (const name of ["python3", "libglib2.0-bin", "systemd", "libsecret-tools", "libasound2t64 | libasound2", "libgbm1"]) assert.ok(depends.includes(name), `Depends: ${name}`);
   assert.ok(field("Description").split("\n")[0].trim(), "a short description");
   assert.equal(field("Recommends"), "", "no Recommends");
   // its copyright file: Debian's machine-readable format, the MIT licence of LICENSE

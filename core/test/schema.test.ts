@@ -11,7 +11,10 @@ import type { ClientKind } from "../src/protocol/hello";
 import { SIDE_OPEN_KEY, SIDE_PICK_KEY, SIDE_WIDTH_KEY } from "../src/chatPanes";
 import { repoPath } from "./support/repo";
 
-interface Prop { type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number }
+interface Prop {
+  type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number;
+  items?: { type: string; properties?: Record<string, { type: string }>; required?: string[] };
+}
 const vscodeSettings = (): [string, string, Prop][] => {
   const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
   const out: [string, string, Prop][] = [];
@@ -30,7 +33,7 @@ const plasmaEntries = (): { name: string; type: string; def: string }[] => {
 
 test("every VS Code setting is in the schema with its type, default, enum, bounds and order", () => {
   const mine = vscodeSettings();
-  assert.equal(mine.length, 52);
+  assert.equal(mine.length, 53);
   mine.forEach(([key, section, prop], i) => {
     const spec = SETTINGS[i];
     assert.equal(spec.key, key, `#${i} is ${key}`);
@@ -40,11 +43,20 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
     assert.equal(JSON.stringify(spec.enum), JSON.stringify(prop.enum), `${key}'s enum`);
     assert.equal(spec.minimum, prop.minimum, `${key}'s minimum`);
     assert.equal(spec.maximum, prop.maximum, `${key}'s maximum`);
+    // (a list's items: text, or objects whose fields are each text and all there)
+    if (spec.type === "array") {
+      assert.equal(prop.items?.type, spec.fields ? "object" : "string", `${key}'s items`);
+      if (spec.fields) {
+        assert.deepEqual(Object.keys(prop.items?.properties ?? {}), spec.fields, `${key}'s fields`);
+        assert.ok(Object.values(prop.items?.properties ?? {}).every((f) => f.type === "string"), `${key}'s fields are text`);
+        assert.deepEqual(prop.items?.required, spec.fields, `${key}'s fields are all there`);
+      }
+    } else assert.equal(spec.fields, undefined, `${key} has no fields`);
     assert.equal(spec.enumLabels?.length, spec.enum?.length, `${key}'s labels`);
     assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
     assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
   });
-  assert.deepEqual(SETTINGS.slice(52).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
+  assert.deepEqual(SETTINGS.slice(53).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
     "phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey", "keyboardAnswers"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
   assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "playfulTalpy", "includeCurrentRemote"]);
@@ -114,7 +126,37 @@ test("problemWith refuses a wrong type, an enum value not listed, and a number o
   assert.equal(problemWith(spec("sshHosts"), ["a", 1]), "sshHosts must be a list of text");
   assert.equal(problemWith(spec("sshHosts"), ["a"]), null);
   assert.equal(problemWith(spec("pythonPath"), "python3"), null);
+  const servers = "modelServers must be a list of objects, each with \"name\" and \"url\" as text";
+  assert.equal(problemWith(spec("modelServers"), []), null);
+  assert.equal(problemWith(spec("modelServers"), [{ name: "Lab", url: "https://llm.example.org/v1" }]), null);
+  assert.equal(problemWith(spec("modelServers"), ["https://llm.example.org/v1"]), servers);
+  assert.equal(problemWith(spec("modelServers"), [{ name: "Lab" }]), servers);
+  assert.equal(problemWith(spec("modelServers"), [{ name: "Lab", url: 5 }]), servers);
+  assert.equal(problemWith(spec("modelServers"), [null]), servers);
+  assert.equal(problemWith(spec("modelServers"), [[]]), servers);
+  assert.equal(problemWith(spec("modelServers"), { name: "Lab", url: "https://llm.example.org/v1" }), servers);
   assert.equal(problemWith(spec("recentChats"), NaN), "recentChats must be a number");
+});
+
+// Your model servers: a name and an address each (their keys are in the desktop keyring, never here), in VS Code's
+// settings and the app's alike, default none; the app's settings page has no row for it (a page of its own edits it,
+// the keys with it), and nothing but the user's own settings sets it
+test("modelServers: a list of { name, url }, default [], in the schema and in package.json alike, off the app's page", () => {
+  const spec = specOf("modelServers");
+  assert.ok(spec);
+  assert.deepEqual([spec.section, spec.type, spec.default, spec.fields, spec.clients, spec.ownPage], ["Agents", "array", [], ["name", "url"], undefined, true]);
+  assert.match(spec.description, /keyring/);
+  const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
+  const section = pkg.contributes.configuration.find((c: { title: string }) => c.title === "Agents");
+  const prop = section?.properties["talpyDen.modelServers"];
+  assert.ok(prop, "package.json has talpyDen.modelServers under Agents");
+  assert.deepEqual(prop.default, []);
+  assert.deepEqual([prop.scope, prop.ignoreSync], ["application", true], "your user settings', this computer's alone");
+  assert.equal(prop.items.additionalProperties, false, "nothing else (a key) in an item");
+  // (Agents between Hosts and Advanced)
+  const orders = Object.fromEntries(pkg.contributes.configuration.map((c: { title: string; order: number }) => [c.title, c.order]));
+  assert.deepEqual([orders.Hosts, orders.Agents, orders.Advanced], [7, 8, 9]);
+  assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["modelServers"]);
 });
 
 // The rows of the phone, the global shortcut and keyboard answers: the app's only, in the sections the widget's
@@ -175,12 +217,12 @@ test("a system row is never read from the settings file nor written to it", asyn
 test("no setting the app shows has VS Code in the text the app shows", () => {
   let shown = 0;
   for (const spec of SETTINGS) {
-    if ((spec.clients && !spec.clients.includes("app")) || spec.hidden) continue;
+    if ((spec.clients && !spec.clients.includes("app")) || spec.hidden || spec.ownPage) continue;
     shown++;
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 52 - 4 - 2 + 15, "VS Code's but its own four, its two hidden ones, and the app's own fifteen");
+  assert.equal(shown, 53 - 4 - 2 - 1 + 15, "VS Code's but its own four, its two hidden ones and the one a page of its own edits, and the app's own fifteen");
   assert.deepEqual(SETTINGS.filter((s) => s.hidden).map((s) => s.key), ["reopenIn", "clickOpensPane"]);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);

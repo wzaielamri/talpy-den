@@ -450,7 +450,7 @@ test("appSettings: to each page as it opens, and to every page after each change
     assert.deepEqual([pageTold(shell.dashboard).length, pageTold(shell.chat).length], [1, 1], "each page, as it opens");
     const first = pageTold(shell.dashboard)[0];
     assert.deepEqual([first.values.recentChats, first.set, first.broken, first.problems], [5, [], null, {}]);
-    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => !s.hidden && (!s.clients || s.clients.includes("app")) && (!s.kdeOnly || isKde(variables)))
+    assert.deepEqual(first.settings.map((s) => s.key), SETTINGS.filter((s) => !s.hidden && !s.ownPage && (!s.clients || s.clients.includes("app")) && (!s.kdeOnly || isKde(variables)))
       .map((s) => s.key));
     // another program's edit
     fs.writeFileSync(settingsFile, JSON.stringify({ recentChats: 9 }));
