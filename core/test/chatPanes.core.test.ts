@@ -10,8 +10,14 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import type { Actions } from "../src/actions";
+import { applyUpdate, newChatState, turnStarted } from "../src/agents/acp/chat";
+import { chatKeyOf } from "../src/agents/acp/ids";
+import { toPaneItems } from "../src/agents/acp/items";
+import { HERE } from "../src/agents/acp/machine";
+import { AcpRead } from "../src/agents/acp/read";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import { ChatPanes, openPlace } from "../src/chatPanes";
+import { ChatRead } from "../src/chatRead";
 import type { Dashboard } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import type { EditorPort, TerminalPort } from "../src/ports";
@@ -1873,6 +1879,63 @@ test("an answer shown for one prompt never reaches another of the same line aske
   try {
     const r = await panes.answer(chatRefOf(row), "allow", { request: null, toolUse: "toolu_A", line: "Edit: config.py" });
     assert.deepEqual([r.ok, r.changed, asked.filter((a) => a[0] === "--answer")], [false, true, []]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// ---------------------------------------------------------------- another coding agent's chat
+
+// Another coding agent's chat is read from the agents' host (agents/acp/read.ts: its chat in memory), never pane.py, and
+// its Review tab from its changes; a Claude chat's read stays ChatRead's. Its read shared by its window and its tile,
+// as a Claude chat's; the host told the chat shows while a pane has it
+test("an agent's chat reads from the agents' host, its review too; a Claude chat's still from pane.py", async () => {
+  const state = newChatState("g1", "/w/app", NOW);
+  turnStarted(state, "Fix it", NOW + 1);
+  applyUpdate(state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Fixed." } }, NOW + 2);
+  applyUpdate(state, { sessionUpdate: "tool_call", toolCallId: "e1", title: "Edit", kind: "edit", status: "completed",
+                       content: [{ type: "diff", path: "/w/app/a.ts", oldText: "a\n", newText: "b\n" }] }, NOW + 3);
+  state.state = "idle";
+  const key = chatKeyOf(HERE, "acp:gemini", "g1");
+  const shows: string[] = [];
+  const events = new Emitter<unknown>();
+  const view = { key, machine: HERE, agent: "acp:gemini", chatId: "g1", state, asks: [], queued: [], process: "running", offers: null };
+  const host = {
+    events: events.event, chat: (k: string) => (k === key ? view : undefined), chats: () => [view],
+    showing: (k: string) => (shows.push(k), { dispose: () => void shows.push(`-${k}`) }),
+  };
+  const { surfaces, panes, state: demo, backend } = setup([{ kind: "claude", key: "c1", text: "Claude's", at: NOW }]);
+  const asked: string[][] = [];
+  const pane = (backend as unknown as { pane: (args: string[]) => Promise<unknown> }).pane;
+  (backend as unknown as { pane: unknown }).pane = (args: string[]) => (asked.push(args), pane(args));
+  let made = 0;
+  panes.agents = () => (made++, host as never);
+  const reads = () => [...(panes as unknown as { reads: Map<string, unknown> }).reads.values()];
+  try {
+    const claude = demo.status!.groups[0].sessions[0];
+    panes.open(chatRefOf(claude));
+    assert.equal(made, 0, "a Claude chat makes no agents' host");
+    const agentChat: ChatRef = { key, sessionId: "g1", chatId: "g1", profileDir: "acp:gemini", name: "Fix it", cwd: "/w/app", kind: "chat", pid: null };
+    panes.open(agentChat);
+    assert.deepEqual(reads().map((r) => [r instanceof ChatRead, r instanceof AcpRead]), [[true, false], [false, true]]);
+    assert.deepEqual(shows, [key]);
+    const [claudePage, agentPage] = surfaces.opened;
+    claudePage.say({ type: "ready" });
+    agentPage.say({ type: "ready" });
+    await tick();
+    assert.deepEqual(agentPage.of("conversation").map((m) => m.answer.items), [toPaneItems(state, "Gemini CLI")]);
+    assert.equal(agentPage.of("conversation")[0].answer.agentName, "Gemini CLI");
+    assert.deepEqual(claudePage.of("conversation")[0].answer.items, [{ kind: "claude", key: "c1", text: "Claude's", at: NOW }]);
+    assert.ok(asked.length > 0 && asked.every((a) => a[1] !== "g1"), "pane.py: the Claude chat's alone");
+    // its Review tab: its changes, not pane.py's comparison
+    agentPage.say({ type: "review" });
+    await tick();
+    assert.deepEqual(agentPage.of("review").map((m) => [m.error, m.answer?.files.map((f) => [f.label, f.diff])]),
+                     [["", [["a.ts", ["@@ -1,1 +1,1 @@", "-a", "+b"]]]]]);
+    assert.ok(!asked.some((a) => a[0] === "--review"));
+    // closed: the host let go of it
+    agentPage.dispose();
+    assert.deepEqual(shows, [key, `-${key}`]);
   } finally {
     panes.dispose();
   }

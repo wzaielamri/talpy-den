@@ -194,6 +194,10 @@ export interface Conversation {
   agentIcon?: string | null;
   capabilities?: Readonly<Capabilities>;
   configOptions?: ChatConfigOption[];
+  // (another agent's chat) what it asks you now, as its row has it (its PermissionAsk, the agent's own choices); and
+  // whether it closed (its conversation as it was then). Not asks and ended: those are how a Claude turn ended
+  permissions?: PermissionAsk[];
+  closed?: boolean;
 }
 
 // One of another coding agent's chat settings (ACP's session config options): a list to pick from (its model, its

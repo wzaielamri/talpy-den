@@ -485,6 +485,16 @@ test("a running chat found opens where Click opens says, as its row's click does
   assert.equal(opened.length, 1, "Terminal: the chat itself, not Talpy Chat");
 });
 
+// The Recap's open of another coding agent's chat: Talpy Chat alone, as its row's click, never a Claude Code panel (Open
+// chats in a Claude Code panel, its account's: none is an agent's)
+test("an agent's chat the Recap opens goes to Talpy Chat alone", async () => {
+  const { fake, actions, opened, helpers, terminals } = setup({ claudeCode: true });
+  fake.values.set("clickOpens", "claudeCode");
+  await actions.openWeekChat("g1", "acp:gemini", "Fix it", "/w/app");
+  assert.deepEqual(opened.map((o) => [o[0], (o[1] as ChatRef).profileDir, (o[1] as ChatRef).chatId, o[2]]), [["open", "acp:gemini", "g1", "chat"]]);
+  assert.deepEqual([helpers, terminals.runs], [[], []], "nothing of Claude's");
+});
+
 // This computer's answer shows as soon as it comes; each SSH host's after it,
 // as it answers, a line saying it's searching till then; the line with the cursor stays the one it's on
 test("Find a Chat shows this computer's answer at once and each host's as it comes", async (t) => {

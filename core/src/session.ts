@@ -230,6 +230,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   // and whether it's open kept in the host's state)
   const panes = new ChatPanes(host, backend, dash, surfaces, actions, terminals, editor);
   if (options.journal) panes.journal = options.journal;
+  panes.agents = options.agents; // (made only when an agent's chat opens)
   // (disposed as the session ends says: the replies it sends then, sent is waited for)
   let ending: SessionEnd = "window closed";
   let sent: Promise<void> = Promise.resolve();

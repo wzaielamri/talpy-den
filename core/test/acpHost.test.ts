@@ -209,7 +209,7 @@ test("an ask about a step: its title, kind, change and command from the step", a
   const [ask] = asksOf(events);
   assert.equal(ask.title, "Edit notes.txt");
   assert.equal(ask.kind, "edit");
-  assert.deepEqual(ask.diff, ["--- a/notes.txt", "+++ b/notes.txt", "@@ -1,1 +1,1 @@", "-a", "+b"]);
+  assert.deepEqual(ask.diff, ["@@ -1,1 +1,1 @@", "-a", "+b"]); // (as its step shows it: no "---"/"+++" lines)
   assert.equal(ask.command, "");
   h.answer(ask.id, "allow");
   await until(() => stateOf(h, key) === "idle");

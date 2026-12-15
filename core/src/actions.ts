@@ -1253,6 +1253,7 @@ export class Actions {
       openCommand: found.openCommand ?? listed?.c.openCommand ?? null,
       shared: found.shared,
     };
+    if (isAcp(chat.profileDir as AgentId)) return this.openAgentChat(chat, find); // (another agent's: Talpy Chat alone)
     if (group && reopensInClaudeCode(this.settings.reopenIn(), this.cliOn(host), claudeCodeHere({ ...group, host }, this.dash.claudeCodeInfo())))
       return this.openInClaudeCode(chat);
     return this.open(chat, false, false, find);

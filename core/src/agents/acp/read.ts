@@ -1,0 +1,515 @@
+// Talpy Chat reading a coding agent's chat: the conversation every place that shows it gets (its window's pane, its
+// tile's), as ChatRead gives Claude's chats from pane.py, but from the ACP host's chat in memory (items.ts's items of
+// its state), so nothing is read from a file or run.
+// - A page of it, as pane.py has Claude's: the newest LIMIT items, Show earlier twice as many (LIMIT_MAX at most), a
+//   bookmark further back read back to it, the past view (chatRead.ts) around a message further back than that. All
+//   of it is in memory: each answers at once.
+// - Each item cut as pane.py cuts Claude's (its words at TEXT_CHARS, a step's title, input and output at DETAIL_CHARS
+//   and DETAIL_LINES, its change at EDIT_DIFF_LINES), the changes of one answer at DIFF_BUDGET lines, the newest whole:
+//   a chat's items can hold megabytes (a step's output, its changes).
+// - Sent again as the host says the chat changed: once per TICK_MS at most (a reply streams in many small updates),
+//   only while a place shows it (shown again: at once), and nothing when what it would send is what it sent.
+// - The host is told a window shows the chat (AcpHost.showing) from the first place's join till the last one leaves:
+//   its agent's process doesn't end for being idle meanwhile.
+// - A chat that closed (it left the host's list) keeps its conversation as it was then, closed, with nothing asked.
+// - Its Review tab: the files its finished steps changed (items.ts reviewOf), each cut as pane.py cuts Claude's.
+// The core loads this only as a chat of an agent opens in a pane (chatPanes.ts readFor).
+
+import { homedir } from "node:os";
+import type { AcpAgentId, Capabilities } from "../../agents";
+import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, withoutReach } from "../../chatRead";
+import type { ChatReader, ReadPlace } from "../../chatReader";
+import type { Disposable } from "../../events";
+import { shortLine } from "../../shared/model";
+import { madeOf, type ContextLeft, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import { agentInfo } from "../info";
+import type { AcpChatState } from "./chat";
+import type { AcpChatView, AcpHost } from "./host";
+import { chatKeyOf, profileDirOf } from "./ids";
+import { reviewOf, toPaneItems } from "./items";
+import { machineKey, machineOf } from "./machine";
+import { nameOf, permissionOf, shortPath } from "./status";
+
+export const TICK_MS = 16; // (an animation frame: what the page draws at most)
+// pane.py's: the items above a message a bookmark goes to; a prompt's or a reply's words; a step's input and output,
+// unfolded; an edit's change in the chat, all the changes of one answer (the newest first: older ones keep a glimpse),
+// and each of their lines
+const REACH_ABOVE = 3;
+const TEXT_CHARS = 20000;
+const DETAIL_CHARS = 1200, DETAIL_LINES = 24;
+const EDIT_DIFF_LINES = 40, DIFF_BUDGET = 600, DIFF_GLIMPSE = 6, DIFF_LINE_CHARS = 500;
+// talpy_den.py's DIFF_LINES and DIFF_CHARS: of a file's change in the Review tab; a commit message's first line
+const REVIEW_LINES = 400, REVIEW_CHARS = 60000;
+const TITLE_CHARS = 72;
+const NOT_OPEN = "This chat isn't open any more.";
+const NO_AGENTS = "Coding agents aren't available here.";
+
+export interface AcpReadDeps {
+  agentName: string;
+  agentIcon: string | null;
+  capabilities: Readonly<Capabilities>;
+}
+
+// A place's past view: the items around key, and whether the chat has more before and after (chatRead.ts's)
+interface Past { key: string; items: Record<string, any>[]; earlier: boolean; later: boolean }
+
+const done = Promise.resolve();
+
+export class AcpRead implements ChatReader {
+  readonly made = madeOf([]); // (an agent's items name nothing made: no file a page may unfold)
+  private readonly places = new Set<ReadPlace>();
+  private readonly wants = new Map<ReadPlace, number>(); // (how far back each place wants it)
+  private readonly pasts = new Map<ReadPlace, Past>();
+  private answer: Record<string, any> | null = null; // (the last one sent, without a reach)
+  private sentJson = "";
+  private view: AcpChatView | undefined; // (the chat as the host last had it: one that closed keeps its conversation)
+  private seen = false; // (a place shows it)
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private shownToHost: Disposable | null = null;
+  private readonly heard: Disposable;
+  private disposed = false;
+
+  constructor(private readonly host: AcpHost, readonly chatKey: string, private readonly deps: AcpReadDeps) {
+    this.heard = host.events((e) => {
+      if (e.type === "changed" && e.chatKey === chatKey) this.soon();
+    });
+  }
+
+  get empty(): boolean {
+    return this.places.size === 0;
+  }
+
+  // How far back it's made: as far as the place that wants the most wants it
+  private get limit(): number {
+    return Math.max(LIMIT, ...this.wants.values());
+  }
+
+  join(place: ReadPlace): void {
+    this.places.add(place);
+    this.wants.set(place, LIMIT);
+    this.shownToHost ??= this.host.showing(this.chatKey);
+    this.placeReady(place);
+  }
+
+  leave(place: ReadPlace): void {
+    const before = this.limit;
+    this.places.delete(place);
+    this.wants.delete(place);
+    this.pasts.delete(place);
+    if (!this.places.size) this.letGo();
+    this.viewChanged();
+    if (this.limit !== before && this.seen) this.send(true); // (the others' length: as quick as they want it)
+  }
+
+  // Its page ready (or it joined): the conversation now if nobody saw it till now (to every place), else the last one
+  // made (at most a tick old)
+  placeReady(place: ReadPlace): void {
+    if (!place.reading || !this.places.has(place)) return;
+    if (!this.seen && this.see()) return;
+    if (this.answer) place.show(this.shownTo(place, this.answer));
+  }
+
+  // Shown again after nobody saw it: made at once (what changed meanwhile); nobody sees it: nothing made (any place's
+  // change: whether one shows it at all)
+  viewChanged(_place?: ReadPlace): void {
+    this.see();
+  }
+
+  // Show earlier: twice as far back; at LIMIT_MAX, or in the past view, the past view PAST_PAGE further back
+  more(place: ReadPlace): Promise<void> {
+    if (!this.places.has(place)) return done;
+    const past = this.pasts.get(place);
+    if (past) {
+      if (past.earlier) this.pastFrom(place, past.items, true);
+    } else if (this.limit >= LIMIT_MAX && this.answer?.ok && this.answer.more && Array.isArray(this.answer.items)) {
+      this.pastFrom(place, this.answer.items, true);
+    } else {
+      this.wants.set(place, Math.min(LIMIT_MAX, this.limit * 2));
+      this.send(true);
+    }
+    return done;
+  }
+
+  // Show later (the past view's): PAST_PAGE more after what it shows
+  later(place: ReadPlace): Promise<void> {
+    const past = this.pasts.get(place);
+    if (past?.later && this.places.has(place)) this.pastFrom(place, past.items, false);
+    return done;
+  }
+
+  // A bookmark further back than a place shows: far enough back to show it (and REACH_ABOVE above it), where to go told
+  // to that place alone; further back than LIMIT_MAX items, the past view around it; not in the chat: said so. In the
+  // past view: the newest part again if it's there, else the past view around it
+  reach(place: ReadPlace, key: string): Promise<void> {
+    if (!this.places.has(place)) return done;
+    if (this.pasts.has(place)) {
+      if (this.answer?.ok && Array.isArray(this.answer.items) && this.answer.items.some((it: Record<string, any>) => it.key === key)) {
+        this.pasts.delete(place);
+        place.show({ ...this.answer, reach: key, reached: "here" });
+      } else this.slice(place, key, PAST_ABOVE, PAST_PAGE - PAST_ABOVE, key);
+      return done;
+    }
+    const all = this.itemsNow();
+    const at = all.findIndex((it) => it.key === key);
+    if (at < 0) {
+      place.show({ ...this.shownTo(place, this.answer ?? this.build()), reach: key, reached: "gone" });
+      return done;
+    }
+    const need = all.length - at + REACH_ABOVE;
+    if (need > LIMIT_MAX) {
+      this.slice(place, key, PAST_ABOVE, PAST_PAGE - PAST_ABOVE, key);
+      return done;
+    }
+    this.wants.set(place, reachLimit(this.limit, need));
+    this.send(true, { place, key });
+    return done;
+  }
+
+  // Back at the newest: the past view ended, and as far back as at first again
+  latest(place: ReadPlace): Promise<void> {
+    if (this.pasts.delete(place) && this.answer && place.reading) place.show(this.answer);
+    if ((this.wants.get(place) ?? LIMIT) <= LIMIT) return done;
+    const before = this.limit;
+    this.wants.set(place, LIMIT);
+    if (this.limit !== before) this.send(true);
+    return done;
+  }
+
+  // The items around key: the past view's, and what a search of the whole chat reads (chatFind.ts)
+  sliceOf(key: string, above: number, below: number): Promise<Record<string, any>> {
+    return Promise.resolve(this.sliceNow(key, above, below));
+  }
+
+  // Your message went (its item is in the host's state already)
+  sent(): Promise<void> {
+    this.send();
+    return done;
+  }
+
+  readWhole(): Promise<void> {
+    this.send(true);
+    return done;
+  }
+
+  load(): Promise<void> {
+    this.send();
+    return done;
+  }
+
+  loadWritten(): void {} // (an SSH host's watcher speaks of Claude's chats: the host says when this one changed)
+
+  // Its Review tab's answer: each file its finished steps changed, as pane.py gives Claude's (relative to its folder,
+  // its counts, its first REVIEW_LINES lines). Undo and commit work from Claude's own backups: none here
+  review(): ReviewAnswer {
+    const v = this.host.chat(this.chatKey) ?? this.view;
+    if (!v) return { ok: false, message: NOT_OPEN, files: [], tests: null, editedAt: null, repos: [] };
+    const home = machineKey(v.machine) ? null : homedir();
+    const files = reviewOf(v.state).map((f) => reviewFile(f, v.state.cwd, home));
+    return { ok: true, message: shortLine(nameOf(v), TITLE_CHARS), files, tests: null, editedAt: null, repos: [], reviewedAt: null };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.heard.dispose();
+    this.letGo();
+    this.places.clear();
+    this.wants.clear();
+    this.pasts.clear();
+  }
+
+  // (whether a place shows it now; shown again: made and sent, if it changed. Whether it was sent)
+  private see(): boolean {
+    const now = [...this.places].some((p) => p.reading && p.visible);
+    if (now === this.seen) return false;
+    this.seen = now;
+    return now && this.send();
+  }
+
+  private letGo(): void {
+    this.shownToHost?.dispose();
+    this.shownToHost = null;
+  }
+
+  // (the host said it changed: made once the tick is up, for every change till then; nobody looking, not at all)
+  private soon(): void {
+    if (this.disposed || this.timer || !this.seen) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.seen) this.send();
+    }, TICK_MS);
+  }
+
+  // The conversation now, to every place that reads it (a past view's place: its items, the rest the newest part's);
+  // the same as sent last: nothing, unless asked for (force: Show earlier, a reach, Latest). reach: where to go, told
+  // to that place alone
+  private send(force = false, reach?: { place: ReadPlace; key: string }): boolean {
+    if (this.disposed) return false;
+    const answer = this.build();
+    const json = JSON.stringify(answer);
+    if (!force && json === this.sentJson) return false;
+    this.sentJson = json;
+    this.answer = answer;
+    for (const p of this.places) {
+      if (!p.reading) continue;
+      const shown = this.shownTo(p, answer);
+      p.show(p === reach?.place ? { ...shown, reach: reach.key, reached: "here" } : shown);
+    }
+    return true;
+  }
+
+  // The chat as the host has it now (one that closed: as it was then)
+  private chatNow(): { view: AcpChatView; live: boolean } | null {
+    const live = this.host.chat(this.chatKey);
+    if (live) this.view = live;
+    return this.view ? { view: this.view, live: !!live } : null;
+  }
+
+  private itemsNow(): PaneItem[] {
+    const v = this.chatNow()?.view;
+    return v ? toPaneItems(v.state, this.deps.agentName) : [];
+  }
+
+  // The conversation: its newest items, as far back as its places want, and the rest as Claude's (shared/pane.ts
+  // Conversation) with its agent's own: its name, icon, what it can do, its settings, what it asks
+  private build(): Record<string, any> {
+    const now = this.chatNow();
+    if (!now) return { ok: false, missing: true, message: NOT_OPEN };
+    const { view: v, live } = now;
+    const st = v.state;
+    const all = toPaneItems(st, this.deps.agentName);
+    const start = Math.max(0, all.length - this.limit);
+    const closed = !live || st.state === "closed";
+    return {
+      ok: true,
+      chatId: v.chatId,
+      profileDir: profileDirOf(v.agent),
+      name: nameOf(v),
+      cwd: st.cwd,
+      items: shownItems(all.slice(start)),
+      more: start > 0,
+      agent: v.agent,
+      agentName: this.deps.agentName,
+      agentIcon: this.deps.agentIcon,
+      capabilities: v.offers?.image && !this.deps.capabilities.pictures ? Object.freeze({ ...this.deps.capabilities, pictures: true }) : this.deps.capabilities,
+      mode: st.mode,
+      configOptions: st.config,
+      closed,
+      permissions: closed ? [] : v.asks.map(permissionOf),
+      context: contextOf(st.usage),
+      options: { model: modelOf(st), effort: null, ultracode: false, next: false },
+    };
+  }
+
+  // What a place is shown of an answer: the newest part's, or its past view's items with the newest part's rest
+  private shownTo(place: ReadPlace, answer: Record<string, any>): Record<string, any> {
+    const past = this.pasts.get(place);
+    if (!past || !answer.ok) return answer;
+    return { ...withoutReach(answer), items: past.items, more: past.earlier, past: { key: past.key, later: past.later } };
+  }
+
+  // (Show earlier or later in the past view, or into it from the newest part: from the first item it shows (earlier)
+  // or its last, PAST_PAGE more that way, what it shows kept on the other side up to LIMIT_MAX; chatRead.ts's)
+  private pastFrom(place: ReadPlace, items: Record<string, any>[], earlier: boolean): void {
+    const findable = (it: Record<string, any>) => typeof it.key === "string" && it.kind !== "made";
+    let at = earlier ? items.findIndex(findable) : items.length - 1;
+    if (!earlier) while (at >= 0 && !findable(items[at])) at--;
+    if (at < 0) return;
+    const kept = Math.max(0, Math.min(earlier ? items.length - 1 - at : at, LIMIT_MAX - PAST_PAGE - 1));
+    if (earlier) this.slice(place, items[at].key, PAST_PAGE, kept);
+    else this.slice(place, items[at].key, kept, PAST_PAGE);
+  }
+
+  // The past view around key for a place, with the newest part's answer for the rest (its newest part, which it doesn't
+  // show now, made as at first); reach: a bookmark gone to (where to go, or that it isn't in the chat any more)
+  private slice(place: ReadPlace, key: string, above: number, below: number, reach?: string): void {
+    const r = this.sliceNow(key, above, below);
+    const base = this.answer ?? this.build();
+    if (!r.ok || !r.found) {
+      if (reach) place.show({ ...this.shownTo(place, base), reach, reached: r.ok ? "gone" : "failed", ...(r.ok ? {} : { reachError: String(r.message ?? "") }) });
+      return;
+    }
+    this.pasts.set(place, { key, items: r.items, earlier: r.earlier, later: r.later });
+    // (its newest part as at first again: the others' as they want it, this place's past view sent with it)
+    const before = this.limit;
+    this.wants.set(place, LIMIT);
+    if (this.limit !== before) this.send(true, reach ? { place, key: reach } : undefined);
+    else place.show({ ...this.shownTo(place, base), ...(reach ? { reach, reached: "here" } : {}) });
+  }
+
+  // (pane.py --slice's answer: above items before key and below after it, LIMIT_MAX at most each way)
+  private sliceNow(key: string, above: number, below: number): Record<string, any> {
+    if (!this.chatNow()) return { ok: false, message: NOT_OPEN };
+    const all = this.itemsNow();
+    const n = all.findIndex((it) => it.key === key);
+    if (n < 0) return { ok: true, key, found: false };
+    const most = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(LIMIT_MAX, Math.floor(x))) : 0);
+    const lo = Math.max(0, n - most(above)), hi = Math.min(all.length, n + most(below) + 1);
+    return { ok: true, key, found: true, items: shownItems(all.slice(lo, hi)), earlier: lo > 0, later: hi < all.length };
+  }
+}
+
+/** The read of an agent's chat a pane shows: the host's chat by its row's key, else found by the pane's chat id (a chat
+ * the Recap or a kept tile names by its id), else the key a chat of that id would have; without the agents' host
+ * (none in this window), a read that says so */
+export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string }): ChatReader {
+  if (!host) return new NoAgents();
+  const agent = place.profileDir as AcpAgentId;
+  const key = place.chatKey.startsWith("acp|") ? place.chatKey
+    : host.chats().find((c) => c.agent === agent && c.chatId === place.chatIdNow && machineKey(c.machine) === place.host)?.key
+      ?? chatKeyOf(machineOf(place.host), agent, place.chatIdNow);
+  const info = agentInfo(agent);
+  return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities });
+}
+
+// A read where there's no agents' host: each place told why there's nothing to show
+class NoAgents implements ChatReader {
+  readonly made = madeOf([]);
+  private readonly places = new Set<ReadPlace>();
+  get empty(): boolean {
+    return this.places.size === 0;
+  }
+  join(place: ReadPlace): void {
+    this.places.add(place);
+    this.placeReady(place);
+  }
+  leave(place: ReadPlace): void {
+    this.places.delete(place);
+  }
+  placeReady(place: ReadPlace): void {
+    if (place.reading && this.places.has(place)) place.show({ ok: false, message: NO_AGENTS });
+  }
+  viewChanged(): void {}
+  more = () => done;
+  later = () => done;
+  reach = () => done;
+  latest = () => done;
+  sent = () => done;
+  readWhole = () => done;
+  load = () => done;
+  loadWritten(): void {}
+  sliceOf(): Promise<Record<string, any>> {
+    return Promise.resolve({ ok: false, message: NO_AGENTS });
+  }
+  review(): ReviewAnswer {
+    return { ok: false, message: NO_AGENTS, files: [], tests: null, editedAt: null, repos: [] };
+  }
+  dispose(): void {
+    this.places.clear();
+  }
+}
+
+// pane.py's reach_limit: the limit that shows need items, doubled as Show earlier doubles it, LIMIT_MAX at most
+function reachLimit(limit: number, need: number): number {
+  let n = Math.max(limit, LIMIT);
+  while (n < need && n < LIMIT_MAX) n = Math.min(LIMIT_MAX, n * 2);
+  return n;
+}
+
+// Its context as Claude's context tag reads it: used of its window, as its row's percent (status.ts sessionOf); the
+// agent's own compacting isn't known, so it's at the window's end
+function contextOf(u: AcpChatState["usage"]): ContextLeft | null {
+  if (!u || !(u.size > 0) || !Number.isFinite(u.used) || !Number.isFinite(u.size)) return null;
+  const used = Math.min(100, Math.max(0, Math.round((u.used / u.size) * 100)));
+  return { used: u.used, window: u.size, compactAt: u.size, left: 100 - used, near: false };
+}
+
+// The model its session config option says it uses now (category "model"): that option's value
+function modelOf(st: AcpChatState): string | null {
+  const o = st.config.find((x) => x.category === "model");
+  return o && typeof o.value === "string" ? o.value : null;
+}
+
+// Items as an answer has them: each cut (shownItem), their changes DIFF_BUDGET lines in all, the newest whole, an older
+// one its first DIFF_GLIMPSE lines and how many more (pane.py within_budget)
+function shownItems(items: PaneItem[]): PaneItem[] {
+  const out = items.map(shownItem);
+  let left = DIFF_BUDGET;
+  for (let i = out.length - 1; i >= 0; i--) {
+    const diff = out[i].diff;
+    if (!diff?.length) continue;
+    if (diff.length > left) {
+      const keep = Math.min(diff.length, Math.max(left, DIFF_GLIMPSE));
+      let more = 0;
+      for (let j = keep; j < diff.length; j++) if (!diff[j].startsWith("@@")) more++;
+      out[i] = { ...out[i], diff: more ? [...diff.slice(0, keep), `… (${more} more lines)`] : diff.slice(0, keep) };
+    }
+    left = Math.max(0, left - diff.length);
+  }
+  return out;
+}
+
+// An item cut as pane.py cuts Claude's: a message's, a reply's or a note's words at TEXT_CHARS; a step's title, input
+// and output at DETAIL_LINES lines and DETAIL_CHARS, its change at EDIT_DIFF_LINES lines (each DIFF_LINE_CHARS), its
+// files at DETAIL_LINES. One with nothing to cut: as it is (the item's lines are shared: never changed)
+function shownItem(it: PaneItem): PaneItem {
+  if (it.kind !== "tool") return it.text === undefined || it.text.length <= TEXT_CHARS ? it : { ...it, text: clip(it.text, TEXT_CHARS) };
+  const out: PaneItem = { ...it };
+  if (it.name !== undefined) out.name = clip(it.name, DETAIL_CHARS, DETAIL_LINES);
+  if (it.line !== undefined) out.line = clip(it.line, DETAIL_CHARS, DETAIL_LINES);
+  if (it.input !== undefined) out.input = clip(it.input, DETAIL_CHARS, DETAIL_LINES);
+  if (it.output !== undefined) out.output = clip(it.output, DETAIL_CHARS, DETAIL_LINES);
+  if (it.diff) out.diff = capped(it.diff);
+  if (it.locations && it.locations.length > DETAIL_LINES) out.locations = it.locations.slice(0, DETAIL_LINES);
+  return out;
+}
+
+// pane.py's clip: text cut to lines lines and chars characters, its end's spaces left out, "\n…" where it was cut;
+// one with nothing to cut as it is. Only as much of it is looked at as is kept
+function clip(text: string, chars: number, lines = Infinity): string {
+  if (text.length <= chars && lines === Infinity) return text;
+  const t = text.trimEnd();
+  let end = t.length;
+  let cut = false;
+  if (lines !== Infinity) {
+    let i = -1;
+    for (let n = 0; n < lines; n++) {
+      i = t.indexOf("\n", i + 1);
+      if (i < 0 || i > chars) break;
+    }
+    if (i >= 0 && i <= chars) {
+      end = i;
+      cut = true;
+    }
+  }
+  if (end > chars) {
+    let at = chars - 1;
+    const c = t.charCodeAt(at - 1);
+    if (c >= 0xd800 && c <= 0xdbff) at--; // (never half a character)
+    return t.slice(0, at).trimEnd() + "\n…";
+  }
+  return cut ? t.slice(0, end) + "\n…" : text;
+}
+
+// pane.py's capped: an edit's change as the chat shows it, its first EDIT_DIFF_LINES lines (each DIFF_LINE_CHARS) and
+// how many more
+function capped(lines: string[]): string[] {
+  if (lines.length <= EDIT_DIFF_LINES && lines.every((l) => l.length <= DIFF_LINE_CHARS)) return lines;
+  const shown = lines.slice(0, EDIT_DIFF_LINES).map((l) => (l.length > DIFF_LINE_CHARS ? l.slice(0, DIFF_LINE_CHARS) : l));
+  if (lines.length > EDIT_DIFF_LINES) shown.push(`… (${lines.length - EDIT_DIFF_LINES} more lines)`);
+  return shown;
+}
+
+// A file of the Review tab as pane.py gives Claude's: its name (in the chat's folder, else as the dashboard shortens a
+// path), its lines added and taken out, its first REVIEW_LINES lines (REVIEW_CHARS in all, each DIFF_LINE_CHARS) and
+// how many more; what the chat made, new. An agent keeps no backup: no earlier version to say, nothing binary
+function reviewFile(f: { path: string; diff: string[]; created?: true }, cwd: string, home: string | null): ReviewFile {
+  let added = 0, removed = 0, size = 0, more = 0;
+  const diff: string[] = [];
+  for (const l of f.diff) {
+    if (l.startsWith("+")) added++;
+    else if (l.startsWith("-")) removed++;
+    if (diff.length >= REVIEW_LINES || size > REVIEW_CHARS) {
+      more++;
+      continue;
+    }
+    diff.push(l.length > DIFF_LINE_CHARS ? l.slice(0, DIFF_LINE_CHARS) : l);
+    size += diff[diff.length - 1].length;
+  }
+  if (more) diff.push(`… (${more} more lines)`);
+  const dir = cwd.endsWith("/") ? cwd : `${cwd}/`;
+  const label = cwd && f.path.startsWith(dir) ? f.path.slice(dir.length) : shortPath(f.path, home);
+  return { label, path: f.path, added, removed, diff, created: !!f.created, deleted: false, binary: false, unknown: false };
+}

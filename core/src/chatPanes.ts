@@ -19,7 +19,10 @@ import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
 import { ChatFinder } from "./chatFind";
-import { ChatRead, type ReadPlace } from "./chatRead";
+import { ChatRead } from "./chatRead";
+import type { ChatReader, ReadPlace } from "./chatReader";
+import { isAcp, type AgentId } from "./agents";
+import type { AcpHost } from "./agents/acp/host";
 import type { Backend } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
 import { wordsFor } from "./clientWords";
@@ -59,6 +62,11 @@ const PICTURE_FILTERS = { Pictures: ["png", "jpg", "jpeg", "webp", "gif"] };
 // Suggest replies (talpyDen.suggestReplies): off, nothing is read or worked out for them
 function suggests(host: HostServices): boolean {
   return host.settings.get<unknown>("suggestReplies", true) !== false;
+}
+
+// The read of another agent's chat, loaded as the first one opens (a Claude-only window never loads the agents' code)
+function acpRead(): typeof import("./agents/acp/read") {
+  return require("./agents/acp/read") as typeof import("./agents/acp/read");
 }
 
 // A change side by side (talpyDen.diffSideBySide), where the page is wide enough
@@ -119,8 +127,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // ... -> its tile of the app's chat area: a pane per place, so a chat can be in its own window and in a tile
   // at once, each told what it does, each its own surface (its page a tile's: ChatPage.tile)
   private tiles = new Map<string, Pane>();
-  // ... and their chats' conversations, each read once for its panes (chatRead.ts), by "<host>|<chat id>"
-  private reads = new Map<string, ChatRead>();
+  // ... and their chats' conversations, each read once for its panes, by "<host>|<chat id>": Claude's from pane.py
+  // (chatRead.ts), another agent's from the agents' host (agents/acp/read.ts), by "<host>|<its profile>|<chat id>"
+  private reads = new Map<string, ChatReader>();
+  // The agents' host (session.ts: SessionOptions.agents), made as an agent's chat opens; none where there's none
+  agents?: () => AcpHost | undefined;
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -160,13 +171,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // A pane's chat's read (its other pane's, if that has one: once for both), the one it had left
-  readFor(pane: Pane, was?: ChatRead): ChatRead {
-    const key = `${pane.host}|${pane.chatIdNow}`;
+  readFor(pane: Pane, was?: ChatReader): ChatReader {
+    const acp = isAcp(pane.profileDir as AgentId);
+    const key = acp ? `${pane.host}|${pane.profileDir}|${pane.chatIdNow}` : `${pane.host}|${pane.chatIdNow}`;
     let read = this.reads.get(key);
     if (read === was && read) return read;
     if (was) this.leaveRead(pane, was);
     if (!read) {
-      read = new ChatRead(pane.host, pane.chatIdNow, {
+      read = acp ? acpRead().acpReadOf(this.agents?.(), pane) : new ChatRead(pane.host, pane.chatIdNow, {
         backend: this.backend, dash: this.dash, suggest: () => suggests(this.host), configDirArgs: () => this.settings.configDirArgs(),
       });
       this.reads.set(key, read);
@@ -176,7 +188,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // A pane left its chat's read (closed, or its chat moved to a new id): the read ends with its last pane
-  leaveRead(pane: ReadPlace, read: ChatRead): void {
+  leaveRead(pane: ReadPlace, read: ChatReader): void {
     read.leave(pane);
     if (!read.empty) return;
     read.dispose();
@@ -884,7 +896,7 @@ class Pane implements Disposable, ReadPlace {
   private chatId: string;
   private chat: ChatRef;
   // (its chat's conversation, read for every pane of it: its window's, its tile's; chatRead.ts)
-  private read: ChatRead;
+  private read: ChatReader;
   private disposables: Disposable[] = [];
   private closed = new Emitter<void>();
   readonly onClosed = this.closed.event;
@@ -1260,6 +1272,11 @@ class Pane implements Disposable, ReadPlace {
     return this.chatId;
   }
 
+  // (its row's key: another agent's chat is read by it from the agents' host)
+  get chatKey(): string {
+    return this.chat.key;
+  }
+
   // What the dashboard lists of it while it's open (ViewState.open): its chat now, as it knows it; none for a new chat
   // that hasn't started (nothing to list yet), nor for one that started here till a check lists its row
   get openChat(): OpenChat | null {
@@ -1409,6 +1426,8 @@ class Pane implements Disposable, ReadPlace {
   private aheadFor: number | null = null; // (the last edit compared ahead for: once for each, even if it failed)
 
   private async loadReview(again = false): Promise<void> {
+    const own = this.read.review?.(); // (another agent's chat: its changes, from its read)
+    if (own) return void this.post({ type: "review", answer: own.ok ? own : null, error: own.ok ? "" : String(own.message ?? "") });
     const kept = this.reviewKept;
     if (again) {
       this.reviewGen += 1;

@@ -6,6 +6,8 @@
 
 - Other coding agents (Gemini CLI, Codex, OpenCode, Goose, Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi) show on the
   dashboard with their chats, on this computer, SSH hosts and containers.
+- Talpy Chat shows another agent's chat: its messages, steps and changes, what it asks, its context left, and its
+  Review tab.
 
 ## 1.32.0
 

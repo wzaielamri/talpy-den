@@ -647,6 +647,28 @@ test("openPane with tile opens a kept chat no list shows by its bare id", () => 
   assert.deepEqual(opened, []);
 });
 
+// Another coding agent's chat ("acp:" and its registry id, its profile): the Recap's open and a kept tile take it as
+// its own (Talpy Chat reads it from the agents' host, never a folder of that name), exactly that and no more
+test("a coding agent's profile: the Recap's open and a kept tile take it, exactly as one is named", () => {
+  const state = demoState(NOW);
+  const { pages, calls, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
+  const opened: unknown[][] = [];
+  pages.panes = { open: (...args: unknown[]) => void opened.push(args) } as never;
+  const name = "x".repeat(80);
+  for (const profileDir of ["acp:gemini", "acp:codex-acp", "acp:pi.v2_x", `acp:${name}`])
+    receive({ type: "openWeekChat", chatId: "_g1", profileDir, name: "Fix it", cwd: "/w/app" });
+  for (const profileDir of ["acp:", `acp:${name}y`, "acp:../x", "acp:a/b", "acp:a b", "ACP:gemini", "acp:gemini\n", "x:gemini"])
+    receive({ type: "openWeekChat", chatId: "g1", profileDir, name: "Fix it", cwd: "/w/app" });
+  assert.deepEqual(calls.filter((c) => c.name === "openWeekChat").map((c) => c.args[1]), ["acp:gemini", "acp:codex-acp", "acp:pi.v2_x", `acp:${name}`]);
+  // a kept tile of one no list shows: its profile kept, its id as the agents' ids go
+  receive({ type: "openPane", chat: { sessionId: "_g1", chatId: "_g1", name: "Fix it", profileDir: "acp:gemini" }, tile: true, restore: true });
+  receive({ type: "openPane", chat: { sessionId: "_g1", name: "Fix it", profileDir: "acp:../gemini" }, tile: true, restore: true });
+  receive({ type: "openPane", chat: { sessionId: "_g1", name: "Fix it", profileDir: ".claude" }, tile: true, restore: true });
+  assert.deepEqual(opened, [
+    [{ key: "_g1", sessionId: "_g1", chatId: "_g1", profileDir: "acp:gemini", name: "Fix it" }, "chat", true, true],
+  ], "an id with \"_\" first is an agent's alone");
+});
+
 // The app's settings page's rows the core fills in (settingRows.ts): a page's settingRow reaches them in the app's
 // session only, checked first (a setting's key, an ask it has); VS Code's page never posts one, and one from it is ignored
 test("a settingRow reaches the session's rows in the app only, checked first", () => {

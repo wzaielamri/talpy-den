@@ -3,14 +3,17 @@
 //   agent's), its thinking an item of its own before it (thinking: true, key "<its reply's>/thinking"); a step →
 //   "tool"; a note → "note". Keys are the entries' ids; a step's is toolKey(its toolCallId), apart from the others
 //   whatever id the agent gave it (an ask finds its step through the state's `tools`).
-// - A step's changes are unified diff lines: per file "--- a/<path>" and "+++ b/<path>" (the path in the chat's
-//   folder; a file elsewhere by its own path), then each hunk's "@@" line (at the file's line numbers: a long
-//   change's kept part starts at its `from`) and its lines (jsdiff, CONTEXT lines around), DIFF_CUT after a change
-//   not all kept, moreChanges(n) after a step's last when it had more changes than were kept. A side over
-//   DIFF_SIDE_LINES lines shows as the whole part replaced; a change of more than DIFF_EDITS lines (too slow to
+// - A step's changes are unified diff lines as Claude's edits have theirs (no "---"/"+++" lines, which the chat's diff
+//   draws as a line taken out and one added): each hunk's "@@" line (at the file's line numbers: a long change's kept
+//   part starts at its `from`) and its lines (jsdiff, CONTEXT lines around), DIFF_CUT after a change not all kept,
+//   moreChanges(n) after a step's last when it had more changes than were kept. A step that changes several files
+//   names each before its lines (fileLine: the path in the chat's folder, a file elsewhere by its own path). A side
+//   over DIFF_SIDE_LINES lines shows as the whole part replaced; a change of more than DIFF_EDITS lines (too slow to
 //   compare: jsdiff's time grows with their square) as what differs replaced, CONTEXT alike lines around it. jsdiff's
 //   "\ No newline at end of file" shows only where the two sides end differently (an agent's change is often a
-//   snippet without a last newline: then it would only clutter).
+//   snippet without a last newline: then it would only clutter), as NO_NEWLINE.
+// - Notes in the lines (DIFF_CUT, moreChanges, NO_NEWLINE, a file's name) are lines that start with none of a diff's
+//   marks, as Claude's "… (12 more lines)": the chat's diff (codeview.mjs diffRows) draws each as a note.
 // - Each step's lines and input text are made once: kept per diffs list and per input, which the reducer replaces,
 //   never changes. The lines are shared between calls: read only.
 
@@ -24,13 +27,14 @@ export { toolKey };
 export const INPUT_CHARS = 2048; // of a step's input, as JSON
 export const DIFF_SIDE_LINES = 5000;
 export const DIFF_EDITS = 500;
-export const DIFF_CUT = "\\ … (cut)"; // (codeview.mjs draws a line it doesn't know as a note)
-const NO_NEWLINE = "\\ No newline at end of file";
+export const DIFF_CUT = "… (cut)"; // (codeview.mjs draws a line it doesn't know as a note)
+export const NO_NEWLINE = "No newline at end of file";
+const JSDIFF_NO_NEWLINE = "\\ No newline at end of file";
 
 /** The note after a step's changes, or a chat's, when there were more changes than were kept (a file changed in two
  * steps counts twice) */
 export function moreChanges(n: number): string {
-  return `\\ … and ${n} more ${n === 1 ? "change" : "changes"} not shown`;
+  return `… and ${n} more ${n === 1 ? "change" : "changes"} not shown`;
 }
 
 const STATUS = { pending: "open", in_progress: "open", completed: "ok", failed: "error" } as const;
@@ -66,29 +70,41 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
  * lines only, as the Review tab reads them. A step whose old text is the file's text so far goes on from it, so a
  * file's whole texts give one change, from its first old text (nothing, for a new file) to its last new text; any
  * other change (a snippet, a long change's part) shows as its own hunks, in turn. A file back as it was isn't listed.
- * Changes past a step's MAX_LIST, not kept, are counted last: path "", and moreChanges(n) its one line. */
-export function reviewOf(s: AcpChatState): { path: string; diff: string[] }[] {
-  const files = new Map<string, { was: string; now: string; from: number; cut: boolean; whole: boolean }[]>();
-  let more = 0;
+ * created: the chat made it (its first change has no old text). Changes past a step's MAX_LIST, not kept, are counted
+ * under the last file of that step (moreChanges(n), the last line of its lines; that file back as it was: under the
+ * last file listed), never as a file of their own: the Review tab lists files by their paths. */
+export function reviewOf(s: AcpChatState): { path: string; diff: string[]; created?: true }[] {
+  const files = new Map<string, { created: boolean; parts: { was: string; now: string; from: number; cut: boolean; whole: boolean }[] }>();
+  const more = new Map<string, number>(); // by the path of its step's last file
   for (const e of s.entries) {
     const t = e.kind === "tool" ? s.tools.get(e.id) : undefined;
     if (t?.status !== "completed") continue;
-    more += t.moreDiffs ?? 0;
     for (const d of t.diffs) {
-      let parts = files.get(d.path);
-      if (!parts) files.set(d.path, (parts = []));
+      let file = files.get(d.path);
+      if (!file) files.set(d.path, (file = { created: d.oldText === null, parts: [] }));
+      const parts = file.parts;
       const whole = d.from === undefined && !d.cut;
       const last = parts[parts.length - 1];
       if (whole && last?.whole && d.oldText === last.now) last.now = d.newText;
       else parts.push({ was: d.oldText ?? "", now: d.newText, from: d.from ?? 0, cut: !!d.cut, whole });
     }
+    if (t.moreDiffs) {
+      const at = t.diffs[t.diffs.length - 1]?.path ?? "";
+      more.set(at, (more.get(at) ?? 0) + t.moreDiffs);
+    }
   }
-  const out: { path: string; diff: string[] }[] = [];
-  for (const [path, parts] of files) {
-    const diff = parts.flatMap((p) => changeLines(path, p.was, p.now, p.from, p.cut));
-    if (diff.length) out.push({ path, diff });
+  const out: { path: string; diff: string[]; created?: true }[] = [];
+  for (const [path, file] of files) {
+    const diff = file.parts.flatMap((p) => changeLines(path, p.was, p.now, p.from, p.cut));
+    if (diff.length) out.push(file.created ? { path, diff, created: true } : { path, diff });
   }
-  if (more) out.push({ path: "", diff: [moreChanges(more)] });
+  let unlisted = 0;
+  for (const [path, n] of more) {
+    const under = out.find((f) => f.path === path);
+    if (under) under.diff.push(moreChanges(n));
+    else unlisted += n;
+  }
+  if (unlisted && out.length) out[out.length - 1].diff.push(moreChanges(unlisted));
   return out;
 }
 
@@ -118,29 +134,27 @@ function inputText(input: unknown): string {
   return text;
 }
 
-/** A step's changes as its item shows them: each file's headers and its lines (a file the same as it was: none), and
- * how many more changes it had (kept per diffs list: its count of more comes with it, in the same update). Shared
- * between calls: read only */
+/** A step's changes as its item shows them: each file's lines (a file the same as it was: none), each named first
+ * when it changes several (fileLine), and how many more changes it had (kept per diffs list: its count of more comes
+ * with it, in the same update). Shared between calls: read only */
 export function stepLines(t: AcpToolCall, cwd: string): string[] {
   let lines = STEP_LINES.get(t.diffs);
   if (!lines) {
-    lines = t.diffs.flatMap((d) => {
-      const change = changeLines(d.path, d.oldText ?? "", d.newText, d.from ?? 0, !!d.cut);
-      if (!change.length) return [];
-      const [a, b] = headsOf(d.path, cwd);
-      return [`--- ${a}`, `+++ ${b}`, ...change];
-    });
+    const changes = t.diffs.map((d) => ({ path: d.path, lines: changeLines(d.path, d.oldText ?? "", d.newText, d.from ?? 0, !!d.cut) }))
+      .filter((c) => c.lines.length);
+    lines = changes.length > 1 ? changes.flatMap((c) => [fileLine(c.path, cwd), ...c.lines]) : changes.flatMap((c) => c.lines);
     if (t.moreDiffs) lines.push(moreChanges(t.moreDiffs));
     STEP_LINES.set(t.diffs, lines);
   }
   return lines;
 }
 
-// "a/src/x.ts" for a file in the chat's folder (or a relative path); "/etc/hosts" for one elsewhere
-function headsOf(path: string, cwd: string): [string, string] {
+// A file's name, a note before its lines: its path in the chat's folder (a relative one as it came), a file elsewhere
+// by its own path; "./" first where it would read as a line of the change (taken out, added, alike, a hunk's)
+function fileLine(path: string, cwd: string): string {
   const dir = cwd.endsWith("/") ? cwd : `${cwd}/`;
-  const rel = path.startsWith(dir) ? path.slice(dir.length) : path.startsWith("/") ? null : path;
-  return rel === null ? [path, path] : [`a/${rel}`, `b/${rel}`];
+  const name = cwd && path.startsWith(dir) ? path.slice(dir.length) : path;
+  return /^(?:[-+ ]|@@)/.test(name) ? `./${name}` : name;
 }
 
 // One change's hunks, at the file's lines (from: the lines before its kept part), DIFF_CUT after when not all of it
@@ -162,7 +176,7 @@ function hunkLines(path: string, was: string, now: string, from: number): string
   const ends = was.endsWith("\n") === now.endsWith("\n"); // (both end alike: no "No newline" line)
   return patch.hunks.flatMap((h) => [
     hunkHead(h.oldStart + from, h.oldLines, h.newStart + from, h.newLines),
-    ...(ends ? h.lines.filter((l) => l !== NO_NEWLINE) : h.lines),
+    ...(ends ? h.lines.filter((l) => l !== JSDIFF_NO_NEWLINE) : h.lines.map((l) => (l === JSDIFF_NO_NEWLINE ? NO_NEWLINE : l))),
   ]);
 }
 

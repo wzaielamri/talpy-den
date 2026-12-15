@@ -31,6 +31,10 @@ export { queueContinueOf, queueGoOn } from "./chatActs";
 // copy, which its chatIdOf's ids match: a test keeps the two equal)
 export const CHAT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
 const PROFILE_DIR = /^[A-Za-z0-9._-]{1,100}$/;
+// (another coding agent's, as its rows name it: agents/acp/ids.ts profileDirOf, its agent's id; never a folder)
+const ACP_PROFILE_DIR = /^acp:[A-Za-z0-9._-]{1,80}$/;
+// (a Claude chat's id as a kept tile has it)
+const BARE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const TIP_COMMAND = /^\/[a-z][a-z-]{0,30}( [a-z0-9-]{1,30})?$/; // what a Recap tab tip suggests, e.g. "/effort xhigh"
 // (a permission change the page asked for that isn't one: "Nothing changed: …")
 const REFUSED = "that isn't something Talpy Den can change";
@@ -231,10 +235,12 @@ export class DashboardPages implements Disposable {
   // tile the layout keeps), by its bare id, as the tile keeps it (keptChat: its ids, its account's profile, its name):
   // its conversation then says whether it's there. Only an id that's one (no path in it), on this computer or a host
   // the core knows; its profile only when it's one of that machine's accounts' (else the machine's own), so a page names
-  // no folder of its own to read
+  // no folder of its own to read. Another agent's chat: its profile as its agent's id, its ids as the agents' ids go (read
+  // from the agents' host, not a folder)
   private bareTileChat(m: { chat?: unknown }): ChatRef | null {
     const ref = m.chat && typeof m.chat === "object" ? (m.chat as Record<string, unknown>) : null;
-    const isId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(v);
+    const acp = typeof ref?.profileDir === "string" && ACP_PROFILE_DIR.test(ref.profileDir);
+    const isId = (v: unknown): v is string => typeof v === "string" && (acp ? CHAT_ID : BARE_ID).test(v);
     if (!ref || !isId(ref.sessionId) || (ref.chatId !== undefined && !isId(ref.chatId)) || typeof ref.name !== "string" || typeof ref.profileDir !== "string") return null;
     if (ref.host !== undefined && typeof ref.host !== "string") return null;
     const host = ref.host || "";
@@ -244,7 +250,7 @@ export class DashboardPages implements Disposable {
     const profiles = new Set(groups.flatMap((g) => [g.chatProfile, ...g.sessions.map((s) => s.profileDir), ...(g.recent ?? []).map((r) => r.profileDir),
                                                      ...(g.starred ?? []).map((r) => r.profileDir)]));
     const id = (ref.chatId as string | undefined) || ref.sessionId;
-    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: profiles.has(ref.profileDir) ? ref.profileDir : "", name: ref.name, ...(host ? { host } : {}) };
+    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: acp || profiles.has(ref.profileDir) ? ref.profileDir : "", name: ref.name, ...(host ? { host } : {}) };
   }
 
   // One of an account's memories (or its CLAUDE.md), or of the Projects tab's
@@ -699,7 +705,8 @@ export class DashboardPages implements Disposable {
           void this.actions.shareCard(m.how, m.name, m.png);
         break;
       case "openWeekChat":
-        if (typeof m.chatId === "string" && CHAT_ID.test(m.chatId) && typeof m.profileDir === "string" && PROFILE_DIR.test(m.profileDir))
+        if (typeof m.chatId === "string" && CHAT_ID.test(m.chatId) && typeof m.profileDir === "string"
+            && (PROFILE_DIR.test(m.profileDir) || ACP_PROFILE_DIR.test(m.profileDir)))
           void this.actions.openWeekChat(m.chatId, m.profileDir, text(m.name) ?? m.chatId.slice(0, 8),
                                          typeof m.cwd === "string" && m.cwd.startsWith("/") ? m.cwd : "");
         break;

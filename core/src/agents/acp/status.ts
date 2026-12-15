@@ -67,7 +67,7 @@ function lastLine(text: string): string {
 }
 
 /** talpy_den.py's short_path: ~ for the home folder, "…/a/b" for a longer path (home: none on another machine) */
-function shortPath(path: string, home: string | null): string {
+export function shortPath(path: string, home: string | null): string {
   if (!path) return "";
   let p = path;
   if (home && p === home) return "~";
@@ -101,7 +101,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     agentName: info.name,
     agentIcon: info.icon,
     pid: null,
-    name: rowText(st.title) || youFirst(st) || rowText(basename(st.cwd)) || c.chatId.slice(0, 8),
+    name: nameOf(c),
     cwd: st.cwd,
     cwdShort: shortPath(st.cwd, homeOf(machine)),
     profile: info.name,
@@ -125,6 +125,13 @@ export function sessionOf(c: AcpChatView, now: number): Session {
 }
 
 type State = AcpChatView["state"];
+
+/** A chat's name, as its row and Talpy Chat say it: the agent's title, else your first message's first line, else its
+ * folder's name, else the start of its id; one line (rowText) */
+export function nameOf(c: Pick<AcpChatView, "state" | "chatId">): string {
+  const st = c.state;
+  return rowText(st.title) || youFirst(st) || rowText(basename(st.cwd)) || c.chatId.slice(0, 8);
+}
 
 // Your first message's first line (a chat's name till the agent gives it a title)
 function youFirst(st: State): string {

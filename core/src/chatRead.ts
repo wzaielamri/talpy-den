@@ -28,6 +28,7 @@
 //   turn beginning or ending (the dashboard's state).
 
 import type { Backend } from "./agents/claudeCode/backend";
+import type { ChatReader, ReadPlace } from "./chatReader";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import { findPaneRow } from "./shared/model";
@@ -41,19 +42,11 @@ export const PAST_PAGE = 500; // (Show earlier, Show later in the past view: thi
 // A place's past view: the items around key (above it, below it), and whether the chat has more before and after
 interface Past { key: string; items: Record<string, any>[]; earlier: boolean; later: boolean }
 
-// A place that shows the chat (a Pane: its window's, its tile's)
-export interface ReadPlace {
-  readonly visible: boolean; // (its surface shows it, and it isn't closed)
-  readonly reading: boolean; // (its page listens, and it has a chat to read: not a new one that hasn't started)
-  readonly profileDir: string;
-  readonly startedAt: number; // (a new chat it started: its transcript may not be there for a moment)
-  show(answer: Record<string, any>): void; // the conversation, to its page
-  away(away: unknown): void; // what the chat did meanwhile, to its page
-}
+export type { ReadPlace };
 
 // (what a reach's answer says of where to go: its asker's alone)
 const REACHED = ["reach", "reached"];
-const withoutReach = (answer: Record<string, any>) => Object.fromEntries(Object.entries(answer).filter(([k]) => !REACHED.includes(k)));
+export const withoutReach = (answer: Record<string, any>) => Object.fromEntries(Object.entries(answer).filter(([k]) => !REACHED.includes(k)));
 
 // What a read needs of its window: pane.py, the dashboard (its state, an SSH host's watcher, live mode), whether
 // replies are suggested (--suggest), this computer's extra Claude folders
@@ -64,7 +57,7 @@ export interface ReadDeps {
   configDirArgs(): string[];
 }
 
-export class ChatRead implements Disposable {
+export class ChatRead implements ChatReader {
   chaseUntil = 0; // (an SSH host's chat you sent something: read every second till it shows)
   // (an SSH host's chat its host's watcher says was written there: read at most once per gap, 5 s or twice the last
   // read, and the last change of a burst too; loadWritten)
