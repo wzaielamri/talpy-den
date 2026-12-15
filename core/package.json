@@ -12,5 +12,9 @@
     "@types/node": "^20.19.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "zod": "4.6.7"
   }
 }

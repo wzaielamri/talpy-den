@@ -1,5 +1,6 @@
 // Builds the core. --tests bundles test/*.test.ts into out/test for `node --test`, and the core as a process
-// (src/service/main.ts) beside them as out/test/talpy-den-core.js, which the service's tests run; --service
+// (src/service/main.ts) beside them as out/test/talpy-den-core.js, which the service's tests run, and the fake coding
+// agent (test/support/fakeAcpAgent.ts) as out/test/fake-acp-agent.js, which the ACP tests run; --service
 // bundles that process alone as dist/talpy-den-core.js, what install.sh installs. Either puts the Python backend
 // (package/contents/code/*.py, never a __pycache__) in code/ beside the core's bundle: the core finds it there
 // (service/main.ts: __dirname/code); and Talpy's poses for the app's desktop notifications
@@ -68,6 +69,8 @@ if (tests) {
     entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
     outdir: "out/test",
   });
+  // The fake coding agent the ACP tests run (node out/test/fake-acp-agent.js)
+  await esbuild.build({ ...common, define: buildDefine("test"), entryPoints: { "fake-acp-agent": "test/support/fakeAcpAgent.ts" }, outdir: "out/test" });
   await buildCore("out/test", "test");
 }
 

@@ -45,9 +45,17 @@ function takesPdeathsig(setpriv: string): boolean {
 // The monitor's command line for watched (gdbus's arguments: "monitor", …): under setpriv --pdeathsig TERM when it can,
 // else gdbus itself
 export function gdbusMonitorCommand(gdbus: string, searchPath: string, watched: string[]): string[] {
+  return underPdeathsig([gdbus, ...watched], searchPath);
+}
+
+// argv under setpriv --pdeathsig TERM (its command by the path searchPath finds it at), so it ends with this process
+// even when that's killed, when setpriv and the command are on searchPath (or the command is named by a path) and that
+// setpriv takes it; else argv itself (the coding agents' processes run so too: agents/acp/process.ts)
+export function underPdeathsig(argv: string[], searchPath: string): string[] {
+  const [command, ...args] = argv;
   const setpriv = onPath("setpriv", searchPath);
-  const found = gdbus.includes("/") ? gdbus : onPath(gdbus, searchPath);
-  return setpriv && found && takesPdeathsig(setpriv) ? [setpriv, "--pdeathsig", "TERM", found, ...watched] : [gdbus, ...watched];
+  const found = command.includes("/") ? command : onPath(command, searchPath);
+  return setpriv && found && takesPdeathsig(setpriv) ? [setpriv, "--pdeathsig", "TERM", found, ...args] : argv;
 }
 
 export interface MonitorFollower {
