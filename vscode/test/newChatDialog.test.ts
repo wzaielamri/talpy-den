@@ -225,6 +225,13 @@ test("a newer form: what's picked stays, unless it can't start and the form name
   const a = accountOf(none, s);
   assert.deepEqual([s.agent, a.label, a.folders, a.places, startProblem(none, s)], [0, "", [], [], NO_CLAUDE]);
   assert.equal(followForm(none, s), s, "nothing found yet");
+  // machines still checked, an agent listed that can't start yet: Claude's menu row keeps its own short why, the
+  // check is said under Start alone
+  const lab = "Checking lab for other coding agents…";
+  const looking = form({ accounts: [], agents: [claudeAgent(NO_CLAUDE), agents[3]], checking: lab });
+  const at = initialState(looking);
+  assert.deepEqual([agentChoices(looking, at).map((c) => [c.name, c.problem]), startProblem(looking, at)],
+    [[["Claude", NO_CLAUDE], ["goose", "Not installed on this computer"]], `${NO_CLAUDE}. ${lab}`]);
   const found = form({ accounts: [], agents: [claudeAgent(NO_CLAUDE), agents[1], agents[2]], agent: 1 });
   const moved = followForm(found, s);
   assert.deepEqual([moved.agent, accountOf(found, moved), startProblem(found, moved)], [1, agentHere, ""]);

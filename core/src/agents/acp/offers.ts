@@ -108,17 +108,30 @@ export class AgentSearch {
     return offers.some((o) => o.looking) ? "looking" : "missing";
   }
 
-  // Why the agent can start nowhere, in a sentence: where it isn't installed, which machines didn't answer
-  missingText(agent: AcpAgentId): string {
+  // Why the agent can start nowhere (on: on that machine), in a sentence: where it isn't installed, which machines
+  // didn't answer
+  missingText(agent: AcpAgentId, on?: string): string {
     const k = this.known.find((x) => x.agent === agent);
     const name = this.nameOf(agent);
     if (!k) return `Talpy Den doesn't know ${name}.`;
-    const notThere = this.machines.filter((m) => this.answers.get(m)?.every((f) => f.agentId !== k.a.id));
-    const silent = this.machines.filter((m) => this.answers.get(m) === null);
-    const places = notThere.map((m) => (m ? hostWhere(m) : "on this computer"));
-    const quiet = silent.map((m) => (m ? hostLabel(m) : "This computer"));
+    return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, `${name} wasn't found`);
+  }
+
+  // No agent offered at all (none added, none of the featured ones found): where none was found, in a sentence
+  noneFoundText(): string {
+    return this.notFound(this.machines, () => true, "No other coding agent was found", "No other coding agent was found");
+  }
+
+  // "<missing> on this computer or on lab." (each machine that answered without it), then which didn't answer
+  private notFound(machines: readonly string[], without: (found: Found[]) => boolean, missing: string, none: string): string {
+    const answered = machines.filter((m) => {
+      const found = this.answers.get(m);
+      return !!found && without(found);
+    });
+    const places = answered.map((m) => (m ? hostWhere(m) : "on this computer"));
+    const quiet = machines.filter((m) => this.answers.get(m) === null).map((m) => (m ? hostLabel(m) : "This computer"));
     const says = quiet.length ? ` ${listed(quiet, "and")} didn't answer.` : "";
-    return places.length ? `${name} isn't installed ${listed(places, "or")}.${says}` : `${name} wasn't found:${says}`;
+    return places.length ? `${missing} ${listed(places, "or")}.${says}` : says ? `${none}:${says}` : `${none}.`;
   }
 
   // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there (missingText's

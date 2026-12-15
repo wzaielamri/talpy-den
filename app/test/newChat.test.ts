@@ -201,14 +201,18 @@ test("agents found while it's open: the Agent menu comes, the task typed and the
   assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["Claude", "Gemini CLI", "goose", "Qwen Code"]);
 });
 
-// No Claude account: Claude greyed, why under Start, nothing else to pick yet (the task's hint names no one); an agent
-// found (a newer form naming it) takes its place, the task typed kept; nothing to start once all answered (a newer form,
-// over): it closes as Cancel does, the task typed in its answer
+// No Claude account: Claude greyed, why under Start (with the machines still checked, once a form names them), nothing
+// else to pick yet (the task's hint names no one); an agent found (a newer form naming it) takes its place, the task
+// typed kept; nothing to start once all answered (a newer form, over): it closes as Cancel does, the task typed in its
+// answer
 test("no Claude account: it opens all the same, Claude greyed with why; an agent found moves it there; none: it closes", skip, async () => {
   await load("claude=0");
   assert.deepEqual([await page.locator('[data-menu="agent"]').count(), await page.locator(".nc-fields").isVisible(), await page.locator(".nc-start").isDisabled(),
     await page.locator(".nc-why").textContent(), await page.locator(".nc-task").getAttribute("placeholder")],
-    [0, false, true, "No Claude Code account found yet", "What should it do? (optional)"]);
+    [0, false, true, "No Claude Code account found yet", "What should the agent do? (optional)"]);
+  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&checking=1"));
+  await page.locator(".nc-why", { hasText: "Checking" }).waitFor();
+  assert.equal(await page.locator(".nc-why").textContent(), "No Claude Code account found yet. Checking gpu-lab for other coding agents…", "machines still checked: said under Start");
   await page.locator(".nc-task").fill("Fix the flaky test");
   await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&agents=1&agent=1"));
   await page.locator('[data-menu="agent"]').waitFor();

@@ -68,12 +68,6 @@ const offersCode = () => (offers ??= require("./acp/offers") as typeof import(".
 // The Agent step's words for how an agent stands
 const STATE_WORDS: Record<AgentState, string> = { ready: "", signIn: "sign in first", looking: "checking…", missing: "not installed" };
 
-// No Claude account, and no agent can start anywhere: NO_ACCOUNT, then each agent offered, why not (missingText)
-function nothingText(search: AgentSearch): string {
-  const agents = [...new Set(search.offers().map((o) => o.agent))];
-  return [NO_ACCOUNT, ...agents.map((a) => search.missingText(a))].join(" ");
-}
-
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
 
@@ -136,9 +130,16 @@ export class AgentChats {
     }
   }
 
-  // No Claude account, and no agent can start anywhere: why (nothingText)
-  nothing(search: AgentSearch): null {
-    this.p.fail(nothingText(search));
+  // No Claude account, and no agent can start anywhere: why. NO_ACCOUNT, then each agent offered, why not
+  // (missingText), or that none was found (noneFoundText); from an agent's group (its +): that agent's why not on its
+  // machine alone, as VS Code's + says it
+  nothing(search: AgentSearch, group?: { agent: AcpAgentId; host: string }): null {
+    if (group) {
+      void this.p.host.message("info", noLinks(search.missingText(group.agent, group.host)));
+      return null;
+    }
+    const agents = [...new Set(search.offers().map((o) => o.agent))];
+    this.p.fail([NO_ACCOUNT, ...(agents.length ? agents.map((a) => search.missingText(a)) : [search.noneFoundText()])].join(" "));
     return null;
   }
 
@@ -306,7 +307,7 @@ export class AgentChats {
   async dialog(search: AgentSearch, claude: boolean, form: Omit<NewChatForm, "agents" | "agent">, group?: { agent: AcpAgentId; host: string }): Promise<DialogAgents | undefined> {
     await search.heard("", this.p.lookMs());
     if (this.p.disposed()) return undefined;
-    if (!claude && search.nothingToPick) return void this.nothing(search);
+    if (!claude && search.nothingToPick) return void this.nothing(search, group);
     return new DialogAgents(this, search, claude, form, group);
   }
 
@@ -411,9 +412,9 @@ export class AgentChats {
 // The New chat dialog's agents while it's open: its form (last: Claude's choices as given, the agents as found now),
 // told again as each machine answers (onDidChange: the page keeps what's picked; with no Claude account, it moves to
 // the first that can start once there is one), and its answer checked against the last form told. With no Claude
-// account, Claude's why says which machines are still checked while none can start; once every one answered with
-// none (over), the form says so and the page closes as Cancel does: why is said then (sayNothing), as it would have
-// been had they answered before it opened
+// account, the form names the machines still checked while none can start (checking: under Start, Claude's own row
+// keeps its short why); once every one answered with none (over), the form says so and the page closes as Cancel
+// does: why is said then (sayNothing), as it would have been had they answered before it opened
 export class DialogAgents implements NewChatForms {
   last: NewChatForm;
   private offers: AgentOffer[];
@@ -444,7 +445,7 @@ export class DialogAgents implements NewChatForms {
 
   // Why nothing could start (as New Chat… says it when that's known as it opens)
   sayNothing(): void {
-    this.chats.nothing(this.search);
+    this.chats.nothing(this.search, this.group);
   }
 
   // An agent's answer (answerOf's): its chat, or its Sign In…
@@ -459,23 +460,23 @@ export class DialogAgents implements NewChatForms {
   }
 
   // (Claude first: agents' entries are offers' places + 1)
-  private formOf(base: Omit<NewChatForm, "agents" | "agent" | "over">): NewChatForm {
+  private formOf(base: Omit<NewChatForm, "agents" | "agent" | "over" | "checking">): NewChatForm {
     const entries = this.offers.map((o) => this.chats.entryOf(o));
     const over = !this.claude && this.search.nothingToPick;
     const checking = !this.claude && !entries.some(startable) ? this.search.checkingText() : "";
-    const why = this.claude ? "" : over ? nothingText(this.search) : checking ? `${NO_CLAUDE}. ${checking}` : NO_CLAUDE;
-    const agents = [claudeAgent(why), ...entries];
+    const agents = [claudeAgent(this.claude ? "" : NO_CLAUDE), ...entries];
     const g = this.group;
     const at = g ? Math.max(this.offers.findIndex((o) => o.agent === g.agent && o.machine === g.host), this.offers.findIndex((o) => o.agent === g.agent))
       : this.claude ? -1 : entries.findIndex(startable);
-    const { agent: _, over: __, ...rest } = base as NewChatForm;
-    return { ...rest, agents, ...(at >= 0 ? { agent: at + 1 } : {}), ...(over ? { over } : {}) };
+    const { agent: _, over: __, checking: ___, ...rest } = base as NewChatForm;
+    return { ...rest, agents, ...(at >= 0 ? { agent: at + 1 } : {}), ...(over ? { over } : {}), ...(checking ? { checking } : {}) };
   }
 
   private retell(): void {
     this.offers = this.search.offers();
     const form = this.formOf(this.last);
-    if (JSON.stringify(form.agents) === JSON.stringify(this.last.agents) && form.agent === this.last.agent && form.over === this.last.over) return; // (nothing new)
+    const told = (f: NewChatForm) => JSON.stringify([f.agents, f.agent, f.over, f.checking]);
+    if (told(form) === told(this.last)) return; // (nothing new to show)
     this.last = form;
     this.later.fire(form);
   }

@@ -68,15 +68,16 @@ export function agentOf(form: NewChatForm, s: NewChatState): NewChatAgent | null
 }
 
 // The account it starts on: Claude's picked, or the agent's machine; Claude with none (none found yet): nothing to
-// start on, Claude's why
+// start on, Claude's why (and the machines still checked, the form's checking)
 export function accountOf(form: NewChatForm, s: NewChatState): NewChatAccount {
   return agentOf(form, s)?.account ?? form.accounts[s.account] ?? form.accounts[0] ?? noAccount(form);
 }
 
 function noAccount(form: NewChatForm): NewChatAccount {
+  const why = form.agents[0]?.why || WORDS.noPlace;
   return {
     label: "", where: "", machine: "", folders: [], home: null, other: "choose", homeDir: "", otherTalpy: "", otherBackground: false,
-    places: [], off: [], blocked: form.agents[0]?.why || WORDS.noPlace, needsTask: "", limit: "", later: false,
+    places: [], off: [], blocked: form.checking ? `${why}. ${form.checking}` : why, needsTask: "", limit: "", later: false,
   };
 }
 

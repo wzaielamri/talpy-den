@@ -92,6 +92,7 @@ export interface NewChatForm {
   agents: NewChatAgent[]; // Claude first, then each other agent offered on each machine (none: Claude alone)
   agent?: number; // the agent and machine it opens on, of agents (none: Claude, on account)
   over?: boolean; // nothing can start (no Claude account, no agent anywhere), every machine answered: the page closes as Cancel does
+  checking?: string; // no Claude account and no agent that can start yet: the machines still checked for one, a sentence (under Start)
   fixed: boolean; // the account can't change (a plan's: Claude's)
   place: NewChatPlace; // where it opens, as last time
   model: string; effort: string; mode: string; // new chats' defaults (the newChatModel, newChatEffort and newChatMode settings)

@@ -1481,7 +1481,7 @@ export class Actions {
       title: plan ? `Carry out “${plan.title}”` : "New chat",
       plan: !!plan,
       task: task ?? (plan ? "" : this.unsentTask),
-      taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : groups.length ? "What should Claude do? (optional)" : "What should it do? (optional)",
+      taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : groups.length ? "What should Claude do? (optional)" : "What should the agent do? (optional)",
       accounts: offers.map((o) => this.dialogAccount(o)),
       account: Math.max(0, shown.indexOf(opened)),
       fixed: !!plan && !!given,
