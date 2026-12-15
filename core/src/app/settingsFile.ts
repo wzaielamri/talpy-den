@@ -1,6 +1,7 @@
 // The app's settings ($XDG_CONFIG_HOME/talpy-den/settings.json): HostSettings over one JSON file, the schema's keys
-// as VS Code names them. A value that isn't one its setting takes reads as the default; a file that isn't JSON is
-// left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the
+// as VS Code names them. A value that isn't one its setting takes reads as the default, but a list of objects (Model
+// servers) keeps the items it takes, the others said in the log by count (schema.ts itemsTaken); a file that isn't
+// JSON is left alone (broken says why) and nothing writes over it. A change by another program is noticed by watching the
 // folder. onDidChange tells the keys whose value changed; onDidChangeFile, each change of what the file says (a key
 // set or unset, a value, the file broken or fixed), also one that changes no value. Of other sections' keys it answers the
 // desktop's fonts once it's given them (useDesktopFonts: Talpy Chat's Terminal font and Interface font), others their
@@ -11,7 +12,7 @@ import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { HostSettings, SettingScope } from "../host";
 import type { DesktopFontKey, DesktopFonts } from "../platform/linux/fonts";
-import { type AppDesktop, defaultFor, problemWith, SETTINGS, type SettingClient, specIn, specOf } from "./schema";
+import { type AppDesktop, defaultFor, itemsTaken, problemWith, SETTINGS, type SettingClient, specIn, specOf } from "./schema";
 import { xdgDir } from "../settings";
 import { readObjectFile, updateObjectFile } from "./stateFile";
 
@@ -46,6 +47,7 @@ export class SettingsFile implements HostSettings, Disposable {
   private readonly changed = new Emitter<string[]>();
   private readonly fileChanged = new Emitter<void>();
   private said = ""; // (what the file said, as last told: its values and why it can't be read)
+  private leftOut = ""; // (the list items left out, as last said in the log)
   private watcher: fs.FSWatcher | undefined;
   private timer: NodeJS.Timeout | undefined;
   private fonts: DesktopFontSource | undefined; // (the desktop's, once taken: useDesktopFonts)
@@ -176,6 +178,8 @@ export class SettingsFile implements HostSettings, Disposable {
     if (!known) return set;
     const spec = specIn(known, this.desktop);
     if (spec.system) return defaultFor(spec, this.client);
+    const taken = itemsTaken(spec, set);
+    if (taken) return taken.items;
     return set !== undefined && problemWith(spec, set) === null ? set : defaultFor(spec, this.client);
   }
 
@@ -227,5 +231,13 @@ export class SettingsFile implements HostSettings, Disposable {
 
   private report(was: string | null): void {
     if (this.problem !== null && this.problem !== was) this.log(`settings: ${this.problem}; defaults are used and nothing is written to it`);
+    // (a list of objects' items it doesn't take: its key and how many, never what they hold, once for each change)
+    const leftOut = this.problem !== null ? [] : SETTINGS.flatMap((spec) => {
+      const dropped = itemsTaken(spec, this.values[spec.key])?.dropped ?? 0;
+      return dropped ? [`${spec.key}: ${dropped} item${dropped === 1 ? "" : "s"} it doesn't take ${dropped === 1 ? "is" : "are"} left out`] : [];
+    });
+    const said = leftOut.join("; ");
+    if (said && said !== this.leftOut) this.log(`settings: ${said}`);
+    this.leftOut = said;
   }
 }

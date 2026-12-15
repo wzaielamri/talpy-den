@@ -55,6 +55,18 @@ test("checkUrl: a pasted /models or /chat/completions is taken off; the root is 
   assert.deepEqual(checkUrl("https://llm.example.org/mymodels"), { ok: true, url: "https://llm.example.org/mymodels" });
 });
 
+test("checkUrl: endpoints pasted twice are all taken off, so what it keeps it keeps as it is", () => {
+  assert.deepEqual(checkUrl("https://llm.example.org/v1/models/models"), { ok: true, url: "https://llm.example.org/v1" });
+  assert.deepEqual(checkUrl("https://llm.example.org/v1/chat/completions/models/"), { ok: true, url: "https://llm.example.org/v1" });
+  for (const x of ["https://llm.example.org", "https://llm.example.org/", "https://LLM.example.org:443/v1//models//", "https://llm.example.org/v1/models/models",
+    "https://llm.example.org/models/chat/completions", "https://llm.example.org/api/openai/chat/completions", "https://llm.example.org//v1",
+    "http://127.0.0.1:8080/v1/", "http://[::1]:1234/models", "http://localhost:11434", "https://llm.example.org/mymodels/models"]) {
+    const once = checkUrl(x);
+    assert.ok(once.ok, x);
+    assert.deepEqual(checkUrl(once.url), once, `${x}: ${once.url} kept as it is`);
+  }
+});
+
 test("checkUrl: no address, another scheme, a key in it or a ? or # part is refused, and the key never said", () => {
   for (const bad of ["", "   ", "llm.example.org", "ftp://llm.example.org", "file:///v1", "javascript:alert(1)"]) {
     const r = checkUrl(bad);
@@ -116,6 +128,12 @@ test("listModels: an address that isn't as checkUrl keeps it gets nothing, the k
     assert.ok(!(r as { message: string }).message.includes(KEY));
   }
   assert.deepEqual(asked, [], "nothing fetched");
+});
+
+test("listModels: a model id with an invisible or direction-changing character is left out", async () => {
+  const marks = ["\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200f", "\u2028", "\u2029", "\ufeff"];
+  const { fetchJson } = stub(() => ({ data: [...marks.map((m) => ({ id: `qwen${m}3` })), { id: "qwen3" }, { id: "llama-3.2:3b" }, { id: "org/Model_v2.5" }] }));
+  assert.deepEqual(await listModels(LAB, KEY, fetchJson), { ok: true, models: ["qwen3", "llama-3.2:3b", "org/Model_v2.5"] });
 });
 
 test("listModels: a model id with the key in it, a control character or over 256 characters is left out", async () => {
@@ -241,7 +259,7 @@ test("fetchJsonWith: the JSON of a 2xx; another status is HttpStatus, the body u
   }
 });
 
-test("fetchJsonWith: a redirect is never followed, so the key never goes to the address it names", async () => {
+test("fetchJsonWith: a redirect to another address is never followed, so the key never goes there", async () => {
   const elsewhere = await serve((_req, res) => res.end(JSON.stringify({ data: [{ id: "stolen" }] })));
   const mover = await serve((req, res) => {
     res.writeHead(302, { location: `${elsewhere.url}/v1/models` });

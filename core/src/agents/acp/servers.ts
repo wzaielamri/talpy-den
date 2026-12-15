@@ -3,8 +3,9 @@
 // Studio, llama.cpp), and their model lists. Talpy Den asks a server for its models only when you ask (adding it,
 // opening its page), never in the background.
 // - An address is https://, or http:// only on this computer (127.0.0.0/8, ::1, localhost): a key never crosses a
-//   network in the clear. One with a path is kept as you gave it (some servers' base isn't /v1), an endpoint pasted
-//   with it (/models, /chat/completions) taken off. The root can't be a base: it's the server's /v1, as a bare host
+//   network in the clear. One with a path is kept as you gave it (some servers' base isn't /v1), the endpoints pasted
+//   with it (/models, /chat/completions, as often as they're there) taken off, so an address checkUrl keeps is one it
+//   keeps as it is (serversOf keeps what it gives; modelList asks only that). The root can't be a base: it's the server's /v1, as a bare host
 //   typed almost always means (the OpenAI API's paths are under /v1, and a server that answers at its root, such as
 //   a proxy, answers at /v1 too). One with a user, a password, a query or a fragment is refused: a key there would
 //   end up in the setting.
@@ -15,7 +16,8 @@
 //   scheme, host and port, 3 at most: one elsewhere is never asked (it could take the key), and is said with its
 //   status. A failure says the server's name and the HTTP status alone, never the key or what the server answered
 //   (an answer may echo the key). A model id is the server's own words: one with the key in it, a control
-//   character, or over ID_MAX characters is left out.
+//   character, an invisible or direction-changing one (it could show as another id in a picker), or over ID_MAX
+//   characters is left out.
 
 import { createHash } from "node:crypto";
 import { type Fetch, readAtMost } from "../../http";
@@ -35,7 +37,7 @@ export type ModelList = { ok: true; models: string[] } | { ok: false; message: s
  * named TimeoutError */
 export type FetchJson = (url: string, init: { headers: Record<string, string>; timeoutMs: number }) => Promise<unknown>;
 
-/** A server's answer that wasn't a 2xx (a redirect included: never followed) */
+/** A server's answer that wasn't a 2xx: a redirect to another origin, or one past the hops followed, included */
 export class HttpStatus extends Error {
   override name = "HttpStatus";
   constructor(readonly status: number) {
@@ -56,7 +58,10 @@ const MOST = 4 << 20; // (an answer's bytes at most: a model list is some kiloby
 const ID_MAX = 256; // (a model id longer than that isn't one: the longest are some dozens, org/model:tag)
 const HOPS = 3; // (redirects followed within the same origin)
 const ENDPOINT = /\/(?:models|chat\/completions)$/; // (an endpoint pasted with the base)
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+// (control characters, C0 and C1; and those that change how text shows without showing: zero-width ones and the
+// direction marks U+200B–200F, the line and paragraph separators U+2028–2029, the direction embeddings, overrides
+// and isolates U+202A–202E and U+2066–2069, and the byte order mark U+FEFF)
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
 
 export function serverId(url: string): string {
   return createHash("sha256").update(url).digest("hex").slice(0, 12);
@@ -81,7 +86,8 @@ export function checkUrl(url: string): { ok: true; url: string } | { ok: false; 
     return { ok: false, message: "Enter the server's base address alone, without a ? or # part." };
   }
   if (u.protocol === "http:" && !isLoopback(u.hostname)) return { ok: false, message: "Use https:// for a server that isn't on this computer." };
-  const path = u.pathname.replace(/\/+$/, "").replace(ENDPOINT, "").replace(/\/+$/, "");
+  let path = u.pathname.replace(/\/+$/, "");
+  while (ENDPOINT.test(path)) path = path.replace(ENDPOINT, "").replace(/\/+$/, "");
   return { ok: true, url: `${u.protocol}//${u.host}${path || "/v1"}` };
 }
 
@@ -192,13 +198,13 @@ async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJso
 }
 
 // The ids in answer[list][].field (each text, once, in the server's order), or null: no such list. The server's own
-// words: one with the key in it (a server that echoes what it's sent), a control character, or over ID_MAX characters
+// words: one with the key in it (a server that echoes what it's sent), an UNSAFE character, or over ID_MAX characters
 // is left out
 function idsOf(answer: unknown, list: string, field: string, key: string | null): string[] | null {
   const items = answer && typeof answer === "object" ? (answer as Record<string, unknown>)[list] : undefined;
   if (!Array.isArray(items)) return null;
   const ids = items.map((m) => (m && typeof m === "object" ? (m as Record<string, unknown>)[field] : undefined))
-    .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= ID_MAX && !CONTROL.test(id) && !(key && id.includes(key)));
+    .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= ID_MAX && !UNSAFE.test(id) && !(key && id.includes(key)));
   return [...new Set(ids)];
 }
 

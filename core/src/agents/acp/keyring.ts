@@ -4,9 +4,11 @@
 //   never an argument (`ps` shows every process's arguments to every user); an item with the same attributes is
 //   replaced, as libsecret does
 // - lookup: `secret-tool lookup service talpy-den server <id>`: what it prints, one final newline taken off (it adds
-//   one only on a terminal); exit 1 with nothing on stderr is none there (secret-tool says nothing then, and says why
-//   on stderr when it couldn't look: a prompt dismissed, no keyring), any other end a failure
-// - clear: `secret-tool clear service talpy-den server <id>`
+//   one only on a terminal); exit 1 with nothing on stderr is none found, any other end a failure (secret-tool says
+//   why on stderr when it couldn't look: no keyring, a D-Bus error). None found isn't proof there's no key: with GNOME
+//   Keyring, an unlock prompt you dismiss ends the same way (exit 1, nothing said), the key still there, locked
+// - clear: `secret-tool clear service talpy-den server <id>`; exit 1 with nothing on stderr is nothing to remove
+//   (libsecret found none: a server added with no key), any other end a failure
 // - available: secret-tool on PATH and a session bus to reach the keyring through, looked for without running anything.
 //   secret-tool reaches the bus as GLib does: DBUS_SESSION_BUS_ADDRESS, else $XDG_RUNTIME_DIR/bus when it's there
 //   (the core's service has both from the user's systemd; a window's environment has them from the desktop). With
@@ -31,7 +33,10 @@ const KILL_MS = 2000; // (after SIGTERM, SIGKILL if it's still there)
 export interface Keyring {
   available(): Promise<boolean>;
   store(serverId: string, label: string, key: string): Promise<void>;
+  /** The key, or null when none was found: not proof there's none (a locked keyring whose unlock prompt was dismissed
+   * gives null too), so a caller says "No key found in the keyring (it may be locked)", never that none is stored */
   lookup(serverId: string): Promise<string | null>;
+  /** The key removed; none there to remove is done too */
   clear(serverId: string): Promise<void>;
 }
 
@@ -76,6 +81,7 @@ export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
     },
     async clear(serverId) {
       const r = await run("clear", serverId);
+      if (r.code === 1 && !r.said) return; // (nothing to remove)
       if (r.code !== 0) throw new Error(failed("didn't remove the key", r.code));
     },
   };

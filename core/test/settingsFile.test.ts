@@ -224,6 +224,24 @@ test("an invalid value in the file reads as the default", () => {
   assert.equal(settings.broken, null);
 });
 
+// A list of objects (Model servers) keeps the items it takes, as VS Code reads them, and leaves out only the others,
+// saying the key and how many, never what they held; a list of text still reads as its default when an item isn't text
+test("a list of objects keeps the items it takes; the others are left out, said by count", () => {
+  const lab = { name: "Lab", url: "https://llm.example.org/v1" };
+  const { settings, lines } = setup("app", JSON.stringify({
+    modelServers: [lab, { name: "Keyed", url: "https://other.example.org/v1", key: "sk-test-not-a-key" }, "https://text.example.org", { name: "Here" }],
+    sshHosts: ["lab", 7],
+  }));
+  assert.deepEqual(settings.get("modelServers", []), [lab]);
+  assert.deepEqual(settings.get("sshHosts", ["fallback"]), [], "a list of text: its default, as before");
+  assert.deepEqual(lines, ["settings: modelServers: 3 items it doesn't take are left out"]);
+  assert.ok(!lines.join("\n").includes("sk-test") && !lines.join("\n").includes("example"), "no value in the log");
+  settings.get("modelServers", []);
+  assert.equal(lines.length, 1, "said once, not at each read");
+  const { settings: none } = setup("app", JSON.stringify({ modelServers: { name: "Lab", url: "https://llm.example.org/v1" } }));
+  assert.deepEqual(none.get("modelServers", ["fallback"]), [], "not a list: the default");
+});
+
 test("two instances each writing a different key both keep both", async () => {
   const one = setup("app", JSON.stringify({ showPet: false }));
   const two = new SettingsFile(one.file, "app", () => undefined);

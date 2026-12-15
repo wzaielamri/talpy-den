@@ -186,6 +186,15 @@ export function settingProblem(spec: SettingSpec, value: unknown): string | null
   return "under" in b ? `Value must be greater than or equal to ${b.under}.` : `Value must be less than or equal to ${b.over}.`;
 }
 
+// A list of objects' items as they're read (fields: Model servers): those problemWith takes one by one, the others left
+// out and counted, as VS Code reads such a list (an item its schema warns about doesn't stop the others); null when
+// the setting isn't one or the value isn't a list (then problemWith decides, and a list of text stays all or nothing)
+export function itemsTaken(spec: SettingSpec, value: unknown): { items: unknown[]; dropped: number } | null {
+  if (!spec.fields || !Array.isArray(value)) return null;
+  const items = value.filter((v) => problemWith(spec, [v]) === null);
+  return { items, dropped: value.length - items.length };
+}
+
 // Why a value isn't one this setting takes, or null (the core's words: its refusals, its log). A system row takes none:
 // its value is the desktop's, which the core asks for (settingRows.ts), so the settings file never holds one
 export function problemWith(spec: SettingSpec, value: unknown): string | null {

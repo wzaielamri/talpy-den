@@ -117,14 +117,23 @@ test("lookup: exit 1 with words on stderr is a failure, not 'no key'; a signal t
   }
 });
 
-test("clear: secret-tool clear with the server's attributes; a failure says its exit code", async () => {
-  let code = 0;
-  const { run, calls } = spy(() => ({ code, stdout: "" }));
+// (libsecret's clear finds nothing to remove for a server you added with no key: secret-tool exits 1 and says nothing)
+test("clear: secret-tool clear with the server's attributes; nothing to remove is fine, a failure says its exit code", async () => {
+  let answer: Answer = { code: 0, stdout: "" };
+  const { run, calls } = spy(() => answer);
   const keyring = secretToolKeyring({ run, env });
   await keyring.clear(ID);
   assert.deepEqual(calls[0].args, ["clear", "service", "talpy-den", "server", ID]);
-  code = 1;
+  for (const nothing of [{ code: 1, stdout: "" }, { code: 1, stdout: "", said: false }]) {
+    answer = nothing;
+    await keyring.clear(ID);
+  }
+  answer = { code: 1, stdout: "", said: true };
   await assert.rejects(keyring.clear(ID), /\(secret-tool exit 1\)/);
+  for (const code of [2, NOT_RUN, TIMED_OUT, 128 + constants.signals.SIGTERM]) {
+    answer = { code, stdout: "" };
+    await assert.rejects(keyring.clear(ID), /The desktop keyring didn't remove the key/, String(code));
+  }
 });
 
 test("available: secret-tool on PATH and a session bus, found without running anything", async () => {

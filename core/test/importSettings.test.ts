@@ -170,6 +170,19 @@ test("a value the schema refuses is skipped, and the log has its key only", () =
   } finally { w.done(); }
 });
 
+test("VS Code's model servers come over without the items the app doesn't take, said by key and count alone", () => {
+  const w = world();
+  try {
+    const lab = { name: "Lab", url: "https://llm.example.org/v1" };
+    w.vscode(JSON.stringify({ "talpyDen.modelServers": [lab, { name: "Keyed", url: "https://other.example.org/v1", key: "SECRET-KEY" }] }));
+    w.run();
+    assert.deepEqual(w.read(settingsPath(w.env)).modelServers, [lab]);
+    const said = w.lines.join("\n");
+    assert.match(said, /modelServers: 1 item/);
+    assert.doesNotMatch(said, /SECRET|other\.example/);
+  } finally { w.done(); }
+});
+
 test("no source: nothing, no error", () => {
   const w = world();
   try {

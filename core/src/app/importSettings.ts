@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { xdgDir } from "../settings";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "./plasmaKeys";
-import { defaultFor, problemWith, specOf } from "./schema";
+import { defaultFor, itemsTaken, problemWith, specOf } from "./schema";
 import type { SettingsFile } from "./settingsFile";
 import type { StateFile } from "./stateFile";
 
@@ -189,9 +189,13 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
     // (a system row's value is the desktop's: never the file's to take)
     if (!spec || spec.system || (spec.clients && !spec.clients.includes("app"))) continue;
     const r = offer(key);
-    if (problemWith(spec, value) !== null) { log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`); r.refused = r.refused || r.plasma === undefined; continue; }
+    // (a list of objects comes over with the items it takes, as VS Code reads it: the others left out, said by count)
+    const taken = itemsTaken(spec, value);
+    if (taken?.dropped) log(`import: VS Code's ${key}: ${taken.dropped} item${taken.dropped === 1 ? "" : "s"} it doesn't take left out`);
+    const kept = taken ? taken.items : value;
+    if (problemWith(spec, kept) !== null) { log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`); r.refused = r.refused || r.plasma === undefined; continue; }
     r.hasVscode = true;
-    r.vscode = value;
+    r.vscode = kept;
   }
 
   const wrote = (key: string, isState: boolean, value: unknown, update: Promise<void>): boolean => {
