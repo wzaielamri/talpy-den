@@ -1,13 +1,17 @@
 // The app's New chat dialog (core/src/shared/newChat.ts: the core asks it for New Chat… in the app, everywhere it starts
-// one; VS Code keeps its quick pick). Calm and compact, its choices as controls: the account in the title line (a menu
-// where there are several), the task, the folder (the newest preselected; a menu of the others, Home and Choose a
-// folder… or Type a folder…; none known yet: those two up front), where it opens (Talpy Chat, Terminal, Claude Code:
-// only those the account offers), and the model, effort and mode it starts with, for this chat alone. Start, or its ▾:
-// a task with no window, now, after the usage limit resets or later. The core sent every choice and the words about
-// what happens where; util/newChat.ts keeps what's picked, and the answer goes back once (DialogLayer: Shown).
+// one; VS Code keeps its quick pick). Calm and compact, its choices as controls: the agent (once you added another
+// coding agent: Claude, then each one, its icon plain; one found nowhere greyed, with why) and the account in the title
+// line (a menu where there are several; another agent's: the machines it's on, why not where it isn't ready), the task,
+// the folder (the newest preselected; a menu of the others, Home and Choose a folder… or Type a folder…; none known yet:
+// those two up front), where it opens (Talpy Chat, Terminal, Claude Code: only those the account offers; another
+// agent's: Talpy Chat), and the model, effort and mode it starts with, for this chat alone (Claude's). Start, or its ▾:
+// a task with no window, now, after the usage limit resets or later (Claude's). An agent that asks you to sign in
+// there: why, and its Sign In…. The core sent every choice and the words about what happens where; util/newChat.ts
+// keeps what's picked, and the answer goes back once (DialogLayer: Shown).
 // Keys: the layer hands it every key while it shows (none reaches the page): Enter in the task starts (Shift+Enter: a
 // new line), Escape cancels (a menu open: closes it), Tab goes round task → folder → open in → the chips → Start →
-// Cancel, ← → pick where it opens, ↓ opens a menu, ↑ ↓ Enter in it. Over the dimmed page, as a modal message is.
+// Cancel → the agent → the account, ← → pick where it opens, ↓ opens a menu, ↑ ↓ Enter in it. Over the dimmed page, as
+// a modal message is.
 
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -16,14 +20,16 @@ import { CODICONS } from "../util/dialogs";
 import type { NewChatOpen, Shown } from "../util/dialogState";
 import { I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
-  accountOf, answerFor, chipText, folderLabel, folderPicked, initialState, laterChoices, menuStep, type NewChatState, placeHint, placeShown,
-  startProblem, withAccount, WORDS,
+  accountOf, agentChoices, agentOf, answerFor, chipText, folderLabel, folderPicked, initialState, laterChoices, machineChoices, menuStep, needsSignIn,
+  type NewChatState, placeHint, placeShown, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
 } from "../util/newChat";
 
-type MenuId = "account" | "folder" | "model" | "effort" | "mode" | "later";
+type MenuId = "agent" | "account" | "folder" | "model" | "effort" | "mode" | "later";
 // A menu's row: heading, the line over it (the account menu's machines); checked: the one picked; problem: why it
-// can't be picked now (shown in its place)
-interface MenuRow { key: string; label: string; detail?: string; icon?: IconName; checked?: boolean; problem?: string; heading?: string; pick: () => void }
+// can't be picked now (shown in its place); picture: an agent's icon (null: none, its place kept)
+interface MenuRow {
+  key: string; label: string; detail?: string; icon?: IconName; picture?: string | null; checked?: boolean; problem?: string; heading?: string; pick: () => void;
+}
 
 const TICK = CODICONS.check;
 const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls)
@@ -40,10 +46,13 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const now = useRef({ st, menu });
   now.current = { st, menu };
   const a = accountOf(form, st);
+  const agent = agentOf(form, st);
+  const choices = agentChoices(form, st);
+  const machines = machineChoices(form, st);
   const place = placeShown(a, st);
   const problem = startProblem(form, st);
   const later = laterChoices(form, st);
-  const { hint, note } = placeHint(form, st);
+  const { hint: placeLine, note } = placeHint(form, st);
   const id = (part: string) => `new-chat-${n.d.id}-${part}`;
 
   // (its answer as it stands, for a dismissal that keeps the task: Shown)
@@ -91,6 +100,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     s.newChatAnswered(n, answerFor(form, cur, true, when));
   };
   const cancel = () => s.newChatAnswered(n, answerFor(form, now.current.st, false));
+  const signIn = () => s.newChatAnswered(n, signInAnswer(form, now.current.st));
   const typeFolder = () => {
     focusTyped.current = true;
     setSt((x) => ({ ...x, folder: { kind: "typed", text: x.typed } }));
@@ -100,7 +110,17 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   // Each menu's rows, as things stand
   const rows = (which: MenuId): MenuRow[] => {
     switch (which) {
+      case "agent":
+        return choices.map((c) => ({
+          key: c.agent, label: c.name, picture: c.icon, detail: c.problem || undefined, problem: c.problem || undefined, checked: c.checked,
+          pick: () => setSt((x) => withAgent(form, x, c.index)),
+        }));
       case "account": {
+        if (agent)
+          return machines.map((m) => ({
+            key: `m${m.index}`, label: m.label, detail: m.why || undefined, problem: m.problem || undefined, checked: m.checked,
+            pick: () => setSt((x) => withAgent(form, x, m.index)),
+          }));
         let machine = "";
         return form.accounts.map((acc, i) => {
           const heading = acc.machine !== machine ? acc.machine : undefined;
@@ -232,7 +252,12 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const typing = st.folder.kind === "typed";
   const typedWrong = typing && !!st.typed.trim() && !folderPicked(a, st);
   const chips: ["model" | "effort" | "mode", string][] = [["model", WORDS.model], ["effort", WORDS.effort], ["mode", WORDS.mode]];
-  const where = a.where ? ` ${a.where}` : "";
+  // (the title line: Claude's account and its machine, or the machine another agent is on)
+  const where = a.where && !agent ? ` ${a.where}` : "";
+  const accountWord = agent ? WORDS.machine : WORDS.account;
+  const accountIcon = agent ? (agent.machine ? I.host : I.computer) : a.where ? I.host : I.account;
+  const accounts = agent ? machines.length : form.accounts.length;
+  const hint = taskHint(form, st);
 
   return (
     <div class="dialog-modal-block new-chat-block" onMouseDown={(e) => {
@@ -244,24 +269,34 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
       <div class="new-chat" ref={box} role="dialog" aria-modal="true" aria-labelledby={id("title")}>
         <div class="nc-head">
           <span class="nc-title" id={id("title")}>{form.title}</span>
-          {form.accounts.length > 1 && !form.fixed ? (
+          {choices.length > 1 && !form.fixed ? (
             <span class="nc-wrap">
-              <button type="button" class="nc-account nc-ghost" title={WORDS.account} aria-label={`${WORDS.account}: ${a.label}${where}`} {...menuButton("account")}>
-                <Icon name={a.where ? I.host : I.account} />
+              <button type="button" class="nc-account nc-ghost" title={WORDS.agent} aria-label={`${WORDS.agent}: ${agent?.name ?? choices[0].name}`} {...menuButton("agent")}>
+                {agent ? <AgentIcon src={agent.icon} /> : null}
+                <span class="nc-text">{agent?.name ?? choices[0].name}</span>
+                <Icon name={I.unfolded} class="turned nc-chevron" />
+              </button>
+              {menuFor("agent", WORDS.agent)}
+            </span>
+          ) : null}
+          {accounts > 1 && !form.fixed ? (
+            <span class="nc-wrap">
+              <button type="button" class="nc-account nc-ghost" title={accountWord} aria-label={`${accountWord}: ${a.label}${where}`} {...menuButton("account")}>
+                <Icon name={accountIcon} />
                 <span class="nc-text">{a.label}{where}</span>
                 <Icon name={I.unfolded} class="turned nc-chevron" />
               </button>
-              {menuFor("account", WORDS.account)}
+              {menuFor("account", accountWord)}
             </span>
           ) : (
-            <span class="nc-account nc-plain"><Icon name={a.where ? I.host : I.account} /><span class="nc-text">{a.label}{where}</span></span>
+            <span class="nc-account nc-plain"><Icon name={accountIcon} /><span class="nc-text">{a.label}{where}</span></span>
           )}
           <button type="button" class="dialog-tool nc-close" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={cancel}>
             <Icon name={I.close} />
           </button>
         </div>
 
-        <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={form.taskHint} aria-label={form.taskHint}
+        <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
         <div class="nc-fields">
@@ -317,12 +352,13 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
                 ))}
               </div>
             ) : null}
-            {a.blocked ? <div class="nc-note problem">{a.blocked}</div> : hint ? <div class="nc-hint">{hint}</div> : null}
+            {a.blocked ? <div class="nc-note problem">{a.blocked}</div> : placeLine ? <div class="nc-hint">{placeLine}</div> : null}
+            {needsSignIn(form, st) ? <button type="button" class="nc-pick" onClick={signIn}>{WORDS.signIn}</button> : null}
             {note ? <div class="nc-note"><Icon name={I.terminal} />{note}</div> : null}
             {a.off.map((line, i) => <div class="nc-hint" key={line} title={a.cliHint && i === a.off.length - 1 ? a.cliHint : undefined}>{line}</div>)}
           </div>
 
-          {place !== "panel" && !a.blocked ? (
+          {place !== "panel" && !a.blocked && !agent ? (
             <>
               <span class="nc-label">{WORDS.startsWith}</span>
               <div class="nc-control nc-chips">
@@ -362,6 +398,14 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   );
 }
 
+// An agent's icon, plain (its own drawing in one colour: light on a dark theme, styles.css), only ever an image of a
+// data: URL of an SVG; none (or not one): nothing, or (slot) its place kept, so a menu's names line up
+function AgentIcon({ src, class: cls, slot }: { src: string | null; class?: string; slot?: boolean }) {
+  if (src?.startsWith("data:image/svg+xml;base64,"))
+    return <img class={"icon nc-agent-icon" + (cls ? " " + cls : "")} src={src} width={16} height={16} alt="" aria-hidden="true" />;
+  return slot ? <span class={"icon" + (cls ? " " + cls : "")} aria-hidden="true" /> : null;
+}
+
 // Where it opens, by its icon: Talpy Chat's own (in colour, as the Open in ▸ menu shows it), a terminal, a window
 function PlaceIcon({ place }: { place: NewChatPlace }) {
   if (place === "talpy") return <TalpyChatLogo />;
@@ -398,7 +442,7 @@ function Menu({ id, label, rows, active, onPick, onHover, up }: {
         class={"nc-menu-row" + (i === active ? " active" : "") + (r.problem ? " disabled" : "")}
         onMouseMove={() => i !== active && !r.problem && onHover(i)} onClick={() => onPick(r)}>
         <span class="nc-menu-tick">{r.checked ? <Icon name={TICK} /> : null}</span>
-        {r.icon ? <Icon name={r.icon} class="nc-menu-icon" /> : null}
+        {r.icon ? <Icon name={r.icon} class="nc-menu-icon" /> : r.picture !== undefined ? <AgentIcon src={r.picture} class="nc-menu-icon" slot /> : null}
         <span class="nc-menu-lines">
           <span class="nc-menu-label">{r.label}</span>
           {r.detail ? <span class="nc-menu-detail">{r.detail}</span> : null}

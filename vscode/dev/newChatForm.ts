@@ -2,9 +2,11 @@
 // pages (harness.tsx's ?dialog=newchat, newChatHarness.tsx): this computer's work account of four, two of them on an SSH
 // host (one in a container there). folders=0: no folder known yet; host=1: it opens on the host's account (its folders
 // typed, none known yet); accounts=1: that one alone; plan=1: a plan it carries out; limit=1: the account at its usage
-// limit; effort=ultracode (or another): the effort it starts with (Extra high)
+// limit; effort=ultracode (or another): the effort it starts with (Extra high); agents=1: other agents beside Claude
+// (Gemini CLI here and on gpu-lab, goose found nowhere, Qwen Code asking for a sign-in here); agent=N: it opens on
+// that one of them
 
-import type { NewChatAccount, NewChatFolder, NewChatForm, NewChatPlaceOffer } from "../../core/src/shared/newChat";
+import { claudeAgent, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "../../core/src/shared/pane";
 
 export function newChatForm(params: URLSearchParams): NewChatForm {
@@ -37,11 +39,28 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     { ...host, label: "build · Max", where: "in web on gpu-lab", machine: "web on gpu-lab", places: places.slice(1, 2),
       off: ["Talpy Chat isn't offered: web on gpu-lab is stopped"] },
   ];
+  // (each machine as the account list offers it for another agent: its folders, Talpy Chat alone, nothing later)
+  const agentPlace: NewChatPlaceOffer = { place: "talpy", hint: "It starts now, Talpy Chat open on it", task: "It starts now with the task, Talpy Chat open on it" };
+  const agentHere: NewChatAccount = {
+    ...here, label: "This computer", machine: "This computer", folders: here.folders.map((f) => ({ ...f, talpy: "", background: false })),
+    home: { path: "/home/alice", short: "~", talpy: "", background: false }, otherTalpy: "", otherBackground: false, places: [agentPlace], limit: "", later: false,
+  };
+  const agentLab: NewChatAccount = { ...agentHere, label: "gpu-lab", where: "on gpu-lab", machine: "gpu-lab", folders: [], other: "type" };
+  const icon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNOCAxbDIgNWg1bC00IDMgMiA2LTUtNC01IDQgMi02LTQtM2g1eiIvPjwvc3ZnPg==";
+  const agents: NewChatAgent[] = params.get("agents") === "1" ? [
+    claudeAgent(),
+    { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "", ready: true, why: "", account: agentHere },
+    { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "gpu-lab", ready: true, why: "", account: agentLab },
+    { agent: "acp:goose", name: "goose", icon, machine: "", ready: false, why: "Not installed on this computer", account: { ...agentHere, blocked: "Not installed on this computer" } },
+    { agent: "acp:goose", name: "goose", icon, machine: "gpu-lab", ready: false, why: "Not installed on gpu-lab", account: { ...agentLab, blocked: "Not installed on gpu-lab" } },
+    { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: false, why: SIGN_IN_FIRST, account: { ...agentHere, blocked: SIGN_IN_FIRST } },
+  ] : [claudeAgent()];
+  const agent = params.get("agent");
   const plan = params.get("plan") === "1";
   return {
     title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
     taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : "What should Claude do? (optional)",
-    accounts, account: params.get("host") === "1" ? 2 : 0, fixed: plan, place: "talpy",
+    accounts, account: params.get("host") === "1" ? 2 : 0, agents, ...(agent ? { agent: Number(agent) } : {}), fixed: plan, place: "talpy",
     model: "opus", effort: params.get("effort") ?? "xhigh", mode: "auto",
     models: [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]].map(([value, label]) => ({ value, label })),
     efforts: NEW_CHAT_EFFORTS.map(([value, label]) => ({ value, label, ...(value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {}) })),

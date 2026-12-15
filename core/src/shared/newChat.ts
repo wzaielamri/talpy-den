@@ -3,6 +3,8 @@
 // and starts as that one starts. The page (vscode/webview/components/NewChatDialog.tsx) only draws the choices; the
 // words about what happens where come from the core. Pure: the page bundles it.
 
+import { CLAUDE_CODE, isAcp, type AgentId } from "../agents";
+
 // Where the chat opens: a Talpy Chat window, a terminal, VS Code's Claude Code chat tab
 export type NewChatPlace = "talpy" | "terminal" | "panel";
 export const NEW_CHAT_PLACES: readonly NewChatPlace[] = ["talpy", "terminal", "panel"];
@@ -44,6 +46,29 @@ export interface NewChatAccount {
   cliHint?: string;
 }
 
+// Who a new chat is with (the dialog's Agent): Claude (on its accounts, NewChatForm.accounts), or another coding agent
+// you added (talpyDen.agents), once per machine ("" this computer, else its SSH host or container): ready to start
+// there, or not and why ("Not installed on lab", SIGN_IN_FIRST). account: that machine as the dialog's account list
+// offers it for the agent (in its place: the machine's folders, Talpy Chat alone, now alone; blocked: why it isn't
+// ready); Claude's has none
+export interface NewChatAgent {
+  agent: AgentId;
+  name: string;
+  icon: string | null; // its icon's data URL (drawn only as an <img>); null: none (Claude's)
+  machine: string;
+  ready: boolean;
+  why: string;
+  account?: NewChatAccount;
+}
+
+// An agent's why when it asks you to sign in first (its Sign In… offered there)
+export const SIGN_IN_FIRST = "Sign in first";
+
+// Claude's place among the agents: first, ready while it has an account (why not: NO_ACCOUNT's words)
+export function claudeAgent(why = ""): NewChatAgent {
+  return { agent: CLAUDE_CODE.id, name: CLAUDE_CODE.name, icon: null, machine: "", ready: !why, why };
+}
+
 // A choice of the model, effort or permission mode: its value (claude's; "": Claude's own default), its words, and
 // what it means
 export interface NewChatChoice { value: string; label: string; detail?: string }
@@ -55,7 +80,9 @@ export interface NewChatForm {
   taskHint: string; // the box's placeholder
   accounts: NewChatAccount[];
   account: number; // the one it opens on
-  fixed: boolean; // the account can't change (a plan's)
+  agents: NewChatAgent[]; // Claude first, then each agent you added on each machine (none added: Claude alone)
+  agent?: number; // the agent and machine it opens on, of agents (none: Claude, on account)
+  fixed: boolean; // the account can't change (a plan's: Claude's)
   place: NewChatPlace; // where it opens, as last time
   model: string; effort: string; mode: string; // new chats' defaults (the newChatModel, newChatEffort and newChatMode settings)
   models: NewChatChoice[]; efforts: NewChatChoice[]; modes: NewChatChoice[];
@@ -66,10 +93,14 @@ export interface NewChatForm {
 export type NewChatFolderAnswer =
   | { kind: "listed"; index: number } | { kind: "home" } | { kind: "chosen"; path: string } | { kind: "typed"; text: string } | { kind: "none" };
 
-// The page's answer. go: Start (false: cancelled, task kept for next time)
+// The page's answer. go: Start (false: cancelled, task kept for next time); agent: another coding agent's chat (none:
+// Claude's), account then its entry in agents (the machine it's on), in Talpy Chat, now; signIn: that agent's Sign In…
+// where it said SIGN_IN_FIRST (go false: nothing starts, the task kept)
 export interface NewChatAnswer {
   go: boolean;
   account: number;
+  agent?: AgentId;
+  signIn?: boolean;
   task: string;
   folder: NewChatFolderAnswer;
   place: NewChatPlace;
@@ -96,13 +127,25 @@ export function tildePath(path: string, home: string): string {
 const isText = (v: unknown, max = MAX_TEXT): v is string => typeof v === "string" && v.length <= max;
 
 // The page's answer as the core takes it: every part checked against what the form offered, else null (a page that
-// says something else is ignored, and the chat doesn't start)
+// says something else is ignored, and the chat doesn't start). An agent's: one of its entries, that agent's, where it's
+// ready (Sign In…: where it said SIGN_IN_FIRST), in Talpy Chat, now
 export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   if (typeof a.go !== "boolean" || !isText(a.task)) return null;
-  const account = typeof a.account === "number" && Number.isInteger(a.account) ? form.accounts[a.account] : undefined;
-  if (!account || (form.fixed && a.account !== form.account)) return null;
+  const index = typeof a.account === "number" && Number.isInteger(a.account) ? a.account : -1;
+  let account: NewChatAccount | undefined;
+  if (a.agent !== undefined) {
+    const e = form.agents[index];
+    if (!e?.account || !isAcp(e.agent) || e.agent !== a.agent || form.fixed) return null;
+    if (a.signIn !== undefined && (a.signIn !== true || a.go || e.ready || e.why !== SIGN_IN_FIRST)) return null;
+    if ((a.go && !e.ready) || a.place !== "talpy" || a.when !== "now") return null;
+    account = e.account;
+  } else {
+    if (a.signIn !== undefined) return null;
+    account = form.accounts[index];
+    if (!account || (form.fixed && a.account !== form.account)) return null;
+  }
   if (!NEW_CHAT_PLACES.includes(a.place as NewChatPlace) || !NEW_CHAT_WHENS.includes(a.when as NewChatWhen)) return null;
   const choice = (list: NewChatChoice[], v: unknown) => typeof v === "string" && list.some((c) => c.value === v);
   if (!choice(form.models, a.model) || !choice(form.efforts, a.effort) || !choice(form.modes, a.mode)) return null;
@@ -116,7 +159,24 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
   else if (f.kind === "none") folder = { kind: "none" };
   else return null;
   return {
-    go: a.go, account: a.account as number, task: a.task, folder, place: a.place as NewChatPlace, when: a.when as NewChatWhen,
-    model: a.model as string, effort: a.effort as string, mode: a.mode as string,
+    go: a.go, account: index, ...(a.agent !== undefined ? { agent: a.agent as AgentId } : {}), ...(a.signIn ? { signIn: true } : {}), task: a.task, folder,
+    place: a.place as NewChatPlace, when: a.when as NewChatWhen, model: a.model as string, effort: a.effort as string, mode: a.mode as string,
   };
+}
+
+// The path of the folder picked on an account (its own, Home, one chosen where folders are chosen, one typed where
+// they're typed: a full path, or in its home folder), as typedPath has it; null: none, or not one it takes
+export function folderPath(account: NewChatAccount, f: NewChatFolderAnswer): string | null {
+  switch (f.kind) {
+    case "listed":
+      return account.folders[f.index]?.path || null;
+    case "home":
+      return account.home?.path || null;
+    case "chosen":
+      return account.other === "choose" && f.path.startsWith("/") ? f.path : null;
+    case "typed":
+      return account.other === "type" ? typedPath(f.text, account.homeDir) : null;
+    default:
+      return null;
+  }
 }

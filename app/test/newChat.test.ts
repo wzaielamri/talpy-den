@@ -185,3 +185,59 @@ test("at 380 px it and its menus stay in the window", skip, async () => {
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
 });
+
+test("another agent: the Agent menu (one found nowhere greyed, why), its machines in the account's place, Talpy Chat alone; Sign In…", skip, async () => {
+  await load("agents=1");
+  const order: string[] = [];
+  for (let i = 0; i < 11; i++) {
+    await page.keyboard.press("Tab");
+    order.push(await on());
+  }
+  assert.deepEqual(order, ["menu:folder", "talpy", "menu:model", "menu:effort", "menu:mode", "btn nc-start joined", "menu:later", "btn secondary",
+    "menu:agent", "menu:account", "nc-task"], "the agent after Cancel, before the account");
+  assert.equal(await page.locator('[data-menu="agent"] .nc-text').textContent(), "Claude");
+  // ↓ opens it on Claude; ↓ ↓ skip goose (found nowhere: greyed, why); Enter picks
+  await page.locator('[data-menu="agent"]').focus();
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["Claude", "Gemini CLI", "goose", "Qwen Code"]);
+  assert.deepEqual(await page.locator(".nc-menu-row.disabled").allTextContents(), ["gooseNot installed on this computer"]);
+  assert.equal(await page.locator(".nc-menu-row.active .nc-menu-label").textContent(), "Claude");
+  assert.match((await page.locator(".nc-menu-row img").first().getAttribute("src")) ?? "", /^data:image\/svg\+xml;base64,/, "an agent's icon: an image");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.locator(".nc-menu-row.active .nc-menu-label").textContent(), "Qwen Code", "past goose");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  // Gemini CLI: on This computer (its machines in the account's place), Talpy Chat alone, nothing of Claude's options
+  assert.deepEqual([await page.locator('[data-menu="agent"] .nc-text').textContent(), await page.locator('[data-menu="account"] .nc-text').textContent()],
+    ["Gemini CLI", "This computer"]);
+  assert.deepEqual(await page.locator(".nc-seg-item").allTextContents(), ["Talpy Chat"]);
+  assert.deepEqual([await page.locator(".nc-chip").count(), await page.locator(".nc-start-more").count()], [0, 0]);
+  assert.equal(await page.locator(".nc-task").getAttribute("placeholder"), "What should Gemini CLI do? (optional)");
+  await page.locator('[data-menu="account"]').click();
+  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["This computer", "gpu-lab"]);
+  await page.keyboard.press("Escape");
+  await page.locator(".nc-task").fill("Fix the flaky test");
+  await page.keyboard.press("Enter");
+  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
+  assert.deepEqual(await answers(), [{ go: true, account: 1, agent: "acp:gemini", task: "Fix the flaky test", folder: { kind: "listed", index: 0 }, place: "talpy",
+    when: "now", model: "opus", effort: "xhigh", mode: "auto" }]);
+
+  // Qwen Code asks for a sign-in there: Start waits, why, and its Sign In… answers for it (nothing starts)
+  await load("agents=1&agent=5");
+  assert.deepEqual([await page.locator(".nc-start").isDisabled(), await page.locator(".nc-note.problem").textContent()], [true, "Sign in first"]);
+  await page.locator(".nc-pick", { hasText: "Sign In…" }).click();
+  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
+  assert.deepEqual((await answers()).map((a) => [a?.go, a?.signIn, a?.agent, a?.account]), [[false, true, "acp:qwen-code", 5]]);
+  assert.deepEqual((await seen()).keys, [], "no key reached the page");
+
+  // at 380 px: its title line and both menus stay in the window
+  await load("agents=1", 380, 700);
+  for (const menu of ["agent", "account"]) {
+    await page.locator(`[data-menu="${menu}"]`).click();
+    const box = (await page.locator(".nc-menu").boundingBox())!;
+    assert.ok(box.x >= 0 && box.x + box.width <= 380, `${menu}: ${JSON.stringify(box)}`);
+    await page.keyboard.press("Escape");
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
+});

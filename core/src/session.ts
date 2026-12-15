@@ -179,7 +179,8 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     dash.refreshAll();
   };
   const actions = new Actions(host, terminals, editor, backend, dash, account);
-  actions.agents = options.agents; // (made only when a sign-in asks for it)
+  actions.agents = options.agents; // (made only when a sign-in, or a chat with an agent, asks for it)
+  actions.agentsIfMade = options.agentsIfMade; // (New Chat… reads whether an agent wants a sign-in)
   held.push(actions);
   opener = actions;
   const accounts = new Accounts(host, backend, dash, terminals, account);

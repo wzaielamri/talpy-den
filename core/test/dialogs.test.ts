@@ -16,7 +16,7 @@ import { Emitter } from "../src/events";
 import type { PickButton, PickItem } from "../src/host";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../src/shared/dialogs";
 import { isDialogPageMessage } from "../src/shared/dialogs";
-import { answerOf, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
+import { answerOf, claudeAgent, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf } from "../src/shared/model";
 import { FakeHost } from "./fakeHost";
@@ -491,7 +491,7 @@ test("newChat: Choose a folder… is told back while it's open; its answer comes
 test("newChat: an answer with anything the form didn't offer is refused", () => {
   const account = { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "type", homeDir: "/home/me" };
   const form = {
-    accounts: [account, { ...account, other: "choose" }], account: 0, fixed: false,
+    accounts: [account, { ...account, other: "choose" }], account: 0, agents: [claudeAgent()], fixed: false,
     models: [{ value: "opus" }], efforts: [{ value: "" }], modes: [{ value: "" }],
   } as unknown as NewChatForm;
   const good: NewChatAnswer = { go: true, account: 0, task: "", folder: { kind: "typed", text: "~/proj" }, place: "talpy", when: "now", model: "opus", effort: "", mode: "" };
@@ -507,6 +507,9 @@ test("newChat: an answer with anything the form didn't offer is refused", () => 
     { ...good, model: "gpt" },
     { ...good, account: 2 },
     { ...good, go: "yes" },
+    { ...good, agent: "claude-code" }, // (an agent's answer is another agent's)
+    { ...good, agent: "acp:gemini" }, // (not offered)
+    { ...good, signIn: true, go: false }, // (Claude's has no Sign In…)
     null,
   ]) assert.equal(answerOf(bad, form), null, JSON.stringify(bad));
   assert.equal(answerOf({ ...good, account: 1, folder: { kind: "chosen", path: "/srv/x" } }, { ...form, fixed: true }), null, "a plan's account stays");

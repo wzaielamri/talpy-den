@@ -8161,6 +8161,18 @@ button.pane-side-from:hover {
   margin-left: 4px;
 }
 
+/* An agent's icon: its own drawing in one colour (black, as an image draws it), made light on a dark theme; plain, as
+   the icons beside it */
+body.vscode-dark .nc-agent-icon,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .nc-agent-icon {
+  filter: invert(1);
+}
+
+/* (beside the words of the title line, as faint as they are) */
+.nc-account .nc-agent-icon {
+  opacity: 0.8;
+}
+
 .nc-plain {
   margin-left: 4px;
 }
@@ -8522,7 +8534,8 @@ button.pane-side-from:hover {
   cursor: default;
 }
 
-.nc-menu-row.disabled .nc-menu-label {
+.nc-menu-row.disabled .nc-menu-label,
+.nc-menu-row.disabled .nc-agent-icon {
   opacity: 0.55;
 }
 

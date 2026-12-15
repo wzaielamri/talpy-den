@@ -127,7 +127,8 @@ export function hostContract(label: string, make: MakeHostWorld): void {
         accounts: [{ label: "work · Team", where: "", machine: "This computer", folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }],
                      home: null, other: "choose", homeDir: "/home/me", otherTalpy: "", otherBackground: true,
                      places: [{ place: "terminal", hint: "a", task: "b" }], off: [], blocked: "", needsTask: "", limit: "", later: true }],
-        account: 0, fixed: false, place: "talpy", model: "opus", effort: "", mode: "",
+        account: 0, agents: [{ agent: "claude-code", name: "Claude", icon: null, machine: "", ready: true, why: "" }], fixed: false, place: "talpy",
+        model: "opus", effort: "", mode: "",
         models: [{ value: "opus", label: "Opus" }], efforts: [{ value: "", label: "Claude's default effort" }], modes: [{ value: "", label: "Claude's default mode" }],
       };
       const answer: NewChatAnswer = { go: true, account: 0, task: "Fix it", folder: { kind: "listed", index: 0 }, place: "terminal", when: "now", model: "opus", effort: "", mode: "" };

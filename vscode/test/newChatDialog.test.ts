@@ -5,11 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
-import { answerOf, type NewChatAccount, type NewChatForm } from "../../core/src/shared/newChat";
+import { answerOf, claudeAgent, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatForm } from "../../core/src/shared/newChat";
 import { NEW_CHAT_EFFORTS } from "../../core/src/shared/pane";
 import { Shown } from "../webview/util/dialogState";
 import {
-  answerFor, chipText, folderLabel, initialState, laterChoices, menuStep, placeHint, placeShown, startProblem, withAccount,
+  accountOf, agentChoices, answerFor, chipText, folderLabel, initialState, laterChoices, machineChoices, menuStep, needsSignIn, placeHint, placeShown, signInAnswer,
+  startProblem, taskHint, withAccount, withAgent, WORDS,
 } from "../webview/util/newChat";
 
 const places: NewChatAccount["places"] = [
@@ -32,7 +33,7 @@ const lab: NewChatAccount = {
 };
 const form = (change: Partial<NewChatForm> = {}): NewChatForm => ({
   title: "New chat", plan: false, task: "", taskHint: "What should Claude do? (optional)", accounts: [here, { ...here, label: "personal · Pro" }, lab],
-  account: 0, fixed: false, place: "talpy", model: "opus", effort: "xhigh", mode: "",
+  account: 0, agents: [claudeAgent()], fixed: false, place: "talpy", model: "opus", effort: "xhigh", mode: "",
   models: [{ value: "opus", label: "Opus" }, { value: "sonnet", label: "Sonnet" }], efforts: [{ value: "xhigh", label: "Extra high" }, { value: "", label: "Default" }],
   modes: [{ value: "", label: "Default" }, { value: "auto", label: "Auto mode" }], ...change,
 });
@@ -140,4 +141,67 @@ test("the layer shows it, takes the chosen folder, and answers once", () => {
   shown.newChatAnswered(again, go);
   assert.deepEqual(posted.filter((m) => m.id === 3), [{ type: "dialogAnswer", id: 3, newChat: go }]);
   assert.deepEqual([shown.newChat, given], [undefined, ["the page", "the page"]]);
+});
+
+// The agents you added, beside Claude: Gemini CLI here and on lab, goose found nowhere, Qwen Code wanting a sign-in
+// here; each machine as the account list offers it for the agent (Talpy Chat alone, nothing later)
+const agentHere: NewChatAccount = {
+  ...here, label: "This computer", machine: "This computer", folders: here.folders.map((f) => ({ ...f, talpy: "", background: false })),
+  home: { path: "/home/me", short: "~", talpy: "", background: false }, otherTalpy: "", otherBackground: false,
+  places: [{ place: "talpy", hint: "now", task: "now with the task" }], later: false,
+};
+const agentLab: NewChatAccount = { ...agentHere, label: "lab", where: "on lab", machine: "lab", folders: [], home: null, other: "type" };
+const ICON = "data:image/svg+xml;base64,PHN2Zy8+";
+const agents: NewChatAgent[] = [
+  claudeAgent(),
+  { agent: "acp:gemini", name: "Gemini CLI", icon: ICON, machine: "", ready: true, why: "", account: agentHere },
+  { agent: "acp:gemini", name: "Gemini CLI", icon: ICON, machine: "lab", ready: true, why: "", account: agentLab },
+  { agent: "acp:goose", name: "goose", icon: null, machine: "", ready: false, why: "Not installed on this computer", account: { ...agentHere, blocked: "Not installed on this computer" } },
+  { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: false, why: SIGN_IN_FIRST, account: { ...agentHere, blocked: SIGN_IN_FIRST } },
+];
+
+test("an agent picked: its machines in the account list's place, Talpy Chat alone, now alone, the answer the core takes", () => {
+  const f = form({ agents });
+  const s = { ...initialState(f), place: "terminal" as const, folder: { kind: "listed" as const, index: 1 } };
+  assert.equal(s.agent, 0, "Claude first");
+  assert.deepEqual(agentChoices(f, s).map((c) => [c.name, c.index, c.problem, c.checked]), [
+    ["Claude", 0, "", true], ["Gemini CLI", 1, "", false], ["goose", 3, "Not installed on this computer", false], ["Qwen Code", 4, "", false],
+  ]);
+  const gemini = withAgent(f, s, 1);
+  assert.deepEqual([gemini.agent, gemini.account, gemini.folder], [1, 0, { kind: "listed", index: 1 }], "the folder kept on the same machine");
+  assert.equal(accountOf(f, gemini), agentHere);
+  assert.deepEqual([placeShown(accountOf(f, gemini), gemini), laterChoices(f, gemini), startProblem(f, gemini), startProblem(f, gemini, "background")],
+    ["talpy", [], "", WORDS.noPlace]);
+  assert.deepEqual([placeHint(f, gemini).hint, taskHint(f, gemini), taskHint(f, s)], ["now", "What should Gemini CLI do? (optional)", f.taskHint]);
+  assert.deepEqual(machineChoices(f, gemini).map((m) => [m.label, m.index, m.problem, m.checked]), [["This computer", 1, "", true], ["lab", 2, "", false]]);
+  assert.deepEqual(machineChoices(f, s), [], "Claude's are its accounts");
+  const go = answerFor(f, { ...gemini, task: "Fix it" }, true);
+  assert.deepEqual(go, { go: true, account: 1, agent: "acp:gemini", task: "Fix it", folder: { kind: "listed", index: 1 }, place: "talpy", when: "now",
+    model: "opus", effort: "xhigh", mode: "" });
+  assert.deepEqual(answerOf(go, f), go);
+  // on lab: no folder known there, one typed; back to Claude: its account and where it opens, as they were
+  const lab = withAgent(f, gemini, 2);
+  assert.deepEqual([lab.folder, agentChoices(f, lab)[1].index], [{ kind: "none" }, 2], "picked again: where it is");
+  assert.equal(agentChoices(form({ agents: [...agents, { ...agents[3], machine: "lab", why: "Not installed on lab", account: { ...agentLab, blocked: "x" } }] }), lab)[2].problem,
+    "Not installed on lab", "why not on the machine picked");
+  const typed = { ...lab, folder: { kind: "typed" as const, text: "~/proj" } };
+  assert.deepEqual(answerOf(answerFor(f, typed, true), f)?.account, 2);
+  const claude = withAgent(f, gemini, 0);
+  assert.deepEqual([claude.agent, accountOf(f, claude), placeShown(here, claude), "agent" in answerFor(f, claude, true)], [0, here, "terminal", false]);
+});
+
+test("an agent that wants a sign-in: Start waits, its Sign In… is the answer; one found nowhere isn't picked", () => {
+  const f = form({ agents });
+  const qwen = withAgent(f, initialState(f), 4);
+  assert.deepEqual([startProblem(f, qwen), needsSignIn(f, qwen), needsSignIn(f, withAgent(f, qwen, 1))], [SIGN_IN_FIRST, true, false]);
+  const asked = signInAnswer(f, { ...qwen, task: "Fix it" });
+  assert.deepEqual([asked.go, asked.signIn, asked.agent, asked.account, asked.task], [false, true, "acp:qwen-code", 4, "Fix it"]);
+  assert.deepEqual(answerOf(asked, f), asked);
+  assert.equal(answerOf({ ...asked, go: true, signIn: undefined }, f), null, "it can't start there");
+  assert.equal(startProblem(f, withAgent(f, qwen, 3)), "Not installed on this computer");
+  // opened on an agent there (its group's +)
+  const opened = initialState(form({ agents, agent: 2 }));
+  assert.deepEqual([opened.agent, opened.folder, accountOf(form({ agents, agent: 2 }), opened)], [2, { kind: "none" }, agentLab]);
+  // a plan's: Claude's alone
+  assert.equal(withAgent(form({ agents, fixed: true }), initialState(f), 1).agent, 0);
 });
