@@ -75,7 +75,8 @@ jobs:
       - run: npm run check
       - run: npm test
 
-  # The VS Code extension (vscode/): type check, tests, and that it packs
+  # The VS Code extension (vscode/): type check, tests, and that it packs. It bundles the core's sources, whose own
+  # packages (the ACP SDK, zod, diff) come from core/node_modules, so the core's are installed too
   vscode:
     name: VS Code extension
     runs-on: ubuntu-latest
@@ -90,7 +91,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: vscode/package-lock.json
+          cache-dependency-path: |
+            core/package-lock.json
+            vscode/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: core
       - run: npm ci --ignore-scripts  # (as the release builds it)
       - run: npm run check
       - run: npm test
@@ -102,7 +107,8 @@ jobs:
           python3 ../tools/check_public.py vsix
 
   # The app (app/): type check and tests; its smoke tests drive real Electron, offscreen, on a private Xvfb. It builds
-  # VS Code's pages from vscode/, so that one is installed too
+  # VS Code's pages from vscode/, so that one is installed too, and the core's packages (core/node_modules: the core's
+  # sources it bundles take theirs from there)
   app:
     name: App
     runs-on: ubuntu-latest
@@ -115,8 +121,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
+            core/package-lock.json
             vscode/package-lock.json
             app/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: core
       - run: npm ci --ignore-scripts
         working-directory: vscode
       - name: Install, with Electron's binary (--ignore-scripts skips it)
@@ -152,12 +161,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
+            core/package-lock.json
             vscode/package-lock.json
             app/package-lock.json
       - name: The tools (ar, binutils', for the deb; Xvfb to start the app; appstreamcli to check its AppStream file), which the runner may lack
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq binutils xvfb xauth appstream
+      - run: npm ci --ignore-scripts  # (the core's packages, which the app's bundles take from there)
+        working-directory: core
       - run: npm ci --ignore-scripts
         working-directory: vscode
       - name: Install, with Electron's binary (deb.test.ts compares the deb's fuses with it)
