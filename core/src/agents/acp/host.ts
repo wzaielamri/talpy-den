@@ -9,10 +9,11 @@
 //   whose send waits for the chat's open: that send has it). At a Stop (of a turn, of an ask of no turn, or of a chat
 //   whose message is about to go), a turn that failed or that the agent cancelled itself, the agent's end, an open that
 //   failed, or the chat's close, what was queued is handed back, as you wrote it, for Talpy Chat to put back in its box
-//   (takeBack; a closed chat's kept till taken): it never goes to the agent unasked. One sent after a Stop, while the
-//   stopped turn's end is still to come, goes as it ends. The agent ending mid-turn stops the chat ("The agent ended." /
-//   "The connection to <machine> was lost." / "The agent crashed."), its asks go, and nothing starts till you send
-//   again: that starts the agent and opens the chat first (session/load, else session/resume), then your message goes.
+//   (takeBack; a closed chat's kept till taken; so is a send's own whose window went as it waited for the open: keep):
+//   it never goes to the agent unasked. One sent after a Stop, while the stopped turn's end is still to come, goes as
+//   it ends. The agent ending mid-turn stops the chat ("The agent ended." / "The connection to <machine> was lost." /
+//   "The agent crashed."), its asks go, and nothing starts till you send again: that starts the agent and opens the
+//   chat first (session/load, else session/resume), then your message goes.
 // - Asks: the agent's permission requests, with its own options, and its elicitations (a link to open: one Open
 //   choice, declined when it can't be opened; a form: its questions, as Claude's are asked, forms.ts; one that can't
 //   be shown so is declined). The first answer wins; any later one is told it was answered. A turn's end answers
@@ -461,6 +462,21 @@ export class AcpHost implements Disposable {
       this.idleCheck(chat.proc);
     }
     return taken;
+  }
+
+  /** A send's message that didn't go, as you wrote it, which its caller can't put back in a box: its window went as the
+   * send waited for the chat's open (Stop and Quit). Kept for Talpy Chat's box as one handed back (takeBack), after
+   * those there; a closed chat's till taken. Not an agent's chat's key, or nothing written: nothing kept */
+  keep(key: string, draft: string): void {
+    if (this.disposed || !draft.trim() || !key.startsWith("acp|")) return;
+    const q: Queued = { text: draft, pictures: [], draft };
+    const chat = this.chatList.get(key);
+    if (!chat) {
+      this.leftBack.set(key, [...(this.leftBack.get(key) ?? []), q]);
+      return;
+    }
+    chat.handedBack.push(q);
+    this.changed(chat);
   }
 
   /** The messages handed back (they didn't go: a Stop, a failed turn, the agent's end, an open that failed), as you

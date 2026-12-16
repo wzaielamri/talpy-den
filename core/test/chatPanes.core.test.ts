@@ -2256,6 +2256,45 @@ test("an agent's chat: what waits is shown, Cancel puts it back in the box, and 
   }
 });
 
+// A send that waits for its chat's open (its agent ended: started again) and doesn't go (Stop and Quit meanwhile): the
+// page that sent it puts it back in its box; its window gone by then (the app quit), the host keeps it for the box
+// (handedBack, a closed chat's leftBack), once: the text is never lost
+test("an agent's send that doesn't go after its window went: its text is kept for the box by the agents' host", async () => {
+  const agents = new FakeAgents();
+  let release!: () => void;
+  const opened = new Promise<void>((done) => (release = done));
+  const send = agents.send.bind(agents);
+  agents.send = async (...a: Parameters<FakeAgents["send"]>) => (await opened, send(...a));
+  agents.sendAnswer = { ok: false, queued: false, message: "Stopped before it was sent." };
+  const { surfaces, panes } = setup();
+  panes.agents = () => agents.host;
+  panes.open(agentRef(agents));
+  const page = surfaces.opened[0];
+  page.say({ type: "ready" });
+  page.say({ type: "send", text: "Fix the tests", how: "auto", afterTurn: false, id: 1 });
+  await tick();
+  await panes.dispose(); // (the app quits)
+  release();
+  await until(() => agents.back.length > 0, 2000);
+  assert.deepEqual(agents.back, ["Fix the tests"]);
+  agents.back.length = 0;
+  // (its window still there: the page puts it back itself, the host keeps nothing)
+  const again = setup();
+  again.panes.agents = () => agents.host;
+  try {
+    again.panes.open(agentRef(agents));
+    const live = again.surfaces.opened[0];
+    live.say({ type: "ready" });
+    live.say({ type: "send", text: "Run them", how: "auto", afterTurn: false, id: 2 });
+    await until(() => live.of("result").some((r) => r.kind === "send"), 2000);
+    assert.deepEqual(live.of("result").filter((r) => r.kind === "send").map((r) => [r.ok, r.message]), [[false, "Stopped before it was sent."]]);
+    await tick();
+    assert.deepEqual(agents.back, []);
+  } finally {
+    again.panes.dispose();
+  }
+});
+
 // A No with a note (Deny, or a reject choice of the agent's own): the note goes as your next message; one that waits for
 // the turn's end is said; one that doesn't go is said as a warning, and back in a box: the page that answered keeps it,
 // a notification's goes to the chat's Talpy Chat, opened for it where none is. A Yes takes no note

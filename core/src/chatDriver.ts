@@ -37,6 +37,8 @@ export interface ChatDriver {
   unqueue(chat: ChatRef): string[];
   // The ones handed back (they won't go: a Stop, a failed turn, the agent's end), taken: as you wrote them
   handedBack(chat: ChatRef): string[];
+  // A send's message that didn't go, as you wrote it, whose page went meanwhile: kept as one handed back, for the box
+  keepBack(chat: ChatRef, draft: string): void;
   // fn, as what waits or was handed back changes, till disposed
   onQueue(chat: ChatRef, fn: () => void): Disposable;
 }

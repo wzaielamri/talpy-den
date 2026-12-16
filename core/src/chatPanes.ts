@@ -1928,6 +1928,9 @@ class Pane implements Disposable, ReadPlace {
         if (typeof m.text !== "string" || !["auto", "background", "copy", "enter", "panel", "takeover"].includes(m.how)) break;
         // (a new chat's first message starts it; one sent meanwhile waits for that, then goes to it)
         const r = this.fresh || this.starting ? await this.start(m.text) : await this.owner.send(this.chat, m.text, m.how, m.afterTurn === true);
+        // (another agent's that didn't go: its page puts it back in the box; one gone meanwhile can't, so its host keeps
+        // it for the box: Stop and Quit as the send waited for the chat's open)
+        if (!r.ok && this.disposed && this.agentChat) this.owner.driverOf(this.chat)?.keepBack(this.chat, m.text);
         this.result(m.afterTurn ? "later" : "send", r, typeof m.id === "number" ? m.id : undefined);
         // (the watcher has it already, as it's written; an SSH host's chat now, then every second for 10 s, till it shows)
         if (this.fresh) await this.load();

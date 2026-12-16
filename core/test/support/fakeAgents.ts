@@ -86,6 +86,12 @@ export class FakeAgents {
     if (taken.length) this.changed();
     return taken;
   }
+  // (a send's message whose window went: kept as one handed back)
+  keep(key: string, draft: string): void {
+    if (key !== this.view.key || !draft.trim()) return;
+    this.back.push(draft);
+    this.changed();
+  }
   takeBack(key: string): string[] {
     if (key !== this.view.key || !this.back.length) return [];
     const taken = this.back.splice(0);

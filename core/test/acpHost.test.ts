@@ -757,6 +757,27 @@ test("Stop and Quit while a send opens the chat: the send says it was stopped, o
   assert.deepEqual(h.takeBack(key), ["meanwhile"]);
 });
 
+// The send's own message goes back to its caller; one whose window went meanwhile (the app quit) can't put it back,
+// so it gives it to the host to keep for the box (keep): handed back as the others are, a closed chat's till taken
+test("a send's message its window can't put back is kept for the box: handed back, and a closed chat's kept till taken", async () => {
+  const w = scenario({ loadSession: true, turns: [[]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  const was = events.length;
+  h.keep(key, "mine");
+  assert.equal(chatOf(h, key).handedBack, 1);
+  assert.ok(events.slice(was).some((e) => e.type === "changed" && e.chatKey === key), "its windows are told");
+  assert.deepEqual(h.takeBack(key), ["mine"]);
+  h.keep(key, "  ");
+  assert.equal(chatOf(h, key).handedBack, 0, "nothing written: nothing kept");
+  await h.close(key);
+  h.keep(key, "after its close");
+  assert.deepEqual(h.takeBack(key), ["after its close"]);
+  assert.deepEqual(h.takeBack(key), [], "taken once");
+  h.keep("not-an-agent's", "x");
+  assert.deepEqual(h.takeBack("not-an-agent's"), []);
+});
+
 // The agent ends in the moment after an ask of no turn is answered, while what was queued waits to go on: it can't go
 // now, so it's handed back, and nothing is on its way; your next send opens the chat again and goes, never told
 // "Queued" with no agent to take it

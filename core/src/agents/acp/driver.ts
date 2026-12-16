@@ -135,6 +135,11 @@ export class AcpDriver implements ChatDriver {
     return chat.key.startsWith("acp|") ? this.host.takeBack(chat.key) : [];
   }
 
+  // (a chat closed since: by its row's key)
+  keepBack(chat: ChatRef, draft: string): void {
+    this.host.keep(this.viewOf(chat)?.key ?? chat.key, draft);
+  }
+
   // (as the host says the chat changed: fn only when what waits, or what was handed back, did)
   onQueue(chat: ChatRef, fn: () => void): Disposable {
     const first = this.viewOf(chat);
@@ -172,6 +177,7 @@ class NoAgents implements ChatDriver {
   queued = (): string[] => [];
   unqueue = (): string[] => [];
   handedBack = (): string[] => [];
+  keepBack = (): void => undefined;
   onQueue = (): Disposable => ({ dispose() {} });
 }
 
