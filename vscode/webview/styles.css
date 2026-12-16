@@ -6316,8 +6316,8 @@ button.pane-side-from:hover {
   font-size: 0.88em;
 }
 
-/* (inline code set apart: nothing in it reorders the words around it) */
-.md :not(pre) > code {
+/* (inline code that holds a hidden character set apart: nothing in it reorders the words around it) */
+.md :not(pre) > code.md-isolated {
   unicode-bidi: isolate;
 }
 

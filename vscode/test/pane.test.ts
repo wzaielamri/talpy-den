@@ -846,12 +846,13 @@ test("the command an ask would run and its arguments: what reorders or hides the
 // (isolated), so nothing in them reorders the words around them; plain words as they are
 test("inline code and a step's arguments: framed and set apart; plain words as they are", () => {
   assert.equal(md("see `a\u202eb` here"),
-               '<p>see <code>a<span class="cv-unseen" data-esc="\\u202e" title="The character U+202E is invisible."><span class="cv-raw">\u202e</span></span>b</code> here</p>');
+               '<p>see <code class="md-isolated">a<span class="cv-unseen" data-esc="\\u202e" title="The character U+202E is invisible."><span class="cv-raw">\u202e</span></span>b</code> here</p>');
   assert.equal(md("see `ab` here, \u0628\u062a"), "<p>see <code>ab</code> here, \u0628\u062a</p>");
   assert.deepEqual(framesIn(view(toolCallOf("Bash", "Bash: ls a\u202eb"))), ["\\u202e"]);
   assert.deepEqual(framesIn(view(toolCallOf("Bash", "List a\u2066b"))), ["\\u2066"], "a line with no arguments of its own");
   const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
-  assert.match(css, /\.md :not\(pre\) > code \{[^}]*unicode-bidi: isolate;/);
+  assert.match(css, /\.md :not\(pre\) > code\.md-isolated \{[^}]*unicode-bidi: isolate;/, "inline code that holds a hidden character");
+  assert.doesNotMatch(css, /\.md :not\(pre\) > code \{[^}]*unicode-bidi/, "other inline code laid out as words are (nothing in it can reorder them)");
   assert.match(css, /\.pane-tool-args \{[^}]*unicode-bidi: isolate;/);
 });
 

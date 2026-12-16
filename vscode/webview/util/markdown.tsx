@@ -108,7 +108,8 @@ function emphasis(text: string, m: RegExpExecArray, end: number): boolean {
 }
 
 // Inline Markdown: `code`, **bold**, *italics* / _italics_, ~~struck~~, [links](url), bare web addresses; inline code
-// framed from budget (its reply's: all of a reply's code shares one)
+// framed from budget (its reply's: all of a reply's code shares one), set apart (isolated: .md-isolated) only when it
+// holds a hidden character, as other code has nothing in it that could reorder the words around it
 export function inline(text: string, key = "i", budget = frameBudget(text)): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   const pattern =
@@ -122,7 +123,10 @@ export function inline(text: string, key = "i", budget = frameBudget(text)): Com
     }
     if (m.index > last) out.push(text.slice(last, m.index));
     const k = `${key}-${n++}`;
-    if (m[1] !== undefined) out.push(<code key={k}>{escapedWith(m[1], budget)}</code>);
+    if (m[1] !== undefined) {
+      const at = unseenAt(m[1]);
+      out.push(<code key={k} class={at.length ? "md-isolated" : undefined}>{withEscapes(m[1], 0, m[1].length, at, budget)}</code>);
+    }
     else if (m[2] !== undefined || m[3] !== undefined) out.push(<strong key={k}>{inline(m[2] ?? m[3], k, budget)}</strong>);
     else if (m[4] !== undefined || m[5] !== undefined) out.push(<em key={k}>{inline(m[4] ?? m[5], k, budget)}</em>);
     else if (m[6] !== undefined) {
