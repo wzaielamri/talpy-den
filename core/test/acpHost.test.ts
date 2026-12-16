@@ -291,6 +291,48 @@ test("an agent's error answer to a turn nobody stopped is told failed, never fin
   assert.equal(told[1].title, "fix it finished");
 });
 
+// A stop reason that isn't one of ACP's (an agent's answer the SDK doesn't check), Object.prototype's names among them:
+// the turn ended as end_turn, the chat idle, nothing at work, the next message sent
+test("a stop reason that isn't ACP's (constructor, __proto__, toString) ends the turn as end_turn: the chat never stays at work", async () => {
+  for (const stop of ["constructor", "__proto__", "toString"]) {
+    const w = scenario({ turns: [[{ say: "one" }, { stop }], [{ say: "two" }]] });
+    const { h } = hostOf();
+    const key = await started(h, w);
+    await h.send(key, "first");
+    await until(() => replies(h, key).length === 1 && !h.busy(), 3000).catch(() => undefined);
+    assert.deepEqual([stateOf(h, key), chatOf(h, key).state.ended, h.busy()], ["idle", "end_turn", false], stop);
+    assert.deepEqual(notes(h, key), [], `${stop}: no note`);
+    await h.send(key, "second");
+    await until(() => replies(h, key).length === 2 && !h.busy(), 3000);
+    assert.deepEqual([prompts(w), replies(h, key)], [["first", "second"], ["one", "two"]], stop);
+  }
+});
+
+// A turn's end that throws (here, the clock as it's read for the turn's end): the chat isn't left at work, the turn
+// told failed, nothing busy, and what was queued is handed back; the next message goes
+test("a turn's end that throws never leaves the chat at work: it's idle, failed, what was queued handed back", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ turns: [[{ untilFile: go }], [{ say: "two" }]] });
+  let boom = false;
+  const { h } = hostOf({ now: () => {
+    if (!boom) return Date.now();
+    boom = false;
+    throw new Error("boom");
+  } });
+  const key = await started(h, w);
+  await h.send(key, "first");
+  await h.send(key, "queued");
+  await until(() => prompts(w).length === 1);
+  boom = true;
+  writeFileSync(go, "");
+  await until(() => !h.busy(), 3000).catch(() => undefined);
+  assert.deepEqual([stateOf(h, key), chatOf(h, key).state.ended, h.busy(), chatOf(h, key).queued], ["idle", "error", false, []]);
+  assert.deepEqual(h.takeBack(key), ["queued"]);
+  await h.send(key, "second");
+  await until(() => replies(h, key).length === 1);
+  assert.deepEqual(prompts(w), ["first", "second"]);
+});
+
 // A turn that fails, then an ask of the agent's with no turn of its own (an agent may), answered or stopped: the ask is
 // told, and nothing more: the failed turn was told once, and the ask's end is no turn's end
 test("a failed turn, then an ask of no turn answered or stopped: the turn told failed once, the ask once", async () => {

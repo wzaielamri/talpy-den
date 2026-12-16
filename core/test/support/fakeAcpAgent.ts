@@ -64,7 +64,7 @@ export type FakeStep =
   | { askWhen: { file: string; toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: once the test writes file, a permission ask (the turn over by then: none in flight), its answer recorded as {answered}
   | { crash: true }
   | { fail: string } // the prompt answered with an error (a turn that failed)
-  | { stop: "end_turn" | "refusal" | "max_tokens" | "cancelled" };
+  | { stop: string }; // (one of ACP's stop reasons, or anything else an agent may answer with)
 
 interface FakeSession {
   prompts: number; // prompts it was sent
@@ -218,7 +218,7 @@ function main(): void {
         process.stderr.write("fake agent: SECRET as it crashes\n");
         process.exit(scenario.exitCode ?? 1);
       } else if ("fail" in step) throw new acp.RequestError(-32603, step.fail);
-      else if ("stop" in step) return { stopReason: step.stop };
+      else if ("stop" in step) return { stopReason: step.stop as acp.StopReason };
     }
     return { stopReason: "end_turn" };
   }

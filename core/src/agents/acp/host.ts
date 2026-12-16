@@ -974,10 +974,29 @@ export class AcpHost implements Disposable {
     this.changed(chat);
     this.idleCheck(proc);
     const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data }))];
+    const turn = chat.turns;
     p.agent.request(acp.methods.agent.session.prompt, { sessionId: chat.sessionId, prompt }).then(
       (r) => this.turnDone(chat, proc, stopOf(r), null),
-      (error) => void this.endOf(proc, error).then(() => this.turnDone(chat, proc, "error", messageOf(error), error instanceof acp.RequestError)),
-    );
+      (error) => this.endOf(proc, error).then(() => this.turnDone(chat, proc, "error", messageOf(error), error instanceof acp.RequestError)),
+    ).catch(() => this.turnBroke(chat, proc, turn));
+  }
+
+  // A turn's end that threw (a bug, or an answer it couldn't read): the chat isn't left at work. Its asks answered
+  // cancelled, it's idle, the turn failed, what was queued handed back (as after a failed turn); nothing here reads the
+  // agent's words, so this can't throw too. (Its agent ended meanwhile, or a later turn began: said there)
+  private turnBroke(chat: Chat, proc: Proc, turn: number): void {
+    if (this.disposed || chat.closed || chat.proc !== proc || chat.turns !== turn) return;
+    chat.prompting = false;
+    chat.stopping = false;
+    for (const open of [...chat.asks.values()]) {
+      open.drop();
+      this.closeAsk(open, "cancelled");
+    }
+    if (AT_WORK.has(chat.state.state)) chat.state.state = "idle";
+    chat.state.ended = "error";
+    this.handBack(chat);
+    this.changed(chat);
+    this.idleCheck(proc);
   }
 
   // Done at once for the agent's own error answer; for any other failure (the connection went as the agent's output
@@ -1428,9 +1447,13 @@ function startFailed(error: unknown, name: string): string {
   return lines.join("\n");
 }
 
+// ACP's stop reasons: an answer's other words (the SDK doesn't check the answers to the client's own requests) are
+// end_turn
+const STOP_REASONS: ReadonlySet<string> = new Set<acp.StopReason>(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
+
 function stopOf(r: unknown): acp.StopReason {
   const stop = objectOf(r)?.stopReason;
-  return typeof stop === "string" ? (stop as acp.StopReason) : "end_turn";
+  return typeof stop === "string" && STOP_REASONS.has(stop) ? (stop as acp.StopReason) : "end_turn";
 }
 
 // A session/new, load, resume or set_config_option answer's modes and config options into the chat

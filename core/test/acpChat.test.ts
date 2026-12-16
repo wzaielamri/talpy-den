@@ -321,6 +321,15 @@ test("how a turn ended: a note for each stop reason but end_turn, and the chat i
   assert.equal(s.stoppedWhy, null);
 });
 
+test("a turn's end with an Object.prototype name for its stop reason adds no note and doesn't throw", () => {
+  for (const stop of ["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+    const s = fresh();
+    turnStarted(s, "go", T0 + 1);
+    turnEnded(s, stop as acp.StopReason, null, T0 + 2);
+    assert.deepEqual([s.state, s.entries.map((e) => e.kind)], ["idle", ["you"]], stop);
+  }
+});
+
 test("bounds: the newest MAX_ENTRIES entries are kept, a note first says earlier ones aren't", () => {
   const s = fresh();
   for (let i = 0; i < 5000; i++) applyUpdate(s, chunk("agent_message_chunk", `reply ${i}`, `m${i}`), T0 + i);

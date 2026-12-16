@@ -196,7 +196,8 @@ export function turnStarted(s: AcpChatState, text: string, now: number): void {
 /** The prompt's answer: its stop reason as a note ("error": the request failed, message says why; end_turn: none), kept
  * (ended), and the chat idle again (a chat stopped or closed meanwhile stays so) */
 export function turnEnded(s: AcpChatState, stop: acp.StopReason | "error", message: string | null, now: number): void {
-  const note = stop === "error" ? { text: message || TURN_FAILED, error: true } : STOP_NOTES[stop];
+  // (its own notes only: a name of Object.prototype's is none)
+  const note = stop === "error" ? { text: message || TURN_FAILED, error: true } : Object.hasOwn(STOP_NOTES, stop) ? STOP_NOTES[stop] : undefined;
   if (note) addNote(s, note.text, note.error, now);
   s.ended = stop;
   if (s.state !== "stopped" && s.state !== "closed") s.state = "idle";
