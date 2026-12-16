@@ -81,9 +81,9 @@ test("checkUrl: no address, another scheme, a key in it or a ? or # part is refu
   }
 });
 
-test("serverId: 12 hex of the address's sha256", () => {
-  assert.equal(serverId("https://llm.example.org/v1"), createHash("sha256").update("https://llm.example.org/v1").digest("hex").slice(0, 12));
-  assert.match(LAB.id, /^[0-9a-f]{12}$/);
+test("serverId: the address's whole sha256, in hex", () => {
+  assert.equal(serverId("https://llm.example.org/v1"), createHash("sha256").update("https://llm.example.org/v1").digest("hex"));
+  assert.match(LAB.id, /^[0-9a-f]{64}$/);
 });
 
 test("serversOf: the setting's servers, each named and checked, the first of one address; an item with more than a name and url isn't one", () => {

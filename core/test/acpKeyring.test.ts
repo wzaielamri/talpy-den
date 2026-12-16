@@ -11,7 +11,7 @@ import { constants } from "node:os";
 import { type KeyringDeps, NOT_RUN, secretToolKeyring, secretToolRun, TIMED_OUT } from "../src/agents/acp/keyring";
 
 const KEY = "sk-test-not-a-key";
-const ID = "0123456789ab";
+const ID = "0123456789abcdef".repeat(4); // (servers.ts serverId: the address's whole sha256)
 
 let tmp = "";
 let env: NodeJS.ProcessEnv = {};
@@ -71,7 +71,7 @@ test("store: no key, or one over more than a line, is refused before anything ru
 test("only a server's id is an attribute: anything else (an option, a space) runs nothing", async () => {
   const { run, calls } = spy();
   const keyring = secretToolKeyring({ run, env });
-  for (const id of ["--label=x", "0123456789AB", "0123456789a", "0123456789abc", "0123456789a ", ""]) {
+  for (const id of ["--label=x", ID.toUpperCase(), ID.slice(1), `${ID}0`, `${ID.slice(1)} `, "0123456789ab", ""]) {
     await assert.rejects(keyring.store(id, "Lab", KEY));
     await assert.rejects(keyring.lookup(id));
     await assert.rejects(keyring.clear(id));

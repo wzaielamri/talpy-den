@@ -52,7 +52,7 @@ export interface KeyringDeps {
   env?: Readonly<NodeJS.ProcessEnv>;
 }
 
-const ID = /^[0-9a-f]{12}$/; // (servers.ts serverId: only that is ever an attribute, so never an option to secret-tool)
+const ID = /^[0-9a-f]{64}$/; // (servers.ts serverId: only that is ever an attribute, so never an option to secret-tool)
 
 export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
   const env = deps.env ?? process.env;

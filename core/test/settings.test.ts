@@ -91,8 +91,8 @@ test("modelServers: the setting's servers, checked, with their ids; none set, no
     { name: "Here", url: "http://127.0.0.1:8080/v1/" },
   ]);
   assert.deepEqual(settings.modelServers(), [
-    { id: createHash("sha256").update("https://llm.example.org/v1").digest("hex").slice(0, 12), name: "Lab", url: "https://llm.example.org/v1" },
-    { id: createHash("sha256").update("http://127.0.0.1:8080/v1").digest("hex").slice(0, 12), name: "Here", url: "http://127.0.0.1:8080/v1" },
+    { id: createHash("sha256").update("https://llm.example.org/v1").digest("hex"), name: "Lab", url: "https://llm.example.org/v1" },
+    { id: createHash("sha256").update("http://127.0.0.1:8080/v1").digest("hex"), name: "Here", url: "http://127.0.0.1:8080/v1" },
   ]);
   fake.set("modelServers", "https://llm.example.org");
   assert.deepEqual(settings.modelServers(), [], "a value it doesn't take: none");

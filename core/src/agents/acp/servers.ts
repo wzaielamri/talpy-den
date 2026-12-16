@@ -9,7 +9,8 @@
 //   server's /v1, as a bare host typed almost always means (the OpenAI API's paths are under /v1, and a server that
 //   answers at its root, such as a proxy, answers at /v1 too). One with a user, a password, a query or a fragment is
 //   refused: a key there would end up in the setting.
-// - A server's id is 12 hex digits of its address's sha256: its key's attribute in the keyring.
+// - A server's id is its address's whole sha256, in hex: its key's attribute in the keyring (a prefix of it could be
+//   matched by another address made for it, which would then be sent that server's key).
 // - The model list: GET {url}/models, with "Authorization: Bearer <key>" when there's a key, its data[].id; Ollama's
 //   own {root}/api/tags (models[].name) when /v1/models answered with no list (404, or none in a 2xx), never after a
 //   timeout or no answer. Asked only of an address as checkUrl keeps it. A redirect is followed only within the same
@@ -66,7 +67,7 @@ const ENDPOINT = /\/(?:models|chat\/completions)$/; // (an endpoint pasted with 
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 export function serverId(url: string): string {
-  return createHash("sha256").update(url).digest("hex").slice(0, 12);
+  return createHash("sha256").update(url).digest("hex");
 }
 
 /** Whether a URL's hostname (URL's own: lowercased, IPv6 in brackets) is this computer */
