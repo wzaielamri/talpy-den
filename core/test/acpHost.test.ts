@@ -15,7 +15,7 @@ import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { ID_CHARS, LINE_CHARS } from "../src/agents/acp/chat";
-import { AcpHost, processKeyOf, recordsLine, type HostEvent } from "../src/agents/acp/host";
+import { AcpHost, EARLY_CHARS, processKeyOf, recordsLine, type HostEvent } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { RECORDS_FILE } from "../src/agents/acp/records";
@@ -267,6 +267,18 @@ test("an agent's ids longer than ID_CHARS are left out: no chat for such a sessi
   await until(() => stateOf(h, key) === "idle");
   const list = [{ sessionId: long, cwd: "/work" }, { sessionId: "a1", cwd: `/${"d".repeat(LINE_CHARS)}` }, { sessionId: "a2", cwd: "/work" }];
   assert.deepEqual((await h.listSessions(HERE, GEMINI, launchOf(scenario({ list, turns: [[]] })))).map((s) => s.sessionId), ["a2"]);
+});
+
+// Updates for a session no chat has yet (sent before session/new answers) are kept till its chat comes: a few sessions'
+// and a few updates each, and no more than EARLY_CHARS of them in all, a process (each may be up to the SDK's 32 MiB)
+test("updates for a session no chat has yet are kept within EARLY_CHARS a process: those past it, its own or another's, dropped", async () => {
+  const chars = 300_000;
+  const { h } = hostOf();
+  const key = await started(h, scenario({ early: [{ count: 10, chars }], turns: [[]] }));
+  assert.equal(chatOf(h, key).state.tools.size, Math.floor(EARLY_CHARS / chars), "its own: as many as fit");
+  // (another session's, sent first, take the room: its own then has none)
+  const other = await started(h, scenario({ early: [{ session: "made-up", count: 10, chars }, { count: 3, chars }], turns: [[]] }));
+  assert.equal(chatOf(h, other).state.tools.size, 0);
 });
 
 // The answers to session/new (and load, resume, set_config_option) aren't checked by the SDK: their config options and

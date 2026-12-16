@@ -63,8 +63,10 @@ export const AGENT_IDLE_MS = 300000;
 const RECORD_EVERY_MS = 60000; // a chat's record, at most this often at a turn's end
 const LIST_PAGES = 10, LIST_MAX = 500; // session/list
 // Updates for a session no chat has yet (one the agent sent right after session/new answered), kept till its chat
-// comes: this many sessions, this many updates each
+// comes: this many sessions, this many updates each, and this many characters of them in all, a process (earlyChars:
+// what each may hold beyond the chat's own caps is bounded so; one more is dropped)
 const EARLY_SESSIONS = 16, EARLY_UPDATES = 256;
+export const EARLY_CHARS = 2 * 1024 * 1024;
 const AUTH_REQUIRED = -32000;
 export const SIGN_IN_TIMEOUT_MS = 300000; // an agent's own sign-in (authenticate), at most
 // How long a request that failed because the connection went waits for its process's end (which says how it ended):
@@ -182,7 +184,8 @@ interface Proc {
   users: number; // the host's requests on it in flight (a start, an open, a list): it isn't idle meanwhile
   idleTimer?: ReturnType<typeof setTimeout>;
   readonly abort: AbortController; // (its start, as the host ends)
-  readonly early: Map<string, acp.SessionUpdate[]>; // by session id
+  readonly early: Map<string, { updates: acp.SessionUpdate[]; chars: number }>; // by session id
+  earlyChars: number; // (of them all)
   readonly watches: Set<AskWatch>; // (the host's requests under way on it an ask of no chat may be for)
   retired?: boolean; // (its agent's sign-in changed: it ends once nothing at work uses it, shown or not)
 }
@@ -342,8 +345,7 @@ export class AcpHost implements Disposable {
       chat.offers = proc.offers ?? null;
       setUp(chat.state, r);
       chat.state.state = "idle";
-      for (const u of proc.early.get(sessionId) ?? []) applyUpdate(chat.state, u, now);
-      proc.early.delete(sessionId);
+      for (const u of earlyOf(proc, sessionId)) applyUpdate(chat.state, u, now);
       this.chatList.set(chat.key, chat);
       this.record(chat, true);
       this.changed(chat);
@@ -783,7 +785,7 @@ export class AcpHost implements Disposable {
     there.env = env;
     let proc = this.procs.get(key);
     if (!proc || proc.status === "gone") {
-      const made: Proc = (proc = { key, machine, agent, status: "starting", ready: undefined!, users: 0, abort: new AbortController(), early: new Map(), watches: new Set() });
+      const made: Proc = (proc = { key, machine, agent, status: "starting", ready: undefined!, users: 0, abort: new AbortController(), early: new Map(), earlyChars: 0, watches: new Set() });
       this.procs.set(key, made);
       const handlers: ClientHandlers = {
         update: (n) => this.updated(made, n),
@@ -1119,7 +1121,7 @@ export class AcpHost implements Disposable {
       chat.offers = proc.offers ?? null;
       const offers = proc.offers!;
       const params = { sessionId: chat.sessionId, cwd: chat.state.cwd, mcpServers: [] };
-      proc.early.delete(chat.sessionId);
+      earlyOf(proc, chat.sessionId);
       const kept = chat.state;
       let loaded = false;
       if (offers.load) {
@@ -1193,11 +1195,13 @@ export class AcpHost implements Disposable {
       // (a session no chat has yet: kept till its chat comes, a few; one whose id is longer than an id never has one)
       if (!isId(n.sessionId)) return;
       let early = proc.early.get(n.sessionId);
-      if (!early) {
-        if (proc.early.size >= EARLY_SESSIONS) return;
-        proc.early.set(n.sessionId, (early = []));
-      }
-      if (early.length < EARLY_UPDATES) early.push(n.update);
+      if (early ? early.updates.length >= EARLY_UPDATES : proc.early.size >= EARLY_SESSIONS) return;
+      const chars = charsOf(n.update, EARLY_CHARS - proc.earlyChars);
+      if (chars === null) return;
+      if (!early) proc.early.set(n.sessionId, (early = { updates: [], chars: 0 }));
+      early.updates.push(n.update);
+      early.chars += chars;
+      proc.earlyChars += chars;
       return;
     }
     if (chat.proc !== proc || chat.closed) return;
@@ -1377,6 +1381,40 @@ export function offersOf(init: unknown): AgentOffers {
     authMethods: Array.isArray(methods) ? methods.filter((m) => typeof objectOf(m)?.id === "string").slice(0, MAX_LIST) : [],
     agentInfo: typeof info?.name === "string" ? { name: cut(info.name, LINE_CHARS), version: typeof info.version === "string" ? cut(info.version, LINE_CHARS) : "" } : null,
   };
+}
+
+// The updates kept for a session no chat had, taken (none: none kept)
+function earlyOf(proc: Proc, sessionId: string): acp.SessionUpdate[] {
+  const early = proc.early.get(sessionId);
+  if (!early) return [];
+  proc.early.delete(sessionId);
+  proc.earlyChars -= early.chars;
+  return early.updates;
+}
+
+// What a value holds, as characters: its strings' and its keys', a few for anything else; null once that's past max
+// (counted only so far: a 32 MiB update costs no more than max)
+function charsOf(v: unknown, max: number): number | null {
+  let n = 0;
+  const left: unknown[] = [v];
+  while (left.length) {
+    const x = left.pop();
+    if (typeof x === "string") n += x.length;
+    else if (Array.isArray(x)) {
+      n += 2 + x.length;
+      if (n > max) return null;
+      for (const y of x) left.push(y);
+    } else if (x !== null && typeof x === "object") {
+      n += 2;
+      for (const k in x) {
+        n += k.length + 4;
+        if (n > max) return null;
+        left.push((x as Record<string, unknown>)[k]);
+      }
+    } else n += 8;
+    if (n > max) return null;
+  }
+  return n;
 }
 
 // An agent on a machine, as a key
