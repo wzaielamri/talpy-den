@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { constants } from "node:os";
-import { type KeyringDeps, NOT_RUN, secretToolKeyring, secretToolRun, TIMED_OUT } from "../src/agents/acp/keyring";
+import { type KeyringDeps, NO_KEY_FOUND, NOT_RUN, secretToolKeyring, secretToolRun, TIMED_OUT } from "../src/agents/acp/keyring";
 
 const KEY = "sk-test-not-a-key";
 const ID = "0123456789abcdef".repeat(4); // (servers.ts serverId: the address's whole sha256)
@@ -117,23 +117,60 @@ test("lookup: exit 1 with words on stderr is a failure, not 'no key'; a signal t
   }
 });
 
-// (libsecret's clear finds nothing to remove for a server you added with no key: secret-tool exits 1 and says nothing)
-test("clear: secret-tool clear with the server's attributes; nothing to remove is fine, a failure says its exit code", async () => {
-  let answer: Answer = { code: 0, stdout: "" };
-  const { run, calls } = spy(() => answer);
+// Looked up first (libsecret's lookup asks to unlock a locked keyring; its clear passes locked items by, exits 1 and
+// says nothing, the same as for none), then cleared: removed (true); none found (a server you added with no key, or a
+// keyring left locked): false, never said to be removed; a clear that fails after a key was found: a failure
+test("clear: looked up first, then secret-tool clear with the server's attributes; none found is false, a failure says its exit code", async () => {
+  let answers: Answer[] = [];
+  const { run, calls } = spy(() => answers.shift() ?? { code: 0, stdout: "" });
   const keyring = secretToolKeyring({ run, env });
-  await keyring.clear(ID);
-  assert.deepEqual(calls[0].args, ["clear", "service", "talpy-den", "server", ID]);
-  for (const nothing of [{ code: 1, stdout: "" }, { code: 1, stdout: "", said: false }]) {
-    answer = nothing;
-    await keyring.clear(ID);
+  answers = [{ code: 0, stdout: `${KEY}\n` }, { code: 0, stdout: "" }];
+  assert.equal(await keyring.clear(ID), true);
+  assert.deepEqual(calls.map((c) => c.args), [["lookup", "service", "talpy-den", "server", ID], ["clear", "service", "talpy-den", "server", ID]]);
+  for (const nothing of [{ code: 1, stdout: "" }, { code: 1, stdout: "", said: false }, { code: 0, stdout: "" }]) {
+    calls.length = 0;
+    answers = [nothing];
+    assert.equal(await keyring.clear(ID), false);
+    assert.deepEqual(calls.map((c) => c.args[0]), ["lookup"], "nothing cleared");
   }
-  answer = { code: 1, stdout: "", said: true };
+  answers = [{ code: 0, stdout: KEY }, { code: 1, stdout: "" }];
+  await assert.rejects(keyring.clear(ID), /The desktop keyring didn't remove the key \(secret-tool exit 1\)/, "found, then not removed");
+  answers = [{ code: 0, stdout: KEY }, { code: 1, stdout: "", said: true }];
   await assert.rejects(keyring.clear(ID), /\(secret-tool exit 1\)/);
   for (const code of [2, NOT_RUN, TIMED_OUT, 128 + constants.signals.SIGTERM]) {
-    answer = { code, stdout: "" };
+    answers = [{ code: 0, stdout: KEY }, { code, stdout: "" }];
     await assert.rejects(keyring.clear(ID), /The desktop keyring didn't remove the key/, String(code));
   }
+  answers = [{ code: 2, stdout: "" }];
+  await assert.rejects(keyring.clear(ID), /The desktop keyring couldn't be read/, "a lookup that failed");
+  assert.match(NO_KEY_FOUND, /^No key found in the keyring \(it may be locked\)\.$/);
+});
+
+// A stand-in secret-tool that does what libsecret does with a locked keyring (the real one is never on this PATH):
+// lookup asks to unlock it (unlocked if this test says the password is typed, else dismissed: exit 1, nothing said);
+// clear removes only unlocked items (a locked one stays: exit 1, nothing said)
+test("clear on a locked keyring: never removed while the key stays; removed once its lookup unlocked it", async () => {
+  const [locked, key, typed] = ["locked", "key", "typed"].map((f) => join(tmp, f));
+  writeFileSync(join(tmp, "secret-tool"), [
+    "#!/bin/sh",
+    "PATH=/usr/bin:/bin", // (its own commands: rm, cat)
+    `case "$1" in`,
+    `  lookup) if [ -e "${locked}" ]; then [ -e "${typed}" ] || exit 1; rm -f "${locked}"; fi`,
+    `          [ -e "${key}" ] || exit 1; cat "${key}"; exit 0 ;;`,
+    `  clear) [ -e "${locked}" ] && exit 1; [ -e "${key}" ] || exit 1; rm -f "${key}"; exit 0 ;;`,
+    "esac",
+    "exit 2",
+  ].join("\n"));
+  chmodSync(join(tmp, "secret-tool"), 0o755);
+  const keyring = secretToolKeyring({ env });
+  writeFileSync(key, `${KEY}\n`);
+  writeFileSync(locked, "");
+  assert.equal(await keyring.clear(ID), false, "unlock dismissed: not said to be removed");
+  assert.equal(readFileSync(key, "utf8"), `${KEY}\n`, "(the key still there, locked)");
+  writeFileSync(typed, "");
+  assert.equal(await keyring.clear(ID), true, "unlocked at its lookup: removed");
+  assert.throws(() => readFileSync(key), "gone");
+  assert.equal(await keyring.clear(ID), false, "none there now");
 });
 
 test("available: secret-tool on PATH and a session bus, found without running anything", async () => {

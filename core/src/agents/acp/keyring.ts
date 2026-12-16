@@ -7,8 +7,10 @@
 //   one only on a terminal); exit 1 with nothing on stderr is none found, any other end a failure (secret-tool says
 //   why on stderr when it couldn't look: no keyring, a D-Bus error). None found isn't proof there's no key: with GNOME
 //   Keyring, an unlock prompt you dismiss ends the same way (exit 1, nothing said), the key still there, locked
-// - clear: `secret-tool clear service talpy-den server <id>`; exit 1 with nothing on stderr is nothing to remove
-//   (libsecret found none: a server added with no key), any other end a failure
+// - clear: lookup first (libsecret's lookup asks to unlock a locked keyring; its clear removes only unlocked items, and
+//   ends as for none, exit 1 with nothing said, when the key is locked), then `secret-tool clear service talpy-den
+//   server <id>` once a key was found; any end but 0 then is a failure (the key is still there). None found (a server
+//   added with no key, or a keyring left locked) removes nothing and says so: NO_KEY_FOUND, never removed
 // - available: secret-tool on PATH and a session bus to reach the keyring through, looked for without running anything.
 //   secret-tool reaches the bus as GLib does: DBUS_SESSION_BUS_ADDRESS, else $XDG_RUNTIME_DIR/bus when it's there
 //   (the core's service has both from the user's systemd; a window's environment has them from the desktop). With
@@ -25,6 +27,9 @@ import { isAbsolute, join } from "node:path";
 import { absolutePath } from "../../platform/linux/searchPath";
 
 export const SERVICE = "talpy-den";
+// What a caller says when lookup or clear found no key: none found isn't proof there's none (a locked keyring whose
+// unlock prompt was dismissed finds none too), so never that none is stored, nor that one was removed
+export const NO_KEY_FOUND = "No key found in the keyring (it may be locked).";
 export const SECRET_TOOL = "secret-tool";
 export const NOT_RUN = 127; // run's code for a program that couldn't start (the shell's)
 export const TIMED_OUT = 124; // run's code for one that took too long (timeout(1)'s); one ended by a signal: 128 + its number
@@ -35,10 +40,11 @@ export interface Keyring {
   available(): Promise<boolean>;
   store(serverId: string, label: string, key: string): Promise<void>;
   /** The key, or null when none was found: not proof there's none (a locked keyring whose unlock prompt was dismissed
-   * gives null too), so a caller says "No key found in the keyring (it may be locked)", never that none is stored */
+   * gives null too), so a caller says NO_KEY_FOUND, never that none is stored */
   lookup(serverId: string): Promise<string | null>;
-  /** The key removed; none there to remove is done too */
-  clear(serverId: string): Promise<void>;
+  /** Whether the key was removed: true once it was; false when lookup found none (nothing removed: a caller says
+   * NO_KEY_FOUND, never that it was removed); a failure, a key found and not removed included, rejects */
+  clear(serverId: string): Promise<boolean>;
 }
 
 /** A run's end: its exit code (NOT_RUN, TIMED_OUT, 128 + a signal's number), its stdout, and whether it said anything
@@ -63,7 +69,7 @@ export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
     if (!(await hasSessionBus(env))) throw new Error("The desktop keyring can't be reached: there's no session bus.");
     return exec(SECRET_TOOL, [action, ...before, "service", SERVICE, "server", serverId], stdin);
   };
-  return {
+  const keyring: Keyring = {
     async available() {
       return (await hasSessionBus(env)) && (await onPath(SECRET_TOOL, env));
     },
@@ -81,11 +87,13 @@ export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
       return key || null;
     },
     async clear(serverId) {
+      if ((await keyring.lookup(serverId)) === null) return false; // (none found, or the keyring still locked: NO_KEY_FOUND)
       const r = await run("clear", serverId);
-      if (r.code === 1 && !r.said) return; // (nothing to remove)
       if (r.code !== 0) throw new Error(failed("didn't remove the key", r.code));
+      return true;
     },
   };
+  return keyring;
 }
 
 // What went wrong, by secret-tool's exit code alone (what it printed may hold the key)
