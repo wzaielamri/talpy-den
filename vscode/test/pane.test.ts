@@ -804,7 +804,7 @@ test("a code block with ten thousand hidden characters: the first FRAMES_MAX fra
   const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
   assert.match(css, /\.cv-unmarked::before \{[^}]*content: attr\(data-note\);/, "the note drawn, never copied nor found");
   assert.match(css, /\.cv-unmarked \{[^}]*user-select: none;/, "nor a line break of its own in a selection copied across it");
-  assert.match(css, /\.cv-apart \{[^}]*unicode-bidi: isolate;/);
+  assert.match(css, /\.cv-apart \{[^}]*display: inline-block;/, "one set apart: a bidi paragraph of its own, as a frame");
 });
 
 // One reply, one file's lines, one diff, one step's details: FRAMES_MAX frames in all, however many lines or inline code
@@ -814,6 +814,13 @@ test("a reply's inline code, a file's lines, a diff and a step's details: FRAMES
   assert.deepEqual([framesIn(reply).length, notesIn(reply)], [FRAMES_MAX, ["800 more hidden characters aren't marked"]], "inline code");
   assert.ok(textOf(reply).includes("a\u202eb here see a\u202eb"), "its text as it is");
   assert.equal(reply.split('<span class="cv-apart">\u202e</span>').length - 1, 800, "past them, what reorders text set apart, so it reorders nothing after it");
+  // an isolate's end past them, in inline code after an override in the words: set apart too, so it ends nothing
+  // outside itself (the rest of the code isn't reordered by the words around it)
+  const pdi = asHtml(Markdown({ text: "see `a\u202eb` here ".repeat(201) + "\n\n\u202esee `\u2069ab cd` here" }));
+  assert.ok(pdi.includes('<code class="md-isolated"><span class="cv-apart">\u2069</span>ab cd</code>'), "an isolate's end");
+  // a direction mark past them is set apart as well: "x = RLM -1" still reads "-1"
+  const mark = view(Listing({ lines: [...Array.from({ length: 200 }, () => "a\u202eb"), "x = \u200f -1"], path: "a.ts" }));
+  assert.ok(mark.includes('<span class="cv-apart">\u200f</span>'), "a direction mark");
   const prose = asHtml(Markdown({ text: "\u2067x\u2069 ".repeat(300) + "\n\n```\n" + "\u200b".repeat(10) + "\n```" }));
   assert.deepEqual([framesIn(prose).length, notesIn(prose)], [10, []], "what reorders prose (never framed) keeps no frames from its code");
   const both = asHtml(Markdown({ text: "```\n" + "\u200b".repeat(150) + "\n```\n\n" + "see `a\u200bb` ".repeat(100) }));

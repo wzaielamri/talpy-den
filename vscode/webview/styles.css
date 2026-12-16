@@ -3763,9 +3763,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   font-size: 0;
 }
 
-/* (one that reorders text past a place's frames: set apart, so it reorders nothing after it) */
+/* (one that reorders text or marks a direction past a place's frames: set apart, a bidi paragraph of its own as a
+   frame is, so it reorders nothing around it, and an isolate's end ends none it's in) */
 .cv-apart {
-  unicode-bidi: isolate;
+  display: inline-block;
 }
 
 /* (how many more hidden characters a place has than are marked: drawn, never copied nor found, nor a line break in a

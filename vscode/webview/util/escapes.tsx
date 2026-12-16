@@ -7,9 +7,9 @@
 // file's line end); a joiner or direction mark (ZWJ, ZWNJ, LRM, RLM) between two visible letters past ASCII, which an
 // emoji's sequence, Persian, an Indic conjunct or right-to-left prose need (VS Code's own rule for them). One place (a
 // reply, a file's lines, a diff, a step's details, a command) frames FRAMES_MAX of them at most, what reorders text
-// first: the rest stay as they are (what reorders text in a span of its own: .cv-apart, isolated), so it's drawn at once
-// and copied, quoted and found as written, and a note says how many more aren't marked (an agent's reply can be made
-// dense with them)
+// first: the rest stay as they are (what reorders text, a direction mark too, in a span of its own: .cv-apart, an
+// inline-block as a frame is), so it's drawn at once and copied, quoted and found as written, and a note says how many
+// more aren't marked (an agent's reply can be made dense with them)
 
 import type { ComponentChildren } from "preact";
 import { showControls, UNSEEN_CHARS } from "../../../core/src/shared/model";
@@ -73,8 +73,9 @@ export function withEscapes(text: string, from = 0, to = text.length, at = unsee
     if (reorders && b.kept > 0) b.kept--;
     else if (b.left <= b.kept) {
       b.unmarked++;
-      if (!reorders) continue; // (left as it is, in the text around it)
-      // (what reorders text, set apart in a span of its own, so it reorders nothing after it: cheaper than a frame)
+      if (!reorders && u !== 0x200e && u !== 0x200f && u !== 0x061c) continue; // (left as it is, in the text around it)
+      // (what reorders text or marks a direction (LRM, RLM, ALM), set apart in a span of its own, a bidi paragraph of
+      // its own, so it reorders nothing around it, an isolate's end none it's in: cheaper than a frame)
       if (i > plain) out.push(text.slice(plain, i));
       out.push(<span key={i} class="cv-apart">{c}</span>);
       plain = i + c.length;
