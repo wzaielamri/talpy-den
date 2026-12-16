@@ -13,7 +13,6 @@ import * as vscode from "vscode";
 import type { Event } from "../../core/src/events";
 import type { HostServices } from "../../core/src/host";
 import type { TerminalHandle, TerminalPort } from "../../core/src/ports";
-import { absolutePath } from "../../core/src/platform/linux/searchPath";
 import { settingsOf } from "../../core/src/settings";
 import { type Place, terminalLine } from "../../core/src/terminal";
 
@@ -141,13 +140,7 @@ export class Terminals implements vscode.Disposable, TerminalPort {
       shellArgs: ["-c", script],
       ...(opts.private ? { isTransient: true } : {}),
     };
-    // (one here: in the home folder, with PATH's absolute folders alone, so the claude it runs, as the command it ran
-    // and its shell after, is never one in the folder it goes to or VS Code's; one on the window's host: that host's)
-    if (place.kind !== "windowHost") {
-      const variables = this.host.environment.variables;
-      options.cwd = vscode.Uri.file(os.homedir());
-      options.env = { PATH: absolutePath(variables.PATH, variables.HOME) };
-    }
+    if (place.kind !== "windowHost") options.cwd = vscode.Uri.file(os.homedir());
     const t = vscode.window.createTerminal(options);
     if (place.kind !== "windowHost") this.local.add(t);
     else if (opts.chatOn) this.chatHost.set(t, opts.chatOn);

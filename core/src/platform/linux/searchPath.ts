@@ -3,8 +3,8 @@
 // in a cloned repo; a chat's), so a program of that name there would run instead: they're left out, both when Talpy
 // Den looks for a program (onPath) and in the PATH what it starts gets (absolutePath: Node looks a program up in it,
 // and so do the Python helpers, Claude Code and the agents for theirs). An entry that begins with ~ (~ alone, or ~/…:
-// a PATH set in quotes in ~/.profile) is the home folder's, as bash reads it as it looks a command up: kept so, as the
-// shell of a terminal Talpy Den opens would have it.
+// a PATH set in quotes in ~/.profile) is the home folder's, as bash reads it as it looks a command up: kept so. A
+// terminal VS Code opens for a chat isn't given this PATH: its command runs in your own shell, on your own PATH.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
