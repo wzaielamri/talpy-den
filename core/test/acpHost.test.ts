@@ -1334,17 +1334,15 @@ test("a chat opened again keeps its environment's overrides: its process is the 
   assert.equal(recordOf(w.record).pids.length, 2, "the same process");
 });
 
-// (never the core's own: VS Code's is wherever it was started, a cloned repo maybe; one process serves every chat of
-// its agent there, so it's the folder of the chat that started it)
-test("an agent's process runs in the folder of the chat that started it; in the home folder when that isn't one, or there's no chat", async () => {
+// (never the core's own: VS Code's is wherever it was started, a cloned repo maybe; nor a chat's: one process serves its
+// agent's chats in every folder, each one's going as its session's cwd)
+test("an agent's process runs in the home folder, whatever the folder of the chat that started it; each chat's goes as its session's cwd", async () => {
   const folder = mkdtempSync(join(root, "folder-"));
   const w = scenario({ turns: [[]] });
   const { h } = hostOf();
   await started(h, w, { cwd: folder });
-  assert.deepEqual(recordOf(w.record).cwds, [folder]);
-  const gone = scenario({ turns: [[]] });
-  await started(hostOf().h, gone, { cwd: join(folder, "not-there") });
-  assert.deepEqual(recordOf(gone.record).cwds, [root], "HOME");
+  assert.deepEqual(recordOf(w.record).cwds, [root], "HOME, not the chat's folder");
+  assert.equal(recordOf(w.record).got.find((m) => m.method === "session/new")?.params.cwd, folder, "the chat's folder: its session's");
   const listed = scenario({ turns: [[]] });
   await hostOf().h.listSessions(HERE, GEMINI, launchOf(listed));
   assert.deepEqual(recordOf(listed.record).cwds, [root], "no chat: HOME");
