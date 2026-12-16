@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askKeyOf, keyTooSoon, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askKeyOf, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -91,6 +91,8 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   const questions = ask.questions ?? [];
   const plan = ask.plan ?? null;
   const args = ask.args ?? [];
+  // (a link's whole address, under its "Opens <host>", the host set off in it; a row has the host only)
+  const link = ask.link && !compact ? linkParts(ask.link) : null;
   // (another agent's: its own choices, and the No a note goes with)
   const choices = askChoices(ask);
   const [noFor, setNoFor] = useState<{ k: string; c: AskChoice | null }>({ k: "", c: null });
@@ -153,6 +155,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
         <div class={"ask-command ask-args" + (compact ? " compact" : "")}>
           {(compact ? args.slice(0, ARG_ROWS) : args).map((a, i) => <div key={i}>{compact ? a.replace(/\s+/g, " ") : a}</div>)}
           {compact && args.length > ARG_ROWS ? <div class="ask-more">… {args.length - ARG_ROWS} more: Talpy Chat shows them all</div> : null}
+          {link ? <div class="ask-link">{link.before}<strong class="ask-link-host">{link.host}</strong>{link.rest}</div> : null}
         </div>
       ) : null}
       {plan ? (

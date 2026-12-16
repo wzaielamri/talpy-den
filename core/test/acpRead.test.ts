@@ -19,7 +19,8 @@ import { AcpRead, acpReadOf, PANE_CAPS, REVIEW_CAPS, TICK_MS } from "../src/agen
 import { permissionOf, sessionOf } from "../src/agents/acp/status";
 import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, type ReadPlace } from "../src/chatRead";
 import { Emitter } from "../src/events";
-import { contextUsed, type PaneItem } from "../src/shared/pane";
+import { contextUsed, LINK_CHARS, linkParts, linkShown, type PaneItem } from "../src/shared/pane";
+import { askHead } from "../src/transitions";
 
 const T0 = 1_765_000_000_000;
 const GEMINI: AcpAgentId = "acp:gemini";
@@ -334,6 +335,29 @@ test("a chat that closed keeps its conversation, closed, with nothing asked; one
   none.join(other);
   assert.deepEqual(other.last, { ok: false, missing: true, message: "This chat isn't open any more." });
   none.dispose();
+});
+
+// A link an agent asks to open: its chat's page has the whole address under "Opens <host>", the host set off in it (an
+// address can lead with a familiar name and send what it carries elsewhere); its notification still says the host only
+test("a link ask: the chat's page has its whole address, its host set off; the notification the host only", () => {
+  const url = "https://accounts.example.com/o/oauth2/auth?client_id=1&redirect_uri=https://evil.example/cb";
+  const ask: AcpAsk = { id: "ask-1", chatKey: "", toolCallId: null, title: "Sign in", kind: null, diff: [], command: "", at: T0, url,
+                        options: [{ id: "open", label: "Open", kind: "allow_once" }] };
+  const { read } = setup(viewOf((s) => turnStarted(s, "hello", T0 + 1), "s-1", [ask]));
+  const place = new Place();
+  read.join(place);
+  const p = place.last.permissions[0];
+  assert.deepEqual([p.args, p.link], [["Opens accounts.example.com"], url]);
+  assert.deepEqual(linkParts(p.link!), { before: "https://", host: "accounts.example.com", rest: "/o/oauth2/auth?client_id=1&redirect_uri=https://evil.example/cb" });
+  assert.equal(askHead(p).text, "Opens accounts.example.com", "the notification: the host only");
+  assert.equal(permissionOf(ask).link, undefined, "a row's: as it was");
+  read.dispose();
+  // what reorders or hides text as escapes; a long one cut; the host with its port; one with no scheme: as it is
+  assert.equal(linkShown("https://a.example/\u202ex"), "https://a.example/\\u202ex");
+  const long = linkShown("https://a.example/" + "x".repeat(LINK_CHARS));
+  assert.deepEqual([long.length, long.endsWith("x…")], [LINK_CHARS, true]);
+  assert.deepEqual(linkParts("http://[::1]:8080#top"), { before: "http://", host: "[::1]:8080", rest: "#top" });
+  assert.deepEqual(linkParts("a.example"), { before: "", host: "", rest: "a.example" });
 });
 
 test("the Review tab's files: each changed file with its counts and lines, none without its path", () => {

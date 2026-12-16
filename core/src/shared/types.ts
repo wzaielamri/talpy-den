@@ -400,6 +400,9 @@ export interface PermissionAsk {
   // what it asks with when there's no command or change to show (an MCP
   // tool's, a page's): "key: value" lines; older backends leave it out
   args?: string[];
+  // A link an agent asks to open: its whole address, as its chat's page shows it under args' "Opens <host>"
+  // (shared/pane.ts linkShown); its notification and a row show the host only. Claude's and others leave it out
+  link?: string;
   always: string; // what Always allow lets through, and where, or "" (nothing to remember): "Bash(git push:*) in this project (.claude/settings.local.json)"
   // the Always allow button's words when it changes the chat's mode ("Allow all edits": accept edits mode), else ""; older backends leave it out
   alwaysLabel?: string;

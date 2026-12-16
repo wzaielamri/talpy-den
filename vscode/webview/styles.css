@@ -3637,6 +3637,17 @@ body.vscode-high-contrast .top.scrolled {
   text-overflow: ellipsis;
 }
 
+/* (a link's whole address under its "Opens <host>": the host it goes to set off, the rest muted) */
+.ask-args .ask-link {
+  margin-top: 2px;
+  color: var(--td-muted);
+}
+
+.ask-args .ask-link-host {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+
 .ask-args .ask-more {
   font-family: var(--vscode-font-family);
   opacity: 0.7;

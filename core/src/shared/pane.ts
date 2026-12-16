@@ -3,7 +3,7 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
+import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel, showControls } from "./model";
 import { answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
          type Review, type Session, type SessionState, type Status } from "./types";
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
@@ -2036,6 +2036,22 @@ export function linkLine(url: string): string {
   } catch {
     return LINK_ARG.trim();
   }
+}
+// A link ask's whole address as its chat's page shows it, under its LINK_ARG line (agents/acp/read.ts): what reorders
+// or hides text written as escapes (showControls), cut at LINK_CHARS with "…". Its notification has the host only
+export const LINK_CHARS = 2000;
+export function linkShown(url: string): string {
+  const shown = showControls(url);
+  return shown.length > LINK_CHARS ? shown.slice(0, LINK_CHARS - 1) + "…" : shown;
+}
+// A link shown (linkShown) as what's before its host, its host (with its port) and the rest, so the page sets the host
+// off; one with no scheme: all rest
+export function linkParts(link: string): { before: string; host: string; rest: string } {
+  const at = link.indexOf("://");
+  if (at < 0) return { before: "", host: "", rest: link };
+  let end = at + 3;
+  while (end < link.length && !"/?#".includes(link[end])) end++;
+  return { before: link.slice(0, at + 3), host: link.slice(at + 3, end), rest: link.slice(end) };
 }
 // The choice a key picks: Enter and Alt+Y the first allow_once, Alt+A the first allow_always, Esc and Alt+N the first
 // reject_once; none when it has no such choice

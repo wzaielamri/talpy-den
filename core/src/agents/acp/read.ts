@@ -21,10 +21,11 @@ import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, pastStep } from "../../chatRea
 import type { ChatReader, ReadPlace } from "../../chatReader";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
-import { madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import { linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpChatState } from "./chat";
-import type { AcpChatView, AcpHost } from "./host";
+import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
@@ -59,6 +60,13 @@ type Slice = { ok: true; key: string; found: false } | { ok: true; key: string; 
   | { ok: false; message: string };
 
 const done = Promise.resolve();
+
+// An ask as its chat's page shows it: a row's (permissionOf), with a link's whole address (linkShown) under its "Opens
+// <host>"; the notification, from the row's, has the host only
+function askShown(ask: AcpAsk): PermissionAsk {
+  const p = permissionOf(ask);
+  return ask.url ? { ...p, link: linkShown(ask.url) } : p;
+}
 
 export class AcpRead implements ChatReader {
   readonly made = madeOf([]); // (an agent's items name nothing made: no file a page may unfold)
@@ -305,7 +313,7 @@ export class AcpRead implements ChatReader {
       mode: st.mode,
       configOptions: st.config,
       closed,
-      permissions: closed ? [] : v.asks.map(permissionOf),
+      permissions: closed ? [] : v.asks.map(askShown),
       context: contextOf(st.usage),
       options: { model: modelOf(st), effort: null, ultracode: false, next: false },
     };

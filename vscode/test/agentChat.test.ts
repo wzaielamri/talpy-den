@@ -168,6 +168,14 @@ test("plain Enter on an agent's prompt: not a held key's repeats, and only once 
   for (const k of ["allow", "always", "deny", "escape"]) assert.equal(keyTooSoon(k, shownAt + 1, shownAt), false, k);
 });
 
+// A link ask in the chat: its whole address under "Opens <host>", the host set off (core: acpRead's link ask test); a
+// row's, compact, has the host only
+test("a link ask in the chat: its whole address under Opens, the host set off; a row the host only", () => {
+  const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
+  assert.match(box, /const link = ask\.link && !compact \? linkParts\(ask\.link\) : null;/);
+  assert.match(box, /\{link\.before\}<strong class="ask-link-host">\{link\.host\}<\/strong>\{link\.rest\}/);
+});
+
 test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {
   const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
   assert.doesNotMatch(box, /new RegExp|RegExp\(|\.pattern\b|formWrong/);
