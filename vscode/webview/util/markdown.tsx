@@ -8,7 +8,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { fenceLanguage, highlight } from "../../vendor/codeview.mjs";
-import { frameBudget, unseenAt, withEscapes } from "./escapes";
+import { escapedWith, frameBudget, REORDERS, unmarkedNote, unseenAt, withEscapes, type FrameBudget } from "./escapes";
 
 // A code block's Copy: framed thin while the pointer is on it (.md-copy:hover),
 // and Copied for a moment after a click, as in the Plasma pane
@@ -35,11 +35,11 @@ function CopyButton({ onClick }: { onClick: () => void }) {
 }
 
 // A code block's text in its language's colors (.cv-kw…; as written for one without), what reorders or hides its text
-// framed (util/escapes.tsx; copied as it is: onCopy has the block's own text)
-function colored(text: string, lang: string): ComponentChildren {
+// framed from budget, the reply's (util/escapes.tsx; copied as it is: onCopy has the block's own text)
+function colored(text: string, lang: string, budget: FrameBudget): ComponentChildren {
   const kind = fenceLanguage(lang);
-  if (!kind || text.length > 200000) return withEscapes(text);
-  const state = {}, budget = frameBudget();
+  if (!kind || text.length > 200000) return escapedWith(text, budget);
+  const state = {};
   return text.split("\n").map((line, n) => {
     const unseen = unseenAt(line);
     let at = 0;
@@ -107,8 +107,9 @@ function emphasis(text: string, m: RegExpExecArray, end: number): boolean {
   return (m[3] === undefined && m[5] === undefined) || !(WORD.test(before) || WORD.test(after));
 }
 
-// Inline Markdown: `code`, **bold**, *italics* / _italics_, ~~struck~~, [links](url), bare web addresses
-export function inline(text: string, key = "i"): ComponentChildren[] {
+// Inline Markdown: `code`, **bold**, *italics* / _italics_, ~~struck~~, [links](url), bare web addresses; inline code
+// framed from budget (its reply's: all of a reply's code shares one)
+export function inline(text: string, key = "i", budget = frameBudget(text)): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   const pattern =
     /`([^`]+)`|\*\*(\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(\S(?:(?:(?!__).)*?\S)?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|_([^_\s](?:[^_]*?[^_\s])?)_|\[([^\][]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|~~(\S(?:(?:(?!~~).)*?\S)?)~~|(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\([\\`*_{}\[\]()#+\-.!|~<>])/g;
@@ -121,13 +122,13 @@ export function inline(text: string, key = "i"): ComponentChildren[] {
     }
     if (m.index > last) out.push(text.slice(last, m.index));
     const k = `${key}-${n++}`;
-    if (m[1] !== undefined) out.push(<code key={k}>{withEscapes(m[1])}</code>);
-    else if (m[2] !== undefined || m[3] !== undefined) out.push(<strong key={k}>{inline(m[2] ?? m[3], k)}</strong>);
-    else if (m[4] !== undefined || m[5] !== undefined) out.push(<em key={k}>{inline(m[4] ?? m[5], k)}</em>);
+    if (m[1] !== undefined) out.push(<code key={k}>{escapedWith(m[1], budget)}</code>);
+    else if (m[2] !== undefined || m[3] !== undefined) out.push(<strong key={k}>{inline(m[2] ?? m[3], k, budget)}</strong>);
+    else if (m[4] !== undefined || m[5] !== undefined) out.push(<em key={k}>{inline(m[4] ?? m[5], k, budget)}</em>);
     else if (m[6] !== undefined) {
       const href = linkHref(m[7]);
-      out.push(SAFE_LINK.test(href) ? <a key={k} href={href} title={href}>{inline(m[6], k)}</a> : <span key={k}>{inline(m[6], k)}</span>);
-    } else if (m[8] !== undefined) out.push(<s key={k}>{inline(m[8], k)}</s>);
+      out.push(SAFE_LINK.test(href) ? <a key={k} href={href} title={href}>{inline(m[6], k, budget)}</a> : <span key={k}>{inline(m[6], k, budget)}</span>);
+    } else if (m[8] !== undefined) out.push(<s key={k}>{inline(m[8], k, budget)}</s>);
     else if (m[9] !== undefined) out.push(<a key={k} href={m[9]} title={m[9]}>{m[9]}</a>);
     else out.push(m[10]); // (\*, \_, \| …: the mark itself)
     last = pattern.lastIndex;
@@ -154,7 +155,7 @@ type Item = { depth: number; ordered: boolean; start: number; text: string };
 // List items as nested lists, as the Plasma pane shows them: a run of items
 // at one depth (and of one kind) is an <ol>/<ul>, deeper items under an item
 // a list of their own inside it
-function lists(items: Item[], key: string): JSX.Element[] {
+function lists(items: Item[], key: string, budget: FrameBudget): JSX.Element[] {
   const out: JSX.Element[] = [];
   for (let i = 0; i < items.length; ) {
     const { depth, ordered, start } = items[i];
@@ -165,8 +166,8 @@ function lists(items: Item[], key: string): JSX.Element[] {
       while (j < items.length && items[j].depth > depth) j++;
       lis.push(
         <li key={k}>
-          {inline(items[i].text, k)}
-          {j > i + 1 ? lists(items.slice(i + 1, j), k) : null}
+          {inline(items[i].text, k, budget)}
+          {j > i + 1 ? lists(items.slice(i + 1, j), k, budget) : null}
         </li>,
       );
       i = j;
@@ -177,18 +178,36 @@ function lists(items: Item[], key: string): JSX.Element[] {
   return out;
 }
 
-// Block Markdown: the reply as paragraphs, headings, lists, code blocks, …
+// The code a reply holds (its blocks' lines, its inline code), where its frames go: what reorders text there is framed
+// before anything else (frameBudget), what reorders its prose never is; a reply with none of it, none (most)
+function codeIn(lines: string[]): string[] {
+  const out: string[] = [];
+  let fence: string | null = null;
+  for (const line of lines) {
+    if (fence !== null) {
+      if (line.trim().startsWith(fence) && !line.trim().replace(/[`~]/g, "")) fence = null;
+      else out.push(line);
+    } else if (FENCE.test(line)) fence = FENCE.exec(line)![2];
+    else for (const m of line.matchAll(/`([^`]+)`/g)) out.push(m[1]);
+  }
+  return out;
+}
+
+// Block Markdown: the reply as paragraphs, headings, lists, code blocks, …; its code (blocks and inline) framed from one
+// budget, each block's note of what it leaves unmarked in its head, inline code's after the reply
 export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: string) => void }) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: JSX.Element[] = [];
+  const budget = frameBudget(text.search(REORDERS) >= 0 ? codeIn(lines) : "");
+  let inBlocks = 0; // (the hidden characters the code blocks left unmarked)
   let para: string[] = [];
   let list: Item[] | null = null;
   const flushPara = () => {
-    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(" "), `p${blocks.length}`)}</p>);
+    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(" "), `p${blocks.length}`, budget)}</p>);
     para = [];
   };
   const flushList = () => {
-    if (list) blocks.push(...lists(list, `l${blocks.length}`));
+    if (list) blocks.push(...lists(list, `l${blocks.length}`, budget));
     list = null;
   };
   for (let i = 0; i < lines.length; i++) {
@@ -202,14 +221,17 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
       for (i++; i < lines.length && !(lines[i].trim().startsWith(fence[2]) && !lines[i].trim().replace(/[`~]/g, "")); i++)
         body.push(lines[i].replace(/^[ \t]*/, (w) => w.slice(fence[1].length)));
       const code = body.join("\n");
+      const before = budget.unmarked;
+      const shown = colored(code, fence[3], budget);
+      inBlocks += budget.unmarked - before;
       blocks.push(
         <div key={`c${blocks.length}`} class="md-codeblock">
           <div class="md-code-head">
-            <span>{fence[3]}</span>
+            <span>{fence[3]}{unmarkedNote(budget.unmarked - before)}</span>
             {onCopy ? <CopyButton onClick={() => onCopy(code)} /> : null}
           </div>
           <pre class="md-code cv">
-            <code>{colored(code, fence[3])}</code>
+            <code>{shown}</code>
           </pre>
         </div>,
       );
@@ -232,7 +254,7 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
       flushList();
       const level = Math.min(6, heading.level + 2); // (smaller than the tab's own heading)
       const H = `h${level}` as "h3";
-      blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading.level}`}>{inline(heading.text, `h${blocks.length}`)}</H>);
+      blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading.level}`}>{inline(heading.text, `h${blocks.length}`, budget)}</H>);
       continue;
     }
     if (RULE.test(line) && !para.length) {
@@ -252,11 +274,11 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
         <div key={`t${t}`} class="md-table">
           <table>
             <thead>
-              <tr>{head.map((c, j) => <th key={j}>{inline(c, `t${t}h${j}`)}</th>)}</tr>
+              <tr>{head.map((c, j) => <th key={j}>{inline(c, `t${t}h${j}`, budget)}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r, k) => (
-                <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `t${t}r${k}c${j}`)}</td>)}</tr>
+                <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `t${t}r${k}c${j}`, budget)}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -270,7 +292,7 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
       flushList();
       const body = [quote[1]];
       while (i + 1 < lines.length && QUOTE.test(lines[i + 1])) body.push(QUOTE.exec(lines[++i])![1]);
-      blocks.push(<blockquote key={`q${blocks.length}`}>{inline(body.join(" "), `q${blocks.length}`)}</blockquote>);
+      blocks.push(<blockquote key={`q${blocks.length}`}>{inline(body.join(" "), `q${blocks.length}`, budget)}</blockquote>);
       continue;
     }
     const bullet = BULLET.exec(line);
@@ -294,5 +316,6 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
   }
   flushPara();
   flushList();
+  if (budget.unmarked > inBlocks) blocks.push(unmarkedNote(budget.unmarked - inBlocks, true) as JSX.Element);
   return <div class="md">{blocks}</div>;
 }

@@ -3763,6 +3763,30 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   font-size: 0;
 }
 
+/* (one that reorders text past a place's frames: set apart, so it reorders nothing after it) */
+.cv-apart {
+  unicode-bidi: isolate;
+}
+
+/* (how many more hidden characters a place has than are marked: drawn, never copied nor found) */
+.cv-unmarked {
+  color: var(--td-muted);
+  font-style: italic;
+}
+
+.cv-unmarked::before {
+  content: attr(data-note);
+}
+
+span.cv-unmarked {
+  margin-left: 0.6em;
+}
+
+.cv-unmarked.block {
+  display: block;
+  padding: 0 0.6em;
+}
+
 .add mark.cv-word {
   background: var(--cv-add-word);
   color: inherit;

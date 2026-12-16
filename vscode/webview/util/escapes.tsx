@@ -5,8 +5,11 @@
 // character stays in the frame after its escape (CSS ::before, never copied), so text copied is as it was, but isn't
 // drawn (.cv-raw: a control would show as a box beside its escape). Left as they are: a tab, a line break, \r (a CRLF
 // file's line end); a joiner or direction mark (ZWJ, ZWNJ, LRM, RLM) between two visible letters past ASCII, which an
-// emoji's sequence, Persian, an Indic conjunct or right-to-left prose need (VS Code's own rule for them). A text dense with them
-// frames FRAMES_MAX and writes the rest's escapes in its text, so it's drawn at once (an agent's reply can be made so)
+// emoji's sequence, Persian, an Indic conjunct or right-to-left prose need (VS Code's own rule for them). One place (a
+// reply, a file's lines, a diff, a step's details, a command) frames FRAMES_MAX of them at most, what reorders text
+// first: the rest stay as they are (what reorders text in a span of its own: .cv-apart, isolated), so it's drawn at once
+// and copied, quoted and found as written, and a note says how many more aren't marked (an agent's reply can be made
+// dense with them)
 
 import type { ComponentChildren } from "preact";
 import { showControls, UNSEEN_CHARS } from "../../../core/src/shared/model";
@@ -16,12 +19,16 @@ const JOINERS = new Set(["\u200c", "\u200d", "\u200e", "\u200f"]);
 const EACH = new RegExp(UNSEEN_CHARS.source, "gu");
 const ONE = new RegExp(`^(?:${UNSEEN_CHARS.source})$`, "u");
 const SPACE = /\s/u;
+export const REORDERS = /[\u202a-\u202e\u2066-\u2069]/g; // (overrides, embeddings, isolates)
 export const FRAMES_MAX = 200;
 
-// The frames a text has left to draw (a code block's, shared by its lines and runs)
-export interface FrameBudget { left: number }
-export function frameBudget(): FrameBudget {
-  return { left: FRAMES_MAX };
+// The frames one place has left to draw (left), those of them kept for what reorders text (kept: as many as its text
+// has, so they're framed before any other counts), and the hidden characters it left unmarked (unmarked)
+export interface FrameBudget { left: number; kept: number; unmarked: number }
+export function frameBudget(text: string | readonly string[] = ""): FrameBudget {
+  let reorders = 0;
+  for (const t of typeof text === "string" ? [text] : text) reorders += t.match(REORDERS)?.length ?? 0;
+  return { left: FRAMES_MAX, kept: Math.min(reorders, FRAMES_MAX), unmarked: 0 };
 }
 
 // Whether the character before (back) or at i is a visible letter past ASCII: not ASCII, not a space of any kind, not
@@ -48,8 +55,8 @@ export function unseenAt(text: string): number[] {
 }
 
 // text[from, to) with what's at (unseenAt's: a joiner's neighbours are read in all of text, a line whose runs are
-// drawn one by one) framed, as long as budget lasts; past it, their escapes written in the text
-export function withEscapes(text: string, from = 0, to = text.length, at = unseenAt(text), budget = frameBudget()): ComponentChildren {
+// drawn one by one) framed, as long as budget lasts (the place's: one of text's own, with its note, when none is given)
+export function withEscapes(text: string, from = 0, to = text.length, at = unseenAt(text), budget?: FrameBudget): ComponentChildren {
   let k = 0, hi = at.length; // (the first at or past from)
   while (k < hi) {
     const mid = (k + hi) >> 1;
@@ -57,25 +64,46 @@ export function withEscapes(text: string, from = 0, to = text.length, at = unsee
     else hi = mid;
   }
   if (k === at.length || at[k] >= to) return text.slice(from, to);
+  const b = budget ?? frameBudget(text.slice(from, to));
   const out: ComponentChildren[] = [];
   let plain = from;
-  let written: string[] | null = null; // (past the budget: the rest as one text, its escapes in it)
   for (; k < at.length && at[k] < to; k++) {
     const i = at[k], c = String.fromCodePoint(text.codePointAt(i)!);
-    if (written) written.push(text.slice(plain, i), showControls(c));
-    else {
+    const u = c.charCodeAt(0), reorders = (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069);
+    if (reorders && b.kept > 0) b.kept--;
+    else if (b.left <= b.kept) {
+      b.unmarked++;
+      if (!reorders) continue; // (left as it is, in the text around it)
+      // (what reorders text, set apart in a span of its own, so it reorders nothing after it: cheaper than a frame)
       if (i > plain) out.push(text.slice(plain, i));
-      if (budget.left > 0) {
-        budget.left--;
-        const code = c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
-        out.push(<span key={i} class="cv-unseen" data-esc={showControls(c)} title={`The character U+${code} is invisible.`}><span class="cv-raw">{c}</span></span>);
-      } else written = [showControls(c)];
+      out.push(<span key={i} class="cv-apart">{c}</span>);
+      plain = i + c.length;
+      continue;
     }
+    b.left--;
+    if (i > plain) out.push(text.slice(plain, i));
+    const code = c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+    out.push(<span key={i} class="cv-unseen" data-esc={showControls(c)} title={`The character U+${code} is invisible.`}><span class="cv-raw">{c}</span></span>);
     plain = i + c.length;
   }
-  if (written) out.push(written.join("") + text.slice(plain, to));
-  else if (plain < to) out.push(text.slice(plain, to));
+  if (plain < to) out.push(text.slice(plain, to));
+  if (!budget && b.unmarked) out.push(unmarkedNote(b.unmarked));
   return out.length === 1 ? out[0] : out;
+}
+
+// All of text, framed as long as a place's budget lasts (its parts share it)
+export function escapedWith(text: string, budget: FrameBudget): ComponentChildren {
+  return withEscapes(text, 0, text.length, unseenAt(text), budget);
+}
+
+// How many more hidden characters a place has that aren't marked (n; none: nothing), drawn (CSS ::before) but never
+// copied nor found; block: a line of its own
+export function unmarkedNote(n: number, block = false): ComponentChildren {
+  if (!n) return null;
+  const note = `${n.toLocaleString("en-US")} more hidden ${n === 1 ? "character isn't" : "characters aren't"} marked`;
+  const tip = `Only the first ${FRAMES_MAX} hidden characters here are drawn as their escapes. Copied text keeps them all.`;
+  return block ? <div key="unmarked" class="cv-unmarked block" data-note={note} title={tip} />
+    : <span key="unmarked" class="cv-unmarked" data-note={note} title={tip} />;
 }
 
 // A character of two code units isn't cut: i moved off its second half (back to its start, or on past its end)

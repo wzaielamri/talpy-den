@@ -33,7 +33,8 @@
 - Hidden characters in code are shown: a right-to-left override, an isolate or a zero-width space in a command Claude
   asks to run or what it asks with, a diff, a file's lines, a reply's code block or inline code, a step's arguments, a
   file Claude asks to change or a tool's output is drawn as its escape, such as `\u202e`, so a line can't read
-  differently from what it does. An emoji's, Persian's or Hindi's joiners stay as they are, copied text keeps them all,
+  differently from what it does. A reply, a file, a diff or a step marks the first 200, those that reorder text first,
+  and says how many more it has. An emoji's, Persian's or Hindi's joiners stay as they are, copied text keeps them all,
   and a tool's output leaves out its colour codes.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.

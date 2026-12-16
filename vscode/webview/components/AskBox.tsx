@@ -10,7 +10,7 @@ import { shortLine } from "../../../core/src/shared/model";
 import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askKeyOf, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
-import { withEscapes } from "../util/escapes";
+import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
 import { Markdown } from "../util/markdown";
 import { Diff } from "./CodeView";
 
@@ -38,21 +38,26 @@ export function askTitleOf(ask: PermissionAsk, who: string): ComponentChildren {
 }
 
 // The command it would run, and what it asks with when there's no command or change to show (args), what reorders or
-// hides their text framed (util/escapes.tsx: it's what you allow); a link's whole address under its "Opens <host>", the
-// host set off in it (a row has the host only)
+// hides their text framed (util/escapes.tsx: it's what you allow; one budget for them all, its note last); a link's
+// whole address under its "Opens <host>", the host set off in it (a row has the host only)
 export function AskWords({ ask, compact }: { ask: PermissionAsk; compact: boolean }) {
-  const args = ask.args ?? [];
+  const args = (compact ? (ask.args ?? []).slice(0, ARG_ROWS) : ask.args ?? []).map((a) => (compact ? a.replace(/\s+/g, " ") : a));
+  const more = (ask.args?.length ?? 0) - args.length;
   const link = ask.link && !compact ? linkParts(ask.link) : null;
+  const budget = frameBudget([ask.command, ...args]);
+  const command = ask.command ? <pre class="ask-command">{escapedWith(ask.command, budget)}</pre> : null;
+  const lines = args.map((a, i) => <div key={i}>{escapedWith(a, budget)}</div>);
   return (
     <>
-      {ask.command ? <pre class="ask-command">{withEscapes(ask.command)}</pre> : null}
+      {command}
       {args.length ? (
         <div class={"ask-command ask-args" + (compact ? " compact" : "")}>
-          {(compact ? args.slice(0, ARG_ROWS) : args).map((a, i) => <div key={i}>{withEscapes(compact ? a.replace(/\s+/g, " ") : a)}</div>)}
-          {compact && args.length > ARG_ROWS ? <div class="ask-more">… {args.length - ARG_ROWS} more: Talpy Chat shows them all</div> : null}
+          {lines}
+          {more > 0 ? <div class="ask-more">… {more} more: Talpy Chat shows them all</div> : null}
           {link ? <div class="ask-link">{link.before}<strong class="ask-link-host">{link.host}</strong>{link.rest}</div> : null}
         </div>
       ) : null}
+      {unmarkedNote(budget.unmarked, true)}
     </>
   );
 }

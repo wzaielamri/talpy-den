@@ -9,19 +9,21 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { changed, diffRows, highlight, language, pairs, readLines, splitRows, type DiffRow } from "../../vendor/codeview.mjs";
 import type { PaneItem } from "../../../core/src/shared/pane";
-import { frameBudget, unseenAt, wholeAt, withEscapes } from "../util/escapes";
+import { escapedWith, frameBudget, unmarkedNote, unseenAt, wholeAt, withEscapes, type FrameBudget } from "../util/escapes";
 import { I, Icon } from "../util/icons";
 
 const TAB = "    ";
 const SGR = /\x1b\[[0-9;]*m/g;
 
 // A line of code as colored spans, mark [start, end) set off (never in the middle of a character of two code units),
-// what reorders or hides its text framed (util/escapes.tsx)
-export function Code({ text, lang, state, mark }: { text: string; lang: string; state: { block?: boolean }; mark?: [number, number] | null }) {
+// what reorders or hides its text framed (util/escapes.tsx) from budget: its view's, shared by its lines (a file's, a
+// diff's, a step's: called as a function as they're made, in their order); none: its own, its note after it
+export function Code({ text, lang, state, mark, budget }: { text: string; lang: string; state: { block?: boolean }; mark?: [number, number] | null;
+                                                           budget?: FrameBudget }) {
   const line = text.replace(/\t/g, TAB);
   const runs = highlight(line, lang, state);
-  const unseen = unseenAt(line), budget = frameBudget();
-  const part = (a: number, b: number) => (unseen.length ? withEscapes(line, a, b, unseen, budget) : line.slice(a, b));
+  const unseen = unseenAt(line), frames = unseen.length ? budget ?? frameBudget(line) : null;
+  const part = (a: number, b: number) => (frames ? withEscapes(line, a, b, unseen, frames) : line.slice(a, b));
   const m = mark ? [wholeAt(line, mark[0], true), wholeAt(line, mark[1], false)] : null;
   const out: ComponentChildren[] = [];
   let at = 0;
@@ -36,6 +38,7 @@ export function Code({ text, lang, state, mark }: { text: string; lang: string; 
     }
     at = end;
   });
+  if (!budget && frames?.unmarked) out.push(unmarkedNote(frames.unmarked));
   return <>{out.length ? out : " "}</>;
 }
 
@@ -113,41 +116,45 @@ export function Diff({ lines, path = "", max = 0, split = false, onSplit, width:
   );
 }
 
-// A diff's rows, one after the other or side by side (Diff's, made once for each layout), and "… 12 more"
-function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index: Map<DiffRow, number>, max: number, lang: string,
-                  sideBySide: boolean): ComponentChildren {
+// A diff's rows, one after the other or side by side (Diff's, made once for each layout), "… 12 more", and how many
+// more hidden characters its rows have than are marked (one budget for them all)
+export function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index: Map<DiffRow, number>, max: number, lang: string,
+                         sideBySide: boolean): ComponentChildren {
   const cut = shown(all, max);
   const left = {}, right = {}, one = {};
+  const budget = frameBudget(cut.rows.map((r) => r.text));
   const no = (n: number | null) => <span class="cv-no">{n ?? ""}</span>;
   const more = cut.more ? <div class="cv-note">… {cut.more} more</div> : null;
+  const rows = sideBySide
+    ? splitRows(cut.rows).map((p, i) => {
+        const r = (p.left ?? p.right)!;
+        if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk cv-wide">{i > 0 ? "⋯ " : ""}{escapedWith(r.text, budget)}</div> : null;
+        if (r.kind === "note") return <div key={i} class="cv-note cv-wide">{r.text}</div>;
+        const side = (s: DiffRow | null, st: object, which: "old" | "new") =>
+          s ? (
+            <div class={`cv-half ${s.kind}`}>
+              {no(s[which])}
+              <span class="cv-code">{Code({ text: s.text, lang, state: st, mark: marks[index.get(s) ?? -1], budget })}</span>
+            </div>
+          ) : <div class="cv-half cv-empty" />;
+        return <div key={i} class="cv-pair">{side(p.left, left, "old")}{side(p.right, right, "new")}</div>;
+      })
+    : cut.rows.map((r, i) => {
+        if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk">{i > 0 ? "⋯ " : ""}{escapedWith(r.text, budget)}</div> : null;
+        if (r.kind === "note") return <div key={i} class="cv-note">{r.text}</div>;
+        return (
+          <div key={i} class={`cv-row ${r.kind}`}>
+            {no(r.kind === "del" ? r.old : r.new)}
+            <span class="cv-mark">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : " "}</span>
+            <span class="cv-code">{Code({ text: r.text, lang, state: one, mark: marks[index.get(r) ?? -1], budget })}</span>
+          </div>
+        );
+      });
   return (
     <>
-      {sideBySide
-        ? splitRows(cut.rows).map((p, i) => {
-            const r = (p.left ?? p.right)!;
-            if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk cv-wide">{i > 0 ? "⋯ " : ""}{withEscapes(r.text)}</div> : null;
-            if (r.kind === "note") return <div key={i} class="cv-note cv-wide">{r.text}</div>;
-            const side = (s: DiffRow | null, st: object, which: "old" | "new") =>
-              s ? (
-                <div class={`cv-half ${s.kind}`}>
-                  {no(s[which])}
-                  <span class="cv-code"><Code text={s.text} lang={lang} state={st} mark={marks[index.get(s) ?? -1]} /></span>
-                </div>
-              ) : <div class="cv-half cv-empty" />;
-            return <div key={i} class="cv-pair">{side(p.left, left, "old")}{side(p.right, right, "new")}</div>;
-          })
-        : cut.rows.map((r, i) => {
-            if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk">{i > 0 ? "⋯ " : ""}{withEscapes(r.text)}</div> : null;
-            if (r.kind === "note") return <div key={i} class="cv-note">{r.text}</div>;
-            return (
-              <div key={i} class={`cv-row ${r.kind}`}>
-                {no(r.kind === "del" ? r.old : r.new)}
-                <span class="cv-mark">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : " "}</span>
-                <span class="cv-code"><Code text={r.text} lang={lang} state={one} mark={marks[index.get(r) ?? -1]} /></span>
-              </div>
-            );
-          })}
+      {rows}
       {more}
+      {unmarkedNote(budget.unmarked, true)}
     </>
   );
 }
@@ -156,56 +163,66 @@ function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index
 export function Listing({ lines, path = "", max = 0 }: { lines: string[]; path?: string; max?: number }) {
   const lang = language(path), st = {};
   const shownLines = max && lines.length > max ? lines.slice(0, max) : lines;
+  const budget = frameBudget(shownLines);
+  const rows = shownLines.map((l, i) =>
+    /^… \(\d+ more lines\)$/.test(l) ? <div key={i} class="cv-note">{l}</div> : (
+      <div key={i} class="cv-row cv-plain"><span class="cv-no">{i + 1}</span><span class="cv-code">{Code({ text: l, lang, state: st, budget })}</span></div>
+    ));
   return (
     <div class="cv">
-      {shownLines.map((l, i) =>
-        /^… \(\d+ more lines\)$/.test(l) ? <div key={i} class="cv-note">{l}</div> : (
-          <div key={i} class="cv-row cv-plain"><span class="cv-no">{i + 1}</span><span class="cv-code"><Code text={l} lang={lang} state={st} /></span></div>
-        ))}
+      {rows}
       {max && lines.length > max ? <div class="cv-note">… {lines.length - max} more</div> : null}
+      {unmarkedNote(budget.unmarked, true)}
     </div>
   );
 }
 
-// A tool call's details, unfolded
+// A tool call's details, unfolded (one budget of frames for all of them, its note last)
 export function ToolDetail({ item, path }: { item: PaneItem; path: string }) {
-  const name = item.name ?? "", input = item.input ?? "", output = item.output ?? "";
+  const name = item.name ?? "", input = item.input ?? "";
+  const output = (item.output ?? "").replace(SGR, ""); // (its colours taken out, SGR, as a command's output never shows them as text)
   const bad = item.status === "error";
-  // (its colours taken out, SGR, as a command's output never shows them as text)
-  const out = output ? <div class={`cv-out${bad ? " bad" : ""}`}>{withEscapes(output.replace(SGR, ""))}</div> : null;
+  const budget = frameBudget([input, output]);
+  const outOf = () => (output ? <div class={`cv-out${bad ? " bad" : ""}`}>{escapedWith(output, budget)}</div> : null);
   if (name === "Bash" && input.startsWith("$ ")) {
     const st = {};
+    const lines = input.slice(2).split("\n").map((l, k) => (
+      <div key={k} class="cv-cmd"><span class="cv-prompt">{k ? "  " : "$ "}</span>{Code({ text: l, lang: "sh", state: st, budget })}</div>
+    ));
+    const out = outOf();
     return (
       <div class="pane-tool-detail cv-detail">
-        {input.slice(2).split("\n").map((l, k) => (
-          <div key={k} class="cv-cmd"><span class="cv-prompt">{k ? "  " : "$ "}</span><Code text={l} lang="sh" state={st} /></div>
-        ))}
+        {lines}
         {out}
+        {unmarkedNote(budget.unmarked, true)}
       </div>
     );
   }
-  const read = name === "Read" && !bad ? readLines(output) : null;
+  const read = name === "Read" && !bad ? readLines(item.output ?? "") : null;
   if (read) {
     const lang = language(path), st = {};
+    const lines = read.map((l, i) => (
+      <div key={i} class="cv-row cv-plain"><span class="cv-no">{l.no ?? ""}</span>
+        <span class="cv-code">{l.no === null ? <span class="cv-note">{l.text}</span> : Code({ text: l.text, lang, state: st, budget })}</span>
+      </div>
+    ));
     return (
       <div class="pane-tool-detail cv-detail">
-        <div class="cv">
-          {read.map((l, i) => (
-            <div key={i} class="cv-row cv-plain"><span class="cv-no">{l.no ?? ""}</span>
-              <span class="cv-code">{l.no === null ? <span class="cv-note">{l.text}</span> : <Code text={l.text} lang={lang} state={st} />}</span>
-            </div>
-          ))}
-        </div>
+        <div class="cv">{lines}</div>
+        {unmarkedNote(budget.unmarked, true)}
       </div>
     );
   }
+  const fields = input.split("\n").filter((l) => l !== "").map((l, i) => {
+    const k = /^([\w-]{1,40}): (.*)$/.exec(l);
+    return <div key={i} class="cv-field">{k ? <><span class="cv-name">{k[1]}</span>{"  "}{escapedWith(k[2], budget)}</> : escapedWith(l, budget)}</div>;
+  });
+  const out = outOf();
   return (
     <div class="pane-tool-detail cv-detail">
-      {input.split("\n").filter((l) => l !== "").map((l, i) => {
-        const k = /^([\w-]{1,40}): (.*)$/.exec(l);
-        return <div key={i} class="cv-field">{k ? <><span class="cv-name">{k[1]}</span>{"  "}{withEscapes(k[2])}</> : withEscapes(l)}</div>;
-      })}
+      {fields}
       {out}
+      {unmarkedNote(budget.unmarked, true)}
     </div>
   );
 }

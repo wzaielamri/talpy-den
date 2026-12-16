@@ -30,7 +30,8 @@ import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
 import { clipboardWrites, overrides, recorded } from "./vscode-stub";
 import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/util/markdown";
-import { Code, Listing, ToolDetail } from "../webview/components/CodeView";
+import { Code, diffBody, Listing, ToolDetail } from "../webview/components/CodeView";
+import { diffRows } from "../vendor/codeview.mjs";
 import { askTitleOf, AskWords } from "../webview/components/AskBox";
 import { toolCallOf } from "../webview/chat/ItemRow";
 import { FRAMES_MAX, unseenAt } from "../webview/util/escapes";
@@ -689,6 +690,8 @@ const FRAME = /<span class="cv-unseen" data-esc="([^"]*)" title="[^"]*"><span cl
 // (each frame's escape, in order)
 const framesIn = (html: string) => [...html.matchAll(FRAME)].map((m) => m[1]);
 const textOf = (html: string) => html.replace(/<[^>]*>/g, "");
+// (the notes of how many more hidden characters aren't marked: drawn, never copied nor found)
+const notesIn = (html: string) => [...html.matchAll(/class="[^"]*cv-unmarked[^"]*" data-note="([^"]*)"/g)].map((m) => m[1]);
 const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 // A line of code (a diff's, an ask's, a file's) with what reorders or hides its text (a right-to-left override, an
@@ -775,9 +778,9 @@ test("a code block, a file asked to change, a tool's output: what reorders or hi
   assert.deepEqual([framesIn(colored), textOf(colored)], [["\\x1b"], "red and \x1b[2Kx"]);
 });
 
-// A code block dense with hidden characters (an agent's reply can be) frames the first FRAMES_MAX and writes the rest
-// as their escapes in its text: drawn at once, whatever it holds
-test("a code block with ten thousand hidden characters: the first FRAMES_MAX framed, the rest written as escapes, drawn at once", () => {
+// A code block dense with hidden characters (an agent's reply can be) frames the first FRAMES_MAX and leaves the rest as
+// they are, so it's drawn at once and copied, quoted and found as it is; a note over it says how many more aren't marked
+test("a code block with ten thousand hidden characters: the first FRAMES_MAX framed, the rest as they are and counted, drawn at once", () => {
   for (const lang of ["ts", ""]) {
     const code = "a\u200b".repeat(10000);
     const draw = () => Markdown({ text: "```" + lang + "\n" + code + "\n```" });
@@ -789,10 +792,41 @@ test("a code block with ten thousand hidden characters: the first FRAMES_MAX fra
     }
     const html = asHtml(draw());
     assert.equal(framesIn(html).length, FRAMES_MAX, lang || "no language");
-    assert.equal(textOf(html).split("\\u200b").length - 1, 10000 - FRAMES_MAX, "the rest: escapes as text");
+    assert.equal(textOf(html), lang + code, "its text as it is: no escape written in it");
+    assert.deepEqual(notesIn(html), ["9,800 more hidden characters aren't marked"]);
     assert.ok(took < 50, `${took} ms`);
   }
   assert.equal(FRAMES_MAX, 200);
+  // what reorders text is framed first, wherever it is: a right-to-left override after 300 zero-width spaces
+  const html = asHtml(Markdown({ text: "```\n" + "\u200b".repeat(300) + "x\u202ey\n```" }));
+  assert.deepEqual([framesIn(html).length, framesIn(html).at(-1), notesIn(html)], [FRAMES_MAX, "\\u202e", ["101 more hidden characters aren't marked"]]);
+  assert.deepEqual(notesIn(asHtml(Markdown({ text: "```\n" + "\u200b".repeat(201) + "\n```" }))), ["1 more hidden character isn't marked"]);
+  const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
+  assert.match(css, /\.cv-unmarked::before \{[^}]*content: attr\(data-note\);/, "the note drawn, never copied nor found");
+  assert.match(css, /\.cv-apart \{[^}]*unicode-bidi: isolate;/);
+});
+
+// One reply, one file's lines, one diff, one step's details: FRAMES_MAX frames in all, however many lines or inline code
+// spans hold them, the rest as they are and counted under it
+test("a reply's inline code, a file's lines, a diff and a step's details: FRAMES_MAX frames each in all, the rest counted", () => {
+  const reply = asHtml(Markdown({ text: "see `a\u202eb` here ".repeat(1000) }));
+  assert.deepEqual([framesIn(reply).length, notesIn(reply)], [FRAMES_MAX, ["800 more hidden characters aren't marked"]], "inline code");
+  assert.ok(textOf(reply).includes("a\u202eb here see a\u202eb"), "its text as it is");
+  assert.equal(reply.split('<span class="cv-apart">\u202e</span>').length - 1, 800, "past them, what reorders text set apart, so it reorders nothing after it");
+  const prose = asHtml(Markdown({ text: "\u2067x\u2069 ".repeat(300) + "\n\n```\n" + "\u200b".repeat(10) + "\n```" }));
+  assert.deepEqual([framesIn(prose).length, notesIn(prose)], [10, []], "what reorders prose (never framed) keeps no frames from its code");
+  const both = asHtml(Markdown({ text: "```\n" + "\u200b".repeat(150) + "\n```\n\n" + "see `a\u200bb` ".repeat(100) }));
+  assert.deepEqual([framesIn(both).length, notesIn(both)], [FRAMES_MAX, ["50 more hidden characters aren't marked"]], "a code block and inline code: one reply");
+  const line = "if (isAdmin) { \u202e } \u2066// check later\u2069 \u2066 return; }\u200b";
+  const file = view(Listing({ lines: Array.from({ length: 2000 }, () => line), path: "a.ts" }));
+  assert.deepEqual([framesIn(file).length, notesIn(file)], [FRAMES_MAX, ["9,800 more hidden characters aren't marked"]], "a file's lines");
+  const late = view(Listing({ lines: [...Array.from({ length: 300 }, () => "\u200b"), "a\u202eb"], path: "a.ts" }));
+  assert.equal(framesIn(late).at(-1), "\\u202e", "what reorders text: framed first, on its last line too");
+  const rows = diffRows(["@@ -1,300 +1,300 @@", ...Array.from({ length: 300 }, () => "+x\u200b")]);
+  const diff = view(diffBody(rows, {}, new Map(rows.map((r, i) => [r, i])), 0, "ts", false));
+  assert.deepEqual([framesIn(diff).length, notesIn(diff)], [FRAMES_MAX, ["100 more hidden characters aren't marked"]], "a diff");
+  const step = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: " + "\u200b".repeat(150), output: "\u200b".repeat(100), status: "done" } as unknown as PaneItem, path: "" }));
+  assert.deepEqual([framesIn(step).length, notesIn(step)], [FRAMES_MAX, ["50 more hidden characters aren't marked"]], "a step's details");
 });
 
 // The command Claude asks to run and what an ask names (a tool's arguments) are what you allow: what reorders or hides
