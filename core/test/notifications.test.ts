@@ -21,7 +21,8 @@ const SIGNALS = "/org/freedesktop/Notifications: org.freedesktop.Notifications";
 const invoked = (id: number, key: string) => `${SIGNALS}.ActionInvoked (uint32 ${id}, '${key}')\n`;
 const closed = (id: number, reason: number) => `${SIGNALS}.NotificationClosed (uint32 ${id}, uint32 ${reason})\n`;
 
-const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], expireMs: 18000, ...o });
+// (open: the Notifier's own Open, a click on the notification itself)
+const notice = (o: Partial<Notice> = {}): Notice => ({ summary: "fix-auth", body: "needs your input", actions: ["Allow once", "Deny", "Open"], open: 2, expireMs: 18000, ...o });
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
@@ -63,26 +64,34 @@ test("a notification's action comes back as its index", linuxOnly, async () => {
   }
 });
 
-test("the default action is Open's", linuxOnly, async () => {
+// The default action (a click on the notification itself): the action the notice says is Talpy Den's own Open (open),
+// never one that's only called Open: an agent's option of that name, its words as the agent gives them, is a button
+test("the default action is the notice's own Open, never a label's", linuxOnly, async () => {
   const stub = stubGdbus();
   const notes = new DesktopNotifications(stub.env, () => undefined);
   try {
-    const answer = notes.show(notice({ actions: ["Reply…", "Open"] }));
+    const answer = notes.show(notice({ actions: ["Reply…", "Open"], open: 1 }));
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     assert.equal(notifyCalls(stub)[0][13], "['0', 'Reply…', '1', 'Open', 'default', '']", "Open is also the notification's own click");
     fs.appendFileSync(stub.signals, invoked(7, "default") + closed(7, 2));
     assert.equal(await answer, 1, "Open");
-    // with no action called Open, no default action
-    const other = notes.show(notice({ actions: ["Show Chats"] }));
+    // with no own Open, no default action: not even for a button called Open
+    const other = notes.show(notice({ actions: ["Show Chats", "Open"], open: undefined }));
     assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
-    assert.equal(notifyCalls(stub)[1][13], "['0', 'Show Chats']");
-    fs.appendFileSync(stub.signals, invoked(8, "0"));
-    assert.equal(await other, 0);
-    // a question with an option named Open: the click on the notification is the Notifier's own Open, which comes last
-    const question = notes.show(notice({ actions: ["Open", "Draft", "Other…", "Open"] }));
+    assert.equal(notifyCalls(stub)[1][13], "['0', 'Show Chats', '1', 'Open']");
+    fs.appendFileSync(stub.signals, invoked(8, "default"));
+    assert.equal(await awaited(other), null, "a click on it (a server that sends one all the same) answers nothing");
+    // a question with an option named Open: the click on the notification is the Notifier's own Open, wherever it is
+    const question = notes.show(notice({ actions: ["Open", "Draft", "Other…", "Open"], open: 3 }));
     assert.ok(await until(() => notifyCalls(stub).length === 3, 10000));
     fs.appendFileSync(stub.signals, invoked(9, "default"));
     assert.equal(await question, 3);
+    // an own Open the actions don't have: none
+    const beyond = notes.show(notice({ actions: ["Allow once"], open: 4 }));
+    assert.ok(await until(() => notifyCalls(stub).length === 4, 10000));
+    assert.equal(notifyCalls(stub)[3][13], "['0', 'Allow once']");
+    fs.appendFileSync(stub.signals, invoked(10, "default"));
+    assert.equal(await awaited(beyond), null);
   } finally {
     notes.dispose();
   }
@@ -555,7 +564,7 @@ test("close(key) closes it, and it answers null", linuxOnly, async () => {
 
 // (the reply field's words, standing in for Reply…, the first action)
 const replyNotice = (o: Partial<Notice> = {}): Notice =>
-  notice({ summary: "fix-auth finished", body: "Took 2m", actions: ["Reply…", "Open"], reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 }, ...o });
+  notice({ summary: "fix-auth finished", body: "Took 2m", actions: ["Reply…", "Open"], open: 1, reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 }, ...o });
 
 test("no inline-reply capability: no reply field, the buttons as given", linuxOnly, async () => {
   const stub = stubGdbus();

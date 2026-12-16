@@ -6,6 +6,7 @@
 // it); a chat that fails while it waits told so, that notification left open
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { acpId } from "../src/agents";
@@ -15,11 +16,12 @@ import { HERE } from "../src/agents/acp/machine";
 import { Emitter } from "../src/events";
 import { DesktopNotifications, type Notice, type Notices, type NoticeShown } from "../src/platform/linux/notifications";
 import { AgentNotices, TAKEOVER_MS } from "../src/service/agentNotices";
-import { closeCalls, stubGdbus } from "./support/gdbusStub";
+import { closeCalls, notifyCalls, stubGdbus } from "./support/gdbusStub";
 import { until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
 const SETTINGS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0 };
+const invoked = (id: number, key: string) => `/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 ${id}, '${key}')\n`;
 
 const OPTIONS = [{ id: "yes", label: "Allow", kind: "allow_once" }, { id: "no", label: "Deny", kind: "reject_once" },
                  { id: "always", label: "Always allow", kind: "allow_always" }] as AcpAsk["options"];
@@ -178,6 +180,35 @@ test("a window comes: the core's waiting notification is closed on the desktop, 
     told.dispose();
     assert.ok(await until(() => closeCalls(stub).length === 1, 10000), "CloseNotification reached the server");
     assert.deepEqual(closeCalls(stub), ["uint32 7"]);
+  } finally {
+    told.dispose();
+    notes.dispose();
+  }
+});
+
+// An agent's option called Open is one of its buttons, never the click on the notification itself: the core's own
+// notifications have no Open of Talpy Den's (no window to show the chat in), so no default action at all; a click on
+// the notification (a server that sends one all the same) answers nothing. Through the desktop's notifications as they
+// are, a stand-in gdbus by their path
+test("an agent's option called Open is a button, never the click on the notification", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined, path.join(stub.bin, "gdbus"));
+  const events = new Emitter<HostEvent>();
+  const options = [{ id: "go", label: "Open", kind: "allow_once" }, { id: "no", label: "Deny", kind: "reject_once" }] as AcpAsk["options"];
+  const views = [chatOf("perm", "waiting", { options })];
+  const answered: [string, string | null][] = [];
+  const host = {
+    events: events.event, chats: () => views,
+    answer: (id: string, option: string | null) => (answered.push([id, option]), { ok: true, message: "" }),
+  } as unknown as AcpHost;
+  const told = new AgentNotices(host, notes, SETTINGS, Date.now, 0);
+  try {
+    assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "shown");
+    assert.equal(notifyCalls(stub)[0][13], "['0', 'Open', '1', 'Deny']", "no default action");
+    fs.appendFileSync(stub.signals, invoked(7, "default"));
+    assert.ok(await until(() => !(notes as unknown as { open: Map<number, unknown> }).open.size, 10000), "answered");
+    await new Promise((done) => setImmediate(done));
+    assert.deepEqual(answered, [], "nothing allowed");
   } finally {
     told.dispose();
     notes.dispose();

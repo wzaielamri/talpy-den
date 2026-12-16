@@ -314,7 +314,9 @@ export class AppHost implements HostServices, Disposable {
     // (a window of the app has the focus, with no page to show it: the dashboard's, where it waits)
     if (this.shell.focused) return this.quiet.message(level, text, options, ...actions);
     const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
-    const answer = await this.notifications.show({ ...noticeText(text, options?.title), actions: titles, expireMs: expiryOf(level, titles) });
+    const answer = await this.notifications.show({
+      ...noticeText(text, options?.title), actions: titles, expireMs: expiryOf(level, titles), ...(options?.open === undefined ? {} : { open: options.open }),
+    });
     if (answer === "unshown") return this.quiet.message(level, text, options, ...actions);
     const index = actionOf(answer, actions.length);
     return index === null ? undefined : actions[index];
@@ -342,6 +344,7 @@ export class AppHost implements HostServices, Disposable {
     else this.agentsWaiting.delete(n.key);
     const answer = await this.notifications.show({
       ...noticeText(n.text, n.title || undefined), actions: n.actions, expireMs: expiryOf(n.level, n.actions), key: n.key,
+      ...(n.open === undefined ? {} : { open: n.open }),
       ...(n.icon ? { icon: n.icon } : {}),
       ...(n.reply ? { reply: { ...n.reply, ...(instead >= 0 ? { instead } : {}) } } : {}),
     });

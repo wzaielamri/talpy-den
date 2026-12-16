@@ -62,10 +62,13 @@ import { dataDirs } from "./xdg";
 
 // expireMs: how long it shows (0: till it's answered or closed); key: one open at a time of it (a chat's); icon: a
 // picture's absolute path in place of the app's icon; reply: KDE's reply field's placeholder and button, standing in
-// for the action at index instead (left out while the field shows)
+// for the action at index instead (left out while the field shows); open: the action at that index is Talpy Den's own
+// Open, which a click on the notification itself answers too (the default action; none without it, whatever the
+// buttons are called: an agent's option may be called Open)
 export interface Notice {
   summary: string; body: string; actions: string[]; expireMs: number;
   key?: string;
+  open?: number;
   icon?: string;
   reply?: { placeholder: string; submit: string; instead?: number };
 }
@@ -96,7 +99,6 @@ const ACTION_INVOKED = /\borg\.freedesktop\.Notifications\.ActionInvoked \(uint3
 const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)/;
 // (gdbus monitor's word of the server's name changing hands: its owner, or none)
 const OWNER = /^The name org\.freedesktop\.Notifications (?:is owned by (\S+)|does not have an owner)$/;
-const OPEN = "Open"; // (the action a click on the notification itself is: the default one)
 const INLINE_REPLY = "inline-reply"; // (the reply field's action key and the capability, as KDE's KNotification sends them)
 const REPLY_LABEL = "Reply"; // (the reply field's own button, which opens it: the widget's)
 const REPLY_ICON = "document-send"; // (its Send button's icon: the widget's)
@@ -153,10 +155,15 @@ function notifyCall(n: Notice, appIconName: string, replaces: number, field: boo
     hints.push(["x-kde-reply-placeholder-text", "s", plainLabel(plain(n.reply.placeholder))],
                ["x-kde-reply-submit-button-text", "s", plain(n.reply.submit)], ["x-kde-reply-submit-button-icon-name", "s", REPLY_ICON]);
   }
-  if (n.actions.includes(OPEN)) actions.push("default", "");
+  if (openOf(n) !== null) actions.push("default", "");
   const expire = Number.isInteger(n.expireMs) && n.expireMs > 0 ? Math.min(n.expireMs, 2 ** 31 - 1) : 0;
   const icon = n.icon ? pathToFileURL(n.icon).href : appIconName;
   return { replaces, icon, summary: plain(n.summary), body: markup(plain(n.body)), actions, hints, expire };
+}
+
+// The action a click on the notification itself answers: its own Open's index, one the actions have (else none)
+function openOf(n: Notice): number | null {
+  return Number.isInteger(n.open) && n.open! >= 0 && n.open! < n.actions.length ? n.open! : null;
 }
 
 // As gdbus call takes them: GVariant's text format
@@ -523,14 +530,11 @@ export class DesktopNotifications implements Notices {
     }
   }
 
-  // What an action's key answers: its index (default: Open's, the last one so called: the Notifier's own Open comes
-  // after a question's options, one of which may be called Open too), or null (closed, or a key it doesn't have)
+  // What an action's key answers: its index (default: the notice's own Open's, never a button's that's only called
+  // so), or null (closed, or a key it doesn't have)
   private answerOf(n: Notice, key: string | null): number | null {
     if (key === null) return null;
-    if (key === "default") {
-      const open = n.actions.lastIndexOf(OPEN);
-      return open < 0 ? null : open;
-    }
+    if (key === "default") return openOf(n);
     const index = /^\d+$/.test(key) ? Number(key) : -1;
     return index >= 0 && index < n.actions.length ? index : null;
   }

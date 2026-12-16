@@ -896,7 +896,7 @@ test("an inline reply is sent to the chat once", async () => {
     assert.deepEqual(replies, [["fix-auth", "go on, and run the tests"]], "sent once");
     assert.deepEqual([fake.recorded.inputs, fake.recorded.messages], [[], []], "no box asked, no toast");
     assert.deepEqual(fake.notices, [{
-      key: "k1", kind: "done", level: "info", title: "fix-auth finished", text: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"],
+      key: "k1", kind: "done", level: "info", title: "fix-auth finished", text: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"], open: 1,
       icon: path.join(pets, "notify-trophy.svg"), reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
     }]);
     // nothing typed: nothing sent; a permission prompt's buttons have no Reply…: no reply field
@@ -935,6 +935,32 @@ test("a waiting notification is closed once its chat stops waiting", async () =>
     notifier.handle(noticed({ ...waiting("agent"), session: chatOf({ state: "waiting", name: "agent", entrypoint: "acp" }) }));
     assert.ok(await waitFor(() => fake.notices.length === 5));
     assert.deepEqual(fake.notices.map((n) => n.agent ?? false), [false, false, false, false, true]);
+  } finally {
+    notifier.dispose();
+  }
+});
+
+// A click on the notification itself is Talpy Den's own Open (open: its index), never an option that's only called
+// Open: an agent's, or one of Claude's questions' options
+test("the notification's own Open is marked, never an option called Open", async () => {
+  const { fake, notifier } = appNotifier();
+  try {
+    const agent = { tool: "Bash", line: "Bash", command: "npm test", file: "", diff: [], always: "", request: "ask-1", answer: "acp",
+                    options: [{ id: "go", label: "Open", kind: "allow_once" }, { id: "no", label: "Deny", kind: "reject_once" }] };
+    const questions = [{ question: "Which one?", header: "", options: [{ label: "Open", description: "" }, { label: "Draft", description: "" }], multiSelect: false }];
+    const claude = { tool: "AskUserQuestion", line: "Which one?", command: "", file: "", diff: [], always: "", questions, request: "r2", answer: "hook" };
+    notifier.panes = {} as never;
+    notifier.handle(noticed(
+      { key: "k1", kind: "waiting", title: "fix-api asks", body: "npm test", session: chatOf({ state: "waiting", name: "fix-api", agent: "acp:gemini", entrypoint: "acp", permission: agent }) },
+      { key: "k2", kind: "waiting", title: "fix-docs asks you", body: "Which one?", session: chatOf({ state: "waiting", name: "fix-docs", permission: claude }) },
+      { key: "k3", kind: "done", title: "fix-auth finished", body: "", session: chatOf({ state: "idle", name: "fix-auth" }) },
+    ));
+    assert.ok(await waitFor(() => fake.notices.length === 3));
+    assert.deepEqual(fake.notices.map((n) => [n.actions, n.open]), [
+      [["Open", "Deny", "Open"], 2],
+      [["Open", "Draft", "Other…", "Open"], 3],
+      [["Reply…", "Open"], 1],
+    ]);
   } finally {
     notifier.dispose();
   }

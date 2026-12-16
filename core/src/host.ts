@@ -12,8 +12,10 @@ import type { NewChatAnswer, NewChatForm } from "./shared/newChat";
 
 export type MessageLevel = "info" | "warning" | "error";
 // title: what the text starts with that names its subject (a chat's title, then " — " and the rest), for a host that
-// shows a title apart (the app's desktop notification: its summary, the rest its body); VS Code shows the text alone
-export interface MessageOptions { modal?: boolean; detail?: string; title?: string }
+// shows a title apart (the app's desktop notification: its summary, the rest its body); VS Code shows the text alone;
+// open: the action at that index is Talpy Den's own Open, which a click on the app's desktop notification answers too
+// (never a button's that's only called Open)
+export interface MessageOptions { modal?: boolean; detail?: string; title?: string; open?: number }
 
 // A chat's notification as a host that has notice (the app's) shows it: one per key (the chat's, petKeyOf; the digest's
 // "away-digest"), the next one of a key in place of the last, whose buttons then answer nothing (its answer null).
@@ -23,10 +25,12 @@ export interface MessageOptions { modal?: boolean; detail?: string; title?: stri
 // REPLY_ACTION, which the field stands in for where the host shows one (KDE's: "Reply to <name>…", "Send")
 export type NoticeKind = "waiting" | "done" | "stopped" | "overlap" | "reset" | "digest";
 export type NoticePose = "oncall" | "trophy" | "sad" | "limit" | "error";
-// agent: another coding agent's chat, which the core tells of itself once no window is there (service/agentNotices.ts)
+// agent: another coding agent's chat, which the core tells of itself once no window is there (service/agentNotices.ts);
+// open: as MessageOptions' (the Notifier's own Open's index; none, no click on the notification answers)
 export interface NoticeRequest {
   key: string; kind: NoticeKind; level: MessageLevel; title: string; text: string; actions: string[];
   icon: string | null;
+  open?: number;
   reply?: { placeholder: string; submit: string };
   agent?: true;
 }

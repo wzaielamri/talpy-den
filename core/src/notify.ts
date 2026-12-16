@@ -69,7 +69,8 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-type Shower = <A extends string | { title: string }>(text: string, ...actions: A[]) => Promise<A | undefined>;
+// (an action of an item's: open, Talpy Den's own Open; a string action is the Notifier's own words, Open its own)
+type Shower = <A extends string | { title: string; open?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
 
 // Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
 // one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
@@ -527,12 +528,12 @@ export class Notifier implements Disposable {
   // (the host's pickers); Open shows the chat
   private askQuestions(text: string, show: Shower, chat: ChatRef, s: Session, shown: AskShown | null): void {
     const choices = oneChoice(s.permission);
-    const items: { title: string; run: () => Promise<Answers | null | "open"> }[] = [
+    const items: { title: string; open?: true; run: () => Promise<Answers | null | "open"> }[] = [
       ...choices.map((o) => ({ title: o.label, run: async () => ({ [questionsOf(s.permission)[0].question]: [o.label] }) })),
       choices.length
         ? { title: "Other…", run: () => this.ownWords(s, questionsOf(s.permission)[0]) }
         : { title: "Answer…", run: () => this.pickAnswers(s, questionsOf(s.permission)) },
-      { title: "Open", run: async () => "open" as const },
+      { title: "Open", open: true as const, run: async () => "open" as const },
     ];
     void show(text, ...items).then(async (item) => {
       const panes = this.panes;
@@ -554,7 +555,7 @@ export class Notifier implements Disposable {
     const first = (kind: string) => p.options?.find((o) => o.kind === kind);
     const choices = [first("allow_once"), first("reject_once"), askHead(p).cut ? undefined : first("allow_always")]
       .filter((o) => o !== undefined);
-    const items: { title: string; option: string | null }[] = [...choices.map((o) => ({ title: o.label, option: o.id })), { title: "Open", option: null }];
+    const items: { title: string; option: string | null; open?: true }[] = [...choices.map((o) => ({ title: o.label, option: o.id })), { title: "Open", option: null, open: true }];
     void show(text, ...items).then((item) => {
       if (!item) return;
       if (item.option === null) this.openChat(chat);
@@ -568,12 +569,12 @@ export class Notifier implements Disposable {
   private agentQuestions(text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
     const questions = questionsOf(p);
     const one = questions.length === 1 && !questions[0].multiSelect && questions[0].options.length <= 4 ? questions[0] : null;
-    const items: { title: string; run: () => Promise<Answers | null | "open"> }[] = [
+    const items: { title: string; open?: true; run: () => Promise<Answers | null | "open"> }[] = [
       // (a button's words on one line and short, the agent's own label its answer)
       ...(one ? one.options.map((o, i) => ({ title: shortLine(o.label, 40) || `Choice ${i + 1}`, run: async () => ({ [one.question]: [o.label] }) })) : []),
       ...(one?.other ? [{ title: one.options.length ? "Other…" : "Answer…", run: () => this.ownWords(s, one) }] : []),
       ...(one ? [] : [{ title: "Answer…", run: () => this.pickAnswers(s, questions, true) }]),
-      { title: "Open", run: async () => "open" as const },
+      { title: "Open", open: true as const, run: async () => "open" as const },
     ];
     void show(text, ...items).then(async (item) => {
       const answer = item ? await item.run() : null;
@@ -593,7 +594,7 @@ export class Notifier implements Disposable {
   // something else now, or the helper failed): said, with the chat to open
   private told(chat: ChatRef, answer: { ok: boolean; message: string }): void {
     if (answer.ok) return;
-    void this.host.message("warning", noLinks(`Talpy Den: couldn't answer ${chat.name}: ${answer.message}`), undefined, "Open").then((choice) => {
+    void this.host.message("warning", noLinks(`Talpy Den: couldn't answer ${chat.name}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
       if (choice !== "Open") return;
       if (this.panes && this.settings.clickOpensPane()) this.panes.open(chat, "chat");
       else this.open(chat);
@@ -604,7 +605,7 @@ export class Notifier implements Disposable {
   // chat's tab with it as the unsent reply (the box it was typed in is gone)
   private notSent(chat: ChatRef, text: string, answer: { ok: boolean; message: string }): void {
     if (answer.ok) return;
-    void this.host.message("warning", noLinks(`Talpy Den: couldn't send your message to ${chat.name}: ${answer.message}`), undefined, "Open").then((choice) => {
+    void this.host.message("warning", noLinks(`Talpy Den: couldn't send your message to ${chat.name}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
       if (choice === "Open") this.panes?.draft(chat, text);
     });
   }
@@ -666,12 +667,14 @@ export class Notifier implements Disposable {
     if (!this.host.notice) return this.shower(level, title);
     return async (text, ...actions) => {
       const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
+      const open = actions.findIndex((a) => (typeof a === "string" ? a === "Open" : a.open === true));
       const replies = !!chat && !!n.session && titles.includes(REPLY_ACTION);
       const shown = {}; // (this notification, as the latest of its key)
       if (n.kind === "waiting") this.waitingShown.set(n.key, shown);
       else this.waitingShown.delete(n.key);
       const answer = await this.host.notice!({
         key: n.key, kind: n.kind, level, title: title ?? "", text, actions: titles, icon: this.poseIcon(n.kind, n.session),
+        ...(open >= 0 ? { open } : {}),
         ...(replies ? { reply: { placeholder: `Reply to ${n.session!.name}…`, submit: "Send" } } : {}),
         ...(n.session?.entrypoint === "acp" ? { agent: true as const } : {}),
       });
