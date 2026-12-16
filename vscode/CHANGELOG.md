@@ -24,6 +24,8 @@
 
 - Talpy Chat's Alt+Y, Alt+A and Alt+N answer only the prompt shown when you press them, once: the next prompt the
   chat asks isn't answered by the same key press, and one Alt+Y on Claude's questions doesn't send the answers twice.
+- Programs started by name never come from the working folder: with an empty or relative entry in PATH (a trailing
+  `:`), a `python3`, `git` or `claude` in the folder VS Code was started in could run in place of the installed one.
 
 ## 1.32.0
 

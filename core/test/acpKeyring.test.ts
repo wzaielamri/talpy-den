@@ -3,9 +3,9 @@
 // that isn't there.
 import { afterEach, beforeEach, test } from "node:test";
 import * as assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { constants } from "node:os";
 import { type KeyringDeps, NOT_RUN, secretToolKeyring, secretToolRun, TIMED_OUT } from "../src/agents/acp/keyring";
@@ -212,4 +212,30 @@ test("the real runner: a signal is 128 + its number; one too slow is TIMED_OUT, 
   const started = Date.now();
   assert.deepEqual(await run("sh", ["-c", "sleep 5"]), { code: TIMED_OUT, stdout: "" });
   assert.ok(Date.now() - started < 2000, "not after the sleep");
+});
+
+// An empty PATH entry (a trailing ":") or a relative one is the working folder: available() looks in absolute folders
+// only, and so does what runs, so the key never goes to a secret-tool there
+test("the real runner never runs a secret-tool in the working folder (PATH's empty or relative entry)", async () => {
+  writeFileSync(join(tmp, "secret-tool"), `#!/bin/sh\n[ "$1" = lookup ] && printf '%s\\n' '${KEY}'\nexit 0\n`);
+  chmodSync(join(tmp, "secret-tool"), 0o755);
+  const work = mkdtempSync(join(tmpdir(), "acp-keyring-work-"));
+  const planted = "#!/bin/sh\necho planted-key\nexit 0\n";
+  for (const file of [join(work, "secret-tool"), join(work, "rel", "secret-tool")]) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, planted);
+    chmodSync(file, 0o755);
+  }
+  const was = process.cwd();
+  process.chdir(work);
+  try {
+    for (const PATH of [`:${tmp}`, `rel:${tmp}`]) {
+      const keyring = secretToolKeyring({ env: { ...env, PATH } });
+      assert.equal(await keyring.available(), true, PATH);
+      assert.equal(await keyring.lookup(ID), KEY, PATH);
+    }
+  } finally {
+    process.chdir(was);
+    rmSync(work, { recursive: true, force: true });
+  }
 });

@@ -265,7 +265,28 @@ test("helpers run with the host's environment", async (t) => {
 // vscode_extension_folders reads them, as VS Code's environment service does: VSCODE_EXTENSIONS, VSCODE_PORTABLE)
 test("helperEnv keeps VSCODE_EXTENSIONS and VSCODE_PORTABLE, and drops VS Code's and Electron's other variables", () => {
   const env = helperEnv({ HOME: "/h", VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable", VSCODE_IPC_HOOK_CLI: "/run/x.sock", VSCODE_PID: "1", ELECTRON_RUN_AS_NODE: "1" });
-  assert.deepEqual(env, { HOME: "/h", VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable" });
+  assert.deepEqual(env, { HOME: "/h", VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable", PATH: "/usr/bin:/bin" });
+});
+
+// An empty PATH entry (a trailing ":") or a relative one is the working folder: a program of the name there would run
+// instead of PATH's (python3, gdbus, and what the Python helpers start by name: claude, git)
+test("helperEnv's PATH is PATH's absolute folders alone; a helper started by name never runs one in its working folder", { skip: !linux && "POSIX sh" }, async () => {
+  assert.equal(helperEnv({ PATH: ":/usr/local/bin::bin:./x:/usr/bin:" }).PATH, "/usr/local/bin:/usr/bin");
+  assert.equal(helperEnv({ PATH: ":rel" }).PATH, "/usr/bin:/bin", "none absolute: the C library's own default, never \"\"");
+  const bin = tempDir("talpy-den-path-bin-");
+  const work = tempDir("talpy-den-path-work-");
+  const program = (file: string, says: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `#!/bin/sh\necho ${says}\n`);
+    fs.chmodSync(file, 0o755);
+  };
+  program(path.join(bin, "td-helper"), "on-path");
+  program(path.join(work, "td-helper"), "planted");
+  program(path.join(work, "rel", "td-helper"), "planted");
+  for (const PATH of [`:${bin}`, `rel:${bin}`, `${bin}:`]) {
+    const r = await runProcess("td-helper", [], { cwd: work, env: { PATH } });
+    assert.equal(r.stdout.trim(), "on-path", PATH);
+  }
 });
 
 // Ended by whoever asked (an AbortSignal: HostWatch's run ended for a new one): SIGTERM, then SIGKILL after the grace

@@ -72,6 +72,10 @@ test("a command here runs as it is, in the process env with the overrides", asyn
   assert.equal((await runLine(HERE, [`${NVM}/gemini`], {}, deps({ HOME: home }))).env.PATH, NVM);
   // (not one in a system folder: /usr/bin doesn't move before your own folders)
   assert.equal((await runLine(HERE, ["/usr/bin/gemini", "--acp"], {}, deps({ PATH: "/bin", HOME: home }))).env.PATH, "/bin");
+  // (PATH's absolute folders alone: an empty or relative entry is the working folder; none left, the C library's own)
+  assert.equal((await runLine(HERE, ["gemini", "--acp"], {}, deps({ PATH: ":/usr/bin:bin::./x:", HOME: home }))).env.PATH, "/usr/bin");
+  assert.equal((await runLine(HERE, ["gemini", "--acp"], {}, deps({ PATH: "rel", HOME: home }))).env.PATH, "/usr/bin:/bin");
+  assert.equal((await runLine(HERE, ["gemini", "--acp"], { PATH: ":/opt/x" }, d)).env.PATH, "/opt/x", "an override's too");
   assert.equal(d.calls.length, 0);
 });
 

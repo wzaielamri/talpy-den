@@ -6,6 +6,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { absolutePath } from "../../platform/linux/searchPath";
 import { commandLine, nodeDir } from "./registry";
 
 export type Machine = { kind: "here" } | { kind: "remote"; ident: string }; // ident: an SSH host or a container id as remote.py's place() reads it
@@ -97,14 +98,15 @@ export async function runLine(
     const onPath = (deps.env.PATH ?? "").split(":");
     const more = (await agentDirs(homeOf(deps.env))).filter((d) => d !== dir && !onPath.includes(d));
     const PATH = [dir, deps.env.PATH ?? "", ...more].filter(Boolean).join(":");
-    return { file: argv[0], args: argv.slice(1), env: { ...deps.env, ...(PATH ? { PATH } : {}), ...env } };
+    const all: NodeJS.ProcessEnv = { ...deps.env, ...(PATH ? { PATH } : {}), ...env };
+    return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH) } };
   }
   const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env)], LINE_MS)) as Answer;
   const line: unknown = r?.argv;
   if (!Array.isArray(line) || !line.length || !line.every((w) => typeof w === "string")) {
     throw new Error(answerError(r, m.ident));
   }
-  return { file: line[0], args: line.slice(1), env: { ...deps.env } };
+  return { file: line[0], args: line.slice(1), env: { ...deps.env, PATH: absolutePath(deps.env.PATH) } };
 }
 
 type Answer = Record<string, unknown> | null | undefined;

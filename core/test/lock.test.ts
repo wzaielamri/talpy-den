@@ -172,9 +172,10 @@ test("the monitor runs under setpriv --pdeathsig when there's one, else gdbus it
     assert.ok(await until(() => watch.locked, 10000));
     fs.appendFileSync(signals, activeChanged(false));
     assert.ok(await until(() => !watch.locked, 10000), "the monitor under setpriv follows");
-    // (its check, once: whether it takes --pdeathsig; then the monitor)
-    assert.deepEqual(fs.readFileSync(ran, "utf8").split("\n").filter(Boolean),
-      ["--pdeathsig TERM true", `--pdeathsig TERM ${path.join(bin, "gdbus")} ${watched.join(" ")}`]);
+    // (its check, once: whether it takes --pdeathsig, with true by its path, never by name; then the monitor)
+    const [check, ...rest] = fs.readFileSync(ran, "utf8").split("\n").filter(Boolean);
+    assert.match(check, /^--pdeathsig TERM \/\S*\/true$/);
+    assert.deepEqual(rest, [`--pdeathsig TERM ${path.join(bin, "gdbus")} ${watched.join(" ")}`]);
   } finally {
     watch.dispose();
   }

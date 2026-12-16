@@ -11,6 +11,7 @@
 // - Only lifecycle notes are logged (no gdbus, it ended), never what gdbus printed.
 
 import { type ChildProcess, execFile } from "node:child_process";
+import { helperEnv } from "../../agents/claudeCode/backend";
 import { type Disposable, Emitter, type Event } from "../../events";
 import { followMonitor, gdbusMonitorCommand } from "./gdbusMonitor";
 
@@ -56,7 +57,7 @@ export class LockWatch implements LockState, Disposable {
         this.set(false);
       },
     });
-    this.asking = execFile(gdbus, GET_ACTIVE, { timeout: ASK_MS }, (err, stdout) => {
+    this.asking = execFile(gdbus, GET_ACTIVE, { timeout: ASK_MS, env: helperEnv(process.env) }, (err, stdout) => {
       if (this.disposed) return;
       const answer = ANSWER.exec(String(stdout).trim());
       if (err || !answer) {

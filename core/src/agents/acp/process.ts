@@ -28,7 +28,8 @@ import { Readable, Transform, Writable, type TransformCallback } from "node:stre
 import * as acp from "@agentclientprotocol/sdk";
 import type { Disposable } from "../../events";
 import { killAtExit } from "../../platform/linux/leftAtExit";
-import { onPath, underPdeathsig } from "../../platform/linux/pdeathsig";
+import { underPdeathsig } from "../../platform/linux/pdeathsig";
+import { onPath } from "../../platform/linux/searchPath";
 import { BUILD } from "../../protocol/version";
 import { shellQuote } from "../../shared/model";
 import { runLine, type Machine, type MachineDeps } from "./machine";

@@ -22,6 +22,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { access, constants, stat } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { absolutePath } from "../../platform/linux/searchPath";
 
 export const SERVICE = "talpy-den";
 export const SECRET_TOOL = "secret-tool";
@@ -124,7 +125,7 @@ export function secretToolRun(env: Readonly<NodeJS.ProcessEnv>, timeoutMs = RUN_
   return (file, args, stdin) => new Promise<RunResult>((resolve) => {
     let child: ChildProcess;
     try {
-      child = spawn(file, args, { env: { ...env }, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(file, args, { env: { ...env, PATH: absolutePath(env.PATH) }, stdio: ["pipe", "pipe", "pipe"] }); // (never the working folder's)
     } catch {
       return resolve({ code: NOT_RUN, stdout: "" });
     }

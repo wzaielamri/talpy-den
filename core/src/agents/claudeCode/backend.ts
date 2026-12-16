@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isComparison, type Comparison } from "../../comparisons";
+import { absolutePath } from "../../platform/linux/searchPath";
 import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
 import { hostLabel, onHour12, shellQuote } from "../../shared/model";
 import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
@@ -120,7 +121,9 @@ function phoneDevices(list: unknown[]): PhoneDevice[] {
 // The environment for helpers: the window's (base), without VS Code's own
 // variables, which would leak into the terminals and programs they start; but
 // the two that say where VS Code's extensions are (the backend's
-// vscode_extension_folders reads them, as VS Code's environment service does)
+// vscode_extension_folders reads them, as VS Code's environment service does).
+// Its PATH is base's absolute folders alone (searchPath.ts): a helper started by
+// name, and what it starts by name (claude, git), is never one in the working folder
 const KEPT_VSCODE = new Set(["VSCODE_EXTENSIONS", "VSCODE_PORTABLE"]);
 export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -128,6 +131,7 @@ export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv 
     if ((k.startsWith("VSCODE_") && !KEPT_VSCODE.has(k)) || k.startsWith("ELECTRON_") || k === "APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL") continue;
     env[k] = v;
   }
+  env.PATH = absolutePath(base.PATH);
   return env;
 }
 

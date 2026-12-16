@@ -12,6 +12,7 @@
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
 - **No Claude Code account needed for an agent's chat:** New chat offers the agents found; with none anywhere, it says why.
 - **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running, they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open.
+- **Programs started by name never come from the working folder:** with an empty or relative entry in PATH (a trailing `:`), a `python3`, `git` or `claude` in the folder VS Code was started in could run in place of the installed one.
 
 ## 1.32.0 (2026-12-14)
 
