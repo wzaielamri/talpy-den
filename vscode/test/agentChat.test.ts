@@ -106,7 +106,7 @@ test("an agent's ask: a button per choice in its order, its Nos as Deny; Enter, 
   const onlyAlways = askChoices(agentAsk({ options: [{ id: "a", label: "Always", kind: "allow_always" }, { id: "n", label: "No", kind: "reject_always" }] }));
   assert.equal(askChoiceFor(onlyAlways, "enter"), null);
   assert.equal(askChoiceFor(onlyAlways, "escape"), null);
-  assert.deepEqual(askChoices(agentAsk({ options: [{ id: "open", label: "Open Link", kind: "allow_once" }], args: ["Link: https://example.com/login"] }))
+  assert.deepEqual(askChoices(agentAsk({ options: [{ id: "open", label: "Open Link", kind: "allow_once" }], args: ["Opens example.com"] }))
     .map((c) => [c.id, c.label, c.no]), [["open", "Open Link", false], ["", "Deny", true]]);
   assert.deepEqual(askChoices(agentAsk({ options: [{ id: "once", label: "Allow", kind: "allow_once" }] })).map((c) => c.id), ["once"]);
   assert.deepEqual(askChoices(agentAsk({ questions: [{ question: "Branch?", header: "Branch", multiSelect: false, options: [] }] })), []);

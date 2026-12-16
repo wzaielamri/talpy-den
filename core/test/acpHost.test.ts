@@ -1130,6 +1130,24 @@ test("a link the agent asks to open: one Open choice, which opens it and accepts
   await until(() => notes(failing.h, key2).includes("The link couldn't be opened."));
 });
 
+// A link with a user name or password in it (a familiar name before an @, the host it goes to after): declined, never
+// shown or opened; one the URL parser writes otherwise: opened as it writes it
+test("a link with a user name or password: declined; one opened as the URL parser writes it", async () => {
+  const w = scenario({ turns: [[{ openUrl: { message: "Read the docs", url: "https://docs.example.org@evil.example/login" } },
+                               { openUrl: { message: "Sign in", url: ["https://alice", "token@auth.example.org/cb"].join(":") } },
+                               { openUrl: { message: "Sign in", url: "HTTPS://Example.COM/device?code=AB" } }]] });
+  const { h, events, opened } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => asksOf(events).length === 1);
+  assert.deepEqual(recordOf(w.record).answered, [{ action: "decline" }, { action: "decline" }], "never asked");
+  const [ask] = asksOf(events);
+  assert.equal(ask.url, "https://example.com/device?code=AB");
+  h.answer(ask.id, "open");
+  assert.deepEqual(opened, ["https://example.com/device?code=AB"]);
+  await until(() => recordOf(w.record).answered.length === 3);
+});
+
 test("the chats an agent lists; none when it doesn't offer a list", async () => {
   const list = [{ sessionId: "a1", cwd: "/work", title: "Fix the build", updatedAt: "2026-12-01T10:00:00Z" }, { sessionId: "a2", cwd: "/work" }];
   const w = scenario({ list, turns: [[]] });

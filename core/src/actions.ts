@@ -78,7 +78,7 @@ import {
   AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer,
   type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
-import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
+import { effortWords, linkLine, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place, terminalLine } from "./terminal";
 
@@ -2135,7 +2135,7 @@ export class Actions {
     if (this.disposed) return false;
     const open = "Open";
     const message = l.message.split(/\r\n?|\n/).map(showControls).join("\n");
-    const detail = [message, showControls(l.url)].filter(Boolean).join("\n\n");
+    const detail = [message, `${linkLine(l.url)}\n${showControls(l.url)}`].filter(Boolean).join("\n\n"); // (its host on its own first)
     let gone!: () => void;
     const ended = new Promise<undefined>((done) => (gone = () => done(undefined)));
     this.linksShown.add(gone);

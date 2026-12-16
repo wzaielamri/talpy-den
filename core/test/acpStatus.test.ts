@@ -133,13 +133,15 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
   // no kind, no step, an empty or odd label: its kind's words
   const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));
   assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);
-  // a form's questions as they are (your answers go back keyed by their words); a link's address shown
+  // a form's questions as they are (your answers go back keyed by their words); a link's host shown on its own (the
+  // whole address can lead with a familiar name), as the URL parser writes it
   const questions = [{ question: "Which branch?", header: "Branch", multiSelect: false, options: [{ label: "main", description: "" }], other: false, preset: "main", required: true }];
   const form = permissionOf(askOf({ options: [], questions, kind: null, command: "" }));
   assert.deepEqual(form.questions, questions);
   assert.notEqual(form.questions![0], questions[0], "a copy");
   const link = permissionOf(askOf({ options: [{ id: "open", label: "Open", kind: "allow_once" }], url: "https://example.com/login", kind: null, command: "" }));
-  assert.deepEqual([link.args, link.options], [["Link: https://example.com/login"], [{ id: "open", label: "Open Link", kind: "allow_once" }]]);
+  assert.deepEqual([link.args, link.options], [["Opens example.com"], [{ id: "open", label: "Open Link", kind: "allow_once" }]]);
+  assert.deepEqual(permissionOf(askOf({ options: [], url: "https://bücher.example:8443/x?token=sk-1", kind: null, command: "" })).args, ["Opens xn--bcher-kva.example:8443"]);
 });
 
 test("one group per agent on the machine: its registry name, the featured agents' order, its chats and what it can do", () => {

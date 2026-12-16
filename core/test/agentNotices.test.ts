@@ -68,7 +68,7 @@ test("the chats that wait as it starts are told once, a moment later, their butt
   t.mock.timers.tick(1);
   assert.deepEqual(shown.map(({ n }) => [n.summary, n.body, n.actions]).sort(), [
     ["form asks you", "Which branch? · /tmp", []],
-    ["link asks for a permission", "Run the tests · Link: https://example.org/sign-in · /tmp", []],
+    ["link asks for a permission", "Run the tests · Opens example.org · /tmp", []],
     ["perm asks for a permission", "npm test · /tmp", ["Allow", "Deny", "Always allow"]],
   ], "each waiting one taken over, in a window's words; a link's and a form's with no buttons");
   const perm = shown.find(({ n }) => n.summary.startsWith("perm"))!;

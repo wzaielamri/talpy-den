@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
 import { chatIdKey, markIdOf, shortLine, showControls } from "../../shared/model";
-import { LINK_ARG } from "../../shared/pane";
+import { linkLine } from "../../shared/pane";
 import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
@@ -199,7 +199,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     command: ask.command ? ask.command.split("\n").map(showControls).join("\n") : "",
     file: "",
     diff: ask.diff.slice(),
-    ...(ask.url ? { args: [`${LINK_ARG}${showControls(ask.url)}`] } : {}),
+    ...(ask.url ? { args: [linkLine(ask.url)] } : {}),
     always: "",
     ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),
     request: ask.id,

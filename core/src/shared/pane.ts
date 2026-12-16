@@ -2013,8 +2013,8 @@ export function picksSaid(picks: OptionPicks, said: ReadonlyMap<string, unknown>
 }
 
 // Another agent's ask (answer "acp"): a button for each of its choices, in its order, by its names; a No (reject kinds)
-// looks as Deny does and takes a note. A link to open (its args' first line LINK_ARG), which has no No of its own, gets a
-// Deny (it's cancelled); a permission with none gets none, as the agent asks it
+// looks as Deny does and takes a note. A link to open (its args' first line LINK_ARG and its host: linkLine), which has
+// no No of its own, gets a Deny (it's cancelled); a permission with none gets none, as the agent asks it
 export interface AskChoice {
   id: string; // its option's id ("": the Deny a link gets: decision "deny")
   label: string;
@@ -2027,7 +2027,16 @@ export function askChoices(ask: Pick<PermissionAsk, "answer" | "options" | "ques
   const link = !!ask.args?.[0]?.startsWith(LINK_ARG);
   return link && choices.length && !choices.some((c) => c.no) ? [...choices, { id: "", label: "Deny", kind: "reject_once", no: true }] : choices;
 }
-export const LINK_ARG = "Link: ";   // (a link ask's first line: agents/acp/status.ts permissionOf)
+export const LINK_ARG = "Opens ";   // (a link ask's first line: agents/acp/status.ts permissionOf)
+// A link's line: the host it opens, on its own (the whole address can lead with a familiar name; a name in another
+// script as the URL parser writes it, xn--…), as an ask and its notification show it
+export function linkLine(url: string): string {
+  try {
+    return LINK_ARG + new URL(url).host;
+  } catch {
+    return LINK_ARG.trim();
+  }
+}
 // The choice a key picks: Enter and Alt+Y the first allow_once, Alt+A the first allow_always, Esc and Alt+N the first
 // reject_once; none when it has no such choice
 export function askChoiceFor(choices: readonly AskChoice[], key: "enter" | "allow" | "always" | "escape" | "deny"): AskChoice | null {

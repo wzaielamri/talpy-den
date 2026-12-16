@@ -1547,12 +1547,13 @@ function listedOf(v: unknown): { sessionId: string; cwd: string; title: string |
   return { sessionId: s.sessionId, cwd: s.cwd, title: typeof s.title === "string" && s.title ? cut(s.title, LINE_CHARS) : null, updatedAt: Number.isFinite(at) ? at : null };
 }
 
-// An https or http address, else null
+// An https or http address with no user name or password in it (a familiar name before an @ would hide the host it
+// goes to), as the URL parser writes it; else null
 function webAddress(v: unknown): string | null {
   if (typeof v !== "string") return null;
   try {
     const u = new URL(v);
-    return u.protocol === "https:" || u.protocol === "http:" ? v : null;
+    return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password ? u.href : null;
   } catch {
     return null;
   }

@@ -305,6 +305,15 @@ test("an ask of no chat that can't be shown is declined: a form as it signs in (
   assert.equal(shown, 0, "not shown");
   assert.deepEqual(recordOf(wo.record).answered, [{ action: "decline" }]);
 
+  // a link with a user name or password in it: declined, not shown
+  const wu = scenario({ needsAuth: true, authMethods: [OAUTH], authAsk: { message: "Open it", url: "https://example.com@evil.example/device" }, turns: [[]] });
+  const u = hostOf();
+  await u.h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(wu) });
+  let shownU = 0;
+  assert.equal((await u.h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" }, async () => (shownU++, true))).ok, false);
+  assert.equal(shownU, 0, "not shown");
+  assert.deepEqual(recordOf(wu.record).answered, [{ action: "decline" }]);
+
   // a link as a chat starts (no sign-in under way): declined, nothing opened
   const w2 = scenario({ newAsk: { message: "Open it", url: "https://example.com/" }, turns: [[]] });
   const two = hostOf();
@@ -597,11 +606,11 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
   assert.deepEqual(t.fake.recorded.external, ["https://example.com/device"]);
   const [asked] = t.fake.recorded.messages;
   assert.deepEqual([asked.text, asked.options, asked.actions],
-    ["Gemini CLI asks you to open a page to sign in.", { modal: true, detail: "Enter the code ABCD-1234\n\nhttps://example.com/device" }, ["Open"]]);
+    ["Gemini CLI asks you to open a page to sign in.", { modal: true, detail: "Enter the code ABCD-1234\n\nOpens example.com\nhttps://example.com/device" }, ["Open"]]);
   t.fake.answer.message = () => undefined;
   assert.equal(await t.link()!({ message: "Go to the page\r\nand enter \x1b[8mABCD", url: "https://example.com/\u202edevice" }), false, "not opened");
   assert.equal(t.fake.recorded.external.length, 1);
-  assert.equal(t.fake.recorded.messages[1].options?.detail, "Go to the page\nand enter \\x1b[8mABCD\n\nhttps://example.com/\\u202edevice", "its lines as lines, other controls escaped");
+  assert.equal(t.fake.recorded.messages[1].options?.detail, "Go to the page\nand enter \\x1b[8mABCD\n\nOpens example.com\nhttps://example.com/\\u202edevice", "its lines as lines, other controls escaped");
 
   // the window's session ends while the link is shown: declined
   t.fake.message = (() => new Promise(() => undefined)) as typeof t.fake.message;
