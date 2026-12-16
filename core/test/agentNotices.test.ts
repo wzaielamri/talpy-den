@@ -28,12 +28,15 @@ const invoked = (id: number, key: string) => `/org/freedesktop/Notifications: or
 const OPTIONS = [{ id: "yes", label: "Allow", kind: "allow_once" }, { id: "no", label: "Deny", kind: "reject_once" },
                  { id: "always", label: "Always allow", kind: "allow_always" }] as AcpAsk["options"];
 
+// (made at one moment, its ask too: an ask a millisecond newer than the chat's last change made a turn that ended with
+// no change after it seem to end before it began)
 function chatOf(key: string, state: TurnState, ask?: Partial<AcpAsk>): AcpChatView {
-  const st = newChatState(key, "/tmp", Date.now());
+  const at = Date.now();
+  const st = newChatState(key, "/tmp", at);
   st.state = state;
   st.title = key;
   const asks = ask ? [{ id: `ask-${key}`, chatKey: key, toolCallId: null, title: "Run the tests", kind: "execute", options: OPTIONS, diff: [], command: "npm test",
-                        at: Date.now(), ...ask }] : [];
+                        at, ...ask }] : [];
   return { key, machine: HERE, agent: acpId("gemini"), chatId: key, state: st, asks, queued: [], handedBack: 0, process: "running", offers: null };
 }
 
