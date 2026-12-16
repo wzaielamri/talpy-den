@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
 import { agentStopTitle, askChoiceFor, askChoices, askKeyOf, type AskChoice } from "../../../core/src/shared/pane";
-import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
+import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { Diff } from "./CodeView";
@@ -29,12 +29,12 @@ const FRESH_MS = 3000;
 // tool's, a page's): in a row the first ARG_ROWS, one line each (the chat's
 // tab: all of them)
 const ARG_ROWS = 3;
-// Another agent's own words for its form (what it asks, or why it asks again), as a dashboard row has them
+// Another agent's own words for its form (what it asks), as a dashboard row has them
 const SAID_CHARS = 120;
 
 // What a waiting chat asks, with Allow once / Always allow / Deny (a note);
 // Claude's questions: each with its options, Send answers / Decline (a note)
-export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered, refill = null }: {
+export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
   ask: PermissionAsk;
   // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow once / Always allow / Deny… (a plan: Approve /
   // Approve, accept edits / Keep planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
@@ -47,9 +47,6 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   who?: string; // whose chat it is: Claude, or another agent's name
   // (Talpy Chat's tab: what came of the last answer; a No's note stays in its box till one went. None: it goes at once)
   answered?: { at: number; ok: boolean } | null;
-  // (Talpy Chat's tab, another agent's form asked again: the answers last sent in its chat, its fields of the same
-  // question filled with them; none for Claude's)
-  refill?: Answers | null;
   keyed?: (title: string, id: string) => string;
   onTerminal?: () => void; // (a background chat's, in its tab: where it can't be answered here, a terminal on it, claude attach)
   onWholePlan?: () => void; // (a row: the chat's tab shows all of it)
@@ -189,7 +186,6 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
           onSend={(answers) => onAnswer("answer", "", answers)}
           onDecline={() => noteFor(null)}
           sendKey={press && press.key === "allow" && !off && canAnswer && !denying ? press.at : 0}
-          refill={ask.answer === "acp" ? refill : null}
         />
       ) : null}
       {canAnswer && !denying && choices.length ? (
@@ -291,9 +287,8 @@ interface Chosen {
 // its defaults picked or typed first (preset), only its required ones needed,
 // your words sent as typed: Talpy Den's core checks what's required, lengths
 // and formats first (forms.ts content, wordsWrong), and leaves a field's
-// pattern to the agent. Asked again (refill, ChatView: the next thing it asks
-// in that turn), its fields asked as before have what you sent
-function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline, sendKey, refill = null }: {
+// pattern to the agent. A form asked again starts with its defaults, as asked
+function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline, sendKey }: {
   questions: Question[];
   enabled: boolean;
   buttons: boolean;
@@ -301,16 +296,8 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
   onSend: (answers: Answers) => void;
   onDecline: () => void;
   sendKey: number; // Alt+Y pressed (its time): Send answers, once each one has an answer
-  refill?: Answers | null;
 }) {
   const [chosen, setChosen] = useState<Record<number, Chosen>>(() => Object.fromEntries(questions.flatMap((q, i) => {
-    const again = ownAnswer(refill, q.question);
-    if (again?.length) {
-      const labels = again.filter((v) => q.options.some((o) => o.label === v));
-      const text = q.other === false ? "" : (again.find((v) => !labels.includes(v)) ?? "");
-      // (none of it fits the field now: its default, as asked)
-      if (labels.length || text) return [[i, { labels: q.multiSelect ? labels : labels.slice(0, 1), text }]];
-    }
     if (!q.preset) return [];
     return [[i, q.options.some((o) => o.label === q.preset) ? { labels: [q.preset], text: "" } : { labels: [], text: q.preset }]];
   })));

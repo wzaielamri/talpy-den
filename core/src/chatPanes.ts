@@ -1462,10 +1462,10 @@ class Pane implements Disposable, ReadPlace {
     return isAgentChat(this.chat);
   }
 
-  // Another agent's chat: its agent, name and icon, as its row says them (else the registry's), and its turn's number
-  private agentOf(session: Session | undefined): Pick<PaneChat, "agent" | "agentName" | "agentIcon" | "agentTurn"> {
+  // Another agent's chat: its agent, name and icon, as its row says them (else the registry's)
+  private agentOf(session: Session | undefined): Pick<PaneChat, "agent" | "agentName" | "agentIcon"> {
     const info = agentInfo((session?.agent ?? this.chat.profileDir) as AgentId);
-    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon, agentTurn: session?.agentTurn ?? 0 };
+    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon };
   }
 
   // Its chat's row now: of its own agent (a claude-acp chat has the id of the Claude chat it is: findPaneRow)

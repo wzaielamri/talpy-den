@@ -367,7 +367,6 @@ export interface PaneChat {
   agent?: AgentId;
   agentName?: string;
   agentIcon?: string | null;
-  agentTurn?: number; // its turn now, or its last: a number the core gives each turn (formAskedAgain tells turns apart by it)
 }
 
 export interface NewChat {
@@ -2043,34 +2042,6 @@ export function boxWith(back: string, box: string): string {
 // The prompt an ask box is for (AskBox askKey): a Deny note begun for one prompt goes when the chat asks the next
 export function askKeyOf(ask: Pick<PermissionAsk, "request" | "line">): string {
   return ask.request ?? ask.line;
-}
-
-// Another agent's form answered (as it asked it: its key, questions and defaults, with your answers, in its turn
-// numbered turn), and what its chat asks now: a form asked again, the next thing it asks in the same turn, has what you
-// sent in its fields asked as before (the same question, default and options); anything else asked, its turn over,
-// another turn (one begun from the queue too, with no idle between them: why turns are told apart by their number,
-// never by the state) or another chat: nothing, and nothing after. sent: what's kept for the next look (till something
-// else is asked)
-export interface FormSent { chat: string; ask: string; turn: number; questions: Question[]; answers: Answers }
-export interface FormNow { chat: string; ask: string; questions: Question[] | undefined; turn: number | null }
-export function formAskedAgain(sent: FormSent | null, now: FormNow): { sent: FormSent | null; refill: Answers | null } {
-  if (!sent || sent.chat !== now.chat || now.turn === null || now.turn !== sent.turn) return { sent: null, refill: null };
-  if (!now.ask || now.ask === sent.ask) return { sent, refill: null };
-  const asked = (q: Question) => JSON.stringify([q.preset ?? null, !!q.multiSelect, q.other ?? true, q.options.map((o) => [o.label, o.description])]);
-  const refill: [string, string[]][] = [];
-  for (const q of now.questions ?? []) {
-    const was = sent.questions.find((x) => x.question === q.question);
-    const answer = ownAnswer(sent.answers, q.question);
-    if (was && answer?.length && asked(was) === asked(q)) refill.push([q.question, answer.slice()]);
-  }
-  return { sent: null, refill: refill.length ? answersFrom(refill) : null };
-}
-// What another agent's chat asks now, as formAskedAgain reads it (its page's chat, or its row's session): its turn's
-// number while it works or waits on you, else null (between turns, stopped, or its page closed)
-export function formNowOf(chat: { chatId: string; state: string; permission?: PermissionAsk | null; agentTurn?: number }, closed: boolean): FormNow {
-  const going = (chat.state === "working" || chat.state === "waiting") && !closed;
-  return { chat: chat.chatId, ask: chat.permission ? askKeyOf(chat.permission) : "", questions: chat.permission?.questions,
-           turn: going ? (chat.agentTurn ?? 0) : null };
 }
 
 // The box once what it asked is answered (said: your reply that answered it, typed in the box or a chip's; note: the

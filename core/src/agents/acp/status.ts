@@ -101,7 +101,6 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     agent: c.agent,
     agentName: info.name,
     agentIcon: info.icon,
-    agentTurn: st.turn,
     pid: null,
     name: nameOf(c),
     cwd: st.cwd,

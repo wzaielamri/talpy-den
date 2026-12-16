@@ -305,7 +305,6 @@ export interface Session {
   agent?: AgentId; // which coding agent; absent means "claude-code"
   agentName?: string; // its name, as the core has it (absent: agentNameOf's)
   agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
-  agentTurn?: number; // another agent's: its turn now, or its last, by the number the core gave it as it began
   pid: number | null;
   name: string;
   cwd: string;

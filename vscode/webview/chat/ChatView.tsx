@@ -27,8 +27,8 @@ import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { agentOf, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
-import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, boxAfterAnswer, boxWith, chatAgentOf, formAskedAgain, formNowOf, optionPickers,
-         picksAnswered, picksSaid, type ChatConfigOption, type FormSent, type OptionPicks } from "../../../core/src/shared/pane";
+import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, picksAnswered, picksSaid,
+         type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
 import { AskBox, askKey as askKeyOf } from "../components/AskBox";
@@ -2348,23 +2348,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [answered, setAnswered] = useState<{ at: number; ok: boolean } | null>(null);
   const [ghostOff, setGhostOff] = useState<string | null>(null);   // (Esc on the grey completion: none for that text)
 
-  // (another agent's form answered: a form it asks again, the next thing it asks in that turn, has what you sent in its
-  // fields asked as before, formAskedAgain; read as each ask shows, before its form is drawn. Only here, in the page's
-  // memory: never kept anywhere, gone once something else is asked, another turn begins, its turn ends or the chat
-  // closes)
-  const formSent = useRef<FormSent | null>(null);
-  const formRefill = useRef<{ ask: string; answers: Answers } | null>(null);
-  const askShownKey = chat?.permission ? askKeyOf(chat.permission) : "";
-  if (acp && chat) {
-    const step = formAskedAgain(formSent.current, formNowOf(chat, !!agentSaid.closed));
-    formSent.current = step.sent;
-    if (step.refill) formRefill.current = { ask: askShownKey, answers: step.refill };
-  } else formSent.current = null;
-  if (formRefill.current && formRefill.current.ask !== askShownKey) formRefill.current = null;
   // (to the prompt shown now: if the chat asks something else by then, it isn't answered)
   const answer = (decision: Decision, note: string, answers?: Answers) => {
-    if (acp && decision === "answer" && answers && chat?.permission?.questions?.length)
-      formSent.current = { chat: chat.chatId, ask: askKeyOf(chat.permission), turn: chat.agentTurn ?? 0, questions: chat.permission.questions, answers };
     setAnswering((n) => n + 1);
     noteWith.current = note.trim();
     post({ type: "answer", decision, note, answers, shown: shownAsk(chat?.permission) });
@@ -3962,7 +3947,6 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             <div class="pane-away-recap-text"><strong>{RECAP_HEAD}</strong> {awayRecap(away, claudeRecap, items, recapBefore)}</div>
           ) : null}
           {chat?.permission ? <AskBox ask={chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
-            refill={acp ? formRefill.current?.answers ?? null : null}
             onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}
             onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /> : null}
           {chat?.queued ? (

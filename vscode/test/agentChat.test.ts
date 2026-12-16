@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
 import { agentNameOf } from "../../core/src/shared/model";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, askChoiceFor, askChoices, boxAfterAnswer,
-         answersOf, answerText, chatAgentOf, formAskedAgain, formNowOf, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption, type FormSent,
+         answersOf, answerText, chatAgentOf, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
          type OptionPicks } from "../../core/src/shared/pane";
 import { answersFrom, ownAnswer, type PermissionAsk, type Question } from "../../core/src/shared/types";
 
@@ -136,48 +136,12 @@ test("the box after an answer: the reply that answered leaves it; a note that di
   assert.equal(boxAfterAnswer("draft", "", "note", ok), "draft");
 });
 
-test("an agent's form asked again: the next thing it asks in the same turn, its fields asked as before have what you sent", () => {
-  const branch: Question = { question: "Branch?", header: "Branch", multiSelect: false, options: [], other: true, preset: "fix/week-53", required: true };
-  const pr: Question = { question: "Open a pull request?", header: "PR", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }],
-                         other: false, preset: "Yes", required: false };
-  const sent: FormSent = { chat: "c1", ask: "form-1", turn: 4, questions: [branch, pr], answers: { "Branch?": ["Fix Week 53"], "Open a pull request?": ["No"] } };
-  const at = (ask: string, questions: Question[] | undefined, turn: number | null = 4, chat = "c1") => ({ chat, ask, questions, turn });
-  // (still the form you answered, or nothing asked yet: kept, nothing to fill)
-  assert.deepEqual(formAskedAgain(sent, at("form-1", [branch, pr])), { sent, refill: null });
-  assert.deepEqual(formAskedAgain(sent, at("", undefined)), { sent, refill: null });
-  // (asked again: what you sent, in the fields asked as before; used once)
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr])), { sent: null, refill: sent.answers });
-  // (a field whose default or options changed: the agent's new one, not yours)
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [{ ...branch, preset: "fix/iso-week-53" }, pr])), { sent: null, refill: { "Open a pull request?": ["No"] } });
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, { ...pr, options: [...pr.options, { label: "Draft", description: "" }] }])),
-                   { sent: null, refill: { "Branch?": ["Fix Week 53"] } });
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [{ ...branch, question: "Tag?" }])), { sent: null, refill: null });
-  // (its turn over, another turn (begun from the queue: never idle between them), another chat, or something else asked
-  // first: none, and none after)
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr], null)), { sent: null, refill: null });
-  assert.deepEqual(formAskedAgain(sent, at("", undefined, 5)), { sent: null, refill: null });
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr], 5)), { sent: null, refill: null });
-  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr], 4, "c2")), { sent: null, refill: null });
-  assert.deepEqual(formAskedAgain(sent, at("ask-2", undefined)), { sent: null, refill: null });
-  assert.deepEqual(formAskedAgain(null, at("form-2", [branch, pr])), { sent: null, refill: null });
-  // (what the chat asks now, as the page reads it: its turn's number while it works or waits on you)
-  const ask = { tool: "tool", line: "Where should it go?", request: "form-2", questions: [branch, pr] } as PermissionAsk;
-  assert.deepEqual(formNowOf({ chatId: "c1", state: "waiting", permission: ask, agentTurn: 4 }, false), at("form-2", [branch, pr]));
-  assert.deepEqual(formNowOf({ chatId: "c1", state: "working", permission: null, agentTurn: 4 }, false), at("", undefined));
-  assert.deepEqual(formNowOf({ chatId: "c1", state: "waiting", permission: { ...ask, request: null }, agentTurn: 4 }, false).ask, "Where should it go?");
-  for (const [state, closed] of [["idle", false], ["stopped", false], ["waiting", true]] as const)
-    assert.equal(formNowOf({ chatId: "c1", state, permission: ask, agentTurn: 4 }, closed).turn, null, state);
-});
-
 test("fields named as Object.prototype's members (constructor, __proto__, hasOwnProperty): their own answers only", () => {
   const field = (question: string): Question => ({ question, header: question, multiSelect: false, options: [], other: true, preset: null, required: false });
   const names = ["constructor", "__proto__", "hasOwnProperty"];
   const questions = names.map(field);
   // (answered: "__proto__" too, an own key; left blank: nothing read from the prototype)
-  const sent: FormSent = { chat: "c1", ask: "form-1", turn: 1, questions, answers: answersFrom([["__proto__", ["b"]]]) };
-  const again = formAskedAgain(sent, { chat: "c1", ask: "form-2", questions, turn: 1 });
-  assert.deepEqual(Object.entries(again.refill ?? {}), [["__proto__", ["b"]]]);
-  assert.deepEqual(formAskedAgain({ ...sent, answers: {} }, { chat: "c1", ask: "form-2", questions, turn: 1 }), { sent: null, refill: null });
+  assert.deepEqual(Object.entries(answersFrom([["__proto__", ["b"]]])), [["__proto__", ["b"]]]);
   for (const name of names) {
     assert.equal(ownAnswer({}, name), undefined, name);
     assert.deepEqual(ownAnswer(answersFrom([[name, ["x"]]]), name), ["x"], name);

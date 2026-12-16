@@ -706,16 +706,18 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator(".ask-said").count(), 0);
   });
 
-  test("its form asked again: what you sent is in its fields again, with its words for why; Claude's next questions start empty", skip, async () => {
-    await show("theme=dark&agent=acp:gemini&ask=form&reask=1");
+  // (what its form's fields start with: its branch's words, and the Pull request choice picked)
+  const formShows = async () => [await page.locator(".ask-own").first().inputValue(),
+    ...(await page.locator(".ask-option input:checked").evaluateAll((all) => all.map((e) => (e.parentElement as HTMLElement).innerText.trim())))];
+  test("its form asked again: it starts with its own defaults, never what you sent before; Claude's next questions start empty", skip, async () => {
+    // (&next=1: answered, the same form asked again a moment later, as a prompt of its own)
+    await show("theme=dark&agent=acp:gemini&ask=form&next=1");
     await listen();
     await page.locator(".ask-option", { hasText: "No" }).click();
     await formSend("Fix Week 53", 1);
-    await awhile(1500);   // (asked again 0.9 s after the answer: its new form shown by now)
-    assert.equal(await page.locator(".ask-own").first().inputValue(), "Fix Week 53");
-    assert.deepEqual(await page.locator(".ask-option input:checked").evaluateAll((all) => all.map((e) => (e.parentElement as HTMLElement).innerText.trim())), ["No"]);
-    assert.equal(await page.locator(".ask-said").count() && await page.locator(".ask-said").innerText(),
-                 "That branch name has capitals or spaces: use lowercase letters, digits and - / . _ only.");
+    assert.ok(await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("rm -rf build"), 5000));
+    await awhile(300);
+    assert.deepEqual(await formShows(), ["fix/week-53", "Yes"]);
     // (Claude's: as before, nothing filled in)
     await show("theme=dark&ask=question&next=1");
     await listen();
@@ -727,33 +729,8 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator(".ask-option input:checked").count(), 0);
   });
 
-  // (what its form's fields start with: its branch's words, and the Pull request choice picked)
-  const formShows = async () => [await page.locator(".ask-own").first().inputValue(),
-    ...(await page.locator(".ask-option input:checked").evaluateAll((all) => all.map((e) => (e.parentElement as HTMLElement).innerText.trim())))];
-  const answeredThenAsked = async (query: string) => {
-    await show(`theme=dark&agent=acp:gemini&ask=form&${query}`);
-    await listen();
-    await page.locator(".ask-option", { hasText: "No" }).click();
-    await formSend("Fix Week 53", 1);
-    assert.ok(await until(async () => /That branch name has capitals or spaces/.test(await page.evaluate(() => document.body.textContent ?? "")), 5000));
-  };
-  test("a form only asked again in the same turn has what you sent: one in its next turn starts with its defaults", skip, async () => {
-    await answeredThenAsked("reask=later");
-    assert.deepEqual(await formShows(), ["fix/week-53", "Yes"]);
-  });
-
-  test("a form asked again with another default: that field starts with the new default, the others with what you sent", skip, async () => {
-    await answeredThenAsked("reask=default");
-    assert.deepEqual(await formShows(), ["fix/iso-week-53", "No"]);
-  });
-
-  test("a form asked again in its next turn, begun at once from a message queued (never idle between them): starts with its defaults", skip, async () => {
-    await answeredThenAsked("reask=queued");
-    assert.deepEqual(await formShows(), ["fix/week-53", "Yes"]);
-  });
-
-  test("its form with fields named constructor, __proto__ and hasOwnProperty: drawn, each answer sent as its own, and asked again with what you sent", skip, async () => {
-    await show("theme=dark&agent=acp:gemini&ask=form&reask=1&fields=proto");
+  test("its form with fields named constructor, __proto__ and hasOwnProperty: drawn, each answer sent as its own", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=form&fields=proto");
     await listen();
     const own = page.locator(".ask-own");
     assert.ok(await until(async () => (await own.count()) === 4, 5000));
@@ -761,20 +738,6 @@ describe("another coding agent's chat", () => {
     await formSend("Fix Week 53", 1);
     assert.equal(await page.evaluate(() => JSON.stringify((window as unknown as { posts: { type: string; answers?: unknown }[] }).posts.find((p) => p.type === "answer")?.answers)),
                  '{"Which branch should the fix go on?":["Fix Week 53"],"__proto__":["b"]}');
-    assert.ok(await until(async () => /That branch name has capitals or spaces/.test(await page.evaluate(() => document.body.textContent ?? "")), 5000));
-    assert.deepEqual(await own.evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value)), ["Fix Week 53", "", "b", ""]);
-  });
-
-  test("a permission asked between your form's answer and its next form: that form starts with its defaults", skip, async () => {
-    await show("theme=dark&agent=acp:gemini&ask=form&reask=permission");
-    await listen();
-    await page.locator(".ask-option", { hasText: "No" }).click();
-    await formSend("Fix Week 53", 1);
-    await page.locator(".ask-choices button", { hasText: "Allow once" }).click({ timeout: 5000 });
-    assert.ok(await until(async () => (await posted("answer")).length === 2, 3000));
-    assert.ok(await until(async () => (await page.locator(".ask-own").count()) === 1, 5000));
-    await awhile(300);
-    assert.deepEqual(await formShows(), ["fix/week-53", "Yes"]);
   });
 
   test("a note whose answer didn't go stays in its box, to send again", skip, async () => {
