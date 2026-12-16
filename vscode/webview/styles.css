@@ -3768,10 +3768,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   unicode-bidi: isolate;
 }
 
-/* (how many more hidden characters a place has than are marked: drawn, never copied nor found) */
+/* (how many more hidden characters a place has than are marked: drawn, never copied nor found, nor a line break in a
+   selection copied across it) */
 .cv-unmarked {
   color: var(--td-muted);
   font-style: italic;
+  user-select: none;
 }
 
 .cv-unmarked::before {

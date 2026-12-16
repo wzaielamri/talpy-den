@@ -803,6 +803,7 @@ test("a code block with ten thousand hidden characters: the first FRAMES_MAX fra
   assert.deepEqual(notesIn(asHtml(Markdown({ text: "```\n" + "\u200b".repeat(201) + "\n```" }))), ["1 more hidden character isn't marked"]);
   const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
   assert.match(css, /\.cv-unmarked::before \{[^}]*content: attr\(data-note\);/, "the note drawn, never copied nor found");
+  assert.match(css, /\.cv-unmarked \{[^}]*user-select: none;/, "nor a line break of its own in a selection copied across it");
   assert.match(css, /\.cv-apart \{[^}]*unicode-bidi: isolate;/);
 });
 
