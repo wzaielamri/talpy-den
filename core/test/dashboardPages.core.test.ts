@@ -695,6 +695,18 @@ test("a coding agent's profile: the Recap's open and a kept tile take it, exactl
   ], "an id with \"_\" first is an agent's alone");
 });
 
+// The Recap's open of a Claude chat: an account's profile the status names, whatever its folder's name ("Claude Work",
+// a hand-named one); an unknown one only in an account's form, as before (the page's string never reaches the helpers)
+test("the Recap's open: an account's profile the status names, whatever its name; an unknown one only in an account's form", () => {
+  const demo = demoState(NOW);
+  const g = demo.status!.groups[0];
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...g, profileKeys: [...g.profileKeys, "Claude Work"] }, ...demo.status!.groups.slice(1)] } };
+  const { calls, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
+  for (const profileDir of ["Claude Work", g.chatProfile, ".claude-other", "Other Work", "a/b", ""])
+    receive({ type: "openWeekChat", chatId: "c1", profileDir, name: "Fix it", cwd: "/w/app" });
+  assert.deepEqual(calls.filter((c) => c.name === "openWeekChat").map((c) => c.args[1]), ["Claude Work", g.chatProfile, ".claude-other"]);
+});
+
 // The app's settings page's rows the core fills in (settingRows.ts): a page's settingRow reaches them in the app's
 // session only, checked first (a setting's key, an ask it has); VS Code's page never posts one, and one from it is ignored
 test("a settingRow reaches the session's rows in the app only, checked first", () => {
@@ -788,8 +800,10 @@ test("openPane with tile: a claude-acp chat and the Claude chat of its id each o
 test("chatProfileOf: an agent's profile, a machine's account's, or a Claude chat's; nothing else", () => {
   const demo = demoState(NOW);
   const g = demo.status!.groups[0];
-  const state = { ...demo, status: { ...demo.status!, groups: [{ ...g, profileKeys: [...g.profileKeys, ".claude-second"] }, ...demo.status!.groups.slice(1)] } };
+  // (an account's second folder, a row or not; one whose name has a "\\" in it, as a folder's may: the status's own)
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...g, profileKeys: [...g.profileKeys, ".claude-second", "claude\\work"] }, ...demo.status!.groups.slice(1)] } };
   for (const [profile, host, want] of [
+    ["claude\\work", "", "claude\\work"],
     [undefined, "", ""], ["", "", ""], ["acp:claude-acp", "", "acp:claude-acp"], ["acp:gemini", "build-box", "acp:gemini"], [g.chatProfile, "", g.chatProfile],
     [".claude-second", "", ".claude-second"], [".claude-nobody", "", ""], ["Claude Gone", "", ""], ["clâude", "", ""], ["ACP:gemini", "", ""],
     ["acp:../x", "", null], ["acp:", "", null], ["/somewhere/else", "", null], ["a\\b", "", null], ["..", "", null], [".", "", null], [7, "", null], [null, "", null],

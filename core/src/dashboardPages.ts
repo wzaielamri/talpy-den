@@ -64,8 +64,8 @@ export function chatProfileOf(state: Pick<ViewState, "status" | "hosts">, host: 
   if (profile === undefined || profile === "") return "";
   if (typeof profile !== "string") return null;
   if (profile.startsWith("acp:")) return ACP_PROFILE_DIR.test(profile) ? profile : null;
-  if (/[/\\]/.test(profile) || profile === "." || profile === "..") return null;
-  return claudeProfiles(state, host).has(profile) ? profile : "";
+  if (claudeProfiles(state, host).has(profile)) return profile; // (the status's own: a folder's name, whatever is in it)
+  return /[/\\]/.test(profile) || profile === "." || profile === ".." ? null : "";
 }
 
 // What the app's settings page asks of the window's session, besides the settings themselves (the app's host's): its
@@ -733,8 +733,10 @@ export class DashboardPages implements Disposable {
           void this.actions.shareCard(m.how, m.name, m.png);
         break;
       case "openWeekChat":
+        // (a Claude chat's: an account's profile this computer's status names, whatever its folder's name, else one in an
+        // account's form; another agent's as its id goes)
         if (typeof m.chatId === "string" && CHAT_ID.test(m.chatId) && typeof m.profileDir === "string"
-            && (PROFILE_DIR.test(m.profileDir) || ACP_PROFILE_DIR.test(m.profileDir)))
+            && (claudeProfiles(this.dash.state(), "").has(m.profileDir) || PROFILE_DIR.test(m.profileDir) || ACP_PROFILE_DIR.test(m.profileDir)))
           void this.actions.openWeekChat(m.chatId, m.profileDir, text(m.name) ?? m.chatId.slice(0, 8),
                                          typeof m.cwd === "string" && m.cwd.startsWith("/") ? m.cwd : "");
         break;
