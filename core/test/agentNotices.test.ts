@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { acpId } from "../src/agents";
-import { newChatState, type TurnState } from "../src/agents/acp/chat";
+import { applyUpdate, newChatState, type TurnState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { HERE } from "../src/agents/acp/machine";
 import { acpGroups } from "../src/agents/acp/status";
@@ -251,6 +251,34 @@ for (const [name, len, between] of [["another chat ends its turn meanwhile", 60_
     }
   });
 }
+
+// A chat marked done as the window closed, which then says something new while it asks the same permission: the hold no
+// longer holds, but its prompt was put aside as seen, so the core doesn't tell it (the window wouldn't either); another
+// chat's turn ending is told as ever
+test("a chat marked done that says something new, asking the same permission: the core doesn't tell it", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const clock = 1_800_000_000_000;
+  const events = new Emitter<HostEvent>();
+  const perm = chatOf("perm", "waiting", {});
+  const busy = chatOf("busy", "working");
+  busy.state.since = clock - 60_000;
+  const views = [perm, busy];
+  const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const [row] = acpGroups([perm], [], new Map(), "", clock)[0].sessions;
+  const hold = { kind: "done" as const, at: clock, until: null, said: holdSaid(row), ask: holdAsk(row.permission) };
+  const shown: Notice[] = [];
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const told = new AgentNotices(host, notices, { ...SETTINGS, marks: [{ chat: markIdOf(row), hold }] }, () => clock, 0);
+  try {
+    assert.deepEqual(shown.map((n) => n.summary), [], "marked done: not told");
+    applyUpdate(perm.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "One more thing first." }, messageId: "m9" }, clock);
+    busy.state.state = "idle";
+    events.fire({ type: "changed", key: "busy" } as unknown as HostEvent);
+    assert.deepEqual(shown.map((n) => n.summary), ["busy finished"], "the same permission: not told");
+  } finally {
+    told.dispose();
+  }
+});
 
 // A snooze that ends further out than a timer holds (24.8 days: a marks file edited by hand, a clock set back): checked
 // again at the most a timer holds, not every millisecond (Node runs a longer one at once, with a warning each time)

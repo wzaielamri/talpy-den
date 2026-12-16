@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
-import type { Group, SessionState } from "../src/shared/types";
+import type { ChatHold, Group, PermissionAsk, SessionState } from "../src/shared/types";
 import { askText, askTitle, mergeChanges, TransitionTracker } from "../src/transitions";
 
 const NOW = 1_800_000_000_000;
@@ -167,6 +167,47 @@ test("a prompt asked the other way with another key is a new prompt, the same ca
     assert.equal(asks(NOW + 4000, first, "kA"), 0);
     assert.equal(asks(NOW + 6000, second, "kB"), 1, `${first}, then ${second}: another call of the same line`);
   }
+});
+
+// A chat you put aside (Mark as done, Snooze): its permission prompt counts as told while that holds. A snooze that
+// ends by its time tells it again, once and quietly; a hold you take back before then (Unsnooze, Mark as needing me),
+// one put on and off again, or a Mark as done that no longer holds as the chat says something new, tells nothing: you
+// saw it. Another prompt, or the chat waiting again after it went on, is told as ever
+test("a chat put aside: its permission prompt told again only as a snooze ends by its time", () => {
+  const S = 1000;
+  const ask = (id: string): PermissionAsk => ({ tool: "Bash", line: `Bash: npm ${id}`, key: `k-${id}`, command: `npm ${id}`, file: "", diff: [], always: "",
+                                               request: `r-${id}`, toolUse: null, answer: "hook" });
+  const snooze = (until: number): ChatHold => ({ kind: "snooze", at: NOW + 5 * S, until, said: "", ask: null });
+  const done: ChatHold = { kind: "done", at: NOW + 5 * S, until: null, said: "", ask: null };
+  // each step: when (s), its state, its prompt, its hold, its words; what each check told (notices, sound)
+  const run = (steps: [number, SessionState, string | null, ChatHold | null, string?][]) => {
+    const t = new TransitionTracker();
+    return steps.map(([x, state, id, held, detail]) => {
+      const groups = oneChat(state, NOW + 2 * S);
+      groups[0].sessions[0] = { ...groups[0].sessions[0], permission: id ? ask(id) : null, held, ...(detail ? { detail } : {}) };
+      const c = t.track("", groups, NOW + x * S, undefined, OPTS);
+      return `${c.notices.length}${c.sound ? " " + c.sound : ""}`;
+    });
+  };
+  const began: [number, SessionState, string | null, ChatHold | null][] = [[0, "working", null, null], [2, "waiting", "test", null]];
+  assert.deepEqual(run([...began, [10, "waiting", "test", snooze(NOW + 100 * S)], [50, "waiting", "test", snooze(NOW + 100 * S)],
+                        [101, "waiting", "test", null], [110, "waiting", "test", null]]),
+                   ["0", "1 waiting", "0", "0", "1", "0"], "a snooze's end by its time: told again, once, no sound");
+  assert.deepEqual(run([...began, [10, "waiting", "test", snooze(NOW + 100 * S)], [101, "waiting", "test", null]]), ["0", "1 waiting", "0", "1"],
+                   "no check while it held");
+  assert.deepEqual(run([...began, [10, "waiting", "test", snooze(NOW + 100 * S)], [50, "waiting", "test", null], [101, "waiting", "test", null]]),
+                   ["0", "1 waiting", "0", "0", "0"], "Unsnooze before its end: nothing");
+  assert.deepEqual(run([...began, [10, "waiting", "test", done], [20, "waiting", "test", done], [700, "waiting", "test", null], [710, "waiting", "test", null]]),
+                   ["0", "1 waiting", "0", "0", "0", "0"], "Mark as done, then Mark as needing me: nothing");
+  assert.deepEqual(run([...began, [10, "waiting", "test", done], [30, "waiting", "test", null, "Something new"], [40, "waiting", "test", null, "Something new"]]),
+                   ["0", "1 waiting", "0", "0", "0"], "Mark as done, the chat says something new, the same prompt: nothing");
+  assert.deepEqual(run([...began, [10, "waiting", "test", done], [20, "waiting", "test", null], [30, "waiting", "test", done], [40, "waiting", "test", null]]),
+                   ["0", "1 waiting", "0", "0", "0", "0"], "on, off, on, off: told once");
+  assert.deepEqual(run([...began, [10, "waiting", "test", done], [30, "waiting", "build", null]]), ["0", "1 waiting", "0", "1"], "another prompt: told");
+  assert.deepEqual(run([...began, [10, "waiting", "test", done], [200, "working", null, null], [300, "waiting", "test", null]]),
+                   ["0", "1 waiting", "0", "0", "1 waiting"], "waits again after it went on: told as ever");
+  assert.deepEqual(run([[0, "waiting", "test", snooze(NOW + 100 * S)], [10, "waiting", "test", snooze(NOW + 100 * S)], [101, "waiting", "test", null]]),
+                   ["0", "0", "1"], "snoozed as the window opened: told at its end");
 });
 
 test("an SSH host's chats are tracked apart and name the host", () => {

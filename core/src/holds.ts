@@ -5,7 +5,9 @@
 // the tray and its chat that needs you, Focus, the status item, notifications: model.ts shownState, needsYou); its
 // session keeps its own state (Talpy Chat still answers what it asks). Once it changes (it goes on, ends, asks
 // something new) or its snooze ends, the hold no longer holds: its mark is cleared (stale, by when it was put, so a
-// hold put since stays) and the chat needs you again, with no new sound (the transitions saw no change).
+// hold put since stays) and the chat needs you again, with no new sound. A snooze that ended by its time tells its
+// permission prompt again (transitions.ts, quietly); a hold taken back, or one that no longer holds as the chat said
+// something new, tells nothing: its prompt counts as told while it held.
 
 import { holdNow, markIdOf } from "./shared/model";
 import type { ChatHold, ChatMark, Group } from "./shared/types";

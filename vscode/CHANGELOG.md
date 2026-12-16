@@ -36,8 +36,8 @@
   are, and copied text keeps them all.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
-- A snoozed chat's prompt is told when the snooze ends: if anything was checked while it held (another chat
-  finishing, say), its end told nothing.
+- A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.
+  Taking a snooze back or marking a chat as done tells nothing, as before.
 
 ## 1.32.0
 

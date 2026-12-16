@@ -112,6 +112,11 @@ export function mergeChanges(a: Changes, b: Changes): Changes {
   };
 }
 
+// A permission prompt a notification's buttons answer (its hook's request, the keys, another agent's own)
+function answersHere(p: PermissionAsk | null | undefined): p is PermissionAsk {
+  return !!p && (p.answer === "hook" || p.answer === "keys" || p.answer === "acp");
+}
+
 export class TransitionTracker {
   private lastStops = new Map<string, Map<string, boolean>>(); // source -> chat key -> whether its limit has reset
   private lastOverlaps = new Map<string, Set<string>>(); // source -> pairs of rows changing the same files
@@ -123,6 +128,7 @@ export class TransitionTracker {
   private lastWaitingAlert = new Map<string, { at: number; ask: AskShown | null; heldBack?: true; source: string }>();
   private lastWindows = new Map<string, number>();
   private toldAsks = new Map<string, AskShown>(); // chats told about with Allow / Deny buttons while they wait: the prompt told
+  private snoozedTill = new Map<string, number>(); // chats snoozed as last tracked: when their snooze ends
 
   track(source: string, groups: Group[], nowMs: number, host: string | undefined, opts: NotifyOptions): Changes {
     const changes: Changes = { notices: [], petEvents: [], sound: "", finished: [] };
@@ -149,6 +155,15 @@ export class TransitionTracker {
         next.set(sid, s.state);
         // A turn runs from leaving idle/done until coming back to it.
         if (s.state === "working" || s.state === "waiting") starts.set(sid, startedAt.get(sid) ?? s.since ?? nowMs);
+        // A chat you put aside (Mark as done, Snooze): its permission prompt counts as told while that holds, so taking
+        // the hold back, or the chat saying something new under Mark as done, tells nothing; a snooze that ended by its
+        // time tells it again (quietly: no sound). (Its end by the clock too: a status made just before it can come in
+        // just after)
+        const snoozedTill = this.snoozedTill.get(sid);
+        if (s.held?.kind === "snooze" && s.held.until !== null) this.snoozedTill.set(sid, s.held.until);
+        else this.snoozedTill.delete(sid);
+        if (!s.held && snoozedTill !== undefined && snoozedTill <= Math.max(nowMs, Date.now())) this.toldAsks.delete(sid);
+        if (s.held && s.state === "waiting" && answersHere(s.permission)) this.toldAsks.set(sid, shownAsk(s.permission)!);
         if (!primed) continue;
         const stop = stopOf(s);
         const endedTurn = ended.get(sid);
@@ -161,9 +176,8 @@ export class TransitionTracker {
         // (a poll or two later too, with polls coming quickly: for a minute,
         // while it stays idle or done)
         if (endedTurn && (s.state === "idle" || s.state === "done") && nowMs - endedTurn.at < 60000) ends.set(sid, endedTurn);
-        const asks = s.state === "waiting" && !!s.permission && (s.permission.answer === "hook" || s.permission.answer === "keys" || s.permission.answer === "acp");
-        // (one put aside isn't told while that holds, so its prompt isn't either: its snooze's end tells it)
-        if (s.state !== "waiting" || s.held) this.toldAsks.delete(sid);
+        const asks = s.state === "waiting" && answersHere(s.permission);
+        if (s.state !== "waiting") this.toldAsks.delete(sid);
         const told = this.toldAsks.get(sid);
         if (prev === "waiting" && asks) {
           // a new prompt the minute's quiet held back (nothing told it apart from the last one alerted then: the hook's
@@ -183,7 +197,7 @@ export class TransitionTracker {
                                    body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
             if (heldBack) queueSound("waiting");
           }
-          if (!s.held) this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
+          this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
         }
         if (prev === s.state) continue;
         const pk = petKeyOf(s, host);
