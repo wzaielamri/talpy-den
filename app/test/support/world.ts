@@ -26,6 +26,8 @@
 //   setUp: false, a state with none;
 // - no tray (gdbus says no StatusNotifierWatcher has the bus's name); tray: true, one (the app makes no icon on the
 //   headless platform all the same: tray.ts);
+// - agent: a gemini command first on PATH that's the fake coding agent (core/test/support/fakeAcpAgent.ts, bundled as
+//   out/test/fake-acp-agent.js) playing that scenario, what it got recorded in agentRecord (none: no gemini at all);
 // - no notification server (gdbus's Notify gets no id); notifications: true, one: each Notify is noted
 //   (notices(): its summary, body and actions, as notifications.ts calls it) and answered with the next id, and the
 //   server's signals are what invoke(id, key) writes (its ActionInvoked, as gdbus monitor prints it), which the app's
@@ -132,6 +134,7 @@ export interface World {
   env: NodeJS.ProcessEnv; // the app's environment (and its core's)
   args: string[]; // the app's command line after Electron: the app's folder and the display's switches
   networkLog: string; // what the network tools were asked (nothing, ever)
+  agentRecord: string; // what the fake agent got (agent: its scenario's record: a JSON line per message, {got})
   enginesLog: string; // what the container engines' stand-ins were asked (only to list)
   ranLog: string; // what claude and the desktop's tools were asked
   core: { out: string[]; journal: string[] };
@@ -149,7 +152,7 @@ export interface World {
 }
 
 export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; extra?: number; settings?: Record<string, unknown>; setUp?: boolean; tray?: boolean;
-                                                                 notifications?: boolean; live?: LiveChat[] } = {}): Promise<World> {
+                                                                 notifications?: boolean; live?: LiveChat[]; agent?: Record<string, unknown> } = {}): Promise<World> {
   if (o.extra && !o.chats) throw new Error("extra chats are more of the made-up ones: chats: true"); // (before its folder is made)
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
@@ -246,6 +249,13 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   for (const tool of NETWORK_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${networkLog}'`, "exit 1"]);
   for (const tool of OTHER_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${ranLog}'`, "exit 1"]);
   engineStubs(bin, enginesLog);
+  // (the fake agent as gemini: its scenario beside the world's logs, its record there too)
+  const agentRecord = path.join(root, "agent.jsonl");
+  if (o.agent) {
+    const scenario = path.join(root, "agent-scenario.json");
+    fs.writeFileSync(scenario, JSON.stringify({ ...o.agent, record: agentRecord }));
+    stub("gemini", [`FAKE_ACP_SCENARIO='${scenario}' exec '${process.execPath}' '${path.join(APP, "out", "test", "fake-acp-agent.js")}' "$@"`]);
+  }
   stub("systemctl", [`printf 'systemctl %s\\n' "$*" >> '${ranLog}'`, 'case "$*" in *"show -p FragmentPath"*) echo "FragmentPath=" ;; *) exit 1 ;; esac']);
   // (the screen saver's signals: what lock() wrote, from the start, as each LockWatch's monitor (the app's, its
   // core's) hears them)
@@ -346,7 +356,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   const apps: ElectronApplication[] = [];
   const started: ChildProcess[] = [];
   return {
-    kind, root, env, args, networkLog, ranLog, enginesLog, core: { out, journal },
+    kind, root, env, args, networkLog, agentRecord, ranLog, enginesLog, core: { out, journal },
     processes: () => processesOf(home),
     answers,
     end: (id) => liveState(id, "idle"),

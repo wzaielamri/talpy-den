@@ -26,6 +26,7 @@ export const ROW_CHARS = 120; // of an agent's words in a row
 const LABEL_CHARS = 40; // of an ask's choice, a button
 const MODEL_CHARS = 60;
 const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
+export const LISTED_MAX = 50; // of an agent's own list of its chats, the newest its group's recent chats take
 // (the longest tool use id an answer from a page carries: shared/pane.ts askShownOf's)
 const TOOL_USE_CHARS = 200;
 
@@ -215,10 +216,25 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
 
 export { enabledAgents } from "./registry";
 
-/** An agent's own list of its chats on a machine (AcpHost.listSessions) as recent chats */
-export function listedChats(machine: string, agent: AcpAgentId, listed: readonly { sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]): RecentChat[] {
+/** A chat in an agent's own list (AcpHost.listSessions's) */
+export interface ListedChat { sessionId: string; cwd: string; title: string | null; updatedAt: number | null }
+
+/** Of an agent's own list, the LISTED_MAX newest (one with no time last), newest first */
+export function newestListed(listed: readonly ListedChat[]): ListedChat[] {
+  return [...listed].sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1)).slice(0, LISTED_MAX);
+}
+
+/** An agent's own list of its chats on a machine (AcpHost.listSessions) as recent chats: its LISTED_MAX newest,
+ * newest first (newestListed) */
+export function listedChats(machine: string, agent: AcpAgentId, listed: readonly ListedChat[]): RecentChat[] {
   const info = agentInfo(agent);
-  return listed.map((l) => recentOf(machine, agent, info.name, l.sessionId, l.cwd, l.title, l.updatedAt ?? 0));
+  return newestListed(listed).map((l) => recentOf(machine, agent, info.name, l.sessionId, l.cwd, l.title, l.updatedAt ?? 0));
+}
+
+/** The chats starred on a machine (host: "" this computer) as this computer's status lists them (agentStars: by
+ * profile and id, chatIdKey) */
+export function agentStarsOn(status: Pick<Status, "agentStars"> | null | undefined, host: string): Set<string> {
+  return new Set((status?.agentStars ?? []).filter((m) => (m.host || "") === host).map((m) => m.chat));
 }
 
 function recentOf(machine: string, agent: AcpAgentId, profile: string, sessionId: string, cwd: string, title: string | null, lastActive: number): RecentChat {
@@ -241,7 +257,7 @@ function recentOf(machine: string, agent: AcpAgentId, profile: string, sessionId
  * recent lines starred; a row hidden while it's as it was when you hid it (Claude's rule, talpy_den.py row_over: it
  * comes back once it runs again: at work, or changed since). How many rows were hidden */
 export function agentMarksOn(groups: Group[], host: string, status: Pick<Status, "agentStars" | "agentHidden"> | null | undefined): number {
-  const stars = new Set((status?.agentStars ?? []).filter((m) => (m.host || "") === host).map((m) => m.chat));
+  const stars = agentStarsOn(status, host);
   const hidden = status?.agentHidden ?? {};
   let gone = 0;
   for (const g of groups) {
@@ -280,15 +296,16 @@ function rowOrder(a: Session, b: Session): number {
 
 /** The agents' groups on a machine (its key: "" this computer): one per agent with a chat open there (one that closed
  * isn't listed), a record, chats in recents (by agent: the agent's own list, AcpHost.listSessions) or one of enabled;
- * each with its rows, and its recent chats (the agent's list and the records, newest first, the open ones left out:
- * at most recentMax) */
+ * each with its rows, and its recent chats (the agent's list and the records, each chat once by its session, newest
+ * first, the open ones left out: at most recentMax, and how many in all), and of those every one starred (stars: by
+ * chatIdKey, agentStarsOn), however far down, under ★ Starred chats as Claude's accounts list theirs */
 export function acpGroups(
   chats: readonly AcpChatView[],
   records: readonly ChatRecord[],
   recents: ReadonlyMap<AcpAgentId, readonly RecentChat[]>,
   machine: string,
   now: number,
-  o: { enabled?: readonly AcpAgentId[]; recentMax?: number } = {},
+  o: { enabled?: readonly AcpAgentId[]; recentMax?: number; stars?: ReadonlySet<string> } = {},
 ): Group[] {
   const open = chats.filter((c) => machineKey(c.machine) === machine && c.state.state !== "closed");
   const kept = records.filter((r) => r.machine === machine && isAcp(r.agent));
@@ -301,11 +318,19 @@ export function acpGroups(
     const rows = mine.map((c) => sessionOf(c, now)).sort(rowOrder);
     const live = new Set(rows.map((s) => s.chatId));
     const recent = new Map<string, RecentChat>();
-    for (const r of recents.get(agent) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId)) recent.set(r.sessionId, r);
+    // (copies: what the agent listed is kept for a while, its lines' marks are this group's)
+    for (const r of recents.get(agent) ?? []) if (!live.has(r.sessionId) && !recent.has(r.sessionId)) recent.set(r.sessionId, { ...r });
     for (const r of kept)
       if (r.agent === agent && !live.has(r.chatId) && !recent.has(r.chatId))
         recent.set(r.chatId, recentOf(machine, agent, info.name, r.sessionId, r.cwd, r.title, r.lastAt));
     const all = [...recent.values()].sort((a, b) => b.lastActive - a.lastActive);
+    const starred: RecentChat[] = [];
+    if (o.stars?.size)
+      for (const r of all)
+        if (o.stars.has(chatIdKey(r.profileDir, r.sessionId))) {
+          r.starred = true;
+          starred.push(r); // (its line's key as Recent chats has it: the chat's own, as the dashboard and Talpy Chat know it)
+        }
     const pictures = mine.some((c) => c.offers?.image);
     return {
       id: `${agent}@${machine}`,
@@ -326,6 +351,7 @@ export function acpGroups(
       sharedHere: [],
       recent: all.slice(0, max),
       recentCount: all.length,
+      starred,
       ...(machine ? { host: machine } : {}),
     };
   });

@@ -14,10 +14,11 @@ import * as fs from "node:fs";
 import { CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import { AwayWatch } from "./away";
 import type { AcpChatView, AcpHost, HostEvent } from "./agents/acp/host";
-import type { ChatRecords } from "./agents/acp/records";
+import type { ChatRecord, ChatRecords } from "./agents/acp/records";
 import { recordsPath } from "./agents/acp/recordsPath";
 import type { Launch } from "./agents/acp/registry";
-import type { Backend, HostContainers, SshHost } from "./agents/claudeCode/backend";
+import type { ListedChat } from "./agents/acp/status";
+import { helperEnv, type Backend, type HostContainers, type SshHost } from "./agents/claudeCode/backend";
 import { Emitter, type Disposable, type Event } from "./events";
 import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
@@ -118,7 +119,11 @@ export class Dashboard implements Disposable {
   private acpTimer?: NodeJS.Timeout; // (a chat that changes as it works: made again after ACP_PACE_MS)
   private acpSoon = false; // (made again at once, at the next turn of the loop)
   private acpRecords?: ChatRecords; // (the chats Talpy Den started: read once the file is there)
-  private acpListed = new Map<string, { machine: string; agent: AcpAgentId; at: number; chats: RecentChat[] }>(); // "machine|agent"
+  // "machine|agent" -> what the agent listed of its chats there (its newest, newestListed), as its recent chats
+  private acpListed = new Map<string, { machine: string; agent: AcpAgentId; at: number; listed: ListedChat[]; chats: RecentChat[] }>();
+  // How an agent starts on a machine, to ask it for its list or open one of its chats: as the agents' host last
+  // started it there, else as a new chat with it would start (agents/acp/find.ts launchThere). A test's own
+  agentLaunch: (machine: string, agent: AcpAgentId) => Promise<Launch | null> = (machine, agent) => this.launchOf(machine, agent);
   private disposables: Disposable[] = [];
   private disposed = false;
   platform: string = process.platform; // (the computer's: "win32" runs no check; a test's own)
@@ -1601,6 +1606,9 @@ export class Dashboard implements Disposable {
   // (moreChat).
   async recentMore(groupId: string, host: string | undefined, count: number): Promise<RecentMore | null> {
     if (this.demo || this.disposed) return null;
+    // (another agent's group: from what Talpy Den has of its chats, no check)
+    const at = groupId.indexOf("@");
+    if (at > 0 && isAcp(groupId.slice(0, at) as AgentId)) return this.acpRecentMore(groupId, host, count);
     const more = ["--recent", String(count), "--usage-refresh", "0"];
     let result: Status | undefined;
     if (host) {
@@ -1800,27 +1808,40 @@ export class Dashboard implements Disposable {
     const ids = Array.isArray(added) ? added.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
     const file = recordsPath(process.env);
     if (!host && !ids.length && !this.acpRecords && !fs.existsSync(file)) return out;
-    const { acpGroups, agentMarksOn, enabledAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
-    if (!this.acpRecords) {
-      const { ChatRecords: Records } = require("./agents/acp/records") as typeof import("./agents/acp/records");
-      this.acpRecords = new Records(file);
-    }
+    const { agentMarksOn, enabledAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
+    const records = this.records(file);
     const chats = host?.chats() ?? [];
-    const records = this.acpRecords.all();
     const enabled = enabledAgents(ids);
     const recentMax = 2 * this.settings.recentChats(); // (a page more, as Claude's: the status's --recent)
     let hidden = 0;
     for (const m of machines) {
-      const recents = new Map<AcpAgentId, RecentChat[]>();
-      for (const l of this.acpListed.values()) if (l.machine === m) recents.set(l.agent, l.chats);
-      const groups = acpGroups(chats, records, recents, m, now, { enabled: m ? [] : enabled, recentMax });
-      // (your stars and Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
+      const groups = this.acpGroupsOn(m, chats, records.all(), now, { enabled: m ? [] : enabled, recentMax });
+      // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
       hidden += agentMarksOn(groups, m, this.status);
       if (groups.length) out.set(m, groups);
     }
     this.acpHidden = hidden;
     this.acpRows = new Map(chats.map((c) => [c.key, rowWord(c)]));
     return out;
+  }
+
+  // The chats' record (read once the file is there; file: where it is)
+  private records(file = recordsPath(process.env)): ChatRecords {
+    if (!this.acpRecords) {
+      const { ChatRecords: Records } = require("./agents/acp/records") as typeof import("./agents/acp/records");
+      this.acpRecords = new Records(file);
+    }
+    return this.acpRecords;
+  }
+
+  // A machine's agents' groups (agents/acp/status.ts acpGroups): what each agent listed there as its recent chats, your
+  // stars there (this computer's status lists them, a host's chats' too)
+  private acpGroupsOn(m: string, chats: readonly AcpChatView[], records: readonly ChatRecord[], now: number,
+                      o: { enabled: readonly AcpAgentId[]; recentMax: number }): Group[] {
+    const { acpGroups, agentStarsOn } = require("./agents/acp/status") as typeof import("./agents/acp/status");
+    const recents = new Map<AcpAgentId, RecentChat[]>();
+    for (const l of this.acpListed.values()) if (l.machine === m) recents.set(l.agent, l.chats);
+    return acpGroups(chats, records, recents, m, now, { ...o, stars: agentStarsOn(this.status, m) });
   }
 
   // The agents' groups after Claude Code's, on copies: the checks' answers stay as they came
@@ -1840,32 +1861,87 @@ export class Dashboard implements Disposable {
   }
 
   // An agent's own list of its chats on a machine (AcpHost.listSessions: its process there started for it, if none
-  // runs), as its group's recent chats: asked as you look at them (its group opened, the Agents page), again only
-  // after ACP_LIST_MS; never while no window used an agent (its host isn't made for this)
-  async listAgentChats(machine: string, agent: AcpAgentId, launch: Launch): Promise<void> {
-    const host = this.acpPeek?.();
+  // runs), as its group's recent chats: asked as you look at them (its group shown, its Recent chats opened, the Agents
+  // page), again only after ACP_LIST_MS. Only of an agent you started there before (a record of a chat with it there,
+  // or its process there runs): asking starts its process, which a look never does for one you didn't. Not while no
+  // window used an agent (its host isn't made for this), unless make makes it (you opened its Recent chats). launch:
+  // how it starts there (none: agentLaunch's)
+  async listAgentChats(machine: string, agent: AcpAgentId, o: { launch?: Launch; make?: () => AcpHost | undefined } = {}): Promise<void> {
+    const peeked = this.acpPeek?.();
     const key = `${machine}|${agent}`;
     const kept = this.acpListed.get(key);
-    if (!host || this.disposed || this.demoPhase !== null || (kept && Date.now() - kept.at < ACP_LIST_MS)) return;
-    const asking = { machine, agent, at: Date.now(), chats: kept?.chats ?? [] };
-    this.acpListed.set(key, asking); // (asked once at a time)
+    if (!this.acpPeek || (!peeked && !o.make) || this.disposed || this.demoPhase !== null || (kept && Date.now() - kept.at < ACP_LIST_MS)) return;
     const { machineOf } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
-    let listed: Awaited<ReturnType<AcpHost["listSessions"]>>;
+    const there = machineOf(machine);
+    if (!peeked?.runs(there, agent) && !this.startedThere(machine, agent)) return;
+    const host = peeked ?? o.make?.();
+    if (!host) return;
+    const asking = { machine, agent, at: Date.now(), listed: kept?.listed ?? [], chats: kept?.chats ?? [] };
+    this.acpListed.set(key, asking); // (asked once at a time)
+    const forget = () => {
+      if (this.acpListed.get(key) !== asking) return;
+      if (kept) this.acpListed.set(key, kept);
+      else this.acpListed.delete(key);
+    };
+    let listed: ListedChat[];
     try {
-      listed = await host.listSessions(machineOf(machine), agent, launch);
+      const how = o.launch ?? host.lastLaunch(there, agent) ?? (await this.agentLaunch(machine, agent));
+      if (!how) return forget(); // (not installed there: nothing to ask)
+      listed = await host.listSessions(there, agent, how);
     } catch {
       // (it couldn't be asked: what it listed before stays, asked again next time; nothing to tell, the agent's own
       // list is only a help)
-      if (this.acpListed.get(key) === asking) {
-        if (kept) this.acpListed.set(key, kept);
-        else this.acpListed.delete(key);
-      }
-      return;
+      return forget();
     }
     if (this.disposed || this.acpListed.get(key) !== asking) return; // (its machine taken off the list meanwhile)
-    const { listedChats } = require("./agents/acp/status") as typeof import("./agents/acp/status");
-    this.acpListed.set(key, { machine, agent, at: Date.now(), chats: listedChats(machine, agent, listed) });
+    const { listedChats, newestListed } = require("./agents/acp/status") as typeof import("./agents/acp/status");
+    this.acpListed.set(key, { machine, agent, at: Date.now(), listed: newestListed(listed), chats: listedChats(machine, agent, listed) });
     this.acpUpdate();
+  }
+
+  // Whether Talpy Den has a record of a chat with the agent on the machine (its file read once it's there)
+  private startedThere(machine: string, agent: AcpAgentId): boolean {
+    const file = recordsPath(process.env);
+    if (!this.acpRecords && !fs.existsSync(file)) return false;
+    return this.records(file).all().some((r) => r.machine === machine && r.agent === agent);
+  }
+
+  // (agentLaunch's: as the agents' host last started it there, else as a new chat with it would start)
+  private async launchOf(machine: string, agent: AcpAgentId): Promise<Launch | null> {
+    const { machineOf } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
+    const last = this.acpPeek?.()?.lastLaunch(machineOf(machine), agent);
+    if (last) return last;
+    const { launchThere } = require("./agents/acp/find") as typeof import("./agents/acp/find");
+    return launchThere(machineOf(machine), agent, { env: helperEnv(process.env), backendJson: (argv, ms) => this.backend.helperJson(argv, ms) });
+  }
+
+  // An agent's chat on a machine by Talpy Den's id of it (a Recap's, a kept tile's: route-safe, agents/acp/ids.ts
+  // chatIdOf), as Talpy Den knows it: its record (a chat Talpy Den started or opened), else the agent's own list there;
+  // its session id, folder and title. None: not one Talpy Den knows
+  agentChatOf(machine: string, agent: AcpAgentId, chatId: string): { sessionId: string; cwd: string; title: string | null } | null {
+    const file = recordsPath(process.env);
+    const record = this.acpRecords || fs.existsSync(file) ? this.records(file).byChatId(machine, agent, chatId) : undefined;
+    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.title };
+    const listed = this.acpListed.get(`${machine}|${agent}`)?.listed;
+    if (!listed?.length) return null;
+    const { chatIdOf } = require("./agents/acp/ids") as typeof import("./agents/acp/ids");
+    const l = listed.find((x) => chatIdOf(x.sessionId) === chatId);
+    return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title } : null;
+  }
+
+  // An agent's group's recent chats past what the dashboard lists ("Show N more"): its first count, from what Talpy Den
+  // has of them (its records, the agent's own list), never a check
+  private acpRecentMore(groupId: string, host: string | undefined, count: number): RecentMore | null {
+    const machine = host ?? "";
+    const agents = this.acpPeek?.();
+    const file = recordsPath(process.env);
+    const records = this.acpRecords || fs.existsSync(file) ? this.records(file).all() : [];
+    if (!records.length && !agents && !this.acpListed.size) return null;
+    const g = this.acpGroupsOn(machine, agents?.chats() ?? [], records, Date.now(), { enabled: [], recentMax: count }).find((x) => x.id === groupId);
+    if (!g) return null;
+    const found = { recent: g.recent ?? [], asked: count };
+    this.moreRecent.set(`${machine}|${groupId}`, found);
+    return found;
   }
 
   // (the settings' part of the view, and where a chat opens by default where it can open in two places: chatPlace)

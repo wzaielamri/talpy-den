@@ -19,7 +19,7 @@ import { rowAsk, type SettingRows } from "./settingRows";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
-import { chatRefOf, dashboardState, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, markIdOf, nextBest, recentRef, shareAccounts } from "./shared/model";
+import { allGroups, chatRefOf, dashboardState, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, markIdOf, nextBest, recentRef, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf, zoomStep } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
 import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, ViewState, WebviewMessage } from "./shared/types";
@@ -693,6 +693,17 @@ export class DashboardPages implements Disposable {
         void this.dash.recentMore(m.groupId, host, count).then((more) =>
           page.post({ type: "recentMore", groupId: m.groupId, ...(host ? { host } : {}), recent: more?.recent ?? [], asked: more?.asked ?? 0 }),
         );
+        break;
+      }
+      case "agentChats": {
+        // (an agent's group the dashboard shows, on this computer or a host shown: the agent's own list of its chats
+        // there, as you look at them; look: you opened its Recent chats, which may load the agents' code for it)
+        const host = text(m.host), groupId = text(m.groupId);
+        if (!groupId || (m.host !== undefined && !(host && this.dash.shownHosts().includes(host)))) break;
+        const agent = groupId.includes("@") ? (groupId.slice(0, groupId.indexOf("@")) as AgentId) : null;
+        const state = this.dash.state();
+        if (!isAcp(agent) || !allGroups(state.status, state.hosts).some((g) => g.id === groupId && g.agent === agent && (g.host ?? "") === (host ?? ""))) break;
+        void this.dash.listAgentChats(host ?? "", agent, m.look === true ? { make: () => this.actions.agents?.() } : {});
         break;
       }
       case "newChatIn": {

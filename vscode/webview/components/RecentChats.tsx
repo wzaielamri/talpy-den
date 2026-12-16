@@ -1,10 +1,11 @@
 import { useEffect } from "preact/hooks";
+import { isAcp } from "../../../core/src/agents";
 import { chatIdKey, colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
 import type { Group, RecentChat } from "../../../core/src/shared/types";
 import { groupKeyOf } from "../util/chat";
 import { I, Icon } from "../util/icons";
 import { useStore } from "../util/store";
-import { askRecentMore, pages, pagesShown, recentMore, showMore, toggleRecent, toggleStarred, uiState } from "../util/ui";
+import { askAgentChats, askRecentMore, pages, pagesShown, recentMore, showMore, toggleRecent, toggleStarred, uiState } from "../util/ui";
 import { useView } from "./context";
 import { MoreButton } from "./MoreButton";
 import { RecentLine, reopenOf } from "./RecentLine";
@@ -19,7 +20,9 @@ import { RecentLine, reopenOf } from "./RecentLine";
 // Talpy Chat, by default); its menu's Open in has every other place. Under the colour filter (Filter by Color: ui.colors), each lists only its
 // chats of those colours, a page at a time, of those the status lists (no more are asked for): the chats core's
 // colorLeft counts, so an account that says it has none left has none here either.
-// listed: the chats Talpy Chat has open that a row above lists (Not running: model.ts openRows), left out here
+// listed: the chats Talpy Chat has open that a row above lists (Not running: model.ts openRows), left out here.
+// Another coding agent's group: its recent chats are also the ones the agent lists itself (some started in its own
+// terminal), asked as the group shows and as you open them
 export function RecentChats({ group, listed = NONE }: { group: Group; listed?: ReadonlySet<string> }) {
   const view = useView();
   const ui = useStore(uiState);
@@ -38,6 +41,14 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
   useEffect(() => {
     if (open && recent.fetch) askRecentMore(group, recent.fetch + gone);
   }, [open, recent.fetch, key, gone]);
+  const agent = isAcp(group.agent);
+  useEffect(() => {
+    if (agent) askAgentChats(group);
+  }, [key, agent]);
+  const toggle = () => {
+    if (agent && !open) askAgentChats(group, true);
+    toggleRecent(key);
+  };
   const starred = colors.length ? (less.group.starred ?? []).filter(shown) : less.group.starred ?? [];
   const starredOpen = !!ui.starred[`${key}|chats`];
   const starredShown = Math.min(starred.length, size * pagesShown(shownPages, key + "|chats"));
@@ -53,11 +64,13 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
             type="button"
             class="recent-toggle small"
             aria-expanded={open}
-            title={(paneFirst
+            title={(agent
+              ? `${group.name}'s latest chats that aren't listed above, newest first, including chats started in its own terminal when ${group.name} lists them. Click one to reopen it in Talpy Chat.`
+              : paneFirst
               ? "This account's latest chats that aren't listed above, newest first. Click one to open it in Talpy Chat; its menu (⋯, or a right-click) has Open in, to reopen it in a terminal or a Claude Code panel."
               : "This account's latest chats that aren't listed above, newest first. Click one to reopen it, as Click opens says; its menu (⋯, or a right-click) has Open in, for every other place.") +
-              " Show more lists more of them; folded again, it lists the first ones again. Every chat of a project is in the Projects tab."}
-            onClick={() => toggleRecent(key)}
+              " Show more lists more of them; folded again, it lists the first ones again." + (agent ? "" : " Every chat of a project is in the Projects tab.")}
+            onClick={toggle}
           >
             <Icon name={I.folded} class={open ? "open" : ""} />
             {pagedTitle("Recent chats", recent.shown, recent.count)}
@@ -78,7 +91,7 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
             type="button"
             class="recent-toggle small"
             aria-expanded={starredOpen}
-            title="The chats of this account you starred (☆ next to a chat), newest first, however old they are; not the ones listed above. Click a chat's ★ to unstar it."
+            title={`The chats of this ${agent ? "agent" : "account"} you starred (☆ next to a chat), newest first, however old they are; not the ones listed above. Click a chat's ★ to unstar it.`}
             onClick={() => toggleStarred(`${key}|chats`)}
           >
             <Icon name={I.folded} class={starredOpen ? "open" : ""} />

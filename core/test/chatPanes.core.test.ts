@@ -8,13 +8,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import type { Actions } from "../src/actions";
 import { applyUpdate, newChatState, turnStarted } from "../src/agents/acp/chat";
-import { chatKeyOf } from "../src/agents/acp/ids";
+import { AcpHost } from "../src/agents/acp/host";
+import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { toPaneItems } from "../src/agents/acp/items";
 import { HERE } from "../src/agents/acp/machine";
 import { AcpRead } from "../src/agents/acp/read";
+import type { Launch } from "../src/agents/acp/registry";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import { ChatPanes, findPaneRow, openPlace, picturesDir } from "../src/chatPanes";
 import { ChatRead } from "../src/chatRead";
@@ -28,6 +30,7 @@ import { shownAsk, type PaneItem } from "../src/shared/pane";
 import { ACP_OPTION, type AskShown, type ChatRef } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { askOf, FakeAgents, offersWith } from "./support/fakeAgents";
+import type { FakeScenario } from "./support/fakeAcpAgent";
 import { FakeEditor, FakeSurfaces, FakeTerminal, FakeTerminals } from "./support/fakePorts";
 
 const NOW = 1_800_000_000_000;
@@ -50,7 +53,7 @@ const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string
   const state = demoState(NOW);
   const dash = {
     opened() {}, state: () => state, refresh: async () => undefined, pollHost: async () => undefined, setActionError() {}, setActionInfo() {},
-    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false,
+    onState: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), liveHook: false, agentChatOf: () => null, agentLaunch: async () => null,
   } as unknown as Dashboard;
   const actions = { canMoveToClaudeCode: () => false } as unknown as Actions;
   const editor = new FakeEditor();
@@ -1991,6 +1994,172 @@ test("Open in Editor Tab: a claude-acp chat and the Claude chat of its id each i
     assert.deepEqual(surfaces.opened.map((s) => [s.key, s.where]), [[`|${id}`, "tab"], [`|acp:claude-acp|${id}`, "tab"]]);
     panes.openInTab(agent);
     assert.deepEqual([surfaces.opened.length, surfaces.opened.map((s) => s.moves)], [2, [[], ["tab"]]], "its own tab, not the other's");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// ---------------------------------------------------------------- another coding agent's chat opened again
+
+// The fake agent (test/support/fakeAcpAgent.ts) and a temp folder of these tests' own: its scenarios, what it recorded,
+// the hosts' state (their records), a home with nothing of yours in it
+const FAKE = path.join(__dirname, "fake-acp-agent.js");
+const acpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-chat-panes-acp-"));
+const acpHosts: AcpHost[] = [];
+after(() => {
+  for (const h of acpHosts) h.dispose();
+  fs.rmSync(acpRoot, { recursive: true, force: true });
+});
+let acpMade = 0;
+
+// A real agents' host over the fake agent playing s (its launch: how the dashboard says it starts), and what it got
+const fakeAgentHost = (s: Omit<FakeScenario, "record">, home = acpRoot) => {
+  const n = ++acpMade;
+  const file = path.join(acpRoot, `scenario-${n}.json`), record = path.join(acpRoot, `record-${n}.jsonl`);
+  fs.writeFileSync(file, JSON.stringify({ ...s, record }));
+  const launch = { kind: "custom", argv: [process.execPath, FAKE], env: { FAKE_ACP_SCENARIO: file }, needsYes: false, shown: "fake" } as Launch;
+  const host = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: home }, backendJson: async () => null, stateDir: path.join(acpRoot, `state-${n}`),
+                             log: () => undefined, openExternal: async () => true });
+  acpHosts.push(host);
+  const got = (): Record<string, any>[] => (fs.existsSync(record) ? fs.readFileSync(record, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+    .filter((l) => "got" in l).map((l) => l.got) : []);
+  return { host, launch, got };
+};
+
+// A pane opened on an agent's chat over the fake agent's host (the dashboard: how it starts, the chats it knows), its page ready
+const reopenSetup = (s: Omit<FakeScenario, "record">, known: Record<string, { sessionId: string; cwd: string; title: string | null }> = {}, home = acpRoot) => {
+  const agent = fakeAgentHost(s, home);
+  const { surfaces, panes, dash, fake } = setup();
+  const launches: string[] = [];
+  Object.assign(dash, {
+    agentLaunch: async (machine: string, id: string) => (launches.push(`${machine}|${id}`), agent.launch),
+    agentChatOf: (_machine: string, _agent: string, id: string) => known[id] ?? null,
+  });
+  panes.agents = () => agent.host;
+  const conversation = (): any => surfaces.opened[0]?.of("conversation").at(-1)?.answer;
+  return { ...agent, surfaces, panes, fake, launches, conversation };
+};
+
+const GEMINI_ID = "acp:gemini";
+const recentAgentChat = (sessionId: string, o: Partial<ChatRef> = {}): ChatRef =>
+  ({ key: chatKeyOf(HERE, GEMINI_ID, sessionId), sessionId: chatIdOf(sessionId), chatId: chatIdOf(sessionId), profileDir: GEMINI_ID, name: "Older",
+     cwd: acpRoot, kind: "chat", ...o });
+const HISTORY: FakeScenario["history"] = [{ you: "Fix the tests" }, { say: "Fixed them." }];
+
+// A chat in an agent's Recent chats opened (its row's click): the agent's host opens it (session/load), its history
+// replayed into Talpy Chat as for a chat open all along; opened again, it stays as it is
+test("an agent's recent chat opened: loaded by its agent, its replayed messages shown in Talpy Chat", async () => {
+  const { host, got, surfaces, panes, launches, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[{ say: "Done." }]] });
+  try {
+    const older = recentAgentChat("older-1");
+    panes.open(older);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(conversation().items.map((i: PaneItem) => [i.kind, i.text]), [["you", "Fix the tests"], ["claude", "Fixed them."]]);
+    assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), ["older-1"]);
+    assert.deepEqual(launches, ["|acp:gemini"]);
+    assert.equal(host.chat(older.key)?.state.state, "idle");
+    // (clicked again: open already, not loaded again)
+    panes.open(older);
+    await tick();
+    assert.equal(got().filter((m) => m.method === "session/load").length, 1);
+    // a message to it goes to the agent
+    surfaces.opened[0].say({ type: "send", text: "And the docs", how: "enter", afterTurn: false, id: 1 });
+    await until(() => conversation()?.items?.some((i: PaneItem) => i.text === "Done.") === true, 15000);
+    assert.deepEqual(got().filter((m) => m.method === "session/prompt").map((m) => m.params.sessionId), ["older-1"]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// An agent that offers neither session/load nor session/resume (nor its own list): its group lists only Talpy Den's
+// records, and one opened says it can't be reopened, nothing kept of it in the host
+test("an agent that can't reopen chats: its own list is empty, and opening one says so in Talpy Chat", async () => {
+  const { host, launch, got, surfaces, panes, conversation } = reopenSetup({ turns: [[]] });
+  try {
+    assert.deepEqual(await host.listSessions(HERE, GEMINI_ID, launch), []);
+    const older = recentAgentChat("older-1");
+    panes.open(older);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation() !== undefined, 15000);
+    assert.deepEqual([conversation().ok, conversation().message, !!conversation().missing], [false, "This agent can't reopen chats.", false]);
+    assert.equal(host.chat(older.key), undefined);
+    assert.ok(!got().some((m) => m.method === "session/load" || m.method === "session/resume"));
+    // a message to it: refused with the same words, back in the box
+    surfaces.opened[0].say({ type: "send", text: "Hello", how: "enter", afterTurn: false, id: 1 });
+    await until(() => surfaces.opened[0].of("result").length > 0, 15000);
+    assert.deepEqual(surfaces.opened[0].of("result").map((r) => [r.ok, r.message]), [[false, "This agent can't reopen chats."]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A kept tile's or the Recap's chat names it by Talpy Den's route-safe id, which isn't its session id when that has
+// characters a route can't (agents/acp/ids.ts chatIdOf): opened by the session its record names, and read by that
+// chat's key, so the conversation shows
+test("an agent's chat named by its route-safe id (a kept tile, the Recap): opened by its session, its conversation shown", async () => {
+  const sessionId = "kept/1";
+  const id = chatIdOf(sessionId);
+  assert.notEqual(id, sessionId);
+  const { got, surfaces, panes, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] },
+                                                             { [id]: { sessionId, cwd: acpRoot, title: "Kept" } });
+  try {
+    panes.open({ key: id, sessionId: id, chatId: id, profileDir: GEMINI_ID, name: "Kept", kind: "chat" }, "chat", true);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(conversation().items.map((i: PaneItem) => i.text), ["Fix the tests", "Fixed them."]);
+    assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), [sessionId]);
+    // one Talpy Den doesn't know: nothing opened
+    panes.open({ key: "x0", sessionId: "x0", chatId: "x0", profileDir: GEMINI_ID, name: "Unknown", kind: "chat" }, "chat", true);
+    await tick();
+    assert.equal(got().filter((m) => m.method === "session/load").length, 1);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A Copilot CLI chat VS Code started, opened while VS Code runs (its marker in Copilot's store, a VS Code agent host entry
+// whose pid runs: agents/acp/vscodeCopilot.ts): asked first in a dialog, Open Here Anyway or Cancel; Cancel opens
+// nothing, its Talpy Chat says why; opened again and allowed, its history shows
+test("a Copilot CLI chat VS Code started, opened while VS Code runs: a dialog asks first; Cancel opens nothing", async () => {
+  const home = path.join(acpRoot, "copilot-home");
+  fs.mkdirSync(path.join(home, ".copilot", "session-state", "vs-1"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".copilot", "session-state", "vs-1", "vscode.metadata.json"), "{}");
+  const entries = path.join(home, ".config", "Code", "agent-host", "local-endpoint", "entries");
+  fs.mkdirSync(entries, { recursive: true });
+  fs.writeFileSync(path.join(entries, "1.json"), JSON.stringify({ pid: process.pid }));
+  const { got, surfaces, panes, fake, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] }, {}, home);
+  const COPILOT = "acp:github-copilot-cli";
+  const chat: ChatRef = { key: chatKeyOf(HERE, COPILOT, "vs-1"), sessionId: "vs-1", chatId: "vs-1", profileDir: COPILOT, name: "From VS Code", cwd: acpRoot, kind: "chat" };
+  try {
+    fake.answer.message = () => undefined; // (Cancel)
+    panes.open(chat);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation() !== undefined, 15000);
+    assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text, m.options, m.actions]), [[
+      "warning", "This chat was started in VS Code, and VS Code is open.",
+      { modal: true, detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code." },
+      ["Open Here Anyway"],
+    ]]);
+    assert.deepEqual([conversation().ok, conversation().message], [false, "Not opened: VS Code may have this chat open."]);
+    assert.deepEqual(got(), [], "its agent never started");
+    fake.answer.message = () => "Open Here Anyway";
+    panes.open(chat);
+    await until(() => conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), ["vs-1"]);
+    assert.equal(fake.recorded.messages.length, 2);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A restore (the page asking again for a tile it keeps) opens nothing: only your own open does
+test("an agent's chat in a kept tile asked for again: not opened for that", async () => {
+  const { got, panes, launches } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] });
+  try {
+    panes.open(recentAgentChat("older-1"), "chat", true, true);
+    await tick();
+    assert.deepEqual([launches, got()], [[], []]);
   } finally {
     panes.dispose();
   }

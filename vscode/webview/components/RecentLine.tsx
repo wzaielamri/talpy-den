@@ -1,4 +1,5 @@
 import { ago, bundledClaudeNote, changesTag, changesTitle, chatIdKey, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { isAcp, type AgentId } from "../../../core/src/agents";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewSeen } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
@@ -74,8 +75,9 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const goingOn = queuedChat(view.status, c.sessionId, group.host);
   const kept = keptChat(view.status, c.sessionId, group.host);
   const canKeep = !kept && !goingOn && goOn > 0;
-  // a click opens its tab (else the chat itself, as Click opens says)
-  const paneFirst = view.settings.clickOpensPane !== false;
+  // a click opens its tab (else the chat itself, as Click opens says); another agent's chat reopens in Talpy Chat alone
+  const agent = isAcp(c.profileDir as AgentId);
+  const paneFirst = agent || view.settings.clickOpensPane !== false;
   const reopenIt = () => post(inCode ? { type: "openInClaudeCode", chat } : inTalpy ? { type: "openPane", chat } : { type: "openWindow", chat });
   const toReview = !reviewSeen({ ...c, chatId: c.sessionId }, view.status, group.host); // (its ±N highlighted till marked reviewed)
   // (in a project: only the part of its folder below the project's)
@@ -98,7 +100,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
         title={
           `${c.name}\n` +
           (paneFirst
-            ? "Click to open it in Talpy Chat: its conversation, a box to reply, and what it changed." + (canOpen && !inTalpy ? `\nIts menu (⋯, or a right-click) reopens it: ${reopen}` : "")
+            ? "Click to open it in Talpy Chat: its conversation, a box to reply, and what it changed." + (canOpen && !inTalpy && !agent ? `\nIts menu (⋯, or a right-click) reopens it: ${reopen}` : "")
             : reopen) +
           (c.cwd ? `\nFolder: ${group.host ? `${hostLabel(group.host)}:` : ""}${c.cwd}` : "") +
           (c.shared ? `\nShared between accounts; last used on ${c.profile}.` : "") +

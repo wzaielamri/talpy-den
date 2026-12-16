@@ -298,6 +298,31 @@ test("more recent chats are asked only for an account here or on a host shown, a
   assert.deepEqual(calls.map((c) => c.args), [[g.id, undefined, 10], [g.id, state.hosts[0].name, 15]]);
 });
 
+// Another agent's own list of its chats, as its group shows (look: its Recent chats opened, which may make the agents'
+// host for it): only for an agent's group the dashboard shows, on this computer or a host shown, on that machine
+test("an agent's own list is asked only for its group the dashboard shows, on its machine; a look may make the agents' host", () => {
+  const state = demoState(NOW);
+  const here = state.status!.groups[0], host = state.hosts[0];
+  state.status!.groups.push({ ...structuredClone(here), id: "acp:gemini@", agent: "acp:gemini", sessions: [] });
+  host.result!.groups.push({ ...structuredClone(here), id: "acp:gemini@" + host.name, agent: "acp:gemini", host: host.name, sessions: [] });
+  const { calls, receive, pages } = setup(state);
+  const listed: unknown[][] = [];
+  (pages as unknown as { dash: Record<string, unknown> }).dash.listAgentChats = async (machine: string, agent: string, o: { make?: () => unknown }) =>
+    void listed.push([machine, agent, o.make ? (o.make(), "made") : "peek"]);
+  receive({ type: "agentChats", groupId: "acp:gemini@" });
+  receive({ type: "agentChats", groupId: "acp:gemini@", look: true });
+  receive({ type: "agentChats", groupId: "acp:gemini@" + host.name, host: host.name, look: "yes" });
+  // (no such group, Claude's, a host not shown, the group of another machine, none)
+  receive({ type: "agentChats", groupId: "acp:codex-acp@" });
+  receive({ type: "agentChats", groupId: here.id });
+  receive({ type: "agentChats", groupId: "acp:gemini@", host: "elsewhere" });
+  receive({ type: "agentChats", groupId: "acp:gemini@" + host.name });
+  receive({ type: "agentChats", groupId: "acp:gemini@", host: host.name });
+  receive({ type: "agentChats", groupId: 5 });
+  assert.deepEqual(listed, [["", "acp:gemini", "peek"], ["", "acp:gemini", "made"], [host.name, "acp:gemini", "peek"]]);
+  assert.deepEqual(calls.map((c) => c.name), ["agents"], "the agents' host made for the look alone");
+});
+
 test("agent ids, hosts and accounts in a message are checked", () => {
   const state = demoState(NOW);
   const mine = state.status!;

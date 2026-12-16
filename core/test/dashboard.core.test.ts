@@ -1008,8 +1008,15 @@ class StubAgents {
   list: AcpChatView[] = [];
   answered: [string, string | null, Answers | undefined][] = [];
   listed: string[] = [];
+  running = new Set<string>(); // ("<machine>|<agent>": its process there runs)
   chats(): AcpChatView[] {
     return this.list;
+  }
+  runs(machine: Machine, agent: AcpAgentId): boolean {
+    return this.running.has(`${machineKey(machine)}|${agent}`);
+  }
+  lastLaunch(): undefined {
+    return undefined;
   }
   chat(key: string): AcpChatView | undefined {
     return this.list.find((c) => c.key === key);
@@ -1147,17 +1154,106 @@ test("an agent's own list of its chats: asked through its host only once one was
   const agents = new StubAgents();
   let made = false;
   const launch = { kind: "binary", argv: ["gemini", "--acp"], env: {}, needsYes: false, shown: "gemini --acp" } as unknown as Launch;
+  agents.running.add("|acp:gemini");
   try {
     dash.useAgents(() => (made ? (agents as unknown as AcpHost) : undefined));
-    await dash.listAgentChats("", GEMINI, launch);
+    await dash.listAgentChats("", GEMINI, { launch });
     assert.deepEqual(agents.listed, [], "no host: nothing started for it");
     made = true;
-    await dash.listAgentChats("", GEMINI, launch);
-    await dash.listAgentChats("", GEMINI, launch);
+    await dash.listAgentChats("", GEMINI, { launch });
+    await dash.listAgentChats("", GEMINI, { launch });
     assert.deepEqual(agents.listed, ["|acp:gemini"]);
     const gemini = dash.state().status!.groups.find((g) => g.agent === GEMINI);
     assert.deepEqual(gemini?.recent.map((r) => r.name), ["An older chat"]);
   } finally {
+    dash.dispose();
+  }
+});
+
+// An agent's own list starts its process there: only of an agent you started on that machine before (a record of a chat
+// with it there), or whose process there runs; never one you never used there. Opening its Recent chats (make) makes the
+// agents' host for it, only then
+test("an agent's own list: asked only where you used the agent before (a record there, its process running), never else", async () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab"]);
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const launch = {} as Launch;
+  const file = recordsPath(process.env);
+  let peeked = false, made = 0;
+  const make = () => (made++, (peeked = true), agents as unknown as AcpHost);
+  try {
+    dash.useAgents(() => (peeked ? (agents as unknown as AcpHost) : undefined));
+    // no host yet, nothing recorded: not even made for a look
+    await dash.listAgentChats("", GEMINI, { launch, make });
+    assert.deepEqual([agents.listed, made], [[], 0], "never used: nothing made, nothing started");
+    // a record of a chat with it on lab, not here
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([{ machine: "lab", agent: GEMINI, sessionId: "s1", chatId: "s1", cwd: "/work/api", title: null, startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    await dash.listAgentChats("", GEMINI, { launch, make });
+    await dash.listAgentChats("lab", "acp:codex-acp", { launch, make });
+    assert.deepEqual([agents.listed, made], [[], 0], "used on another machine, or another agent there: not asked");
+    // without make (a group shown): the host isn't made for it
+    await dash.listAgentChats("lab", GEMINI, { launch });
+    assert.deepEqual([agents.listed, made], [[], 0]);
+    await dash.listAgentChats("lab", GEMINI, { launch, make });
+    assert.deepEqual([agents.listed, made], [["lab|acp:gemini"], 1], "used there before: made and asked");
+    // its process running here, no record here: asked
+    agents.running.add("|acp:gemini");
+    await dash.listAgentChats("", GEMINI, { launch });
+    assert.deepEqual(agents.listed, ["lab|acp:gemini", "|acp:gemini"]);
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+// A chat of an agent by Talpy Den's id of it (a kept tile's, the Recap's: route-safe, not always its session id): its
+// record's session, else the one the agent listed; none for an id Talpy Den doesn't know
+test("an agent's chat by its route-safe id: its record's session, else the one its agent listed; none else", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  agents.running.add("|acp:gemini");
+  agents.listSessions = async () => [{ sessionId: "listed/2", cwd: "/work/web", title: "Listed", updatedAt: NOW - HOUR }];
+  const file = recordsPath(process.env);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "kept 1", chatId: chatIdOf("kept 1"), cwd: "/work/api", title: "Kept", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    dash.useAgents(() => agents as unknown as AcpHost);
+    assert.notEqual(chatIdOf("kept 1"), "kept 1");
+    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("kept 1")), { sessionId: "kept 1", cwd: "/work/api", title: "Kept" });
+    assert.equal(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), null, "not listed yet");
+    await dash.listAgentChats("", GEMINI, { launch: {} as Launch });
+    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), { sessionId: "listed/2", cwd: "/work/web", title: "Listed" });
+    assert.equal(dash.agentChatOf("lab", GEMINI, chatIdOf("kept 1")), null, "another machine's");
+    assert.equal(dash.agentChatOf("", "acp:codex-acp", chatIdOf("kept 1")), null, "another agent's");
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+// "Show N more" on an agent's group: its recent chats past those the dashboard lists, from its records (and what the
+// agent listed), never Claude's check
+test("more recent chats of an agent's group: from Talpy Den's records, no check run", async () => {
+  const { fake, editor, notifier } = setup();
+  const backend = { status: async () => assert.fail("no check") } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const file = recordsPath(process.env);
+  const record = (n: number) => ({ machine: "", agent: GEMINI, sessionId: `s${n}`, chatId: `s${n}`, cwd: "/work/api", title: `Chat ${n}`, startedAt: NOW - HOUR, lastAt: NOW - n * MIN });
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([1, 2, 3, 4, 5].map(record)));
+    dash.useAgents(() => undefined);
+    const more = await dash.recentMore("acp:gemini@", undefined, 4);
+    assert.deepEqual([more?.asked, more?.recent.map((r) => r.name)], [4, ["Chat 1", "Chat 2", "Chat 3", "Chat 4"]]);
+    assert.equal(await dash.recentMore("acp:codex-acp@", undefined, 4), null, "a group that isn't there");
+  } finally {
+    fs.rmSync(file, { force: true });
     dash.dispose();
   }
 });
@@ -1408,13 +1504,14 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
   let fails = true;
   agents.listSessions = async (machine, agent) => (agents.listed.push(`${machineKey(machine)}|${agent}`), fails ? Promise.reject(new Error("no")) : listSessions(machine, agent));
   const launch = {} as Launch;
+  agents.running.add("|acp:gemini").add("lab|acp:gemini");
   try {
     dash.useAgents(() => agents as unknown as AcpHost);
-    await dash.listAgentChats("", GEMINI, launch);
+    await dash.listAgentChats("", GEMINI, { launch });
     assert.deepEqual([...priv.acpListed.keys()], [], "nothing kept");
     fails = false;
-    await dash.listAgentChats("", GEMINI, launch);
-    await dash.listAgentChats("lab", GEMINI, launch);
+    await dash.listAgentChats("", GEMINI, { launch });
+    await dash.listAgentChats("lab", GEMINI, { launch });
     assert.deepEqual([...priv.acpListed.keys()], ["|acp:gemini", "lab|acp:gemini"]);
     fake.values.set("sshHosts", []);
     priv.syncHosts();

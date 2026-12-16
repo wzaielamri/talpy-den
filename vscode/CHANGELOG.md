@@ -15,6 +15,8 @@
   permission prompts with their own choices.
 - New chat can start a chat with another coding agent, here or on a host: any you've added, else the ones it finds
   installed.
+- Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
+  Chat. A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 - No Claude Code account needed for an agent's chat: New chat offers the agents found; with none anywhere, it says why.
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the

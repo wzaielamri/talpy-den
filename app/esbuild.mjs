@@ -37,8 +37,10 @@
 //
 // --tests bundles test/*.test.ts into out/test for `node --test`, electron replaced by test/electron-stub.ts, except
 // the tests that drive real Electron, listed once in ELECTRON_TESTS (electron and playwright-core stay external:
-// require("electron") is then the npm module that gives the binary's path, and Playwright isn't bundled); and, for
-// session.test.ts, a core of another build (out/test/other-core/talpy-den-core.js), which refuses the app.
+// require("electron") is then the npm module that gives the binary's path, and Playwright isn't bundled); for
+// session.test.ts, a core of another build (out/test/other-core/talpy-den-core.js), which refuses the app; and the
+// fake coding agent (core/test/support/fakeAcpAgent.ts, as out/test/fake-acp-agent.js), the test world's gemini
+// command (test/support/world.ts).
 import * as esbuild from "esbuild";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -50,9 +52,10 @@ import { buildCommit, buildId } from "../core/build/buildId.mjs";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
 // The tests that drive real Electron through Playwright (the app's smoke tests, the chat area's and its numbers'; the
-// context menu's page; the tray's badge for a chat that finishes unseen; Hide This Computer): every other test gets the
-// Electron stub.
-const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "trayBadge.test.ts", "thisComputer.test.ts"];
+// context menu's page; the tray's badge for a chat that finishes unseen; Hide This Computer; another agent's chat):
+// every other test gets the Electron stub.
+const ELECTRON_TESTS = ["smoke.test.ts", "area.test.ts", "budgets.test.ts", "contextMenu.test.ts", "newChat.test.ts", "chatPage.test.ts", "trayBadge.test.ts", "thisComputer.test.ts",
+                        "agents.test.ts"];
 const tests = process.argv.includes("--tests");
 const themes = process.argv.includes("--themes");
 const production = process.argv.includes("--production");
@@ -261,5 +264,6 @@ if (tests) {
     esbuild.build({ ...node, entryPoints: files.filter((f) => !ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
     esbuild.build({ ...node, entryPoints: files.filter((f) => ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
     esbuild.build({ ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") }, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "out/test/other-core" }),
+    esbuild.build({ ...node, entryPoints: { "fake-acp-agent": "../core/test/support/fakeAcpAgent.ts" }, outdir: "out/test" }),
   ]);
 }

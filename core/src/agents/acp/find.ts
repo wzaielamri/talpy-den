@@ -7,7 +7,8 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { launch, ownCommand, packageLaunches } from "./registry";
+import { registryIdOf, type AcpAgentId } from "../../agents";
+import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
 import type { Launch, RegistryAgent } from "./registry";
 import { agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
@@ -137,4 +138,13 @@ export function launchOf(a: RegistryAgent, found: Found | undefined, custom: str
   const own = found ? ownCommand(a) : null;
   if (found && own) return launch("own", [found.path, ...own.args], {});
   return packageLaunches(a)[0] ?? null;
+}
+
+/** How the agent starts on m as a new chat with it would start it now (launchOf): its own command found there (a
+ * search kept as findAgents keeps it); null when it isn't installed there, or the machine can't be asked */
+export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDeps): Promise<Launch | null> {
+  const a = registryAgent(registryIdOf(agent));
+  if (!a) return null;
+  const found = await findAgents(m, [a], deps).catch(() => [] as Found[]);
+  return found[0] ? launchOf(a, found[0], undefined) : null;
 }

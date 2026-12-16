@@ -218,6 +218,12 @@ export function askRecentMore(group: Group, count: number): void {
   post({ type: "recentMore", groupId: group.id, ...(group.host ? { host: group.host } : {}), count });
 }
 
+// Another coding agent's own list of its chats (the extension asks the agent, only one you used on that machine, at
+// most once a minute): as its group shows; look: you opened its Recent chats
+export function askAgentChats(group: Group, look = false): void {
+  post({ type: "agentChats", groupId: group.id, ...(group.host ? { host: group.host } : {}), ...(look ? { look: true } : {}) });
+}
+
 // Its answer, while the list is still open (folded, its first page shows)
 export function gotRecentMore(m: { groupId: string; host?: string; recent: RecentChat[]; asked: number }): void {
   const key = (m.host ? m.host + "/" : "") + m.groupId;

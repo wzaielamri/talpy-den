@@ -12,6 +12,8 @@
 // - The host is told a window shows the chat (AcpHost.showing) from the first place's join till the last one leaves:
 //   its agent's process doesn't end for being idle meanwhile.
 // - A chat that closed (it left the host's list) keeps its conversation as it was then, closed, with nothing asked.
+// - A chat being opened again (Recent chats: chatPanes.ts agentOpen) shows once the host has it (its history replayed
+//   into it as it comes); one that couldn't be opened says why.
 // - Its Review tab: the files its finished steps changed (items.ts reviewOf), each cut as pane.py cuts Claude's.
 // The core loads this only as a chat of an agent opens in a pane (chatPanes.ts readFor).
 
@@ -80,6 +82,8 @@ export class AcpRead implements ChatReader {
   private shownToHost: Disposable | null = null;
   private readonly heard: Disposable;
   private disposed = false;
+  private opens = 0; // (opens of it going on: opening)
+  private failed: string | null = null; // (why the last one didn't open, while the host hasn't the chat)
 
   constructor(private readonly host: AcpHost, readonly chatKey: string, private readonly deps: AcpReadDeps) {
     this.heard = host.events((e) => {
@@ -226,6 +230,20 @@ export class AcpRead implements ChatReader {
     return typeof it?.text === "string" ? it.text : null;
   }
 
+  // The chat being opened again (chatPanes.ts agentOpen): nothing sent while the host hasn't it yet (its page says it
+  // reads it), then the chat as it opens; one that didn't open: why, till the host has it
+  opening(open: Promise<{ ok: boolean; message: string }>): void {
+    this.opens++;
+    this.failed = null;
+    const done = (message: string | null) => {
+      this.opens--;
+      if (this.disposed) return;
+      if (message !== null && !this.host.chat(this.chatKey)) this.failed = message;
+      if (this.seen) this.send(true);
+    };
+    open.then((r) => done(r.ok ? null : r.message), (e: unknown) => done(e instanceof Error ? e.message : String(e)));
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -264,7 +282,7 @@ export class AcpRead implements ChatReader {
   // the same as sent last: nothing, unless asked for (force: Show earlier, a reach, Latest). reach: where to go, told
   // to that place alone
   private send(force = false, reach?: { place: ReadPlace; key: string }): boolean {
-    if (this.disposed) return false;
+    if (this.disposed || (this.opens && !this.host.chat(this.chatKey))) return false;
     const answer = this.build();
     if (!force && this.answer && same(answer, this.answer)) return false;
     this.answer = answer;
@@ -292,6 +310,7 @@ export class AcpRead implements ChatReader {
   // Conversation) with its agent's own: its name, icon, what it can do, its settings, what it asks
   private build(): Conversation {
     const now = this.chatNow();
+    if (this.failed !== null && !now?.live) return { ok: false, message: this.failed };
     if (!now) return { ok: false, missing: true, message: NOT_OPEN };
     const { view: v, live } = now;
     const st = v.state;
@@ -362,9 +381,9 @@ export class AcpRead implements ChatReader {
   }
 }
 
-/** The read of an agent's chat a pane shows: the host's chat by its row's key, else found by the pane's chat id (a chat
- * the Recap or a kept tile names by its id), else the key a chat of that id would have; without the agents' host
- * (none in this window), a read that says so */
+/** The read of an agent's chat a pane shows: the host's chat by its key (its row's, or the one Talpy Den knows the chat
+ * by: chatPanes.ts agentChatOf), else found by the pane's chat id (a chat the Recap or a kept tile names by its id),
+ * else the key a chat of that id would have; without the agents' host (none in this window), a read that says so */
 export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string }): ChatReader {
   if (!host) return new NoAgents();
   const agent = place.profileDir as AcpAgentId;

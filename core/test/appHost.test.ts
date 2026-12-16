@@ -959,7 +959,7 @@ test("a dialog answer from a page never reaches the session", () => {
   ];
   for (const m of [...Object.values(dialogKinds), ...appKinds]) assert.equal(isAppPageMessage(m), true, JSON.stringify(m));
   const webview: Record<Exclude<WebviewMessage["type"], DialogPageMessage["type"]>, true> = {
-    ready: true, shareCard: true, open: true, openPane: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
+    ready: true, shareCard: true, open: true, openPane: true, agentChats: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
     moveToClaudeCode: true, stop: true, dismiss: true, hide: true, delete: true, deleteDescribe: true, moveDescribe: true,
     movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, openSettings: true, handOver: true,
     openPlan: true, sendPlanFeedback: true, openMemory: true, carryOutPlan: true, continuePlanChat: true, sharePlan: true, findChat: true,

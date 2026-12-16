@@ -3,20 +3,28 @@
 // on each machine (Group), with its registry name, its recent chats and what it can do.
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
-import { test } from "node:test";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
 import { applyUpdate, newChatState, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import type { AcpAsk, AcpChatView, AgentOffers } from "../src/agents/acp/host";
+import { AcpHost, type AcpAsk, type AcpChatView, type AgentOffers } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
-import { acpGroups, agentMarksOn, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
+import type { Launch } from "../src/agents/acp/registry";
+import { acpGroups, agentMarksOn, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
 import { TransitionTracker } from "../src/transitions";
+import type { FakeScenario } from "./support/fakeAcpAgent";
 
 const NOW = 1_800_000_000_000;
 const GEMINI: AcpAgentId = "acp:gemini";
 const CODEX: AcpAgentId = "acp:codex-acp";
+// (the fake agent, test/support/fakeAcpAgent.ts, and a temp folder for its scenarios and the hosts' state)
+const FAKE = join(__dirname, "fake-acp-agent.js");
+const root = mkdtempSync(join(os.tmpdir(), "talpy-den-acp-status-"));
+after(() => rmSync(root, { recursive: true, force: true }));
 
 const offers = (image: boolean): AgentOffers =>
   ({ load: true, resume: false, list: true, close: false, image, authStatus: false, authMethods: [], agentInfo: null });
@@ -189,6 +197,61 @@ test("an agent's recent chats: its own list and Talpy Den's records, the open on
   // an agent you added, with nothing yet: its group, empty
   assert.deepEqual(acpGroups([], [], new Map(), "", NOW, { enabled: ["acp:opencode"] }).map((g) => [g.id, g.name, g.sessions.length, g.recent.length]),
                    [["acp:opencode@", "OpenCode", 0, 0]]);
+});
+
+// The fake agent's own list of its chats (session/list): one started in its own terminal, one Talpy Den started (its
+// record too): its group's recent chats hold both, each once, newest first, each by its own session (the one
+// elsewhere's id isn't route-safe: its line's id is Talpy Den's, its key the agent's)
+test("an agent's own list: a chat started in its terminal and one started here, each once in its recent chats, newest first", async () => {
+  const file = join(root, "list.json");
+  const scenario: FakeScenario = {
+    list: [{ sessionId: "here-1", cwd: "/work/api", title: "Started here", updatedAt: new Date(NOW - 60_000).toISOString() },
+           { sessionId: "term 2", cwd: "/work/web", title: "Started in its terminal", updatedAt: new Date(NOW - 1000).toISOString() }],
+    turns: [[]],
+  };
+  writeFileSync(file, JSON.stringify(scenario));
+  const launch: Launch = { kind: "custom", argv: [process.execPath, FAKE], env: { FAKE_ACP_SCENARIO: file }, needsYes: false, shown: "fake" } as Launch;
+  const host = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: join(root, "state"),
+                             log: () => undefined, openExternal: async () => true });
+  try {
+    const listed = await host.listSessions(HERE, GEMINI, launch);
+    const record: ChatRecord = { machine: "", agent: GEMINI, sessionId: "here-1", chatId: "here-1", cwd: "/work/api", title: "Started here",
+                                 startedAt: NOW - 90_000, lastAt: NOW - 60_000 };
+    const [gemini] = acpGroups([], [record], new Map([[GEMINI, listedChats("", GEMINI, listed)]]), "", NOW);
+    assert.deepEqual(gemini.recent.map((r) => [r.key, r.sessionId, r.name, r.lastActive]), [
+      [chatKeyOf(HERE, GEMINI, "term 2"), chatIdOf("term 2"), "Started in its terminal", NOW - 1000],
+      [chatKeyOf(HERE, GEMINI, "here-1"), "here-1", "Started here", NOW - 60_000],
+    ]);
+    assert.equal(gemini.recentCount, 2);
+  } finally {
+    host.dispose();
+  }
+});
+
+// An agent's own list as recent chats: its LISTED_MAX newest (one with no time last), newest first
+test("an agent's own list: its newest chats only, newest first, one with no time last", () => {
+  const many = Array.from({ length: LISTED_MAX + 10 }, (_, n) => ({ sessionId: `s${n}`, cwd: "/w", title: null, updatedAt: NOW - n * 1000 }));
+  const listed = listedChats("", GEMINI, [{ sessionId: "untimed", cwd: "/w", title: null, updatedAt: null }, ...many.reverse()]);
+  assert.equal(listed.length, LISTED_MAX);
+  assert.deepEqual(listed.slice(0, 2).map((r) => r.sessionId), ["s0", "s1"]);
+  assert.equal(listed.at(-1)!.sessionId, `s${LISTED_MAX - 1}`);
+  assert.deepEqual(listedChats("", GEMINI, [{ sessionId: "untimed", cwd: "/w", title: null, updatedAt: null }, many[0]]).map((r) => r.sessionId),
+                   [many[0].sessionId, "untimed"]);
+});
+
+// Your stars on an agent's recent chats (stars: by chatIdKey): each starred line marked, and under ★ Starred chats however
+// far down Recent chats it is, as Claude's accounts list theirs; a chat open in a row isn't there
+test("an agent's starred chats: marked in Recent chats and listed under ★ Starred chats however old; an open one isn't", () => {
+  const record = (sessionId: string, lastAt: number): ChatRecord =>
+    ({ machine: "", agent: GEMINI, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: sessionId, startedAt: lastAt - 1000, lastAt });
+  const listed = listedChats("", GEMINI, [{ sessionId: "old/one", cwd: "/work/web", title: "Old", updatedAt: NOW - 90_000 }]);
+  const stars = new Set([`${GEMINI}|${chatIdOf("old/one")}`, `${GEMINI}|open`, `${GEMINI}|r1`, "r2"]);
+  const [gemini] = acpGroups([chatOf({ sessionId: "open", state: "idle" })], [record("r1", NOW - 1000), record("r2", NOW - 2000), record("open", NOW)],
+                             new Map([[GEMINI, listed]]), "", NOW, { recentMax: 1, stars });
+  assert.deepEqual(gemini.recent.map((r) => [r.sessionId, !!r.starred]), [["r1", true]]);
+  assert.deepEqual(gemini.starred?.map((r) => [r.key, r.sessionId, r.starred]),
+                   [[chatKeyOf(HERE, GEMINI, "r1"), "r1", true], [chatKeyOf(HERE, GEMINI, "old/one"), chatIdOf("old/one"), true]]);
+  assert.deepEqual(acpGroups([], [record("r1", NOW)], new Map(), "", NOW)[0].starred, [], "none starred");
 });
 
 // Another agent's chats you starred or hid, as this computer's status lists them (agentStars, agentHidden: by its

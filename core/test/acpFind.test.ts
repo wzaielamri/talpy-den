@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
-import { findAgents, forgetFound, launchOf } from "../src/agents/acp/find";
+import { findAgents, forgetFound, launchOf, launchThere } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
 
 const gemini = registryAgent("gemini")!;
@@ -170,6 +170,18 @@ test("agents installed here: the first on PATH, without a shell, then the instal
     { agentId: "opencode", bin: "opencode", path: own },
   ]);
   assert.equal(d.calls.length, 0);
+});
+
+// How an agent starts to open one of its chats or list them: as New chat would start it, its own command found there;
+// one not installed there, or a host that can't be asked: none (no package runner's launch for it)
+test("how an agent starts to reopen its chats: its command found there, else none", async () => {
+  const home = join(tmp, "home");
+  const bin = put(join(tmp, "a"), "gemini");
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "a"), HOME: home })), launchOf(gemini, { agentId: "gemini", bin: "gemini", path: bin }, undefined));
+  forgetFound();
+  assert.equal(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "none"), HOME: home })), null, "not installed");
+  assert.equal(await launchThere(lab, "acp:gemini", deps({ HOME: home }, () => ({ ok: false, message: "unreachable" }))), null, "a host that can't be asked");
+  assert.equal(await launchThere(HERE, "acp:no-such-agent", deps({ HOME: home })), null);
 });
 
 test("an empty or unset PATH finds nothing and doesn't throw", async () => {
