@@ -131,7 +131,7 @@ export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv 
     if ((k.startsWith("VSCODE_") && !KEPT_VSCODE.has(k)) || k.startsWith("ELECTRON_") || k === "APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL") continue;
     env[k] = v;
   }
-  env.PATH = absolutePath(base.PATH);
+  env.PATH = absolutePath(base.PATH, base.HOME);
   return env;
 }
 

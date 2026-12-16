@@ -99,14 +99,14 @@ export async function runLine(
     const more = (await agentDirs(homeOf(deps.env))).filter((d) => d !== dir && !onPath.includes(d));
     const PATH = [dir, deps.env.PATH ?? "", ...more].filter(Boolean).join(":");
     const all: NodeJS.ProcessEnv = { ...sessionEnv(deps.env), ...(PATH ? { PATH } : {}), ...env };
-    return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH) } };
+    return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH, all.HOME) } };
   }
   const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env)], LINE_MS)) as Answer;
   const line: unknown = r?.argv;
   if (!Array.isArray(line) || !line.length || !line.every((w) => typeof w === "string")) {
     throw new Error(answerError(r, m.ident));
   }
-  return { file: line[0], args: line.slice(1), env: { ...sessionEnv(deps.env), PATH: absolutePath(deps.env.PATH) } };
+  return { file: line[0], args: line.slice(1), env: { ...sessionEnv(deps.env), PATH: absolutePath(deps.env.PATH, deps.env.HOME) } };
 }
 
 // What an agent's process gets of env (the session's, as the core has it: helperEnv's): all of it, as any program you

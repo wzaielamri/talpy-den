@@ -273,6 +273,9 @@ test("helperEnv keeps VSCODE_EXTENSIONS and VSCODE_PORTABLE, and drops VS Code's
 test("helperEnv's PATH is PATH's absolute folders alone; a helper started by name never runs one in its working folder", { skip: !linux && "POSIX sh" }, async () => {
   assert.equal(helperEnv({ PATH: ":/usr/local/bin::bin:./x:/usr/bin:" }).PATH, "/usr/local/bin:/usr/bin");
   assert.equal(helperEnv({ PATH: ":rel" }).PATH, "/usr/bin:/bin", "none absolute: the C library's own default, never \"\"");
+  // (a leading ~ as bash reads it as it looks a command up: HOME's; ~user and a ~ elsewhere are relative, left out)
+  assert.equal(helperEnv({ PATH: "~/tools:~:~other/bin:a/~/b:/usr/bin", HOME: "/h" }).PATH, "/h/tools:/h:/usr/bin");
+  assert.equal(helperEnv({ PATH: "~/tools:/usr/bin", HOME: "rel" }).PATH!.split(":")[0], path.join(os.homedir(), "tools"), "a HOME that isn't one: the user's");
   const bin = tempDir("talpy-den-path-bin-");
   const work = tempDir("talpy-den-path-work-");
   const program = (file: string, says: string) => {

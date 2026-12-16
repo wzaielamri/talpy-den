@@ -95,6 +95,28 @@ test("a host's terminal runs ssh in the window's environment, a container's the 
   terminals.dispose();
 });
 
+// A terminal of this computer, or one that runs ssh or a container's attach here: started with the window's PATH's
+// absolute folders alone (a leading ~ as HOME's), so a claude in the chat's folder (its terminal cds there) or VS
+// Code's never runs; one on the window's host starts there, with that host's own PATH
+test("a terminal here starts with PATH's absolute folders alone: never a claude in the working folder", async (t) => {
+  const window = stub.window as unknown as { createTerminal?: unknown };
+  const made: { env?: Record<string, string> }[] = [];
+  window.createTerminal = (options: { env?: Record<string, string> }) => {
+    made.push(options);
+    return { processId: Promise.resolve(700), exitStatus: undefined, show() {} };
+  };
+  t.after(() => void delete window.createTerminal);
+  const fake = new FakeHost();
+  fake.environment.variables.PATH = ":~/bin:rel:/usr/local/bin:/usr/bin:";
+  fake.environment.variables.HOME = "/home/me";
+  const terminals = new Terminals(fake, "/ext/vendor/code");
+  await terminals.run("|c1", "c1", "claude --resume c1", { kind: "local" });
+  await terminals.run("lab|c2", "c2", "claude --resume c2", { kind: "ssh", host: "lab" });
+  await terminals.run("|c3", "c3", "claude --resume c3", { kind: "windowHost" });
+  assert.deepEqual(made.map((o) => o.env), [{ PATH: "/home/me/bin:/usr/local/bin:/usr/bin" }, { PATH: "/home/me/bin:/usr/local/bin:/usr/bin" }, undefined]);
+  terminals.dispose();
+});
+
 test("the dashboard knows when a check of a host that answered started", async () => {
   mock.timers.enable({ apis: ["Date"], now: NOW });
   let answer: unknown = { ok: false, error: "no answer" };

@@ -125,7 +125,7 @@ export function secretToolRun(env: Readonly<NodeJS.ProcessEnv>, timeoutMs = RUN_
   return (file, args, stdin) => new Promise<RunResult>((resolve) => {
     let child: ChildProcess;
     try {
-      child = spawn(file, args, { env: { ...env, PATH: absolutePath(env.PATH) }, stdio: ["pipe", "pipe", "pipe"] }); // (never the working folder's)
+      child = spawn(file, args, { env: { ...env, PATH: absolutePath(env.PATH, env.HOME) }, stdio: ["pipe", "pipe", "pipe"] }); // (never the working folder's)
     } catch {
       return resolve({ code: NOT_RUN, stdout: "" });
     }
