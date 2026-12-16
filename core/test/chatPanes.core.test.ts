@@ -2037,7 +2037,7 @@ const reopenSetup = (s: Omit<FakeScenario, "record">, known: Record<string, { se
   });
   panes.agents = () => agent.host;
   const conversation = (): any => surfaces.opened[0]?.of("conversation").at(-1)?.answer;
-  return { ...agent, surfaces, panes, fake, launches, conversation };
+  return { ...agent, surfaces, panes, fake, dash, launches, conversation };
 };
 
 const GEMINI_ID = "acp:gemini";
@@ -2082,7 +2082,8 @@ test("an agent that can't reopen chats: its own list is empty, and opening one s
     panes.open(older);
     surfaces.opened[0].say({ type: "ready" });
     await until(() => conversation() !== undefined, 15000);
-    assert.deepEqual([conversation().ok, conversation().message, !!conversation().missing], [false, "This agent can't reopen chats.", false]);
+    assert.deepEqual([conversation().ok, conversation().message, !!conversation().missing, !!conversation().reopen], [false, "This agent can't reopen chats.", false, false],
+                     "said alone: no Reopen, trying again can't help");
     assert.equal(host.chat(older.key), undefined);
     assert.ok(!got().some((m) => m.method === "session/load" || m.method === "session/resume"));
     // a message to it: refused with the same words, back in the box
@@ -2141,10 +2142,12 @@ test("a Copilot CLI chat VS Code started, opened while VS Code runs: a dialog as
       { modal: true, detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code." },
       ["Open Here Anyway"],
     ]]);
-    assert.deepEqual([conversation().ok, conversation().message], [false, "Not opened: VS Code may have this chat open."]);
+    assert.deepEqual([conversation().ok, conversation().message, conversation().reopen], [false, "Not opened: VS Code may have this chat open.", true],
+                     "why, beside its Reopen");
     assert.deepEqual(got(), [], "its agent never started");
+    // its Reopen asks again
     fake.answer.message = () => "Open Here Anyway";
-    panes.open(chat);
+    surfaces.opened[0].say({ type: "reopen" });
     await until(() => conversation()?.items?.length === 2, 15000);
     assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), ["vs-1"]);
     assert.equal(fake.recorded.messages.length, 2);
@@ -2188,6 +2191,29 @@ test("an agent's chat in a kept tile: a message reopens it, then goes", async ()
     await until(() => conversation()?.items?.some((i: PaneItem) => i.text === "Done.") === true, 15000);
     assert.deepEqual(got().filter((m) => m.method === "session/load" || m.method === "session/prompt").map((m) => [m.method, m.params.sessionId]),
                      [["session/load", "older-1"], ["session/prompt", "older-1"]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// Reopen while its agent isn't installed: why, beside its Reopen; installed since, its Reopen opens it
+test("Reopen on an agent's chat whose agent isn't installed: why, its Reopen still there; installed, it opens", async () => {
+  const known = { [chatIdOf("older-1")]: { sessionId: "older-1", cwd: acpRoot, title: "Fix the tests" } };
+  const { got, surfaces, panes, dash, conversation, launch } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] }, known);
+  let installed = false;
+  Object.assign(dash, { agentLaunch: async () => (installed ? launch : null) });
+  try {
+    panes.open(recentAgentChat("older-1"), "chat", true, true);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation()?.reopen === true, 15000);
+    surfaces.opened[0].say({ type: "reopen" });
+    await until(() => conversation()?.message !== "This chat is closed.", 15000);
+    assert.deepEqual(conversation(), { ok: false, reopen: true, message: "Gemini CLI isn't installed on this computer.", name: "Fix the tests" });
+    assert.deepEqual(got(), []);
+    installed = true;
+    surfaces.opened[0].say({ type: "reopen" });
+    await until(() => conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), ["older-1"]);
   } finally {
     panes.dispose();
   }

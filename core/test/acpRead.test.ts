@@ -343,6 +343,25 @@ test("a chat that closed keeps its conversation, closed, with nothing asked; one
   titled.dispose();
 });
 
+// A Reopen that didn't open the chat: why, with its Reopen still there (Cancel on a question, the agent not installed,
+// a start that failed), till the host has the chat; one trying again can't help (the agent can't reopen chats): why alone
+test("a Reopen that failed says why beside its Reopen; one that can't ever work says why alone", async () => {
+  const fake = new FakeHost();
+  const read = new AcpRead(fake.host, "acp||acp:gemini|nope", { ...DEPS, title: () => "Fix the build" });
+  const place = new Place();
+  read.join(place);
+  read.opening(Promise.resolve({ ok: false, message: "Gemini CLI isn't installed on this computer." }));
+  await wait(10);
+  assert.deepEqual(place.last, { ok: false, reopen: true, message: "Gemini CLI isn't installed on this computer.", name: "Fix the build" });
+  read.opening(Promise.reject(new Error("It ended")));
+  await wait(10);
+  assert.deepEqual(place.last, { ok: false, reopen: true, message: "It ended", name: "Fix the build" });
+  read.opening(Promise.resolve({ ok: false, message: "This agent can't reopen chats.", final: true }));
+  await wait(10);
+  assert.deepEqual(place.last, { ok: false, message: "This agent can't reopen chats." });
+  read.dispose();
+});
+
 // A link an agent asks to open: its chat's page has the whole address under "Opens <host>", the host set off in it (an
 // address can lead with a familiar name and send what it carries elsewhere); its notification still says the host only
 test("a link ask: the chat's page has its whole address, its host set off; the notification the host only", () => {

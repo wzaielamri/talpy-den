@@ -204,7 +204,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   private readonly drivers = new ChatDrivers();
   private agentsDriven = false;
   // Another agent's chats being opened again (agentOpen), by their key in the agents' host: what came of each
-  private readonly agentOpens = new Map<string, Promise<{ ok: boolean; message: string }>>();
+  private readonly agentOpens = new Map<string, Promise<{ ok: boolean; message: string; final?: boolean }>>();
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -298,7 +298,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // host doesn't have: opened again there (AcpHost.open: its history replayed, where the agent can), its read told
   // meanwhile (ChatReader.opening). One the host has (at work, idle, stopped, opening) stays as it is: a message opens
   // it again. Only a chat Talpy Den knows (agentChatOf). What came of it; none: nothing to open
-  private agentOpen(chat: ChatRef): Promise<{ ok: boolean; message: string }> | null {
+  private agentOpen(chat: ChatRef): Promise<{ ok: boolean; message: string; final?: boolean }> | null {
     const host = this.agents?.();
     const known = host ? this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host) : null;
     if (!host || !known) return null;
@@ -322,11 +322,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   }
 
   // (agentOpen's: how its agent starts there, as it last did, else as a new chat with it would)
-  private async openAgentChat(host: AcpHost, c: AgentChat): Promise<{ ok: boolean; message: string }> {
+  private async openAgentChat(host: AcpHost, c: AgentChat): Promise<{ ok: boolean; message: string; final?: boolean }> {
     const launch = await this.dash.agentLaunch(c.machine, c.agent);
     if (!launch) return { ok: false, message: `${agentInfo(c.agent).name} isn't installed ${c.machine ? hostWhere(c.machine) : "on this computer"}.` };
     const r = await host.open(acpIds().machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.askFirst(q) });
-    return { ok: r.ok, message: r.message };
+    return { ok: r.ok, message: r.message, ...(r.final ? { final: true } : {}) };
   }
 
   // A question the agents' host asks before it opens a chat (a Copilot CLI chat VS Code started, while VS Code runs):

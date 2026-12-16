@@ -39,5 +39,5 @@ export interface ChatReader extends Disposable {
   textOf?(key: string): string | null;
   // Its chat being opened again (another agent's: chatPanes.ts agentOpen), what came of it once it's done: nothing
   // shown meanwhile, then the chat, or why it didn't open
-  opening?(open: Promise<{ ok: boolean; message: string }>): void;
+  opening?(open: Promise<{ ok: boolean; message: string; final?: boolean }>): void;
 }

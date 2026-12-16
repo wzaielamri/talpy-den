@@ -968,7 +968,7 @@ test("opening a chat: loaded (its history replayed), else resumed (a note), else
 
   const neither = scenario({ turns: [[]] });
   const r3 = await h.open(HERE, GEMINI, "sess-3", root, launchOf(neither));
-  assert.deepEqual(r3, { ok: false, message: "This agent can't reopen chats.", replayed: false });
+  assert.deepEqual(r3, { ok: false, message: "This agent can't reopen chats.", replayed: false, final: true }, "trying again can't help");
   assert.equal(h.chats().length, 2);
 });
 

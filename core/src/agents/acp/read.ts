@@ -16,6 +16,7 @@
 //   into it as it comes); one that couldn't be opened says why.
 // - One the host hasn't had since Talpy Den started (a kept tile's, a window's restored): said closed, with its title
 //   as Talpy Den knows it, and its Reopen (Conversation.reopen), which opens it as Recent chats does; a message does too.
+//   One that didn't open says why beside its Reopen, unless trying again can't help (the agent can't reopen chats).
 // - Its Review tab: the files its finished steps changed (items.ts reviewOf), each cut as pane.py cuts Claude's.
 // The core loads this only as a chat of an agent opens in a pane (chatPanes.ts readFor).
 
@@ -25,7 +26,7 @@ import { LIMIT, LIMIT_MAX, PAST_ABOVE, PAST_PAGE, pastStep } from "../../chatRea
 import type { ChatReader, ReadPlace } from "../../chatReader";
 import type { Disposable } from "../../events";
 import { shortLine } from "../../shared/model";
-import { linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
+import { CLOSED_CHAT, linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpChatState } from "./chat";
@@ -49,7 +50,6 @@ const { REACH_ABOVE, TEXT_CHARS, DETAIL_CHARS, DETAIL_LINES, EDIT_DIFF_LINES, DI
 const { DIFF_LINES: REVIEW_LINES, DIFF_CHARS: REVIEW_CHARS } = REVIEW_CAPS;
 const TITLE_CHARS = 72; // (a commit message's first line)
 const NOT_OPEN = "This chat isn't open any more.";
-const CLOSED = "This chat is closed.";
 const NO_AGENTS = "Coding agents aren't available here.";
 
 export interface AcpReadDeps {
@@ -87,7 +87,7 @@ export class AcpRead implements ChatReader {
   private readonly heard: Disposable;
   private disposed = false;
   private opens = 0; // (opens of it going on: opening)
-  private failed: string | null = null; // (why the last one didn't open, while the host hasn't the chat)
+  private failed: { message: string; final: boolean } | null = null; // (why the last one didn't open, while the host hasn't the chat)
 
   constructor(private readonly host: AcpHost, readonly chatKey: string, private readonly deps: AcpReadDeps) {
     this.heard = host.events((e) => {
@@ -236,16 +236,17 @@ export class AcpRead implements ChatReader {
 
   // The chat being opened again (chatPanes.ts agentOpen): nothing sent while the host hasn't it yet (its page says it
   // reads it), then the chat as it opens; one that didn't open: why, till the host has it
-  opening(open: Promise<{ ok: boolean; message: string }>): void {
+  opening(open: Promise<{ ok: boolean; message: string; final?: boolean }>): void {
     this.opens++;
     this.failed = null;
-    const done = (message: string | null) => {
+    const done = (failed: { message: string; final: boolean } | null) => {
       this.opens--;
       if (this.disposed) return;
-      if (message !== null && !this.host.chat(this.chatKey)) this.failed = message;
+      if (failed !== null && !this.host.chat(this.chatKey)) this.failed = failed;
       if (this.seen) this.send(true);
     };
-    open.then((r) => done(r.ok ? null : r.message), (e: unknown) => done(e instanceof Error ? e.message : String(e)));
+    open.then((r) => done(r.ok ? null : { message: r.message, final: !!r.final }),
+              (e: unknown) => done({ message: e instanceof Error ? e.message : String(e), final: false }));
   }
 
   dispose(): void {
@@ -314,11 +315,8 @@ export class AcpRead implements ChatReader {
   // Conversation) with its agent's own: its name, icon, what it can do, its settings, what it asks
   private build(): Conversation {
     const now = this.chatNow();
-    if (this.failed !== null && !now?.live) return { ok: false, message: this.failed };
-    if (!now) {
-      const title = rowText(this.deps.title?.());
-      return { ok: false, reopen: true, message: CLOSED, ...(title ? { name: title } : {}) };
-    }
+    if (this.failed !== null && !now?.live) return this.failed.final ? { ok: false, message: this.failed.message } : this.closed(this.failed.message);
+    if (!now) return this.closed(CLOSED_CHAT);
     const { view: v, live } = now;
     const st = v.state;
     const all = toPaneItems(st, this.deps.agentName);
@@ -343,6 +341,12 @@ export class AcpRead implements ChatReader {
       context: contextOf(st.usage),
       options: { model: modelOf(st), effort: null, ultracode: false, next: false },
     };
+  }
+
+  // (it's closed: its Reopen, its title as Talpy Den knows it, and message: CLOSED_CHAT, or why it didn't open)
+  private closed(message: string): Conversation {
+    const title = rowText(this.deps.title?.());
+    return { ok: false, reopen: true, message, ...(title ? { name: title } : {}) };
   }
 
   // What a place is shown of an answer: the newest part's, or its past view's items with the newest part's rest

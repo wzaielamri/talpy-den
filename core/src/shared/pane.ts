@@ -200,9 +200,13 @@ export interface Conversation {
   permissions?: PermissionAsk[];
   closed?: boolean;
   // (another agent's chat its host hasn't had since Talpy Den started, ok false) it's closed: its page says so, with its
-  // title (name, when Talpy Den knows it) and a Reopen ({type: "reopen"}) that opens it as Recent chats does
+  // title (name, when Talpy Den knows it) and a Reopen ({type: "reopen"}) that opens it as Recent chats does; message:
+  // CLOSED_CHAT, or why the last Reopen didn't open it
   reopen?: boolean;
 }
+
+// What another agent's chat that's closed says (Conversation.reopen), when nothing else is to be said
+export const CLOSED_CHAT = "This chat is closed.";
 
 // One of another coding agent's chat settings (ACP's session config options): a list to pick from (its model, its
 // mode, how hard it thinks: category "model", "mode", "thought_level", …) or a switch; value: what it's set to now

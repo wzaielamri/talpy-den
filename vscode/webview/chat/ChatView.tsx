@@ -26,7 +26,7 @@ import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SID
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
-import { agentOf, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
+import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
@@ -3875,9 +3875,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             ) : null}
             {(!loaded || loadError) && !gone && !(loadError && loadClosed) ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
             {loadError && loadClosed ? (
-              // (another agent's chat that's closed: its Reopen opens it as Recent chats does; a message reopens it too)
+              // (another agent's chat that's closed: its Reopen opens it as Recent chats does, a message too; why the last
+              // Reopen didn't, beside it)
               <div class="muted pane-closed">
-                <span>{loadClosed.name ? `The chat “${loadClosed.name}” is closed.` : loadError}</span>
+                <span>{loadClosed.name ? `The chat “${loadClosed.name}” is closed.` : CLOSED_CHAT}</span>
+                {loadError !== CLOSED_CHAT ? <span class="bad">{loadError}</span> : null}
                 <button type="button" class="btn secondary small" disabled={reopening} title="Reopen this chat in Talpy Chat. Sending a message reopens it too."
                   onClick={() => { setReopening(true); post({ type: "reopen" }); }}>
                   {reopening ? "Reopening…" : "Reopen"}

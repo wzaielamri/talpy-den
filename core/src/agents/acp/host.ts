@@ -183,7 +183,8 @@ export type HostDeps = MachineDeps & {
   signInTimeoutMs?: number; // (SIGN_IN_TIMEOUT_MS; a test's shorter)
 };
 
-type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolean };
+// (final: it didn't open, and trying again can't help: the agent can't reopen chats)
+type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolean; final?: true };
 
 /** A question for you before a chat opens, in the window that opens it (a modal message: go, or Cancel) */
 export interface SharedQuestion { text: string; detail: string; go: string }
@@ -1167,6 +1168,7 @@ export class AcpHost implements Disposable {
     chat.proc = proc;
     let replayed = false;
     let message: string | null = null;
+    let final = false;
     try {
       let p: AcpProcess;
       try {
@@ -1197,6 +1199,7 @@ export class AcpHost implements Disposable {
       if (!loaded) {
         if (!offers.resume) {
           message = CANT_REOPEN;
+          final = true;
           throw new Error(CANT_REOPEN);
         }
         setUp(chat.state, await p.agent.request(acp.methods.agent.session.resume, params));
@@ -1213,7 +1216,7 @@ export class AcpHost implements Disposable {
       // (its process ended meanwhile: why, as it was said; else the agent's own answer)
       message ??= chat.state.state === "stopped" && chat.state.stoppedWhy ? chat.state.stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
       if (chat.proc === proc) chat.proc = null;
-      return this.notOpened(chat, fresh, message);
+      return { ...this.notOpened(chat, fresh, message), ...(final ? { final: true as const } : {}) };
     } finally {
       this.unclaim(proc);
     }
