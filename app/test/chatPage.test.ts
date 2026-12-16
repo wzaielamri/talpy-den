@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, describe, test } from "node:test";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
+import { ASK_SETTLE_MS } from "../../core/src/shared/pane";
 import { APP, ELECTRON, until } from "./support/world";
 
 const VSCODE = path.resolve(APP, "..", "vscode");
@@ -593,9 +594,11 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator(".pane-option-switch input[type=checkbox]").count(), 1);
     const shown = await page.locator("select.pane-option option").evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText));
     assert.ok(!shown.some((t) => /Opus|Sonnet|Manual/.test(t)), shown.join(", "));
-    // (its four choices in its order, its Nos asking a note first; Enter, outside the box, its first allow_once)
+    // (its four choices in its order, its Nos asking a note first; Enter, outside the box, its first allow_once, once the
+    // prompt has shown ASK_SETTLE_MS: one pressed sooner, meant for something else, answers nothing)
     assert.deepEqual(await texts(".ask-choices button"), ["Allow once", "Always allow npm", "Reject…", "Always reject…"]);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await awhile(ASK_SETTLE_MS + 200);
     await page.keyboard.press("Enter");
     assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
     const [answer] = (await posted("answer")) as unknown as { decision: string; answers: Record<string, string[]> }[];
@@ -782,6 +785,7 @@ describe("a key pressed for a prompt", () => {
       await listen();
       await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      if (key === "Enter") await awhile(ASK_SETTLE_MS + 200); // (Enter once the prompt has shown a moment: keyTooSoon)
       await page.keyboard.press(key);
       assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
       await nextShown("rm -rf build");
