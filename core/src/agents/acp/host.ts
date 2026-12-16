@@ -1474,6 +1474,7 @@ export function recordsLine(cause: string): string {
 function stoppedWhyOf(why: ExitWhy, m: Machine): string {
   if (why === "ended") return "The agent ended.";
   if (why === "lost") return `The connection to ${m.kind === "here" ? "this computer" : m.ident} was lost.`;
+  if (why === "broken") return "The agent's connection broke.";
   return "The agent crashed.";
 }
 
@@ -1481,7 +1482,7 @@ function stoppedWhyOf(why: ExitWhy, m: Machine): string {
 function startFailed(error: unknown, name: string): string {
   if (!(error instanceof AcpStartError)) return `${name} didn't start.`;
   const lines = [`${name} didn't start. ${error.message}`];
-  if (error.why !== "lost" && error.why !== "ended") lines.push(`Command: ${error.shown}`);
+  if (error.why !== "lost" && error.why !== "ended" && error.why !== "broken") lines.push(`Command: ${error.shown}`);
   if (error.said) lines.push(`It printed: ${error.said}`);
   return lines.join("\n");
 }

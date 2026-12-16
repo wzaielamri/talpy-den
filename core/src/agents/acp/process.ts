@@ -14,8 +14,9 @@
 // - A command that isn't there, or can't be run, is "crashed" with a message that says so. A start can be canceled
 //   (deps.signal): "ended".
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind.
-// - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), else
-//   "crashed"; requests still waiting for an answer reject.
+// - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), "broken" (the
+//   SDK closed the connection while it ran: a message past its size limit, its stdout closed; nothing reads it then, so
+//   one that doesn't end within a moment is ended), else "crashed"; requests still waiting for an answer reject.
 // - Each request's JSON-RPC id is noted as it goes, by its params (idOf): an ask the agent sends for one of them names
 //   it so (an elicitation's requestId).
 
@@ -37,7 +38,7 @@ export interface ClientHandlers {
   authStatus?(n: acp.AuthStatusUpdateNotification): void; // (what it says of its sign-in changed: display only)
 }
 
-export type ExitWhy = "ended" | "crashed" | "not-acp" | "timeout" | "lost";
+export type ExitWhy = "ended" | "crashed" | "not-acp" | "timeout" | "lost" | "broken";
 
 export interface ProcessSpec {
   machine: Machine;
@@ -71,6 +72,7 @@ const START_FAILED: Record<ExitWhy, string> = {
   crashed: "The agent stopped unexpectedly.",
   ended: "The agent exited before it was ready.",
   lost: "The connection was lost.",
+  broken: "The agent's connection broke.",
 };
 const CANCELED = "The agent's start was canceled.";
 const notFound = (file: string) => `The command ${file} wasn't found.`;
@@ -93,7 +95,7 @@ export class AcpStartError extends Error {
 }
 
 // The log's word for why
-const LOGGED: Record<ExitWhy, string> = { ended: "ended", crashed: "crashed", "not-acp": "not ACP", timeout: "timeout", lost: "lost" };
+const LOGGED: Record<ExitWhy, string> = { ended: "ended", crashed: "crashed", "not-acp": "not ACP", timeout: "timeout", lost: "lost", broken: "connection broke" };
 
 export class AcpProcess implements Disposable {
   readonly agent: acp.ClientContext;
@@ -106,6 +108,8 @@ export class AcpProcess implements Disposable {
   private starting = true;
   private disposed = false;
   private ended = false; // (disposed while it ran: its end is "ended")
+  private broken = false; // (the SDK closed the connection while it ran, and it was ended for it: its end is "broken")
+  private breaking?: NodeJS.Timeout;
   private killer?: NodeJS.Timeout;
   private grace?: NodeJS.Timeout;
   private readonly gone: Promise<void>; // it exited and its output was read (or PIPE_GRACE_MS passed)
@@ -198,6 +202,11 @@ export class AcpProcess implements Disposable {
     this.agent = this.connection.agent;
     // (once it's gone, the SDK reads what it printed to its end, which its handlers get, before it's closed)
     void this.gone.then(() => within(this.connection.closed, PIPE_GRACE_MS)).then(() => this.exited(ssh));
+    // (closed by the SDK while it runs: its output's end may come a moment before its exit, else it broke)
+    void this.connection.closed.then(() => {
+      if (this.disposed || this.status || this.why) return; // (closed here, or it's gone)
+      this.breaking = setTimeout(() => this.broke(), PIPE_GRACE_MS);
+    });
   }
 
   /** The agent's answer to initialize */
@@ -284,14 +293,23 @@ export class AcpProcess implements Disposable {
     });
   }
 
+  // The SDK closed the connection, and it's still running a moment on: nothing reads it, so it's ended ("broken")
+  private broke(): void {
+    if (this.disposed || this.status || this.why) return;
+    this.broken = true;
+    if (this.starting) this.failStart?.("broken");
+    else this.stop();
+  }
+
   // It exited and its output was read
   private exited(ssh: boolean): void {
+    clearTimeout(this.breaking);
     if (this.starting) {
       this.startExit?.(ssh);
       return;
     }
     if (this.why) return; // (its start failed: said there)
-    const why = (this.why = this.ended ? "ended" : this.endOf(ssh));
+    const why = (this.why = this.ended ? "ended" : this.broken ? "broken" : this.endOf(ssh));
     this.connection.close(new Error("The agent ended."));
     const dropped = this.filter.dropped;
     this.log(`${this.who}: ended (${LOGGED[why]})${dropped === 1 ? ", 1 line that wasn't JSON dropped" : dropped ? `, ${dropped} lines that weren't JSON dropped` : ""}`);

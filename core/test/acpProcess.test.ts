@@ -303,6 +303,23 @@ test("dispose: ended, the process gone, a request in flight rejects", async () =
   assert.deepEqual(log, ["fake on this computer: started", "fake on this computer: ended (ended)"]);
 });
 
+// The SDK closes the connection on a message past its limit (32 MiB), and with the agent's stdout closed: nothing reads
+// the agent then, so one that doesn't end by itself is ended, its end "broken": the process gone, a request rejected
+test("a connection the SDK closes (a message past its limit, stdout closed): the agent is ended, its end broken", async () => {
+  for (const step of [{ hugeLine: 33 * 2 ** 20 }, { closeStdout: true as const }]) {
+    const w = scenario({ turns: [[step]] });
+    const log: string[] = [];
+    const p = await start(spec(w), handlers(), deps(log));
+    const exit = exitOf(p);
+    const { sessionId } = await p.agent.request(acp.methods.agent.session.new, { cwd: root, mcpServers: [] });
+    await assert.rejects(p.agent.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: "text", text: "Go" }] }));
+    const said = await Promise.race([exit, new Promise((done) => setTimeout(() => done("still running"), 4000))]);
+    assert.equal(said, "broken", Object.keys(step)[0]);
+    assert.equal(alive(recordOf(w.record).pid), false);
+    assert.deepEqual(log, ["fake on this computer: started", "fake on this computer: ended (connection broke)"]);
+  }
+});
+
 test("lines on stdout that aren't JSON after its first message are dropped, and counted in the log at its end", async () => {
   for (const n of [1, 2]) {
     const raw = Array.from({ length: n }, (_, i) => ({ raw: `debug: step ${i}` }));

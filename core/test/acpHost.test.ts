@@ -1381,6 +1381,24 @@ test("an agent that crashes mid-turn: the chat says so; what it printed on stder
   assert.ok(!log.join("\n").includes("SECRET"));
 });
 
+// A message past the SDK's limit closes the connection: the host doesn't wait on a process nothing reads any more. It's
+// ended, the chat stopped saying so, what was queued handed back; your next send starts it again
+test("an agent whose connection broke (a message past the SDK's limit) is ended: the chat says so, and a send starts it again", async () => {
+  const w = scenario({ loadSession: true, turns: [[{ say: "starting" }, { hugeLine: 33 * 2 ** 20 }]] });
+  const { h, log } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await h.send(key, "then this");
+  await until(() => stateOf(h, key) === "stopped", 4500);
+  assert.deepEqual([chatOf(h, key).state.stoppedWhy, chatOf(h, key).process, h.busy()], ["The agent's connection broke.", "gone", false]);
+  assert.equal(alive(recordOf(w.record).pids[0]), false);
+  assert.deepEqual(h.takeBack(key), ["then this"]);
+  assert.deepEqual(log, ["acp:gemini on this computer: started", "acp:gemini on this computer: ended (connection broke)"]);
+  writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, turns: [[{ say: "back" }]] }));
+  await h.send(key, "again");
+  await until(() => replies(h, key).includes("back"));
+});
+
 test("the chats' record that can't be written: the log says so in a fixed line, never its path", async () => {
   const w = scenario({ turns: [[]] });
   const { h, log, stateDir } = hostOf();

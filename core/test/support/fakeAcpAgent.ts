@@ -4,7 +4,7 @@
 // agent's stderr may hold, which must never reach a log. A test imports only its types (`import type`), never the
 // fake itself.
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, readFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
@@ -59,6 +59,8 @@ export type FakeStep =
   | { usage: { used: number; size: number } }
   | { commands: { name: string; description: string }[] }
   | { raw: string } // a line on stdout as it is, not a message (a debug line)
+  | { hugeLine: number } // a JSON line of this many bytes on stdout (past the SDK's limit, it closes the connection)
+  | { closeStdout: true } // its stdout closed, and it stays (only a signal ends it)
   | { elicit: { message: string; properties: Record<string, unknown>; required?: string[] } } // a form (elicitation/create); waits for the answer, recorded as {answered}
   | { openUrl: { message: string; url: string } } // a link to open (elicitation/create, url mode); waits for the answer, recorded as {answered}
   | { title: string }
@@ -207,6 +209,11 @@ function main(): void {
         const options = step.askLate.options as acp.PermissionOption[];
         void client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId: step.askLate.toolCallId }, options }).then((r) => record({ answered: r.outcome }));
       } else if ("raw" in step) process.stdout.write(step.raw + "\n");
+      else if ("hugeLine" in step) process.stdout.write(`{"pad":"${"x".repeat(Math.max(0, step.hugeLine - 11))}"}\n`);
+      else if ("closeStdout" in step) {
+        closeSync(1);
+        await new Promise(() => setInterval(() => undefined, 60000));
+      }
       else if ("elicit" in step) {
         const requestedSchema = { type: "object", properties: step.elicit.properties, ...(step.elicit.required ? { required: step.elicit.required } : {}) } as acp.ElicitationSchema;
         record({ answered: await client.request(acp.methods.client.elicitation.create, { mode: "form", sessionId, message: step.elicit.message, requestedSchema }) });
