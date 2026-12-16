@@ -91,18 +91,6 @@ export class AgentChats {
     });
   }
 
-  // Whether an agent's group's + from a page goes ahead: only where the dashboard shows the agent's group of groupId on
-  // host ("": this computer; else an SSH host or a container), never to a machine the page names (ok false, nothing
-  // said); one shown, its host's last check not answered (its groups kept from before): ok false, why said
-  groupShown(groupId: string, agent: AcpAgentId, host: string): { ok: true } | { ok: false; message: string } {
-    const state = this.p.dash.state();
-    const group = allGroups(state.status, state.hosts).find((g) => g.id === groupId && g.agent === agent && (g.host ?? "") === host);
-    if (!group) return { ok: false, message: "" };
-    if (host && !this.p.dash.answeringHosts().includes(host))
-      return { ok: false, message: `${group.name} can't start ${hostWhere(host)}: ${hostLabel(host)} didn't answer its last check. Try again once it does.` };
-    return { ok: true };
-  }
-
   // ---------------------------------------------------------------- VS Code's quick pick
 
   // VS Code's New Chat…, before Claude's steps: once this computer answered (LOOK_HERE_MS at most), which agent, where

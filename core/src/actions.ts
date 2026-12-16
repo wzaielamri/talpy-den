@@ -108,7 +108,6 @@ interface NewChatOffer {
   talpy: boolean; talpyOff: { title: string; why: string } | null;
 }
 
-// The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
 // New Chat… with another coding agent (agents/newChat.ts), loaded as first used: a require() esbuild bundles but runs
 // only when it's called, as the agents' other code (agents/agentHost.ts)
 function agentsNewChat(): typeof import("./agents/newChat") {
@@ -119,10 +118,24 @@ function agentsNewChat(): typeof import("./agents/newChat") {
 // goes on without the other agents
 export const AGENTS_FAILED = "Other coding agents couldn't be loaded here.";
 
+// The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
   const at = groupId?.indexOf("@") ?? -1;
   const agent = at > 0 ? (groupId!.slice(0, at) as AgentId) : null;
   return isAcp(agent) ? agent : null;
+}
+
+// Whether an agent's group's + from a page goes ahead: only where the dashboard shows the agent's group of groupId on
+// host ("": this computer; else an SSH host or a container), never to a machine the page names (ok false, nothing
+// said); one shown, its host's last check not answered (its groups kept from before): ok false, why said. Read from the
+// dashboard alone, so it's known before the agents' code is loaded
+function agentGroupShown(dash: Dashboard, groupId: string, agent: AcpAgentId, host: string): { ok: true } | { ok: false; message: string } {
+  const state = dash.state();
+  const group = allGroups(state.status, state.hosts).find((g) => g.id === groupId && g.agent === agent && (g.host ?? "") === host);
+  if (!group) return { ok: false, message: "" };
+  if (host && !dash.answeringHosts().includes(host))
+    return { ok: false, message: `${group.name} can't start ${hostWhere(host)}: ${hostLabel(host)} didn't answer its last check. Try again once it does.` };
+  return { ok: true };
 }
 
 // An offer's folders as the New chat dialog lists them: each once, the home folder apart (its Home)
@@ -1310,9 +1323,11 @@ export class Actions {
   async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: Project, here?: string): Promise<void> {
     if (this.demoOnly()) return;
     const ofAgent = groupAgent(groupId); // (an agent's group: only one the dashboard shows, on its machine)
-    const shown = ofAgent ? this.withAgents?.groupShown(groupId!, ofAgent, host ?? "") : null;
-    if (ofAgent && !shown) return; // (its code not loaded: said)
-    if (shown && !shown.ok) return shown.message ? this.fail(shown.message) : undefined;
+    if (ofAgent) {
+      const shown = agentGroupShown(this.dash, groupId!, ofAgent, host ?? ""); // (before its code is loaded)
+      if (!shown.ok) return shown.message ? this.fail(shown.message) : undefined;
+      if (!this.withAgents) return; // (its code not loaded: said)
+    }
     if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
     const agent = plan || here !== undefined ? null : groupAgent(groupId);
     if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);

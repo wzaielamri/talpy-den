@@ -1463,14 +1463,17 @@ test("VS Code's quick pick: one ready nowhere says why, Sign In… where it want
     [false, [["info", "Gemini CLI isn't installed on this computer."]], []]);
 });
 
+// An agent's group as the dashboard lists it on a machine (its id: the agent and the machine)
+const geminiOn = (host: string) => ({ ...work(host || undefined), id: `acp:gemini@${host}`, agent: "acp:gemini", name: "Gemini CLI" }) as unknown as Group;
+
 // New Chat…'s agent code (agents/newChat.ts, loaded as first used) that can't be loaded or made: said, once a New
 // Chat… needs it, and Claude's New Chat… goes on without the other agents; never a click that does nothing (a
-// rejection nothing waits for)
+// rejection nothing waits for). An agent's + on a group the dashboard doesn't show: nothing, its code never loaded
 test("New chat's agent code that can't be loaded: said; an agent's + goes no further, Claude's New chat goes on", async () => {
   const broken = () => {
     throw new Error("Cannot find module './agents/newChat'");
   };
-  const { actions, errors, fake } = setup({ groups: [withFolders()] });
+  const { actions, errors, fake } = setup({ groups: [withFolders()], hostGroups: [geminiOn("lab")], answering: ["lab"] });
   actions.agentChatsCode = broken;
   await actions.newChat("acp:gemini@lab", "lab");
   assert.deepEqual([errors, fake.recorded.quickPicks.length], [[AGENTS_FAILED], 0]);
@@ -1490,16 +1493,21 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
   assert.deepEqual([none.errors, none.fake.recorded.newChats.length], [[AGENTS_FAILED, NO_ACCOUNT], 0]);
   // an agent's group's + there: that agent's why alone, in both (never Claude's, said over it)
   for (const client of ["app", "vscode"] as const) {
-    const plus = setup({ client, groups: [] });
+    const plus = setup({ client, groups: [], hostGroups: [geminiOn("lab")], answering: ["lab"] });
     plus.actions.agentChatsCode = broken;
     plus.fake.answer.newChat = () => undefined;
     await plus.actions.newChat("acp:gemini@lab", "lab");
     assert.deepEqual([plus.errors, plus.fake.recorded.newChats.length, plus.fake.recorded.quickPicks.length], [[AGENTS_FAILED], 0, 0], client);
+    // a group the dashboard doesn't show (another host's, a host never added): nothing said, nothing opened or loaded
+    const unshown = setup({ client, groups: [withFolders()], hostGroups: [geminiOn("lab")], answering: ["lab"] });
+    let loads = 0;
+    unshown.actions.agentChatsCode = () => (loads++, broken());
+    unshown.fake.answer.newChat = () => undefined;
+    await unshown.actions.newChat("acp:gemini@box", "box");
+    await unshown.actions.newChat("acp:gemini@user@evil.example", "user@evil.example");
+    assert.deepEqual([unshown.errors, unshown.fake.recorded.newChats.length, unshown.fake.recorded.quickPicks.length, loads], [[], 0, 0, 0], client);
   }
 });
-
-// An agent's group as the dashboard lists it on a machine (its id: the agent and the machine)
-const geminiOn = (host: string) => ({ ...work(host || undefined), id: `acp:gemini@${host}`, agent: "acp:gemini", name: "Gemini CLI" }) as unknown as Group;
 
 // A page names the group and the machine of an agent's +: taken only where the dashboard shows that agent's group, on
 // this computer or a host or container whose last check answered; any other machine is never searched or asked
