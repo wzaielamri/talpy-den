@@ -44,19 +44,45 @@ function colored(text: string, lang: string): ComponentChildren {
   ]);
 }
 
+// Each line is read in a time that grows with its length alone: no pattern here can search a line again from each of
+// its characters (an agent's reply, or a page it read, can hold a line made for that: 20,000 characters of one took
+// half a second of the page each time it was drawn). A heading's words and a table's rule are read by string
+// operations; a list item's words to the line's end, a line separator too (s); a line longer than LONG_LINE is drawn
+// as it is, as plain text
 const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`]*)/;
-const HEADING = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/; // (a closing run of # only after a space: C# stays)
-const BULLET = /^(\s*)([-*+])\s+(.*)$/;
-const NUMBERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/;
+const HEADING = /^#{1,6}(?=\s)/;
+const BULLET = /^(\s*)([-*+])\s+(.*)$/s;
+const NUMBERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/s;
 const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const RULE_CELL = /^:?-{2,}:?$/;
+export const LONG_LINE = 5000;
 const SAFE_LINK = /^(https?:|mailto:)/i;
 // A link's address as it's opened: a mailto: one to its addresses only (its
 // ?attach=… would put a file of yours in the mail, ?body=… write it); as markdown.mjs
 const linkHref = (url: string): string => (/^mailto:/i.test(url) ? url.split("?")[0] : url);
 const WORD = /\w/;
 const MARK = /[^\w\s]/;
+
+// A heading: one to six #, a space, its words (a closing run of # left out, only after a space: C# stays); else null
+export function headingOf(line: string): { level: number; text: string } | null {
+  const marks = HEADING.exec(line);
+  if (!marks) return null;
+  const text = line.slice(marks[0].length).trim();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end--;
+  const closed = end < text.length && end > 0 && /\s/.test(text[end - 1]);
+  return { level: marks[0].length, text: closed ? text.slice(0, end).trimEnd() : text };
+}
+
+// A table's rule (|---|:--:|): each cell between its | two or more -, with a : at either end or not; the first and the
+// last | as you like
+export function tableRule(line: string): boolean {
+  const parts = line.split("|");
+  if (parts.length > 1 && !parts[0].trim()) parts.shift();
+  if (parts.length > 1 && !parts[parts.length - 1].trim()) parts.pop();
+  return parts.every((c) => RULE_CELL.test(c.trim()));
+}
 
 // Whether the marks around m (a **, __, *, _ or ~~ match ending at end) make
 // emphasis, as in CommonMark: a closing mark comes after text and isn't
@@ -75,7 +101,7 @@ function emphasis(text: string, m: RegExpExecArray, end: number): boolean {
 export function inline(text: string, key = "i"): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   const pattern =
-    /`([^`]+)`|\*\*(\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(\S(?:(?:(?!__).)*?\S)?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|_([^_\s](?:[^_]*?[^_\s])?)_|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|~~(\S(?:(?:(?!~~).)*?\S)?)~~|(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\([\\`*_{}\[\]()#+\-.!|~<>])/g;
+    /`([^`]+)`|\*\*(\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(\S(?:(?:(?!__).)*?\S)?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|_([^_\s](?:[^_]*?[^_\s])?)_|\[([^\][]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|~~(\S(?:(?:(?!~~).)*?\S)?)~~|(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\([\\`*_{}\[\]()#+\-.!|~<>])/g;
   let last = 0;
   let n = 0;
   for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
@@ -184,13 +210,19 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
       flushList();
       continue;
     }
-    const heading = HEADING.exec(line);
+    if (line.length > LONG_LINE) {
+      flushPara();
+      flushList();
+      blocks.push(<p key={`p${blocks.length}`}>{line}</p>);
+      continue;
+    }
+    const heading = headingOf(line);
     if (heading) {
       flushPara();
       flushList();
-      const level = Math.min(6, heading[1].length + 2); // (smaller than the tab's own heading)
+      const level = Math.min(6, heading.level + 2); // (smaller than the tab's own heading)
       const H = `h${level}` as "h3";
-      blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading[1].length}`}>{inline(heading[2], `h${blocks.length}`)}</H>);
+      blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading.level}`}>{inline(heading.text, `h${blocks.length}`)}</H>);
       continue;
     }
     if (RULE.test(line) && !para.length) {
@@ -198,7 +230,7 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
       blocks.push(<hr key={`r${blocks.length}`} />);
       continue;
     }
-    if (line.includes("|") && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+    if (line.includes("|") && i + 1 < lines.length && tableRule(lines[i + 1]) && lines[i + 1].includes("-")) {
       flushPara();
       flushList();
       const head = cells(line);

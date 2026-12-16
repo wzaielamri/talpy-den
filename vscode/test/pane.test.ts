@@ -29,7 +29,7 @@ import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterS
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
 import { clipboardWrites, overrides, recorded } from "./vscode-stub";
-import { inline, Markdown } from "../webview/util/markdown";
+import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/util/markdown";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
 
@@ -618,6 +618,60 @@ test("Claude's Markdown: bare web addresses, \\| in a table, globs and *args, a 
   const tree = Markdown({ text: "1. Run:\n   ```python\n   if x:\n       go()\n   ```", onCopy: (code) => copied.push(code) });
   // (in its language's colors, as a tool's listing; its text as it was, for Copy)
   assert.ok(asHtml(tree).includes('<code><span class="cv-kw">if</span> x:\n    <span class="cv-fn">go</span>()</code>'), asHtml(tree));
+});
+
+// An agent's reply (or a page it read) can hold a line made to make a pattern search the line again and again: each
+// line is read in a time that grows with its length alone, and a very long one is drawn as it is, as plain text
+test("Claude's Markdown: a 20,000-character line takes a few milliseconds, whatever it holds; a very long one is plain text", () => {
+  const N = 20000;
+  const timed = (f: () => unknown): number => {
+    f(); // (warm)
+    const at = performance.now();
+    f();
+    return performance.now() - at;
+  };
+  const lines: [string, string][] = [
+    ["a heading's spaces", "# a" + " ".repeat(N) + "x"],
+    ["a table's rule after a | line", "a | b\n|--" + " ".repeat(N) + "x"],
+    ["a table's rule, spaces first", "a | b\n" + " ".repeat(N) + "|--" + " ".repeat(N) + "x"],
+    ["a run of [", "[".repeat(N)],
+    ["a bullet's spaces, then a line separator", "- " + " ".repeat(N) + "a\u2028b"],
+    ["a numbered step's spaces, then a line separator", "1. " + " ".repeat(N) + "a\u2028b"],
+  ];
+  for (const [what, text] of lines) {
+    const ms = timed(() => Markdown({ text }));
+    assert.ok(ms < 50, `${what}: ${ms.toFixed(1)} ms`);
+  }
+  // (each pattern on its own, past the plain-text backstop: a heading, a table's rule, a paragraph's [ runs)
+  assert.ok(timed(() => headingOf("# a" + " ".repeat(N) + "x")) < 50, "headingOf");
+  assert.ok(timed(() => tableRule("|--" + " ".repeat(N) + "x")) < 50, "tableRule");
+  assert.ok(timed(() => tableRule(" ".repeat(N) + "|--" + " ".repeat(N) + "x")) < 50, "tableRule, spaces first");
+  assert.ok(timed(() => inline("[".repeat(N))) < 50, "inline [");
+  assert.ok(timed(() => inline("[a](".repeat(N / 4))) < 50, "inline [a](");
+  for (const line of ["- " + " ".repeat(N) + "a\u2028b", "1. " + " ".repeat(N) + "a\u2028b"])
+    assert.ok(timed(() => Markdown({ text: line.slice(0, LONG_LINE) })) < 50, "a list item just short of LONG_LINE");
+  // a line past LONG_LINE: as it is, no marks read
+  const long = "**bold** " + "x".repeat(LONG_LINE);
+  assert.equal(md(long), `<p>${long}</p>`);
+  assert.equal(md("# " + "x".repeat(LONG_LINE)), `<p># ${"x".repeat(LONG_LINE)}</p>`);
+});
+
+// The same headings and table rules as before, read without a search back over the line
+test("Claude's Markdown: headings and table rules as before", () => {
+  assert.deepEqual(headingOf("## Title ##"), { level: 2, text: "Title" });
+  assert.deepEqual(headingOf("# Title #  "), { level: 1, text: "Title" });
+  assert.deepEqual(headingOf("# C#"), { level: 1, text: "C#" }, "a closing run only after a space: C# stays");
+  assert.deepEqual(headingOf("# a ## b"), { level: 1, text: "a ## b" });
+  assert.deepEqual(headingOf("# Title # #"), { level: 1, text: "Title #" }, "one closing run");
+  assert.deepEqual(headingOf("# #"), { level: 1, text: "#" });
+  assert.deepEqual(headingOf("###\tTabbed"), { level: 3, text: "Tabbed" });
+  for (const line of ["#Title", "####### seven", "text # not", " # indented"]) assert.equal(headingOf(line), null, line);
+  for (const line of ["|---|---|", "---|:--:", "| :--- | ---: |", "  |--|  ", "---", "|---"]) assert.equal(tableRule(line), true, line);
+  for (const line of ["|", "||", "|---||---|", "|-|", "| a |", "--- x", "", "|---|---|x"]) assert.equal(tableRule(line), false, line);
+  assert.equal(md("## Plan ##"), '<h4 class="md-heading md-h2">Plan</h4>');
+  assert.ok(md("| a | b |\n| :-- | --: |\n| 1 | 2 |").includes("<td>1</td><td>2</td>"));
+  // (a [ inside a link's words ends them: the link is the last [ … ](…), as CommonMark has it)
+  assert.equal(md("[a [b](https://example.org)"), '<p>[a <a href="https://example.org" title="https://example.org">b</a></p>');
 });
 
 test("a picture pasted in a chat's tab is saved, an SSH host's chat gets a copy there; nothing else is taken", async () => {
