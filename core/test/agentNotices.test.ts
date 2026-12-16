@@ -217,6 +217,41 @@ test("an agent's option called Open is a button, never the click on the notifica
   }
 });
 
+// A snoozed chat's prompt isn't counted as told while the snooze holds, whatever checks it meanwhile (another chat's
+// turn ending, the timer's early end past 24.8 days): its snooze's end tells it
+for (const [name, len, between] of [["another chat ends its turn meanwhile", 60_000, "turn"], ["a snooze of 40 days, checked at 24.8", 40 * 86_400_000, "timer"]] as const) {
+  test(`a chat snoozed as the window closed is told at its snooze's end: ${name}`, (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let clock = 1_800_000_000_000;
+    const events = new Emitter<HostEvent>();
+    const perm = chatOf("perm", "waiting", {});
+    const busy = chatOf("busy", "working");
+    const views = [perm, busy];
+    const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+    const [row] = acpGroups([perm], [], new Map(), "", clock)[0].sessions;
+    const hold = { kind: "snooze" as const, at: clock, until: clock + len, said: holdSaid(row), ask: holdAsk(row.permission) };
+    const shown: Notice[] = [];
+    const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+    const told = new AgentNotices(host, notices, { ...SETTINGS, marks: [{ chat: markIdOf(row), hold }] }, () => clock, 0);
+    const step = (ms: number) => {
+      clock += ms;
+      t.mock.timers.tick(ms);
+    };
+    try {
+      if (between === "turn") {
+        step(30_000);
+        busy.state.state = "idle";
+        events.fire({ type: "changed", key: "busy" } as unknown as HostEvent);
+      } else step(2 ** 31 - 1);
+      assert.ok(!shown.some((n) => n.summary.startsWith("perm")), "snoozed: not told");
+      step(hold.until + 100 - clock);
+      assert.ok(shown.some((n) => n.summary === "perm asks for a permission"), JSON.stringify(shown.map((n) => n.summary)));
+    } finally {
+      told.dispose();
+    }
+  });
+}
+
 // A snooze that ends further out than a timer holds (24.8 days: a marks file edited by hand, a clock set back): checked
 // again at the most a timer holds, not every millisecond (Node runs a longer one at once, with a warning each time)
 test("a snooze ending in 40 days: the core checks again in 24.8 days, not every millisecond", async () => {

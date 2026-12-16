@@ -1291,6 +1291,46 @@ test("Notify me off, Mark as done and Snooze: the core's notices with no window 
   }
 });
 
+// A snoozed chat's prompt isn't counted as told while the snooze holds, whatever checks it meanwhile (a check 30 s in,
+// one after the timer's early end past 24.8 days): the check after its end tells it, as one with no check between does
+for (const [name, len, between] of [["checked meanwhile", 60_000, 30_000], ["a snooze of 40 days, checked at 24.8", 40 * 24 * HOUR, 2 ** 31 - 1]] as const) {
+  test(`the window tells a snoozed chat's prompt once its snooze ends: ${name}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
+    const { fake, editor } = setup();
+    const told: Changes[] = [];
+    const notifier = { handle: (c: Changes) => void told.push(c), isLeader: () => true, settle() {} } as unknown as Notifier;
+    const dash = new Dashboard(fake, editor, { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, notifier);
+    const priv = dash as unknown as { status: Status; acpUpdate(): void };
+    const agents = new StubAgents();
+    const chat = agentChat("g1", "working");
+    chat.state.title = "g1";
+    agents.list = [chat];
+    const waitingTold = () => told.flatMap((c) => c.notices).filter((n) => n.kind === "waiting").length;
+    try {
+      priv.status = statusOf(NOW, []);
+      dash.useAgents(() => agents as unknown as AcpHost);
+      priv.acpUpdate();
+      chat.state.state = "waiting";
+      chat.asks = [{ ...agentAsk(chat.key), id: "ask-1" }];
+      const row = dash.state().status!.groups.find((g) => g.agent === GEMINI)!.sessions[0];
+      const hold = { kind: "snooze" as const, at: NOW, until: NOW + len, said: holdSaid(row), ask: holdAsk(row.permission) };
+      priv.status = statusOf(NOW, [], [{ chat: `${GEMINI}|${chat.chatId}`, hold }]);
+      priv.acpUpdate();
+      await settle();
+      t.mock.timers.tick(between);
+      priv.acpUpdate();
+      await settle();
+      assert.equal(waitingTold(), 0, "snoozed: not told");
+      t.mock.timers.tick(NOW + len + 100 - Date.now());
+      priv.acpUpdate();
+      await settle();
+      assert.equal(waitingTold(), 1, "its snooze ended: told");
+    } finally {
+      dash.dispose();
+    }
+  });
+}
+
 // A snooze that ends further out than a timer holds (24.8 days: a marks file edited by hand, a clock set back): its end
 // timed at the most a timer holds, not every millisecond (Node runs a longer one at once, with a warning each time), and
 // the dashboard isn't drawn again for it meanwhile

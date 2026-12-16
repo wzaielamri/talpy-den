@@ -162,7 +162,8 @@ export class TransitionTracker {
         // while it stays idle or done)
         if (endedTurn && (s.state === "idle" || s.state === "done") && nowMs - endedTurn.at < 60000) ends.set(sid, endedTurn);
         const asks = s.state === "waiting" && !!s.permission && (s.permission.answer === "hook" || s.permission.answer === "keys" || s.permission.answer === "acp");
-        if (s.state !== "waiting") this.toldAsks.delete(sid);
+        // (one put aside isn't told while that holds, so its prompt isn't either: its snooze's end tells it)
+        if (s.state !== "waiting" || s.held) this.toldAsks.delete(sid);
         const told = this.toldAsks.get(sid);
         if (prev === "waiting" && asks) {
           // a new prompt the minute's quiet held back (nothing told it apart from the last one alerted then: the hook's
@@ -182,7 +183,7 @@ export class TransitionTracker {
                                    body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
             if (heldBack) queueSound("waiting");
           }
-          this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
+          if (!s.held) this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
         }
         if (prev === s.state) continue;
         const pk = petKeyOf(s, host);
