@@ -105,10 +105,10 @@ export async function hasSessionBus(env: Readonly<NodeJS.ProcessEnv>): Promise<b
   return stat(join(runtime, "bus")).then(() => true, () => false);
 }
 
-// Whether name is a program on env's PATH (its absolute folders) that can run
+// Whether name is a program that can run on env's PATH as the run gets it (absolutePath: its absolute folders, a ~
+// one in HOME; secretToolRun)
 async function onPath(name: string, env: Readonly<NodeJS.ProcessEnv>): Promise<boolean> {
-  for (const dir of (env.PATH ?? "").split(":")) {
-    if (!dir || !isAbsolute(dir)) continue;
+  for (const dir of absolutePath(env.PATH, env.HOME).split(":")) {
     const file = join(dir, name);
     const runs = await stat(file).then((s) => s.isFile() && access(file, constants.X_OK).then(() => true, () => false), () => false);
     if (runs) return true;

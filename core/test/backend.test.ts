@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import { repoPath } from "./support/repo";
 import { Backend, helperEnv, runProcess } from "../src/agents/claudeCode/backend";
+import { absolutePath, FALLBACK_PATH } from "../src/platform/linux/searchPath";
 
 // (the repository's own backend)
 const CODE = repoPath("package", "contents", "code");
@@ -275,7 +276,13 @@ test("helperEnv's PATH is PATH's absolute folders alone; a helper started by nam
   assert.equal(helperEnv({ PATH: ":rel" }).PATH, "/usr/bin:/bin", "none absolute: the C library's own default, never \"\"");
   // (a leading ~ as bash reads it as it looks a command up: HOME's; ~user and a ~ elsewhere are relative, left out)
   assert.equal(helperEnv({ PATH: "~/tools:~:~other/bin:a/~/b:/usr/bin", HOME: "/h" }).PATH, "/h/tools:/h:/usr/bin");
-  assert.equal(helperEnv({ PATH: "~/tools:/usr/bin", HOME: "rel" }).PATH!.split(":")[0], path.join(os.homedir(), "tools"), "a HOME that isn't one: the user's");
+  assert.equal(helperEnv({ PATH: "~/tools:/usr/bin", HOME: "rel" }).PATH!.split(":")[0], path.join(os.userInfo().homedir, "tools"), "a HOME that isn't one: the user's");
+  // (the user's home folder from the user database, never $HOME again: one that isn't absolute, or none, and the ~
+  // entry is left out, never a relative folder put back)
+  assert.equal(absolutePath("~/tools:/usr/bin", "rel", () => "/u"), "/u/tools:/usr/bin");
+  assert.equal(absolutePath("~/tools:~:/usr/bin", "rel", () => "rel2"), "/usr/bin");
+  assert.equal(absolutePath("~/tools", undefined, () => { throw new Error("no such user"); }), FALLBACK_PATH);
+  assert.equal(absolutePath("~/tools", "/h", () => { throw new Error("not asked"); }), "/h/tools");
   const bin = tempDir("talpy-den-path-bin-");
   const work = tempDir("talpy-den-path-work-");
   const program = (file: string, says: string) => {

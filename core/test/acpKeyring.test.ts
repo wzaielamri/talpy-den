@@ -142,7 +142,12 @@ test("available: secret-tool on PATH and a session bus, found without running an
   assert.equal(await secretToolKeyring({ run, env: { PATH: tmp, DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" } }).available(), true,
     "the bus's address set: GLib's to reach");
   assert.equal(await secretToolKeyring({ run, env: { ...env, PATH: join(tmp, "nowhere") } }).available(), false, "no secret-tool");
-  assert.equal(await secretToolKeyring({ run, env: { ...env, PATH: "relative/dir" } }).available(), false, "a relative PATH entry isn't looked in");
+  assert.equal(await secretToolKeyring({ run, env: { ...env, PATH: `relative/dir:${join(tmp, "nowhere")}` } }).available(), false, "a relative PATH entry isn't looked in");
+  // (a ~ entry in HOME, as the run's own PATH has it: absolutePath, the one rule for both)
+  mkdirSync(join(tmp, "bin"));
+  writeFileSync(join(tmp, "bin", "secret-tool"), "#!/bin/sh\nexit 99\n");
+  chmodSync(join(tmp, "bin", "secret-tool"), 0o755);
+  assert.equal(await secretToolKeyring({ run, env: { ...env, PATH: "~/bin", HOME: tmp } }).available(), true, "a ~ entry: HOME's");
   rmSync(join(tmp, "bus"));
   assert.equal(await secretToolKeyring({ run, env }).available(), false, "no bus: no address, and none at $XDG_RUNTIME_DIR/bus");
   assert.equal(await secretToolKeyring({ run, env: { PATH: tmp } }).available(), false, "no bus: nothing says where");
