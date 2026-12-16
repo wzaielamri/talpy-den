@@ -71,6 +71,9 @@ export const startable = (e: { ready: boolean; signIn: boolean }): boolean => e.
 
 // No Claude account to start a chat on: Claude's why among the agents, and New Chat…'s words when nothing can start
 export const NO_CLAUDE = "No Claude Code account found yet";
+// (another coding agent's: no agents' host in this window; a chat of one where Talpy Chat isn't)
+export const AGENTS_GONE = "Coding agents aren't available here.";
+export const TALPY_CHAT_ONLY = "This chat opens only in Talpy Chat, which isn't available in this window.";
 export const NO_ACCOUNT = `${NO_CLAUDE}: run \`claude\` once in a terminal.`;
 
 // Claude's place among the agents: first, ready while it has an account (why not: NO_CLAUDE)

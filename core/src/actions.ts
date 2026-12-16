@@ -75,8 +75,8 @@ import {
   wordList,
 } from "./shared/model";
 import {
-  answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, typedTask, type NewChatAccount, type NewChatAnswer, type NewChatFolder, type NewChatForm,
-  type NewChatPlace, type NewChatPlaceOffer,
+  AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer,
+  type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
@@ -109,11 +109,15 @@ interface NewChatOffer {
 }
 
 // The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
-// New Chat… with another coding agent (agents/newChat.ts) and its words, loaded as first used: a require() esbuild
-// bundles but runs only when it's called, as the agents' other code (agents/agentHost.ts)
+// New Chat… with another coding agent (agents/newChat.ts), loaded as first used: a require() esbuild bundles but runs
+// only when it's called, as the agents' other code (agents/agentHost.ts)
 function agentsNewChat(): typeof import("./agents/newChat") {
   return require("./agents/newChat") as typeof import("./agents/newChat");
 }
+
+// What New Chat… says when that code can't be loaded or made (the log has what failed, by its kind): Claude's New Chat…
+// goes on without the other agents
+export const AGENTS_FAILED = "Coding agents couldn't be loaded here.";
 
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
   const at = groupId?.indexOf("@") ?? -1;
@@ -209,12 +213,23 @@ export class Actions {
   agentEnv?: Readonly<NodeJS.ProcessEnv>;
   agentFind?: SearchDeps["find"];
   agentLookMs?: number;
+  agentChatsCode?: () => typeof import("./agents/newChat"); // (how New Chat…'s agent code is loaded: a test's own)
 
-  // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens
+  // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens; none, said
+  // (AGENTS_FAILED), when its code can't be loaded or made: asked again at the next New Chat…
   private agentChats?: AgentChats;
-  private get withAgents(): AgentChats {
+  private get withAgents(): AgentChats | undefined {
     if (this.agentChats) return this.agentChats;
-    const { AgentChats: Chats, lookHereMs } = agentsNewChat();
+    try {
+      return this.madeAgentChats();
+    } catch (err) {
+      this.failSaying(AGENTS_FAILED, `${AGENTS_FAILED} (${err instanceof Error ? err.name : typeof err})`);
+      return undefined;
+    }
+  }
+
+  private madeAgentChats(): AgentChats {
+    const { AgentChats: Chats, lookHereMs } = (this.agentChatsCode ?? agentsNewChat)();
     return (this.agentChats = new Chats({
       host: this.host, dash: this.dash, backend: this.backend,
       agents: () => this.agents?.(), agentsIfMade: () => this.agentsIfMade?.(),
@@ -304,7 +319,7 @@ export class Actions {
   // Another coding agent's chat (its rows' profileDir: the agent's id): in Talpy Chat alone, never Claude's ways (find:
   // its find bar open on those words); a window without Talpy Chat says why nothing opens
   private openAgentChat(chat: ChatRef, find?: ChatFind): void {
-    if (!this.panes) return void this.host.message("info", agentsNewChat().TALPY_CHAT_ONLY);
+    if (!this.panes) return void this.host.message("info", TALPY_CHAT_ONLY);
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines, once it opens)
     if (find) this.panes.openAt(chat, find);
     else this.panes.open(chat, "chat");
@@ -1296,10 +1311,11 @@ export class Actions {
     if (this.demoOnly()) return;
     if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
     const agent = plan || here !== undefined ? null : groupAgent(groupId);
-    if (agent) return this.withAgents.onGroup(agent, host ?? "", task);
+    if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
     if (groupId === undefined && !plan && task === undefined && !first && here === undefined) {
       const was = this.dash.state();
-      if ((await this.withAgents.first(claudeGroups(allGroups(was.status, was.hosts)).length > 0)) !== "claude") return;
+      const agents = this.withAgents; // (none: said, and Claude's steps go on)
+      if (agents && (await agents.first(claudeGroups(allGroups(was.status, was.hosts)).length > 0)) !== "claude") return;
     }
     const state = this.dash.state();
     const groups = claudeGroups(allGroups(state.status, state.hosts)); // (another agent's chats: not an account to start one on)
@@ -1479,7 +1495,9 @@ export class Actions {
     const groups = claudeGroups(allGroups(state.status, state.hosts));
     const fromGroup = plan ? null : groupAgent(groupId);
     if (!groups.length && plan) return this.fail(NO_ACCOUNT);
-    const search = plan ? undefined : this.withAgents.search(fromGroup ?? undefined); // (started now: while Claude's offers are read)
+    const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog offers Claude alone)
+    if (fromGroup && !agents) return;
+    const search = agents?.search(fromGroup ?? undefined); // (started now: while Claude's offers are read)
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     const shown = plan && given ? [given] : groups;
     const offers = await Promise.all(shown.map((g) => this.newChatOffer(g, plan, g === given ? first : undefined)));
@@ -1499,7 +1517,7 @@ export class Actions {
       efforts: EFFORTS.map(([value, label]) => ({ value, label, ...effortDetail(value) })),
       modes: MODES.map(([value, label, detail]) => ({ value, label, detail })),
     };
-    const others = search && (await this.withAgents.dialog(search, groups.length > 0, base, fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined));
+    const others = agents && search && (await agents.dialog(search, groups.length > 0, base, fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined));
     if (search && !others) return search.stop(); // (nothing can start: said)
     const form: NewChatForm = others?.last ?? { ...base, agents: [claudeAgent()] };
     let raw: unknown;
@@ -2056,7 +2074,6 @@ export class Actions {
     if (this.demoOnly() || !isAcp(id)) return NOT_DONE;
     const acp = this.agents?.();
     if (!acp) {
-      const { AGENTS_GONE } = agentsNewChat();
       this.fail(AGENTS_GONE);
       return { ok: false, message: AGENTS_GONE };
     }

@@ -8,7 +8,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
-import { Actions } from "../src/actions";
+import { Actions, AGENTS_FAILED } from "../src/actions";
+import { CLAUDE_CODE } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { newChatState } from "../src/agents/acp/chat";
 import { findAgents, forgetFound, foundKept } from "../src/agents/acp/find";
@@ -1460,6 +1461,26 @@ test("VS Code's quick pick: one ready nowhere says why, Sign In… where it want
   await listing;
   assert.deepEqual([keptWhere.shown, kept.fake.recorded.messages.map((m) => [m.level, m.text]), k.started],
     [false, [["info", "Gemini CLI isn't installed on this computer."]], []]);
+});
+
+// New Chat…'s agent code (agents/newChat.ts, loaded as first used) that can't be loaded or made: said, once a New
+// Chat… needs it, and Claude's New Chat… goes on without the other agents; never a click that does nothing (a
+// rejection nothing waits for)
+test("New chat's agent code that can't be loaded: said; an agent's + goes no further, Claude's New chat goes on", async () => {
+  const broken = () => {
+    throw new Error("Cannot find module './agents/newChat'");
+  };
+  const { actions, errors, fake } = setup({ groups: [withFolders()] });
+  actions.agentChatsCode = broken;
+  await actions.newChat("acp:gemini@lab", "lab");
+  assert.deepEqual([errors, fake.recorded.quickPicks.length], [[AGENTS_FAILED], 0]);
+  await actions.newChat();
+  assert.deepEqual([errors, fake.recorded.picks.length], [[AGENTS_FAILED, AGENTS_FAILED], 1], "Claude's list, as with no agent");
+  const app = setup({ client: "app", groups: [withFolders()] });
+  app.actions.agentChatsCode = broken;
+  app.fake.answer.newChat = () => undefined;
+  await app.actions.newChat();
+  assert.deepEqual([app.errors, app.fake.recorded.newChats[0].agents.map((a) => a.agent)], [[AGENTS_FAILED], [CLAUDE_CODE.id]]);
 });
 
 test("an agent's group's +: New chat with that agent there, its machine checked meanwhile; the dialog opens on it", async () => {

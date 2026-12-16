@@ -16,8 +16,8 @@ import type { HostServices, NewChatForms, PickItem } from "../host";
 import { noLinks } from "../notify";
 import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere } from "../shared/model";
 import {
-  answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, startable, type NewChatAccount, type NewChatAgent, type NewChatAnswer,
-  type NewChatFolder, type NewChatForm,
+  AGENTS_GONE, answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, startable, TALPY_CHAT_ONLY, type NewChatAccount,
+  type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm,
 } from "../shared/newChat";
 import type { ChatRef, Project } from "../shared/types";
 import type { AuthAction } from "./acp/auth";
@@ -33,8 +33,6 @@ export function lookHereMs(env: Readonly<NodeJS.ProcessEnv>): number {
   const ms = Number(env.TALPY_DEN_AGENT_LOOK_MS);
   return Number.isFinite(ms) && ms > 0 ? ms : LOOK_HERE_MS;
 }
-export const AGENTS_GONE = "Coding agents aren't available here.";
-export const TALPY_CHAT_ONLY = "This chat opens only in Talpy Chat, which isn't available in this window.";
 const SIGN_IN = "Sign In…";
 
 // What New Chat… with an agent asks of the actions: the window, the dashboard, the backend; the agents' host (made at
