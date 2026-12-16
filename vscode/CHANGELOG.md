@@ -33,8 +33,8 @@
 - Hidden characters in a diff are shown: a right-to-left override, an isolate or a zero-width space in a diff's or a
   file's line (a change to allow, too) is drawn as its escape, such as `\u202e`, so a line can't read differently from
   what it does. Copied text keeps them.
-- A snooze ending more than 24 days away (the computer's clock set back while it held) no longer redraws the dashboard
-  every millisecond.
+- A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
+  dashboard every millisecond.
 
 ## 1.32.0
 
