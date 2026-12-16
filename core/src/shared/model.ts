@@ -1130,13 +1130,17 @@ export function showLines(text: string): string {
 
 // Another agent's text (or anything not to be trusted) as one line of at most max characters: its unseen characters
 // (UNSEEN_CHARS) left out (one that breaks a line or spaces: a space), spaces run together, cut with "…" (never in a
-// character's middle). Only the text's start is looked at (4 × max)
+// character's middle). Only the text's start is looked at (4 × max, never half a character): a text longer than that
+// is cut, with "…", however short its start reads; one whose start has nothing to show is "" (a caller's own words
+// then)
 export function shortLine(text: string | null | undefined, max: number): string {
   if (!text) return "";
-  const head = text.length > max * 4 ? text.slice(0, max * 4) : text;
+  const long = text.length > max * 4;
+  let head = long ? text.slice(0, max * 4) : text;
+  if (long && /[\ud800-\udbff]$/.test(head)) head = head.slice(0, -1);
   const line = head.replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : "")).replace(/\s+/g, " ").trim();
-  if (line.length <= max) return line;
-  let end = max - 1;
+  if (!line || (!long && line.length <= max)) return line;
+  let end = Math.min(max - 1, line.length);
   const c = line.charCodeAt(end - 1);
   if (c >= 0xd800 && c <= 0xdbff) end--;
   return line.slice(0, end).trimEnd() + "…";

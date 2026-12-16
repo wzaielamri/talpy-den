@@ -73,6 +73,7 @@ import {
   usageBarsWanted,
   usageCameIn,
   USAGE_WAIT_MS,
+  shortLine,
 } from "../src/shared/model";
 
 const NOW = 1_800_000_000_000;
@@ -733,4 +734,20 @@ test("a chat's keys: Claude's as they always were, another agent's with its prof
   for (const [host, profileDir] of [["", ".claude"], ["lab", ""], ["", "acp:claude-acp"], ["docker:web@lab", "acp:gemini"]])
     assert.deepEqual(placeOfKey(placeKeyOf(host, profileDir, id)), { host, chatId: id, ...(profileDir.startsWith("acp:") ? { profileDir } : {}) });
   assert.deepEqual(placeOfKey(id), { host: "", chatId: id }, "no host part: this computer's");
+});
+
+// A line of an agent's text whose start (4 × max) ends in half an emoji, or reads short once its hidden characters
+// and spaces go: never half a character, and a cut tail still says so with "…"; one whose start has nothing to show
+// is "", so a caller's own words stand in
+test("shortLine: never half a character at the start's end, a cut tail always with …", () => {
+  const emoji = "\u{1F600}";
+  assert.equal(shortLine(`a${"\u200b".repeat(38)}${emoji}`, 10), "a…");
+  assert.equal(shortLine(`a${" ".repeat(38)}${emoji}`, 10), "a…");
+  assert.equal(shortLine(`Yes${"\u202e".repeat(156)}${emoji}`, 40), "Yes…", "a notification's button");
+  assert.equal(shortLine(`ok${"\u200b".repeat(40)}dropped`, 10), "ok…");
+  assert.equal(shortLine(`${"\u200b".repeat(40)}dropped`, 10), "", "nothing to show in its start");
+  // a text of 4 × max at most: as it was
+  assert.equal(shortLine(`Quota \u202edexiF\u202c for\u200b\nme`, 10), "Quota dex…");
+  assert.equal(shortLine(`ab${emoji}cdefghij`, 4), "ab…");
+  assert.equal(shortLine(" one \u2066 two ", 10), "one two");
 });
