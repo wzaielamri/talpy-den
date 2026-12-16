@@ -134,7 +134,7 @@ def claude_env(profile, home, claude):
     else:
         env["CLAUDE_CONFIG_DIR"] = value
     folder = os.path.dirname(claude)
-    if os.path.isfile(os.path.join(folder, "node")):  # an npm install under nvm needs its node
+    if folder and os.path.isfile(os.path.join(folder, "node")):  # an npm install under nvm needs its node
         env["PATH"] = os.pathsep.join([folder, env.get("PATH", "")])
     return env
 

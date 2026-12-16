@@ -289,6 +289,17 @@ class LoginTests(Home):
                 check()
                 self.assertEqual(self.calls_made()[-1]["path"], f"{self.bin}:{yours}")
 
+    def test_a_claude_by_name_alone_gets_no_node_folder(self):
+        # (no folder to look in: never the helper's own working folder, nor an empty PATH entry first)
+        profile, _ = accounts.find_profile(self.home, [], ".claude-work")
+        work = Path(self.tmp.name) / "work"
+        write(work / "node", "#!/bin/sh\n")
+        (work / "node").chmod(0o755)
+        cwd = os.getcwd()
+        os.chdir(str(work))
+        self.addCleanup(os.chdir, cwd)
+        self.assertEqual(accounts.claude_env(profile, self.home, "claude")["PATH"], os.environ["PATH"])
+
     def test_logout(self):
         ok, message = accounts.logout(self.home, [], ".claude-work")
         self.assertTrue(ok, message)
