@@ -1239,8 +1239,10 @@ test("an agent's chat put aside: held while it asks the same, let go at its next
 // The core's own notices with no window (service/agentNotices.ts) go by the chats' marks as the window's do: Notify me
 // off, Mark as done and Snooze, as the window had them as it closed (agentNoticeMarks). Four agent chats: one with
 // Notify me off begins to wait, one marked done and one snoozed while they wait, and one that begins to wait. The
-// window tells of the last alone; the core, taking over all four as they wait, tells of that one alone too
-test("Notify me off, Mark as done and Snooze: the core's notices with no window tell what the window's do", async () => {
+// window tells of the last alone; the core, taking over all four as they wait, tells of that one alone too. (The
+// window's clock: NOW, as the snooze's, so it holds whatever the day)
+test("Notify me off, Mark as done and Snooze: the core's notices with no window tell what the window's do", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const { fake, editor } = setup();
   const told: Changes[] = [];
   const notifier = { handle: (c: Changes) => void told.push(c), isLeader: () => true, settle() {} } as unknown as Notifier;
