@@ -161,6 +161,20 @@ export function stepLines(t: AcpToolCall, cwd: string): string[] {
   return lines;
 }
 
+// An ask's change: its first ASK_DIFF_LINES lines, each ASK_LINE_CHARS at most (Claude's ask is cut at the same 400:
+// talpy_den.py DIFF_LINES; the chat's lines at pane.py's DIFF_LINE_CHARS), then how many more
+export const ASK_DIFF_LINES = 400, ASK_LINE_CHARS = 500;
+
+/** A step's changes as an ask about it shows them (stepLines', cut: an ask goes to every window with every push).
+ * Shared between calls: read only */
+export function askLines(t: AcpToolCall, cwd: string): string[] {
+  const lines = stepLines(t, cwd);
+  if (lines.length <= ASK_DIFF_LINES && lines.every((l) => l.length <= ASK_LINE_CHARS)) return lines;
+  const shown = lines.slice(0, ASK_DIFF_LINES).map((l) => (l.length > ASK_LINE_CHARS ? l.slice(0, ASK_LINE_CHARS) : l));
+  if (lines.length > ASK_DIFF_LINES) shown.push(`… (${lines.length - ASK_DIFF_LINES} more lines)`);
+  return shown;
+}
+
 // A file's name, a note before its lines: its path in the chat's folder (a relative one as it came), a file elsewhere
 // by its own path; "./" first where it would read as a line of the change (taken out, added, alike, a hunk's)
 function fileLine(path: string, cwd: string): string {

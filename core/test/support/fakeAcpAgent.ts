@@ -21,6 +21,7 @@ export interface FakeScenario {
   needsAuth?: boolean; // session/new fails -32000 until authenticate
   authHangs?: boolean; // authenticate never answers
   newDelayMs?: number; // how long session/new takes (whether it's signed in is read as it comes, before)
+  sessionId?: string; // the id session/new answers with (unset: one of its own, distinct between processes)
   // offers auth/status (agentCapabilities.auth.status): this state and these accounts once signed in, else
   // "unauthenticated" and none; sends auth/status_update as authenticate signs it in
   authStatus?: { state: string; accounts?: { label: string; email?: string; name?: string; active?: boolean }[] };
@@ -136,7 +137,7 @@ function main(): void {
       if (scenario.newAsk) record({ answered: await requestAsk(client, requestId, scenario.newAsk) });
       await new Promise((done) => setTimeout(done, scenario.newDelayMs ?? 0));
       if (!was) throw acp.RequestError.authRequired();
-      const sessionId = `fake-session-${process.pid}-${++made}`; // (distinct between processes too)
+      const sessionId = scenario.sessionId ?? `fake-session-${process.pid}-${++made}`; // (distinct between processes too)
       open(sessionId);
       return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[], ...(scenario.modes ? { modes: scenario.modes } : {}) };
     })

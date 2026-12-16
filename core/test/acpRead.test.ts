@@ -13,7 +13,7 @@ import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
 import { addNote, applyUpdate, MAX_LIST, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
-import { toPaneItems } from "../src/agents/acp/items";
+import { ASK_DIFF_LINES, ASK_LINE_CHARS, toPaneItems } from "../src/agents/acp/items";
 import { HERE } from "../src/agents/acp/machine";
 import { AcpRead, acpReadOf, PANE_CAPS, REVIEW_CAPS, TICK_MS } from "../src/agents/acp/read";
 import { permissionOf, sessionOf } from "../src/agents/acp/status";
@@ -383,6 +383,8 @@ test("each cap is pane.py's", () => {
   for (const [name, value] of Object.entries(REVIEW_CAPS)) assert.equal(value, valueIn("talpy_den.py", name), name);
   // (a diff line's characters: written in place there)
   assert.match(readFileSync(join(code, "pane.py"), "utf8"), new RegExp(`shown = \\[l\\[:${DIFF_LINE_CHARS}\\] for l in lines\\[:EDIT_DIFF_LINES\\]\\]`));
+  // (an agent's ask is cut as Claude's: talpy_den.py's DIFF_LINES, each line as the chat's)
+  assert.deepEqual([ASK_DIFF_LINES, ASK_LINE_CHARS], [REVIEW_CAPS.DIFF_LINES, DIFF_LINE_CHARS]);
 });
 
 test("an agent chat's read by its row's key, or found by its id; without the agents' host, why not", () => {

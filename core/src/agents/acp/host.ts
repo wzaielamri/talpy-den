@@ -49,11 +49,11 @@ import type { Picture } from "../../chatDriver";
 import type { Answers } from "../../shared/types";
 import { agentInfo } from "../info";
 import { authActions, authStateOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
-import { addNote, applyUpdate, configOptionsOf, cut, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
+import { addNote, applyUpdate, configOptionsOf, cut, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
-import { stepLines } from "./items";
+import { askLines } from "./items";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
@@ -334,7 +334,7 @@ export class AcpHost implements Disposable {
       }
       const sessionId = objectOf(r)?.sessionId;
       if (this.disposed) return { ok: false, message: GONE };
-      if (typeof sessionId !== "string" || !sessionId || this.chatList.has(chatKeyOf(o.machine, o.agent, sessionId)))
+      if (!isId(sessionId) || !sessionId || this.chatList.has(chatKeyOf(o.machine, o.agent, sessionId)))
         return { ok: false, message: `${name} didn't start a chat.` };
       const now = this.now();
       const chat = (made = this.newChat(o.machine, o.agent, sessionId, o.cwd, o.launch, env, now));
@@ -1190,7 +1190,8 @@ export class AcpHost implements Disposable {
     if (this.disposed || typeof n?.sessionId !== "string" || !n.update) return;
     const chat = this.chatList.get(chatKeyOf(proc.machine, proc.agent, n.sessionId));
     if (!chat) {
-      // (a session no chat has yet: kept till its chat comes, a few)
+      // (a session no chat has yet: kept till its chat comes, a few; one whose id is longer than an id never has one)
+      if (!isId(n.sessionId)) return;
       let early = proc.early.get(n.sessionId);
       if (!early) {
         if (proc.early.size >= EARLY_SESSIONS) return;
@@ -1211,7 +1212,7 @@ export class AcpHost implements Disposable {
     if (!chat) return Promise.resolve(cancelled);
     const now = this.now();
     const call = objectOf(r.toolCall);
-    const toolCallId = typeof call?.toolCallId === "string" ? call.toolCallId : null;
+    const toolCallId = isId(call?.toolCallId) ? call.toolCallId : null;
     // (the step it asks about, as the ask has it, into the chat: one the agent didn't send before shows there too)
     if (toolCallId) applyUpdate(chat.state, { ...(call as acp.ToolCallUpdate), sessionUpdate: "tool_call_update" }, now);
     const step = toolCallId ? chat.state.tools.get(toolCallId) : undefined;
@@ -1223,7 +1224,7 @@ export class AcpHost implements Disposable {
       title: cut(step?.title ?? (typeof call?.title === "string" ? call.title : ""), LINE_CHARS),
       kind: step?.kind ?? null,
       options: optionsOf(r.options),
-      diff: step ? stepLines(step, chat.state.cwd) : [],
+      diff: step ? askLines(step, chat.state.cwd) : [],
       command: typeof input?.command === "string" ? cut(input.command) : "",
       at: now,
     };
@@ -1248,7 +1249,7 @@ export class AcpHost implements Disposable {
     const base = {
       id: randomUUID(),
       chatKey: chat.key,
-      toolCallId: typeof request.toolCallId === "string" ? request.toolCallId : null,
+      toolCallId: isId(request.toolCallId) ? request.toolCallId : null,
       title: cut(typeof request.message === "string" ? request.message : "", LINE_CHARS),
       kind: null,
       diff: [],
@@ -1456,39 +1457,35 @@ function stopOf(r: unknown): acp.StopReason {
   return typeof stop === "string" && STOP_REASONS.has(stop) ? (stop as acp.StopReason) : "end_turn";
 }
 
-// A session/new, load, resume or set_config_option answer's modes and config options into the chat
+// A session/new, load, resume or set_config_option answer's modes and config options into the chat (the SDK doesn't
+// check them: read defensively, a mode whose id is longer than an id left out)
 function setUp(s: AcpChatState, r: unknown): void {
   const answer = objectOf(r);
   const modes = objectOf(answer?.modes);
   if (modes) {
-    if (typeof modes.currentModeId === "string") s.mode = modes.currentModeId;
+    if (isId(modes.currentModeId)) s.mode = modes.currentModeId;
     if (Array.isArray(modes.availableModes))
       s.modes = modes.availableModes.slice(0, MAX_LIST).flatMap((m: unknown) => {
         const mode = objectOf(m);
-        return typeof mode?.id === "string" ? [{ id: mode.id, name: cut(typeof mode.name === "string" ? mode.name : mode.id, LINE_CHARS) }] : [];
+        return isId(mode?.id) ? [{ id: mode.id, name: cut(typeof mode.name === "string" ? mode.name : mode.id, LINE_CHARS) }] : [];
       });
   }
-  if (Array.isArray(answer?.configOptions)) {
-    try {
-      s.config = configOptionsOf(answer.configOptions as acp.SessionConfigOption[]);
-    } catch {
-      // (not options as ACP has them: those kept)
-    }
-  }
+  if (Array.isArray(answer?.configOptions)) s.config = configOptionsOf(answer.configOptions);
 }
 
 function optionsOf(list: unknown): AcpAskOption[] {
   const kinds: readonly string[] = ["allow_once", "allow_always", "reject_once", "reject_always"];
   return (Array.isArray(list) ? list : []).slice(0, MAX_LIST).flatMap((o: unknown) => {
     const option = objectOf(o);
-    if (typeof option?.optionId !== "string" || typeof option.name !== "string" || !kinds.includes(option.kind)) return [];
+    if (!isId(option?.optionId) || typeof option.name !== "string" || !kinds.includes(option.kind)) return [];
     return [{ id: option.optionId, label: cut(option.name, LINE_CHARS), kind: option.kind as AcpAskOption["kind"] }];
   });
 }
 
 function listedOf(v: unknown): { sessionId: string; cwd: string; title: string | null; updatedAt: number | null } | null {
   const s = objectOf(v);
-  if (typeof s?.sessionId !== "string" || !s.sessionId || typeof s.cwd !== "string") return null;
+  // (an id longer than one, or a path longer than a path, never names a chat Talpy Den can open)
+  if (!isId(s?.sessionId) || !s.sessionId || typeof s.cwd !== "string" || s.cwd.length > LINE_CHARS) return null;
   const at = typeof s.updatedAt === "string" ? Date.parse(s.updatedAt) : NaN;
   return { sessionId: s.sessionId, cwd: s.cwd, title: typeof s.title === "string" && s.title ? cut(s.title, LINE_CHARS) : null, updatedAt: Number.isFinite(at) ? at : null };
 }

@@ -8,13 +8,17 @@ import type * as acp from "@agentclientprotocol/sdk";
 import {
   addNote,
   applyUpdate,
+  COMMANDS_CHARS,
+  configOptionsOf,
   differing,
+  ID_CHARS,
   KIND_CHARS,
   LINE_CHARS,
   MAX_ENTRIES,
   MAX_LIST,
   MAX_TEXT,
   newChatState,
+  OPTIONS_CHARS,
   STEP_DIFF_CHARS,
   turnEnded,
   turnStarted,
@@ -444,10 +448,12 @@ test("bounds: names, paths, kinds and lists are cut too", () => {
   );
   assert.equal(s.plan.length, MAX_LIST);
   assert.equal(s.plan[0].content.length, LINE_CHARS);
-  assert.equal(s.commands.length, MAX_LIST);
+  // (the commands' words together within COMMANDS_CHARS: as many whole ones as fit)
+  assert.equal(s.commands.length, Math.floor(COMMANDS_CHARS / (3 * LINE_CHARS)));
   assert.deepEqual([s.commands[0].name.length, s.commands[0].description.length, s.commands[0].hint!.length], [LINE_CHARS, LINE_CHARS, LINE_CHARS]);
   const o = s.config[0];
-  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [LINE_CHARS, KIND_CHARS, MAX_LIST]);
+  // (the options' words together within OPTIONS_CHARS: as many choices as fit after the option's own)
+  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [LINE_CHARS, KIND_CHARS, Math.floor((OPTIONS_CHARS - 5 - LINE_CHARS - KIND_CHARS) / (2 * LINE_CHARS + 3))]);
   assert.deepEqual([o.options![0].value, o.options![0].name.length, o.options![0].description!.length], ["m0", LINE_CHARS, LINE_CHARS]);
   const t = s.tools.get("t")!;
   assert.equal(t.kind.length, KIND_CHARS);
@@ -456,6 +462,75 @@ test("bounds: names, paths, kinds and lists are cut too", () => {
   assert.equal(t.diffs.length, MAX_LIST);
   assert.equal(t.moreDiffs, 50); // (the files past it counted, not kept)
   assert.ok(t.diffs[0].path.length === LINE_CHARS && t.diffs[0].path.endsWith("… (cut)"));
+});
+
+// An id of the agent's goes back to it as it came, so one longer than ID_CHARS can't be cut: it's left out, with what it
+// names (a 10 MB id never reaches a row, a push or the records file)
+test("bounds: an id longer than ID_CHARS is left out with what it names: a mode, a step, a setting, a choice", () => {
+  const long = "i".repeat(ID_CHARS + 1), longest = "i".repeat(ID_CHARS);
+  const s = apply(
+    fresh(),
+    { sessionUpdate: "current_mode_update", currentModeId: "plan" },
+    { sessionUpdate: "current_mode_update", currentModeId: long },
+    { sessionUpdate: "tool_call", toolCallId: long, title: "Read" },
+    { sessionUpdate: "tool_call", toolCallId: longest, title: "Write" },
+    {
+      sessionUpdate: "config_option_update",
+      configOptions: [
+        { type: "boolean", id: long, name: "Web", currentValue: true },
+        { type: "select", id: "model", name: "Model", currentValue: "a", options: [{ value: "a", name: "A" }, { value: long, name: "Long" }] },
+        { type: "select", id: "mode", name: "Mode", currentValue: long, options: [{ value: long, name: "Long" }] },
+      ],
+    },
+  );
+  assert.equal(s.mode, "plan");
+  assert.deepEqual([...s.tools.keys()], [longest]);
+  assert.deepEqual(s.config, [{ id: "model", name: "Model", type: "select", value: "a", options: [{ value: "a", name: "A" }] }]);
+});
+
+// The answers to the client's own requests (session/new, load, resume, set_config_option) aren't checked by the SDK: an
+// option whose id, value or choices aren't of their type is left out, never passed on to the page
+test("config options of the wrong shape are left out: an id, a value or a choice's value of another type", () => {
+  const options = configOptionsOf([
+    { type: "boolean", id: 7, name: "Numbered", currentValue: true },
+    { type: "boolean", id: "web", name: "Web", currentValue: "yes" },
+    { type: "select", id: "model", name: "Model", currentValue: { pick: "a" }, options: [{ value: "a", name: "A" }] },
+    { type: "select", id: "effort", name: "Effort", currentValue: "low", options: [{ value: "low", name: "Low" }, { value: 2, name: "Two" }] },
+    { type: "select", id: "grouped", name: "Grouped", currentValue: "x", options: [{ group: "g", name: "G", options: [{ value: "x", name: "X" }, { value: null }] }] },
+    { type: "select", id: "plain", name: "Plain", currentValue: "p", options: "p" },
+    { type: "select", id: 5, name: "Five", currentValue: "p", options: [] },
+    { type: "boolean", id: "nameless", currentValue: true },
+    null,
+    "model",
+    { type: "boolean", id: "ok", name: "Fine", currentValue: false },
+    { type: "select", id: "kept", name: "Kept", currentValue: "b", options: [{ value: "b" }, { value: "c", name: "C", description: 3 }] },
+  ]);
+  assert.deepEqual(options, [
+    { id: "ok", name: "Fine", type: "boolean", value: false },
+    { id: "kept", name: "Kept", type: "select", value: "b", options: [{ value: "b", name: "b" }, { value: "c", name: "C" }] },
+  ]);
+  assert.deepEqual([configOptionsOf(undefined), configOptionsOf(null), configOptionsOf({ id: "x" })], [[], [], []]);
+});
+
+// The config options are sent again with every change of them, and the commands with the chat: each list's words are
+// bounded together, past MAX_LIST's count. A select over the budget keeps its value's choice, so its value still reads
+test("bounds: the config options within OPTIONS_CHARS together, a select keeping its value's choice; the commands within COMMANDS_CHARS", () => {
+  const name = "n".repeat(1000);
+  const many = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+  const options = configOptionsOf([
+    { type: "select", id: "model", name: "Model", currentValue: "m199", options: many(200, (i) => ({ value: `m${i}`, name, description: name })) },
+    ...many(150, (i) => ({ type: "select", id: `o${i}`, name, currentValue: "a", options: [{ value: "a", name }] })),
+  ]);
+  const size = (o: ReturnType<typeof configOptionsOf>[number]) =>
+    o.id.length + o.name.length + (o.category?.length ?? 0) + (o.options ?? []).reduce((n, c) => n + c.value.length + c.name.length + (c.description?.length ?? 0), 0);
+  const model = options[0];
+  assert.equal(model.options!.at(-1)!.value, "m199", "its value's choice kept");
+  assert.ok(model.options!.length < 200 && options.length === 1, "no room left for more");
+  assert.ok(options.reduce((n, o) => n + size(o), 0) <= OPTIONS_CHARS);
+  const fewer = configOptionsOf(many(150, (i) => ({ type: "select", id: `o${i}`, name, currentValue: "a", options: [{ value: "a", name }] })));
+  assert.ok(fewer.length < 150 && fewer.reduce((n, o) => n + size(o), 0) <= OPTIONS_CHARS);
+  const s = apply(fresh(), { sessionUpdate: "available_commands_update", availableCommands: many(150, (i) => ({ name: `c${i}`, description: name })) as acp.AvailableCommand[] });
+  assert.ok(s.commands.length < 150 && s.commands.reduce((n, c) => n + c.name.length + c.description.length, 0) <= COMMANDS_CHARS);
 });
 
 test("bounds: a step's changes keep to STEP_DIFF_CHARS together; past it, only their paths", () => {

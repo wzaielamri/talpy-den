@@ -14,7 +14,9 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
+import { ID_CHARS, LINE_CHARS } from "../src/agents/acp/chat";
 import { AcpHost, processKeyOf, recordsLine, type HostEvent } from "../src/agents/acp/host";
+import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
@@ -217,6 +219,73 @@ test("an ask about a step: its title, kind, change and command from the step", a
   assert.equal(ask.command, "");
   h.answer(ask.id, "allow");
   await until(() => stateOf(h, key) === "idle");
+});
+
+// An ask goes to every window with every push, and through the page's diff: its change is cut as Claude's ask is, at
+// ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more (the step's own item keeps the chat's caps)
+test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more", async () => {
+  const newText = Array.from({ length: 1000 }, (_, i) => (i === 0 ? "x".repeat(2000) : `line ${i}`)).join("\n") + "\n";
+  const w = scenario({
+    turns: [[
+      { tool: { id: "t1", title: "Write big.txt", kind: "edit", status: "pending", diff: { path: join(root, "big.txt"), newText } } },
+      { ask: { toolCallId: "t1", options: [ALLOW, REJECT] } },
+    ]],
+  });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => asksOf(events).length === 1);
+  const [ask] = asksOf(events);
+  assert.equal(ask.diff.length, ASK_DIFF_LINES + 1);
+  assert.equal(ask.diff.at(-1), `… (${1001 - ASK_DIFF_LINES} more lines)`); // (a hunk's head and the 1000 lines added)
+  assert.ok(ask.diff.every((l) => l.length <= ASK_LINE_CHARS), "each line cut");
+  assert.equal(ask.diff[1], `+${"x".repeat(ASK_LINE_CHARS - 1)}`);
+  h.answer(ask.id, "allow");
+  await until(() => stateOf(h, key) === "idle");
+});
+
+// An agent's ids go into row keys, pushes and the records file, and back to the agent: one longer than ID_CHARS is
+// left out, with what it names (a session no chat is made for, an ask's choice, a step's id on an ask, a listed chat)
+test("an agent's ids longer than ID_CHARS are left out: no chat for such a session, no such choice or step, no such listed chat", async () => {
+  const long = "s".repeat(ID_CHARS + 1);
+  const { h, events } = hostOf();
+  const refused = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(scenario({ sessionId: long, turns: [[]] })) });
+  assert.deepEqual(refused, { ok: false, message: "Gemini CLI didn't start a chat." });
+  assert.deepEqual(h.chats(), []);
+  const w = scenario({
+    turns: [[
+      { tool: { id: long, title: "Run it", kind: "execute", status: "pending" } },
+      { ask: { toolCallId: long, options: [ALLOW, { optionId: long, name: "Long", kind: "allow_always" }, REJECT] } },
+    ]],
+  });
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => asksOf(events).length === 1);
+  const [ask] = asksOf(events);
+  assert.deepEqual([ask.toolCallId, ask.options.map((o) => o.id), [...chatOf(h, key).state.tools.keys()]], [null, ["allow", "reject"], []]);
+  h.answer(ask.id, "allow");
+  await until(() => stateOf(h, key) === "idle");
+  const list = [{ sessionId: long, cwd: "/work" }, { sessionId: "a1", cwd: `/${"d".repeat(LINE_CHARS)}` }, { sessionId: "a2", cwd: "/work" }];
+  assert.deepEqual((await h.listSessions(HERE, GEMINI, launchOf(scenario({ list, turns: [[]] })))).map((s) => s.sessionId), ["a2"]);
+});
+
+// The answers to session/new (and load, resume, set_config_option) aren't checked by the SDK: their config options and
+// modes of the wrong shape are left out, the rest kept
+test("a session/new answer's config options and modes of the wrong shape are left out, the rest kept", async () => {
+  const configOptions = [
+    { id: 1, name: "One", type: "boolean", currentValue: true },
+    { id: "model", name: "Model", type: "select", currentValue: { v: "fast" }, options: [{ value: "fast", name: "Fast" }] },
+    { id: "effort", name: "Effort", type: "select", currentValue: "low", options: [{ value: "low", name: "Low" }, { value: 3, name: "High" }] },
+    { id: "web", name: "Web", type: "boolean", currentValue: "on" },
+    { id: "speed", name: "Speed", type: "select", currentValue: "fast", options: [{ value: "fast", name: "Fast" }, { value: "slow", name: "Slow" }] },
+  ];
+  const modes = { currentModeId: "s".repeat(ID_CHARS + 1), availableModes: [{ id: "ask", name: "Ask" }, { id: "x".repeat(ID_CHARS + 1), name: "Long" }, { id: 5, name: "Five" }] };
+  const w = scenario({ configOptions, modes: modes as FakeScenario["modes"], turns: [[]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const st = chatOf(h, key).state;
+  assert.deepEqual(st.config, [{ id: "speed", name: "Speed", type: "select", value: "fast", options: [{ value: "fast", name: "Fast" }, { value: "slow", name: "Slow" }] }]);
+  assert.deepEqual([st.mode, st.modes], [null, [{ id: "ask", name: "Ask" }]]);
 });
 
 test("Stop during an ask: the ask is answered cancelled, then session/cancel; the turn ends Stopped.", async () => {
