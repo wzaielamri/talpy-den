@@ -33,7 +33,7 @@ import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/ut
 import { Code, Listing, ToolDetail } from "../webview/components/CodeView";
 import { askTitleOf, AskWords } from "../webview/components/AskBox";
 import { toolCallOf } from "../webview/chat/ItemRow";
-import { FRAMES_MAX } from "../webview/util/escapes";
+import { FRAMES_MAX, unseenAt } from "../webview/util/escapes";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
 
@@ -733,8 +733,11 @@ test("a line of code: an emoji's, Persian's or Hindi's joiner and a mark in righ
     // (a neighbour that is itself hidden, or a control, isn't a letter it joins: framed)
     ["\u00e9\u200f\u202e\u2066\u200f\u00e9", ["\\u200f", "\\u202e", "\\u2066", "\\u200f"]], ["\u0628\u200d\u200b\u062a", ["\\u200d", "\\u200b"]],
     ["\u0628\u200c\u0085\u062a", ["\\u200c", "\\x85"]],
+    // (a space of any kind isn't a letter either: a mark between two no-break spaces would turn "-1" into "1-")
+    ["x =\u00a0\u200f\u00a0-1", ["\\u200f"]], ["\u0628\u3000\u200d\u202f\u062a", ["\\u200d"]],
   ];
   for (const [line, escs] of framed) assert.deepEqual(framesIn(view(Code({ text: line, lang: "ts", state: {} }))), escs, JSON.stringify(line));
+  assert.deepEqual([unseenAt("x =\u00a0\u200f\u00a0-1"), unseenAt("x = \u200f -1")], [[4], [4]]);
 });
 
 // A changed word's mark that would begin or end inside a character of two code units (a tag character, U+E0041) takes

@@ -4,8 +4,8 @@
 // them: an inline-block (.cv-unseen), a bidi paragraph of its own, so the character reorders nothing around it. The
 // character stays in the frame after its escape (CSS ::before, never copied), so text copied is as it was, but isn't
 // drawn (.cv-raw: a control would show as a box beside its escape). Left as they are: a tab, a line break, \r (a CRLF
-// file's line end); a joiner or direction mark (ZWJ, ZWNJ, LRM, RLM) between two letters past ASCII, which an emoji's
-// sequence, Persian, an Indic conjunct or right-to-left prose need (VS Code's own rule for them). A text dense with them
+// file's line end); a joiner or direction mark (ZWJ, ZWNJ, LRM, RLM) between two visible letters past ASCII, which an
+// emoji's sequence, Persian, an Indic conjunct or right-to-left prose need (VS Code's own rule for them). A text dense with them
 // frames FRAMES_MAX and writes the rest's escapes in its text, so it's drawn at once (an agent's reply can be made so)
 
 import type { ComponentChildren } from "preact";
@@ -15,6 +15,7 @@ const LAYOUT = new Set(["\t", "\n", "\r"]);
 const JOINERS = new Set(["\u200c", "\u200d", "\u200e", "\u200f"]);
 const EACH = new RegExp(UNSEEN_CHARS.source, "gu");
 const ONE = new RegExp(`^(?:${UNSEEN_CHARS.source})$`, "u");
+const SPACE = /\s/u;
 export const FRAMES_MAX = 200;
 
 // The frames a text has left to draw (a code block's, shared by its lines and runs)
@@ -23,13 +24,15 @@ export function frameBudget(): FrameBudget {
   return { left: FRAMES_MAX };
 }
 
-// Whether the character before (back) or at i is a letter past ASCII: not ASCII, not one of what's framed or left as
-// layout (a joiner between two hidden characters joins nothing)
+// Whether the character before (back) or at i is a visible letter past ASCII: not ASCII, not a space of any kind, not
+// one of what's framed or left as layout (a joiner between two hidden characters or spaces joins nothing)
 function letterAt(text: string, i: number, back: boolean): boolean {
   if (i < 0 || i >= text.length) return false;
   const second = back && i > 0 && (text.charCodeAt(i) & 0xfc00) === 0xdc00 && (text.charCodeAt(i - 1) & 0xfc00) === 0xd800;
   const code = text.codePointAt(second ? i - 1 : i)!;
-  return code > 0x7f && !ONE.test(String.fromCodePoint(code));
+  if (code <= 0x7f) return false;
+  const c = String.fromCodePoint(code);
+  return !SPACE.test(c) && !ONE.test(c);
 }
 
 // Where text has what's to be framed: their indices, in order (one pass over it; most text has none: [])
