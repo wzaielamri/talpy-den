@@ -4683,6 +4683,15 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   text-align: center;
 }
 
+/* Another agent's chat that's closed: the line, its Reopen beside it */
+.pane-closed {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
 /* One item: a gutter with its dot or ›, then what it says */
 .pane-item {
   display: flex;

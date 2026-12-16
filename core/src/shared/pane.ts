@@ -199,6 +199,9 @@ export interface Conversation {
   // whether it closed (its conversation as it was then). Not asks and ended: those are how a Claude turn ended
   permissions?: PermissionAsk[];
   closed?: boolean;
+  // (another agent's chat its host hasn't had since Talpy Den started, ok false) it's closed: its page says so, with its
+  // title (name, when Talpy Den knows it) and a Reopen ({type: "reopen"}) that opens it as Recent chats does
+  reopen?: boolean;
 }
 
 // One of another coding agent's chat settings (ACP's session config options): a list to pick from (its model, its
@@ -587,6 +590,7 @@ export type PaneMessage =
   | { type: "commit"; message: string }
   | { type: "reviewed"; on: boolean }
   | { type: "openWindow" }
+  | { type: "reopen" } // Reopen, on another agent's chat that's closed (Conversation.reopen): opened as Recent chats opens it
   | { type: "handoff"; text: string } // Continue in a new chat: a new chat in its folder, the handoff note in its box
   | { type: "stop" } // Stop on its working line: what Claude does now (stopOf)
   | { type: "remoteControl"; on: boolean } // Remote Control on or off (a background chat's)

@@ -2153,12 +2153,57 @@ test("a Copilot CLI chat VS Code started, opened while VS Code runs: a dialog as
   }
 });
 
-// A restore (the page asking again for a tile it keeps) opens nothing: only your own open does
-test("an agent's chat in a kept tile asked for again: not opened for that", async () => {
-  const { got, panes, launches } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] });
+// A restore (the page asking again for a tile it keeps) opens nothing: only your own open does. Its page says the chat
+// is closed (never that it's gone), with its title as Talpy Den knows it, and its Reopen opens it as Recent chats does
+test("an agent's chat in a kept tile asked for again: not opened for that; said closed, and Reopen opens it", async () => {
+  const { got, surfaces, panes, launches, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] },
+                                                                      { [chatIdOf("older-1")]: { sessionId: "older-1", cwd: acpRoot, title: "Fix the tests" } });
   try {
     panes.open(recentAgentChat("older-1"), "chat", true, true);
     await tick();
+    assert.deepEqual([launches, got()], [[], []]);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation() !== undefined, 15000);
+    assert.deepEqual(conversation(), { ok: false, reopen: true, message: "This chat is closed.", name: "Fix the tests" });
+    assert.deepEqual([launches, got()], [[], []], "still nothing opened");
+    surfaces.opened[0].say({ type: "reopen" });
+    await until(() => conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(conversation().items.map((i: PaneItem) => i.text), ["Fix the tests", "Fixed them."]);
+    assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), ["older-1"]);
+    assert.deepEqual(surfaces.opened[0].of("result"), [], "nothing to say under its box");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// A message to an agent's chat in a kept tile reopens it first (its history replayed), then goes to it
+test("an agent's chat in a kept tile: a message reopens it, then goes", async () => {
+  const { got, surfaces, panes, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[{ say: "Done." }]] },
+                                                             { [chatIdOf("older-1")]: { sessionId: "older-1", cwd: acpRoot, title: "Fix the tests" } });
+  try {
+    panes.open(recentAgentChat("older-1"), "chat", true, true);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation()?.reopen === true, 15000);
+    surfaces.opened[0].say({ type: "send", text: "And the docs", how: "enter", afterTurn: false, id: 1 });
+    await until(() => conversation()?.items?.some((i: PaneItem) => i.text === "Done.") === true, 15000);
+    assert.deepEqual(got().filter((m) => m.method === "session/load" || m.method === "session/prompt").map((m) => [m.method, m.params.sessionId]),
+                     [["session/load", "older-1"], ["session/prompt", "older-1"]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
+// Reopen on a chat Talpy Den has no record of (nor its agent listed, nor its row names): nothing opened, why under its box
+test("Reopen on an agent's chat Talpy Den doesn't know: nothing opened, said why", async () => {
+  const { got, surfaces, panes, launches, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] });
+  try {
+    panes.open({ key: "x0", sessionId: "x0", chatId: "x0", profileDir: GEMINI_ID, name: "Unknown", kind: "chat" }, "chat", true, true);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation() !== undefined, 15000);
+    assert.deepEqual(conversation(), { ok: false, reopen: true, message: "This chat is closed." }, "no title known");
+    surfaces.opened[0].say({ type: "reopen" });
+    await until(() => surfaces.opened[0].of("result").length > 0, 15000);
+    assert.deepEqual(surfaces.opened[0].of("result").map((r) => [r.kind, r.ok, r.message]), [["reopen", false, "Talpy Den has no record of this chat."]]);
     assert.deepEqual([launches, got()], [[], []]);
   } finally {
     panes.dispose();

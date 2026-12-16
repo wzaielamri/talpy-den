@@ -255,7 +255,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       // its session's too: agentChatOf)
       const agents = acp ? this.agents?.() : undefined;
       const chatKey = agents ? this.agentChatOf({ key: pane.chatKey, host: pane.host, profileDir: pane.profileDir, chatId: pane.chatIdNow }, agents)?.key : undefined;
-      read = acp ? acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey }) : new ChatRead(pane.host, pane.chatIdNow, {
+      // (its title as Talpy Den knows it: what its page says while the host hasn't the chat, looked up only then)
+      const title = () => this.dash.agentChatOf(pane.host, pane.profileDir as AcpAgentId, pane.chatIdNow)?.title ?? null;
+      read = acp ? acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey, title }) : new ChatRead(pane.host, pane.chatIdNow, {
         backend: this.backend, dash: this.dash, suggest: () => suggests(this.host), configDirArgs: () => this.settings.configDirArgs(),
       });
       this.reads.set(key, read);
@@ -307,6 +309,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     void opening.then(() => this.agentOpens.get(known.key) === opening && this.agentOpens.delete(known.key));
     this.reads.get(paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId))?.opening?.(opening);
     return opening;
+  }
+
+  // Reopen on another agent's chat its page says is closed (a kept tile's, a window's restored): opened as Recent chats
+  // opens it (agentOpen; its page says what came of it). None: under way, or open already; else why it can't be
+  reopenAgentChat(chat: ChatRef): { ok: boolean; message: string } | null {
+    const host = this.agents?.();
+    if (!host) return { ok: false, message: "Coding agents aren't available here." };
+    if (!this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host)) return { ok: false, message: "Talpy Den has no record of this chat." };
+    this.agentOpen(chat);
+    return null;
   }
 
   // (agentOpen's: how its agent starts there, as it last did, else as a new chat with it would)
@@ -2092,6 +2104,12 @@ class Pane implements Disposable, ReadPlace {
         else if (typeof m.agentId === "string" && AGENT_ID.test(m.agentId) && typeof m.text === "string")   // (answered by its id: the page's for that agent)
           this.result("agentRelay", await this.relay(m.agentId, m.text), typeof m.id === "number" ? m.id : undefined);
         break;
+      case "reopen": {
+        // (another agent's chat its page says is closed: opened, its page told as it opens; why not, under its box)
+        const r = this.agentChat && !this.fresh ? this.owner.reopenAgentChat(this.chat) : null;
+        if (r) this.result("reopen", r);
+        break;
+      }
       case "openWindow":
         // (a background chat's: a terminal on it, claude attach, also where its window is this tab)
         if (!this.fresh) await actions.open(this.chat, true);

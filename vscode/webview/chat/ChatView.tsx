@@ -836,6 +836,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [loadMissing, setLoadMissing] = useState(false); // (no transcript: it hasn't started yet, or it's gone: a note, not an error)
+  // (another agent's chat that's closed, Conversation.reopen: its title, if known, and its Reopen, pressed till the
+  // chat comes or says why not)
+  const [loadClosed, setLoadClosed] = useState<{ name: string } | null>(null);
+  const [reopening, setReopening] = useState(false);
   // (where its page was, VS Code's: a chat moved to the side bar or a tab, or its tab into another window, loads its page
   // anew: it starts with its box, its tab and, once the conversation is drawn, its place as they were. top: undefined once
   // used)
@@ -1622,9 +1626,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       else if (m.type === "conversation") {
         const a: Conversation = m.answer;
+        setReopening(false);
         if (!a.ok) {
           setLoadError(a.message || "Can't read this chat");
           setLoadMissing(!!a.missing);
+          setLoadClosed(a.reopen ? { name: a.name ?? "" } : null);
           setGoing("");   // (a read further back for a bookmark: it didn't)
           if (findReaching.current) {   // (nor Find a Chat's)
             findReaching.current = "";
@@ -1662,6 +1668,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             }
           }
           setLoadError("");
+          setLoadClosed(null);
           setTurn({ ended: a.ended ?? null, over: !!a.over, asks: a.asks ?? null, predicted: a.predicted ?? null });
           setSoFar({ context: a.context ?? null, turn: a.turn ?? null, shells: Array.isArray(a.shells) ? a.shells : [] });
           setClaudeRecap(a.recap ?? null);
@@ -1712,6 +1719,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                                     note: m.message || !m.ok ? { ok: !!m.ok, text: m.message || "That didn't go", ...(m.ok && m.how === "later" ? { waits: true } : {}) } : null }));
           return;
         }
+        if (m.kind === "reopen") setReopening(false);   // (Reopen that couldn't: why, under the box)
         if (m.kind === "remoteControl") {
           // (on or off: its row says so at the next look; why not, under the box)
           setRcAsking(false);
@@ -3865,7 +3873,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 Show earlier
               </button>
             ) : null}
-            {(!loaded || loadError) && !gone ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
+            {(!loaded || loadError) && !gone && !(loadError && loadClosed) ? <div class={`muted center${loadError && !loadMissing ? " bad" : ""}`}>{loadError || "Reading the chat…"}</div> : null}
+            {loadError && loadClosed ? (
+              // (another agent's chat that's closed: its Reopen opens it as Recent chats does; a message reopens it too)
+              <div class="muted pane-closed">
+                <span>{loadClosed.name ? `The chat “${loadClosed.name}” is closed.` : loadError}</span>
+                <button type="button" class="btn secondary small" disabled={reopening} title="Reopen this chat in Talpy Chat. Sending a message reopens it too."
+                  onClick={() => { setReopening(true); post({ type: "reopen" }); }}>
+                  {reopening ? "Reopening…" : "Reopen"}
+                </button>
+              </div>
+            ) : null}
             {chat?.fresh && !shownItems.length ? (
               <div class="muted center pane-new">
                 {chat.fresh.plan ? `A new chat on ${chat.fresh.account} in ${chat.fresh.folder}, to carry out “${chat.fresh.plan}”.`

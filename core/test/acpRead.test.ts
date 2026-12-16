@@ -318,7 +318,7 @@ test("the host is told the chat shows while a place has it, till the last one le
   assert.equal(fake.released, 2);
 });
 
-test("a chat that closed keeps its conversation, closed, with nothing asked; one the host never had: missing", async () => {
+test("a chat that closed keeps its conversation, closed, with nothing asked; one the host never had: closed, to reopen", async () => {
   const ask: AcpAsk = { id: "ask-1", chatKey: "", toolCallId: null, title: "Go?", kind: null, diff: [], command: "", at: T0, options: [] };
   const { fake, view, read } = setup(viewOf((s) => turnStarted(s, "hello", T0 + 1), "s-1", [ask]));
   const place = new Place();
@@ -333,8 +333,14 @@ test("a chat that closed keeps its conversation, closed, with nothing asked; one
   const none = new AcpRead(fake.host, "acp||acp:gemini|nope", DEPS);
   const other = new Place();
   none.join(other);
-  assert.deepEqual(other.last, { ok: false, missing: true, message: "This chat isn't open any more." });
+  assert.deepEqual(other.last, { ok: false, reopen: true, message: "This chat is closed." });
   none.dispose();
+  // (with its title as Talpy Den knows it, as one line)
+  const titled = new AcpRead(fake.host, "acp||acp:gemini|nope", { ...DEPS, title: () => "Fix the build\nand the tests" });
+  const third = new Place();
+  titled.join(third);
+  assert.deepEqual(third.last, { ok: false, reopen: true, message: "This chat is closed.", name: "Fix the build and the tests" });
+  titled.dispose();
 });
 
 // A link an agent asks to open: its chat's page has the whole address under "Opens <host>", the host set off in it (an

@@ -14,6 +14,8 @@
 // - A chat that closed (it left the host's list) keeps its conversation as it was then, closed, with nothing asked.
 // - A chat being opened again (Recent chats: chatPanes.ts agentOpen) shows once the host has it (its history replayed
 //   into it as it comes); one that couldn't be opened says why.
+// - One the host hasn't had since Talpy Den started (a kept tile's, a window's restored): said closed, with its title
+//   as Talpy Den knows it, and its Reopen (Conversation.reopen), which opens it as Recent chats does; a message does too.
 // - Its Review tab: the files its finished steps changed (items.ts reviewOf), each cut as pane.py cuts Claude's.
 // The core loads this only as a chat of an agent opens in a pane (chatPanes.ts readFor).
 
@@ -31,7 +33,7 @@ import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
-import { nameOf, permissionOf, shortPath } from "./status";
+import { nameOf, permissionOf, rowText, shortPath } from "./status";
 
 export const TICK_MS = 16; // (an animation frame: what the page draws at most)
 /** pane.py's, by its names (a test reads them there): the items a page gets at first and at most; the items above a
@@ -47,12 +49,14 @@ const { REACH_ABOVE, TEXT_CHARS, DETAIL_CHARS, DETAIL_LINES, EDIT_DIFF_LINES, DI
 const { DIFF_LINES: REVIEW_LINES, DIFF_CHARS: REVIEW_CHARS } = REVIEW_CAPS;
 const TITLE_CHARS = 72; // (a commit message's first line)
 const NOT_OPEN = "This chat isn't open any more.";
+const CLOSED = "This chat is closed.";
 const NO_AGENTS = "Coding agents aren't available here.";
 
 export interface AcpReadDeps {
   agentName: string;
   agentIcon: string | null;
   capabilities: Readonly<Capabilities>;
+  title?: () => string | null; // (the chat's title as Talpy Den knows it, its record's: said while the host hasn't the chat)
 }
 
 // A place's past view: the items around key, and whether the chat has more before and after (chatRead.ts's)
@@ -311,7 +315,10 @@ export class AcpRead implements ChatReader {
   private build(): Conversation {
     const now = this.chatNow();
     if (this.failed !== null && !now?.live) return { ok: false, message: this.failed };
-    if (!now) return { ok: false, missing: true, message: NOT_OPEN };
+    if (!now) {
+      const title = rowText(this.deps.title?.());
+      return { ok: false, reopen: true, message: CLOSED, ...(title ? { name: title } : {}) };
+    }
     const { view: v, live } = now;
     const st = v.state;
     const all = toPaneItems(st, this.deps.agentName);
@@ -383,15 +390,16 @@ export class AcpRead implements ChatReader {
 
 /** The read of an agent's chat a pane shows: the host's chat by its key (its row's, or the one Talpy Den knows the chat
  * by: chatPanes.ts agentChatOf), else found by the pane's chat id (a chat the Recap or a kept tile names by its id),
- * else the key a chat of that id would have; without the agents' host (none in this window), a read that says so */
-export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string }): ChatReader {
+ * else the key a chat of that id would have; title: its title as Talpy Den knows it (its record's). Without the agents'
+ * host (none in this window), a read that says so */
+export function acpReadOf(host: AcpHost | undefined, place: { host: string; profileDir: string; chatIdNow: string; chatKey: string; title?: () => string | null }): ChatReader {
   if (!host) return new NoAgents();
   const agent = place.profileDir as AcpAgentId;
   const key = place.chatKey.startsWith("acp|") ? place.chatKey
     : host.chats().find((c) => c.agent === agent && c.chatId === place.chatIdNow && machineKey(c.machine) === place.host)?.key
       ?? chatKeyOf(machineOf(place.host), agent, place.chatIdNow);
   const info = agentInfo(agent);
-  return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities });
+  return new AcpRead(host, key, { agentName: info.name, agentIcon: info.icon, capabilities: info.capabilities, ...(place.title ? { title: place.title } : {}) });
 }
 
 // A read where there's no agents' host: each place told why there's nothing to show
