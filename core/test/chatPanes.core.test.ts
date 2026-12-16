@@ -2233,12 +2233,50 @@ test("a kept tile's chat known only by its route-safe id at first: its agent's l
     await until(() => conversation()?.reopen === true, 15000);
     assert.deepEqual(conversation(), { ok: false, reopen: true, message: "This chat is closed." });
     known[id] = { sessionId, cwd: acpRoot, title: "Late" }; // (its agent's list came)
+    const before = surfaces.opened[0].of("conversation").length;
     surfaces.opened[0].say({ type: "reopen" });
     await until(() => conversation()?.items?.length === 2, 15000);
     assert.deepEqual(conversation().items.map((i: PaneItem) => i.text), ["Fix the tests", "Fixed them."]);
     assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), [sessionId]);
+    // (its read made again knew of the open: never said closed meanwhile, the page went on saying it's opening)
+    assert.deepEqual(surfaces.opened[0].of("conversation").slice(before).filter((c) => !c.answer.ok).map((c) => c.answer), [], "closed again meanwhile");
   } finally {
     panes.dispose();
+  }
+});
+
+// Two windows on one core: their Talpy Chat panes (a ChatPanes each) share one agents' host. A tile in one knew its chat
+// only by its route-safe id; the other window opens the chat once its agent listed it; Reopen in the first shows it
+// (its read made again, though nothing opens there), and a message from it shows there
+test("another window opened the chat a kept tile knew only by its route-safe id: its Reopen shows it, a message from it too", async () => {
+  const sessionId = "late/2";
+  const id = chatIdOf(sessionId);
+  const known: Record<string, { sessionId: string; cwd: string; title: string | null }> = {};
+  const a = reopenSetup({ loadSession: true, history: HISTORY, turns: [[{ say: "Done." }]] }, known);
+  const b = setup();
+  Object.assign(b.dash, { agentLaunch: async () => a.launch, agentChatOf: (_machine: string, _agent: string, chatId: string) => known[chatId] ?? null });
+  b.panes.agents = () => a.host;
+  const tile = { key: id, sessionId: id, chatId: id, profileDir: GEMINI_ID, name: "Late", kind: "chat" } as ChatRef;
+  try {
+    a.panes.open(tile, "chat", true, true);
+    a.surfaces.opened[0].say({ type: "ready" });
+    await until(() => a.conversation()?.reopen === true, 15000);
+    known[id] = { sessionId, cwd: acpRoot, title: "Late" }; // (its agent's list came)
+    b.panes.open(tile);
+    b.surfaces.opened[0].say({ type: "ready" });
+    const bShows = (): any => b.surfaces.opened[0]?.of("conversation").at(-1)?.answer;
+    await until(() => bShows()?.items?.length === 2, 15000);
+    assert.equal(a.conversation().reopen, true, "the first window still says closed");
+    a.surfaces.opened[0].say({ type: "reopen" });
+    await until(() => a.conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(a.conversation().items.map((i: PaneItem) => i.text), ["Fix the tests", "Fixed them."]);
+    assert.equal(a.got().filter((m) => m.method === "session/load").length, 1, "opened once, by the other window");
+    a.surfaces.opened[0].say({ type: "send", text: "And the docs", how: "enter", afterTurn: false, id: 1 });
+    await until(() => a.conversation()?.items?.some((i: PaneItem) => i.text === "Done.") === true, 15000);
+    assert.deepEqual(a.conversation().items.slice(-2).map((i: PaneItem) => i.text), ["And the docs", "Done."]);
+  } finally {
+    b.panes.dispose();
+    a.panes.dispose();
   }
 });
 

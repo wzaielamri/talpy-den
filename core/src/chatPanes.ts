@@ -245,25 +245,31 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // A pane's chat's read (its other pane's, if that has one: once for both), the one it had left
   readFor(pane: Pane, was?: ChatReader): ChatReader {
-    const acp = isAcp(pane.profileDir as AgentId);
     const key = paneKeyOf(pane.host, pane.profileDir, pane.chatIdNow);
     let read = this.reads.get(key);
     if (read === was && read) return read;
     if (was) this.leaveRead(pane, was);
     if (!read) {
-      // (another agent's: by the key Talpy Den knows its chat by, one the Recap or a kept tile names by an id that isn't
-      // its session's too: agentChatOf)
-      const agents = acp ? this.agents?.() : undefined;
-      const chatKey = agents ? this.agentChatOf({ key: pane.chatKey, host: pane.host, profileDir: pane.profileDir, chatId: pane.chatIdNow }, agents)?.key : undefined;
-      // (its title as Talpy Den knows it: what its page says while the host hasn't the chat, looked up only then)
-      const title = () => this.dash.agentChatOf(pane.host, pane.profileDir as AcpAgentId, pane.chatIdNow)?.title ?? null;
-      read = acp ? acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey, title }) : new ChatRead(pane.host, pane.chatIdNow, {
-        backend: this.backend, dash: this.dash, suggest: () => suggests(this.host), configDirArgs: () => this.settings.configDirArgs(),
-      });
+      read = this.newRead(pane);
       this.reads.set(key, read);
     }
     read.join(pane);
     return read;
+  }
+
+  // A new read of a pane's chat: Claude's, else another agent's, by the key Talpy Den knows its chat by (one the Recap
+  // or a kept tile names by an id that isn't its session's too: agentChatOf)
+  private newRead(pane: Pane): ChatReader {
+    if (!isAcp(pane.profileDir as AgentId)) {
+      return new ChatRead(pane.host, pane.chatIdNow, {
+        backend: this.backend, dash: this.dash, suggest: () => suggests(this.host), configDirArgs: () => this.settings.configDirArgs(),
+      });
+    }
+    const agents = this.agents?.();
+    const chatKey = agents ? this.agentChatOf({ key: pane.chatKey, host: pane.host, profileDir: pane.profileDir, chatId: pane.chatIdNow }, agents)?.key : undefined;
+    // (its title as Talpy Den knows it: what its page says while the host hasn't the chat, looked up only then)
+    const title = () => this.dash.agentChatOf(pane.host, pane.profileDir as AcpAgentId, pane.chatIdNow)?.title ?? null;
+    return acpRead().acpReadOf(agents, { host: pane.host, profileDir: pane.profileDir, chatIdNow: pane.chatIdNow, chatKey: chatKey ?? pane.chatKey, title });
   }
 
   // The driver of a chat that isn't Claude's, else none: another agent's is loaded, its host made (this is something you
@@ -296,26 +302,38 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // Another agent's chat you opened (its row in Recent chats, Find a Chat, the Recap, a notification) that the agents'
   // host doesn't have: opened again there (AcpHost.open: its history replayed, where the agent can), its read told
-  // meanwhile (ChatReader.opening). One the host has (at work, idle, stopped, opening) stays as it is: a message opens
-  // it again. Only a chat Talpy Den knows (agentChatOf). What came of it; none: nothing to open
+  // meanwhile (ChatReader.opening). One the host has (at work, idle, stopped, opening; another window's open too) stays
+  // as it is: a message opens it again. Only a chat Talpy Den knows (agentChatOf). What came of its open in this window;
+  // none: nothing opened here
   private agentOpen(chat: ChatRef): Promise<{ ok: boolean; message: string; final?: boolean }> | null {
     const host = this.agents?.();
     const known = host ? this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host) : null;
     if (!host || !known) return null;
     const going = this.agentOpens.get(known.key);
-    if (going || host.chat(known.key)) return going ?? null;
+    const opening = going ?? (host.chat(known.key) ? undefined : this.openingOf(host, known));
+    // (a read made before Talpy Den knew the chat's session, by the key of its route-safe id (no record of it, its
+    // agent's list not here yet): made again for its panes, so they read the chat, being opened here or open already
+    // (another window opened it); told of this window's open first, so its page goes on saying it's opening)
+    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
+    const read = this.reads.get(key);
+    if (read?.chatKey !== undefined && read.chatKey !== known.key) {
+      const panes = this.panesOf(key);
+      this.reads.delete(key);
+      if (panes.length) {
+        const fresh = this.newRead(panes[0]);
+        if (opening) fresh.opening?.(opening);
+        this.reads.set(key, fresh);
+        for (const pane of panes) pane.readAgain();
+      }
+    } else if (opening && !going) read?.opening?.(opening);
+    return opening ?? null;
+  }
+
+  // (agentOpen's: its open, kept by its key while it goes)
+  private openingOf(host: AcpHost, known: AgentChat): Promise<{ ok: boolean; message: string; final?: boolean }> {
     const opening = this.openAgentChat(host, known).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
     this.agentOpens.set(known.key, opening);
     void opening.then(() => this.agentOpens.get(known.key) === opening && this.agentOpens.delete(known.key));
-    // (a read made before Talpy Den knew the chat's session, by the key of its route-safe id (no record of it, its
-    // agent's list not here yet): made again for its panes, so it reads the chat being opened)
-    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
-    const was = this.reads.get(key)?.chatKey;
-    if (was !== undefined && was !== known.key) {
-      this.reads.delete(key);
-      for (const pane of this.panesOf(key)) pane.readAgain();
-    }
-    this.reads.get(key)?.opening?.(opening);
     return opening;
   }
 
