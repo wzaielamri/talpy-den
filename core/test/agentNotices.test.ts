@@ -241,7 +241,7 @@ for (const [name, len, between] of [["another chat ends its turn meanwhile", 60_
       if (between === "turn") {
         step(30_000);
         busy.state.state = "idle";
-        events.fire({ type: "changed", key: "busy" } as unknown as HostEvent);
+        events.fire({ type: "changed", chatKey: "busy" });
       } else step(2 ** 31 - 1);
       assert.ok(!shown.some((n) => n.summary.startsWith("perm")), "snoozed: not told");
       step(hold.until + 100 - clock);
@@ -261,7 +261,6 @@ test("a chat marked done that says something new, asking the same permission: th
   const events = new Emitter<HostEvent>();
   const perm = chatOf("perm", "waiting", {});
   const busy = chatOf("busy", "working");
-  busy.state.since = clock - 60_000;
   const views = [perm, busy];
   const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
   const [row] = acpGroups([perm], [], new Map(), "", clock)[0].sessions;
@@ -273,7 +272,7 @@ test("a chat marked done that says something new, asking the same permission: th
     assert.deepEqual(shown.map((n) => n.summary), [], "marked done: not told");
     applyUpdate(perm.state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "One more thing first." }, messageId: "m9" }, clock);
     busy.state.state = "idle";
-    events.fire({ type: "changed", key: "busy" } as unknown as HostEvent);
+    events.fire({ type: "changed", chatKey: "busy" });
     assert.deepEqual(shown.map((n) => n.summary), ["busy finished"], "the same permission: not told");
   } finally {
     told.dispose();
