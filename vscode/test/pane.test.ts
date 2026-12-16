@@ -671,21 +671,27 @@ test("Claude's Markdown: a long paragraph, table or link is drawn as ever; plain
   assert.ok(md(`See ${url}`).includes(`href="${url}"`), "a long link");
 });
 
+// A tree as HTML, as asHtml, a component without hooks drawn as what it returns
+const view = (n: unknown): string => {
+  if (n === null || n === undefined || typeof n === "boolean") return "";
+  if (Array.isArray(n)) return n.map(view).join("");
+  if (typeof n !== "object") return String(n);
+  const { type, props } = n as { type: string | ((p: unknown) => unknown); props: Record<string, unknown> };
+  if (typeof type === "function") return view(type(props));
+  const attrs = Object.entries(props).filter(([k, v]) => k !== "children" && k !== "key" && typeof v === "string").map(([k, v]) => ` ${k}="${v}"`).join("");
+  return `<${type}${attrs}>${view(props.children)}</${type}>`;
+};
+const FRAME = /<span class="cv-unseen" data-esc="([^"]*)" title="[^"]*">([^<]*)<\/span>/g;
+// (each frame's escape, in order)
+const framesIn = (html: string) => [...html.matchAll(FRAME)].map((m) => m[1]);
+const textOf = (html: string) => html.replace(/<[^>]*>/g, "");
+const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
 // A line of code (a diff's, an ask's, a file's) with what reorders or hides its text (a right-to-left override, an
 // isolate, a zero-width space: Trojan Source) shows each as its escape in a frame of its own, an inline-block (a bidi
 // paragraph of its own: it reorders nothing around it). The characters stay in the page after their escape (CSS
 // ::before, never copied), so text copied is the line as it is
 test("a line of code: what reorders or hides its text drawn as escapes, the line copied as it is", () => {
-  // (as asHtml, a component without hooks drawn as what it returns)
-  const view = (n: unknown): string => {
-    if (n === null || n === undefined || typeof n === "boolean") return "";
-    if (Array.isArray(n)) return n.map(view).join("");
-    if (typeof n !== "object") return String(n);
-    const { type, props } = n as { type: string | ((p: unknown) => unknown); props: Record<string, unknown> };
-    if (typeof type === "function") return view(type(props));
-    const attrs = Object.entries(props).filter(([k, v]) => k !== "children" && k !== "key" && typeof v === "string").map(([k, v]) => ` ${k}="${v}"`).join("");
-    return `<${type}${attrs}>${view(props.children)}</${type}>`;
-  };
   const frame = /<span class="cv-unseen" data-esc="([^"]*)" title="([^"]*)">([^<]*)<\/span>/g;
   const line = "if (isAdmin) { \u202e } \u2066// check later\u2069 \u2066 return; }\u200b";
   const html = view(Listing({ lines: [line, "plain();"], path: "a.ts" }));
@@ -702,6 +708,35 @@ test("a line of code: what reorders or hides its text drawn as escapes, the line
   const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
   assert.match(css, /\.cv-unseen \{[^}]*display: inline-block;/);
   assert.match(css, /\.cv-unseen::before \{[^}]*content: attr\(data-esc\);/);
+});
+
+// The joiners and direction marks that emoji, Persian, Indic scripts and right-to-left prose need (ZWJ, ZWNJ, LRM, RLM)
+// drawn as they are between two characters past ASCII, as VS Code's editor leaves them; framed elsewhere, as what
+// reorders (an override, an isolate) and a zero-width space are everywhere
+test("a line of code: an emoji's, Persian's or Hindi's joiner and a mark in right-to-left prose drawn whole; framed between ASCII", () => {
+  const whole = ["## \u{1F9D1}\u200d\u{1F4BB} Developers \u{1F468}\u200d\u{1F469}\u200d\u{1F467} \u{1F3F3}\ufe0f\u200d\u{1F308}",
+                 "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 (fa)", "\u0915\u094d\u200d\u0937 (hi)", "\u05e9\u05dc\u05d5\u05dd\u200f\u05e2\u05d5\u05dc\u05dd\u200e\u05d0 (he)"];
+  for (const line of whole) {
+    const html = view(Code({ text: line, lang: "md", state: {} }));
+    assert.deepEqual([framesIn(html), textOf(html)], [[], line], JSON.stringify(line));
+  }
+  const framed: [string, string[]][] = [
+    ["a\u200db", ["\\u200d"]], ["\u200dx", ["\\u200d"]], ["\u05e9\u200f", ["\\u200f"]], ["x\u200c\u05e9", ["\\u200c"]],
+    ["\u05e9\u200b\u05dc", ["\\u200b"]], ["\u05e9\u202e\u05dc\u2066\u05d5\u2069\u05dd", ["\\u202e", "\\u2066", "\\u2069"]],
+    ["\u05e9\u0007\u05dc\u0085", ["\\x07", "\\x85"]],
+  ];
+  for (const [line, escs] of framed) assert.deepEqual(framesIn(view(Code({ text: line, lang: "ts", state: {} }))), escs, JSON.stringify(line));
+});
+
+// A changed word's mark that would begin or end inside a character of two code units (a tag character, U+E0041) takes
+// that character whole: it's framed as any, never cut in two halves drawn as nothing
+test("a line of code: a changed word's mark never cuts a character of two code units", () => {
+  for (const [text, mark] of [['x = "a\u{E0041}b";', [7, 8]], ['x = "a\u{E0042}b";', [7, 8]], ["k\u{E0041}\u{E0042} = 1", [2, 4]]] as const) {
+    const html = view(Code({ text, lang: "ts", state: {}, mark: [mark[0], mark[1]] }));
+    assert.ok(!LONE.test(html), JSON.stringify(html));
+    assert.equal(textOf(html), text);
+    assert.ok(/<mark class="cv-word">[^]*<span class="cv-unseen"/.test(html), "the frame inside the mark");
+  }
 });
 
 // The same headings and table rules as before, read without a search back over the line
