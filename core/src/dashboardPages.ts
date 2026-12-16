@@ -33,7 +33,7 @@ export { queueContinueOf, queueGoOn } from "./chatActs";
 export const CHAT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
 const PROFILE_DIR = /^[A-Za-z0-9._-]{1,100}$/;
 // (another coding agent's, as its rows name it: agents/acp/ids.ts profileDirOf, its agent's id; never a folder)
-const ACP_PROFILE_DIR = /^acp:[A-Za-z0-9._-]{1,80}$/;
+export const ACP_PROFILE_DIR = /^acp:[A-Za-z0-9._-]{1,80}$/;
 // (a Claude chat's id as a kept tile has it)
 const BARE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const TIP_COMMAND = /^\/[a-z][a-z-]{0,30}( [a-z0-9-]{1,30})?$/; // what a Recap tab tip suggests, e.g. "/effort xhigh"
@@ -258,9 +258,9 @@ export class DashboardPages implements Disposable {
   // A tile's chat no list shows (an older chat, a hidden one, one deleted meanwhile: the restore asks for every
   // tile the layout keeps), by its bare id, as the tile keeps it (keptChat: its ids, its account's profile, its name):
   // its conversation then says whether it's there. Only an id that's one (no path in it), on this computer or a host
-  // the core knows; its profile only when it's one of that machine's accounts' (else the machine's own), so a page names
-  // no folder of its own to read. Another agent's chat: its profile as its agent's id, its ids as the agents' ids go (read
-  // from the agents' host, not a folder)
+  // the core knows; its profile only when it's one of that machine's accounts' (else, an account's name, the machine's
+  // own; a path, nothing), so a page names no folder of its own to read. Another agent's chat: its profile as its agent's
+  // id, its ids as the agents' ids go (read from the agents' host, not a folder)
   private bareTileChat(m: { chat?: unknown }): ChatRef | null {
     const ref = m.chat && typeof m.chat === "object" ? (m.chat as Record<string, unknown>) : null;
     const acp = typeof ref?.profileDir === "string" && ACP_PROFILE_DIR.test(ref.profileDir);
@@ -270,9 +270,11 @@ export class DashboardPages implements Disposable {
     const host = ref.host || "";
     const state = this.dash.state();
     if (host && !state.hosts.some((h) => h.name === host)) return null;
+    // (a profile that isn't one, an agent's malformed or a path: nothing, as the chat of its id would be the Claude chat's)
+    const known = acp || claudeProfiles(state, host).has(ref.profileDir);
+    if (!known && (ref.profileDir.startsWith("acp:") || (ref.profileDir !== "" && !PROFILE_DIR.test(ref.profileDir)))) return null;
     const id = (ref.chatId as string | undefined) || ref.sessionId;
-    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: acp || claudeProfiles(state, host).has(ref.profileDir) ? ref.profileDir : "", name: ref.name,
-             ...(host ? { host } : {}) };
+    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: known ? ref.profileDir : "", name: ref.name, ...(host ? { host } : {}) };
   }
 
   // One of an account's memories (or its CLAUDE.md), or of the Projects tab's

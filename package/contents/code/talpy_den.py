@@ -13397,15 +13397,22 @@ def marked_chats(cache_root, moves=None):
 AGENT_CHAT = re.compile(r"acp:[A-Za-z0-9._-]{1,80}\|[A-Za-z0-9_][A-Za-z0-9_-]{0,79}")  # (matched whole: fullmatch)
 
 
-def agent_chat_marks(cache_root):
+def agent_chat_marks(stars, dismissed):
     """Another coding agent's chats you starred or hid, kept here by their
-    profile and id (AGENT_CHAT) as a Claude chat's are by its id: this
+    profile and id (AGENT_CHAT) as a Claude chat's are by its id, of the
+    stars and hidden chats a check read (load_stars, load_dismissed): this
     computer's status lists them for the core, which lists those chats
-    ("agentStars": [{"chat", "host"}], "agentHidden": {chat: when})."""
-    stars = [{"chat": i["id"], "host": i["host"]} for i in load_stars(cache_root)["chats"] if AGENT_CHAT.fullmatch(i["id"])]
-    hidden = {i: t for i, t in load_dismissed(cache_root).items()
-              if isinstance(i, str) and AGENT_CHAT.fullmatch(i) and isinstance(t, (int, float)) and not isinstance(t, bool)}
-    return stars, hidden
+    ("agentStars": [{"chat", "host"}], "agentHidden": {chat: when}), each
+    only when there are some (none: the status as it was before agents)."""
+    out = {}
+    starred = [{"chat": i["id"], "host": i["host"]} for i in stars["chats"] if i["id"].startswith("acp:") and AGENT_CHAT.fullmatch(i["id"])]
+    hidden = {i: t for i, t in dismissed.items() if isinstance(i, str) and i.startswith("acp:") and AGENT_CHAT.fullmatch(i)
+              and isinstance(t, (int, float)) and not isinstance(t, bool)}
+    if starred:
+        out["agentStars"] = starred
+    if hidden:
+        out["agentHidden"] = hidden
+    return out
 
 
 # ---------------------------------------------------------------- bookmarked messages
@@ -14509,9 +14516,11 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         note_live(groups, cache_root)
     except Exception as exc:
         errors.append(f"live mode: {exc}")
+    stars = None  # (this computer's, as read: another agent's chats' are listed from them, agent_chat_marks)
     try:
         if starred is None:
-            starred = starred_of(load_stars(cache_root))
+            stars = load_stars(cache_root)
+            starred = starred_of(stars)
             # (a starred chat Claude moved to the background under a new id: the star follows it)
             for old in [c for c in starred["chats"] if c in chat_moves(ctx)]:
                 change_stars(cache_root, "chats", moved_chat(old, ctx.moves), on=True)
@@ -14520,6 +14529,12 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
     except Exception as exc:
         errors.append(f"starred chats and plans: {exc}")
         starred = {kind: set() for kind in STAR_KINDS}
+    agent_marks = {}
+    if not remote:
+        try:  # (another coding agent's chats' stars and Hide, an SSH host's too: the core lists those chats)
+            agent_marks = agent_chat_marks(stars or {"chats": []}, dismissed)
+        except Exception as exc:
+            errors.append(f"other coding agents' stars and hidden chats: {exc}")
     hidden = load_hidden(cache_root)  # (the plans, memories and projects you hid: left out)
     left_out = {"plans": set(), "memories": set()}
     try:
@@ -14609,6 +14624,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         "reviewedSince": reviewed_since(cache_root, now_ms),  # (what chats changed before isn't to review)
         "liveHook": live_hook_on(home),  # rows' "live" follow each step (the widget then checks less often)
         "errors": errors,
+        **agent_marks,  # (another coding agent's chats starred or hidden here: this computer's status, when there are some)
     }
 
 
@@ -16022,10 +16038,6 @@ def main(argv=None):
                     result["marks"] = marked_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats' colours and Notify me: {exc}")
-                try:  # (another coding agent's chats' stars and Hide, an SSH host's too: the core lists those chats)
-                    result["agentStars"], result["agentHidden"] = agent_chat_marks(cache_root)
-                except Exception as exc:
-                    result["errors"].append(f"other coding agents' stars and hidden chats: {exc}")
             if (not remote or local) and (keep_going or cleanup_check or result.get("notifier") is True):
                 try:  # (this computer's chats and accounts for other programs: the jobs file, when they changed;
                     # a chat you put aside as its row shows it, by the marks listed above)

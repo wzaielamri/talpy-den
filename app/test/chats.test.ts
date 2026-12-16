@@ -525,6 +525,14 @@ test("a claude-acp chat's window and the Claude chat's of its id: each its own p
     const again = c.open("|acp:claude-acp|c-1");
     assert.deepEqual(again.begin().state, { at: 40 });
     assert.deepEqual(again.sent().filter((m) => type(m) === "draftChanged"), [], "the Claude chat's draft isn't its");
+    // the Claude chat's, as they were: its draft in another of its places opened now, its page's state as it opens again
+    const beside = c.open("|c-1");
+    beside.begin();
+    beside.say({ type: "ready" });
+    assert.deepEqual(beside.sent().filter((m) => type(m) === "draftChanged"), [{ type: "draftChanged", text: "Claude's draft" }]);
+    beside.win.close();
+    claude.win.close();
+    assert.deepEqual(c.open("|c-1").begin().state, { at: 12 });
     c.app.dispose();
   } finally {
     mock.timers.reset();

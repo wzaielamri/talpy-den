@@ -10,7 +10,8 @@ import { acpId, type AcpAgentId } from "../src/agents";
 import { CHAT_ID, chatIdOf, chatKeyOf, profileDirOf } from "../src/agents/acp/ids";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { ChatRecords, RECORDS_FILE, RECORDS_FILE_MAX, RECORDS_MAX, RECORDS_PER_AGENT, recordsPath, TITLE_MAX, type ChatRecord } from "../src/agents/acp/records";
-import { CHAT_ID as PAGE_CHAT_ID } from "../src/dashboardPages";
+import { ACP_PROFILE_DIR, CHAT_ID as PAGE_CHAT_ID } from "../src/dashboardPages";
+import { chatIdKey } from "../src/shared/model";
 
 const GEMINI = acpId("gemini");
 const OPENCODE = acpId("opencode");
@@ -74,6 +75,17 @@ test("unsafe session ids become x and 40 hex digits, stable and distinct; a safe
 test("ids.ts's CHAT_ID is the dashboard pages' own", () => {
   assert.equal(CHAT_ID.source, PAGE_CHAT_ID.source);
   assert.equal(CHAT_ID.flags, PAGE_CHAT_ID.flags);
+});
+
+// The status lists another agent's chats starred or hidden by their profile and id (talpy_den.py AGENT_CHAT, as the core
+// keeps them: chatIdKey): its rule is the dashboard pages' profile and chat id, "|" between
+test("talpy_den.py's AGENT_CHAT is the dashboard pages' agent profile and chat id, as chatIdKey joins them", () => {
+  const py = fs.readFileSync(path.join(__dirname, "../../../package/contents/code/talpy_den.py"), "utf8");
+  const m = /^AGENT_CHAT = re\.compile\(r"(.*)"\)/m.exec(py);
+  assert.ok(m, "talpy_den.py's AGENT_CHAT");
+  const bare = (r: RegExp) => (assert.equal(r.flags, ""), r.source.replace(/^\^/, "").replace(/\$$/, ""));
+  assert.equal(m![1], `${bare(ACP_PROFILE_DIR)}\\|${bare(PAGE_CHAT_ID)}`);
+  assert.equal(chatIdKey("acp:gemini", "g1"), "acp:gemini|g1");
 });
 
 test("a chat's profile dir is its agent; its row key names the machine, the agent and the session", () => {

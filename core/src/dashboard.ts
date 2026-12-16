@@ -1619,11 +1619,10 @@ export class Dashboard implements Disposable {
                  openCommand: o.openCommand ?? null, ...(o.host ? { host: o.host } : {}) } : null;
   }
 
-  // ... and by its id (VS Code's chat tab, chatEditor.ts: session.ts chatById)
-  // (of its own agent: profile another agent's, else a Claude chat's, as findPaneRow)
-  openChatById(host: string, id: string, profile = ""): ChatRef | null {
-    const agent = isAcp(profile as AgentId);
-    const o = this.openChats.find((x) => x.chatId === id && x.host === host && (agent ? x.profileDir === profile : !isAcp(x.profileDir as AgentId)));
+  // ... and by its id (VS Code's chat tab, chatEditor.ts: session.ts chatById): a Claude chat's, never a claude-acp chat
+  // of that id (it has the id of the Claude chat it is)
+  openChatById(host: string, id: string): ChatRef | null {
+    const o = this.openChats.find((x) => x.chatId === id && x.host === host && !isAcp(x.profileDir as AgentId));
     return o ? this.openChat(o.host, o.key) : null;
   }
 

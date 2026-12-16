@@ -211,6 +211,12 @@ test("the dashboard's state carries what Talpy Chat has open, told again only wh
     assert.deepEqual(dash.openChat(undefined, ".claude-work/old/open"),
       { key: ".claude-work/old/open", sessionId: "old", chatId: "old", profileDir: ".claude-work", name: "Chat old", cwd: "/home/me/old", kind: "chat", pid: null, openCommand: null });
     assert.equal(dash.openChat("lab", ".claude-work/old/open"), null, "another machine's isn't this one");
+    // by its id (VS Code's chat tab): a Claude chat's, never a claude-acp chat open of that id
+    const agent = { ...opened("old"), key: "acp||acp:claude-acp|old", profileDir: "acp:claude-acp" };
+    dash.setOpenChats([agent, opened("old")]);
+    assert.equal(dash.openChatById("", "old")?.key, ".claude-work/old/open");
+    dash.setOpenChats([agent]);
+    assert.equal(dash.openChatById("", "old"), null);
     dash.setOpenChats([]);
     assert.equal(dash.state().open, undefined);
   } finally {

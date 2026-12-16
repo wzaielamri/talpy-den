@@ -2173,8 +2173,10 @@ class MarkTests(Fixture):
             for chat, host in ((agent, ""), (agent, "box"), (self.ID, ""), ("acp:claude-acp|a/b", "")):
                 td.change_stars(cache, "chats", chat, host)
             td.save_dismissed(cache, {agent: 1700000000000, self.ID: 1700000000000, "acp:x": 1700000000000})
-            self.assertEqual(td.agent_chat_marks(cache), ([{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}],
-                                                          {agent: 1700000000000}))
+            self.assertEqual(td.agent_chat_marks(td.load_stars(cache), td.load_dismissed(cache)),
+                             {"agentStars": [{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}], "agentHidden": {agent: 1700000000000}})
+            # (none of another agent's: nothing listed, the status as it was)
+            self.assertEqual(td.agent_chat_marks({"chats": [{"id": self.ID, "host": ""}], "plans": []}, {self.ID: 1700000000000}), {})
         for args, stars in (([], [{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}]), (["--remote"], None)):
             out = subprocess.run([sys.executable, "-I", str(ROOT / "package/contents/code/talpy_den.py"), "--no-tokens", *args],
                                  capture_output=True, text=True, env=env)
@@ -2182,6 +2184,24 @@ class MarkTests(Fixture):
             answer = json.loads(out.stdout.rsplit("@@talpy-den@@", 1)[-1])
             self.assertEqual(answer.get("agentStars"), stars, args)
             self.assertEqual("agentHidden" in answer, not args, args)
+
+    def test_status_lists_other_agents_marks_from_what_it_read_and_none_when_there_are_none(self):
+        # (another agent's stars and Hide come from the stars and hidden chats the check read already: neither file read
+        # again; a Claude chat's star and Hide alone: nothing listed, the status as it was before agents)
+        xdg = Path(self.tmp.name) / "xdg"
+        env = {k: v for k, v in os.environ.items() if k != "XDG_STATE_HOME"}
+        env.update(HOME=str(self.home), XDG_CACHE_HOME=str(xdg))
+        with mock.patch.dict(os.environ, env, clear=True):
+            cache = td.cache_dir(self.home)
+            td.change_stars(cache, "chats", self.ID)
+            td.save_dismissed(cache, {self.ID: int(time.time() * 1000)})
+            with mock.patch.object(td, "load_stars", wraps=td.load_stars) as stars, \
+                    mock.patch.object(td, "load_dismissed", wraps=td.load_dismissed) as hidden, \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                td.main(["--no-tokens", "--usage-refresh", "0"])
+        answer = json.loads(out.getvalue().rsplit("@@talpy-den@@", 1)[-1])
+        self.assertEqual((stars.call_count, hidden.call_count), (1, 1))
+        self.assertFalse({"agentStars", "agentHidden"} & set(answer))
 
 class RecentProjectTests(Fixture):
     def test_newest_first_skipping_gone_and_scratch_folders(self):
@@ -2222,7 +2242,8 @@ class DismissTests(Fixture):
         r = self.collect(with_tokens=False)
         self.assertIn("bgdone", {s["sessionId"] for g in r["groups"] for s in g["sessions"]})
         self.assertEqual(r["dismissed"], 0)
-        self.assertEqual(td.agent_chat_marks(self.cache)[1], {"acp:claude-acp|bgdone": now})
+        self.assertEqual(r["agentHidden"], {"acp:claude-acp|bgdone": now})
+        self.assertNotIn("agentStars", r)
 
     def test_a_chat_a_limit_stopped_with_no_process_can_be_hidden(self):
         # (a background chat a usage limit stopped, let go of by Claude's service: "Limit reset · go on",

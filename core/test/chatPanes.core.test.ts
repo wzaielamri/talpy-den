@@ -1978,6 +1978,24 @@ test("an agent's chat with a Claude chat's id (claude-acp) has its own pane; an 
   }
 });
 
+// VS Code's Open in ▸ Editor Tab: a claude-acp chat and the Claude chat of its id each in a tab of its own, by its own key
+// (VS Code keeps a tab's page state by it); the one asked again brought up, never the other's
+test("Open in Editor Tab: a claude-acp chat and the Claude chat of its id each in a tab of its own", () => {
+  const { surfaces, panes, state: demo } = setup();
+  try {
+    const claude = chatRefOf(demo.status!.groups[0].sessions[0]);
+    const id = claude.chatId || claude.sessionId;
+    const agent: ChatRef = { key: `acp||acp:claude-acp|${id}`, sessionId: id, chatId: id, profileDir: "acp:claude-acp", name: "Same id", cwd: "/w", kind: "chat", pid: null };
+    panes.openInTab(claude);
+    panes.openInTab(agent);
+    assert.deepEqual(surfaces.opened.map((s) => [s.key, s.where]), [[`|${id}`, "tab"], [`|acp:claude-acp|${id}`, "tab"]]);
+    panes.openInTab(agent);
+    assert.deepEqual([surfaces.opened.length, surfaces.opened.map((s) => s.moves)], [2, [[], ["tab"]]], "its own tab, not the other's");
+  } finally {
+    panes.dispose();
+  }
+});
+
 // ---------------------------------------------------------------- another coding agent's chat: sending, Stop, answers
 
 const agentRef = (agents: FakeAgents, o: Partial<ChatRef> = {}): ChatRef =>

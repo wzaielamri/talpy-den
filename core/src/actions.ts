@@ -596,7 +596,8 @@ export class Actions {
       ? await this.backend.action("remote.py", ["--dismiss", chat.host, chat.sessionId, ...this.keptArgs(chat)])
       : await this.backend.action("jump.py", ["--dismiss", chat.sessionId, ...this.keptArgs(chat), ...this.settings.configDirArgs()]);
     this.report(answer, "Couldn't hide it");
-    this.refresh(chat.host);
+    // (an agent's chat's Hide is in this computer's status, whatever its host: agentHidden)
+    this.refresh(isAcp(chat.profileDir as AgentId) ? undefined : chat.host);
   }
 
   // Hide a plan (its key), a memory (its key) or a project (its folder) here:
@@ -1919,12 +1920,14 @@ export class Actions {
   }
 
   // A chat or a plan starred (its account lists it under Starred, however
-  // old it is), or not any more; an SSH host's stars are kept here too
+  // old it is), or not any more; an SSH host's stars are kept here too. An agent's chat's, by its profile and id
+  // (markIdOf: "acp:…|<id>", "acp:" first as no Claude chat's id is), are in this computer's status whatever its host:
+  // agentStars
   async star(kind: "chats" | "plans", id: string, host: string | undefined, on: boolean): Promise<ActResult> {
     if (this.demoOnly()) return NOT_DONE;
     const flag = kind === "plans" ? (on ? "--star-plan" : "--unstar-plan") : on ? "--star" : "--unstar";
     const done = this.outcome(await this.backend.action("jump.py", [flag, id, ...(host ? ["--host", host] : []), ...this.settings.configDirArgs()]), "Couldn't star it");
-    this.refresh(host);
+    this.refresh(kind === "chats" && isAcp(id as AgentId) ? undefined : host);
     return done;
   }
 

@@ -14,7 +14,7 @@ import { ChatPanes, renameRun } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { queueGoOn } from "../src/dashboardPages";
 import type { ChatAct } from "../src/shared/chatMenu";
-import { holdSaid } from "../src/shared/model";
+import { holdSaid, markIdOf } from "../src/shared/model";
 import type { ChatRef, Group, RecentChat, Session, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
@@ -267,6 +267,21 @@ test("an agent's chat and its Claude twin of one id: each its own colour, Notify
     ["jump.py", ["--star", "c1"]],
     ["jump.py", ["--dismiss", "c1"]],
   ]);
+});
+
+// An agent's chat's Hide and star are kept on this computer and listed in its status (agentHidden, agentStars), whatever
+// the chat's host: this computer is checked after, as after its colour; a Claude chat's on a host, that host
+test("an agent's chat on a host: its Hide and star check this computer after; a Claude chat's, its host", async () => {
+  const { actions, deps } = realActions(stateOf([account("personal", 40)]));
+  const checked: string[] = [];
+  Object.assign(deps.dash, { refresh: async () => void checked.push("here"), pollHost: async (host: string) => void checked.push(host) });
+  const agentChat = { key: "acp|lab|acp:claude|c1", sessionId: "c1", chatId: "c1", profileDir: "acp:claude", name: "Fix it", host: "lab" } as ChatRef;
+  const claudeChat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", host: "lab" } as ChatRef;
+  for (const chat of [agentChat, claudeChat]) {
+    await actions.dismiss(chat);
+    await actions.star("chats", markIdOf(chat), chat.host, true);
+  }
+  assert.deepEqual(checked, ["here", "here", "lab", "lab"]);
 });
 
 // A row's key gone stale (the chat's row changed meanwhile): found by its id among its own kind's rows, so a claude-acp
