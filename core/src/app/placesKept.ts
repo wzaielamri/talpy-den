@@ -27,7 +27,8 @@ export interface Where {
 // A window's place as kept: where it was, and when (the app's clock, ms)
 export interface KeptPlace extends Where { at: number }
 
-export type PlaceKey = "dashboard" | `chat:${string}`; // (chat:<host>|<chat id or session id>, as the app's chat windows are keyed)
+export type PlaceKey = "dashboard" | `chat:${string}`; // (chat:<host>|<chat id or session id>, as the app's chat windows are keyed;
+// another agent's chat chat:<host>|<profile>|<chat id>: shared/model.ts placeKeyOf)
 
 export const chatPlaceKey = (chatKey: string): PlaceKey => `chat:${chatKey}`;
 

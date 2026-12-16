@@ -1216,14 +1216,19 @@ test("an agent's chat put aside: held while it asks the same, let go at its next
     assert.equal(dash.needingYou().length, 1);
     const hold = { kind: "done" as const, at: NOW, until: null, said: holdSaid(row()), ask: holdAsk(row().permission) };
     assert.equal(hold.ask, "ask-1", "an agent's ask: by its own id");
+    // (a Claude chat's mark of that id is that chat's: a claude-acp chat has the id of the Claude chat it is)
     priv.status = statusOf(NOW, [], [{ chat: chat.chatId, hold }]);
+    priv.acpUpdate();
+    assert.deepEqual([row().held, dash.needingYou().length], [undefined, 1], "another chat's mark of its id: not this one's");
+    const mark = `${GEMINI}|${chat.chatId}`; // (its own: by its profile and id)
+    priv.status = statusOf(NOW, [], [{ chat: mark, hold }]);
     priv.acpUpdate(); // (as this computer's status with the mark comes in)
     assert.deepEqual([row().held, dash.needingYou().length], [hold, 0], "marked done");
     chat.asks = [{ ...agentAsk(chat.key), id: "ask-2" }];
     agents.fire({ type: "ask", ask: chat.asks[0] });
     await settle();
     assert.deepEqual([row().held, dash.needingYou().length], [undefined, 1], "it asks something else: it needs you again");
-    assert.deepEqual(helpers, [["--mark", chat.chatId, "--hold", "none", "--held-at", String(NOW)]]);
+    assert.deepEqual(helpers, [["--mark", mark, "--hold", "none", "--held-at", String(NOW)]]);
   } finally {
     dash.dispose();
   }

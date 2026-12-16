@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DashboardPages } from "../src/dashboardPages";
+import { chatProfileOf, DashboardPages } from "../src/dashboardPages";
 import { Emitter } from "../src/events";
 import { demoProjects, demoState } from "../src/shared/demo";
 import { chatRefOf, findProjectChat, recentRef } from "../src/shared/model";
@@ -754,5 +754,25 @@ test("openPane with tile: a claude-acp chat and the Claude chat of its id each o
   pages.panes = { open: (...args: unknown[]) => void opened.push(args) } as never;
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: id, chatId: id, profileDir: "acp:claude-acp" }, tile: true });
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: id, chatId: id, profileDir: claude.profileDir }, tile: true });
-  assert.deepEqual(opened, [[chatRefOf(agent), "chat", true, false], [chatRefOf(claude), "chat", true, false]]);
+  // (none named: a Claude chat's, as before agents; the agent's listed first is never it)
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: id, chatId: id }, tile: true });
+  assert.deepEqual(opened.splice(0), [[chatRefOf(agent), "chat", true, false], [chatRefOf(claude), "chat", true, false], [chatRefOf(claude), "chat", true, false]]);
+  // a profile that's neither an agent's nor one of the machine's accounts', or an id that isn't one: nothing
+  for (const profileDir of ["acp:../x", "acp:", "/somewhere/else", 7])
+    receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: id, chatId: id, profileDir }, tile: true });
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: `${id}/x`, chatId: `${id}/x`, profileDir: "acp:claude-acp" }, tile: true });
+  receive({ type: "openPane", chat: { key: "dir/old-key/chat", sessionId: "../x", chatId: "../x" }, tile: true });
+  assert.deepEqual(opened, []);
+});
+
+// The profile a page or window names a chat by (chatTab, a tile, a mark's chat): another agent's, as its ids go, or one of
+// that machine's accounts' profiles; none ("" or left out) is a Claude chat's; anything else, refused (null)
+test("chatProfileOf: an agent's profile, a machine's account's, or none; nothing else", () => {
+  const state = demoState(NOW);
+  const g = state.status!.groups[0];
+  for (const [profile, host, want] of [
+    [undefined, "", ""], ["", "", ""], ["acp:claude-acp", "", "acp:claude-acp"], ["acp:gemini", "build-box", "acp:gemini"], [g.chatProfile, "", g.chatProfile],
+    ["acp:../x", "", null], ["acp:", "", null], ["ACP:gemini", "", null], ["/somewhere/else", "", null], [".claude-nobody", "", null], [7, "", null], [null, "", null],
+  ] as [unknown, string, string | null][])
+    assert.equal(chatProfileOf(state, host, profile), want, String(profile));
 });

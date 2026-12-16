@@ -7,7 +7,7 @@ import { isAcp, type AgentId } from "./agents";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { ChatAct } from "./shared/chatMenu";
-import { goOnAt, holdAsk, holdSaid, machineStatus, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
+import { goOnAt, holdAsk, holdSaid, machineStatus, markIdOf, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
 import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
 
 // What another coding agent's chat refuses of the menu (Claude Code's own: its helpers act on a Claude chat by its id,
@@ -89,7 +89,7 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
     case "notify":
       return outcome(await o.actions.mark(chat, { notify: act.on }));
     case "star":
-      return outcome(await o.actions.star("chats", chat.chatId || chat.sessionId, chat.host, act.on));
+      return outcome(await o.actions.star("chats", markIdOf(chat), chat.host, act.on));
     case "keepGoing":
       if (act.on && atLimit(o.dash, chat)) return outcome(await o.queueContinue(chat, true));
       return outcome(await o.actions.keepGoing(chat, act.on)); // (an SSH host's too: kept here)

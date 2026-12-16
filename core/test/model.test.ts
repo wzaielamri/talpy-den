@@ -4,7 +4,11 @@ import { demoProjects, demoState } from "../src/shared/demo";
 import { chatMenuFacts } from "../src/shared/chatMenu";
 import { CHAT_COLORS, type ChatMark, type Group, type HostState, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
 import {
+  chatIdKey,
   chatMark,
+  markIdOf,
+  placeKeyOf,
+  placeOfKey,
   clockText,
   dateText,
   colorLeft,
@@ -703,4 +707,27 @@ test("times are on the 24-hour clock and dates day first, whatever the system's 
     setClock("24h");
   }
   assert.equal(clockText(at), "14:05");
+});
+
+// What Talpy Den keeps of a chat by its id: a Claude chat's id and place key as they always were (stars, colours, holds,
+// drafts, window places and tiles kept before stay theirs); another coding agent's with its profile, so a claude-acp
+// chat (the id of the Claude chat it is) keeps its own
+test("a chat's keys: Claude's as they always were, another agent's with its profile", () => {
+  const id = "3f6c2a1e-1b2c-4d5e-8f90-123456789abc";
+  assert.equal(chatIdKey("/home/me/.claude", id), id);
+  assert.equal(chatIdKey(".claude-work", id), id);
+  assert.equal(chatIdKey("", id), id);
+  assert.equal(chatIdKey(undefined, id), id);
+  assert.equal(chatIdKey("acp:claude-acp", id), `acp:claude-acp|${id}`);
+  assert.equal(markIdOf({ sessionId: "s", chatId: id, profileDir: ".claude" }), id);
+  assert.equal(markIdOf({ sessionId: id, profileDir: "acp:claude-acp" }), `acp:claude-acp|${id}`);
+  assert.equal(placeKeyOf("", ".claude", id), `|${id}`);
+  assert.equal(placeKeyOf("lab", ".claude-work", id), `lab|${id}`);
+  assert.equal(placeKeyOf("docker:web@lab", "", id), `docker:web@lab|${id}`);
+  assert.equal(placeKeyOf("", "acp:claude-acp", id), `|acp:claude-acp|${id}`);
+  assert.equal(placeKeyOf("lab", "acp:claude-acp", id), `lab|acp:claude-acp|${id}`);
+  assert.notEqual(placeKeyOf("", "acp:claude-acp", id), placeKeyOf("", ".claude", id));
+  for (const [host, profileDir] of [["", ".claude"], ["lab", ""], ["", "acp:claude-acp"], ["docker:web@lab", "acp:gemini"]])
+    assert.deepEqual(placeOfKey(placeKeyOf(host, profileDir, id)), { host, chatId: id, ...(profileDir.startsWith("acp:") ? { profileDir } : {}) });
+  assert.deepEqual(placeOfKey(id), { host: "", chatId: id }, "no host part: this computer's");
 });

@@ -1,5 +1,5 @@
 import { useEffect } from "preact/hooks";
-import { colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
+import { chatIdKey, colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
 import type { Group, RecentChat } from "../../../core/src/shared/types";
 import { groupKeyOf } from "../util/chat";
 import { I, Icon } from "../util/icons";
@@ -29,7 +29,7 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
   const size = pageSizeOf(view.settings.recentChats);
   const open = !!ui.recent[key];
   const colors = ui.colors;
-  const shown = (c: RecentChat) => colorShown(view.status, c.sessionId, group.host, colors);
+  const shown = (c: RecentChat) => colorShown(view.status, chatIdKey(c.profileDir, c.sessionId), group.host, colors);
   const less = withoutListed(group, colors.length || !open ? null : more[key], listed);
   const recent = recentPage(colors.length ? { recent: (less.group.recent ?? []).filter(shown) } : less.group, less.more,
     pagesShown(shownPages, key + "|recent"), size);

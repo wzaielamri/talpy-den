@@ -13392,6 +13392,22 @@ def marked_chats(cache_root, moves=None):
     return list(out.values())
 
 
+# Another coding agent's chat (its profile and id, "acp:<agent>|<chat id>", as the core keeps its marks: a claude-acp
+# chat has the id of the Claude chat it is, and each keeps its own)
+AGENT_CHAT = re.compile(r"acp:[A-Za-z0-9._-]{1,80}\|[A-Za-z0-9_][A-Za-z0-9_-]{0,79}")  # (matched whole: fullmatch)
+
+
+def agent_chat_marks(cache_root):
+    """Another coding agent's chats you starred or hid, kept here by their
+    profile and id (AGENT_CHAT) as a Claude chat's are by its id: this
+    computer's status lists them for the core, which lists those chats
+    ("agentStars": [{"chat", "host"}], "agentHidden": {chat: when})."""
+    stars = [{"chat": i["id"], "host": i["host"]} for i in load_stars(cache_root)["chats"] if AGENT_CHAT.fullmatch(i["id"])]
+    hidden = {i: t for i, t in load_dismissed(cache_root).items()
+              if isinstance(i, str) and AGENT_CHAT.fullmatch(i) and isinstance(t, (int, float)) and not isinstance(t, bool)}
+    return stars, hidden
+
+
 # ---------------------------------------------------------------- bookmarked messages
 #
 # Talpy Chat's bookmarks: the messages of a chat you bookmarked, listed on its
@@ -16006,6 +16022,10 @@ def main(argv=None):
                     result["marks"] = marked_chats(cache_root, result.get("moved"))
                 except Exception as exc:
                     result["errors"].append(f"chats' colours and Notify me: {exc}")
+                try:  # (another coding agent's chats' stars and Hide, an SSH host's too: the core lists those chats)
+                    result["agentStars"], result["agentHidden"] = agent_chat_marks(cache_root)
+                except Exception as exc:
+                    result["errors"].append(f"other coding agents' stars and hidden chats: {exc}")
             if (not remote or local) and (keep_going or cleanup_check or result.get("notifier") is True):
                 try:  # (this computer's chats and accounts for other programs: the jobs file, when they changed;
                     # a chat you put aside as its row shows it, by the marks listed above)

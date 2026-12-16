@@ -21,6 +21,7 @@
 
 import * as vscode from "vscode";
 import { chatOfResource } from "../../core/src/shared/chatDrag";
+import { placeKeyOf } from "../../core/src/shared/model";
 import type { SessionCall } from "../../core/src/session";
 import type { ChatSurfaces } from "./chatPane";
 
@@ -33,7 +34,7 @@ export function chatEditor(surfaces: ChatSurfaces, run: (call: SessionCall) => P
     resolveCustomEditor: async (document, panel) => {
       const chat = chatOfResource(document.uri.path);
       if (!chat) return panel.dispose();
-      const key = `${chat.host}|${chat.id}`;
+      const key = placeKeyOf(chat.host, "", chat.id); // (a Claude chat's: its resource names no other agent)
       panel.title = "Talpy Chat"; // (till its chat's name, as its page loads)
       surfaces.adopt(key, panel);
       try {

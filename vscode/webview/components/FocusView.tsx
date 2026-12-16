@@ -1,4 +1,4 @@
-import { chatMark, chatRefOf, colorShown, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
+import { chatMark, chatRefOf, colorShown, markIdOf, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
@@ -22,7 +22,7 @@ export function FocusView({ groups }: { groups: Group[] }) {
   const view = useView();
   const { colors } = useStore(uiState);
   const shown = colors.length
-    ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => colorShown(view.status, s.chatId || s.sessionId, g.host, colors)) }))
+    ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => colorShown(view.status, markIdOf(s), g.host, colors)) }))
     : groups;
   const lists = focusLists(shown, view.finished);
   const others = colors.length ? focusLists(groups, view.finished).needs.length - lists.needs.length : 0;
@@ -70,7 +70,7 @@ export function FocusLine({ item, finished = false }: { item: FocusItem; finishe
     ? s.reason === "failed" ? "Failed: look at what happened" : "Finished: results to look at"
     : doing || stateText(s, view.now);
   const color = pets.petColor(petKeyOf(s, host));
-  const given = chatMark(view.status, s.chatId || s.sessionId, host).color;
+  const given = chatMark(view.status, markIdOf(s), host).color;
   return (
     <button type="button" class={"focus-line" + (finished ? " finished" : "")} data-row={rowKeyOf(s, host)} {...chatStripe(given)}
       title={`${s.name}\n${what}\nClick to open this chat`} onClick={() => post({ type: "open", chat: chatRefOf(s, host) })}>

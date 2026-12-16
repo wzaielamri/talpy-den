@@ -71,6 +71,12 @@ test("tileKey is the chat's host and id, never its name", () => {
   assert.equal(tileKey(chat("s-1", { name: "before" })), tileKey(chat("s-1", { name: "after", key: "another row key" })));
   // the same id on another machine is another chat
   assert.notEqual(tileKey(chat("s-1")), tileKey(chat("s-1", { host: "build-box" })));
+  // another coding agent's: its profile before its id (a claude-acp chat has the id of the Claude chat it is); Claude's
+  // whatever its account's profile, as it always was
+  assert.equal(tileKey(chat("s-1", { profileDir: "acp:claude-acp" })), "|acp:claude-acp|s-1");
+  assert.equal(tileKey(chat("s-1", { profileDir: "acp:claude-acp", host: "build-box" })), "build-box|acp:claude-acp|s-1");
+  assert.equal(tileKey(chat("s-1", { profileDir: "" })), "|s-1");
+  assert.equal(tileKey(chat("s-1", { profileDir: ".claude-work", host: "build-box" })), "build-box|s-1");
 });
 
 // ---------------------------------------------------------------- tiles
@@ -736,19 +742,27 @@ test("rowOf finds the chat's row, else its recent line, else none", () => {
   assert.equal(rowOf({ ...state, status: null }, tileKey(chatRefOf(s))), null, "no lists yet");
 });
 
-// A claude-acp chat has the id of the Claude chat it is: a tile of either finds its own row by the profile it keeps
-test("a tile's row, of its own agent: a claude-acp chat and its Claude chat of one id each find their own", () => {
+// A claude-acp chat has the id of the Claude chat it is: a tile of either finds its own row by its key, which says whose
+// it is (tileKey), and a tile opened by its key alone (tileOpen) is its own chat's
+test("a tile's row, of its own agent: a claude-acp chat and its Claude chat of one id each find their own, by the tile's key", () => {
   const demo = demoState(NOW);
   const groups = demo.status!.groups;
   const claude = groups[0].sessions[0];
   const id = claude.chatId || claude.sessionId;
   const agent = { ...claude, key: `acp||acp:claude-acp|${id}`, profileDir: "acp:claude-acp", entrypoint: "acp", name: "Its agent's" };
   const state = { ...demo, status: { ...demo.status!, groups: [{ ...groups[0], id: "acp:claude-acp", sessions: [agent], recent: [], starred: [] }, ...groups] } };
-  const key = `|${id}`;
-  assert.deepEqual(tileRow(state, key, claude.profileDir), kept(chatRefOf(claude)));
-  assert.deepEqual(tileRow(state, key, "acp:claude-acp"), kept(chatRefOf(agent)));
-  assert.equal(tileRow(state, key, "acp:gemini"), null);
-  const row = (profile: string) => { const r = rowOf(state, key, profile); return r && "session" in r ? r.session : null; };
-  assert.equal(row(claude.profileDir), claude);
-  assert.equal(row("acp:claude-acp"), agent);
+  const claudeKey = tileKey(chatRefOf(claude)), agentKey = tileKey(chatRefOf(agent));
+  assert.equal(claudeKey, `|${id}`, "Claude's as it always was");
+  assert.equal(agentKey, `|acp:claude-acp|${id}`);
+  assert.deepEqual(tileRow(state, claudeKey), kept(chatRefOf(claude)));
+  assert.deepEqual(tileRow(state, agentKey), kept(chatRefOf(agent)));
+  assert.equal(tileRow(state, `|acp:gemini|${id}`), null);
+  assert.deepEqual(tileChatOf(state, claudeKey, "x"), kept(chatRefOf(claude)));
+  assert.deepEqual(tileChatOf(state, agentKey, "x"), kept(chatRefOf(agent)));
+  // (no list shows it: of its own agent all the same)
+  assert.deepEqual(tileChatOf(null, `lab|acp:claude-acp|${id}`, "On lab"),
+                   { key: id, sessionId: id, chatId: id, profileDir: "acp:claude-acp", name: "On lab", host: "lab" });
+  const row = (key: string) => { const r = rowOf(state, key); return r && "session" in r ? r.session : null; };
+  assert.equal(row(claudeKey), claude);
+  assert.equal(row(agentKey), agent);
 });

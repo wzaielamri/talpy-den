@@ -1,5 +1,5 @@
 import { useRef } from "preact/hooks";
-import { capabilitiesOf, colorLeft, colorShown, fetchingUsage, hostLabel, machineStatus, noColorText, openListed, openRows, planUsageText, stateText } from "../../../core/src/shared/model";
+import { capabilitiesOf, colorLeft, colorShown, fetchingUsage, markIdOf, hostLabel, machineStatus, noColorText, openListed, openRows, planUsageText, stateText } from "../../../core/src/shared/model";
 import { agentIconSrc } from "../../../core/src/shared/pane";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -52,7 +52,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const machine = machineStatus(view, host)?.groups ?? [];
   const opened = openRows(view.open, machine, g, host);
   const rows = opened.length ? [...g.sessions, ...opened] : g.sessions;
-  const sessions = filtered ? rows.filter((s) => colorShown(view.status, s.chatId || s.sessionId, host, colors)) : rows;
+  const sessions = filtered ? rows.filter((s) => colorShown(view.status, markIdOf(s), host, colors)) : rows;
   const noneLeft = filtered && !colorLeft(view.status, g, colors);
   const keys = listKeys(sessions, host); // (each row's own, also when one chat is on two rows)
   const can = capabilitiesOf(g);

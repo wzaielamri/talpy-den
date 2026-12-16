@@ -38,7 +38,7 @@ import { isComparison } from "./comparisons";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, picturesIn, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -96,10 +96,10 @@ function commandNameOf(text: string): string {
   return /^\/[^\s/]+/.exec(t)?.[0] ?? (t.startsWith("!") ? "A shell command (!)" : "That command");
 }
 
-/** A chat's key among the panes, their tiles and reads: "<host>|<chat id>"; another agent's "<host>|<its profile>|<chat
- * id>" (a claude-acp chat has the id of the Claude chat it is: each has its own pane) */
+/** A chat's key among the panes, their tiles and reads, as its surface's (placeKeyOf): "<host>|<chat id>"; another
+ * agent's "<host>|<its profile>|<chat id>" (a claude-acp chat has the id of the Claude chat it is: each has its own pane) */
 export function paneKeyOf(host: string, profileDir: string, chatId: string): string {
-  return isAcp(profileDir as AgentId) ? `${host}|${profileDir}|${chatId}` : `${host}|${chatId}`;
+  return placeKeyOf(host, profileDir, chatId);
 }
 
 // What another agent's chat has none of: the Review tab's acts on Claude's own backups and marks, and the rest that works
@@ -456,7 +456,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (tile) this.closedTile(tile.placeKey);
   }
 
-  // (a tile of the chat area to close, by its "<host>|<chat id>" (the page's key of it: Pane.placeKey): DashboardPages
+  // (a tile of the chat area to close, by its key (the page's key of it: Pane.placeKey): DashboardPages
   // sets it as the panes are given to it, and tells the dashboard's pages)
   closedTile: (key: string) => void = () => undefined;
 
@@ -1452,9 +1452,10 @@ class Pane implements Disposable, ReadPlace {
     return this.chat.key;
   }
 
-  // Its surface's key, as the page and the app know a chat's window or tile: "<host>|<chat id>" (shared/area.ts tileKey)
+  // Its surface's key, as the page and the app know a chat's window or tile, its place and state and draft: "<host>|<chat
+  // id>", another agent's "<host>|<profile>|<chat id>" (placeKeyOf; shared/area.ts tileKey)
   get placeKey(): string {
-    return `${this.host}|${this.chatId}`;
+    return placeKeyOf(this.host, this.chat.profileDir, this.chatId);
   }
 
   // (another coding agent's chat: no pane.py, no Claude backups or host watcher for it; its driver drives it)

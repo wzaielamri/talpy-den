@@ -19,10 +19,10 @@ import { rowAsk, type SettingRows } from "./settingRows";
 import { type Settings, settingsOf } from "./settings";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { isChatAct } from "./shared/chatMenu";
-import { chatRefOf, dashboardState, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, nextBest, recentRef, shareAccounts } from "./shared/model";
+import { chatRefOf, dashboardState, findChatRef, findMemory, findPaneRow, findPlan, findProjectMemory, findProjectPlan, keptChat, machineStatus, markIdOf, nextBest, recentRef, shareAccounts } from "./shared/model";
 import { answersOf, askShownOf, zoomStep } from "./shared/pane";
 import { permsHost, weekAsked, weekRevokeAsked, weekRuleAsked } from "./shared/week";
-import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, WebviewMessage } from "./shared/types";
+import type { ChatRef, GameName, Group, HostMessage, Memory, PlanItem, ProjectsData, ScoredGame, ViewState, WebviewMessage } from "./shared/types";
 import { isDecision } from "./shared/types";
 
 // (the go-on's reckoning, which a chat's menu queues too: chatActs.ts; DashboardPages and Talpy Chat's panes call it)
@@ -45,6 +45,25 @@ export const RUN_BEST_KEY = "talpyDen.runBest";
 export const DIG_BEST_KEY = "talpyDen.digBest";
 // a scored game's best, by its name (the Run's key as it always was)
 const BEST_KEYS: Record<ScoredGame, string> = { run: RUN_BEST_KEY, dig: DIG_BEST_KEY };
+
+// The Claude accounts' profiles a machine's status names ("": this computer; its accounts', and its rows' and lines')
+function claudeProfiles(state: Pick<ViewState, "status" | "hosts">, host: string): Set<string> {
+  const groups = (host ? state.hosts.find((h) => h.name === host)?.result : state.status)?.groups ?? [];
+  const named = groups.flatMap((g) => [g.chatProfile, ...g.sessions.map((s) => s.profileDir), ...(g.recent ?? []).map((r) => r.profileDir),
+                                       ...(g.starred ?? []).map((r) => r.profileDir)]);
+  return new Set(named.filter((p) => !!p && !isAcp(p as AgentId)));
+}
+
+// The profile a page or a window names a chat by (VS Code's chat tab, a tile, a chat's marks), as the core takes it:
+// another coding agent's (its id's form: never a folder), or one of that machine's Claude accounts' (host: "" this
+// computer); none ("" or left out) is a Claude chat's, as before agents. null: neither, refused (a claude-acp chat has
+// the id of the Claude chat it is: the profile says which of the two is meant)
+export function chatProfileOf(state: Pick<ViewState, "status" | "hosts">, host: string, profile: unknown): string | null {
+  if (profile === undefined || profile === "") return "";
+  if (typeof profile !== "string") return null;
+  if (profile.startsWith("acp:")) return ACP_PROFILE_DIR.test(profile) ? profile : null;
+  return claudeProfiles(state, host).has(profile) ? profile : null;
+}
 
 // What the app's settings page asks of the window's session, besides the settings themselves (the app's host's): its
 // rows the core fills in (settingRows.ts), and the accounts
@@ -224,12 +243,15 @@ export class DashboardPages implements Disposable {
   private tileChatOf(m: { chat?: unknown }): ChatRef | null {
     const ref = m.chat && typeof m.chat === "object" ? (m.chat as { host?: unknown; chatId?: unknown; sessionId?: unknown; profileDir?: unknown }) : null;
     const id = ref && typeof ref.chatId === "string" && ref.chatId ? ref.chatId : ref && typeof ref.sessionId === "string" ? ref.sessionId : "";
-    if (!ref || !id || (ref.host !== undefined && ref.host !== null && typeof ref.host !== "string")) return null;
+    if (!ref || !CHAT_ID.test(id) || (ref.host !== undefined && ref.host !== null && typeof ref.host !== "string")) return null;
     const host = typeof ref.host === "string" ? ref.host : "";
     const state = this.dash.state();
     if (host && !state.hosts.some((h) => h.name === host)) return null;
-    // (of its own agent, where the tile says which: a claude-acp chat has the id of the Claude chat it is)
-    const { session, recent } = findPaneRow(state, host, id, true, typeof ref.profileDir === "string" ? ref.profileDir : undefined);
+    // (of its own agent, as the tile names it: a claude-acp chat has the id of the Claude chat it is; none named, a
+    // Claude chat's)
+    const profile = chatProfileOf(state, host, ref.profileDir);
+    if (profile === null) return null;
+    const { session, recent } = findPaneRow(state, host, id, true, profile);
     return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined) : null;
   }
 
@@ -248,11 +270,9 @@ export class DashboardPages implements Disposable {
     const host = ref.host || "";
     const state = this.dash.state();
     if (host && !state.hosts.some((h) => h.name === host)) return null;
-    const groups = (host ? state.hosts.find((h) => h.name === host)?.result : state.status)?.groups ?? [];
-    const profiles = new Set(groups.flatMap((g) => [g.chatProfile, ...g.sessions.map((s) => s.profileDir), ...(g.recent ?? []).map((r) => r.profileDir),
-                                                     ...(g.starred ?? []).map((r) => r.profileDir)]));
     const id = (ref.chatId as string | undefined) || ref.sessionId;
-    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: acp || profiles.has(ref.profileDir) ? ref.profileDir : "", name: ref.name, ...(host ? { host } : {}) };
+    return { key: id, sessionId: ref.sessionId, chatId: id, profileDir: acp || claudeProfiles(state, host).has(ref.profileDir) ? ref.profileDir : "", name: ref.name,
+             ...(host ? { host } : {}) };
   }
 
   // One of an account's memories (or its CLAUDE.md), or of the Projects tab's
@@ -541,7 +561,7 @@ export class DashboardPages implements Disposable {
         // (its id from the extension's own state: a chat, or one of an account's plans)
         const found = chat ? null : this.planOf(m);
         const done = () => this.projectsChanged(chat ? chat.host : found?.group.host);
-        if (chat) void this.actions.star("chats", chat.chatId || chat.sessionId, chat.host, m.on === true).then(done);
+        if (chat) void this.actions.star("chats", markIdOf(chat), chat.host, m.on === true).then(done);
         else if (found) void this.actions.star("plans", found.plan.slug, found.group.host, m.on === true).then(done);
         break;
       }

@@ -412,3 +412,24 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
   for (const id of ["keepGoing", "goOn", "rename", "moveAccount", "terminal", "claudeCode", "place"] as const)
     assert.equal(item(old, id), undefined, `recent: ${id}`);
 });
+
+// A claude-acp chat has the id of the Claude chat it is: its colour and Notify me are its own (marked under its profile
+// and id, "acp:claude-acp|c1"), its row's and its recent line's, a chat no list shows too; the Claude chat's by its id
+test("an agent's chat and its Claude twin of one id: each its own colour and Notify me", () => {
+  const agents = account("Claude Agent", "", null, { agent: "acp:claude-acp" } as Partial<Group>);
+  const agentRow = row({ key: "acp||acp:claude-acp|c1", profileDir: "acp:claude-acp", agent: "acp:claude-acp", entrypoint: "acp", pid: null });
+  const agentRecent = recent({ key: "acp||acp:claude-acp|r1/recent", sessionId: "r1", profileDir: "acp:claude-acp" });
+  const v = view({ marks: [{ chat: "c1", color: "red" }, { chat: "acp:claude-acp|c1", color: "blue", notify: false },
+                           { chat: "r1", color: "green" }, { chat: "acp:claude-acp|r1", color: "cyan" }] });
+  const facts = (r: { session: Session } | { recent: RecentChat }, g: Group) => {
+    const f = chatMenuFacts(r, g, undefined, v);
+    return [f.color, f.notify];
+  };
+  assert.deepEqual(facts({ session: row() }, personal), ["red", true]);
+  assert.deepEqual(facts({ session: agentRow }, agents), ["blue", false]);
+  assert.deepEqual(facts({ recent: recent() }, personal), ["green", true]);
+  assert.deepEqual(facts({ recent: agentRecent }, agents), ["cyan", true]);
+  const bare = (profileDir: string) => { const f = bareMenuFacts({ ...chatRefOf(row()), profileDir }, v); return [f.color, f.notify]; };
+  assert.deepEqual(bare(".claude"), ["red", true]);
+  assert.deepEqual(bare("acp:claude-acp"), ["blue", false]);
+});

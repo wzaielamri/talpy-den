@@ -2160,6 +2160,29 @@ class MarkTests(Fixture):
             self.assertTrue(args or "marks" in answer)
 
 
+    def test_status_lists_other_agents_chats_stars_and_hides(self):
+        # another coding agent's chat starred or hidden here, by its profile and id (a claude-acp chat has the id of the
+        # Claude chat it is: neither stars nor hides the other): listed for the core, which lists those chats; a Claude
+        # chat's star and Hide stay as they were, and none of them is listed so
+        agent = "acp:claude-acp|" + self.ID
+        xdg = Path(self.tmp.name) / "xdg"
+        env = {k: v for k, v in os.environ.items() if k != "XDG_STATE_HOME"}
+        env.update(HOME=str(self.home), XDG_CACHE_HOME=str(xdg))
+        with mock.patch.dict(os.environ, env, clear=True):
+            cache = td.cache_dir(self.home)
+            for chat, host in ((agent, ""), (agent, "box"), (self.ID, ""), ("acp:claude-acp|a/b", "")):
+                td.change_stars(cache, "chats", chat, host)
+            td.save_dismissed(cache, {agent: 1700000000000, self.ID: 1700000000000, "acp:x": 1700000000000})
+            self.assertEqual(td.agent_chat_marks(cache), ([{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}],
+                                                          {agent: 1700000000000}))
+        for args, stars in (([], [{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}]), (["--remote"], None)):
+            out = subprocess.run([sys.executable, "-I", str(ROOT / "package/contents/code/talpy_den.py"), "--no-tokens", *args],
+                                 capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            answer = json.loads(out.stdout.rsplit("@@talpy-den@@", 1)[-1])
+            self.assertEqual(answer.get("agentStars"), stars, args)
+            self.assertEqual("agentHidden" in answer, not args, args)
+
 class RecentProjectTests(Fixture):
     def test_newest_first_skipping_gone_and_scratch_folders(self):
         real_a, real_b = self.home / "repos/a", self.home / "repos/b"
@@ -2189,6 +2212,17 @@ class DismissTests(Fixture):
         # one that's active again is forgotten; one not listed now may be by
         # another copy of the script (other settings): forgotten after a while
         self.assertEqual(set(td.load_dismissed(self.cache)), {"bgdone", "gone"})
+
+    def test_another_agents_chat_hidden_by_its_profile_and_id_hides_no_claude_chat(self):
+        # (a claude-acp chat has the id of the Claude chat it is: hidden by "acp:claude-acp|<id>", which no Claude
+        # row is, so the Claude chat of that id stays listed; the core hides the agent's row: agentHidden)
+        td.private_dir(self.cache)
+        now = int(self.now * 1000)
+        td.save_dismissed(self.cache, {"acp:claude-acp|bgdone": now})
+        r = self.collect(with_tokens=False)
+        self.assertIn("bgdone", {s["sessionId"] for g in r["groups"] for s in g["sessions"]})
+        self.assertEqual(r["dismissed"], 0)
+        self.assertEqual(td.agent_chat_marks(self.cache)[1], {"acp:claude-acp|bgdone": now})
 
     def test_a_chat_a_limit_stopped_with_no_process_can_be_hidden(self):
         # (a background chat a usage limit stopped, let go of by Claude's service: "Limit reset · go on",

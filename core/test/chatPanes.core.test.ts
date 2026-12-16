@@ -1961,6 +1961,8 @@ test("an agent's chat with a Claude chat's id (claude-acp) has its own pane; an 
     panes.open(claude);
     panes.open(agent);
     assert.equal(surfaces.opened.length, 2, "each its own pane");
+    // (each its own window, its place and state, tile and draft, as its surface's key says: Claude's as it always was)
+    assert.deepEqual(surfaces.opened.map((s) => s.key), [`|${id}`, `|acp:claude-acp|${id}`]);
     panes.open(agent);
     panes.open(claude);
     assert.equal(surfaces.opened.length, 2, "each brought up again, not the other's");
@@ -1969,6 +1971,7 @@ test("an agent's chat with a Claude chat's id (claude-acp) has its own pane; an 
     // (on an SSH host: no host watcher, which reads Claude's chats there)
     panes.open({ ...agent, key: `acp|lab|acp:claude-acp|${id}`, host: "lab" });
     assert.equal(surfaces.opened.length, 3);
+    assert.equal(surfaces.opened[2].key, `lab|acp:claude-acp|${id}`);
     assert.deepEqual(told.at(-1), []);
   } finally {
     panes.dispose();

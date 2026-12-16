@@ -11,7 +11,7 @@ import type { AcpAsk, AcpChatView, AgentOffers } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
-import { acpGroups, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
+import { acpGroups, agentMarksOn, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
 import { TransitionTracker } from "../src/transitions";
 
 const NOW = 1_800_000_000_000;
@@ -187,6 +187,43 @@ test("an agent's recent chats: its own list and Talpy Den's records, the open on
   // an agent you added, with nothing yet: its group, empty
   assert.deepEqual(acpGroups([], [], new Map(), "", NOW, { enabled: ["acp:opencode"] }).map((g) => [g.id, g.name, g.sessions.length, g.recent.length]),
                    [["acp:opencode@", "OpenCode", 0, 0]]);
+});
+
+// Another agent's chats you starred or hid, as this computer's status lists them (agentStars, agentHidden: by its
+// profile and id, "acp:<agent>|<id>"; a claude-acp chat has the id of the Claude chat it is, whose star and Hide are by
+// its id alone): its rows and recent lines starred, its rows hidden while they're as they were then (a row that waits,
+// or failed; one at work, or changed since, comes back), each machine's by its own (a star's host)
+test("an agent's chats starred or hidden here: by its profile and id, a host's by its host; a hidden one back once it changes", () => {
+  const CLAUDE: AcpAgentId = "acp:claude-acp";
+  const waits = chatOf({ agent: CLAUDE, sessionId: "w1", state: "waiting", asks: [askOf({ at: NOW - 9000 })] });
+  const works = chatOf({ agent: CLAUDE, sessionId: "k1", state: "working" });
+  const later = chatOf({ agent: CLAUDE, sessionId: "l1", state: "waiting", asks: [askOf({ at: NOW - 1000 })] });
+  const record = (sessionId: string): ChatRecord =>
+    ({ machine: "", agent: CLAUDE, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: sessionId, startedAt: NOW - 9000, lastAt: NOW - 8000 });
+  const made = () => acpGroups([waits, works, later], [record("r1"), record("r2")], new Map(), "", NOW);
+  const hiddenAt = NOW - 5000;
+  const status = {
+    agentStars: [{ chat: "acp:claude-acp|w1", host: "" }, { chat: "acp:claude-acp|r1", host: "" }, { chat: "acp:claude-acp|r2", host: "lab" },
+                 { chat: "k1", host: "" }],   // (the Claude chat k1's: not this one's)
+    agentHidden: { "acp:claude-acp|w1": hiddenAt, "acp:claude-acp|k1": hiddenAt, "acp:claude-acp|l1": hiddenAt, w1: hiddenAt },
+  };
+  const groups = made();
+  assert.equal(agentMarksOn(groups, "", status), 1, "one row hidden");
+  const [claude] = groups;
+  assert.deepEqual(claude.sessions.map((s) => [s.chatId, !!s.starred]), [["l1", false], ["k1", false]],
+                   "w1 hidden (it waits as it did); k1 at work and l1 asking since: listed");
+  assert.deepEqual(claude.recent.map((r) => [r.sessionId, !!r.starred]), [["r1", true], ["r2", false]]);
+  // on host lab: its own stars
+  const there = acpGroups([], [{ ...record("r2"), machine: "lab" }], new Map(), "lab", NOW);
+  assert.equal(agentMarksOn(there, "lab", status), 0);
+  assert.deepEqual(there[0].recent.map((r) => [r.sessionId, !!r.starred]), [["r2", true]]);
+  // nothing listed: as made; a starred row shows its star
+  const plain = made();
+  assert.equal(agentMarksOn(plain, "", null), 0);
+  assert.equal(plain[0].sessions.length, 3);
+  const starred = made();
+  agentMarksOn(starred, "", { agentStars: status.agentStars });
+  assert.equal(starred[0].sessions.find((s) => s.chatId === "w1")?.starred, true);
 });
 
 // A chat's turn is the one you start with a message: an open, a reopen (its start from its record) or

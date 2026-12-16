@@ -142,6 +142,26 @@ test("holds go on the rows as the status comes in: by chat (a moved chat's new i
   assert.deepEqual(applyHolds([groupOf([row("asks", "working")])], "lab", marks, NOW, new Set(), false).stale, []);
 });
 
+// A claude-acp chat has the id of the Claude chat it is: each is put aside by its own mark (the agent's under its profile
+// and id), so a hold of one never holds the other, nor is its mark cleared as the other changes
+test("holds of an agent's chat and its Claude twin of one id: each by its own mark", () => {
+  const claude = row("c1", "waiting");
+  const agent = row("c1", "waiting", { key: "acp||acp:claude-acp|c1", profileDir: "acp:claude-acp", agent: "acp:claude-acp", entrypoint: "acp", pid: null });
+  const claudeOnly: ChatMark[] = [{ chat: "c1", hold: holdOf(claude, "done") }];
+  const agentOnly: ChatMark[] = [{ chat: "acp:claude-acp|c1", hold: holdOf(agent, "done") }];
+  const held = (marks: ChatMark[]) => {
+    const groups = [groupOf([{ ...agent }], { id: "acp:claude-acp@", agent: "acp:claude-acp" } as Partial<Group>), groupOf([{ ...claude }])];
+    const { stale } = applyHolds(groups, "", marks, NOW, new Set());
+    return [groups.map((g) => g.sessions[0].held?.kind ?? null), stale];
+  };
+  assert.deepEqual(held(claudeOnly), [[null, "done"], []]);
+  assert.deepEqual(held(agentOnly), [["done", null], []]);
+  // (the agent's chat goes on: its own mark to clear, by its profile and id)
+  const groups = [groupOf([{ ...agent, state: "working" as const }], { agent: "acp:claude-acp" } as Partial<Group>), groupOf([{ ...claude }])];
+  assert.deepEqual(applyHolds(groups, "", [...claudeOnly, ...agentOnly], NOW, new Set()).stale, [{ chat: "acp:claude-acp|c1", host: "", at: NOW - MIN }]);
+  assert.equal(groups[1].sessions[0].held?.kind, "done", "the Claude chat's hold holds");
+});
+
 test("the chat menu: Mark as done and Snooze for a chat that needs you, then the way back", () => {
   const facts = (hold: ChatMenuFacts["hold"]): ChatMenuFacts => ({
     ref: { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude", name: "Fix it", kind: "chat", pid: null },

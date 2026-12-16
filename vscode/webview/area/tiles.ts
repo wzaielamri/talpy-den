@@ -45,6 +45,7 @@
 //   shows is dropped then, without a word (a restart's chats that are gone).
 
 import { activate, addTile, type AreaSize, fullTile, type AreaState, type DropAt, dropChat, evenSplits, expandTile, GONE_LINE, isExpanded, maximize, movedTile, moveTile, rects, setCard, SIZE_MAX, tileChatOf, tileKey, tileRow, tilesOf, type TileHostMessage, type TilePageMessage, withoutTiles, withView } from "../../../core/src/shared/area";
+import { placeKeyOf, placeOfKey } from "../../../core/src/shared/model";
 import type { ChatPage, PaneChat, PaneHostMessage, PaneMessage } from "../../../core/src/shared/pane";
 import type { ChatRef, WebviewMessage } from "../../../core/src/shared/types";
 import { bindingMatches, bindingsOf } from "../../vendor/keys.mjs";
@@ -85,12 +86,6 @@ export const areaNotice: Store<{ text: string; n: number } | null> = createStore
 // whether it asks you something, its menu): set only when one of those
 // changes, so the rest of a chat message (what it's doing now, its tasks…) draws no frame. null: its view isn't open
 const chats = new Map<string, Store<PaneChat | null>>();
-// A tile's chat's profile, as the layout keeps it (tileRow, rowOf: another agent's chat is a row of that agent's alone,
-// and a claude-acp chat has the id of the Claude chat it is); none: no tile of that key
-export function tileProfile(key: string): string | undefined {
-  return tilesOf(areaLayout.get()).find((t) => t.key === key)?.chat.profileDir;
-}
-
 export function tileChat(key: string): Store<PaneChat | null> {
   let store = chats.get(key);
   if (!store) {
@@ -308,7 +303,7 @@ export function gotTileMessage(m: TileHostMessage): void {
       if (!channels.has(m.key) && !openTiles.get().has(m.key)) return;
       // (its chat under another id now: a new chat that started, one Claude moved to a new id: the tile follows it)
       if (said.type === "chat" && said.chat.chatId && !said.chat.fresh) {
-        const to = `${said.chat.host ?? ""}|${said.chat.chatId}`;
+        const to = placeKeyOf(said.chat.host, said.chat.profileDir, said.chat.chatId);
         const moved = to === m.key ? "no" : tileMoved(m.key, to, said.chat);
         if (moved === "closed") return;
         if (moved === "moved") return gotTileMessage({ ...m, key: to });
@@ -317,7 +312,7 @@ export function gotTileMessage(m: TileHostMessage): void {
       // shows it: a restart's chat that's gone, its tile dropped without a word)
       if (said.type === "conversation" && restoring.delete(m.key)) {
         const answer = said.answer as { ok: boolean; missing?: boolean };
-        if (!answer.ok && answer.missing && !tileRow(newestState.get(), m.key, tileProfile(m.key))) return closeTileHere(m.key);
+        if (!answer.ok && answer.missing && !tileRow(newestState.get(), m.key)) return closeTileHere(m.key);
       }
       keepDraft(m.key, said);
       if (said.type === "chatActDone") chatActAnswered(said.id, said.ok === true);
@@ -399,7 +394,7 @@ export function tilesOnState(): void {
     }
     markGone(t.key, false);
     if (host && !state.hosts.some((h) => h.name === host && h.result)) continue;
-    const listed = tileRow(state, t.key, t.chat.profileDir);
+    const listed = tileRow(state, t.key);
     const chat = listed ?? t.chat;
     // (Claude moved it to a new id: the tile in its place under that one, its draft with it)
     const key = tileKey(chat);
@@ -476,10 +471,8 @@ function tileMoved(from: string, to: string, chat: PaneChat): "moved" | "closed"
     closeTileHere(from);
     return "closed";
   }
-  const at = to.indexOf("|");
-  const host = to.slice(0, Math.max(0, at));
-  const id = to.slice(at + 1);
-  const ref: ChatRef = tileRow(newestState.get(), to, chat.profileDir)
+  const { host, chatId: id } = placeOfKey(to);
+  const ref: ChatRef = tileRow(newestState.get(), to)
     ?? { key: id, sessionId: chat.sessionId || id, chatId: id, profileDir: chat.profileDir, name: chat.name, ...(host ? { host } : {}) };
   const move = <T>(map: Map<string, T>) => {
     if (!map.has(from)) return;
@@ -570,7 +563,7 @@ export function tileToOwnWindow(key: string): boolean {
   const c = channels.get(key);
   let row: ChatRef | null = null;
   if (!c) {
-    row = tileRow(newestState.get(), key, tileProfile(key));
+    row = tileRow(newestState.get(), key);
     if (!row) return false;
   }
   const timer = setTimeout(() => windowActs.delete(id), WINDOW_ACT_WAIT_MS);

@@ -27,6 +27,7 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AreaTile } from "../../../core/src/shared/area";
 import type { ChatAct } from "../../../core/src/shared/chatMenu";
+import { placeOfKey } from "../../../core/src/shared/model";
 import { chatAgentOf, type PaneChat } from "../../../core/src/shared/pane";
 import { BAR_KEYS, BAR_TOOLS, barColor, BarTitle, barSlot } from "../chat/ChatBar";
 import { ChatMenuButton, chatMenuOn } from "../components/ChatMenu";
@@ -50,8 +51,7 @@ export const FULL_TITLE = "Show in Full";
 
 // (the tile's name till its chat says it: the one it keeps, else its id's start)
 export function tileName(tile: AreaTile, chat: PaneChat | null): string {
-  const id = tile.key.slice(tile.key.indexOf("|") + 1);
-  return chat?.name || tile.chat.name || id.slice(0, 8);
+  return chat?.name || tile.chat.name || placeOfKey(tile.key).chatId.slice(0, 8);
 }
 
 export function Frame(p: {

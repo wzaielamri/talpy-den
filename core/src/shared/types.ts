@@ -672,6 +672,11 @@ export interface Status {
   queue?: QueuedTask[]; // this computer's status only: tasks waiting for a usage limit
   keep?: KeptChat[]; // this computer's status only: the chats that keep going
   marks?: ChatMark[]; // this computer's status only (an SSH host's chats are kept here too, as keep): colours, Notify me
+  // this computer's status only: another coding agent's chats you starred (an SSH host's too, by its host) and hid (when),
+  // by its profile and id ("acp:<agent>|<chat id>", shared/model.ts markIdOf); the core lists those chats (agents/acp/status.ts
+  // agentMarksOn). Older backends leave them out
+  agentStars?: { chat: string; host: string }[];
+  agentHidden?: Record<string, number>;
   moved?: Record<string, string>; // chat id -> the id it goes on under: chats Claude moved to the background under a new id
   // this computer's status only: chats marked reviewed ("[host|]chat id" ->
   // when; 0: marked not reviewed), and since when chats are to review at all

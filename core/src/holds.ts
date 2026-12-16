@@ -7,7 +7,7 @@
 // something new) or its snooze ends, the hold no longer holds: its mark is cleared (stale, by when it was put, so a
 // hold put since stays) and the chat needs you again, with no new sound (the transitions saw no change).
 
-import { holdNow } from "./shared/model";
+import { holdNow, markIdOf } from "./shared/model";
 import type { ChatHold, ChatMark, Group } from "./shared/types";
 
 export interface StaleHold { chat: string; host: string; at: number }
@@ -33,7 +33,7 @@ export function applyHolds(groups: Group[], host: string, marks: readonly ChatMa
   for (const g of groups) {
     let held = false;
     for (const s of g.sessions) {
-      const chat = s.chatId || s.sessionId;
+      const chat = markIdOf(s); // (another agent's chat: by its profile and id, a claude-acp chat's never its Claude chat's)
       const hold = holds.get(chat);
       if (!hold) {
         if (s.held) delete s.held;

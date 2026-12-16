@@ -99,6 +99,32 @@ export function findPaneRow(state: Pick<ViewState, "status" | "hosts">, host: st
   return {};
 }
 
+// A chat's id where Talpy Den keeps something of it by its id (its colour, Notify me, a hold and a star; its places
+// below): Claude's chat's id as it always was, another coding agent's with its profile before it ("acp:claude-acp|<id>"),
+// since a claude-acp chat has the id of the Claude chat it is and each keeps its own
+export function chatIdKey(profileDir: string | null | undefined, chatId: string): string {
+  return isAcp(profileDir as AgentId) ? `${profileDir}|${chatId}` : chatId;
+}
+// A chat's (or a row's) own chatIdKey: its chat id, else its session id
+export function markIdOf(c: { chatId?: string | null; sessionId: string; profileDir?: string | null }): string {
+  return chatIdKey(c.profileDir, c.chatId || c.sessionId);
+}
+// A chat's key among the places it shows in (Talpy Chat's panes and their surfaces: the app's windows, their places and
+// state, its chat area's tiles and drafts, VS Code's editor tabs): "<host>|<chat id>" ("": this computer), another
+// agent's "<host>|<profile>|<chat id>" (chatIdKey)
+export function placeKeyOf(host: string | null | undefined, profileDir: string | null | undefined, chatId: string): string {
+  return `${host ?? ""}|${chatIdKey(profileDir, chatId)}`;
+}
+// What a placeKeyOf key names: its host and chat id, and another agent's profile (none: a Claude chat's)
+export function placeOfKey(key: string): { host: string; chatId: string; profileDir?: string } {
+  const at = key.indexOf("|");
+  const host = key.slice(0, Math.max(0, at));
+  const rest = key.slice(at + 1);
+  const bar = rest.indexOf("|");
+  const profileDir = bar > 0 ? rest.slice(0, bar) : "";
+  return isAcp(profileDir as AgentId) ? { host, chatId: rest.slice(bar + 1), profileDir } : { host, chatId: rest };
+}
+
 // The chat a click from the webview means, as the extension knows it now:
 // found by host and row key, so the commands it runs are its own (from the
 // status), never ones the page sent. null when it's gone (or never was). A
@@ -1559,8 +1585,8 @@ export function colorLeft(status: Pick<Status, "marks"> | null | undefined,
                           group: Pick<Group, "sessions" | "recent" | "starred" | "host">, filter: readonly ChatColor[]): boolean {
   if (!filter.length) return true;
   const shown = (id: string) => colorShown(status, id, group.host, filter);
-  return (group.sessions ?? []).some((s) => shown(s.chatId || s.sessionId)) || (group.recent ?? []).some((c) => shown(c.sessionId))
-    || (group.starred ?? []).some((c) => shown(c.sessionId));
+  return (group.sessions ?? []).some((s) => shown(markIdOf(s))) || (group.recent ?? []).some((c) => shown(chatIdKey(c.profileDir, c.sessionId)))
+    || (group.starred ?? []).some((c) => shown(chatIdKey(c.profileDir, c.sessionId)));
 }
 
 // The filter's colours in words: "red", "red or blue", "red, green or white" (VS Code's names, in its picker's order)

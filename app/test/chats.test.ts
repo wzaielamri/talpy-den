@@ -500,6 +500,37 @@ test("on X11 a chat's window opens at its kept bounds, or beside the dashboard",
   }
 });
 
+// A claude-acp chat has the id of the Claude chat it is: the core names its window "<host>|<profile>|<id>" (a Claude chat's
+// "<host>|<id>", as always), so its kept place, its page's state and its draft are its own, never its Claude chat's
+test("a claude-acp chat's window and the Claude chat's of its id: each its own place, page state and draft", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const frame = { x: 300, y: 120, width: 700, height: 800 };
+    const kept = { frame, screen: "", maximize: 0, fullScreen: false, onAllDesktops: false, allActivities: false, keepAbove: false, keepBelow: false, at: 5 };
+    const c = chats({ "ui.places": { "chat:|c-1": kept } });
+    const bounds = (w: BrowserWindow) => [w.options.x, w.options.y];
+    const claude = c.open("|c-1");
+    const agent = c.open("|acp:claude-acp|c-1");
+    assert.deepEqual([bounds(claude.win), bounds(agent.win)], [[300, 120], [undefined, undefined]], "the Claude chat's kept place: its own");
+    claude.begin();
+    claude.win.webContents.fromPage("talpy:state", { at: 12 });
+    agent.begin();
+    agent.win.webContents.fromPage("talpy:state", { at: 40 });
+    claude.say({ type: "draftChanged", text: "Claude's draft" });
+    agent.win.setBounds({ x: 900, y: 40 });
+    agent.win.close();
+    const places = c.state.writes.filter((w) => w.key === "ui.places").at(-1)?.value as Record<string, { frame: unknown }>;
+    assert.deepEqual(Object.keys(places).sort(), ["chat:|acp:claude-acp|c-1", "chat:|c-1"]);
+    assert.deepEqual(places["chat:|c-1"].frame, frame, "the Claude chat's place unchanged");
+    const again = c.open("|acp:claude-acp|c-1");
+    assert.deepEqual(again.begin().state, { at: 40 });
+    assert.deepEqual(again.sent().filter((m) => type(m) === "draftChanged"), [], "the Claude chat's draft isn't its");
+    c.app.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 // On Wayland (KDE's) a chat's window is made at its kept size, KWin's script placing it: the window's own size, the
 // title bar KWin draws (the desktop's title bar) left out, so it doesn't grow by it each time it opens; a
 // place kept before KWin told that size: its frame's

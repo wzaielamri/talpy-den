@@ -3,7 +3,7 @@
 // source is "" for this computer and "ssh:<host>" for an SSH host; each keeps
 // its own memory, so one poll never decides for another.
 
-import { duration, hostLabel, petKeyOf, plural, reasonText, stopOf, stopText, stopWords } from "./shared/model";
+import { duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, stopOf, stopText, stopWords } from "./shared/model";
 import { sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, Session, SessionState, Stop } from "./shared/types";
 
@@ -144,7 +144,7 @@ export class TransitionTracker {
         const sid = petKeyOf(s, host);
         if (next.has(sid)) continue;
         const prev = before?.get(sid);
-        const quiet = !!opts.quiet?.(s.chatId || s.sessionId);
+        const quiet = !!opts.quiet?.(markIdOf(s));
         next.set(sid, s.state);
         // A turn runs from leaving idle/done until coming back to it.
         if (s.state === "working" || s.state === "waiting") starts.set(sid, startedAt.get(sid) ?? s.since ?? nowMs);
@@ -249,7 +249,7 @@ export class TransitionTracker {
     else if (s.reason === "failed") changes.petEvents.push({ kind: "failed", text: `${s.name} failed…`, key: pk });
     else if (s.reason === "stopped") changes.petEvents.push({ kind: "stopped", text: `${s.name} was stopped.`, key: pk });
     else changes.petEvents.push({ kind: "done", text: `${s.name} is done!`, key: pk });
-    const quiet = !!opts.quiet?.(s.chatId || s.sessionId);
+    const quiet = !!opts.quiet?.(markIdOf(s));
     changes.finished.push({ id: sid, session: s, host, took, at: nowMs, stop, ...(quiet ? { quiet: true as const } : {}) });
     if (quiet || !opts.notifyDone || took < opts.notifyDoneMinSeconds * 1000) return;
     if (stop) {

@@ -11,7 +11,7 @@
 // panel, through the editor port.
 
 import * as fs from "node:fs";
-import { CLAUDE_CODE, type AcpAgentId } from "./agents";
+import { CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import { AwayWatch } from "./away";
 import type { AcpChatView, AcpHost, HostEvent } from "./agents/acp/host";
 import type { ChatRecords } from "./agents/acp/records";
@@ -114,6 +114,7 @@ export class Dashboard implements Disposable {
   private acpNow = new Map<string, Group[]>(); // machine key ("": this computer) -> its agents' groups (a machine with none: not in it)
   private acpSeen = ""; // (acpNow as JSON: made again with no change, nothing is told)
   private acpRows = new Map<string, string>(); // chat key -> its state and asks as last made (rowWord): a change of them, at once
+  private acpHidden = 0; // (the agents' rows you hid, as last made: counted with this computer's hidden chats)
   private acpTimer?: NodeJS.Timeout; // (a chat that changes as it works: made again after ACP_PACE_MS)
   private acpSoon = false; // (made again at once, at the next turn of the loop)
   private acpRecords?: ChatRecords; // (the chats Talpy Den started: read once the file is there)
@@ -1619,8 +1620,10 @@ export class Dashboard implements Disposable {
   }
 
   // ... and by its id (VS Code's chat tab, chatEditor.ts: session.ts chatById)
-  openChatById(host: string, id: string): ChatRef | null {
-    const o = this.openChats.find((x) => x.chatId === id && x.host === host);
+  // (of its own agent: profile another agent's, else a Claude chat's, as findPaneRow)
+  openChatById(host: string, id: string, profile = ""): ChatRef | null {
+    const agent = isAcp(profile as AgentId);
+    const o = this.openChats.find((x) => x.chatId === id && x.host === host && (agent ? x.profileDir === profile : !isAcp(x.profileDir as AgentId)));
     return o ? this.openChat(o.host, o.key) : null;
   }
 
@@ -1785,7 +1788,7 @@ export class Dashboard implements Disposable {
     const ids = Array.isArray(added) ? added.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
     const file = recordsPath(process.env);
     if (!host && !ids.length && !this.acpRecords && !fs.existsSync(file)) return out;
-    const { acpGroups, enabledAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
+    const { acpGroups, agentMarksOn, enabledAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
     if (!this.acpRecords) {
       const { ChatRecords: Records } = require("./agents/acp/records") as typeof import("./agents/acp/records");
       this.acpRecords = new Records(file);
@@ -1794,12 +1797,16 @@ export class Dashboard implements Disposable {
     const records = this.acpRecords.all();
     const enabled = enabledAgents(ids);
     const recentMax = 2 * this.settings.recentChats(); // (a page more, as Claude's: the status's --recent)
+    let hidden = 0;
     for (const m of machines) {
       const recents = new Map<AcpAgentId, RecentChat[]>();
       for (const l of this.acpListed.values()) if (l.machine === m) recents.set(l.agent, l.chats);
       const groups = acpGroups(chats, records, recents, m, now, { enabled: m ? [] : enabled, recentMax });
+      // (your stars and Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
+      hidden += agentMarksOn(groups, m, this.status);
       if (groups.length) out.set(m, groups);
     }
+    this.acpHidden = hidden;
     this.acpRows = new Map(chats.map((c) => [c.key, rowWord(c)]));
     return out;
   }
@@ -1808,8 +1815,11 @@ export class Dashboard implements Disposable {
   private withAcp(st: { status: Status | null; hosts: HostState[] }): { status: Status | null; hosts: HostState[] } {
     if (!this.acpNow.size) return st;
     const here = this.acpNow.get("");
+    // (the agents' rows you hid count with this computer's hidden chats: Show Hidden Chats Again shows them, kept here)
+    const dismissed = (st.status?.dismissed ?? 0) + this.acpHidden;
     return {
-      status: st.status && here ? { ...st.status, groups: [...st.status.groups, ...here] } : here?.some((g) => g.sessions.length) ? agentsOnly(here) : st.status,
+      status: st.status && here ? { ...st.status, groups: [...st.status.groups, ...here], dismissed } : here?.some((g) => g.sessions.length) ? agentsOnly(here)
+        : st.status && this.acpHidden ? { ...st.status, dismissed } : st.status,
       hosts: st.hosts.map((h) => {
         const groups = this.acpNow.get(h.name);
         return groups && h.result ? { ...h, result: { ...h.result, groups: [...h.result.groups, ...groups] } } : h;

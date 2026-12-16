@@ -1,4 +1,4 @@
-import { ago, bundledClaudeNote, changesTag, changesTitle, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { ago, bundledClaudeNote, changesTag, changesTitle, chatIdKey, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewSeen } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
@@ -86,7 +86,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const menu = woken ? { facts: chatMenuFacts({ recent: c }, group, group.host, view), where, onDelete: () => askDelete(askKey, { kind: "chat", chat }),
                          post: (act: ChatAct, id: number) => post({ type: "chatAct", chat, act, id }) } : null;
   // its colour, given in its menu: a stripe on the line's very left edge, the line tinted in it, and a dot after its name
-  const color = chatMark(view.status, c.sessionId, group.host).color;
+  const color = chatMark(view.status, chatIdKey(c.profileDir, c.sessionId), group.host).color;
   return (
     <>
     <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}

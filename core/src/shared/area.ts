@@ -4,11 +4,12 @@
 // app's core keeps it (app/areaState.ts, the app's state file), the dashboard's page draws it
 // (vscode/webview/area/), and what one says to the other is an AreaState (shared/app.ts appArea).
 // - A tile is its chat's host and id (tileKey), never its name: a chat is its session id, so two chats
-//   of one name are two tiles, and a chat renamed keeps its tile.
+//   of one name are two tiles, and a chat renamed keeps its tile. Another coding agent's chat with its profile too: a
+//   claude-acp chat has the id of the Claude chat it is, and each is a tile of its own.
 // - A layout is kept only when it's a whole one (validArea): a split has two children or more, their shares summing
 //   to 1; one tile per chat; maximized and active name a tile that's there.
 
-import { chatRefOf, findPaneRow, recentRef } from "./model";
+import { chatRefOf, findPaneRow, placeKeyOf, placeOfKey, recentRef } from "./model";
 import type { ChatPage, PaneHostMessage, PaneMessage } from "./pane";
 import type { ChatRef, Group, RecentChat, Session, ViewState } from "./types";
 
@@ -46,9 +47,10 @@ export const GONE_LINE = "This chat is gone.";
 export interface AreaSize { width: number; height: number }
 export interface Rect { x: number; y: number; width: number; height: number }
 
-// A chat's tile: its host and id, never its name
+// A chat's tile: its host and id, never its name: "<host>|<chat id>", another agent's "<host>|<profile>|<chat id>"
+// (placeKeyOf, as its panes and windows are)
 export function tileKey(chat: ChatRef): string {
-  return `${chat.host ?? ""}|${chat.chatId || chat.sessionId}`;
+  return placeKeyOf(chat.host, chat.profileDir, chat.chatId || chat.sessionId);
 }
 
 export function nextView(v: AreaView): AreaView {
@@ -743,15 +745,13 @@ export function withoutTiles(a: AreaState, keys: ReadonlySet<string>, size?: Are
   return tilesOf(a).reduce((area, t) => (keys.has(t.key) ? closeTile(area, t.key, size, recent) : area), a);
 }
 
-// A tile's chat (its key: tileKey's "<host>|<chat id>") as the state lists it, by its id as a tile is, as Talpy Chat's
-// panes find theirs (findPaneRow): its running chat's row, else its recent or starred line, one Claude moved to a new
-// id found under that (its key then another: movedTile); kept as a tile keeps it. null: no list shows it now.
-// profileDir: the tile's chat's, where it's known (another agent's chat is a row of that agent's alone: a claude-acp
-// chat has the id of the Claude chat it is)
-export function tileRow(state: Pick<ViewState, "status" | "hosts"> | null, key: string, profileDir?: string): ChatRef | null {
-  const at = key.indexOf("|");
-  const host = key.slice(0, Math.max(0, at));
-  const id = key.slice(at + 1);
+// A tile's chat (its key: tileKey's) as the state lists it, by its id as a tile is, as Talpy Chat's panes find theirs
+// (findPaneRow): its running chat's row, else its recent or starred line, one Claude moved to a new id found under that
+// (its key then another: movedTile); kept as a tile keeps it. null: no list shows it now. Of the chat's own agent, as
+// its key says: another agent's chat is a row of that agent's alone, a Claude chat a Claude row (a claude-acp chat has
+// the id of the Claude chat it is)
+export function tileRow(state: Pick<ViewState, "status" | "hosts"> | null, key: string): ChatRef | null {
+  const { host, chatId: id, profileDir = "" } = placeOfKey(key);
   if (!state || (host && !state.hosts.some((h) => h.name === host))) return null;
   const { session, recent } = findPaneRow(state, host, id, true, profileDir);
   return session ? keptChat(chatRefOf(session, host || undefined)) : recent ? keptChat(recentRef(recent, host || undefined)) : null;
@@ -771,10 +771,8 @@ export function movedTile(a: AreaState, from: string, chat: ChatRef): AreaState 
 
 // ... else one of that id with name (its window's title: a chat no list shows)
 export function tileChatOf(state: Pick<ViewState, "status" | "hosts"> | null, key: string, name: string): ChatRef {
-  const at = key.indexOf("|");
-  const host = key.slice(0, Math.max(0, at));
-  const id = key.slice(at + 1);
-  return tileRow(state, key) ?? { key: id, sessionId: id, chatId: id, profileDir: "", name, ...(host ? { host } : {}) };
+  const { host, chatId: id, profileDir = "" } = placeOfKey(key);
+  return tileRow(state, key) ?? { key: id, sessionId: id, chatId: id, profileDir, name, ...(host ? { host } : {}) };
 }
 
 // ---------------------------------------------------------------- the frame and the card
@@ -793,16 +791,14 @@ export function setCard(a: AreaState, key: string, card: boolean): AreaState {
   return { ...a, root: change(a.root) };
 }
 
-// A card's row (the dashboard's own row for that chat): its chat (the tile's key, "<host>|<chat
-// id>": by its host and id, never its name) as state lists it, found as tileRow and Talpy Chat's panes find theirs
+// A card's row (the dashboard's own row for that chat): its chat (the tile's key, tileKey's: by its host, id and
+// agent, never its name) as state lists it, found as tileRow and Talpy Chat's panes find theirs
 // (findPaneRow: a running chat's row, else its recent or starred line; one Claude moved to a new id under that one),
 // with the account it's under (its group) and its machine (an SSH host's or a container's; none: this computer).
 // null: no list shows it now (the card's line is its chat's own then: PaneChat). Read on the page's newest state
-// (newestState), so a card's row is current in every view, the area alone too. profileDir: the card's chat's, as tileRow
-export function rowOf(state: ViewState, key: string, profileDir?: string): { session: Session; group: Group; host?: string } | { recent: RecentChat; group: Group; host?: string } | null {
-  const at = key.indexOf("|");
-  const host = key.slice(0, Math.max(0, at));
-  const id = key.slice(at + 1);
+// (newestState), so a card's row is current in every view, the area alone too
+export function rowOf(state: ViewState, key: string): { session: Session; group: Group; host?: string } | { recent: RecentChat; group: Group; host?: string } | null {
+  const { host, chatId: id, profileDir = "" } = placeOfKey(key);
   const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
   if (!where) return null;
   const { session, recent } = findPaneRow(state, host, id, true, profileDir);

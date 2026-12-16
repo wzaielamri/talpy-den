@@ -227,6 +227,48 @@ test("Mark as done, Snooze and back are jump.py --mark --hold, for a chat that w
                    [["--dismiss"], ["--mark", "--hold", "none"]]);
 });
 
+// A claude-acp chat has the id of the Claude chat it is: its colour, Notify me, hold, star and Hide are its own, kept
+// under its profile and id ("acp:claude|c1"), so neither marks nor hides the other; the Claude chat's as they always were
+test("an agent's chat and its Claude twin of one id: each its own colour, Notify me, hold, star and Hide", async () => {
+  const ask = { tool: "Bash", line: "Bash: git push", command: "git push", file: "", diff: [], always: "", request: null, toolUse: "toolu_01A", answer: "hook" as const };
+  const claudeRow = session({ state: "waiting", permission: ask });
+  const agentRow = session({ key: "acp||acp:claude|c1", profileDir: "acp:claude", agent: "acp:claude", entrypoint: "acp", state: "waiting",
+                             permission: { ...ask, request: "a1", answer: "acp" as const } });
+  const agents = account("Claude Agent", null, { agent: "acp:claude", sessions: [agentRow] } as Partial<Group>);
+  const { helpers, deps } = realActions(stateOf([agents, account("personal", 40, { sessions: [claudeRow] })]));
+  const agentChat = { key: agentRow.key, sessionId: "c1", chatId: "c1", profileDir: "acp:claude", name: "Fix it" } as ChatRef;
+  const claudeChat = { key: claudeRow.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it" } as ChatRef;
+  const said = holdSaid(agentRow);
+  for (const chat of [agentChat, { ...agentChat, host: "lab" }]) {
+    await runChatAct(deps, chat, { act: "color", color: "blue" });
+    await runChatAct(deps, chat, { act: "notify", on: false });
+    await runChatAct(deps, chat, { act: "star", on: true });
+  }
+  await runChatAct(deps, agentChat, { act: "hold", hold: "done" });
+  await runChatAct(deps, agentChat, { act: "hide" });
+  assert.deepEqual(helpers, [
+    ["jump.py", ["--mark", "acp:claude|c1", "--color", "blue"]],
+    ["jump.py", ["--mark", "acp:claude|c1", "--notify", "off"]],
+    ["jump.py", ["--star", "acp:claude|c1"]],
+    ["jump.py", ["--mark", "acp:claude|c1", "--color", "blue", "--host", "lab"]],
+    ["jump.py", ["--mark", "acp:claude|c1", "--notify", "off", "--host", "lab"]],
+    ["jump.py", ["--star", "acp:claude|c1", "--host", "lab"]],
+    ["jump.py", ["--mark", "acp:claude|c1", "--hold", "done", "--said", said, "--ask", "a1"]],
+    // (hidden here, by its profile and id: never the Claude chat's id, which would hide that one)
+    ["jump.py", ["--dismiss", "acp:claude|c1"]],
+  ]);
+  // the Claude chat's, as they always were
+  helpers.length = 0;
+  await runChatAct(deps, claudeChat, { act: "color", color: "red" });
+  await runChatAct(deps, claudeChat, { act: "star", on: true });
+  await runChatAct(deps, claudeChat, { act: "hide" });
+  assert.deepEqual(helpers, [
+    ["jump.py", ["--mark", "c1", "--color", "red"]],
+    ["jump.py", ["--star", "c1"]],
+    ["jump.py", ["--dismiss", "c1"]],
+  ]);
+});
+
 // A row's key gone stale (the chat's row changed meanwhile): found by its id among its own kind's rows, so a claude-acp
 // chat and the Claude chat it is (one id) never stand in for each other; here the twin waits, the chat itself doesn't
 test("Mark as done by a stale key: an agent's chat and its Claude twin of one id never stand in for each other", async () => {

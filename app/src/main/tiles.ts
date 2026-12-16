@@ -48,7 +48,7 @@ class TileSurface implements PaneSurface {
   readonly onDidChangeView = this.changed.event;
   readonly onDidDispose = this.gone.event;
 
-  // key: its chat's "<host>|<chat id>", the one the page has it under (a tile that follows its chat to a new id: that
+  // key: its chat's "<host>|<chat id>" (another agent's "<host>|<profile>|<chat id>": placeKeyOf), the one the page has it under (a tile that follows its chat to a new id: that
   // one, tileKey)
   constructor(public key: string, public title: string, private readonly owner: AppTiles) {}
 

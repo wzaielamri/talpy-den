@@ -18,7 +18,7 @@ import { windowFolders } from "./actions";
 import type { WindowFolder } from "./host";
 import type { StatusBarView, TrayChat, TrayMenuView, WindowView } from "./ports";
 import type { Settings } from "./settings";
-import { allGroups, chatMark, chatRefOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
+import { allGroups, chatMark, chatRefOf, markIdOf, claudeCodeGroup, claudeGroups, type FocusItem, focusLists, countStates, defaultGroup, type HiddenKind, hereChecked, hiddenCount, machineStatus, overallState, panelWindow, planAccount, tooltipLines, usageBarsWanted } from "./shared/model";
 import type { GameName, ViewState } from "./shared/types";
 
 const HIDDEN_KINDS: HiddenKind[] = ["chats", "plans", "memories", "projects"];
@@ -73,7 +73,7 @@ export function trayChats(state: ViewState, max = 10): TrayChat[] {
     ref: chatRefOf(i.session, i.group.host),
     name: i.session.name?.trim() || (i.session.chatId || i.session.sessionId).slice(0, 8),
     state: st,
-    color: chatMark(state.status, i.session.chatId || i.session.sessionId, i.group.host).color,
+    color: chatMark(state.status, markIdOf(i.session), i.group.host).color,
   });
   return [...focus.needs.map((i) => chat(i, "waiting")), ...focus.working.map((i) => chat(i, "working"))].slice(0, max);
 }

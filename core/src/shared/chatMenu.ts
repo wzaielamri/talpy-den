@@ -6,8 +6,8 @@
 // core's (chatActs.ts runChatAct); a page only says which act, for which chat. A chat is its id and host, never its
 // name: two chats of one name have their own facts and menu.
 
-import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
-         goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
+import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatIdKey, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
+         goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, markIdOf, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
          cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, agentNameOf, type SnoozeFor } from "./model";
 import { agentStopTitle, remoteSwitchCan, remoteSwitchTitle } from "./pane";
 import { isAcp, type AgentId } from "../agents";
@@ -156,7 +156,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
   if ("session" in row) {
     const s = row.session;
     const id = s.chatId || s.sessionId;
-    const mark = chatMark(view.status, id, host);
+    const mark = chatMark(view.status, markIdOf(s), host);
     const kept = keptChat(view.status, id, host);
     const goOn = goOnAt(s);
     // (at a limit with nothing queued: it can go on once, or keep going from then; one at work can keep going)
@@ -192,7 +192,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
   }
   // A chat no Claude has open (Recent chats, ★ Starred chats): it reopens where Click opens says, when it can
   const c = row.recent;
-  const mark = chatMark(view.status, c.sessionId, host);
+  const mark = chatMark(view.status, chatIdKey(c.profileDir, c.sessionId), host);
   const kept = keptChat(view.status, c.sessionId, host);
   const goOn = goOnAt(c);
   const atLimit = goOn > 0 && !queuedChat(view.status, c.sessionId, host);
@@ -223,7 +223,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
 // and where it opens, as its row would (what a click opens marked Default; its machine's claude command, and Claude Code
 // where its account's is)
 export function bareMenuFacts(ref: ChatRef, view: ChatMenuView): ChatMenuFacts {
-  const mark = chatMark(view.status, ref.chatId || ref.sessionId, ref.host);
+  const mark = chatMark(view.status, markIdOf(ref), ref.host);
   const status = machineStatus(view, ref.host);
   const group = ref.profileDir ? groupOfProfile(status, ref.profileDir) : undefined;
   const codeHere = !!group && claudeCodeHere({ ...group, host: ref.host }, view.claudeCode);

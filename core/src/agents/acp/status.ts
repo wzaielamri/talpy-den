@@ -12,9 +12,9 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, acpId, type AcpAgentId } from "../../agents";
-import { shortLine, showControls } from "../../shared/model";
+import { chatIdKey, markIdOf, shortLine, showControls } from "../../shared/model";
 import { LINK_ARG } from "../../shared/pane";
-import type { Group, PermissionAsk, RecentChat, Session, TaskProgress } from "../../shared/types";
+import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
@@ -232,6 +232,29 @@ function recentOf(machine: string, agent: AcpAgentId, profile: string, sessionId
     profileDir: profileDirOf(agent),
     shared: false,
   };
+}
+
+/** The chats of a machine's agents' groups (host: "" this computer) you starred or hid, as this computer's status lists
+ * them (agentStars, agentHidden: by profile and id, markIdOf; a Claude chat's by its id alone are never these): rows and
+ * recent lines starred; a row hidden while it's as it was when you hid it (Claude's rule, talpy_den.py row_over: it
+ * comes back once it runs again: at work, or changed since). How many rows were hidden */
+export function agentMarksOn(groups: Group[], host: string, status: Pick<Status, "agentStars" | "agentHidden"> | null | undefined): number {
+  const stars = new Set((status?.agentStars ?? []).filter((m) => (m.host || "") === host).map((m) => m.chat));
+  const hidden = status?.agentHidden ?? {};
+  let gone = 0;
+  for (const g of groups) {
+    if (stars.size) {
+      for (const s of g.sessions) if (stars.has(markIdOf(s))) s.starred = true;
+      for (const r of g.recent ?? []) if (stars.has(chatIdKey(r.profileDir, r.sessionId))) r.starred = true;
+    }
+    const shown = g.sessions.filter((s) => {
+      const at = Object.hasOwn(hidden, markIdOf(s)) ? hidden[markIdOf(s)] : undefined;
+      return typeof at !== "number" || s.state === "working" || (s.since ?? 0) > at;
+    });
+    gone += g.sessions.length - shown.length;
+    g.sessions = shown;
+  }
+  return gone;
 }
 
 // Featured agents first, in FEATURED's order, then by name

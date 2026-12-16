@@ -11,14 +11,14 @@ import * as path from "node:path";
 import { Accounts } from "./accounts";
 import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
-import { isAcp } from "./agents";
+import { isAcp, type AgentId } from "./agents";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
 import { Backend } from "./agents/claudeCode/backend";
 import type { AcpHost } from "./agents/acp/host";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
 import { Dashboard } from "./dashboard";
-import { DashboardPages } from "./dashboardPages";
+import { CHAT_ID, chatProfileOf, DashboardPages } from "./dashboardPages";
 import { dictationModels } from "./dictation";
 import type { Disposable, Event } from "./events";
 import type { HostServices } from "./host";
@@ -29,7 +29,7 @@ import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort }
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
-import { chatRefOf, duration, findChatRef, findPaneRow, hereChecked, type HiddenKind, recentRef } from "./shared/model";
+import { chatRefOf, duration, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
 import { type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
@@ -85,7 +85,7 @@ export interface SessionOptions {
 export type SessionCall =
   | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
   | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
-  | { call: "chatTab"; host: string; id: string }
+  | { call: "chatTab"; host: string; id: string; profile?: string }
   | { call: "refresh" } | { call: "forgetRecapHistory" } | { call: "oldChats" } | { call: "pickHosts" }
   | { call: "hideThisComputer" } | { call: "showThisComputer" }
   | { call: "newChat" } | { call: "newChatHere"; uri?: string } | { call: "findChat" }
@@ -313,10 +313,13 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "chatTab": {
           // A chat put in an editor tab (VS Code: its resource dropped on the editor area, or the tab brought back as
           // the window reloads: chatEditor.ts): its Talpy Chat there, by its id, as the core knows it then; none, nothing
-          // (the window closes that tab). A made-up chat opens none
-          if (actions.demoOnly() || typeof call.host !== "string" || typeof call.id !== "string") return;
-          const chat = await chatById(dash, call.host, call.id);
-          if (chat && !disposed) panes.openInTab(chat, `${call.host}|${call.id}`);
+          // (the window closes that tab). A made-up chat opens none. Its profile: another agent's chat's (a claude-acp
+          // chat has the id of the Claude chat it is), else none: a Claude chat's (chatProfileOf)
+          if (actions.demoOnly() || typeof call.host !== "string" || typeof call.id !== "string" || !CHAT_ID.test(call.id)) return;
+          const profile = chatProfileOf(dash.state(), call.host, call.profile);
+          if (profile === null) return;
+          const chat = await chatById(dash, call.host, call.id, profile);
+          if (chat && !disposed) panes.openInTab(chat, placeKeyOf(call.host, profile, call.id));
           return;
         }
         case "nextChat":
@@ -419,17 +422,18 @@ export function chatNowOf(dash: Pick<Dashboard, "state" | "moreChat">, ref: Chat
   return session ? chatRefOf(session, ref.host) : recent ? recentRef(recent, ref.host) : null;
 }
 
-// A chat by its id (chatTab's): its row, its Recent line, the one Talpy Chat has open, or one a bigger check or the
-// Projects tab listed (a chat only Show more or Projects has). Before its machine's first check came (a tab VS Code
-// brings back as the window starts, a host's listed only once the first check found Python), that check is waited for,
-// waitMs at most; a host that isn't shown, or one whose check failed, isn't waited for. None of those lists has it (an
-// older chat, or one gone off the Recent page since, its tab brought back before Show more or the Projects tab was
-// read): the Projects tab's listing, which has every chat whose transcript is there, is read for it, of a machine that
-// answered its check
+// A chat by its id (chatTab's), of its own agent (profile: another agent's; none, or an account's, a Claude chat's: a
+// claude-acp chat has the id of the Claude chat it is): its row, its Recent line, the one Talpy Chat has open, or (a
+// Claude chat's) one a bigger check or the Projects tab listed (a chat only Show more or Projects has). Before its
+// machine's first check came (a tab VS Code brings back as the window starts, a host's listed only once the first check
+// found Python), that check is waited for, waitMs at most; a host that isn't shown, or one whose check failed, isn't
+// waited for. None of those lists has it (an older chat, or one gone off the Recent page since, its tab brought back
+// before Show more or the Projects tab was read): the Projects tab's listing, which has every chat whose transcript is
+// there, is read for it, of a machine that answered its check (a Claude chat's)
 export type ChatByIdDash = Pick<Dashboard, "state" | "onState" | "openChatById" | "moreChatById" | "shownHosts" | "projects" | "readHostProjects">;
-export async function chatById(dash: ChatByIdDash, host: string, id: string, waitMs = CHAT_TAB_WAIT_MS): Promise<ChatRef | null> {
-  const listed = await listedById(dash, host, id, waitMs);
-  if (listed) return listed;
+export async function chatById(dash: ChatByIdDash, host: string, id: string, profile = "", waitMs = CHAT_TAB_WAIT_MS): Promise<ChatRef | null> {
+  const listed = await listedById(dash, host, id, profile, waitMs);
+  if (listed || isAcp(profile as AgentId)) return listed;
   const state = dash.state();
   if (host ? !state.hosts.find((x) => x.name === host)?.result || !dash.shownHosts().includes(host) : !hereChecked(state.status)) return null;
   try {
@@ -439,11 +443,12 @@ export async function chatById(dash: ChatByIdDash, host: string, id: string, wai
   }
   return dash.moreChatById(host, id);
 }
-function listedById(dash: ChatByIdDash, host: string, id: string, waitMs: number): Promise<ChatRef | null> {
+function listedById(dash: ChatByIdDash, host: string, id: string, profile: string, waitMs: number): Promise<ChatRef | null> {
+  const agent = isAcp(profile as AgentId);
   const now = (): ChatRef | null => {
-    const { session, recent } = findPaneRow(dash.state(), host, id);
+    const { session, recent } = findPaneRow(dash.state(), host, id, true, profile);
     return session ? chatRefOf(session, host || undefined) : recent ? recentRef(recent, host || undefined)
-      : dash.openChatById(host, id) ?? dash.moreChatById(host, id);
+      : dash.openChatById(host, id, profile) ?? (agent ? null : dash.moreChatById(host, id));
   };
   const checked = () => {
     const state = dash.state();

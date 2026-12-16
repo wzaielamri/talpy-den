@@ -79,7 +79,7 @@ export const CHAT_TITLE_END = " — Talpy Chat"; // (how a chat window's title e
 const windowTitle = (name: string) => `${name}${CHAT_TITLE_END}`;
 
 interface ChatWindowOptions {
-  chatKey: string; // (its chat's "<host>|<chat id>")
+  chatKey: string; // (its chat's "<host>|<chat id>", another agent's "<host>|<profile>|<chat id>": placeKeyOf)
   title: string;
   page: ChatPage;
   bounds: WindowBounds;

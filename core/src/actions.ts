@@ -56,6 +56,7 @@ import {
   type HiddenKind,
   keptChat,
   machineStatus,
+  markIdOf,
   MODE_PICKS,
   modeSwitch,
   modeText,
@@ -587,7 +588,11 @@ export class Actions {
   // may be another one it was resumed in: the chat that keeps going goes along, --kept)
   async dismiss(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
-    const answer = chat.host
+    // (another coding agent's chat: by its profile and id (markIdOf), kept on this computer with its other marks, as
+    // the core lists its rows; never by its id alone, which would hide the Claude chat a claude-acp chat is)
+    const answer = isAcp(chat.profileDir as AgentId)
+      ? await this.backend.action("jump.py", ["--dismiss", markIdOf(chat), ...this.settings.configDirArgs()])
+      : chat.host
       ? await this.backend.action("remote.py", ["--dismiss", chat.host, chat.sessionId, ...this.keptArgs(chat)])
       : await this.backend.action("jump.py", ["--dismiss", chat.sessionId, ...this.keptArgs(chat), ...this.settings.configDirArgs()]);
     this.report(answer, "Couldn't hide it");
@@ -1929,7 +1934,7 @@ export class Actions {
   async mark(chat: ChatRef, change: { color?: ChatColor | null; notify?: boolean }): Promise<ActResult> {
     if (this.demoOnly()) return NOT_DONE;
     const answer = await this.backend.action("jump.py", [
-      "--mark", chat.chatId || chat.sessionId,
+      "--mark", markIdOf(chat),
       ...(change.color !== undefined ? ["--color", change.color ?? "none"] : []),
       ...(change.notify !== undefined ? ["--notify", change.notify ? "on" : "off"] : []),
       ...(chat.host ? ["--host", chat.host] : []), ...this.settings.configDirArgs(),
@@ -1944,7 +1949,7 @@ export class Actions {
   async hold(chat: ChatRef, hold: { kind: "done" | "snooze"; until: number | null; said: string; ask: string | null } | null): Promise<ActResult> {
     if (this.demoOnly()) return NOT_DONE;
     const answer = await this.backend.action("jump.py", [
-      "--mark", chat.chatId || chat.sessionId,
+      "--mark", markIdOf(chat),
       ...(hold ? ["--hold", hold.kind, ...(hold.until !== null ? ["--until", String(hold.until)] : []), "--said", hold.said,
                   ...(hold.ask ? ["--ask", hold.ask] : [])] : ["--hold", "none"]),
       ...(chat.host ? ["--host", chat.host] : []), ...this.settings.configDirArgs(),
