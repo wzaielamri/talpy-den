@@ -368,13 +368,18 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
 });
 
 // The last window leaves: the chats' marks its session had (Dashboard.agentNoticeMarks) go to the core's own notices,
-// as its settings do: a chat with Notify me off that waits as it leaves isn't told
-test("no window: a chat with Notify me off in the last window isn't told by the core either", { timeout: 60000 }, async (t) => {
+// as its settings do: a chat with Notify me off that waits as it leaves isn't told. A window that leaves before its
+// first check answered knows no marks (null): the ones the core had stay
+test("no window: a chat with Notify me off in the last window isn't told by the core either, nor after a window that knew no marks", { timeout: 60000 }, async (t) => {
   const shown: Notice[] = [];
   let made = 0;
   const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
   let quiet = "";
-  const start: CoreOptions["start"] = (host, ports, options) => ({ ...startSession(host, ports, options), agentNoticeMarks: () => (quiet ? [{ chat: quiet, notify: false as const }] : []) });
+  let sessions = 0;
+  const start: CoreOptions["start"] = (host, ports, options) => {
+    const first = ++sessions === 1;
+    return { ...startSession(host, ports, options), agentNoticeMarks: () => (!first ? null : quiet ? [{ chat: quiet, notify: false as const }] : []) };
+  };
   const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => (made++, notices), start);
   const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
   const agents = c.core.agentsOf()!;
@@ -399,6 +404,12 @@ test("no window: a chat with Notify me off in the last window isn't told by the 
   assert.ok(await until(() => made === 1), "no window: the core tells");
   await sleep(TAKEOVER_MS + 500);
   assert.equal(shown.length, 0, "Notify me off: not told");
+  // a window comes and leaves before its first check answered: the marks stay the last window's
+  const w2 = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  w2.close();
+  assert.ok(await until(() => made === 2), "no window again: the core tells again");
+  await sleep(TAKEOVER_MS + 500);
+  assert.equal(shown.length, 0, "Notify me off still: not told");
   await agents.cancel(r.key);
 });
 

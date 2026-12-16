@@ -144,8 +144,8 @@ export type SessionEnd = "window closed" | "cut off";
 
 // The session startSession made, as its maker holds it: dispose says how it ends (none: its window closed) and is
 // done once the replies it sends as it's cut off are on their way, or couldn't go; agentNoticeMarks: the chats' marks
-// the core's own notices go by once no window is there (Dashboard.agentNoticeMarks; none: none)
-export interface StartedSession extends Session { dispose(end?: SessionEnd): Promise<void>; agentNoticeMarks?(): ChatMark[] }
+// the core's own notices go by once no window is there (Dashboard.agentNoticeMarks; null: none known yet, none: none)
+export interface StartedSession extends Session { dispose(end?: SessionEnd): Promise<void>; agentNoticeMarks?(): ChatMark[] | null }
 
 // The Monday recap: asked a minute after the session starts, then every half hour (week.py says when it's due:
 // once a week, for whichever window asks first)
@@ -474,7 +474,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     async agentsBusy(): Promise<AgentsBusy> {
       return agentsBusyOf(disposed ? undefined : options.agentsIfMade?.());
     },
-    agentNoticeMarks: () => (disposed ? [] : dash.agentNoticeMarks()),
+    agentNoticeMarks: () => (disposed ? null : dash.agentNoticeMarks()),
     dispose(end: SessionEnd = "window closed"): Promise<void> {
       if (disposed) return sent;
       disposed = true;

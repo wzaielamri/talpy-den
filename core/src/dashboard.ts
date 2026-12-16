@@ -1224,9 +1224,11 @@ export class Dashboard implements Disposable {
 
   // The marks the core's own notices of the agents' chats go by once no window is there (service/agentNotices.ts), as
   // the window's go by them: each chat's Notify me off and its hold (Mark as done, Snooze), one this window asked to be
-  // cleared left out (what else a mark holds isn't needed there)
-  agentNoticeMarks(): ChatMark[] {
-    return (this.status?.marks ?? []).flatMap((m) => {
+  // cleared left out (what else a mark holds isn't needed there). Null before this computer's first check answered:
+  // none known, so the core keeps the ones it had
+  agentNoticeMarks(): ChatMark[] | null {
+    if (!this.status) return null;
+    return (this.status.marks ?? []).flatMap((m) => {
       const hold = m.hold && !this.holdsCleared.has(holdKey(m.chat, m.host || "", m.hold.at)) ? m.hold : undefined;
       if (m.notify !== false && !hold) return [];
       return [{ chat: m.chat, ...(m.host ? { host: m.host } : {}), ...(m.notify === false ? { notify: false as const } : {}), ...(hold ? { hold: { ...hold } } : {}) }];

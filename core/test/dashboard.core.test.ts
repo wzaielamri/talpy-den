@@ -1246,6 +1246,7 @@ test("Notify me off, Mark as done and Snooze: the core's notices with no window 
   const notifier = { handle: (c: Changes) => void told.push(c), isLeader: () => true, settle() {} } as unknown as Notifier;
   const dash = new Dashboard(fake, editor, { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, notifier);
   const priv = dash as unknown as { status: Status; acpUpdate(): void };
+  assert.equal(dash.agentNoticeMarks(), null, "before its first check: no marks known (the core keeps the ones it had)");
   priv.status = statusOf(NOW, []);
   const agents = new StubAgents();
   const [quiet, done, snoozed, plain] = ["g1", "g2", "g3", "g4"].map((id) => {
@@ -1276,7 +1277,7 @@ test("Notify me off, Mark as done and Snooze: the core's notices with no window 
     const byWindow = told.flatMap((c) => c.notices).filter((n) => n.kind === "waiting").map((n) => n.session.chatId);
     assert.deepEqual(byWindow, [plain.chatId], "the window: the one that isn't quiet nor put aside");
     // the window closes: the core takes over, with the marks it had
-    const marks = dash.agentNoticeMarks();
+    const marks = dash.agentNoticeMarks()!;
     assert.deepEqual(marks.map((m) => [m.chat, m.notify ?? true, m.hold?.kind ?? null]),
                      [[markOf(quiet), false, null], [markOf(done), true, "done"], [markOf(snoozed), true, "snooze"]], "(a colour alone: not needed)");
     const shown: Notice[] = [];
