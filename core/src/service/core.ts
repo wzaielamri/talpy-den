@@ -33,6 +33,7 @@ import type * as net from "node:net";
 import { type AcpHost, agentHostOf } from "../agents/agentHost";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import { type Disposable, Emitter } from "../events";
+import { allEnded } from "../platform/linux/leftAtExit";
 import { type LockState, LockWatch } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
 import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED, streamFailed } from "../protocol/connection";
@@ -49,7 +50,7 @@ export const HELLO_TIMEOUT_MS = 5000;
 export const HALF_OPEN_MS = 2000; // a closed connection's socket, dropped this long on if its window keeps its end open
 export const IDLE_GRACE_MS = 30000; // the pool, the lock watch and the agents' host, kept this long after the last window closed
 // The most a stop waits for the replies its windows' sessions held a moment, sent at once as they're cut off
-// (ChatPanes.dispose): the process exits then all the same
+// (ChatPanes.dispose), and for its agents' processes to end: the process exits then all the same
 export const HELD_WAIT_MS = 2000;
 const STOPPING = "the core is stopping";
 // The closes that are the window's own going: its end closed, or its process ended with what the core sent still
@@ -72,8 +73,8 @@ export interface CoreOptions {
 
 // Stops the service: no more connections, the core disposed. A part that throws as it stops is noted by its kind
 // (never its message) and the stop goes on, so the process still exits as asked. Done once the replies the
-// windows' sessions held a moment are on their way (they're sent at once as the sessions are cut off), or after
-// HELD_WAIT_MS (waitMs) at most
+// windows' sessions held a moment are on their way (they're sent at once as the sessions are cut off) and the agents'
+// processes ended, or after HELD_WAIT_MS (waitMs) at most
 export function stopService(server: { close(): unknown }, core: Disposable & { settled?(ms: number): Promise<void> }, log: (m: string) => void,
                             waitMs = HELD_WAIT_MS): Promise<void> {
   for (const [what, stop] of [["the socket", () => server.close()], ["the core", () => core.dispose()]] as const) {
@@ -177,16 +178,22 @@ export class CoreService implements Disposable {
     this.release(true);
   }
 
-  // Done once the replies the sessions cut off send are on their way (sent, or they couldn't go), or after ms
+  // Done once the replies the sessions cut off send are on their way (sent, or they couldn't go) and the agents'
+  // processes ended (SIGTERM, as the core was disposed), or after ms; one still running then gets SIGKILL as the
+  // process exits (leftAtExit.ts)
   settled(ms: number): Promise<void> {
-    if (!this.sending.size) return Promise.resolve();
-    return new Promise<void>((done) => {
-      const timer = setTimeout(done, ms);
-      void Promise.allSettled([...this.sending]).then(() => {
-        clearTimeout(timer);
-        done();
-      });
-    });
+    const ended = allEnded(ms);
+    if (!this.sending.size) return ended;
+    return Promise.all([
+      ended,
+      new Promise<void>((done) => {
+        const timer = setTimeout(done, ms);
+        void Promise.allSettled([...this.sending]).then(() => {
+          clearTimeout(timer);
+          done();
+        });
+      }),
+    ]).then(() => undefined);
   }
 
   private serve(conn: Connection, number: number, hello: Hello): void {

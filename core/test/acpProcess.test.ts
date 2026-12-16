@@ -3,6 +3,7 @@
 // (test/support/fakeAcpAgent.ts, bundled as out/test/fake-acp-agent.js), playing a scenario written to a temp file.
 
 import * as assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ import { after, test } from "node:test";
 import { inspect } from "node:util";
 import * as acp from "@agentclientprotocol/sdk";
 import { HERE, machineOf, type Machine, type MachineDeps } from "../src/agents/acp/machine";
+import { allEnded } from "../src/platform/linux/leftAtExit";
 import {
   AcpProcess,
   AcpStartError,
@@ -359,6 +361,40 @@ test("one that SIGTERM doesn't end gets SIGKILL after KILL_AFTER_MS", async () =
   assert.equal(await exit, "ended");
   assert.ok(Date.now() - t0 >= KILL_AFTER_MS - 50, "not before KILL_AFTER_MS");
   assert.equal(alive(recordOf(w.record).pid), false);
+});
+
+test("one that SIGTERM doesn't end is killed as the core exits (process.exit, or an exception nothing caught) right after it ended it", async () => {
+  for (const how of ["exit", "throw"]) {
+    const w = scenario({ ignoreTerm: true, turns: [[]] });
+    const core = spawn(process.execPath, [join(__dirname, "core-exits.js"), FAKE, w.file, how], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    core.stdout.on("data", (d) => (out += d));
+    const [code] = await once(core, "exit");
+    assert.equal(out, "started\n", how);
+    assert.equal(code, how === "exit" ? 0 : 1);
+    const pid = recordOf(w.record).pid;
+    const t0 = Date.now();
+    while (alive(pid) && Date.now() - t0 < 1000) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(alive(pid), false, `${how}: still running ${Date.now() - t0} ms after the core exited`);
+  }
+});
+
+test("allEnded: done once the agents it was told of have ended, or after its time", async () => {
+  for (const p of processes.splice(0)) p.dispose(); // (other tests' agents, left running)
+  await allEnded(KILL_AFTER_MS + 1000);
+  const w = scenario({ turns: [[]] });
+  const p = await start(spec(w), handlers(), deps([]));
+  const t0 = Date.now();
+  await allEnded(100);
+  assert.ok(Date.now() - t0 >= 90 && alive(recordOf(w.record).pid), "after its time, with it running");
+  const exit = exitOf(p);
+  p.dispose();
+  await allEnded(5000);
+  assert.ok(Date.now() - t0 < KILL_AFTER_MS, "once it ended (on SIGTERM)");
+  await exit;
+  const t1 = Date.now();
+  await allEnded(5000);
+  assert.ok(Date.now() - t1 < 50, "at once, with none");
 });
 
 test("an SSH client's exit 255 is a lost connection; the same exit of an agent here is a crash", async () => {

@@ -13,7 +13,8 @@
 //   first message a line that isn't JSON is dropped, and counted in the log at its end.
 // - A command that isn't there, or can't be run, is "crashed" with a message that says so. A start can be canceled
 //   (deps.signal): "ended".
-// - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind.
+// - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind. One
+//   still running as the core exits gets SIGKILL then (leftAtExit.ts), the timer gone with the core.
 // - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), "broken" (the
 //   SDK closed the connection while it ran: a message past its size limit, its stdout closed; nothing reads it then, so
 //   one that doesn't end within a moment is ended), else "crashed"; requests still waiting for an answer reject.
@@ -26,6 +27,7 @@ import { basename, delimiter, isAbsolute, join } from "node:path";
 import { Readable, Transform, Writable, type TransformCallback } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Disposable } from "../../events";
+import { killAtExit } from "../../platform/linux/leftAtExit";
 import { onPath, underPdeathsig } from "../../platform/linux/pdeathsig";
 import { BUILD } from "../../protocol/version";
 import { shellQuote } from "../../shared/model";
@@ -156,6 +158,7 @@ export class AcpProcess implements Disposable {
     const ssh = basename(line.file) === "ssh";
     const [file, ...args] = underPdeathsig([line.file, ...line.args], line.env.PATH ?? "");
     const child = (this.child = spawn(file, args, { env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: false }));
+    killAtExit(child); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
     // It couldn't start (no status, and "close" follows: cantRun said it could, but it went meanwhile), or a signal

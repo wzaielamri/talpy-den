@@ -12,7 +12,8 @@
 //   replaces one a crashed process left.
 // - SIGTERM or SIGINT: it stops accepting, disposes the sessions, the pool and the lock watch, and exits 0 (a part
 //   that throws as it stops is noted by its kind: core.ts stopService) once the replies its windows' chat tabs
-//   held a moment are on their way, 2 s at most (core.ts HELD_WAIT_MS).
+//   held a moment are on their way and its agents' processes ended, 2 s at most (core.ts HELD_WAIT_MS); one still
+//   running then gets SIGKILL as it exits.
 // - A request to a window that fails with nothing waiting for its answer (a message shown and forgotten, its window
 //   gone or its handler failed) is counted for that window, said once as it leaves, and the core goes on: under
 //   Node's default it would end the core for every window. Any other promise nothing waited for is said at once. An exception nothing caught (a bug) still ends it, its Python worker and gdbus first (exit 1:
@@ -93,7 +94,7 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
   const server = net.createServer((s) => service.accept(s));
   return new Promise<number>((resolve) => {
     let done = false;
-    // (once the replies its windows held a moment are on their way, HELD_WAIT_MS at most: stopService)
+    // (once the replies its windows held a moment are on their way and its agents ended, HELD_WAIT_MS at most: stopService)
     const stop = (code: number) => {
       if (done) return;
       done = true;
