@@ -19,7 +19,7 @@ import type { Machine } from "./agents/acp/machine";
 import type { SearchDeps } from "./agents/acp/offers";
 import { helperEnv, type Answer, type Backend, type FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
-import { AGENTS_GONE, AgentChats, lookHereMs, TALPY_CHAT_ONLY } from "./agents/newChat";
+import type { AgentChats } from "./agents/newChat";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -109,6 +109,12 @@ interface NewChatOffer {
 }
 
 // The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
+// New Chat… with another coding agent (agents/newChat.ts) and its words, loaded as first used: a require() esbuild
+// bundles but runs only when it's called, as the agents' other code (agents/agentHost.ts)
+function agentsNewChat(): typeof import("./agents/newChat") {
+  return require("./agents/newChat") as typeof import("./agents/newChat");
+}
+
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
   const at = groupId?.indexOf("@") ?? -1;
   const agent = at > 0 ? (groupId!.slice(0, at) as AgentId) : null;
@@ -207,7 +213,9 @@ export class Actions {
   // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens
   private agentChats?: AgentChats;
   private get withAgents(): AgentChats {
-    return (this.agentChats ??= new AgentChats({
+    if (this.agentChats) return this.agentChats;
+    const { AgentChats: Chats, lookHereMs } = agentsNewChat();
+    return (this.agentChats = new Chats({
       host: this.host, dash: this.dash, backend: this.backend,
       agents: () => this.agents?.(), agentsIfMade: () => this.agentsIfMade?.(),
       env: () => this.agentEnv ?? helperEnv(process.env), find: () => this.agentFind, lookMs: () => this.agentLookMs ?? lookHereMs(process.env),
@@ -296,7 +304,7 @@ export class Actions {
   // Another coding agent's chat (its rows' profileDir: the agent's id): in Talpy Chat alone, never Claude's ways (find:
   // its find bar open on those words); a window without Talpy Chat says why nothing opens
   private openAgentChat(chat: ChatRef, find?: ChatFind): void {
-    if (!this.panes) return void this.host.message("info", TALPY_CHAT_ONLY);
+    if (!this.panes) return void this.host.message("info", agentsNewChat().TALPY_CHAT_ONLY);
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines, once it opens)
     if (find) this.panes.openAt(chat, find);
     else this.panes.open(chat, "chat");
@@ -2048,6 +2056,7 @@ export class Actions {
     if (this.demoOnly() || !isAcp(id)) return NOT_DONE;
     const acp = this.agents?.();
     if (!acp) {
+      const { AGENTS_GONE } = agentsNewChat();
       this.fail(AGENTS_GONE);
       return { ok: false, message: AGENTS_GONE };
     }
