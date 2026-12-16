@@ -32,6 +32,7 @@ import { clipboardWrites, overrides, recorded } from "./vscode-stub";
 import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/util/markdown";
 import { Code, Listing, ToolDetail } from "../webview/components/CodeView";
 import { askTitleOf } from "../webview/components/AskBox";
+import { FRAMES_MAX } from "../webview/util/escapes";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
 
@@ -682,7 +683,8 @@ const view = (n: unknown): string => {
   const attrs = Object.entries(props).filter(([k, v]) => k !== "children" && k !== "key" && typeof v === "string").map(([k, v]) => ` ${k}="${v}"`).join("");
   return `<${type}${attrs}>${view(props.children)}</${type}>`;
 };
-const FRAME = /<span class="cv-unseen" data-esc="([^"]*)" title="[^"]*">([^<]*)<\/span>/g;
+// (a frame: its escape drawn before it, the character itself in it, kept for copying but not drawn)
+const FRAME = /<span class="cv-unseen" data-esc="([^"]*)" title="[^"]*"><span class="cv-raw">([^<]*)<\/span><\/span>/g;
 // (each frame's escape, in order)
 const framesIn = (html: string) => [...html.matchAll(FRAME)].map((m) => m[1]);
 const textOf = (html: string) => html.replace(/<[^>]*>/g, "");
@@ -693,7 +695,7 @@ const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\ud
 // paragraph of its own: it reorders nothing around it). The characters stay in the page after their escape (CSS
 // ::before, never copied), so text copied is the line as it is
 test("a line of code: what reorders or hides its text drawn as escapes, the line copied as it is", () => {
-  const frame = /<span class="cv-unseen" data-esc="([^"]*)" title="([^"]*)">([^<]*)<\/span>/g;
+  const frame = /<span class="cv-unseen" data-esc="([^"]*)" title="([^"]*)"><span class="cv-raw">([^<]*)<\/span><\/span>/g;
   const line = "if (isAdmin) { \u202e } \u2066// check later\u2069 \u2066 return; }\u200b";
   const html = view(Listing({ lines: [line, "plain();"], path: "a.ts" }));
   assert.deepEqual([...html.matchAll(frame)].map((m) => [m[1], m[3]]),
@@ -703,28 +705,33 @@ test("a line of code: what reorders or hides its text drawn as escapes, the line
   assert.equal(html.replace(/<[^>]*>/g, ""), `1${line}2plain();`, "the text copied: the line as it is (after its number)");
   // a changed word's mark keeps its place; a CRLF file's \r as ever; a line with none: as it was
   assert.equal(view(Code({ text: "a\u202eb", lang: "", state: {}, mark: [1, 2] })),
-               '<span>a<mark class="cv-word"><span class="cv-unseen" data-esc="\\u202e" title="The character U+202E is invisible.">\u202e</span></mark>b</span>');
+               '<span>a<mark class="cv-word"><span class="cv-unseen" data-esc="\\u202e" title="The character U+202E is invisible."><span class="cv-raw">\u202e</span></span></mark>b</span>');
   assert.equal(view(Code({ text: "x = 1;\r", lang: "", state: {} })), "x = 1;\r");
   assert.equal(view(Code({ text: "x = 1;", lang: "", state: {} })), "x = 1;");
   const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
   assert.match(css, /\.cv-unseen \{[^}]*display: inline-block;/);
   assert.match(css, /\.cv-unseen::before \{[^}]*content: attr\(data-esc\);/);
+  assert.match(css, /\.cv-unseen > \.cv-raw \{[^}]*font-size: 0;/, "the character itself not drawn (a control's box would show twice)");
 });
 
 // The joiners and direction marks that emoji, Persian, Indic scripts and right-to-left prose need (ZWJ, ZWNJ, LRM, RLM)
 // drawn as they are between two characters past ASCII, as VS Code's editor leaves them; framed elsewhere, as what
 // reorders (an override, an isolate) and a zero-width space are everywhere
 test("a line of code: an emoji's, Persian's or Hindi's joiner and a mark in right-to-left prose drawn whole; framed between ASCII", () => {
-  const whole = ["## \u{1F9D1}\u200d\u{1F4BB} Developers \u{1F468}\u200d\u{1F469}\u200d\u{1F467} \u{1F3F3}\ufe0f\u200d\u{1F308}",
-                 "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 (fa)", "\u0915\u094d\u200d\u0937 (hi)", "\u05e9\u05dc\u05d5\u05dd\u200f\u05e2\u05d5\u05dc\u05dd\u200e\u05d0 (he)"];
+  const whole = ["## \u{1F9D1}\u200d\u{1F4BB} Developers \u{1F62E}\u200d\u{1F4A8} \u2764\ufe0f\u200d\u{1F525}",
+                 "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 (fa)", "\u0915\u094d\u200d\u0937 (hi)",
+                 "\u0645\u0631\u062d\u0628\u0627\u200f\u0639\u0627\u0644\u0645\u200e\u0627 (ar)"];
   for (const line of whole) {
     const html = view(Code({ text: line, lang: "md", state: {} }));
     assert.deepEqual([framesIn(html), textOf(html)], [[], line], JSON.stringify(line));
   }
   const framed: [string, string[]][] = [
-    ["a\u200db", ["\\u200d"]], ["\u200dx", ["\\u200d"]], ["\u05e9\u200f", ["\\u200f"]], ["x\u200c\u05e9", ["\\u200c"]],
-    ["\u05e9\u200b\u05dc", ["\\u200b"]], ["\u05e9\u202e\u05dc\u2066\u05d5\u2069\u05dd", ["\\u202e", "\\u2066", "\\u2069"]],
-    ["\u05e9\u0007\u05dc\u0085", ["\\x07", "\\x85"]],
+    ["a\u200db", ["\\u200d"]], ["\u200dx", ["\\u200d"]], ["\u0628\u200f", ["\\u200f"]], ["x\u200c\u0628", ["\\u200c"]],
+    ["\u0628\u200b\u062a", ["\\u200b"]], ["\u0628\u202e\u062a\u2066\u062b\u2069\u062c", ["\\u202e", "\\u2066", "\\u2069"]],
+    ["\u0628\u0007\u062a\u0085", ["\\x07", "\\x85"]],
+    // (a neighbour that is itself hidden, or a control, isn't a letter it joins: framed)
+    ["\u00e9\u200f\u202e\u2066\u200f\u00e9", ["\\u200f", "\\u202e", "\\u2066", "\\u200f"]], ["\u0628\u200d\u200b\u062a", ["\\u200d", "\\u200b"]],
+    ["\u0628\u200c\u0085\u062a", ["\\u200c", "\\x85"]],
   ];
   for (const [line, escs] of framed) assert.deepEqual(framesIn(view(Code({ text: line, lang: "ts", state: {} }))), escs, JSON.stringify(line));
 });
@@ -756,6 +763,29 @@ test("a code block, a file asked to change, a tool's output: what reorders or hi
   const tool = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: a\u2066b", output: "found \u202ex\nnext", status: "done" } as unknown as PaneItem, path: "" }));
   assert.deepEqual(framesIn(tool), ["\\u2066", "\\u202e"]);
   assert.ok(textOf(tool).includes("found \u202ex\nnext"), "its lines kept");
+  // a tool's colours (SGR) taken out, as a command's output never shows them as text; another escape framed
+  const colored = view(ToolDetail({ item: { kind: "tool", name: "Bash", input: "", output: "\x1b[31mred\x1b[0m and \x1b[2Kx", status: "done" } as unknown as PaneItem, path: "" }));
+  assert.deepEqual([framesIn(colored), textOf(colored)], [["\\x1b"], "red and \x1b[2Kx"]);
+});
+
+// A code block dense with hidden characters (an agent's reply can be) frames the first FRAMES_MAX and writes the rest
+// as their escapes in its text: drawn at once, whatever it holds
+test("a code block with ten thousand hidden characters: the first FRAMES_MAX framed, the rest written as escapes, drawn at once", () => {
+  for (const lang of ["ts", ""]) {
+    const code = "a\u200b".repeat(10000);
+    const draw = () => Markdown({ text: "```" + lang + "\n" + code + "\n```" });
+    let took = Infinity; // (the best of three, warm: as the other timings here)
+    for (let i = 0; i < 4; i++) {
+      const at = performance.now();
+      draw();
+      if (i) took = Math.min(took, performance.now() - at);
+    }
+    const html = asHtml(draw());
+    assert.equal(framesIn(html).length, FRAMES_MAX, lang || "no language");
+    assert.equal(textOf(html).split("\\u200b").length - 1, 10000 - FRAMES_MAX, "the rest: escapes as text");
+    assert.ok(took < 50, `${took} ms`);
+  }
+  assert.equal(FRAMES_MAX, 200);
 });
 
 // The same headings and table rules as before, read without a search back over the line

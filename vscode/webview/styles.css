@@ -3758,6 +3758,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   content: attr(data-esc);
 }
 
+/* (the character itself: kept for copying, not drawn, as a control's box would show beside its escape) */
+.cv-unseen > .cv-raw {
+  font-size: 0;
+}
+
 .add mark.cv-word {
   background: var(--cv-add-word);
   color: inherit;

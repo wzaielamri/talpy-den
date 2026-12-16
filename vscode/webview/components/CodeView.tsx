@@ -9,18 +9,19 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { changed, diffRows, highlight, language, pairs, readLines, splitRows, type DiffRow } from "../../vendor/codeview.mjs";
 import type { PaneItem } from "../../../core/src/shared/pane";
-import { unseenAt, wholeAt, withEscapes } from "../util/escapes";
+import { frameBudget, unseenAt, wholeAt, withEscapes } from "../util/escapes";
 import { I, Icon } from "../util/icons";
 
 const TAB = "    ";
+const SGR = /\x1b\[[0-9;]*m/g;
 
 // A line of code as colored spans, mark [start, end) set off (never in the middle of a character of two code units),
 // what reorders or hides its text framed (util/escapes.tsx)
 export function Code({ text, lang, state, mark }: { text: string; lang: string; state: { block?: boolean }; mark?: [number, number] | null }) {
   const line = text.replace(/\t/g, TAB);
   const runs = highlight(line, lang, state);
-  const unseen = unseenAt(line);
-  const part = (a: number, b: number) => (unseen.length ? withEscapes(line, a, b, unseen) : line.slice(a, b));
+  const unseen = unseenAt(line), budget = frameBudget();
+  const part = (a: number, b: number) => (unseen.length ? withEscapes(line, a, b, unseen, budget) : line.slice(a, b));
   const m = mark ? [wholeAt(line, mark[0], true), wholeAt(line, mark[1], false)] : null;
   const out: ComponentChildren[] = [];
   let at = 0;
@@ -170,7 +171,8 @@ export function Listing({ lines, path = "", max = 0 }: { lines: string[]; path?:
 export function ToolDetail({ item, path }: { item: PaneItem; path: string }) {
   const name = item.name ?? "", input = item.input ?? "", output = item.output ?? "";
   const bad = item.status === "error";
-  const out = output ? <div class={`cv-out${bad ? " bad" : ""}`}>{withEscapes(output)}</div> : null;
+  // (its colours taken out, SGR, as a command's output never shows them as text)
+  const out = output ? <div class={`cv-out${bad ? " bad" : ""}`}>{withEscapes(output.replace(SGR, ""))}</div> : null;
   if (name === "Bash" && input.startsWith("$ ")) {
     const st = {};
     return (
