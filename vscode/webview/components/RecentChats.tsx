@@ -1,10 +1,12 @@
 import { useEffect } from "preact/hooks";
 import { isAcp } from "../../../core/src/agents";
-import { chatIdKey, colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
-import type { Group, RecentChat } from "../../../core/src/shared/types";
+import { allGroups, chatIdKey, checkAnswered, colorShown, pagedTitle, pageSizeOf, recentPage, withoutListed } from "../../../core/src/shared/model";
+import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
+import { lookOnce } from "../util/agentLook";
 import { groupKeyOf } from "../util/chat";
 import { I, Icon } from "../util/icons";
 import { useStore } from "../util/store";
+import { hostVisible, pageVisible, viewState } from "../util/stores";
 import { askAgentChats, askRecentMore, pages, pagesShown, recentMore, showMore, toggleRecent, toggleStarred, uiState } from "../util/ui";
 import { useView } from "./context";
 import { MoreButton } from "./MoreButton";
@@ -22,7 +24,8 @@ import { RecentLine, reopenOf } from "./RecentLine";
 // colorLeft counts, so an account that says it has none left has none here either.
 // listed: the chats Talpy Chat has open that a row above lists (Not running: model.ts openRows), left out here.
 // Another coding agent's group: its recent chats are also the ones the agent lists itself (some started in its own
-// terminal), asked as the group shows and as you open them
+// terminal), asked as the group shows and as you open them; open already as the group first shows on this page, as if
+// you just opened them, once the page is in sight, done starting and idle (util/agentLook.ts)
 export function RecentChats({ group, listed = NONE }: { group: Group; listed?: ReadonlySet<string> }) {
   const view = useView();
   const ui = useStore(uiState);
@@ -44,6 +47,18 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
   const agent = isAcp(group.agent);
   useEffect(() => {
     if (agent) askAgentChats(group);
+    if (agent && uiState.get().recent[key]) {
+      lookOnce(key, {
+        ready: pageSettled,
+        watch: (changed) => {
+          const stops = [hostVisible, pageVisible, viewState].map((s) => s.subscribe(changed));
+          return () => stops.forEach((stop) => stop());
+        },
+        idle: whenIdle,
+        still: () => !!uiState.get().recent[key],
+        ask: () => askAgentChats(group, true),
+      });
+    }
   }, [key, agent]);
   const toggle = () => {
     if (agent && !open) askAgentChats(group, true);
@@ -112,3 +127,21 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
 }
 
 const NONE: ReadonlySet<string> = new Set();
+
+// The page in sight (its host shows it, its window isn't minimized) and done starting: a check answered, or this
+// computer's failed (said why)
+function pageSettled(): boolean {
+  const v: ViewState | null = viewState.get();
+  return hostVisible.get() && pageVisible.get() && !!v && (checkAnswered(v.status, allGroups(v.status, v.hosts)) || !!v.errorText);
+}
+
+// run once the page is idle (within IDLE_MS at most); the cancel
+const IDLE_MS = 5000;
+function whenIdle(run: () => void): () => void {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(run, { timeout: IDLE_MS });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(run, 0);
+  return () => clearTimeout(id);
+}
