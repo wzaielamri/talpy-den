@@ -1,5 +1,5 @@
 // An agent's Recent chats already open as its group first shows (kept open from before: the window shown, its page
-// loaded anew): the agent asked for its own list as if the list had just been opened (askAgentChats with look), but only
+// loaded anew): the agent asked for its own list as if the list had just been opened (askAgentChats), but only
 // once the page is in sight and done starting (a check answered), and then once it's idle, so the window's start does
 // no more for it. Folded meanwhile: nothing asked (opening it asks). Once a page for each group (lookOnce).
 

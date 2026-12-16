@@ -24,8 +24,8 @@ import { RecentLine, reopenOf } from "./RecentLine";
 // colorLeft counts, so an account that says it has none left has none here either.
 // listed: the chats Talpy Chat has open that a row above lists (Not running: model.ts openRows), left out here.
 // Another coding agent's group: its recent chats are also the ones the agent lists itself (some started in its own
-// terminal), asked as the group shows and as you open them; open already as the group first shows on this page, as if
-// you just opened them, once the page is in sight, done starting and idle (util/agentLook.ts)
+// terminal), asked only as you open them, or, open already as the group first shows on this page, as if you just
+// opened them, once the page is in sight, done starting and idle (util/agentLook.ts); never for a group shown folded
 export function RecentChats({ group, listed = NONE }: { group: Group; listed?: ReadonlySet<string> }) {
   const view = useView();
   const ui = useStore(uiState);
@@ -46,7 +46,6 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
   }, [open, recent.fetch, key, gone]);
   const agent = isAcp(group.agent);
   useEffect(() => {
-    if (agent) askAgentChats(group);
     if (agent && uiState.get().recent[key]) {
       lookOnce(key, {
         ready: pageSettled,
@@ -56,12 +55,12 @@ export function RecentChats({ group, listed = NONE }: { group: Group; listed?: R
         },
         idle: whenIdle,
         still: () => !!uiState.get().recent[key],
-        ask: () => askAgentChats(group, true),
+        ask: () => askAgentChats(group),
       });
     }
   }, [key, agent]);
   const toggle = () => {
-    if (agent && !open) askAgentChats(group, true);
+    if (agent && !open) askAgentChats(group);
     toggleRecent(key);
   };
   const starred = colors.length ? (less.group.starred ?? []).filter(shown) : less.group.starred ?? [];

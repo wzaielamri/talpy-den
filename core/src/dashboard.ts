@@ -1861,11 +1861,11 @@ export class Dashboard implements Disposable {
   }
 
   // An agent's own list of its chats on a machine (AcpHost.listSessions: its process there started for it, if none
-  // runs), as its group's recent chats: asked as you look at them (its group shown, its Recent chats opened, the Agents
-  // page), again only after ACP_LIST_MS. Only of an agent you started there before (a record of a chat with it there,
-  // or its process there runs): asking starts its process, which a look never does for one you didn't. Not while no
-  // window used an agent (its host isn't made for this), unless make makes it (you opened its Recent chats). launch:
-  // how it starts there (none: agentLaunch's)
+  // runs), as its group's recent chats: asked as you look at them (make: its Recent chats opened, or open as the window
+  // shows, which may make the agents' host for it), again only after ACP_LIST_MS. Only of an agent you started there
+  // before (a record of a chat with it there) or whose process there runs; one asked without make (a look of no window:
+  // the Agents page) only where its process runs, so that never starts it. launch: how it starts there (none:
+  // agentLaunch's)
   async listAgentChats(machine: string, agent: AcpAgentId, o: { launch?: Launch; make?: () => AcpHost | undefined } = {}): Promise<void> {
     const peeked = this.acpPeek?.();
     const key = `${machine}|${agent}`;
@@ -1873,7 +1873,7 @@ export class Dashboard implements Disposable {
     if (!this.acpPeek || (!peeked && !o.make) || this.disposed || this.demoPhase !== null || (kept && Date.now() - kept.at < ACP_LIST_MS)) return;
     const { machineOf } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
     const there = machineOf(machine);
-    if (!peeked?.runs(there, agent) && !this.startedThere(machine, agent)) return;
+    if (!peeked?.runs(there, agent) && !(o.make && this.startedThere(machine, agent))) return;
     const host = peeked ?? o.make?.();
     if (!host) return;
     const asking = { machine, agent, at: Date.now(), listed: kept?.listed ?? [], chats: kept?.chats ?? [] };

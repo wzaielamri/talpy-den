@@ -1194,7 +1194,7 @@ test("an agent's own list: asked only where you used the agent before (a record 
     await dash.listAgentChats("", GEMINI, { launch, make });
     await dash.listAgentChats("lab", "acp:codex-acp", { launch, make });
     assert.deepEqual([agents.listed, made], [[], 0], "used on another machine, or another agent there: not asked");
-    // without make (a group shown): the host isn't made for it
+    // without make (no window looking): the host isn't made for it
     await dash.listAgentChats("lab", GEMINI, { launch });
     assert.deepEqual([agents.listed, made], [[], 0]);
     await dash.listAgentChats("lab", GEMINI, { launch, make });
@@ -1203,6 +1203,29 @@ test("an agent's own list: asked only where you used the agent before (a record 
     agents.running.add("|acp:gemini");
     await dash.listAgentChats("", GEMINI, { launch });
     assert.deepEqual(agents.listed, ["lab|acp:gemini", "|acp:gemini"]);
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+// Asked with no window looking at its Recent chats (no make), with the agents' host made and a record of a chat with it
+// here: only while its process runs here, as asking would start it otherwise; a look (make) asks
+test("an agent's own list asked with no look: never starts its agent, whatever is recorded; a look does", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const launch = {} as Launch;
+  const file = recordsPath(process.env);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s1", chatId: "s1", cwd: "/work/api", title: null, startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    dash.useAgents(() => agents as unknown as AcpHost);
+    await dash.listAgentChats("", GEMINI, { launch });
+    assert.deepEqual(agents.listed, [], "its process not running: not started for it");
+    await dash.listAgentChats("", GEMINI, { launch, make: () => agents as unknown as AcpHost });
+    assert.deepEqual(agents.listed, ["|acp:gemini"], "a look: asked");
   } finally {
     fs.rmSync(file, { force: true });
     dash.dispose();

@@ -219,9 +219,9 @@ export function askRecentMore(group: Group, count: number): void {
 }
 
 // Another coding agent's own list of its chats (the extension asks the agent, only one you used on that machine, at
-// most once a minute): as its group shows; look: you opened its Recent chats
-export function askAgentChats(group: Group, look = false): void {
-  post({ type: "agentChats", groupId: group.id, ...(group.host ? { host: group.host } : {}), ...(look ? { look: true } : {}) });
+// most once a minute): as you open its Recent chats, or as they show open (RecentChats.tsx)
+export function askAgentChats(group: Group): void {
+  post({ type: "agentChats", groupId: group.id, ...(group.host ? { host: group.host } : {}) });
 }
 
 // Its answer, while the list is still open (folded, its first page shows)

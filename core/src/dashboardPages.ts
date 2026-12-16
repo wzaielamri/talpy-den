@@ -697,13 +697,14 @@ export class DashboardPages implements Disposable {
       }
       case "agentChats": {
         // (an agent's group the dashboard shows, on this computer or a host shown: the agent's own list of its chats
-        // there, as you look at them; look: you opened its Recent chats, which may load the agents' code for it)
+        // there, as you look at them: its Recent chats opened, or open as the window shows. This may load the agents'
+        // code for it)
         const host = text(m.host), groupId = text(m.groupId);
         if (!groupId || (m.host !== undefined && !(host && this.dash.shownHosts().includes(host)))) break;
         const agent = groupId.includes("@") ? (groupId.slice(0, groupId.indexOf("@")) as AgentId) : null;
         const state = this.dash.state();
         if (!isAcp(agent) || !allGroups(state.status, state.hosts).some((g) => g.id === groupId && g.agent === agent && (g.host ?? "") === (host ?? ""))) break;
-        void this.dash.listAgentChats(host ?? "", agent, m.look === true ? { make: () => this.actions.agents?.() } : {});
+        void this.dash.listAgentChats(host ?? "", agent, { make: () => this.actions.agents?.() });
         break;
       }
       case "newChatIn": {

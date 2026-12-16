@@ -141,12 +141,14 @@ async function restart(): Promise<void> {
 const gemini = () => dash.locator("section.group", { has: dash.locator(".group-title", { hasText: "Gemini CLI" }) });
 
 step("4. the app and its core started again: the chat reopened from Recent chats, its messages replayed", async () => {
-  const lists = got("session/list").length; // (asked as its group showed, while the chat ran)
+  // (its group shown with its Recent chats folded, its chat running: the agent never asked for its list)
+  const lists = got("session/list").length;
+  assert.equal(lists, 0);
   await restart();
   const group = gemini();
   const recent = group.locator("button.recent-toggle");
   await recent.waitFor({ timeout: 60000 });
-  // (folded, and no window used the agent: its own list not asked for)
+  // (folded: its own list not asked for)
   assert.equal(await recent.innerText(), "Recent chats (1)");
   assert.equal(got("session/list").length, lists);
   // opened: the agent asked for its list, a chat started in its terminal among them
