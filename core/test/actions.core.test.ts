@@ -1536,11 +1536,14 @@ test("an agent's group's + from a page: only a group the dashboard shows, on a m
     await asking;
     assert.ok(searched.includes("lab"), client);
   }
-  // a host whose last check didn't answer: its group (kept from before) isn't taken
+  // a host whose last check didn't answer: its group, shown as it was, isn't taken, and that's said (as a search there
+  // would have); one the dashboard doesn't show still says nothing
   const quiet = setup({ groups: [withFolders()], hostGroups: [work("lab"), geminiOn("lab")], answering: [] });
   quiet.fake.values.set("agents", ["gemini"]);
   await quiet.actions.newChat("acp:gemini@lab", "lab");
-  assert.equal(quiet.fake.recorded.quickPicks.length, 0);
+  await quiet.actions.newChat("acp:gemini@box", "box");
+  assert.deepEqual([quiet.fake.recorded.quickPicks.length, quiet.fake.recorded.newChats.length, quiet.errors],
+                   [0, 0, ["Gemini CLI can't start on lab: lab didn't answer its last check. Try again once it does."]]);
 });
 
 test("an agent's group's +: New chat with that agent there, its machine checked meanwhile; the dialog opens on it", async () => {

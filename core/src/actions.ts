@@ -1310,7 +1310,9 @@ export class Actions {
   async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: Project, here?: string): Promise<void> {
     if (this.demoOnly()) return;
     const ofAgent = groupAgent(groupId); // (an agent's group: only one the dashboard shows, on its machine)
-    if (ofAgent && !this.withAgents?.groupShown(groupId!, ofAgent, host ?? "")) return; // (its code not loaded: said)
+    const shown = ofAgent ? this.withAgents?.groupShown(groupId!, ofAgent, host ?? "") : null;
+    if (ofAgent && !shown) return; // (its code not loaded: said)
+    if (shown && !shown.ok) return shown.message ? this.fail(shown.message) : undefined;
     if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
     const agent = plan || here !== undefined ? null : groupAgent(groupId);
     if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
