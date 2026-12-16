@@ -1,10 +1,20 @@
 import * as vscode from "vscode";
 import { Emitter, type Event } from "../../core/src/events";
+import { safeExternal } from "../../core/src/app/links";
 import type {
   ChooseOptions, HostServices, HostSettings, InputOptions, MessageLevel, MessageOptions, PickButton, PickItem, PickOptions, QuickPick,
   QuickPickOptions, SaveOptions, WindowFolder,
 } from "../../core/src/host";
 import { currentRemoteAuthority } from "./remoteHost";
+
+// What openExternal opens: a web link as the app opens one (safeExternal: as the URL parser writes it), and VS Code's
+// own two: Claude Code's link to a chat in its panel, and a file here by its file: URL (a page or PDF Claude made); else
+// null (never a command: link, another extension's or a script's)
+const CLAUDE_CHAT_LINK = "vscode://anthropic.claude-code/open?";
+function externalOf(url: string): string | null {
+  if (typeof url !== "string") return null;
+  return safeExternal(url) ?? (url.startsWith(CLAUDE_CHAT_LINK) || /^file:\/\/\/[^/]/.test(url) ? url : null);
+}
 
 // In use: interacted with recently (VS Code's `active`, newer than the typings), else focused
 function inUse(state: vscode.WindowState): boolean {
@@ -160,7 +170,8 @@ export class VsCodeHost implements HostServices {
   };
 
   async openExternal(url: string): Promise<boolean> {
-    return vscode.env.openExternal(vscode.Uri.parse(url));
+    const shown = externalOf(url);
+    return shown !== null && vscode.env.openExternal(vscode.Uri.parse(shown));
   }
 
   async openFile(path: string): Promise<void> {

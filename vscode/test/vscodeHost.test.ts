@@ -436,6 +436,18 @@ test("openExternal parses the URL", async () => {
   assert.match(uri.toString(), /example\.com\/x/);
 });
 
+// What the app opens outside (safeExternal: a web link as written, as the URL parser writes it), and VS Code's own two:
+// Claude Code's link to a chat in its panel, and a file here by its file: URL (a page or PDF Claude made); nothing else
+test("openExternal opens a web link as the app does, and VS Code's own links; nothing else", async () => {
+  const host = make();
+  const opened = () => stub.calls.filter((c) => c.method === "openExternal").map((c) => (c.args[0] as { path: string }).path);
+  const before = opened().length;
+  for (const url of ["HTTPS://Example.com/a", "vscode://anthropic.claude-code/open?session=c1", "file:///home/me/report.pdf"]) assert.equal(await host.openExternal(url), true, url);
+  for (const url of ["javascript:alert(1)", "http:/example.com", " https://example.com", "vscode://other.ext/run", "file://lab/share/x", "command:workbench.action.terminal.new", "data:text/html,x"])
+    assert.equal(await host.openExternal(url), false, url);
+  assert.deepEqual(opened().slice(before), ["https://example.com/a", "vscode://anthropic.claude-code/open?session=c1", "file:///home/me/report.pdf"]);
+});
+
 test("statusMessage sets the status bar message", () => {
   make().statusMessage("Copied", 2500);
   assert.deepEqual(last(), { method: "setStatusBarMessage", args: ["Copied", 2500] });
