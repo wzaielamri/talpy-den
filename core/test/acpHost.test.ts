@@ -1348,9 +1348,10 @@ test("an agent's process runs in the home folder, whatever the folder of the cha
   assert.deepEqual(recordOf(listed.record).cwds, [root], "no chat: HOME");
 });
 
-// An agent gets the session's environment (its own keys, settings, PATH, proxies), but no Talpy Den variable, and
-// of the keys in the keyring only its own, given as its override (a stand-in keyring: never the real one)
-test("an agent's environment is the session's: no Talpy Den variable, and no key from the keyring but its own", async () => {
+// An agent gets the session's environment (its own keys, settings, PATH, proxies), but no Talpy Den, VS Code or
+// Electron variable, and of the keys in the keyring only its own, given as its override (a stand-in keyring: never the
+// real one); another agent's, started before or after it, never
+test("an agent's environment is the session's: no Talpy Den, VS Code or Electron variable, and no key from the keyring but its own", async () => {
   const kept = new Map<string, string>();
   const keyring = secretToolKeyring({
     env: { DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent" },
@@ -1361,22 +1362,29 @@ test("an agent's environment is the session's: no Talpy Den variable, and no key
       return kept.has(id) ? { code: 0, stdout: `${kept.get(id)}\n` } : { code: 1, stdout: "" };
     },
   });
-  const [own, other, local] = ["https://own.example/v1", "https://other.example/v1", "http://127.0.0.1:11434/v1"].map(serverId);
-  await keyring.store(own, "Own", "sk-own-key-0001");
-  await keyring.store(other, "Other", "sk-other-key-0002");
+  const [one, two, local] = ["https://one.example/v1", "https://two.example/v1", "http://127.0.0.1:11434/v1"].map(serverId);
+  await keyring.store(one, "One", "sk-one-key-0001");
+  await keyring.store(two, "Two", "sk-two-key-0002");
   await keyring.store(local, "Local", "sk-local-key-0003");
-  const ownKey = (await keyring.lookup(own))!;
-  const others = [(await keyring.lookup(other))!, (await keyring.lookup(local))!];
-  const w = scenario({ recordEnv: "all", turns: [[]] });
+  const keys = [(await keyring.lookup(one))!, (await keyring.lookup(two))!, (await keyring.lookup(local))!];
   const { h } = hostOf({
-    env: { PATH: process.env.PATH ?? "", HOME: root, TALPY_DEN_CORE_IDLE_GRACE_MS: "50", TALPY_DEN_CLOCK: "24h", TALPY_LEVELS: "1", TALPY_CHAT_ONLY: "1", TD_TEST_TOKEN: "the session's" },
+    env: {
+      PATH: process.env.PATH ?? "", HOME: root, TD_TEST_TOKEN: "the session's",
+      TALPY_DEN_CORE_IDLE_GRACE_MS: "50", TALPY_DEN_CLOCK: "24h", TALPY_LEVELS: "1", TALPY_CHAT_ONLY: "1",
+      VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable", VSCODE_PID: "1", ELECTRON_RUN_AS_NODE: "1", APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL: "1",
+    },
   });
-  await started(h, w, { env: { OPENAI_API_KEY: ownKey } });
-  const [env] = recordOf(w.record).envs as Record<string, string>[];
-  assert.deepEqual(Object.keys(env).filter((k) => k.startsWith("TALPY_")), [], "no Talpy Den variable");
-  assert.equal(env.TD_TEST_TOKEN, "the session's", "the session's environment, kept");
-  assert.equal(env.OPENAI_API_KEY, "sk-own-key-0001", "its own key");
-  for (const key of others) assert.ok(!Object.values(env).some((v) => v.includes(key)), "another server's key");
+  const gemini = scenario({ recordEnv: "all", turns: [[]] });
+  const goose = scenario({ recordEnv: "all", turns: [[]] });
+  await started(h, gemini, { env: { OPENAI_API_KEY: keys[0] } });
+  await started(h, goose, { agent: acpId("goose"), env: { MISTRAL_API_KEY: keys[1] } });
+  for (const [w, name, own] of [[gemini, "OPENAI_API_KEY", keys[0]], [goose, "MISTRAL_API_KEY", keys[1]]] as const) {
+    const [env] = recordOf(w.record).envs as Record<string, string>[];
+    assert.deepEqual(Object.keys(env).filter((k) => /^(TALPY_|VSCODE_|ELECTRON_|APPLICATION_INSIGHTS_)/.test(k)), [], `${name}: no Talpy Den, VS Code or Electron variable`);
+    assert.equal(env.TD_TEST_TOKEN, "the session's", "the session's environment, kept");
+    assert.equal(env[name], own, "its own key");
+    for (const key of keys.filter((k) => k !== own)) assert.ok(!Object.values(env).some((v) => v.includes(key)), `${name}: another server's key`);
+  }
 });
 
 test("a risky environment override needs your yes, whatever the launch; another doesn't", async () => {

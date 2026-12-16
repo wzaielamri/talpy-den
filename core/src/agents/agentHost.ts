@@ -9,9 +9,10 @@ import { Backend, helperEnv } from "./claudeCode/backend";
 
 export type { AcpHost };
 
-/** A host: agents run in this process's environment, VS Code's own variables left out (helperEnv); remote.py (for
- * an agent on a host or in a container) through the Python backend in codeDir, with python's Python; the chats'
- * record and the yeses to commands in Talpy Den's state folder; a link an agent asks to open, through openExternal */
+/** A host: agents run in this process's environment, Talpy Den's, VS Code's and Electron's variables left out
+ * (helperEnv, then machine.ts runLine: the two VS Code ones helperEnv keeps too); remote.py (for an agent on a host or
+ * in a container) through the Python backend in codeDir, with python's Python; the chats' record and the yeses to
+ * commands in Talpy Den's state folder; a link an agent asks to open, through openExternal */
 export function agentHostOf(o: { codeDir: string; python: () => string; log(m: string): void; openExternal?(url: string): Promise<boolean> }): AcpHost {
   const { AcpHost: Host } = require("./acp/host") as typeof import("./acp/host");
   const { recordsPath } = require("./acp/records") as typeof import("./acp/records");
