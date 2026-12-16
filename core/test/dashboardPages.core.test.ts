@@ -639,12 +639,15 @@ test("openPane with tile opens the chat in a tile, found by its id when its row'
 // A tile the layout keeps whose chat no list shows (an older chat, a hidden one, one deleted meanwhile: the layout's
 // restore asks for every kept tile) opens by its bare id all the same, as the tile keeps its chat (keptChat): its
 // conversation then says whether it's there (a deleted one's "missing": the page drops it at a restart, else its tile
-// says so with Close). Its account's profile only when it's one the core knows, else this computer's own; never by an
-// id that isn't one, nor on a host the core doesn't know, nor by a profile that isn't one (a path, an agent's malformed:
-// the chat of its id would be the Claude chat's)
+// says so with Close). Its account's profile only when it's one the core knows (its folders' names too, a row or not),
+// else this computer's own, as 1.32.0 (a folder's name of an account removed, renamed or hidden, whatever its name); never
+// by an id that isn't one, nor on a host the core doesn't know, nor by a profile that isn't one: a path, or an agent's
+// malformed (the chat of its id would be the Claude chat's)
 test("openPane with tile opens a kept chat no list shows by its bare id", () => {
-  const state = demoState(NOW);
-  const g = state.status!.groups[0];
+  const demo = demoState(NOW);
+  const g = demo.status!.groups[0];
+  // (an account's second config folder: known by its keys, though no row or line names it)
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...g, profileKeys: [...g.profileKeys, ".claude-second"] }, ...demo.status!.groups.slice(1)] } };
   const { pages, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
   const opened: unknown[][] = [];
   pages.panes = { open: (...args: unknown[]) => void opened.push(args) } as never;
@@ -655,10 +658,17 @@ test("openPane with tile opens a kept chat no list shows by its bare id", () => 
     [{ key: gone.sessionId, sessionId: gone.sessionId, chatId: gone.sessionId, profileDir: g.chatProfile, name: "An older chat" }, "chat", true, false],
     [{ key: "c0ffee00-0000-4000-8000-0000000000aa", sessionId: gone.sessionId, chatId: "c0ffee00-0000-4000-8000-0000000000aa", profileDir: "", name: "An older chat" }, "chat", true, false],
   ]);
+  // (a folder's name no list has, however it's spelled, is this computer's own: "ACP:gemini" too, no agent's profile,
+  // which are "acp:" and its id, as isAcp and ACP_PROFILE_DIR go; an account's second folder keeps its name)
+  const at = (profileDir: string) => [{ key: gone.sessionId, sessionId: gone.sessionId, chatId: gone.sessionId, profileDir, name: "An older chat" }, "chat", true, false];
+  for (const profileDir of ["Claude Gone", "clâude", "ACP:gemini", ".claude-second"])
+    receive({ type: "openPane", chat: { ...gone, profileDir }, tile: true });
+  assert.deepEqual(opened.splice(0), [at(""), at(""), at(""), at(".claude-second")]);
   // not for a window, nor by what isn't an id, nor for a host it doesn't know, nor without what a tile keeps
   receive({ type: "openPane", chat: gone });
   for (const bad of [{ ...gone, sessionId: "../../etc" }, { ...gone, sessionId: "" }, { ...gone, host: "evil" }, { ...gone, name: 4 }, { ...gone, profileDir: undefined },
-                     { ...gone, profileDir: "/somewhere/else" }, { ...gone, profileDir: "acp:" }, { ...gone, profileDir: "acp:../x" }, { ...gone, profileDir: "ACP:gemini" }])
+                     { ...gone, profileDir: "/somewhere/else" }, { ...gone, profileDir: "acp:" }, { ...gone, profileDir: "acp:../x" }, { ...gone, profileDir: ".." },
+                     { ...gone, profileDir: "." }, { ...gone, profileDir: "a\\b" }])
     receive({ type: "openPane", chat: bad, tile: true });
   assert.deepEqual(opened, []);
 });
@@ -759,7 +769,11 @@ test("openPane with tile: a claude-acp chat and the Claude chat of its id each o
   // (none named: a Claude chat's, as before agents; the agent's listed first is never it)
   receive({ type: "openPane", chat: { key: "dir/old-key/chat", name: "Kept name", sessionId: id, chatId: id }, tile: true });
   assert.deepEqual(opened.splice(0), [[chatRefOf(agent), "chat", true, false], [chatRefOf(claude), "chat", true, false], [chatRefOf(claude), "chat", true, false]]);
-  // a profile that's neither an agent's nor one of the machine's accounts', or an id that isn't one: nothing, not even
+  // a folder's name no list has (its account removed, renamed, hidden): the Claude chat of that id, as 1.32.0
+  for (const profileDir of ["Claude Gone", ".claude-nobody", "ACP:gemini"])
+    receive({ type: "openPane", chat: { key: "dir/old-key/chat", name: "Kept name", sessionId: id, chatId: id, profileDir }, tile: true });
+  assert.deepEqual(opened.splice(0), [[chatRefOf(claude), "chat", true, false], [chatRefOf(claude), "chat", true, false], [chatRefOf(claude), "chat", true, false]]);
+  // a profile that isn't one (an agent's malformed, a path), or an id that isn't one: nothing, not even
   // the chat of that id no list shows (bareTileChat: a kept tile has its name), which would be the Claude chat's
   for (const profileDir of ["acp:../x", "acp:", "/somewhere/else", 7])
     receive({ type: "openPane", chat: { key: "dir/old-key/chat", name: "Kept name", sessionId: id, chatId: id, profileDir }, tile: true });
@@ -768,14 +782,17 @@ test("openPane with tile: a claude-acp chat and the Claude chat of its id each o
   assert.deepEqual(opened, []);
 });
 
-// The profile a page or window names a chat by (chatTab, a tile, a mark's chat): another agent's, as its ids go, or one of
-// that machine's accounts' profiles; none ("" or left out) is a Claude chat's; anything else, refused (null)
-test("chatProfileOf: an agent's profile, a machine's account's, or none; nothing else", () => {
-  const state = demoState(NOW);
-  const g = state.status!.groups[0];
+// The profile a page or window names a chat by (a tile, the tray's chat): another agent's, as its ids go, or one of that
+// machine's accounts' profiles (its folders' names, a row or not); none ("" or left out), or a folder's name no list has
+// (an account removed, renamed, hidden: as 1.32.0 took it), is a Claude chat's (""); anything else, refused (null)
+test("chatProfileOf: an agent's profile, a machine's account's, or a Claude chat's; nothing else", () => {
+  const demo = demoState(NOW);
+  const g = demo.status!.groups[0];
+  const state = { ...demo, status: { ...demo.status!, groups: [{ ...g, profileKeys: [...g.profileKeys, ".claude-second"] }, ...demo.status!.groups.slice(1)] } };
   for (const [profile, host, want] of [
     [undefined, "", ""], ["", "", ""], ["acp:claude-acp", "", "acp:claude-acp"], ["acp:gemini", "build-box", "acp:gemini"], [g.chatProfile, "", g.chatProfile],
-    ["acp:../x", "", null], ["acp:", "", null], ["ACP:gemini", "", null], ["/somewhere/else", "", null], [".claude-nobody", "", null], [7, "", null], [null, "", null],
+    [".claude-second", "", ".claude-second"], [".claude-nobody", "", ""], ["Claude Gone", "", ""], ["clâude", "", ""], ["ACP:gemini", "", ""],
+    ["acp:../x", "", null], ["acp:", "", null], ["/somewhere/else", "", null], ["a\\b", "", null], ["..", "", null], [".", "", null], [7, "", null], [null, "", null],
   ] as [unknown, string, string | null][])
     assert.equal(chatProfileOf(state, host, profile), want, String(profile));
 });

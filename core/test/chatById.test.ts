@@ -98,9 +98,12 @@ test("chatNowOf: a claude-acp chat and the Claude chat of its id, each found as 
   assert.deepEqual(chatNowOf(dash as never, stale(claude.profileDir)), chatRefOf(claude));
   // (by its row's key: that row, whatever the profile)
   assert.deepEqual(chatNowOf(dash as never, { ...stale(claude.profileDir), key: agent.key }), chatRefOf(agent));
-  // by its id, only one that's an id, of a profile that's an agent's or one of the machine's accounts' (chatProfileOf),
-  // on a machine named as one: else none, never the Claude chat of that id
-  for (const odd of [stale("/somewhere/else"), stale("acp:../x"), stale("acp:"), stale(".claude-nobody"), { ...stale(claude.profileDir), host: 7 },
+  // (a folder's name no list has, its account removed, renamed or hidden: the Claude chat of that id, as 1.32.0)
+  for (const profileDir of [".claude-nobody", "Claude Gone", "clâude"])
+    assert.deepEqual(chatNowOf(dash as never, stale(profileDir)), chatRefOf(claude), profileDir);
+  // by its id, only one that's an id, of a profile that's one (chatProfileOf: not an agent's malformed, nor a path), on a
+  // machine named as one: else none, never the Claude chat of that id
+  for (const odd of [stale("/somewhere/else"), stale("acp:../x"), stale("acp:"), stale(".."), { ...stale(claude.profileDir), host: 7 },
                      { ...stale(claude.profileDir), sessionId: "../x", chatId: "../x" }, { ...stale(claude.profileDir), chatId: `-${id}` }] as ChatRef[])
     assert.equal(chatNowOf(dash as never, odd), null, JSON.stringify(odd));
 });
