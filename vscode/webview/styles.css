@@ -3749,7 +3749,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 .cv-unseen {
   display: inline-block;
   padding: 0 1px;
-  outline: 1px solid var(--vscode-editorUnicodeHighlight-border, var(--vscode-editorWarning-foreground, #cca700));
+  outline: 1px solid var(--vscode-problemsWarningIcon-foreground, #cca700); /* (a warning's yellow, as VS Code's editor marks them) */
   outline-offset: -1px;
   border-radius: 2px;
 }
