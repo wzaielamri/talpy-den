@@ -1488,6 +1488,14 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
   none.fake.answer.newChat = () => undefined;
   await none.actions.newChat();
   assert.deepEqual([none.errors, none.fake.recorded.newChats.length], [[AGENTS_FAILED, NO_ACCOUNT], 0]);
+  // an agent's group's + there: that agent's why alone, in both (never Claude's, said over it)
+  for (const client of ["app", "vscode"] as const) {
+    const plus = setup({ client, groups: [] });
+    plus.actions.agentChatsCode = broken;
+    plus.fake.answer.newChat = () => undefined;
+    await plus.actions.newChat("acp:gemini@lab", "lab");
+    assert.deepEqual([plus.errors, plus.fake.recorded.newChats.length, plus.fake.recorded.quickPicks.length], [[AGENTS_FAILED], 0, 0], client);
+  }
 });
 
 test("an agent's group's +: New chat with that agent there, its machine checked meanwhile; the dialog opens on it", async () => {

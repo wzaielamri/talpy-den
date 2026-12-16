@@ -1495,8 +1495,8 @@ export class Actions {
     const groups = claudeGroups(allGroups(state.status, state.hosts));
     const fromGroup = plan ? null : groupAgent(groupId);
     const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog offers Claude alone)
+    if (fromGroup && !agents) return; // (an agent's +: that agent's why alone, said)
     if (!groups.length && (plan || !agents)) return this.fail(NO_ACCOUNT); // (nothing it could start: 1.32.0's why)
-    if (fromGroup && !agents) return;
     const search = agents?.search(fromGroup ?? undefined); // (started now: while Claude's offers are read)
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     const shown = plan && given ? [given] : groups;
