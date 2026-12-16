@@ -15625,7 +15625,8 @@ def find_claude(home, ask_shell=False, bundled=True):
     import shutil
     found = shutil.which("claude", path=os.pathsep.join([os.environ.get("PATH", ""), *claude_places(home)]))
     if not found and ask_shell:
-        shell_path = login_shell_path(home)
+        # (its absolute folders alone: a "." or an empty entry there is whatever folder this runs in)
+        shell_path = os.pathsep.join(d for d in login_shell_path(home).split(os.pathsep) if os.path.isabs(d))
         found = shutil.which("claude", path=shell_path) if shell_path else None
     if not found and bundled:
         found = bundled_claude(home)
@@ -15652,7 +15653,7 @@ def cached_find_claude(home, cache_root, now):
     kept = dict(saved)
     if 0 <= now - (number(saved.get("at")) or 0) < CLAUDE_SHELL_CHECK_INTERVAL:
         found = saved.get("path")
-        found = found if isinstance(found, str) and os.access(found, os.X_OK) else None
+        found = found if isinstance(found, str) and os.path.isabs(found) and os.access(found, os.X_OK) else None
     else:
         found = find_claude(home, ask_shell=True, bundled=False)
         found = None if found == "claude" else found

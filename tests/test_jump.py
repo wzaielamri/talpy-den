@@ -1274,6 +1274,20 @@ class FindClaudeTests(unittest.TestCase):
         os.environ["TALPY_DEN_USER_PATH"] = f"/nonexistent:{claude.parent}"
         self.assertEqual(jump.claude_in_terminal(self.home), "claude")
 
+    def test_the_login_shells_path_counts_only_its_absolute_folders(self):
+        # (a "." or an empty entry there is whatever folder this runs in: a claude found so is never the one)
+        work = self.home / "work"
+        self.exe(work / "claude")
+        cwd = os.getcwd()
+        os.chdir(str(work))
+        self.addCleanup(os.chdir, cwd)
+        for path in (".", ":", "", "rel"):
+            os.environ["SHELL"] = str(self.exe(self.home / "login-shell", f"#!/bin/sh\necho PATH={path}\n"))
+            self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), "claude", path)  # (none)
+        tools = self.exe(self.home / "tools/bin/claude")
+        os.environ["SHELL"] = str(self.exe(self.home / "login-shell", f"#!/bin/sh\necho PATH=.:{tools.parent}\n"))
+        self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), str(tools))
+
     def test_status_checks_ask_the_login_shell_once_an_hour(self):
         cache = self.home / "cache"
         claude = self.exe(self.home / "tools/bin/claude")
