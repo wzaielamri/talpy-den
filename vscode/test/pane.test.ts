@@ -720,9 +720,9 @@ test("a line of code: what reorders or hides its text drawn as escapes, the line
   assert.match(css, /\.cv-unseen > \.cv-raw \{[^}]*font-size: 0;/, "the character itself not drawn (a control's box would show twice)");
 });
 
-// An agent's ask: its change's lines are cut at ASK_LINE_CHARS as the core sends them (askLines), then drawn as any
-// diff's: the hidden characters kept before the cut each in a frame of their own (so none reorders the note after
-// them), none of those past it, and an emoji the cut would split left out whole
+// An agent's ask: its change's lines (a file's name before its lines among them) are cut at ASK_LINE_CHARS as the core
+// sends them (askLines), then drawn as any diff's: the hidden characters kept before the cut each in a frame of their
+// own (so none reorders the note after them), none of those past it, and an emoji the cut would split left out whole
 test("an agent's ask's change cut at ASK_LINE_CHARS: the hidden characters it keeps framed, none past the cut, never half a character", () => {
   const newText = `${"x".repeat(ASK_LINE_CHARS - 4)}\u202e\u2066\u{1F600}${"\u2069y".repeat(50)}\n`;
   const step = { id: "t1", title: "Write a.ts", kind: "edit", status: "pending", diffs: [{ path: "/w/a.ts", oldText: null, newText }] };
@@ -733,6 +733,18 @@ test("an agent's ask's change cut at ASK_LINE_CHARS: the hidden characters it ke
   assert.equal(html.replace(FRAME, "").search(UNSEEN_CHARS), -1, "none outside a frame of its own");
   assert.ok(textOf(html).includes(`x\u202e\u2066… (${2 + 100} more characters)`), "the note after the cut, the emoji past it");
   assert.ok(!LONE.test(textOf(html)), "never half a character");
+  // a change of two files: each file's name a note before its lines, the first one's cut past ASK_LINE_CHARS with
+  // an override before the cut, framed in both layouts so it reorders neither the name nor the note after it
+  const name = `${"d/".repeat(240)}run\u202egnp.sh${"z".repeat(37)}`;
+  const two = { ...step, diffs: [{ path: `/w/${name}`, oldText: null, newText: "a\n" }, { path: "/w/b.ts", oldText: null, newText: "b\n" }] };
+  const notes = diffRows(askLines(two as unknown as AcpToolCall, "/w"));
+  for (const sideBySide of [false, true]) {
+    const drawn = view(diffBody(notes, {}, new Map(notes.map((r, i) => [r, i])), 0, "ts", sideBySide));
+    assert.deepEqual(framesIn(drawn), ["\\u202e"], `side by side: ${sideBySide}`);
+    assert.equal(drawn.replace(FRAME, "").search(UNSEEN_CHARS), -1, "none outside a frame of its own");
+    assert.ok(textOf(drawn).includes(`${name.slice(0, ASK_LINE_CHARS)}… (${name.length - ASK_LINE_CHARS} more characters)`), "the name and its note");
+    assert.ok(textOf(drawn).includes("b.ts"), "the second file's name");
+  }
 });
 
 // The joiners and direction marks that emoji, scripts that join letters and right-to-left prose need (ZWJ, ZWNJ, LRM,

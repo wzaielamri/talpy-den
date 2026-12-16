@@ -117,7 +117,8 @@ export function Diff({ lines, path = "", max = 0, split = false, onSplit, width:
 }
 
 // A diff's rows, one after the other or side by side (Diff's, made once for each layout), "… 12 more", and how many
-// more hidden characters its rows have than are marked (one budget for them all)
+// more hidden characters its rows have than are marked (one budget for them all: its notes, such as a file's name
+// before its lines, framed as its other rows)
 export function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index: Map<DiffRow, number>, max: number, lang: string,
                          sideBySide: boolean): ComponentChildren {
   const cut = shown(all, max);
@@ -129,7 +130,7 @@ export function diffBody(all: DiffRow[], marks: Record<number, [number, number]>
     ? splitRows(cut.rows).map((p, i) => {
         const r = (p.left ?? p.right)!;
         if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk cv-wide">{i > 0 ? "⋯ " : ""}{escapedWith(r.text, budget)}</div> : null;
-        if (r.kind === "note") return <div key={i} class="cv-note cv-wide">{r.text}</div>;
+        if (r.kind === "note") return <div key={i} class="cv-note cv-wide">{escapedWith(r.text, budget)}</div>;
         const side = (s: DiffRow | null, st: object, which: "old" | "new") =>
           s ? (
             <div class={`cv-half ${s.kind}`}>
@@ -141,7 +142,7 @@ export function diffBody(all: DiffRow[], marks: Record<number, [number, number]>
       })
     : cut.rows.map((r, i) => {
         if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk">{i > 0 ? "⋯ " : ""}{escapedWith(r.text, budget)}</div> : null;
-        if (r.kind === "note") return <div key={i} class="cv-note">{r.text}</div>;
+        if (r.kind === "note") return <div key={i} class="cv-note">{escapedWith(r.text, budget)}</div>;
         return (
           <div key={i} class={`cv-row ${r.kind}`}>
             {no(r.kind === "del" ? r.old : r.new)}
