@@ -94,3 +94,18 @@ test("a field's pattern stays the agent's: not with its question, your words go 
   assert.deepEqual(f.questions.map((q) => Object.keys(q).includes("pattern")), [false, false]);
   assert.deepEqual(f.content({ Ticket: ["not a ticket"], Slow: ["a".repeat(40) + "!"] }), { content: { ticket: "not a ticket", slow: "a".repeat(40) + "!" } });
 });
+
+// Fields named as Object.prototype's own members: answered or not, each its own (none read from the prototype), and
+// what's sent has each, "__proto__" too
+test("fields named constructor, __proto__ or hasOwnProperty: their own answers, sent as their own", () => {
+  // (as the agent's JSON has it: "__proto__" an own key)
+  const f = formOf(JSON.parse('{"type":"object","required":["constructor"],"properties":{"constructor":{"type":"string","description":"constructor"},'
+    + '"__proto__":{"type":"string","description":"__proto__"},"hasOwnProperty":{"type":"string","description":"hasOwnProperty"}}}'))!;
+  assert.deepEqual(f.questions.map((q) => q.question), ["constructor", "__proto__", "hasOwnProperty"]);
+  assert.deepEqual(f.content({}), { message: 'Answer "constructor" first.' });
+  const answers = Object.fromEntries([["constructor", ["a"]], ["__proto__", ["b"]]]);
+  const made = f.content(answers);
+  assert.ok("content" in made);
+  assert.deepEqual(Object.keys(made.content), ["constructor", "__proto__"]);
+  assert.equal(JSON.stringify(made.content), '{"constructor":"a","__proto__":"b"}');
+});

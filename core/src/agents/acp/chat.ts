@@ -82,6 +82,7 @@ export interface AcpChatState {
   usage: { used: number; size: number; cost?: { amount: number; currency: string } } | null;
   startedAt: number;
   lastAt: number;
+  turn: number; // the turn going on, or the last: its number, distinct in the core's process (0: none yet)
 }
 
 export const MAX_ENTRIES = 2000, MAX_TEXT = 64 * 1024;
@@ -109,6 +110,9 @@ let lastId = 0;
 function nextId(): string {
   return `acp-${++lastId}`;
 }
+// Turns' numbers: distinct in the core's process, so a chat's next turn has another even when it begins as one ends, a
+// queued message's (a page that never sees it idle between them still tells them apart), or its chat began again
+let lastTurn = 0;
 
 export function newChatState(sessionId: string, cwd: string, now: number): AcpChatState {
   return {
@@ -128,6 +132,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     usage: null,
     startedAt: now,
     lastAt: now,
+    turn: 0,
   };
 }
 
@@ -185,6 +190,7 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
 /** You sent a prompt: your message, and the agent at work */
 export function turnStarted(s: AcpChatState, text: string, now: number): void {
   push(s, { kind: "you", id: nextId(), text: cut(text), at: now });
+  s.turn = ++lastTurn;
   s.state = "working";
   s.stoppedWhy = null;
   s.lastAt = now;

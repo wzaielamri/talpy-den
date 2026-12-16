@@ -305,6 +305,7 @@ export interface Session {
   agent?: AgentId; // which coding agent; absent means "claude-code"
   agentName?: string; // its name, as the core has it (absent: agentNameOf's)
   agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
+  agentTurn?: number; // another agent's: its turn now, or its last, by the number the core gave it as it began
   pid: number | null;
   name: string;
   cwd: string;
@@ -452,6 +453,15 @@ export interface Question {
 
 // Answers to Claude's questions: {question: [the labels chosen, or what you typed]}
 export type Answers = Record<string, string[]>;
+// A question's answer, its own only: never what Object.prototype has for a question asked as "constructor" or
+// "hasOwnProperty" (answers made with answersFrom hold a "__proto__" one as their own too)
+export function ownAnswer(answers: Answers | null | undefined, question: string): string[] | undefined {
+  return answers && Object.hasOwn(answers, question) ? answers[question] : undefined;
+}
+// Answers from [question, values] pairs, each its own (an assignment of "__proto__" would set the prototype instead)
+export function answersFrom(pairs: Iterable<readonly [string, string[]]>): Answers {
+  return Object.fromEntries(pairs);
+}
 
 // A chat's numbers (talpy_den.py: stats_summary): your prompts, its tool
 // calls by name, tokens (subagents included), how long Claude worked

@@ -6,8 +6,8 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, askChoiceFor, askChoices, type AskChoice } from "../../../core/src/shared/pane";
-import { ACP_OPTION, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
+import { agentStopTitle, askChoiceFor, askChoices, askKeyOf, type AskChoice } from "../../../core/src/shared/pane";
+import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
 import { Diff } from "./CodeView";
@@ -15,7 +15,7 @@ import { Diff } from "./CodeView";
 // The prompt an AskBox is for: a Deny note begun for one prompt goes when
 // the chat asks the next
 export function askKey(ask: PermissionAsk): string {
-  return ask.request ?? ask.line;
+  return askKeyOf(ask);
 }
 
 // Another prompt in the place of the one shown (a parallel subagent's, the
@@ -304,7 +304,7 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
   refill?: Answers | null;
 }) {
   const [chosen, setChosen] = useState<Record<number, Chosen>>(() => Object.fromEntries(questions.flatMap((q, i) => {
-    const again = refill?.[q.question];
+    const again = ownAnswer(refill, q.question);
     if (again?.length) {
       const labels = again.filter((v) => q.options.some((o) => o.label === v));
       const text = q.other === false ? "" : (again.find((v) => !labels.includes(v)) ?? "");
@@ -327,16 +327,13 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     const was = stateOf(i);
     setChosen({ ...chosen, [i]: { labels: questions[i].multiSelect || !text.trim() ? was.labels : [], text } });
   };
-  const answers = (): Answers => {
-    const out: Answers = {};
-    questions.forEach((q, i) => {
-      const s = stateOf(i);
-      const values = q.options.map((o) => o.label).filter((l) => s.labels.includes(l));
-      if (s.text.trim()) values.push(s.text.trim());
-      if (values.length) out[q.question] = values;
-    });
-    return out;
-  };
+  // (each field's answer its own, one named "__proto__" too: answersFrom)
+  const answers = (): Answers => answersFrom(questions.flatMap((q, i): [string, string[]][] => {
+    const s = stateOf(i);
+    const values = q.options.map((o) => o.label).filter((l) => s.labels.includes(l));
+    if (s.text.trim()) values.push(s.text.trim());
+    return values.length ? [[q.question, values]] : [];
+  }));
   const complete = questions.every((q, i) => q.required === false || stateOf(i).labels.length > 0 || stateOf(i).text.trim() !== "");
   // (as typed: an agent's form checks its own words, and says why if they don't fit; the words stay to change)
   const send = () => onSend(answers());

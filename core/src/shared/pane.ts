@@ -4,7 +4,8 @@
 // Mark reviewed). Shared by the extension and the tab's page.
 
 import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel } from "./model";
-import type { Agent, Answers, AskShown, Decision, PermissionAsk, Question, QueuedTask, RecentChat, Review, Session, SessionState, Status } from "./types";
+import { answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
+         type Review, type Session, type SessionState, type Status } from "./types";
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
 import type { ChatAct, ChatMenuFacts } from "./chatMenu";
@@ -366,6 +367,7 @@ export interface PaneChat {
   agent?: AgentId;
   agentName?: string;
   agentIcon?: string | null;
+  agentTurn?: number; // its turn now, or its last: a number the core gives each turn (formAskedAgain tells turns apart by it)
 }
 
 export interface NewChat {
@@ -979,14 +981,11 @@ const ANSWER_CHARS = 10_000;
 // Answers a page sent, if they are answers ({question: [strings]}, not too many), else null
 export function answersOf(x: unknown): Answers | null {
   if (typeof x !== "object" || x === null || Array.isArray(x)) return null;
-  const out: Answers = {};
   const entries = Object.entries(x as Record<string, unknown>);
   if (!entries.length || entries.length > ANSWERS_MAX) return null;
-  for (const [q, v] of entries) {
+  for (const [, v] of entries)
     if (!Array.isArray(v) || v.length > ANSWERS_MAX || !v.every((a) => typeof a === "string" && a.length <= ANSWER_CHARS)) return null;
-    out[q] = v as string[];
-  }
-  return out;
+  return answersFrom(entries as [string, string[]][]);
 }
 
 const ASK_ID_CHARS = 200;
@@ -1114,7 +1113,7 @@ export function answerText(ask: Pick<PermissionAsk, "questions" | "plan">, decis
     return decision === "keep" || decision === "deny" ? "Keep planning" + (said ? "\n" + said : "") : "";
   }
   if (decision === "answer" && answers) {
-    const given = (ask.questions ?? []).map((q) => ({ q, text: joinAnswer(answers[q.question] ?? [], q.multiSelect) })).filter((a) => a.text);
+    const given = (ask.questions ?? []).map((q) => ({ q, text: joinAnswer(ownAnswer(answers, q.question) ?? [], q.multiSelect) })).filter((a) => a.text);
     return given.map((a) => (given.length > 1 ? `${a.q.header || a.q.question}: ` : "") + a.text).join("\n");
   }
   return decision === "deny" ? said : "";
@@ -2041,28 +2040,42 @@ export function askChoiceFor(choices: readonly AskChoice[], key: "enter" | "allo
 export function boxWith(back: string, box: string): string {
   return back + (box.trim() ? "\n" + box : "");
 }
+// The prompt an ask box is for (AskBox askKey): a Deny note begun for one prompt goes when the chat asks the next
+export function askKeyOf(ask: Pick<PermissionAsk, "request" | "line">): string {
+  return ask.request ?? ask.line;
+}
+
+// Another agent's form answered (as it asked it: its key, questions and defaults, with your answers, in its turn
+// numbered turn), and what its chat asks now: a form asked again, the next thing it asks in the same turn, has what you
+// sent in its fields asked as before (the same question, default and options); anything else asked, its turn over,
+// another turn (one begun from the queue too, with no idle between them: why turns are told apart by their number,
+// never by the state) or another chat: nothing, and nothing after. sent: what's kept for the next look (till something
+// else is asked)
+export interface FormSent { chat: string; ask: string; turn: number; questions: Question[]; answers: Answers }
+export interface FormNow { chat: string; ask: string; questions: Question[] | undefined; turn: number | null }
+export function formAskedAgain(sent: FormSent | null, now: FormNow): { sent: FormSent | null; refill: Answers | null } {
+  if (!sent || sent.chat !== now.chat || now.turn === null || now.turn !== sent.turn) return { sent: null, refill: null };
+  if (!now.ask || now.ask === sent.ask) return { sent, refill: null };
+  const asked = (q: Question) => JSON.stringify([q.preset ?? null, !!q.multiSelect, q.other ?? true, q.options.map((o) => [o.label, o.description])]);
+  const refill: [string, string[]][] = [];
+  for (const q of now.questions ?? []) {
+    const was = sent.questions.find((x) => x.question === q.question);
+    const answer = ownAnswer(sent.answers, q.question);
+    if (was && answer?.length && asked(was) === asked(q)) refill.push([q.question, answer.slice()]);
+  }
+  return { sent: null, refill: refill.length ? answersFrom(refill) : null };
+}
+// What another agent's chat asks now, as formAskedAgain reads it (its page's chat, or its row's session): its turn's
+// number while it works or waits on you, else null (between turns, stopped, or its page closed)
+export function formNowOf(chat: { chatId: string; state: string; permission?: PermissionAsk | null; agentTurn?: number }, closed: boolean): FormNow {
+  const going = (chat.state === "working" || chat.state === "waiting") && !closed;
+  return { chat: chat.chatId, ask: chat.permission ? askKeyOf(chat.permission) : "", questions: chat.permission?.questions,
+           turn: going ? (chat.agentTurn ?? 0) : null };
+}
+
 // The box once what it asked is answered (said: your reply that answered it, typed in the box or a chip's; note: the
 // ask's own note box's): answered, your reply leaves the box; answered but its note didn't go (warn), the box keeps it,
 // or has it back (a chip's, or the note box's); not answered, the box as it is
-// Another agent's form answered (as it asked it: its key, questions and defaults, with your answers), and what its chat
-// asks now: a form asked again, the next thing it asks in the same turn, has what you sent in its fields asked as
-// before (the same question, default and options); anything else asked, its turn over or another chat: nothing, and
-// nothing after. sent: what's kept for the next look (till something else is asked)
-export interface FormSent { chat: string; ask: string; questions: Question[]; answers: Answers }
-export function formAskedAgain(sent: FormSent | null, now: { chat: string; ask: string; questions: Question[] | undefined; turn: boolean }):
-    { sent: FormSent | null; refill: Answers | null } {
-  if (!sent || sent.chat !== now.chat || !now.turn) return { sent: null, refill: null };
-  if (!now.ask || now.ask === sent.ask) return { sent, refill: null };
-  const asked = (q: Question) => JSON.stringify([q.preset ?? null, !!q.multiSelect, q.other ?? true, q.options.map((o) => [o.label, o.description])]);
-  const refill: Answers = {};
-  for (const q of now.questions ?? []) {
-    const was = sent.questions.find((x) => x.question === q.question);
-    const answer = sent.answers[q.question];
-    if (was && answer?.length && asked(was) === asked(q)) refill[q.question] = answer.slice();
-  }
-  return { sent: null, refill: Object.keys(refill).length ? refill : null };
-}
-
 export function boxAfterAnswer(box: string, said: string, note: string, r: { ok: boolean; warn?: boolean }): string {
   const words = said.trim();
   const has = !!words && box.trimStart().startsWith(words);

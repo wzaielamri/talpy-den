@@ -11,7 +11,7 @@
 //   on the page, and doesn't go with its question: no regular expression of an agent's runs in Talpy Den. The agent
 //   checks its own, and says so if your words don't fit.)
 
-import type { Answers, Question } from "../../shared/types";
+import { ownAnswer, type Answers, type Question } from "../../shared/types";
 import { cut, LINE_CHARS, MAX_LIST } from "./chat";
 
 export const MAX_QUESTIONS = 4;
@@ -84,10 +84,11 @@ export function formOf(schema: unknown): Form | null {
   return {
     questions: fields.map((f) => f.question),
     content(answers) {
-      const content: Record<string, string | boolean> = {};
+      // (its fields' keys as their own, "__proto__" too; each answer read as its own, ownAnswer)
+      const made: [string, string | boolean][] = [];
       for (const f of fields) {
         const { question } = f.question;
-        const given = answers[question]?.[0];
+        const given = ownAnswer(answers, question)?.[0];
         if (typeof given !== "string" || !given) {
           if (f.question.required) return { message: `Answer "${question}" first.` };
           continue;
@@ -95,14 +96,14 @@ export function formOf(schema: unknown): Form | null {
         if (f.choices.length) {
           const picked = f.choices.find((c) => c.label === given);
           if (!picked) return { message: `"${cut(given, SAID_CHARS)}" isn't one of the choices for "${question}".` };
-          content[f.key] = picked.value;
+          made.push([f.key, picked.value]);
           continue;
         }
         const wrong = wordsWrong(f, given);
         if (wrong) return { message: wrong };
-        content[f.key] = given;
+        made.push([f.key, given]);
       }
-      return { content };
+      return { content: Object.fromEntries(made) };
     },
   };
 }

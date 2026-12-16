@@ -19,7 +19,10 @@ import { HERE, machineOf } from "../src/agents/acp/machine";
 import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
+import { sessionOf } from "../src/agents/acp/status";
 import { shellQuote } from "../src/shared/model";
+import { formAskedAgain, formNowOf, type FormSent } from "../src/shared/pane";
+import type { Answers, Session } from "../src/shared/types";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
 const FAKE = join(__dirname, "fake-acp-agent.js");
@@ -512,6 +515,65 @@ test("a form the agent asks for: its questions, answered; one Talpy Den can't sh
   await until(() => stateOf(h, key2) === "idle");
   assert.ok(notes(h, key2).includes("This agent asked for a form Talpy Den can't show."));
   assert.equal(asksOf(events).length, 1);
+});
+
+test("a form asked again in a turn begun from the queue (no idle seen between them): told apart by the turn's number, so it starts with its defaults; asked again in the same turn, with what you sent", async () => {
+  const properties = { branch: { type: "string", title: "Branch", default: "fix/week-53" } };
+  const form = { elicit: { message: "Where should the fix go?", properties } };
+  const w = scenario({ turns: [[form, { say: "one" }], [form, form, { say: "two" }]] });
+  const { h, events } = hostOf();
+  // (the chat as its page gets it: sampled once a tick after it changed, as the dashboard sends it)
+  const seen: Session[] = [];
+  let key = "";
+  let soon = false;
+  h.events((e) => {
+    if (e.type !== "changed" || e.chatKey !== key || soon) return;
+    soon = true;
+    setImmediate(() => {
+      soon = false;
+      const c = h.chat(key);
+      if (c) seen.push(sessionOf(c, Date.now()));
+    });
+  });
+  key = await started(h, w);
+  // (the page: the form answered as shown, then each look after it, formAskedAgain)
+  let sent: FormSent | null = null;
+  let refills: (Answers | null)[] = [];
+  let looked = 0;
+  const look = () => {
+    for (const s of seen.slice(looked)) {
+      const step = formAskedAgain(sent, formNowOf(s, false));
+      sent = step.sent;
+      if (s.permission) refills.push(step.refill);
+    }
+    looked = seen.length;
+  };
+  const shown = async (n: number) => {
+    await until(() => asksOf(events).length === n && seen.at(-1)?.permission?.request === asksOf(events)[n - 1].id);
+    look();
+    return seen.at(-1)!;
+  };
+  const answered = (s: Session, answers: Answers) => {
+    look();
+    sent = { chat: s.chatId, ask: s.permission!.request!, turn: s.agentTurn!, questions: s.permission!.questions!, answers };
+    refills = [];
+    assert.deepEqual(h.answer(s.permission!.request!, "accept", answers), { ok: true, message: "" });
+  };
+
+  await h.send(key, "first");
+  const first = await shown(1);
+  assert.equal(typeof first.agentTurn, "number");
+  assert.equal((await h.send(key, "second")).queued, true);
+  answered(first, { Branch: ["Fix Week 53"] });
+  const next = await shown(2);
+  assert.notEqual(next.agentTurn, first.agentTurn);
+  assert.deepEqual(refills, [null]);
+  answered(next, { Branch: ["Fix Week 53"] });
+  const again = await shown(3);
+  assert.equal(again.agentTurn, next.agentTurn);
+  assert.deepEqual(refills, [{ Branch: ["Fix Week 53"] }]);
+  assert.deepEqual(h.answer(again.permission!.request!, "accept", { Branch: ["fix/week-53"] }), { ok: true, message: "" });
+  await until(() => stateOf(h, key) === "idle");
 });
 
 test("a link the agent asks to open: one Open choice, which opens it and accepts", async () => {

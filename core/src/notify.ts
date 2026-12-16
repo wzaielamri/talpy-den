@@ -28,7 +28,7 @@ import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
 import { agentNameOf, shortLine } from "./shared/model";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
-import type { Answers, AskShown, ChatRef, PermissionAsk, Question, Session } from "./shared/types";
+import { answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
 
 export function chatRef(s: Session, host?: string): ChatRef {
@@ -564,20 +564,21 @@ export class Notifier implements Disposable {
   private async ownWords(s: Session, q: Question): Promise<Answers | null> {
     const text = await this.host.input({ title: `${s.name}: ${q.header || "your answer"}`, prompt: q.question, ignoreFocusOut: true,
                                          ...(q.preset ? { value: q.preset } : {}) });
-    return text?.trim() ? { [q.question]: [text.trim()] } : null;
+    return text?.trim() ? answersFrom([[q.question, [text.trim()]]]) : null;
   }
 
   // Each question in a picker of its options (several to tick for a
   // multiSelect one), with "Other…" for your own words; null if you stop.
   // form: an agent's form's, Other… only where it takes words of your own,
   // and one of words alone in a box
+  // (each its own: a question asked as "__proto__" or "constructor" too, answersFrom and ownAnswer)
   private async pickAnswers(s: Session, questions: Question[], form = false): Promise<Answers | null> {
-    const answers: Answers = {};
+    const answers: [string, string[]][] = [];
     for (const [i, q] of questions.entries()) {
       if (form && !q.options.length) {
         const own = await this.ownWords(s, q);
         if (!own) return null;
-        answers[q.question] = own[q.question];
+        answers.push([q.question, ownAnswer(own, q.question) ?? []]);
         continue;
       }
       const items: (PickItem & { own?: boolean })[] = [
@@ -594,11 +595,11 @@ export class Notifier implements Disposable {
       if (picked.some((it) => it.own)) {
         const own = await this.ownWords(s, q);
         if (!own) return null;
-        values.push(...own[q.question]);
+        values.push(...(ownAnswer(own, q.question) ?? []));
       }
-      answers[q.question] = values;
+      answers.push([q.question, values]);
     }
-    return answers;
+    return answersFrom(answers);
   }
 
   // The host's message at a level, as a function of the text and its buttons; title: what the text starts with that

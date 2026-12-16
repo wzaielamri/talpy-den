@@ -747,6 +747,24 @@ describe("another coding agent's chat", () => {
     assert.deepEqual(await formShows(), ["fix/iso-week-53", "No"]);
   });
 
+  test("a form asked again in its next turn, begun at once from a message queued (never idle between them): starts with its defaults", skip, async () => {
+    await answeredThenAsked("reask=queued");
+    assert.deepEqual(await formShows(), ["fix/week-53", "Yes"]);
+  });
+
+  test("its form with fields named constructor, __proto__ and hasOwnProperty: drawn, each answer sent as its own, and asked again with what you sent", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&ask=form&reask=1&fields=proto");
+    await listen();
+    const own = page.locator(".ask-own");
+    assert.ok(await until(async () => (await own.count()) === 4, 5000));
+    await own.nth(2).fill("b");
+    await formSend("Fix Week 53", 1);
+    assert.equal(await page.evaluate(() => JSON.stringify((window as unknown as { posts: { type: string; answers?: unknown }[] }).posts.find((p) => p.type === "answer")?.answers)),
+                 '{"Which branch should the fix go on?":["Fix Week 53"],"__proto__":["b"]}');
+    assert.ok(await until(async () => /That branch name has capitals or spaces/.test(await page.evaluate(() => document.body.textContent ?? "")), 5000));
+    assert.deepEqual(await own.evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value)), ["Fix Week 53", "", "b", ""]);
+  });
+
   test("a permission asked between your form's answer and its next form: that form starts with its defaults", skip, async () => {
     await show("theme=dark&agent=acp:gemini&ask=form&reask=permission");
     await listen();

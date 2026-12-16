@@ -228,10 +228,14 @@ let agentOptions: Conversation["configOptions"] = [
     options: [{ value: "default", name: "Ask first" }, { value: "auto_edit", name: "Accept edits" }, { value: "yolo", name: "Allow everything" }] },
 ];
 // (its form as the agent asks it: a pattern for its branch, which nothing here checks, and a length the core does;
-// branch: its default, another when it asks again with &reask=default)
+// branch: its default, another when it asks again with &reask=default. &fields=proto: three in its pull request's
+// place, named as Object.prototype's members, "__proto__" an own key as the agent's JSON has it)
+const protoFields = () => (params.get("fields") === "proto"
+  ? Object.fromEntries(["constructor", "__proto__", "hasOwnProperty"].map((k) => [k, { type: "string", title: k, description: k }]))
+  : { pullRequest: { type: "boolean", title: "Pull request", description: "Open a pull request?", default: true } });
 const agentFormOf = (branch: string) => formOf({ type: "object", required: ["branch"], properties: {
   branch: { type: "string", title: "Branch", description: "Which branch should the fix go on?", default: branch, pattern: "^[a-z0-9/._-]+$", maxLength: 40 },
-  pullRequest: { type: "boolean", title: "Pull request", description: "Open a pull request?", default: true },
+  ...protoFields(),
 } })!;
 const agentForm = agentFormOf("fix/week-53");
 // (a permission of its own, with four choices: as it asks first, or between a form's answer and its next form)
@@ -246,7 +250,7 @@ if (agentId) {
         command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [], questions: agentForm.questions }
     : agentRunAsk("ask-1", asks === "allowonly");
   Object.assign(chat, {
-    profileDir: agentId, agent: agentId, agentName, agentIcon, profile: agentName, state: permission ? "waiting" : "working",
+    profileDir: agentId, agent: agentId, agentName, agentIcon, agentTurn: 1, profile: agentName, state: permission ? "waiting" : "working",
     stateText: permission ? "Needs input · 1m" : "Working · 6m", stateShort: permission ? "Needs input" : "Working", route: "background", canMove: false,
     busy: true, atWork: !permission, bgStop: false, remoteControl: "", remoteSwitch: false, remoteCan: false, activity: "Running the parser tests",
     permission, where: "closed", terminalApp: "", attached: null, shared: null, mode: "", modeSwitch: false, plan: null, agents: null, workflows: null,
@@ -543,7 +547,9 @@ window.addEventListener("harness-post", (e: Event) => {
     // (&answer=fail: it isn't asking that any more. Another agent's form: your answers as the core takes them, forms.ts,
     // its own checks saying why not. &reask=1: taken, then the agent asks it again in that turn, saying why, as one whose
     // own check refused them would; =default: again, its branch's default another; =later: again, in its next turn;
-    // =permission: a permission of its own first, the form again once that's answered)
+    // =queued: again, in its next turn begun at once from a message queued (never idle between them, as the dashboard
+    // sends it: only its turn's number tells); =permission: a permission of its own first, the form again once that's
+    // answered)
     const a = m as unknown as { decision?: string; answers?: Record<string, string[]> };
     const made = agentId && a.decision === "answer" && chat.permission?.questions?.length ? agentForm.content(a.answers ?? {}) : null;
     const refused = made && "message" in made ? made.message : "";
@@ -557,9 +563,10 @@ window.addEventListener("harness-post", (e: Event) => {
                       line: "That branch name has capitals or spaces: use lowercase letters, digits and - / . _ only.",
                       ...(reask === "default" ? { questions: agentFormOf("fix/iso-week-53").questions } : {}) };
       const next = reask === "permission" && reasked === 1 ? agentRunAsk("ask-between") : again;
-      setTimeout(() => send({ type: "chat", chat: { ...chat, permission: null, busy: reask !== "later", atWork: reask !== "later",
+      const turn = reask === "queued" ? { agentTurn: (chat.agentTurn ?? 0) + 1 } : {};
+      setTimeout(() => send({ type: "chat", chat: { ...chat, ...turn, permission: null, busy: reask !== "later", atWork: reask !== "later",
                                                     ...(reask === "later" ? { state: "idle", stateText: "Idle · now", stateShort: "Idle" } : { state: "working" }) } }), 350);
-      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), reask === "later" ? 1300 : 900);
+      setTimeout(() => send({ type: "chat", chat: { ...chat, ...turn, state: "waiting", permission: next } }), reask === "later" ? 1300 : 900);
     }
     // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
     // answers the next)
