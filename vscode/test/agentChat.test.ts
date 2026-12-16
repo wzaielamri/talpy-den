@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
 import { agentNameOf } from "../../core/src/shared/model";
-import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, askChoiceFor, askChoices, boxAfterAnswer,
-         answersOf, answerText, chatAgentOf, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
+import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, ASK_SETTLE_MS, askChoiceFor, askChoices, askEnter, boxAfterAnswer,
+         answersOf, answerText, chatAgentOf, keyTooSoon, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
          type OptionPicks } from "../../core/src/shared/pane";
 import { answersFrom, ownAnswer, type PermissionAsk, type Question } from "../../core/src/shared/types";
 
@@ -151,6 +151,21 @@ test("fields named as Object.prototype's members (constructor, __proto__, hasOwn
   assert.deepEqual(given && Object.entries(given), [["constructor", ["a"]], ["__proto__", ["b"]]]);
   assert.equal(answerText({ questions }, "answer", "", given!), "constructor: a\n__proto__: b");
   assert.equal(answerText({ questions }, "answer", "", {}), "");
+});
+
+// Plain Enter outside a field picks another agent's first allow_once: never a key held down (its repeats), and never
+// before the prompt has shown ASK_SETTLE_MS, a fresh one's too (a press meant for something else just as it came)
+test("plain Enter on an agent's prompt: not a held key's repeats, and only once the prompt has shown a moment", () => {
+  const key = { key: "Enter", repeat: false, isComposing: false, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false };
+  assert.equal(askEnter(key), true);
+  for (const other of [{ repeat: true }, { isComposing: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { key: "a" }])
+    assert.equal(askEnter({ ...key, ...other }), false, JSON.stringify(other));
+  const shownAt = 1_000_000;
+  assert.equal(keyTooSoon("enter", shownAt + 1, shownAt), true, "just as it came");
+  assert.equal(keyTooSoon("enter", shownAt + ASK_SETTLE_MS - 1, shownAt), true);
+  assert.equal(keyTooSoon("enter", shownAt + ASK_SETTLE_MS, shownAt), false);
+  // (Alt+Y, Alt+A, Alt+N and Esc as they were: a key of its own, not one pressed for anything else)
+  for (const k of ["allow", "always", "deny", "escape"]) assert.equal(keyTooSoon(k, shownAt + 1, shownAt), false, k);
 });
 
 test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {

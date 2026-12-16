@@ -2034,6 +2034,19 @@ export function askChoiceFor(choices: readonly AskChoice[], key: "enter" | "allo
   const kind = key === "always" ? "allow_always" : key === "escape" || key === "deny" ? "reject_once" : "allow_once";
   return choices.find((c) => c.kind === kind) ?? null;
 }
+// How long a prompt shows before its buttons and plain Enter answer it (AskBox): a click or a key meant for the one
+// before, or for something else just as it came, doesn't
+export const ASK_SETTLE_MS = 600;
+// Plain Enter as the chat page takes it for another agent's prompt: no modifier, not composing, and not a key held down
+// (its repeats never answer)
+export function askEnter(e: { key: string; repeat: boolean; isComposing: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }): boolean {
+  return e.key === "Enter" && !e.repeat && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+}
+// Whether a key pressed at `at` comes too soon for the prompt shown since shownAt: Enter, before the prompt showed
+// ASK_SETTLE_MS (a fresh one's too; Alt+Y, Alt+A, Alt+N and Esc are keys of their own, as they were)
+export function keyTooSoon(key: string, at: number, shownAt: number): boolean {
+  return key === "enter" && at - shownAt < ASK_SETTLE_MS;
+}
 
 // Your words back in the box before what's in it (a message that didn't go, a note)
 export function boxWith(back: string, box: string): string {

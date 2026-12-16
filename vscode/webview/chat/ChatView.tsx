@@ -27,7 +27,7 @@ import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { agentOf, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
-import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, picksAnswered, picksSaid,
+import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
@@ -3241,7 +3241,8 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         }
         return;
       }
-      if (e.key === "Enter" && plain && !e.isComposing && agentAskNow.current.enter && !inField(e.target)
+      // (a key held down: its repeats never answer, askEnter)
+      if (askEnter(e) && agentAskNow.current.enter && !inField(e.target)
           && !(e.target as HTMLElement | null)?.closest?.("button, a, [role=menuitem], [role=tab]")) {
         e.preventDefault();
         e.stopPropagation();

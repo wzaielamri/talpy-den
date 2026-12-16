@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, askChoiceFor, askChoices, askKeyOf, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askKeyOf, keyTooSoon, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -21,8 +21,9 @@ export function askKey(ask: PermissionAsk): string {
 // Another prompt in the place of the one shown (a parallel subagent's, the
 // next one): its buttons wait SETTLE_MS, so a click meant for the one before
 // doesn't answer it, and it says it's new for FRESH_MS (not the hook's request
-// coming for the prompt shown: the same thing asked)
-const SETTLE_MS = 600;
+// coming for the prompt shown: the same thing asked). Plain Enter waits it on
+// any prompt, a fresh one's too (keyTooSoon)
+const SETTLE_MS = ASK_SETTLE_MS;
 const FRESH_MS = 3000;
 
 // What it asks with when there's no command or change to show (an MCP
@@ -110,7 +111,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   // A key, as its button's click (none while the buttons wait, or where that button doesn't show)
   useEffect(() => {
     if (press) used.current = press.at;
-    if (!press || off || !canAnswer || denying) return;
+    if (!press || off || !canAnswer || denying || keyTooSoon(press.key, press.at, shown.current.at)) return;
     if (choices.length) {
       const c = askChoiceFor(choices, press.key);
       if (!c) return;
