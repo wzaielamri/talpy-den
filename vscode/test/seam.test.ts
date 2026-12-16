@@ -36,6 +36,8 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   agentRun: ["markdownLinkFile", "agentRunsRoot"],
   // (the commands the session runs, one table for VS Code's commands and the app's command menu)
   "app/commands": ["SESSION_COMMANDS", "USAGE_PAGE"],
+  // (what opens outside: the app's one rule for a web link, VS Code's openExternal by it too)
+  "app/links": ["safeExternal"],
   "platform/linux/*": "any",
   "remote/*": "any",
   "protocol/*": "any",
