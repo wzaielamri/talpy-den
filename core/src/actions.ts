@@ -117,7 +117,7 @@ function agentsNewChat(): typeof import("./agents/newChat") {
 
 // What New Chat… says when that code can't be loaded or made (the log has what failed, by its kind): Claude's New Chat…
 // goes on without the other agents
-export const AGENTS_FAILED = "Coding agents couldn't be loaded here.";
+export const AGENTS_FAILED = "Other coding agents couldn't be loaded here.";
 
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
   const at = groupId?.indexOf("@") ?? -1;
@@ -1494,8 +1494,8 @@ export class Actions {
     const state = this.dash.state();
     const groups = claudeGroups(allGroups(state.status, state.hosts));
     const fromGroup = plan ? null : groupAgent(groupId);
-    if (!groups.length && plan) return this.fail(NO_ACCOUNT);
     const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog offers Claude alone)
+    if (!groups.length && (plan || !agents)) return this.fail(NO_ACCOUNT); // (nothing it could start: 1.32.0's why)
     if (fromGroup && !agents) return;
     const search = agents?.search(fromGroup ?? undefined); // (started now: while Claude's offers are read)
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;

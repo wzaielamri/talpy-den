@@ -25,7 +25,7 @@ import type { ChatPanesPort } from "../src/ports";
 import type { ClientKind } from "../src/protocol/hello";
 import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
 import { claudeCommandHint } from "../src/shared/model";
-import { answerOf, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
+import { answerOf, NO_ACCOUNT, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
 import type { ChatRef, Group } from "../src/shared/types";
 import { FakeHost, type FakeQuickPick } from "./fakeHost";
@@ -1481,6 +1481,13 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
   app.fake.answer.newChat = () => undefined;
   await app.actions.newChat();
   assert.deepEqual([app.errors, app.fake.recorded.newChats[0].agents.map((a) => a.agent)], [[AGENTS_FAILED], [CLAUDE_CODE.id]]);
+  assert.equal(AGENTS_FAILED, "Other coding agents couldn't be loaded here.", "Claude's New chat goes on: the others' alone");
+  // no Claude account either: 1.32.0's why, never a dialog with nothing to start
+  const none = setup({ client: "app", groups: [] });
+  none.actions.agentChatsCode = broken;
+  none.fake.answer.newChat = () => undefined;
+  await none.actions.newChat();
+  assert.deepEqual([none.errors, none.fake.recorded.newChats.length], [[AGENTS_FAILED, NO_ACCOUNT], 0]);
 });
 
 test("an agent's group's +: New chat with that agent there, its machine checked meanwhile; the dialog opens on it", async () => {
