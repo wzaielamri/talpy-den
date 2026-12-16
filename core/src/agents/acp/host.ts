@@ -1518,7 +1518,7 @@ function setUp(s: AcpChatState, r: unknown): void {
   const answer = objectOf(r);
   const modes = objectOf(answer?.modes);
   if (modes) {
-    if (isId(modes.currentModeId)) s.mode = modes.currentModeId;
+    s.mode = isId(modes.currentModeId) ? modes.currentModeId : null; // (one refused: none, never an old one)
     if (Array.isArray(modes.availableModes))
       s.modes = modes.availableModes.slice(0, MAX_LIST).flatMap((m: unknown) => {
         const mode = objectOf(m);

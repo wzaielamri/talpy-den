@@ -162,7 +162,7 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
       s.commands = commandsOf(u.availableCommands);
       break;
     case "current_mode_update":
-      if (isId(u.currentModeId)) s.mode = u.currentModeId;
+      s.mode = isId(u.currentModeId) ? u.currentModeId : null; // (one refused: not the old one, which it left)
       break;
     case "config_option_update":
       s.config = configOptionsOf(u.configOptions);

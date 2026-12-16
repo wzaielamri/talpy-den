@@ -466,6 +466,7 @@ test("bounds: names, paths, kinds and lists are cut too", () => {
 
 // An id of the agent's goes back to it as it came, so one longer than ID_CHARS can't be cut: it's left out, with what it
 // names (a 10 MB id never reaches a row, a push or the records file)
+// (a mode it switched to whose id is refused: no longer the one it was in, so none shown, never the old one)
 test("bounds: an id longer than ID_CHARS is left out with what it names: a mode, a step, a setting, a choice", () => {
   const long = "i".repeat(ID_CHARS + 1), longest = "i".repeat(ID_CHARS);
   const s = apply(
@@ -483,7 +484,7 @@ test("bounds: an id longer than ID_CHARS is left out with what it names: a mode,
       ],
     },
   );
-  assert.equal(s.mode, "plan");
+  assert.equal(s.mode, null, "not the old mode");
   assert.deepEqual([...s.tools.keys()], [longest]);
   assert.deepEqual(s.config, [{ id: "model", name: "Model", type: "select", value: "a", options: [{ value: "a", name: "A" }] }]);
 });
