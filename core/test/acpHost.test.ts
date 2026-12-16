@@ -421,6 +421,18 @@ test("a turn's end that throws never leaves the chat at work: it's idle, failed,
   assert.deepEqual(prompts(w), ["first", "second"]);
 });
 
+// An agent's error text, as a chat's note and an action's failure say it: one line, what reorders, hides or blanks out
+// text left out (as a row has its words)
+test("an agent's error text is one line, without what reorders or hides text", async () => {
+  const w = scenario({ turns: [[{ fail: "Quota \u202edexiF\u202c for\u200b\nme \u2066now\u2069" }], [{ say: "done" }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const told = toldOf(h);
+  await h.send(key, "fix it");
+  await until(() => told.length === 1);
+  assert.equal(notes(h, key).at(-1), "Quota dexiF for me now");
+});
+
 // A turn that fails, then an ask of the agent's with no turn of its own (an agent may), answered or stopped: the ask is
 // told, and nothing more: the failed turn was told once, and the ask's end is no turn's end
 test("a failed turn, then an ask of no turn answered or stopped: the turn told failed once, the ask once", async () => {

@@ -45,7 +45,7 @@ import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter, type Disposable, type Event } from "../../events";
-import { hostLabel, wordList } from "../../shared/model";
+import { hostLabel, shortLine, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
 import type { Answers } from "../../shared/types";
 import { agentInfo } from "../info";
@@ -1470,8 +1470,10 @@ function nameOf(agent: AcpAgentId): string {
   return agentInfo(agent).name;
 }
 
+// An error's text (an agent's, as it said it) as a note and a failure say it: one line, what reorders, hides or blanks
+// out text left out, as a row has an agent's words
 function messageOf(error: unknown): string {
-  return cut(error instanceof Error ? error.message : String(error), LINE_CHARS);
+  return shortLine(error instanceof Error ? error.message : String(error), LINE_CHARS);
 }
 
 // What the log says of a problem with the chats' record: a fixed line and the error's code, never the file's path
