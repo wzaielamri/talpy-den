@@ -227,7 +227,9 @@ test("an ask about a step: its title, kind, change and command from the step", a
 // ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more of each (what's past a line's cut is part of what you
 // allow: never cut unsaid; the step's own item keeps the chat's caps)
 test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more lines, and characters of a line", async () => {
-  const newText = Array.from({ length: 1000 }, (_, i) => (i === 0 ? "x".repeat(2000) : `line ${i}`)).join("\n") + "\n";
+  // (the second line's 😀 straddles the cut: never half of it, its two units counted past the cut)
+  const lines = (i: number) => (i === 0 ? "x".repeat(2000) : i === 1 ? `${"y".repeat(ASK_LINE_CHARS - 2)}😀tail` : `line ${i}`);
+  const newText = Array.from({ length: 1000 }, (_, i) => lines(i)).join("\n") + "\n";
   const w = scenario({
     turns: [[
       { tool: { id: "t1", title: "Write big.txt", kind: "edit", status: "pending", diff: { path: join(root, "big.txt"), newText } } },
@@ -242,7 +244,9 @@ test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying h
   assert.equal(ask.diff.length, ASK_DIFF_LINES + 1);
   assert.equal(ask.diff.at(-1), `… (${1001 - ASK_DIFF_LINES} more lines)`); // (a hunk's head and the 1000 lines added)
   assert.equal(ask.diff[1], `+${"x".repeat(ASK_LINE_CHARS - 1)}… (${2001 - ASK_LINE_CHARS} more characters)`);
-  assert.ok(ask.diff.slice(2).every((l) => l.length <= ASK_LINE_CHARS && !l.includes("more characters")), "only a cut line says so");
+  assert.equal(ask.diff[2], `+${"y".repeat(ASK_LINE_CHARS - 2)}… (6 more characters)`);
+  assert.ok(ask.diff.every((l) => !/[\ud800-\udbff](?![\udc00-\udfff])/.test(l)), "never half a character");
+  assert.ok(ask.diff.slice(3).every((l) => l.length <= ASK_LINE_CHARS && !l.includes("more characters")), "only a cut line says so");
   h.answer(ask.id, "allow");
   await until(() => stateOf(h, key) === "idle");
 });

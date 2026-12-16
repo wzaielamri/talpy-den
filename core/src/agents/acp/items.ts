@@ -171,10 +171,17 @@ export const ASK_DIFF_LINES = 400, ASK_LINE_CHARS = 500;
 export function askLines(t: AcpToolCall, cwd: string): string[] {
   const lines = stepLines(t, cwd);
   if (lines.length <= ASK_DIFF_LINES && lines.every((l) => l.length <= ASK_LINE_CHARS)) return lines;
-  const shown = lines.slice(0, ASK_DIFF_LINES)
-    .map((l) => (l.length > ASK_LINE_CHARS ? `${l.slice(0, ASK_LINE_CHARS)}… (${l.length - ASK_LINE_CHARS} more characters)` : l));
+  const shown = lines.slice(0, ASK_DIFF_LINES).map((l) => (l.length > ASK_LINE_CHARS ? cutLine(l) : l));
   if (lines.length > ASK_DIFF_LINES) shown.push(`… (${lines.length - ASK_DIFF_LINES} more lines)`);
   return shown;
+}
+
+// A line cut at ASK_LINE_CHARS, never in the middle of a character (a surrogate pair's first half goes past the cut
+// with its second), and how many more it had past the cut, as its length counts them
+function cutLine(l: string): string {
+  const high = l.charCodeAt(ASK_LINE_CHARS - 1);
+  const at = high >= 0xd800 && high <= 0xdbff ? ASK_LINE_CHARS - 1 : ASK_LINE_CHARS;
+  return `${l.slice(0, at)}… (${l.length - at} more characters)`;
 }
 
 // A file's name, a note before its lines: its path in the chat's folder (a relative one as it came), a file elsewhere
