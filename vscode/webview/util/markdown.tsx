@@ -47,8 +47,8 @@ function colored(text: string, lang: string): ComponentChildren {
 // Each line is read in a time that grows with its length alone: no pattern here can search a line again from each of
 // its characters (an agent's reply, or a page it read, can hold a line made for that: 20,000 characters of one took
 // half a second of the page each time it was drawn). A heading's words and a table's rule are read by string
-// operations; a list item's words to the line's end, a line separator too (s); a line longer than LONG_LINE is drawn
-// as it is, as plain text
+// operations; a list item's words to the line's end, a line separator too (s); a line longer than LONG_LINE (the most
+// a reply's item holds: agents/acp/read.ts TEXT_CHARS) is drawn as it is, as plain text
 const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`]*)/;
 const HEADING = /^#{1,6}(?=\s)/;
 const BULLET = /^(\s*)([-*+])\s+(.*)$/s;
@@ -56,7 +56,7 @@ const NUMBERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/s;
 const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const RULE_CELL = /^:?-{2,}:?$/;
-export const LONG_LINE = 5000;
+export const LONG_LINE = 20000;
 const SAFE_LINK = /^(https?:|mailto:)/i;
 // A link's address as it's opened: a mailto: one to its addresses only (its
 // ?attach=… would put a file of yours in the mail, ?body=… write it); as markdown.mjs

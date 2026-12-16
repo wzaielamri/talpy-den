@@ -27,9 +27,9 @@
 - Programs Talpy Den starts by name never come from the working folder: with an empty or relative entry in PATH (a
   trailing `:`), a `python3`, `git` or `claude` that Talpy Den itself started could be one in the folder VS Code was
   started in, not the installed one.
-- Long lines in a reply no longer hold Talpy Chat up: a line of thousands of characters (a heading or a table's rule
-  padded with spaces, a run of `[`) took half a second each time the chat was drawn. A line over 5,000 characters now
-  shows as plain text.
+- Long lines in a reply no longer hold Talpy Chat up: a line of tens of thousands of characters (a heading or a
+  table's rule padded with spaces, a run of `[`) took up to half a second each time the chat was drawn. A line over
+  20,000 characters now shows as plain text.
 
 ## 1.32.0
 

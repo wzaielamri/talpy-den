@@ -656,6 +656,20 @@ test("Claude's Markdown: a 20,000-character line takes a few milliseconds, whate
   assert.equal(md("# " + "x".repeat(LONG_LINE)), `<p># ${"x".repeat(LONG_LINE)}</p>`);
 });
 
+// A long line of a reply is drawn as ever (a paragraph of 9,000 characters with its marks, a table with a wide header,
+// a long link): only one past LONG_LINE, the most a reply's item holds (read.ts TEXT_CHARS), is plain text
+test("Claude's Markdown: a long paragraph, table or link is drawn as ever; plain text only past LONG_LINE", () => {
+  assert.equal(LONG_LINE, 20000);
+  const words = "word ".repeat(1800);
+  const para = md(`${words}**bold** \`code\` [docs](https://example.org/docs) ${words}`);
+  assert.ok(para.includes("<strong>bold</strong>") && para.includes("<code") && para.includes('href="https://example.org/docs"'), para.slice(-400));
+  const header = "| " + Array.from({ length: 700 }, (_, i) => `col${i}`).join(" | ") + " |";
+  assert.ok(header.length > 5000);
+  assert.ok(md(`${header}\n|${"---|".repeat(700)}\n|${" 1 |".repeat(700)}`).includes("<table"), "a table with a wide header");
+  const url = "https://example.org/" + "a".repeat(5100);
+  assert.ok(md(`See ${url}`).includes(`href="${url}"`), "a long link");
+});
+
 // The same headings and table rules as before, read without a search back over the line
 test("Claude's Markdown: headings and table rules as before", () => {
   assert.deepEqual(headingOf("## Title ##"), { level: 2, text: "Title" });
