@@ -267,7 +267,7 @@ class LoginTests(Home):
         self.assertEqual({c["dir"] for c in self.calls_made()}, {None, str(self.home / ".claude-work")})
 
     def test_claude_runs_on_your_own_path(self):
-        # The claude a helper runs for you (here: Log Out) on your own PATH, handing no copy of it on
+        # The claude a helper runs for you (here: Log Out) runs on your own PATH, handing no copy of it on
         yours = "/nonexistent/yours:."
         with mock.patch.dict(os.environ, {"TALPY_DEN_USER_PATH": yours, "NOTE_PATH": "1"}):
             ok, message = accounts.logout(self.home, [], ".claude-work")

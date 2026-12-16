@@ -5641,8 +5641,8 @@ class SideQuestionTests(SideFixture):
         self.chat(dict(prompt("fix it", t, cwd=str(self.folder)), uuid="u1"), reply)
 
     def test_its_claude_runs_on_your_own_path(self):
-        # As every Claude Code a helper starts for you (its tools find what you would), by the full path Talpy
-        # Den's own lookup finds: never a claude your PATH would find in the chat's folder
+        # As every Claude Code a helper starts for you: on your own PATH (its tools find what you would), by the full
+        # path Talpy Den's own lookup finds: never a claude your PATH would find in the chat's folder
         planted = self.home / "planted.log"
         write(self.folder / "claude", FAKE_SIDE_CLAUDE.format(python=sys.executable, log=str(planted)))
         (self.folder / "claude").chmod(0o755)

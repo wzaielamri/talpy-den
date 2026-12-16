@@ -112,7 +112,7 @@ export async function runLine(
 // What an agent's process gets of env (the session's, as the core has it): all of it, as any program you run does (an
 // agent reads its own keys, settings, PATH and proxies there), but Talpy Den's own variables (TALPY_…) and VS Code's
 // and Electron's, the two helperEnv keeps for the Python helpers too (VSCODE_EXTENSIONS, VSCODE_PORTABLE). A model
-// server's key is only ever an agent's override, its own.
+// server's key is only ever an agent's override, its own: no agent gets another's.
 const NOT_THE_SESSIONS = /^(TALPY_|VSCODE_|ELECTRON_)|^APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL$/;
 function sessionEnv(env: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const kept: NodeJS.ProcessEnv = {};
