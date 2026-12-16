@@ -17,9 +17,11 @@ import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { ID_CHARS, LINE_CHARS } from "../src/agents/acp/chat";
 import { AcpHost, EARLY_CHARS, processKeyOf, recordsLine, type HostEvent } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
+import { secretToolKeyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
+import { serverId } from "../src/agents/acp/servers";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { acpGroups } from "../src/agents/acp/status";
 import { agentsBusyOf, stopAgentsOf } from "../src/session";
@@ -1325,6 +1327,37 @@ test("an agent's process runs in the folder of the chat that started it; in the 
   const listed = scenario({ turns: [[]] });
   await hostOf().h.listSessions(HERE, GEMINI, launchOf(listed));
   assert.deepEqual(recordOf(listed.record).cwds, [root], "no chat: HOME");
+});
+
+// An agent gets the session's environment (its own keys, settings, PATH, proxies), but no Talpy Den variable, and
+// of the keys in the keyring only its own, given as its override (a stand-in keyring: never the real one)
+test("an agent's environment is the session's: no Talpy Den variable, and no key from the keyring but its own", async () => {
+  const kept = new Map<string, string>();
+  const keyring = secretToolKeyring({
+    env: { DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent" },
+    run: async (_file, args, stdin) => {
+      const id = args[args.length - 1];
+      if (args[0] === "store") kept.set(id, stdin ?? "");
+      if (args[0] !== "lookup") return { code: 0, stdout: "" };
+      return kept.has(id) ? { code: 0, stdout: `${kept.get(id)}\n` } : { code: 1, stdout: "" };
+    },
+  });
+  const [own, other, local] = ["https://own.example/v1", "https://other.example/v1", "http://127.0.0.1:11434/v1"].map(serverId);
+  await keyring.store(own, "Own", "sk-own-key-0001");
+  await keyring.store(other, "Other", "sk-other-key-0002");
+  await keyring.store(local, "Local", "sk-local-key-0003");
+  const ownKey = (await keyring.lookup(own))!;
+  const others = [(await keyring.lookup(other))!, (await keyring.lookup(local))!];
+  const w = scenario({ recordEnv: "all", turns: [[]] });
+  const { h } = hostOf({
+    env: { PATH: process.env.PATH ?? "", HOME: root, TALPY_DEN_CORE_IDLE_GRACE_MS: "50", TALPY_DEN_CLOCK: "24h", TALPY_LEVELS: "1", TALPY_CHAT_ONLY: "1", TD_TEST_TOKEN: "the session's" },
+  });
+  await started(h, w, { env: { OPENAI_API_KEY: ownKey } });
+  const [env] = recordOf(w.record).envs as Record<string, string>[];
+  assert.deepEqual(Object.keys(env).filter((k) => k.startsWith("TALPY_")), [], "no Talpy Den variable");
+  assert.equal(env.TD_TEST_TOKEN, "the session's", "the session's environment, kept");
+  assert.equal(env.OPENAI_API_KEY, "sk-own-key-0001", "its own key");
+  for (const key of others) assert.ok(!Object.values(env).some((v) => v.includes(key)), "another server's key");
 });
 
 test("a risky environment override needs your yes, whatever the launch; another doesn't", async () => {
