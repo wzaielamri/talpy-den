@@ -100,7 +100,8 @@ export class AgentNotices implements Disposable {
       for (const n of changes.notices) this.show(n);
     }
     clearTimeout(this.holdTimer);
-    this.holdTimer = next === null ? undefined : setTimeout(() => this.check(false, true), Math.max(0, next - now) + 50);
+    // (at most what a timer holds, 24.8 days: Node runs a longer one at once; a further end is checked again then)
+    this.holdTimer = next === null ? undefined : setTimeout(() => this.check(false, true), Math.min(2 ** 31 - 1, Math.max(0, next - now) + 50));
     this.holdTimer?.unref?.();
     this.tracked = machines;
     this.waitingNow = waitingNow;

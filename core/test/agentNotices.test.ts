@@ -217,6 +217,32 @@ test("an agent's option called Open is a button, never the click on the notifica
   }
 });
 
+// A snooze that ends further out than a timer holds (24.8 days: a marks file edited by hand, a clock set back): checked
+// again at the most a timer holds, not every millisecond (Node runs a longer one at once, with a warning each time)
+test("a snooze ending in 40 days: the core checks again in 24.8 days, not every millisecond", async () => {
+  const warned: string[] = [];
+  const onWarning = (w: Error) => void (w.name === "TimeoutOverflowWarning" && warned.push(w.message));
+  process.on("warning", onWarning);
+  let clock = Date.now();
+  let checks = 0;
+  const views = [chatOf("perm", "waiting", {})];
+  const host = { events: new Emitter<HostEvent>().event, chats: () => (checks++, views), answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const [row] = acpGroups(views, [], new Map(), "", clock)[0].sessions;
+  const hold = { kind: "snooze" as const, at: clock, until: clock + 40 * 86_400_000, said: holdSaid(row), ask: holdAsk(row.permission) };
+  const shown: Notice[] = [];
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const told = new AgentNotices(host, notices, { ...SETTINGS, marks: [{ chat: markIdOf(row), hold }] }, () => clock, 0);
+  try {
+    await new Promise((r) => setTimeout(r, 50));
+    const first = checks;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual([checks - first, warned, shown.length], [0, [], 0], "no check again yet, nothing told");
+  } finally {
+    told.dispose();
+    process.off("warning", onWarning);
+  }
+});
+
 // A chat snoozed while it waits (its mark, as the last window had it): not told while the snooze holds; told once it
 // ends, as a window's notifier tells it then, though nothing changed in the chat
 test("a chat snoozed as the window closed: told once its snooze ends", (t) => {

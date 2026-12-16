@@ -1247,7 +1247,7 @@ export class Dashboard implements Disposable {
       this.putAside(this.status, [...this.hosts.values()], true);
       this.emit();
       this.onUnseenEmitter.fire(); // (the badge counts it again)
-    }, Math.max(0, next - now) + 50);
+    }, Math.min(2 ** 31 - 1, Math.max(0, next - now) + 50)); // (at most what a timer holds, 24.8 days: Node runs a longer one at once)
   }
 
   // A hold that no longer holds (its chat changed, its snooze ended): its mark cleared, that hold only (one put since

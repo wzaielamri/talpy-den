@@ -1291,6 +1291,42 @@ test("Notify me off, Mark as done and Snooze: the core's notices with no window 
   }
 });
 
+// A snooze that ends further out than a timer holds (24.8 days: a marks file edited by hand, a clock set back): its end
+// timed at the most a timer holds, not every millisecond (Node runs a longer one at once, with a warning each time), and
+// the dashboard isn't drawn again for it meanwhile
+test("a snooze ending in 40 days: the window times it at 24.8 days, not every millisecond", async () => {
+  const warned: string[] = [];
+  const onWarning = (w: Error) => void (w.name === "TimeoutOverflowWarning" && warned.push(w.message));
+  process.on("warning", onWarning);
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, notifier);
+  const priv = dash as unknown as { status: Status; acpUpdate(): void };
+  const agents = new StubAgents();
+  const chat = agentChat("g1", "waiting");
+  chat.state.title = "g1";
+  chat.asks = [{ ...agentAsk(chat.key), id: "ask-1" }];
+  agents.list = [chat];
+  try {
+    priv.status = statusOf(NOW, []);
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const row = dash.state().status!.groups.find((g) => g.agent === GEMINI)!.sessions[0];
+    const now = Date.now();
+    const hold = { kind: "snooze" as const, at: now, until: now + 40 * 24 * HOUR, said: holdSaid(row), ask: holdAsk(row.permission) };
+    priv.status = statusOf(NOW, [], [{ chat: `${GEMINI}|${chat.chatId}`, hold }]);
+    priv.acpUpdate();
+    await new Promise((r) => setTimeout(r, 50));
+    let drawn = 0;
+    const sub = dash.onState(() => void drawn++);
+    await new Promise((r) => setTimeout(r, 200));
+    sub.dispose();
+    assert.deepEqual([drawn, warned], [0, []], "nothing again for it yet");
+    assert.equal(dash.state().status!.groups.find((g) => g.agent === GEMINI)!.sessions[0].held?.kind, "snooze", "(snoozed: put aside)");
+  } finally {
+    dash.dispose();
+    process.off("warning", onWarning);
+  }
+});
+
 // Before this computer's check answers (or while it fails): its agents' chats show all the same, and what needs you;
 // a Claude chat noted as needing you isn't let go for that (nothing of Claude's is listed yet)
 test("an agent's chat shows before this computer's check answers; Claude's chats noted aren't let go for it", async () => {
