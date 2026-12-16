@@ -5575,7 +5575,8 @@ FAKE_SIDE_CLAUDE = """#!{python}
 import json, os, sys, time
 note = lambda d: open({log!r}, "a").write(json.dumps(d) + "\\n")
 note({{"argv": sys.argv[1:], "cwd": os.getcwd(), "config": os.environ.get("CLAUDE_CONFIG_DIR"),
-       "session": os.environ.get("CLAUDECODE")}})
+       "session": os.environ.get("CLAUDECODE"), "path": os.environ.get("PATH"),
+       "userPath": os.environ.get("TALPY_DEN_USER_PATH")}})
 req = json.loads(sys.stdin.readline())
 note({{"request": req}})
 rid = sys.argv[sys.argv.index("--resume") + 1]
@@ -5638,6 +5639,20 @@ class SideQuestionTests(SideFixture):
         reply = text_reply("Done.", t + 1, "m1", "end_turn")
         reply["message"]["model"] = "claude-opus-5-5"
         self.chat(dict(prompt("fix it", t, cwd=str(self.folder)), uuid="u1"), reply)
+
+    def test_its_claude_runs_on_your_own_path(self):
+        # As every Claude Code a helper starts for you (its tools find what you would), by the full path Talpy
+        # Den's own lookup finds: never a claude your PATH would find in the chat's folder
+        planted = self.home / "planted.log"
+        write(self.folder / "claude", FAKE_SIDE_CLAUDE.format(python=sys.executable, log=str(planted)))
+        (self.folder / "claude").chmod(0o755)
+        yours = "/nonexistent/yours:."
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin), "TALPY_DEN_USER_PATH": yours}):
+            got = side.ask(self.home, [], "work", SID, "why that file?", claude="claude")
+        self.assertTrue(got["ok"], got)
+        run = self.calls()[0]
+        self.assertEqual((run["path"], run["userPath"]), (yours, None))
+        self.assertFalse(planted.exists(), "never the chat folder's claude")
 
     def test_a_question_goes_to_a_copy_of_the_chat_and_is_kept(self):
         got = self.ask("why that file?")

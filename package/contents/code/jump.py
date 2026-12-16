@@ -686,7 +686,8 @@ def jump_remote_vscode(host, session_id, folder="", allow=False):
     if mains:
         raise_window(mains, caption, require=True, prefer=os.path.basename(folder.rstrip("/")))
         time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
-        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                         env=user_env())
         return True, f"Opened the conversation in VS Code ({remote_label(host)})"
     import remote
     if not remote.vscode_allowed(host, allow):
@@ -943,7 +944,7 @@ def open_in_vscode(entry, url):
     if not opener:
         return False, "xdg-open is missing; can't hand the chat's link to VS Code"
     subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+                     start_new_session=True, env=user_env())
     return True, ""
 
 
@@ -972,7 +973,8 @@ def show_vscode_terminal(code, terminal, host=None):
         return False
     time.sleep(0.3)  # let VS Code see its window focused, so the link opens there
     link = TERMINAL_LINK + "?" + link_query({"pid": terminal, **({"host": host} if host else {})})
-    subprocess.Popen([opener, link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen([opener, link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                     env=user_env())
     return True
 
 
@@ -1036,24 +1038,18 @@ def scope_prefix(name):
 
 def user_path():
     """Your own PATH, as it was, where the core gave the helpers another one
-    (TALPY_DEN_USER_PATH, helperEnv: PATH's absolute folders alone, so
-    nothing a helper starts by name comes from its working folder); else
-    None: the helpers run on yours (the widget, or yours was that already)."""
-    return os.environ.get("TALPY_DEN_USER_PATH")
+    (td.USER_PATH, helperEnv: PATH's absolute folders alone, so nothing a
+    helper starts by name comes from its working folder); else None: the
+    helpers run on yours (the widget, or yours was that already)."""
+    return os.environ.get(td.USER_PATH)
 
 
 def user_env():
     """The environment for a program you then use yourself (a terminal, VS
-    Code): the helper's, with your own PATH back, so the command a terminal
-    runs and your shell after it find programs as you would; None where
-    the helpers run on yours already (user_path)."""
-    yours = user_path()
-    if yours is None:
-        return None
-    env = dict(os.environ)
-    del env["TALPY_DEN_USER_PATH"]
-    env["PATH"] = yours
-    return env
+    Code, a link's app): td.user_environ, so the command a terminal runs and
+    your shell after it find programs as you would; None where the helpers
+    run on yours already (user_path: started as before)."""
+    return None if user_path() is None else td.user_environ()
 
 
 def start_app(args, cwd=None):
@@ -2350,7 +2346,7 @@ def open_vscode_chat(caption, wait, prefer="", link=VSCODE_NEW_CHAT):
     opener = shutil.which("xdg-open")
     if opener:
         subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+                         stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
 
 
 REMOTE_CONNECT_WAIT = 90  # seconds a remote window may take to connect (a first server install, a slow host)
@@ -2384,7 +2380,7 @@ def open_remote_vscode_chat(host, wait, prefer="", link=VSCODE_NEW_CHAT, missed=
     opener = shutil.which("xdg-open")
     if opener:
         subprocess.Popen([opener, link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+                         stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
 
 
 def vscode_for(home, extra_dirs, dirname):
@@ -2756,7 +2752,7 @@ def open_diffs(code, items):
             except OSError:
                 pass  # (there already, or it can't be made: the diff shows what's there)
         subprocess.run([code, "--reuse-window", "--diff", item["original"], current], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, env=user_env())
 
 
 def show_changes(home, extra_dirs, session_id, profile_dir=None, turn=False):
@@ -2859,7 +2855,7 @@ def hand_over_comparison(code, comparison, message, manifest=None):
             start_vscode_chat(code, folder, link)  # the folder's window, then the link there
         else:
             subprocess.Popen([shutil.which("xdg-open"), link], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+                             stderr=subprocess.DEVNULL, start_new_session=True, env=user_env())
         return True, f"Comparing {message} in VS Code"
     items = comparison["items"]
     later(lambda: open_diffs(code, items))

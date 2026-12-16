@@ -61,8 +61,9 @@ def same_part(history, part):
 
 
 def environment(profile, home, claude):
-    """claude's environment for the profile, as start_background's (no session of the caller's)."""
-    env = {k: v for k, v in os.environ.items() if k not in td.SESSION_ENV and k != td.NO_AGENT_VIEW}
+    """claude's environment for the profile, as start_background's (no session of the caller's; your own PATH:
+    td.user_environ)."""
+    env = {k: v for k, v in td.user_environ().items() if k not in td.SESSION_ENV and k != td.NO_AGENT_VIEW}
     value = td.config_dir_value(profile, home)
     if value is None:
         env.pop("CLAUDE_CONFIG_DIR", None)
@@ -413,6 +414,7 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
         except OSError as exc:
             return {"ok": False, "message": f"Couldn't make the copy: {exc.strerror or exc}"}
     try:
+        claude = td.program_for_you(claude)  # (never a claude your PATH would find in the chat's folder)
         proc = subprocess.Popen(command(claude, resume, model), cwd=folder, env=environment(profile, home, claude),
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True)

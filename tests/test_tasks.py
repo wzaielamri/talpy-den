@@ -889,7 +889,8 @@ with open({log!r}, "a") as f:
     f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(),
                          "config": os.environ.get("CLAUDE_CONFIG_DIR"),
                          "session": os.environ.get("CLAUDECODE"),
-                         "noAgentView": os.environ.get("CLAUDE_CODE_DISABLE_AGENT_VIEW")}}) + "\\n")
+                         "noAgentView": os.environ.get("CLAUDE_CODE_DISABLE_AGENT_VIEW"),
+                         "path": os.environ.get("PATH"), "userPath": os.environ.get("TALPY_DEN_USER_PATH")}}) + "\\n")
 if "--bg" in sys.argv:  # (what Claude Code 2.1.306 prints)
     print("backgrounded · 1a2b3c4d\\n  claude agents             list sessions\\n"
           "  claude attach 1a2b3c4d    open in this terminal\\n  claude stop 1a2b3c4d      stop this session")
@@ -953,6 +954,37 @@ class TaskTests(TaskFixture):
         self.assertEqual((call["cwd"], call["config"], call["session"]),
                          (str(self.folder), str((self.home / ".claude-work").resolve()), None))
         self.assertIsNone(call["noAgentView"])   # (Claude refuses --bg with it)
+
+    def test_claude_runs_on_your_own_path(self):
+        # Claude Code a helper starts for you runs on your own PATH, as in 1.32.0 (its Bash tool, hooks and MCP
+        # servers find what you would), handing no copy of TALPY_DEN_USER_PATH on; claude itself by the full path
+        # Talpy Den's own lookup finds on the helpers' PATH, never one your PATH would find in the chat's folder
+        planted = self.home / "planted.log"
+        write(self.folder / "claude", FAKE_CLAUDE.format(python=sys.executable, log=str(planted)))
+        (self.folder / "claude").chmod(0o755)
+        yours = "/nonexistent/yours:."
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin), "TALPY_DEN_USER_PATH": yours}):
+            ok, message, job = td.start_background(self.profile, str(self.folder), "go", self.home, "claude")
+            self.assertEqual((ok, job), (True, "1a2b3c4d"), message)
+            ok, message = td.stop_background(self.profile, "1a2b3c4d", None, self.home, "claude")
+            env = td.user_environ()
+            self.assertEqual((env["PATH"], "TALPY_DEN_USER_PATH" in env), (yours, False))
+            self.assertEqual(os.environ["PATH"], str(self.bin), "the helper's own stays")
+        self.assertEqual([(c["argv"][0], c["path"], c["userPath"]) for c in self.calls()],
+                         [("--bg", yours, None), ("stop", yours, None)])
+        self.assertFalse(planted.exists(), "never the chat folder's claude")
+        # none on the helpers' PATH: not started at all
+        with mock.patch.dict(os.environ, {"PATH": str(self.home / "nowhere"), "TALPY_DEN_USER_PATH": yours}):
+            ok, message, _ = td.start_background(self.profile, str(self.folder), "go", self.home, "claude")
+        self.assertEqual((ok, message), (False, "Couldn't run claude: [Errno 2] No such file or directory: 'claude'"))
+        self.assertFalse(planted.exists())
+        # none kept (the widget's helpers): their own environment, as before
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
+            os.environ.pop("TALPY_DEN_USER_PATH", None)
+            self.assertEqual(td.user_environ(), dict(os.environ))
+            self.assertEqual(td.program_for_you("claude"), "claude")
+            td.start_background(self.profile, str(self.folder), "go", self.home, "claude")
+        self.assertEqual(self.calls()[-1]["path"], str(self.bin))
 
     def test_background_needs_a_claude_new_enough(self):
         # its version from where it's installed (never run for it): the native installer's link to

@@ -417,6 +417,42 @@ class OpenDiffsTests(unittest.TestCase):
             self.assertEqual(len(ran.read_text().splitlines()), 2)
 
 
+class YourPathForVscodeTests(unittest.TestCase):
+    """A `code --diff` and a link handed to xdg-open can start a fresh VS Code: on your own PATH, as its
+    terminals then get it; the helper's own where there's none kept (the widget)."""
+
+    def setUp(self):
+        saved = os.environ.get("TALPY_DEN_USER_PATH")
+        self.addCleanup(lambda: os.environ.__setitem__("TALPY_DEN_USER_PATH", saved) if saved is not None
+                        else os.environ.pop("TALPY_DEN_USER_PATH", None))
+
+    def envs(self, yours, start):
+        """The environments the programs start() starts are given, with yours kept (None: none)."""
+        if yours is None:
+            os.environ.pop("TALPY_DEN_USER_PATH", None)
+        else:
+            os.environ["TALPY_DEN_USER_PATH"] = yours
+        got = []
+        sub = type("S", (), {"Popen": staticmethod(lambda *a, **k: got.append(k.get("env", "unset"))),
+                             "run": staticmethod(lambda *a, **k: got.append(k.get("env", "unset"))),
+                             "DEVNULL": subprocess.DEVNULL})
+        with Patch(subprocess=sub, later=lambda f: f(), status_extension_opens_changes=lambda code: True,
+                   shutil=type("W", (), {"which": staticmethod(lambda name: f"/usr/bin/{name}")})):
+            start()
+        return got
+
+    def test_a_diff_and_a_changes_link_get_your_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            item = {"path": os.path.join(tmp, "a.py"), "original": os.path.join(tmp, "o", "a.py")}
+            comparison = {"folder": os.path.join(tmp, "gone"), "items": [item]}
+            starts = (lambda: jump.open_diffs("/usr/bin/code", [item]),
+                      lambda: jump.hand_over_comparison("/usr/bin/code", comparison, "it", os.path.join(tmp, "m.json")))
+            for start in starts:
+                [env] = self.envs("/nonexistent/yours:.", start)
+                self.assertEqual((env["PATH"], "TALPY_DEN_USER_PATH" in env), ("/nonexistent/yours:.", False))
+                self.assertEqual(self.envs(None, start), [None], "none kept: the helper's own, as before")
+
+
 class SmallJumpTests(unittest.TestCase):
     def test_remote_folder_address(self):
         self.assertEqual(jump.remote_folder_uri("lab", "/home/u/C# tools?"), "vscode-remote://ssh-remote+lab/home/u/C%23%20tools%3F")

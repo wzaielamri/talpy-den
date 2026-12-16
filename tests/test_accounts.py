@@ -32,7 +32,9 @@ FAKE_CLAUDE = "#!" + sys.executable + r"""
 import json, os, sys
 d = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 with open(os.environ["CALLS"], "a") as f:
-    f.write(json.dumps({"args": sys.argv[1:], "dir": os.environ.get("CLAUDE_CONFIG_DIR")}) + "\n")
+    f.write(json.dumps({"args": sys.argv[1:], "dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+                        **({"path": os.environ.get("PATH"), "userPath": os.environ.get("TALPY_DEN_USER_PATH")}
+                           if os.environ.get("NOTE_PATH") else {})}) + "\n")
 path = os.path.join(d, ".claude.json")
 try:
     data = json.load(open(path))
@@ -263,6 +265,15 @@ class LoginTests(Home):
         self.assertEqual(accounts_[".claude-work"]["email"], "me@example.com")
         self.assertEqual(accounts_[".claude-work"]["method"], "claude.ai")
         self.assertEqual({c["dir"] for c in self.calls_made()}, {None, str(self.home / ".claude-work")})
+
+    def test_claude_runs_on_your_own_path(self):
+        # The claude a helper runs for you (here: Log Out) on your own PATH, handing no copy of it on
+        yours = "/nonexistent/yours:."
+        with mock.patch.dict(os.environ, {"TALPY_DEN_USER_PATH": yours, "NOTE_PATH": "1"}):
+            ok, message = accounts.logout(self.home, [], ".claude-work")
+        self.assertTrue(ok, message)
+        last = self.calls_made()[-1]
+        self.assertEqual((last["args"], last["path"], last["userPath"]), (["auth", "logout"], yours, None))
 
     def test_logout(self):
         ok, message = accounts.logout(self.home, [], ".claude-work")

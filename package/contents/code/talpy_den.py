@@ -9495,6 +9495,42 @@ TASK_PLAN_MAX = 100_000  # bytes of a plan that go into a prompt
 TASK_ARG_MAX = 120_000
 TASK_PLAN_CUT = "\n\n(The plan goes on in that file.)"
 BACKGROUND_WAIT = 60  # seconds `claude --bg` gets (it may start Claude's background service first)
+# Your own PATH, as it was, where the core runs the helpers on PATH's absolute
+# folders alone (its helperEnv: nothing a helper looks up by name comes from
+# its working folder). What a helper starts for you (Claude Code, a terminal,
+# an editor, VS Code) runs on yours, as in 1.32.0: Claude's Bash tool, hooks
+# and MCP servers find what you would
+USER_PATH = "TALPY_DEN_USER_PATH"
+
+
+def user_environ():
+    """The environment for a program a helper starts for you: the helper's,
+    with your own PATH back (USER_PATH) and that variable left out, so
+    nothing started from it hands an old copy on; the helper's as it is
+    where there's none (the widget's helpers run on your PATH)."""
+    env = dict(os.environ)
+    yours = env.pop(USER_PATH, None)
+    if yours is not None:
+        env["PATH"] = yours
+    return env
+
+
+def program_for_you(program):
+    """program (a name or a path) to start on your own PATH (user_environ):
+    the full path Talpy Den's own lookup finds on the helper's PATH, never
+    one your PATH would find in the working folder (FileNotFoundError when
+    there's none); as it is where the helpers run on your PATH, or it's a
+    full path already."""
+    if USER_PATH not in os.environ or os.path.isabs(program):
+        return program
+    import errno
+    import shutil
+    found = shutil.which(program) if os.sep not in program else None
+    if not found or not os.path.isabs(found):
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), program)
+    return found
+
+
 # What a Claude session puts into the environment of what it runs: a claude
 # started with them would count as part of that session
 SESSION_ENV = ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
@@ -9629,7 +9665,11 @@ def start_background(profile, folder, prompt, home=None, claude="claude", wait=B
     why = untrusted(profile, folder, home)
     if why:
         return False, why, None
-    env = {k: v for k, v in os.environ.items() if k not in SESSION_ENV and k != NO_AGENT_VIEW}
+    try:
+        claude = program_for_you(claude)
+    except OSError as exc:
+        return False, f"Couldn't run claude: {exc}", None
+    env = {k: v for k, v in user_environ().items() if k not in SESSION_ENV and k != NO_AGENT_VIEW}
     value = config_dir_value(profile, home, for_job=True)  # through the service's own name
     if value is None:
         env.pop("CLAUDE_CONFIG_DIR", None)
@@ -11463,7 +11503,11 @@ def stop_background(profile, job_id, job=None, home=None, claude=None):
     import subprocess
     home = home or Path.home()
     claude = claude or find_claude(home, ask_shell=True)
-    env = {k: v for k, v in os.environ.items() if k != NO_AGENT_VIEW}
+    try:
+        claude = program_for_you(claude)
+    except OSError as exc:
+        return False, f"claude stop didn't finish: {exc}"
+    env = {k: v for k, v in user_environ().items() if k != NO_AGENT_VIEW}
     value = config_dir_value(profile, home, job, for_job=True)
     if value is None:
         env.pop("CLAUDE_CONFIG_DIR", None)
