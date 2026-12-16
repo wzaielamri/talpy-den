@@ -22,14 +22,20 @@ const SPACE = /\s/u;
 export const REORDERS = /[\u202a-\u202e\u2066-\u2069]/g; // (overrides, embeddings, isolates)
 export const FRAMES_MAX = 200;
 
-// The frames one place has left to draw (left), those of them kept for what reorders text (kept: as many as its text
-// has, so they're framed before any other counts), and the hidden characters it left unmarked (unmarked)
-export interface FrameBudget { left: number; kept: number; unmarked: number }
-export function frameBudget(text: string | readonly string[] = ""): FrameBudget {
-  let reorders = 0;
-  for (const t of typeof text === "string" ? [text] : text) reorders += t.match(REORDERS)?.length ?? 0;
+// The frames one place has left to draw (left), those of them kept for what reorders text (kept: as many as it draws,
+// so they're framed before any other counts; text: what it draws, or how many of them), and the hidden characters it
+// left unmarked (unmarked). counted: a budget that frames nothing, only counts what reorders text in what's drawn with
+// it (a reply is drawn so first, as which of its text is drawn as code is known only by drawing it)
+export interface FrameBudget { left: number; kept: number; unmarked: number; counted?: number }
+export function frameBudget(text: string | readonly string[] | number = ""): FrameBudget {
+  let reorders = typeof text === "number" ? text : 0;
+  if (typeof text !== "number") for (const t of typeof text === "string" ? [text] : text) reorders += t.match(REORDERS)?.length ?? 0;
   return { left: FRAMES_MAX, kept: Math.min(reorders, FRAMES_MAX), unmarked: 0 };
 }
+export function countingBudget(): FrameBudget {
+  return { left: 0, kept: 0, unmarked: 0, counted: 0 };
+}
+const reordersText = (u: number) => (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069);
 
 // Whether the character before (back) or at i is a visible letter past ASCII: not ASCII, not a space of any kind, not
 // one of what's framed or left as layout (a joiner between two hidden characters or spaces joins nothing)
@@ -64,12 +70,16 @@ export function withEscapes(text: string, from = 0, to = text.length, at = unsee
     else hi = mid;
   }
   if (k === at.length || at[k] >= to) return text.slice(from, to);
+  if (budget?.counted !== undefined) {
+    for (; k < at.length && at[k] < to; k++) if (reordersText(text.charCodeAt(at[k]))) budget.counted++;
+    return text.slice(from, to);
+  }
   const b = budget ?? frameBudget(text.slice(from, to));
   const out: ComponentChildren[] = [];
   let plain = from;
   for (; k < at.length && at[k] < to; k++) {
     const i = at[k], c = String.fromCodePoint(text.codePointAt(i)!);
-    const u = c.charCodeAt(0), reorders = (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069);
+    const u = c.charCodeAt(0), reorders = reordersText(u);
     if (reorders && b.kept > 0) b.kept--;
     else if (b.left <= b.kept) {
       b.unmarked++;

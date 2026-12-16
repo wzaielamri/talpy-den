@@ -177,12 +177,13 @@ export function Listing({ lines, path = "", max = 0 }: { lines: string[]; path?:
   );
 }
 
-// A tool call's details, unfolded (one budget of frames for all of them, its note last)
+// A tool call's details, unfolded (one budget of frames for all it shows, its note last)
 export function ToolDetail({ item, path }: { item: PaneItem; path: string }) {
   const name = item.name ?? "", input = item.input ?? "";
   const output = (item.output ?? "").replace(SGR, ""); // (its colours taken out, SGR, as a command's output never shows them as text)
   const bad = item.status === "error";
-  const budget = frameBudget([input, output]);
+  const read = name === "Read" && !bad ? readLines(item.output ?? "") : null; // (a file read: its lines alone shown)
+  const budget = frameBudget(read ? read.filter((l) => l.no !== null).map((l) => l.text) : [input, output]);
   const outOf = () => (output ? <div class={`cv-out${bad ? " bad" : ""}`}>{escapedWith(output, budget)}</div> : null);
   if (name === "Bash" && input.startsWith("$ ")) {
     const st = {};
@@ -198,7 +199,6 @@ export function ToolDetail({ item, path }: { item: PaneItem; path: string }) {
       </div>
     );
   }
-  const read = name === "Read" && !bad ? readLines(item.output ?? "") : null;
   if (read) {
     const lang = language(path), st = {};
     const lines = read.map((l, i) => (

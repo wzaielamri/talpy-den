@@ -8,7 +8,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { fenceLanguage, highlight } from "../../vendor/codeview.mjs";
-import { escapedWith, frameBudget, REORDERS, unmarkedNote, unseenAt, withEscapes, type FrameBudget } from "./escapes";
+import { countingBudget, escapedWith, frameBudget, REORDERS, unmarkedNote, unseenAt, withEscapes, type FrameBudget } from "./escapes";
 
 // A code block's Copy: framed thin while the pointer is on it (.md-copy:hover),
 // and Copied for a moment after a click, as in the Plasma pane
@@ -38,7 +38,7 @@ function CopyButton({ onClick }: { onClick: () => void }) {
 // framed from budget, the reply's (util/escapes.tsx; copied as it is: onCopy has the block's own text)
 function colored(text: string, lang: string, budget: FrameBudget): ComponentChildren {
   const kind = fenceLanguage(lang);
-  if (!kind || text.length > 200000) return escapedWith(text, budget);
+  if (!kind || text.length > 200000 || budget.counted !== undefined) return escapedWith(text, budget); // (counted: no colors)
   const state = {};
   return text.split("\n").map((line, n) => {
     const unseen = unseenAt(line);
@@ -110,7 +110,7 @@ function emphasis(text: string, m: RegExpExecArray, end: number): boolean {
 // Inline Markdown: `code`, **bold**, *italics* / _italics_, ~~struck~~, [links](url), bare web addresses; inline code
 // framed from budget (its reply's: all of a reply's code shares one), set apart (isolated: .md-isolated) only when it
 // holds a hidden character, as other code has nothing in it that could reorder the words around it
-export function inline(text: string, key = "i", budget = frameBudget(text)): ComponentChildren[] {
+export function inline(text: string, key = "i", budget = frameBudget()): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   const pattern =
     /`([^`]+)`|\*\*(\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(\S(?:(?:(?!__).)*?\S)?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|_([^_\s](?:[^_]*?[^_\s])?)_|\[([^\][]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|~~(\S(?:(?:(?!~~).)*?\S)?)~~|(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\([\\`*_{}\[\]()#+\-.!|~<>])/g;
@@ -182,27 +182,23 @@ function lists(items: Item[], key: string, budget: FrameBudget): JSX.Element[] {
   return out;
 }
 
-// The code a reply holds (its blocks' lines, its inline code), where its frames go: what reorders text there is framed
-// before anything else (frameBudget), what reorders its prose never is; a reply with none of it, none (most)
-function codeIn(lines: string[]): string[] {
-  const out: string[] = [];
-  let fence: string | null = null;
-  for (const line of lines) {
-    if (fence !== null) {
-      if (line.trim().startsWith(fence) && !line.trim().replace(/[`~]/g, "")) fence = null;
-      else out.push(line);
-    } else if (FENCE.test(line)) fence = FENCE.exec(line)![2];
-    else for (const m of line.matchAll(/`([^`]+)`/g)) out.push(m[1]);
-  }
-  return out;
-}
-
 // Block Markdown: the reply as paragraphs, headings, lists, code blocks, …; its code (blocks and inline) framed from one
-// budget, each block's note of what it leaves unmarked in its head, inline code's after the reply
+// budget, what reorders text there first (a reply with any is drawn twice: first only to count it in what's drawn as
+// code, never in its words), each block's note of what it leaves unmarked in its head, inline code's after the reply
 export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: string) => void }) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let reorders = 0;
+  if (text.search(REORDERS) >= 0) {
+    const counting = countingBudget();
+    blocksOf(lines, counting);
+    reorders = counting.counted!;
+  }
+  return <div class="md">{blocksOf(lines, frameBudget(reorders), onCopy)}</div>;
+}
+
+// The reply's blocks, its code framed from budget
+function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) => void): JSX.Element[] {
   const blocks: JSX.Element[] = [];
-  const budget = frameBudget(text.search(REORDERS) >= 0 ? codeIn(lines) : "");
   let inBlocks = 0; // (the hidden characters the code blocks left unmarked)
   let para: string[] = [];
   let list: Item[] | null = null;
@@ -321,5 +317,5 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
   flushPara();
   flushList();
   if (budget.unmarked > inBlocks) blocks.push(unmarkedNote(budget.unmarked - inBlocks, true) as JSX.Element);
-  return <div class="md">{blocks}</div>;
+  return blocks;
 }

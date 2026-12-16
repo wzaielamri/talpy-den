@@ -823,6 +823,14 @@ test("a reply's inline code, a file's lines, a diff and a step's details: FRAMES
   assert.ok(mark.includes('<span class="cv-apart">\u200f</span>'), "a direction mark");
   const prose = asHtml(Markdown({ text: "\u2067x\u2069 ".repeat(300) + "\n\n```\n" + "\u200b".repeat(10) + "\n```" }));
   assert.deepEqual([framesIn(prose).length, notesIn(prose)], [10, []], "what reorders prose (never framed) keeps no frames from its code");
+  // frames kept only for what's drawn as code: none for backticks written \` (words), nor for a line too long to be read
+  const escaped = asHtml(Markdown({ text: "\\`a\u202eb\\` ".repeat(200) + "\n\n```\n" + "\u200b".repeat(10) + "\n```" }));
+  assert.deepEqual([framesIn(escaped).length, notesIn(escaped)], [10, []], "backticks written \\`");
+  const long = asHtml(Markdown({ text: "`a\u202eb` ".repeat(4000) + "\n\n```\n" + "\u200b".repeat(10) + "\n```" }));
+  assert.deepEqual([framesIn(long).length, notesIn(long)], [10, []], "a line over LONG_LINE");
+  // and kept for what is: inline code that goes on over two lines of a paragraph, after 300 zero-width spaces
+  const across = asHtml(Markdown({ text: "```\n" + "\u200b".repeat(300) + "\n```\n\nsee `a\nb\u202ec` here" }));
+  assert.deepEqual([framesIn(across).length, framesIn(across).at(-1)], [FRAMES_MAX, "\\u202e"], "inline code over two lines");
   const both = asHtml(Markdown({ text: "```\n" + "\u200b".repeat(150) + "\n```\n\n" + "see `a\u200bb` ".repeat(100) }));
   assert.deepEqual([framesIn(both).length, notesIn(both)], [FRAMES_MAX, ["50 more hidden characters aren't marked"]], "a code block and inline code: one reply");
   const line = "if (isAdmin) { \u202e } \u2066// check later\u2069 \u2066 return; }\u200b";
@@ -835,6 +843,9 @@ test("a reply's inline code, a file's lines, a diff and a step's details: FRAMES
   assert.deepEqual([framesIn(diff).length, notesIn(diff)], [FRAMES_MAX, ["100 more hidden characters aren't marked"]], "a diff");
   const step = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: " + "\u200b".repeat(150), output: "\u200b".repeat(100), status: "done" } as unknown as PaneItem, path: "" }));
   assert.deepEqual([framesIn(step).length, notesIn(step)], [FRAMES_MAX, ["50 more hidden characters aren't marked"]], "a step's details");
+  // a file read shows its lines, not what it was asked with: frames kept for those lines alone
+  const read = view(ToolDetail({ item: { kind: "tool", name: "Read", input: "file_path: /a" + "\u202e".repeat(250), output: "1\t" + "\u200b".repeat(10), status: "done" } as unknown as PaneItem, path: "a.ts" }));
+  assert.deepEqual([framesIn(read).length, notesIn(read)], [10, []], "a file read");
 });
 
 // The command Claude asks to run and what an ask names (a tool's arguments) are what you allow: what reorders or hides
