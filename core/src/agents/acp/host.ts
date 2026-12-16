@@ -1,8 +1,8 @@
 // The ACP host: the coding agents' processes and chats of one core (the core service's, shared by its windows; a VS
 // Code window's own while it runs the core itself), what the dashboard, Talpy Chat and notifications read and drive.
 // - One process per machine, agent and environment (processKeyOf: the environment only as a hash), started on a chat's
-//   first use (process.ts), shared by that agent's chats there; it ends AGENT_IDLE_MS after its last chat went idle or
-//   closed, unless a window shows one of its chats (showing).
+//   first use (process.ts; in that chat's folder), shared by that agent's chats there; it ends AGENT_IDLE_MS after its
+//   last chat went idle or closed, unless a window shows one of its chats (showing).
 // - A chat: its state (chat.ts) from the agent's updates, your messages, its open asks and its queue. A message sent
 //   while the agent works or waits goes into the queue, and the oldest goes when the turn ends (an ask of no turn
 //   answered, or the chat's open done, when it was sent meanwhile); you can take one back till then (unqueue; not one
@@ -306,7 +306,7 @@ export class AcpHost implements Disposable {
     if (refused) return { ok: false, message: refused };
     const name = nameOf(o.agent);
     this.pending++;
-    const proc = this.claim(o.machine, o.agent, o.launch, env);
+    const proc = this.claim(o.machine, o.agent, o.launch, env, o.cwd);
     let made: Chat | undefined;
     try {
       let p: AcpProcess;
@@ -577,7 +577,7 @@ export class AcpHost implements Disposable {
    * a list, or can't be started */
   async listSessions(machine: Machine, agent: AcpAgentId, launch: Launch, cwd?: string): Promise<{ sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]> {
     if (this.disposed || this.refusal(agent, launch, {})) return [];
-    const proc = this.claim(machine, agent, launch, {});
+    const proc = this.claim(machine, agent, launch, {}, cwd);
     try {
       const p = await proc.ready;
       if (!proc.offers?.list) return [];
@@ -775,9 +775,9 @@ export class AcpHost implements Disposable {
     return launch.kind === "npx" || launch.kind === "uvx" ? `Allow this command and ${risky} first` : `Allow ${risky} for this agent first`;
   }
 
-  // The process for (machine, agent, env): the one starting or running, else one started; in use (not idle) till
-  // unclaim
-  private claim(machine: Machine, agent: AcpAgentId, launch: Launch, env: Record<string, string>): Proc {
+  // The process for (machine, agent, env): the one starting or running, else one started (in cwd, the folder of the
+  // chat it's for: process.ts workingFolder); in use (not idle) till unclaim
+  private claim(machine: Machine, agent: AcpAgentId, launch: Launch, env: Record<string, string>, cwd?: string): Proc {
     const all = { ...launch.env, ...env };
     const key = processKeyOf(machine, agent, all);
     const there = this.thereOf(machine, agent);
@@ -793,7 +793,7 @@ export class AcpHost implements Disposable {
         elicitation: (r) => this.elicitation(made, r),
         authStatus: (n) => this.authSaid(made, n),
       };
-      const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes };
+      const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes, cwd };
       made.ready = AcpProcess.start(spec, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal }).then(
         (p) => {
           made.process = p;
@@ -1106,7 +1106,7 @@ export class AcpHost implements Disposable {
   // leaves the list; one that was there stops, saying why
   private async reopen(chat: Chat, fresh: boolean): Promise<OpenResult> {
     const name = nameOf(chat.agent);
-    const proc = this.claim(chat.machine, chat.agent, chat.launch, chat.env);
+    const proc = this.claim(chat.machine, chat.agent, chat.launch, chat.env, chat.state.cwd);
     chat.proc = proc;
     let replayed = false;
     let message: string | null = null;

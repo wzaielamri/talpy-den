@@ -56,13 +56,13 @@ function scenario(s: Omit<FakeScenario, "record">): Written {
   return { file, record };
 }
 
-// What the fake recorded: each process's pid as it started (and its environment's recordEnv), each message it got, as
-// it came, and each answer to a form, a link or an askLate it sent
-function recordOf(file: string): { pids: number[]; envs: unknown[]; got: Record<string, any>[]; answered: unknown[] } {
-  if (!existsSync(file)) return { pids: [], envs: [], got: [], answered: [] };
+// What the fake recorded: each process's pid and working folder as it started (and its environment's recordEnv), each
+// message it got, as it came, and each answer to a form, a link or an askLate it sent
+function recordOf(file: string): { pids: number[]; cwds: string[]; envs: any[]; got: Record<string, any>[]; answered: unknown[] } {
+  if (!existsSync(file)) return { pids: [], cwds: [], envs: [], got: [], answered: [] };
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   const of = (key: string) => lines.filter((l) => key in l).map((l) => l[key]);
-  return { pids: of("pid"), envs: of("env"), got: of("got"), answered: of("answered") };
+  return { pids: of("pid"), cwds: of("cwd"), envs: of("env"), got: of("got"), answered: of("answered") };
 }
 
 function alive(pid: number): boolean {
@@ -1309,6 +1309,22 @@ test("a chat opened again keeps its environment's overrides: its process is the 
   assert.deepEqual(recordOf(w.record).envs, [{ TD_TEST_OVERRIDE: "1" }, { TD_TEST_OVERRIDE: "1" }]);
   await started(h, w, { env: { TD_TEST_OVERRIDE: "1" } });
   assert.equal(recordOf(w.record).pids.length, 2, "the same process");
+});
+
+// (never the core's own: VS Code's is wherever it was started, a cloned repo maybe; one process serves every chat of
+// its agent there, so it's the folder of the chat that started it)
+test("an agent's process runs in the folder of the chat that started it; in the home folder when that isn't one, or there's no chat", async () => {
+  const folder = mkdtempSync(join(root, "folder-"));
+  const w = scenario({ turns: [[]] });
+  const { h } = hostOf();
+  await started(h, w, { cwd: folder });
+  assert.deepEqual(recordOf(w.record).cwds, [folder]);
+  const gone = scenario({ turns: [[]] });
+  await started(hostOf().h, gone, { cwd: join(folder, "not-there") });
+  assert.deepEqual(recordOf(gone.record).cwds, [root], "HOME");
+  const listed = scenario({ turns: [[]] });
+  await hostOf().h.listSessions(HERE, GEMINI, launchOf(listed));
+  assert.deepEqual(recordOf(listed.record).cwds, [root], "no chat: HOME");
 });
 
 test("a risky environment override needs your yes, whatever the launch; another doesn't", async () => {

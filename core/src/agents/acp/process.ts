@@ -20,6 +20,7 @@
 //   one that doesn't end within a moment is ended), else "crashed"; requests still waiting for an answer reject.
 // - Each request's JSON-RPC id is noted as it goes, by its params (idOf): an ask the agent sends for one of them names
 //   it so (an elicitation's requestId).
+// - It runs in the folder of the chat it starts for (spec.cwd), else the home folder: never the core's own.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
@@ -32,7 +33,7 @@ import { underPdeathsig } from "../../platform/linux/pdeathsig";
 import { onPath } from "../../platform/linux/searchPath";
 import { BUILD } from "../../protocol/version";
 import { shellQuote } from "../../shared/model";
-import { runLine, type Machine, type MachineDeps } from "./machine";
+import { homeOf, runLine, type Machine, type MachineDeps } from "./machine";
 
 export interface ClientHandlers {
   update(n: acp.SessionNotification): void;
@@ -49,6 +50,7 @@ export interface ProcessSpec {
   argv: string[];
   env: Record<string, string>;
   firstRun?: boolean; // (a package runner's first launch: it may download the agent first)
+  cwd?: string; // the folder of the chat it starts for (workingFolder)
 }
 
 export const INIT_TIMEOUT_MS = 20000,
@@ -158,7 +160,8 @@ export class AcpProcess implements Disposable {
   ) {
     const ssh = basename(line.file) === "ssh";
     const [file, ...args] = underPdeathsig([line.file, ...line.args], line.env.PATH ?? "");
-    const child = (this.child = spawn(file, args, { env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: false }));
+    const cwd = workingFolder(spec, line.env);
+    const child = (this.child = spawn(file, args, { cwd, env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: false }));
     killAtExit(child); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
@@ -362,6 +365,22 @@ function cantRun(file: string, searchPath: string): string | null {
   } catch {
     return notExecutable(file);
   }
+}
+
+// Where it runs, never the core's own working folder (VS Code's is wherever it was started: a cloned repo, maybe): here
+// the folder of the chat it starts for, when that's an absolute path to a folder that's there; else (no chat, a host's
+// or a container's ssh or engine) the home folder, else /
+function workingFolder(spec: ProcessSpec, env: NodeJS.ProcessEnv): string {
+  const isFolder = (dir: string | undefined): dir is string => {
+    try {
+      return !!dir && isAbsolute(dir) && statSync(dir).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  if (spec.machine.kind === "here" && isFolder(spec.cwd)) return spec.cwd;
+  const home = homeOf(env);
+  return isFolder(home) ? home : "/";
 }
 
 // p settled, or ms passed

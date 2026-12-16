@@ -12,8 +12,8 @@ export interface FakeScenario {
   banner?: string[]; // lines printed on stdout before any JSON
   noJson?: boolean; // never answers (prints banner only)
   exitCode?: number; // with noJson: exits with it right after the banner (an installer stub; unset: it stays); a crash step's (unset: 1)
-  record?: string; // a file it appends JSON lines to: {pid} as it starts, then {got} for each message it reads, as it came (no defaults filled in)
-  recordEnv?: string[]; // these variables of its environment recorded as it starts ({pid, env: {name: value or null}})
+  record?: string; // a file it appends JSON lines to: {pid, cwd} as it starts, then {got} for each message it reads, as it came (no defaults filled in)
+  recordEnv?: string[] | "all"; // these variables of its environment recorded as it starts ({pid, cwd, env: {name: value or null}}); "all": every one
   ignoreTerm?: boolean; // SIGTERM doesn't end it, nor its input's end: only SIGKILL does
   initDelayMs?: number;
   protocolVersion?: unknown; // what its initialize answers as its ACP version (unset: PROTOCOL_VERSION)
@@ -83,7 +83,8 @@ function main(): void {
   const record = (what: unknown): void => {
     if (scenario.record) appendFileSync(scenario.record, JSON.stringify(what) + "\n");
   };
-  record({ pid: process.pid, ...(scenario.recordEnv ? { env: Object.fromEntries(scenario.recordEnv.map((k) => [k, process.env[k] ?? null])) } : {}) });
+  const env = scenario.recordEnv === "all" ? { ...process.env } : scenario.recordEnv && Object.fromEntries(scenario.recordEnv.map((k) => [k, process.env[k] ?? null]));
+  record({ pid: process.pid, cwd: process.cwd(), ...(env ? { env } : {}) });
   if (scenario.ignoreTerm) {
     process.on("SIGTERM", () => undefined);
     setInterval(() => undefined, 60000);
