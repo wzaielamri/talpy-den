@@ -17,6 +17,7 @@ import { StateFile } from "../src/app/stateFile";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
 import { isKde } from "../src/platform/linux/desktop";
+import type { NoticeShown } from "../src/platform/linux/notifications";
 import { type AppPageMessage, isAppPageMessage } from "../src/shared/app";
 import { type AreaState, type AreaView, EMPTY_AREA } from "../src/shared/area";
 import { demoState } from "../src/shared/demo";
@@ -190,6 +191,30 @@ test("a focused page gets the toast; no focused window, the desktop with key, ic
   } finally {
     dispose();
   }
+});
+
+// Another agent's chat's waiting notification still open on the desktop as the app quits: closed then, by a close that
+// outlives the app (its buttons would answer nothing; the core tells of that chat itself from then on,
+// service/agentNotices.ts). Claude's chat's, and an agent's one answered or withdrawn, are left as they are
+test("as the app quits, another agent's waiting notification still open is closed; Claude's isn't", async () => {
+  const { shell, notices, host, dispose } = setup();
+  const answers = new Map<string, (a: NoticeShown) => void>();
+  notices.answer = (n) => new Promise((done) => void answers.set(n.key!, done)); // (open till answered)
+  shell.focus(undefined);
+  const ask = (key: string, agent: boolean) => void host.notice({
+    key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks for a permission — Run it?`, actions: ["Allow", "Deny"],
+    icon: null, ...(agent ? { agent: true as const } : {}),
+  });
+  ask("gemini/open", true);
+  ask("claude/open", false);
+  ask("gemini/answered", true);
+  ask("gemini/withdrawn", true);
+  await turns();
+  answers.get("gemini/answered")!(0);
+  host.withdraw("gemini/withdrawn");
+  await turns();
+  dispose();
+  assert.deepEqual(notices.closed, ["gemini/withdrawn", "gemini/open (at exit)"]);
 });
 
 test("a window of the app focused with no page (one still loading): the toast goes to the dashboard, not brought up", async () => {

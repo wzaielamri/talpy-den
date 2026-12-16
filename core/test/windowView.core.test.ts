@@ -49,12 +49,20 @@ test("the status bar shows Talpy still, never a spinner", () => {
 });
 
 // This computer's check failed and only its other agents' chats are listed (Status.agentsOnly): the hover says why, as
-// it did without them
-test("the status bar's hover says why this computer's status is unavailable, with its agents' chats listed", () => {
+// it did without them; and, while the icon counts a chat (an agent's, an SSH host's), the summary of what it counts
+test("the status bar's hover says why this computer's status is unavailable, then the chats its icon counts", () => {
   const state = withStates(demoState(NOW), ["waiting"]);
   const failed = { ...state, hosts: [], errorText: "Talpy Den's check failed.", status: { ...state.status!, agentsOnly: true } };
-  assert.deepEqual(statusBarView(failed, null, true).lines, ["Talpy Den's check failed."]);
-  assert.notDeepEqual(statusBarView({ ...failed, status: state.status }, null, true).lines, ["Talpy Den's check failed."], "its check's answer: its chats");
+  const view = statusBarView(failed, null, true);
+  assert.deepEqual([view.count, view.lines[0], view.lines[1]], [1, "Talpy Den's check failed.", "1 needs input"]);
+  const none = withStates(demoState(NOW), []);
+  assert.deepEqual(statusBarView({ ...none, hosts: [], errorText: "Talpy Den's check failed.", status: { ...none.status!, agentsOnly: true } }, null, true).lines,
+                   ["Talpy Den's check failed."], "none counted: why alone");
+  // (no status here at all, an SSH host's chat at work)
+  const host = withStates(demoState(NOW), ["working"]);
+  const onHost = { ...host, status: null, errorText: "Talpy Den's check failed.", hosts: [{ name: "lab", ok: true, error: "", result: host.status }] } as unknown as ViewState;
+  assert.deepEqual(statusBarView(onHost, null, true).lines.slice(0, 2), ["Talpy Den's check failed.", "1 working"]);
+  assert.notDeepEqual(statusBarView({ ...failed, status: state.status }, null, true).lines[0], "Talpy Den's check failed.", "its check's answer: its chats");
 });
 
 // One item, not two: with two or more accounts it names the one VS Code's

@@ -49,6 +49,7 @@ import {
   formatTokens,
   handoverTarget,
   headlineText,
+  heroWaiting,
   checkAnswered,
   hereChecked,
   heroMood,
@@ -141,6 +142,8 @@ test("this computer's agents' chats alone aren't its check's answer: still Statu
   assert.equal(checkAnswered(status, withHost), true);
   assert.equal(headlineText({ status, errorText: "Talpy Den's check failed." }, countStates(withHost), true), "2 chats need you");
   assert.equal(heroMood({ status, errorText: "Talpy Den's check failed." }, "waiting", withHost), "needs");
+  // the hero's headline is a button to the chat that waits longest only once a check answered (it says so then)
+  assert.deepEqual([heroWaiting(status, groups), heroWaiting(status, withHost)?.session.key], [null, waiting.key]);
 });
 
 test("a chat moves between the accounts of its own machine: this computer's or its SSH host's", () => {

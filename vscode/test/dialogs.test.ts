@@ -8,6 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { test } from "node:test";
+import { KEEP_RUNNING, STOP_AND_QUIT } from "../../core/src/app/trayHost";
 import type { Dialog, DialogItem, DialogPageMessage } from "../../core/src/shared/dialogs";
 import {
   CODICONS, fuzzyMatch, groupStep, iconText, inputMessage, modalButtons, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock,
@@ -307,6 +308,8 @@ test("a modal message's buttons go in VS Code's order: Cancel before the first a
   assert.deepEqual(order(["Delete"]), ["Cancel", "Delete#0*"]);
   assert.deepEqual(order(["Open", "Open in a terminal"]), ["Open in a terminal#1", "Cancel", "Open#0*"]);
   assert.deepEqual(order(["A", "B", "C"]), ["C#2", "B#1", "Cancel", "A#0*"]);
+  // (the app's Quit with agents' chats at work: its three buttons, Keep Running the default)
+  assert.deepEqual(order([KEEP_RUNNING, STOP_AND_QUIT]), ["Stop and Quit#1", "Cancel", "Keep Running#0*"]);
   // (an action that's the close affordance, VS Code's isCloseAffordance: in Cancel's place, and no Cancel)
   const closing = (actions: string[], close: number) => modalButtons(actions, close).map((b) => `${b.label}${b.index === null ? "" : `#${b.index}`}${b.primary ? "*" : ""}`);
   assert.deepEqual(closing(["Copy", "OK"], 1), ["OK#1", "Copy#0*"]);

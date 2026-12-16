@@ -4,7 +4,7 @@
 // agent's stderr may hold, which must never reach a log. A test imports only its types (`import type`), never the
 // fake itself.
 
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 
@@ -31,6 +31,7 @@ export interface FakeScenario {
   loadSession?: boolean;
   history?: FakeStep[]; // what session/load replays, as updates, before it answers
   loadDelayMs?: number; // how long session/load takes
+  loadFails?: string; // session/load answers with this error (after loadDelayMs): an open that fails, the agent still running
   resume?: boolean;
   close?: boolean; // offers session/close
   image?: boolean; // takes pictures (promptCapabilities.image)
@@ -59,6 +60,8 @@ export type FakeStep =
   | { title: string }
   | { waitCancel: true }
   | { untilCancel: true } // waits for session/cancel, then goes on with the turn's steps
+  | { untilFile: string } // waits till the test writes this file (a reply held back while the test does something first)
+  | { askWhen: { file: string; toolCallId: string; options: { optionId: string; name: string; kind: string }[] } } // doesn't wait: once the test writes file, a permission ask (the turn over by then: none in flight), its answer recorded as {answered}
   | { crash: true }
   | { fail: string } // the prompt answered with an error (a turn that failed)
   | { stop: "end_turn" | "refusal" | "max_tokens" | "cancelled" };
@@ -153,6 +156,7 @@ function main(): void {
   if (scenario.loadSession)
     app.onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
       await new Promise((done) => setTimeout(done, scenario.loadDelayMs ?? 0));
+      if (scenario.loadFails) throw new acp.RequestError(-32603, scenario.loadFails);
       open(params.sessionId);
       for (const step of scenario.history ?? []) {
         const u = updateOf(step);
@@ -201,6 +205,15 @@ function main(): void {
         await new Promise<void>((done) => (s.cancelled ? done() : (s.wake = done)));
         s.wake = undefined;
         if ("waitCancel" in step) return { stopReason: "cancelled" };
+      } else if ("askWhen" in step) {
+        const { file, toolCallId, options } = step.askWhen;
+        void (async () => {
+          while (!existsSync(file)) await new Promise((done) => setTimeout(done, 20));
+          const r = await client.request(acp.methods.client.session.requestPermission, { sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] });
+          record({ answered: r.outcome });
+        })();
+      } else if ("untilFile" in step) {
+        while (!existsSync(step.untilFile)) await new Promise((done) => setTimeout(done, 20));
       } else if ("crash" in step) {
         process.stderr.write("fake agent: SECRET as it crashes\n");
         process.exit(scenario.exitCode ?? 1);

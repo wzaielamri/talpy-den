@@ -10,7 +10,8 @@
 //   closed is no answer, as a toast closed is; one that expired stays open (DesktopNotifications). A chat's
 //   notification (notice) is shown the same way, with the Plasma widget's touches on the desktop: one per chat (its
 //   next one in place of the last, a waiting one withdrawn once the chat stops waiting), Talpy in a pose, and KDE's
-//   reply field.
+//   reply field. Another agent's chat's waiting one still open as the app quits is closed then: its buttons would
+//   answer nothing, and the core tells of that chat itself from then on, if no window is left (service/agentNotices.ts).
 // - Away is the screen locked (awayMinutes' description in the app): inUse is "the screen isn't locked", since window
 //   focus can't say you're there when the app is in the tray. VS Code's is a window in use.
 // - The focus is any of the app's windows' (focused: a toast shows there, the window leads the notifications); you look
@@ -150,6 +151,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly here: Dialogs; // (the window you look at, else the dashboard, brought up)
   private readonly quiet: Dialogs; // (the dashboard, not brought up)
   private readonly notifications: Notices;
+  private readonly agentsWaiting = new Map<string, object>(); // (another agent's waiting notification open on the desktop, by key: its latest)
   private readonly focusChanged = new Emitter<boolean>();
   private readonly useChanged = new Emitter<boolean>();
   private readonly subscriptions: Disposable[];
@@ -239,6 +241,8 @@ export class AppHost implements HostServices, Disposable {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const key of this.agentsWaiting.keys()) this.notifications.close(key, true); // (as the app quits: see the top)
+    this.agentsWaiting.clear();
     for (const s of this.subscriptions) s.dispose();
     if (this.settingsTold) clearImmediate(this.settingsTold.timer);
     this.settingsTold = undefined;
@@ -333,11 +337,15 @@ export class AppHost implements HostServices, Disposable {
       return picked(await inWindow.message(n.level, n.text, options, ...items));
     }
     const instead = n.reply ? n.actions.indexOf(REPLY_ACTION) : -1;
+    const shown = {}; // (this notification, as the latest of its key)
+    if (n.agent && n.kind === "waiting") this.agentsWaiting.set(n.key, shown);
+    else this.agentsWaiting.delete(n.key);
     const answer = await this.notifications.show({
       ...noticeText(n.text, n.title || undefined), actions: n.actions, expireMs: expiryOf(n.level, n.actions), key: n.key,
       ...(n.icon ? { icon: n.icon } : {}),
       ...(n.reply ? { reply: { ...n.reply, ...(instead >= 0 ? { instead } : {}) } } : {}),
     });
+    if (this.agentsWaiting.get(n.key) === shown) this.agentsWaiting.delete(n.key); // (answered, closed, replaced)
     if (answer === "unshown") return picked(await this.quiet.message(n.level, n.text, options, ...items));
     if (answer !== null && typeof answer === "object") return typeof answer.reply === "string" ? { reply: answer.reply } : null;
     const index = actionOf(answer, n.actions.length);
@@ -346,7 +354,9 @@ export class AppHost implements HostServices, Disposable {
 
   // The desktop's notification of key closed, if it's open (its chat no longer waits)
   withdraw(key: string): void {
-    if (!this.disposed) this.notifications.close(key);
+    if (this.disposed) return;
+    this.agentsWaiting.delete(key);
+    this.notifications.close(key);
   }
 
   pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {

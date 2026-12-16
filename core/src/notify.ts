@@ -123,6 +123,11 @@ function sweepAside(dir: string): void {
 // The windows of this process that have a notifier, by session (HostServices.environment.sessionId): how many
 // of each (two hosts can share an id), each counted from its notifier's start until it's disposed
 const sessionsHere = new Map<string, number>();
+// The live notifiers of this process, and how many times one of its windows got the focus (each one's turn as it last
+// did: Notifier.focusTurn), for which of them tells of the core's agents' chats while another process leads
+// (tellsAgents)
+const notifiersHere = new Set<Notifier>();
+let focusTurns = 0;
 
 // The lead file (vscode-notify.json): the window that leads, by its process and session; client and focused (in a
 // newer file): which kind of window it is, and whether it has the focus now (it keeps the lead when it loses it). The
@@ -145,7 +150,8 @@ function whoOf(s: Session): string {
   return isAcp(s.agent) ? agentNameOf(s) : "Claude";
 }
 
-// The sound of notices told without the lead (a window's own agents' chats): the most urgent one's, as the tracker's
+// The sound of notices told without the lead (another agent's chats: a window's own, the core's), or another agent's
+// told at once while you're away: the most urgent one's, as the tracker's
 function soundOf(notices: readonly Notice[]): SoundKind {
   if (notices.some((n) => n.kind === "waiting")) return "waiting";
   if (notices.some((n) => n.kind === "stopped" || n.session.reason === "failed")) return "failed";
@@ -171,6 +177,7 @@ export class Notifier implements Disposable {
   // That host is this window's own (VS Code's without the core service): its agents' chats are listed here alone, so
   // this window notifies of them though another one leads
   ownAgents = false;
+  private focusTurn = 0; // (as it last got the focus: focusTurns then; never, 0)
 
   constructor(
     private host: HostServices,
@@ -183,18 +190,24 @@ export class Notifier implements Disposable {
     this.leaderFile = path.join(cacheDir(host.environment.variables), "vscode-notify.json");
     this.presentFile = path.join(cacheDir(host.environment.variables), "app-notify.json");
     sweepAside(path.dirname(this.leaderFile));
+    notifiersHere.add(this);
     if (this.isApp) {
       this.notePresent();
       this.present = setInterval(() => this.notePresent(), PRESENT_EVERY_MS);
       this.present.unref?.();
       this.answering = host.answers?.onDidChange(() => this.notePresent());
     }
-    if (host.focus.focused) this.claim();
+    if (host.focus.focused) {
+      this.focusTurn = ++focusTurns;
+      this.claim();
+    }
     // (a window that loses the focus notes it at once, the lead staying its own: the app, there now or starting any
     // moment, takes the lead from it with no gap in which neither notifies)
     this.subscription = host.focus.onDidChange((focused) => {
-      if (focused) this.claim();
-      else this.noteUnfocused();
+      if (focused) {
+        this.focusTurn = ++focusTurns;
+        this.claim();
+      } else this.noteUnfocused();
     });
   }
 
@@ -212,6 +225,7 @@ export class Notifier implements Disposable {
     this.answering?.dispose();
     if (this.disposed) return;
     this.disposed = true;
+    notifiersHere.delete(this);
     if (this.isApp) this.noteGone();
     const left = (sessionsHere.get(this.session) ?? 1) - 1;
     if (left > 0) sessionsHere.set(this.session, left);
@@ -384,23 +398,57 @@ export class Notifier implements Disposable {
 
   // Whether the app's session is there: its note fresh, its process alive (in this one: its session still open)
   private appPresent(): boolean {
+    return this.appAt() !== null;
+  }
+
+  // Where the app's session is, when it's there: in this process or another
+  private appAt(): "here" | "elsewhere" | null {
     try {
       const { pid, session, at } = JSON.parse(fs.readFileSync(this.presentFile, "utf8"));
-      if (typeof pid !== "number" || typeof at !== "number" || Math.abs(Date.now() - at) > PRESENT_MS) return false;
-      return pid === process.pid ? sessionsHere.has(session) : pidAlive(pid);
+      if (typeof pid !== "number" || typeof at !== "number" || Math.abs(Date.now() - at) > PRESENT_MS) return null;
+      if (pid === process.pid) return sessionsHere.has(session) ? "here" : null;
+      return pidAlive(pid) ? "elsewhere" : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Whether this window tells of other agents' chats it didn't lead for: its own host's (ownAgents), which no other
+  // window lists; or the core's (its host shared by the core's windows) while a window of another process leads, which
+  // doesn't list them (VS Code's on its own core): one window of the core tells them then, the app's where it's
+  // there, else the one focused last. (The lead here: the leading window tells them, with Claude's)
+  private tellsAgents(): boolean {
+    if (this.ownAgents) return true;
+    if (!this.agents || !this.leadElsewhere()) return false;
+    const shared = [...notifiersHere].filter((n) => !n.disposed && n.agents && !n.ownAgents && n.leaderFile === this.leaderFile);
+    const apps = shared.filter((n) => n.isApp);
+    const teller = (apps.length ? apps : shared).reduce<Notifier | undefined>((t, n) => (!t || n.focusTurn > t.focusTurn ? n : t), undefined);
+    return teller === this;
+  }
+
+  // Whether the window that tells of Claude's chats is one of another process: the lead file names a live one, or a
+  // VS Code window here that nobody looks at while the app is there in another process (which takes the lead from it).
+  // None, or a dead one's: a window here claims it as it asks
+  private leadElsewhere(): boolean {
+    try {
+      const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      if (lead.pid === process.pid) return lead.client !== "app" && lead.focused === false && this.appAt() === "elsewhere";
+      return typeof lead.pid === "number" && pidAlive(lead.pid);
     } catch {
       return false;
     }
   }
 
-  // holdDone: you're away; finished (and stopped) chats wait for the digest (away.ts). A window whose agents' host is its
-  // own (ownAgents) tells of their chats though another leads, and holds none back: the away digest shows as a
-  // notification from the leading window alone, which doesn't list them
+  // holdDone: you're away; Claude's finished (and stopped) chats wait for the digest (away.ts). Another agent's chats
+  // are told at once, never held: the away digest shows as a notification from the window that leads as you come back,
+  // which may not list them (a window's own agents; the core's, with VS Code's window on its own core leading). The
+  // leading window tells of Claude's chats; another agent's, the window that lists them (tellsAgents), else the leader
   handle(changes: Changes, opts: { holdDone?: boolean } = {}): void {
-    const held = opts.holdDone ? changes.notices.filter((n) => n.kind === "waiting" || n.kind === "overlap") : changes.notices;
-    if (!held.length && !(this.ownAgents && changes.notices.length)) return;
+    const agent = (n: Notice) => n.session.entrypoint === "acp";
+    const held = opts.holdDone ? changes.notices.filter((n) => agent(n) || n.kind === "waiting" || n.kind === "overlap") : changes.notices;
+    if (!held.length) return;
     const leads = this.isLeader();
-    const notices = leads ? held : this.ownAgents ? changes.notices.filter((n) => n.session.entrypoint === "acp") : [];
+    const notices = leads ? held : held.some(agent) && this.tellsAgents() ? held.filter(agent) : [];
     if (!notices.length) return;
     for (const n of notices) {
       const text = noLinks(`${n.title} — ${n.body}`);
@@ -465,7 +513,8 @@ export class Notifier implements Disposable {
         }
       });
     }
-    const sound = !leads ? soundOf(notices) : opts.holdDone && changes.sound !== "waiting" ? "" : changes.sound;
+    // (away, Claude's finished chats held: no sound for them; another agent's told at once, its sound)
+    const sound = !leads ? soundOf(notices) : !opts.holdDone || changes.sound === "waiting" ? changes.sound : soundOf(notices.filter(agent));
     if (sound && this.settings.notifySound()) {
       const file =
         sound === "waiting" ? this.settings.soundWaiting() : sound === "failed" ? this.settings.soundFailed() : this.settings.soundDone();
@@ -624,6 +673,7 @@ export class Notifier implements Disposable {
       const answer = await this.host.notice!({
         key: n.key, kind: n.kind, level, title: title ?? "", text, actions: titles, icon: this.poseIcon(n.kind, n.session),
         ...(replies ? { reply: { placeholder: `Reply to ${n.session!.name}…`, submit: "Send" } } : {}),
+        ...(n.session?.entrypoint === "acp" ? { agent: true as const } : {}),
       });
       if (this.waitingShown.get(n.key) === shown) this.waitingShown.delete(n.key);
       if (answer && "reply" in answer) {

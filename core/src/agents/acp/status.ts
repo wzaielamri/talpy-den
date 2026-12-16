@@ -84,7 +84,11 @@ const homeOf = (machine: string): string | null => (machine ? null : homedir());
  * once you sent a message (waiting, with what it asks, while it does); starting (opening, opening again: its history
  * replayed) is idle, as is idle, so an open is never a turn that finished; stopped (its process ended, its open failed)
  * is idle, failed, saying why (detail): a turn it broke off reads as failed, never as finished, and one that wasn't at
- * work raises nothing (the tracker sees idle stay idle) */
+ * work raises nothing (the tracker sees idle stay idle). A turn you stopped (Stop, the app's Stop and Quit: it ended
+ * cancelled) is idle, stopped, as a Claude chat that was stopped: the tracker says it was stopped, never finished; one
+ * the agent answered with an error is idle, failed, as a Claude chat that failed. Those hold till its next turn, or an
+ * ask of no turn (chat.ts ended). A turn that ended with its ask open goes from waiting to idle: turnEnd says it ended
+ * (an ask of no turn answered does too, and is none) */
 export function sessionOf(c: AcpChatView, now: number): Session {
   const st = c.state;
   const info = agentInfo(c.agent);
@@ -109,7 +113,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     kind: "chat",
     entrypoint: "acp",
     state,
-    reason: state === "waiting" ? (asksYou ? "question" : "permission") : stopped ? "failed" : "",
+    reason: state === "waiting" ? (asksYou ? "question" : "permission") : stopped || st.ended === "error" ? "failed" : st.ended === "cancelled" ? "stopped" : "",
     waitingFor: state === "waiting" ? (asksYou ? "question" : "permission prompt") : "",
     detail: (stopped && rowText(st.stoppedWhy)) || detailOf(st),
     since: sinceOf(c, state, now),
@@ -123,6 +127,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     jobId: null,
     jobSessionId: null,
     permission: state === "waiting" && ask ? permissionOf(ask) : null,
+    ...(state === "idle" && st.ended !== null ? { turnEnd: true as const } : {}),
   };
 }
 

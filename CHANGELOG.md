@@ -11,6 +11,7 @@
 - **New chat can start a chat with another coding agent**, here or on a host: any you've added, else the ones it finds installed.
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
 - **No Claude Code account needed for an agent's chat:** New chat offers the agents found; with none anywhere, it says why.
+- **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running, they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open.
 
 ## 1.32.0 (2026-12-14)
 

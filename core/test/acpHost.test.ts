@@ -19,7 +19,10 @@ import { HERE, machineOf } from "../src/agents/acp/machine";
 import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
+import { acpGroups } from "../src/agents/acp/status";
+import { agentsBusyOf, stopAgentsOf } from "../src/session";
 import { shellQuote } from "../src/shared/model";
+import { type Notice, TransitionTracker } from "../src/transitions";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
 const FAKE = join(__dirname, "fake-acp-agent.js");
@@ -217,7 +220,9 @@ test("an ask about a step: its title, kind, change and command from the step", a
 });
 
 test("Stop during an ask: the ask is answered cancelled, then session/cancel; the turn ends Stopped.", async () => {
-  const w = scenario({ turns: [[{ ask: { toolCallId: "t1", options: [ALLOW, REJECT] } }, { say: "never said" }]] });
+  // (the agent ends its turn at the session/cancel: one that ended it at the cancelled answer could end it before the
+  // cancel went out, and a cancel for a turn that ended is dropped)
+  const w = scenario({ turns: [[{ askLate: { toolCallId: "t1", options: [ALLOW, REJECT] } }, { waitCancel: true }, { say: "never said" }]] });
   const { h, events } = hostOf();
   const key = await started(h, w);
   await h.send(key, "go");
@@ -234,6 +239,426 @@ test("Stop during an ask: the ask is answered cancelled, then session/cancel; th
   assert.equal(notes(h, key).at(-1), "Stopped.");
   assert.deepEqual(replies(h, key), []);
   assert.deepEqual(h.answer(ask.id, "allow"), { ok: false, message: "Already answered" });
+});
+
+// What the notifiers' tracker tells of the host's chats, each change tracked (as the core's AgentNotices does)
+function toldOf(h: AcpHost): Notice[] {
+  const tracker = new TransitionTracker();
+  const told: Notice[] = [];
+  const track = () => {
+    const now = Date.now();
+    told.push(...tracker.track("acp:", acpGroups(h.chats(), [], new Map(), "", now), now, undefined, { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0 }).notices);
+  };
+  track();
+  h.events(track);
+  return told;
+}
+
+// A turn you stopped (Stop: session/cancel; the app's Stop and Quit) ends as stopped, never as finished: the notifiers'
+// tracker tells "was stopped", as it does a Claude chat that was stopped, whether the agent answers cancelled, as ACP
+// says it must, ends its turn all the same, or answers with an error of its own (an aborted call, as ACP says it may).
+// The next turn, not stopped, finished
+test("a turn you stopped is told stopped, never finished: the agent's cancelled, an end_turn or its error after the Stop", async () => {
+  for (const end of ["cancelled", "end_turn", "error"] as const) {
+    const w = scenario({ turns: [[{ untilCancel: true }, end === "error" ? { fail: "Request was aborted" } : { stop: end }], [{ say: "done" }]] });
+    const { h } = hostOf();
+    const key = await started(h, w);
+    const told = toldOf(h);
+    await h.send(key, "fix it");
+    await until(() => recordOf(w.record).got.some((m) => m.method === "session/prompt"));
+    await h.cancel(key);
+    await until(() => stateOf(h, key) === "idle");
+    assert.deepEqual(told.map((n) => n.title), ["fix it was stopped"], `${end}: stopped, never finished`);
+    assert.equal(notes(h, key).at(-1), "Stopped.", end);
+    await h.send(key, "again");
+    await until(() => told.length === 2);
+    assert.equal(told[1].title, "fix it finished", `${end}: the next turn`);
+  }
+});
+
+// The agent answers a turn nobody stopped with an error of its own (its process still running): the turn failed, told so
+// as a Claude chat that failed is, never as finished; the next one finished
+test("an agent's error answer to a turn nobody stopped is told failed, never finished; the next turn finished", async () => {
+  const w = scenario({ turns: [[{ say: "working on it" }, { fail: "The model is overloaded" }], [{ say: "done" }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const told = toldOf(h);
+  await h.send(key, "fix it");
+  await until(() => told.length === 1);
+  assert.deepEqual([told[0].title, notes(h, key).at(-1), chatOf(h, key).process], ["fix it failed", "The model is overloaded", "running"]);
+  await h.send(key, "again");
+  await until(() => told.length === 2);
+  assert.equal(told[1].title, "fix it finished");
+});
+
+// A turn that fails, then an ask of the agent's with no turn of its own (an agent may), answered or stopped: the ask is
+// told, and nothing more: the failed turn was told once, and the ask's end is no turn's end
+test("a failed turn, then an ask of no turn answered or stopped: the turn told failed once, the ask once", async () => {
+  for (const how of ["answered", "stopped"] as const) {
+    const ask = join(root, `ask-${made + 1}`);
+    const w = scenario({ turns: [[{ askWhen: { file: ask, toolCallId: "t1", options: [ALLOW, REJECT] } }, { fail: "The model is overloaded" }], [{ say: "two" }]] });
+    const { h, events } = hostOf();
+    const key = await started(h, w);
+    const told = toldOf(h);
+    await h.send(key, "fix it");
+    await until(() => told.length === 1);
+    writeFileSync(ask, "");
+    await until(() => asksOf(events).length === 1 && stateOf(h, key) === "waiting");
+    if (how === "answered") h.answer(asksOf(events)[0].id, "allow");
+    else await h.cancel(key);
+    await until(() => stateOf(h, key) === "idle");
+    await sleep(200);
+    assert.deepEqual(told.map((n) => n.title), ["fix it failed", "fix it asks for a permission"], how);
+  }
+});
+
+// A turn that ends while its ask is still open (the agent's error, its end_turn, or its answer to a Stop with an ask it
+// sent after the Stop): its ask answered cancelled, and the turn's end told once, as it ended
+test("a turn that ends with its ask open is told once: failed, finished, or stopped", async () => {
+  const cases = [
+    ["error", [{ askLate: { toolCallId: "t1", options: [ALLOW] } }, { fail: "The model is overloaded" }], "fix it failed"],
+    ["end_turn", [{ askLate: { toolCallId: "t1", options: [ALLOW] } }, { stop: "end_turn" }], "fix it finished"],
+    ["stopped", [{ untilCancel: true }, { askLate: { toolCallId: "t1", options: [ALLOW] } }, { stop: "cancelled" }], "fix it was stopped"],
+  ] as const;
+  for (const [how, steps, title] of cases) {
+    const w = scenario({ turns: [steps as never, [{ say: "two" }]] });
+    const { h, events } = hostOf();
+    const key = await started(h, w);
+    const told = toldOf(h);
+    await h.send(key, "fix it");
+    if (how === "stopped") {
+      await until(() => prompts(w).length === 1);
+      await h.cancel(key);
+    }
+    await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended !== null);
+    await sleep(200);
+    assert.deepEqual(told.map((n) => n.title), ["fix it asks for a permission", title], how);
+    assert.ok(events.some((e) => e.type === "askGone" && e.why === "cancelled"), `${how}: its ask answered cancelled`);
+  }
+});
+
+// At a turn that failed, or the agent's end, what's queued is handed back for Talpy Chat's box: it doesn't go by itself,
+// so it keeps nothing at work (no window: the core lets the agents' host go)
+test("what's queued at a failed turn or the agent's end is handed back, and keeps nothing busy", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ turns: [[{ untilFile: go }, { fail: "The model is overloaded" }], [{ say: "two" }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "fix it");
+  await until(() => prompts(w).length === 1);
+  await h.send(key, "q1");
+  writeFileSync(go, "");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended === "error");
+  await sleep(100);
+  assert.deepEqual([chatOf(h, key).queued, h.busy(), prompts(w)], [[], false, ["fix it"]], "failed: not queued, not busy");
+  assert.deepEqual(h.takeBack(key), ["q1"], "failed: handed back");
+  // a Stop, a message after it, then the agent's end
+  const end = join(root, `go-${made + 1}`);
+  const w2 = scenario({ turns: [[{ untilCancel: true }, { untilFile: end }, { crash: true }]] });
+  const second = hostOf();
+  const key2 = await started(second.h, w2);
+  await second.h.send(key2, "fix it");
+  await until(() => prompts(w2).length === 1);
+  await second.h.send(key2, "before");
+  await second.h.cancel(key2);
+  await second.h.send(key2, "after");
+  writeFileSync(end, "");
+  await until(() => stateOf(second.h, key2) === "stopped");
+  assert.deepEqual([chatOf(second.h, key2).queued, second.h.busy()], [[], false], "the agent's end: not queued, not busy");
+  assert.deepEqual(second.h.takeBack(key2), ["before", "after"], "the Stop's, then the agent's end's: handed back");
+});
+
+// An ask of the agent's with no turn of its own, and a message sent while it waits ("Queued"): answered, the message
+// goes then; stopped, or the ask cancelled itself (answer null: a Stop of that ask), it's handed back for Talpy Chat's
+// box, as what's queued before any Stop is (and keeps nothing busy); sent again from there, it goes
+test("a message sent while an ask of no turn waits goes once it's answered; after its Stop or cancel, it's handed back", async () => {
+  for (const how of ["answered", "stopped", "cancelled"] as const) {
+    const ask = join(root, `ask-${made + 1}`);
+    const w = scenario({ turns: [[{ askWhen: { file: ask, toolCallId: "t1", options: [ALLOW, REJECT] } }, { stop: "end_turn" }], [{ say: "two" }], [{ say: "three" }]] });
+    const { h, events } = hostOf();
+    const key = await started(h, w);
+    await h.send(key, "fix it");
+    await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended !== null);
+    writeFileSync(ask, "");
+    await until(() => stateOf(h, key) === "waiting");
+    assert.deepEqual(await h.send(key, "q1"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." }, how);
+    assert.equal(h.busy(), true, how);
+    if (how === "answered") {
+      h.answer(asksOf(events)[0].id, "allow");
+      assert.equal(h.busy(), true, "answered: its message on its way");
+      await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+      assert.deepEqual([prompts(w), chatOf(h, key).queued, h.busy()], [["fix it", "q1"], [], false], how);
+    } else {
+      if (how === "stopped") await h.cancel(key);
+      else assert.deepEqual(h.answer(asksOf(events)[0].id, null), { ok: true, message: "" });
+      await until(() => stateOf(h, key) === "idle");
+      await sleep(200);
+      assert.deepEqual([prompts(w), chatOf(h, key).queued, h.busy()], [["fix it"], [], false], how);
+      const back = h.takeBack(key);
+      assert.deepEqual(back, ["q1"], `${how}: handed back`);
+      for (const text of [...back, "q2"]) await h.send(key, text); // (the box's text sent again, then a new one)
+      await until(() => replies(h, key).includes("three") && stateOf(h, key) === "idle");
+      assert.deepEqual(prompts(w), ["fix it", "q1", "q2"], `${how}: sent again from the box`);
+    }
+  }
+});
+
+// An ask of no turn answered with a message queued: the answer reaches the agent before that message's prompt (an
+// agent may take a new prompt as an interrupt of what it asked), and the chat stays at work in between (as each change
+// is told, and in the moments after it: no watcher of busy() lets the host go); a message sent in that moment waits
+// for the turn that goes
+test("an ask of no turn answered: its answer goes first, then what was queued; at work all along", async () => {
+  const ask = join(root, `ask-${made + 1}`);
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ turns: [[{ askWhen: { file: ask, toolCallId: "t1", options: [ALLOW, REJECT] } }, { stop: "end_turn" }], [{ untilFile: go }, { say: "two" }], [{ say: "three" }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "fix it");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended !== null);
+  writeFileSync(ask, "");
+  await until(() => stateOf(h, key) === "waiting");
+  await h.send(key, "q1");
+  const busyAt: boolean[] = [];
+  const watch = h.events(() => {
+    let depth = 0;
+    const step = () => void (busyAt.push(h.busy()), ++depth < 6 && queueMicrotask(step));
+    queueMicrotask(step);
+  });
+  h.answer(asksOf(events)[0].id, "allow");
+  assert.deepEqual(await h.send(key, "q2"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." }, "sent in that moment");
+  await until(() => prompts(w).length === 2);
+  await sleep(50);
+  watch.dispose();
+  assert.ok(busyAt.length > 0 && busyAt.every(Boolean), `at work all along: ${busyAt}`);
+  const got = recordOf(w.record).got;
+  const answered = got.findIndex((m) => m.result?.outcome?.optionId === "allow");
+  const prompted = got.findIndex((m) => m.method === "session/prompt" && m.params.prompt[0].text === "q1");
+  assert.ok(answered >= 0 && answered < prompted, `the answer first: answer at ${answered}, prompt at ${prompted}`);
+  writeFileSync(go, "");
+  await until(() => replies(h, key).includes("three") && stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["fix it", "q1", "q2"]);
+});
+
+// A message sent while a window opens the chat again (its agent ended) is told "Queued", and goes once the chat is
+// open, the chat at work till then (as each change is told, and in the moments after it); the open itself sends
+// nothing from before (what was queued as the agent ended was handed back). Stop and Quit while it opens: the chat
+// counted as working, its message handed back, and no turn starts as it opens
+test("a message sent while a window opens the chat goes once it's open; the open sends nothing handed back; Stop and Quit hands it back", async () => {
+  for (const how of ["sent", "kept", "stop and quit"] as const) {
+    const go = join(root, `go-${made + 1}`);
+    const w = scenario({ loadSession: true, turns: [[{ untilFile: go }, { crash: true }]] });
+    const { h } = hostOf();
+    const key = await started(h, w);
+    await h.send(key, "fix it");
+    await until(() => prompts(w).length === 1);
+    if (how === "kept") await h.send(key, "kept");
+    writeFileSync(go, "");
+    await until(() => stateOf(h, key) === "stopped");
+    writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, loadDelayMs: 300, turns: [[{ say: "one" }], [{ say: "two" }]] }));
+    const opening = h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(w));
+    await until(() => stateOf(h, key) === "starting");
+    const busyAt: boolean[] = [];
+    const watch = h.events(() => {
+      let depth = 0;
+      const step = () => {
+        if (chatOf(h, key).queued.length && how === "sent") busyAt.push(h.busy()); // (till its message went)
+        if (++depth < 8) queueMicrotask(step);
+      };
+      queueMicrotask(step);
+    });
+    if (how !== "kept") {
+      assert.deepEqual(await h.send(key, "q1"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." });
+      assert.equal(h.busy(), true);
+    }
+    if (how === "stop and quit") {
+      assert.deepEqual(agentsBusyOf(h), { working: 1, waiting: 0 }, "Quit counts it: a turn is about to start");
+      await stopAgentsOf(h);
+      assert.deepEqual(agentsBusyOf(h), { working: 0, waiting: 0 }, "stopped: no turn about to start");
+    }
+    assert.equal((await opening).ok, true, how);
+    if (how === "sent") {
+      await until(() => replies(h, key).includes("one") && stateOf(h, key) === "idle");
+      watch.dispose();
+      assert.deepEqual([prompts(w), chatOf(h, key).queued, h.busy()], [["fix it", "q1"], [], false], how);
+      assert.ok(busyAt.length > 0 && busyAt.every(Boolean), `at work till it went: ${busyAt}`);
+    } else {
+      await sleep(200);
+      watch.dispose();
+      const kept = how === "kept" ? "kept" : "q1";
+      assert.deepEqual([prompts(w), chatOf(h, key).queued, h.busy()], [["fix it"], [], false], `${how}: the open sent nothing handed back`);
+      assert.deepEqual(h.takeBack(key), [kept], `${how}: handed back`);
+    }
+  }
+});
+
+// A message whose send can't open the chat (its agent's launch needs your yes again: "Allow ... first") isn't kept: its
+// caller has it back (Talpy Chat's box); a window that opens the chat later, the yes given, sends nothing by itself
+test("a message whose send was refused for a yes goes back to its caller, never with a window's open", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ loadSession: true, turns: [[{ untilFile: go }, { crash: true }]] });
+  const { h, stateDir } = hostOf();
+  const consent = new Consent(join(stateDir, CONSENT_FILE));
+  const version = registryAgent("gemini")!.version;
+  consent.allow("gemini", version, "custom", ["LD_PRELOAD"]);
+  const key = await started(h, w, { env: { LD_PRELOAD: "" } });
+  await h.send(key, "fix it");
+  await until(() => prompts(w).length === 1);
+  writeFileSync(go, "");
+  await until(() => stateOf(h, key) === "stopped");
+  writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, turns: [[{ say: "one" }], [{ say: "two" }]] }));
+  consent.revoke("gemini");
+  assert.deepEqual(await h.send(key, "x"), { ok: false, queued: false, message: "Allow LD_PRELOAD for this agent first" });
+  consent.allow("gemini", version, "custom", ["LD_PRELOAD"]);
+  assert.equal((await h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(w))).ok, true);
+  await sleep(200);
+  assert.deepEqual([prompts(w), chatOf(h, key).queued, chatOf(h, key).handedBack, h.busy()], [["fix it"], [], 0, false], "the open sent nothing");
+  for (const text of ["x", "y"]) await h.send(key, text); // (the box's text sent again, then a new one)
+  await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["fix it", "x", "y"], "sent again from the box");
+});
+
+// A Stop whose turn ends before its session/cancel goes out (the agent answered its prompt, and your next message
+// started a turn, in that moment): the cancel was for the turn that ended, so it's dropped, and the new turn isn't cut
+// off. (The moment held open: the test's setImmediate)
+test("a Stop for a turn that ended before its cancel went out is dropped: the next turn isn't stopped", async (t) => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ turns: [[{ ask: { toolCallId: "t1", options: [ALLOW] } }], [{ untilFile: go }, { say: "two" }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  const told = toldOf(h);
+  await h.send(key, "fix it");
+  await until(() => asksOf(events).length === 1);
+  t.mock.timers.enable({ apis: ["setImmediate"] });
+  const stopping = h.cancel(key); // (its ask answered cancelled now, its session/cancel after the moment)
+  await until(() => stateOf(h, key) === "idle"); // (the agent answered the prompt: cancelled)
+  await h.send(key, "again");
+  await until(() => prompts(w).length === 2 && stateOf(h, key) === "working");
+  t.mock.timers.tick(1); // (the moment over: its session/cancel would go now)
+  t.mock.timers.reset();
+  await stopping;
+  writeFileSync(go, "");
+  await until(() => stateOf(h, key) === "idle");
+  await sleep(100);
+  assert.deepEqual(recordOf(w.record).got.filter((m) => m.method === "session/cancel"), [], "no session/cancel: the turn it was for had ended");
+  assert.deepEqual([told.map((n) => n.title), replies(h, key)], [["fix it asks for a permission", "fix it was stopped", "fix it finished"], ["two"]]);
+});
+
+// After a Stop, a message sent while the stopped turn's answer is still to come goes as that turn ends, as its "Queued"
+// says; one queued before the Stop doesn't go by itself: it's handed back at the Stop
+test("after a Stop, a message sent before the turn ends goes as it ends; one queued before the Stop doesn't", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ turns: [[{ untilCancel: true }, { untilFile: go }, { stop: "cancelled" }], [{ say: "two" }], [{ say: "three" }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const told = toldOf(h);
+  await h.send(key, "fix it");
+  await until(() => prompts(w).length === 1);
+  assert.deepEqual(await h.send(key, "before"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." });
+  await h.cancel(key);
+  assert.deepEqual([chatOf(h, key).queued, chatOf(h, key).handedBack], [[], 1], "the Stop handed it back");
+  assert.deepEqual(await h.send(key, "after"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." });
+  writeFileSync(go, "");
+  await until(() => told.length === 2);
+  await sleep(200);
+  assert.deepEqual(prompts(w), ["fix it", "after"], "the one sent after the Stop went; the one before didn't");
+  assert.deepEqual(told.map((n) => n.title), ["fix it was stopped", "fix it finished"]);
+  assert.deepEqual(h.takeBack(key), ["before"]);
+});
+
+// A turn the agent cancels itself (nobody stopped it): what was queued is handed back, as at a failed turn; nothing goes
+// unasked
+test("a turn the agent cancels itself: what was queued is handed back, never sent", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ turns: [[{ untilFile: go }, { stop: "cancelled" }], [{ say: "two" }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "fix it");
+  await until(() => prompts(w).length === 1);
+  assert.equal((await h.send(key, "q1")).queued, true);
+  writeFileSync(go, "");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended === "cancelled");
+  await sleep(200);
+  assert.deepEqual([prompts(w), chatOf(h, key).queued, h.busy()], [["fix it"], [], false]);
+  assert.deepEqual(h.takeBack(key), ["q1"]);
+});
+
+// A window's open of a listed chat (its agent ended) that fails, the agent refusing the load or ending meanwhile: a
+// message sent while it opened ("Queued") is handed back, never sent by a later open
+test("a message sent while a window's open of the chat fails is handed back, never sent", async () => {
+  for (const how of ["refused", "ended"] as const) {
+    const go = join(root, `go-${made + 1}`);
+    const w = scenario({ loadSession: true, turns: [[{ untilFile: go }, { crash: true }]] });
+    const { h } = hostOf();
+    const key = await started(h, w);
+    await h.send(key, "fix it");
+    await until(() => prompts(w).length === 1);
+    writeFileSync(go, "");
+    await until(() => stateOf(h, key) === "stopped");
+    const loadFails = how === "refused" ? { loadFails: "No such session" } : {};
+    writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, loadDelayMs: 300, ...loadFails, turns: [[{ say: "one" }]] }));
+    const opening = h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(w));
+    await until(() => recordOf(w.record).got.some((m) => m.method === "session/load"));
+    assert.deepEqual(await h.send(key, "q1"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." }, how);
+    if (how === "ended") process.kill(recordOf(w.record).pids[1], "SIGKILL");
+    assert.equal((await opening).ok, false, how);
+    assert.deepEqual([chatOf(h, key).queued, h.busy(), stateOf(h, key)], [[], false, "stopped"], how);
+    assert.deepEqual(h.takeBack(key), ["q1"], how);
+    await sleep(200);
+    assert.deepEqual(prompts(w), ["fix it"], how);
+  }
+});
+
+// Stop and Quit while your send opens the chat (its agent ended): that send says it was stopped (Talpy Chat puts its
+// text back in the box), one sent meanwhile is handed back, and no turn starts as the open ends
+test("Stop and Quit while a send opens the chat: the send says it was stopped, one sent meanwhile is handed back, no turn starts", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const w = scenario({ loadSession: true, turns: [[{ untilFile: go }, { crash: true }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "fix it");
+  await until(() => prompts(w).length === 1);
+  writeFileSync(go, "");
+  await until(() => stateOf(h, key) === "stopped");
+  writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, loadDelayMs: 300, turns: [[{ say: "one" }], [{ say: "two" }]] }));
+  const sending = h.send(key, "mine");
+  await until(() => recordOf(w.record).got.some((m) => m.method === "session/load"));
+  assert.deepEqual(await h.send(key, "meanwhile"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." });
+  assert.deepEqual(agentsBusyOf(h), { working: 1, waiting: 0 }, "Quit counts it: a turn is about to start");
+  await stopAgentsOf(h);
+  assert.deepEqual(agentsBusyOf(h), { working: 0, waiting: 0 }, "stopped: no turn about to start");
+  assert.deepEqual(await sending, { ok: false, queued: false, message: "Stopped before it was sent." });
+  await sleep(200);
+  assert.deepEqual([prompts(w), chatOf(h, key).queued, h.busy(), stateOf(h, key)], [["fix it"], [], false, "idle"]);
+  assert.deepEqual(h.takeBack(key), ["meanwhile"]);
+});
+
+// The agent ends in the moment after an ask of no turn is answered, while what was queued waits to go on: it can't go
+// now, so it's handed back, and nothing is on its way; your next send opens the chat again and goes, never told
+// "Queued" with no agent to take it
+test("the agent's end in the moment an answered ask's queue waits: handed back, and your next send isn't said queued", async (t) => {
+  const ask = join(root, `ask-${made + 1}`);
+  const w = scenario({ loadSession: true, turns: [[{ askWhen: { file: ask, toolCallId: "t1", options: [ALLOW, REJECT] } }, { stop: "end_turn" }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "fix it");
+  await until(() => stateOf(h, key) === "idle" && chatOf(h, key).state.ended !== null);
+  writeFileSync(ask, "");
+  await until(() => stateOf(h, key) === "waiting");
+  assert.equal((await h.send(key, "q1")).queued, true);
+  t.mock.timers.enable({ apis: ["setImmediate"] });
+  h.answer(asksOf(events)[0].id, "allow"); // (its queue goes on a moment later: that moment held open here)
+  assert.deepEqual([chatOf(h, key).toGo, h.busy()], [true, true], "on its way");
+  process.kill(recordOf(w.record).pids[0], "SIGKILL");
+  await until(() => chatOf(h, key).process === "gone");
+  assert.deepEqual([chatOf(h, key).queued, chatOf(h, key).toGo, h.busy()], [[], undefined, false], "the agent's end: nothing on its way");
+  writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, turns: [[{ say: "two" }]] }));
+  const sent = h.send(key, "q2");
+  t.mock.timers.tick(1); // (the moment over)
+  t.mock.timers.reset();
+  assert.deepEqual(await sent, { ok: true, queued: false, message: "" }, "sent, the chat opened again: not queued");
+  await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+  assert.deepEqual(prompts(w), ["fix it", "q2"]);
+  assert.deepEqual(h.takeBack(key), ["q1"]);
 });
 
 test("messages sent while the agent works wait, and go in order as each turn ends; busy() till then", async () => {
@@ -346,8 +771,8 @@ test("a queued message taken back: one of them by its place, or every one with w
   assert.deepEqual(chatOf(h, key).queued, []);
   assert.deepEqual(h.unqueue(key), []);
   await h.send(key, "fifth");
-  await h.cancel(key); // (its turn ends Stopped: fifth handed back)
-  await until(() => chatOf(h, key).handedBack === 1);
+  await h.cancel(key); // (fifth handed back at the Stop; its turn ends Stopped)
+  await until(() => chatOf(h, key).handedBack === 1 && stateOf(h, key) === "idle");
   await h.send(key, "sixth");
   await until(() => stateOf(h, key) === "working");
   assert.equal((await h.send(key, "seventh")).queued, true);

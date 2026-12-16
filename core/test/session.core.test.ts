@@ -9,12 +9,17 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { acpId } from "../src/agents";
+import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
+import { newChatState, type TurnState } from "../src/agents/acp/chat";
+import { HERE } from "../src/agents/acp/machine";
 import type { Backend } from "../src/agents/claudeCode/backend";
+import { Emitter } from "../src/events";
 import { Dashboard } from "../src/dashboard";
 import type { PickItem } from "../src/host";
 import type { Notifier } from "../src/notify";
 import type { ClientKind } from "../src/protocol/hello";
-import { startSession, type Session, type SessionOptions } from "../src/session";
+import { agentsBusyOf, type SessionEnd, type SessionOptions, startOwnSession, startSession, type Session } from "../src/session";
 import { demoState } from "../src/shared/demo";
 import { allGroups, countStates, duration } from "../src/shared/model";
 import type { HostMessage, RecentChat, ViewState } from "../src/shared/types";
@@ -200,6 +205,53 @@ test("the keeper's name is the window's own: in-process, connected, after a core
   const name = `vscode:${first.fake.environment.sessionId}`;
   assert.match(name, /^vscode:window-\d+$/);
   assert.deepEqual(keepers, [name, name, name, name]);
+});
+
+// A coding agents' host that holds these chats (key, state; a waiting one with an ask open), and notes each chat it's told
+// to stop (cancel) and whether it was ended (dispose)
+function agentsHostOf(chats: [string, TurnState, ("toGo" | undefined)?][]) {
+  const events = new Emitter<HostEvent>();
+  const cancelled: string[] = [];
+  let disposed = 0;
+  const views = chats.map(([key, state, toGo]): AcpChatView => {
+    const st = newChatState(key, "/tmp", Date.now());
+    st.state = state;
+    const ask: AcpAsk = { id: `ask-${key}`, chatKey: key, toolCallId: null, title: "Run it?", kind: "execute", options: [], diff: [], command: "", at: Date.now() };
+    return { key, machine: HERE, agent: acpId("gemini"), chatId: key, state: st, asks: state === "waiting" ? [ask] : [], queued: toGo ? ["go on"] : [],
+             handedBack: 0, process: "running", offers: null, ...(toGo ? { toGo: true as const } : {}) };
+  });
+  const host = {
+    events: events.event,
+    chats: () => views,
+    chat: (key: string) => views.find((v) => v.key === key),
+    cancel: async (key: string) => void cancelled.push(key),
+    dispose: () => void disposed++,
+  } as unknown as AcpHost;
+  return { host, events, cancelled, disposed: () => disposed };
+}
+
+// VS Code's window on its own core (no core service): its agents' host is its own session's, made at the first call that
+// needs it and ended with that session, so a window that joins the core later (its own session ends, cut off) leaves
+// none of its agents running where no window shows them
+test("a window's own agents' host is made at its first use and ends with its own session", async () => {
+  const agents = agentsHostOf([["w1", "working"]]);
+  let made = 0;
+  let given: Parameters<Parameters<typeof startOwnSession>[1]>[0] | undefined;
+  const ended: (SessionEnd | undefined)[] = [];
+  const own = startOwnSession(() => (made++, agents.host), (o) => {
+    given = o;
+    return { run: async () => undefined, agentsBusy: async () => agentsBusyOf(o.agentsIfMade?.()), dispose: async (end) => void ended.push(end) };
+  });
+  const told: AcpHost[] = [];
+  given!.onAgentsMade!((h) => told.push(h));
+  assert.deepEqual([given!.agentsOwn, given!.agentsIfMade!(), made], [true, undefined, 0], "its own; none made for a look");
+  assert.deepEqual(await own.agentsBusy(), { working: 0, waiting: 0 });
+  assert.equal(given!.agents!(), agents.host);
+  assert.equal(given!.agents!(), agents.host);
+  assert.deepEqual([made, told.length, await own.agentsBusy()], [1, 1, { working: 1, waiting: 0 }], "made once, and told");
+  await own.dispose("cut off"); // (the window joined the core: KeptSession.retry)
+  assert.deepEqual([ended, agents.disposed()], [["cut off"], 1], "the session ended, then its agents");
+  assert.deepEqual([given!.agents!(), given!.agentsIfMade!(), made], [undefined, undefined, 1], "none made after");
 });
 
 for (const mode of MODES) {
@@ -853,6 +905,69 @@ for (const mode of MODES) {
         ["--remote-edit", LAB, "/home/alice/.claude/projects/-home-alice-projects-webapp/memory/test-command.md"],
       ]);
       assert.deepEqual(statesOf(page.posts).map((s) => s.actionError).filter(Boolean), [], "nothing failed");
+    } finally {
+      await done();
+    }
+  });
+
+  // Quit's question (the app's: core/src/app/trayHost.ts): the coding agents' chats at work, those working on a turn (or
+  // opening with a message that goes once it's open: a turn about to start) and those waiting for you; none while no
+  // window used an agent, and nothing made for the asking. stopAgents stops each one at work as its Stop does (a waiting
+  // one's ask answered cancelled with it; an opening one's message handed back), the others left as they
+  // are, the host kept. The window's view says while one is at work, so a Quit with none asks nothing of the core
+  test(`${mode}: the agents' chats at work counted and stopped for Quit; none made for the asking`, linuxOnly, async () => {
+    const world = newWorld();
+    const agents = agentsHostOf([["w1", "working"], ["w2", "working"], ["a1", "waiting"], ["i1", "idle"], ["s1", "starting"], ["s2", "starting", "toGo"]]);
+    const madeNow = new Emitter<AcpHost>();
+    let made = 0;
+    let host: AcpHost | undefined;
+    const session = world.serve(startSession(world.host, world.ports, { ...OPTIONS, agents: () => (made++, host), agentsIfMade: () => host,
+                                                                         onAgentsMade: madeNow.event }));
+    sessions.push(session);
+    try {
+      assert.deepEqual(await session.agentsBusy(), { working: 0, waiting: 0 }, "no agents' host: none at work");
+      await session.run({ call: "stopAgents" });
+      assert.equal(made, 0, "nothing made for the asking");
+      assert.ok(world.fakes.window.shown.length > 0 && world.fakes.window.shown.every((v) => !v.agentsAtWork), "the view says none at work");
+      host = agents.host; // (a window used an agent)
+      madeNow.fire(host);
+      assert.deepEqual(await session.agentsBusy(), { working: 3, waiting: 1 });
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)?.agentsAtWork === true), "the view says one is at work");
+      await session.run({ call: "stopAgents" });
+      assert.deepEqual(agents.cancelled.sort(), ["a1", "s2", "w1", "w2"], "each one at work stopped, the idle one and one opening with nothing to send not");
+      assert.deepEqual([made, agents.disposed()], [0, 0], "the host kept");
+    } finally {
+      await done();
+    }
+  });
+
+  // Quit's check follows the agents' host's own changes: a message queued as a chat opens (toGo: a turn about to start)
+  // puts that chat at work though no row the dashboard shows changes, and the window's view says so at once; a change
+  // that leaves what's at work as it was shows nothing again; once nothing is to go, the view says none again
+  test(`${mode}: a chat about to start a turn as it opens turns the view's agentsAtWork on, and off again`, linuxOnly, async () => {
+    const world = newWorld();
+    const agents = agentsHostOf([["s1", "starting"], ["i1", "idle"]]);
+    const session = world.serve(startSession(world.host, world.ports, { ...OPTIONS, agents: () => agents.host, agentsIfMade: () => agents.host }));
+    sessions.push(session);
+    try {
+      assert.ok(await until(() => world.fakes.window.shown.length > 0));
+      await sleep(100);
+      assert.ok(world.fakes.window.shown.every((v) => !v.agentsAtWork), "opening, nothing to go: none at work");
+      const s1 = agents.host.chat("s1") as { -readonly [K in keyof AcpChatView]: AcpChatView[K] };
+      s1.queued = ["go on"];
+      s1.toGo = true; // (a message sent as it opens)
+      agents.events.fire({ type: "changed", chatKey: "s1" });
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)?.agentsAtWork === true, 2000), "about to start a turn: at work");
+      await sleep(100);
+      const shows = world.fakes.window.shown.length;
+      agents.events.fire({ type: "changed", chatKey: "s1" }); // (still at work)
+      agents.events.fire({ type: "changed", chatKey: "i1" }); // (another chat, still idle)
+      await sleep(100);
+      assert.equal(world.fakes.window.shown.length, shows, "nothing changed: not shown again");
+      s1.queued = [];
+      delete s1.toGo; // (it went back to the box: Stop and Quit)
+      agents.events.fire({ type: "changed", chatKey: "s1" });
+      assert.ok(await until(() => world.fakes.window.shown.at(-1)?.agentsAtWork === undefined, 2000), "none at work again");
     } finally {
       await done();
     }

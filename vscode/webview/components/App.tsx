@@ -3,10 +3,10 @@ import {
   allGroups,
   checkAnswered,
   countStates,
-  firstWaiting,
   headlineText,
   hereChecked,
   heroMood,
+  heroWaiting,
   highUsageText,
   maxFiveHour,
   overallState,
@@ -130,7 +130,7 @@ export function App() {
   const groups = allGroups(shownStatus, state.hosts);
   const counts = countStates(groups);
   const overall = overallState(groups, counts);
-  const waiting = firstWaiting(groups);
+  const waiting = heroWaiting(state.status, groups); // (a button once a check answered: the headline says so then)
   const hero: HeroInput = {
     mood: heroMood(state, overall, groups),
     headline: headlineText(state, counts, groups.some((g) => !!g.host)),

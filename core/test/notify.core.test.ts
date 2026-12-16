@@ -374,14 +374,79 @@ test("a window's own agents: notified there though another window leads; Claude'
   assert.deepEqual(two.fake.recorded.messages.map((m) => m.text), ["fix it failed — "], "its own agent's chat, not Claude's");
   assert.deepEqual(three.fake.recorded.messages, [], "no agents of its own: nothing, another window leads");
   assert.equal(sounds.length, 1, "its notice's sound");
-  // You're away: the leading window holds finished chats back for its away digest, the only one shown as a
-  // notification, which doesn't list this window's agents: they're told here at once, so each is told once
+  // You're away: the leading window holds Claude's finished chats back for its away digest, the only one shown as a
+  // notification, which doesn't list this window's agents (it doesn't see them): they're told here at once, so each is
+  // told once
   two.notifier.handle(changes, { holdDone: true });
-  one.notifier.handle(changes, { holdDone: true });
+  one.notifier.handle({ ...changes, notices: changes.notices.slice(0, 1) }, { holdDone: true });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(two.fake.recorded.messages.map((m) => m.text), ["fix it failed — ", "fix it failed — "], "not held back");
   assert.deepEqual([one.fake.recorded.messages, sounds.length], [[], 2], "the leading window: held for its digest, no sound");
   for (const w of [one, two, three]) w.notifier.dispose();
+});
+
+// Another agent's chat finished while you're away: told at once, by the window that tells of it, never held for an
+// away digest, which the window that leads as you come back shows (another, maybe, that doesn't list it). Leading or
+// not; Claude's finished chats are held as before
+test("an agent's finished chat isn't held for the away digest, in the leading window too; Claude's are", async () => {
+  const [one] = windowsOfOneProcess("s1");
+  const sounds: string[] = [];
+  (one.notifier as unknown as { backend: unknown }).backend = { sound: (file: string) => sounds.push(file) };
+  one.fake.setFocused(true);
+  one.notifier.ownAgents = true;
+  const s = demoState(Date.now()).status!.groups[0].sessions[0];
+  const agent = { ...s, key: "acp:gemini/c1", name: "fix it", entrypoint: "acp" } as Session;
+  one.notifier.handle({ notices: [{ key: s.key, kind: "done", title: `${s.name} finished`, body: "", session: s },
+                                  { key: agent.key, kind: "done", title: "fix it finished", body: "", session: agent }],
+                        petEvents: [], sound: "done", finished: [] }, { holdDone: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(one.fake.recorded.messages.map((m) => m.text), ["fix it finished — "], "the agent's told at once, Claude's held");
+  assert.equal(sounds.length, 1, "with its sound");
+  one.notifier.dispose();
+});
+
+// The core's agents' chats (its host, shared by its windows) while the lead is a window of another process (VS Code's
+// on its own core, which doesn't list them): told by one window of the core, the app's where it's there, else the one
+// focused last; Claude's by the leading window alone. The lead in the core: its leading window tells them, as Claude's
+test("the core's agents are told by one of its windows while another process's window leads", async () => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
+  caches.push(cache);
+  const lead = path.join(cache, "talpy-den", "vscode-notify.json");
+  const window = (sessionId: string, client: "vscode" | "app" = "vscode") => {
+    const fake = new FakeHost({ client });
+    fake.environment.sessionId = sessionId;
+    fake.environment.variables.XDG_CACHE_HOME = cache;
+    const notifier = new Notifier(fake, { sound() {} } as never, () => undefined);
+    notifier.agents = () => undefined; // (the core's agents' host, shared: ownAgents stays false)
+    return { fake, notifier };
+  };
+  const [one, two] = [window("s1"), window("s2")];
+  const s = demoState(Date.now()).status!.groups[0].sessions[0];
+  const agent = { ...s, key: "acp:gemini/c1", name: "fix it", entrypoint: "acp" } as Session;
+  const changes = { notices: [{ key: s.key, kind: "done" as const, title: `${s.name} finished`, body: "", session: s },
+                              { key: agent.key, kind: "done" as const, title: "fix it finished", body: "", session: agent }],
+                    petEvents: [], sound: "done" as const, finished: [] };
+  const told = async (...ws: { fake: FakeHost; notifier: Notifier }[]) => {
+    for (const w of ws) w.fake.recorded.messages.length = 0;
+    for (const w of ws) w.notifier.handle(changes);
+    await new Promise((r) => setTimeout(r, 10));
+    return ws.map((w) => w.fake.recorded.messages.map((m) => m.text));
+  };
+  // two was focused last; then a window of another process took the lead (focused there)
+  one.fake.setFocused(true);
+  one.fake.setFocused(false);
+  two.fake.setFocused(true);
+  two.fake.setFocused(false);
+  claimAs(lead, { pid: process.ppid, session: "own-window", client: "vscode", focused: true, at: Date.now() });
+  assert.deepEqual(await told(one, two), [[], ["fix it finished — "]], "the core's agents by the one focused last; Claude's by the other process");
+  // the app's session is there: it tells them (on the desktop, as its notifications go)
+  const app = window("app-window", "app");
+  claimAs(lead, { pid: process.ppid, session: "own-window", client: "vscode", focused: true, at: Date.now() });
+  assert.deepEqual(await told(one, two, app), [[], [], ["fix it finished — "]], "the app's");
+  // a window of the core leads: it tells them, with Claude's
+  one.fake.setFocused(true);
+  assert.deepEqual(await told(one, two, app), [[`${s.name} finished — `, "fix it finished — "], [], []], "the leading window, everything");
+  for (const w of [one, two, app]) w.notifier.dispose();
 });
 
 // The app and VS Code share one lead: the lead file says which kind of window leads and whether it's
@@ -866,6 +931,10 @@ test("a waiting notification is closed once its chat stops waiting", async () =>
     notifier.settle(waitingNow());
     assert.deepEqual(fake.withdrawn, ["fix-auth"], "once");
     assert.equal(asked, 2, "nothing waiting shown: the rows aren't asked for");
+    // (another agent's chat's: marked so, the app closes it as it quits, AppHost)
+    notifier.handle(noticed({ ...waiting("agent"), session: chatOf({ state: "waiting", name: "agent", entrypoint: "acp" }) }));
+    assert.ok(await waitFor(() => fake.notices.length === 5));
+    assert.deepEqual(fake.notices.map((n) => n.agent ?? false), [false, false, false, false, true]);
   } finally {
     notifier.dispose();
   }

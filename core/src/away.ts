@@ -101,6 +101,8 @@ export class AwayTracker {
     if (this.sinceMs === null) return;
     for (const f of changes.finished) {
       if (f.quiet) continue; // (Notify me off: not in the digest)
+      // (another agent's: told at once, never held for a digest, notify.ts handle: not told again here)
+      if (f.session.entrypoint === "acp") continue;
       const kind =
         f.stop || (f.session.reason === "failed" ? "failed" : f.session.reason === "stopped" ? "stopped" : "finished");
       this.happened.push({ at: f.at, id: f.id, kind, name: f.session.name });

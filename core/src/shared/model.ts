@@ -981,6 +981,12 @@ export function firstWaiting(groups: Group[]): { session: Session; group: Group 
   return null;
 }
 
+// The chat the hero's headline is a button to: the one that waits longest, once a check answered (checkAnswered: the
+// headline says so then; this computer's agents' chats alone while its check failed or is looking: none)
+export function heroWaiting(status: Status | null | undefined, groups: Group[]): { session: Session; group: Group } | null {
+  return checkAnswered(status, groups) ? firstWaiting(groups) : null;
+}
+
 export function reasonText(reason: string): string {
   switch (reason) {
     case "permission":

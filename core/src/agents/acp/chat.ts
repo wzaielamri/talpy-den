@@ -71,6 +71,7 @@ export interface AcpChatState {
   title: string | null;
   state: TurnState;
   stoppedWhy: string | null;
+  ended: acp.StopReason | "error" | null; // how its last turn ended (turnEnded; null: one at work, none yet, or an ask of no turn since)
   entries: AcpEntry[];
   tools: Map<string, AcpToolCall>;
   droppedTools: Set<string>; // the steps whose entries were dropped (the newest MAX_ENTRIES): their updates are ignored
@@ -117,6 +118,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     title: null,
     state: "starting",
     stoppedWhy: null,
+    ended: null,
     entries: [],
     tools: new Map(),
     droppedTools: new Set(),
@@ -187,14 +189,16 @@ export function turnStarted(s: AcpChatState, text: string, now: number): void {
   push(s, { kind: "you", id: nextId(), text: cut(text), at: now });
   s.state = "working";
   s.stoppedWhy = null;
+  s.ended = null;
   s.lastAt = now;
 }
 
-/** The prompt's answer: its stop reason as a note ("error": the request failed, message says why; end_turn: none),
- * and the chat idle again (a chat stopped or closed meanwhile stays so) */
+/** The prompt's answer: its stop reason as a note ("error": the request failed, message says why; end_turn: none), kept
+ * (ended), and the chat idle again (a chat stopped or closed meanwhile stays so) */
 export function turnEnded(s: AcpChatState, stop: acp.StopReason | "error", message: string | null, now: number): void {
   const note = stop === "error" ? { text: message || TURN_FAILED, error: true } : STOP_NOTES[stop];
   if (note) addNote(s, note.text, note.error, now);
+  s.ended = stop;
   if (s.state !== "stopped" && s.state !== "closed") s.state = "idle";
   s.lastAt = now;
 }

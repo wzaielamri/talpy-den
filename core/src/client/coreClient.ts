@@ -41,7 +41,7 @@ import { hear } from "../remote/methods";
 import { RemoteSession } from "../remote/remoteSession";
 import { serveHost } from "../remote/serveHost";
 import { servePorts } from "../remote/servePorts";
-import type { Session, SessionCall, SessionPorts, StartedSession } from "../session";
+import type { AgentsBusy, Session, SessionCall, SessionPorts, StartedSession } from "../session";
 
 export const CONNECT_TIMEOUT_MS = 3000; // the most the window waits for the core's welcome
 export const LOST_AGAIN_MS = 60000; // lost again this soon after the first loss: the window's own core for good
@@ -266,7 +266,7 @@ export function keepSession(options: KeepOptions): KeptSession {
   return new Kept(options);
 }
 
-const NONE: Session = { run: async () => undefined, dispose: () => undefined };
+const NONE: Session = { run: async () => undefined, agentsBusy: async () => ({ working: 0, waiting: 0 }), dispose: () => undefined };
 
 class Kept implements KeptSession {
   private current: Promise<Session>;
@@ -297,6 +297,13 @@ class Kept implements KeptSession {
   // Once there's a session: run by it
   async run(call: SessionCall): Promise<void> {
     return (await this.session())?.run(call);
+  }
+
+  // The agents' chats at work, as the session there now counts them; none while there's none (a connect, a reconnect:
+  // the app's Quit doesn't wait for one)
+  async agentsBusy(): Promise<AgentsBusy> {
+    const session = this.disposed ? undefined : (this.link?.session ?? this.own);
+    return session ? session.agentsBusy() : { working: 0, waiting: 0 };
   }
 
   async retry(): Promise<void> {

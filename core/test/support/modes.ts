@@ -258,6 +258,7 @@ function connectedWorld(fake: FakeHost, fakes: FakePorts): SessionWorld {
       parts.push(served, remote);
       return {
         run: (call) => remote.run(call),
+        agentsBusy: () => remote.agentsBusy(),
         dispose: () => {
           remote.dispose();
           served.dispose();

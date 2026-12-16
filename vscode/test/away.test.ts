@@ -80,6 +80,17 @@ test("chats the network or a too old Claude Code stopped are said so", () => {
   assert.deepEqual(away.back(NOW + 10 * MIN, 0, g, 5 * MIN)!.lines, ["Network blocked: parser", "Needs a Claude update: deploy"]);
 });
 
+// Another agent's chat that finished is told at once, never held (core/src/notify.ts): no digest lists it again
+test("another agent's finished chat isn't in the digest: it was told at once", () => {
+  const away = new AwayTracker();
+  away.leave(NOW);
+  const g = groups([{ state: "idle" }]);
+  const ended = (name: string, i: number, entrypoint?: string) => ({ id: `c${i}`, session: { ...g[0].sessions[0], name, ...(entrypoint ? { entrypoint } : {}) },
+                                                                    took: MIN, at: NOW + MIN, stop: "" as const });
+  away.note({ finished: [ended("parser", 0), ended("fix it", 1, "acp")] }, [], NOW);
+  assert.deepEqual(away.back(NOW + 10 * MIN, 0, g, 5 * MIN)!.lines, ["Finished: parser"]);
+});
+
 test("long lists are cut short", () => {
   const away = new AwayTracker();
   away.leave(NOW);

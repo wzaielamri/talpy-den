@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as os from "node:os";
 import { test } from "node:test";
 import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
-import { applyUpdate, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { applyUpdate, newChatState, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AgentOffers } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
@@ -260,6 +260,29 @@ test("an agent's chat in the tracker: a reopen or a failed open raises nothing; 
   track(NOW + 120_000, chatOf({ sessionId: "d", build: (st) => (turnStarted(st, "go", NOW + 100_000), (st.state = "waiting")), asks: [ask], at: OLD }));
   const gone = track(NOW + 160_000, chatOf({ sessionId: "d", build: (st) => (turnStarted(st, "go", NOW + 100_000), stoppedAt(NOW + 160_000)(st)), at: OLD }));
   assert.deepEqual(gone.notices.map((n) => [n.kind, n.title]), [["done", "go failed"]]);
+});
+
+// A turn that ends while its ask is still open goes from waiting to idle, as a window that makes its rows again after
+// the change sees it: told as the turn's end, once (finished, failed, was stopped); an ask of no turn answered goes
+// from waiting to idle too, and is no turn's end: nothing told
+test("an agent's turn that ends with its ask open is told once, as it ended; an ask of no turn answered, nothing", () => {
+  const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0 };
+  const asking = (st: AcpChatState) => (turnStarted(st, "fix it", NOW), (st.state = "waiting"));
+  for (const [end, title] of [["end_turn", "fix it finished"], ["error", "fix it failed"], ["cancelled", "fix it was stopped"]] as const) {
+    const t = new TransitionTracker();
+    const track = (at: number, c: AcpChatView) => t.track("acp:", acpGroups([c], [], new Map(), "", at), at, undefined, OPTS);
+    track(NOW, chatOf({ sessionId: "e", build: (st) => turnStarted(st, "fix it", NOW) }));
+    track(NOW + 1000, chatOf({ sessionId: "e", build: asking, asks: [askOf()] }));
+    const ended = track(NOW + 2000, chatOf({ sessionId: "e", build: (st) => (asking(st), turnEnded(st, end, end === "error" ? "The model is overloaded" : null, NOW + 2000)) }));
+    assert.deepEqual(ended.notices.map((n) => n.title), [title], end);
+    assert.equal(track(NOW + 3000, chatOf({ sessionId: "e", build: (st) => (asking(st), turnEnded(st, end, null, NOW + 2000)) })).notices.length, 0, `${end}: once`);
+  }
+  const t = new TransitionTracker();
+  const track = (at: number, c: AcpChatView) => t.track("acp:", acpGroups([c], [], new Map(), "", at), at, undefined, OPTS);
+  const idle = (st: AcpChatState) => (turnStarted(st, "fix it", NOW), turnEnded(st, "error", "The model is overloaded", NOW), (st.ended = null)); // (an ask of no turn since)
+  track(NOW, chatOf({ sessionId: "f", build: idle }));
+  assert.equal(track(NOW + 1000, chatOf({ sessionId: "f", build: (st) => (idle(st), (st.state = "waiting")), asks: [askOf()] })).notices.length, 1, "the ask");
+  assert.deepEqual(track(NOW + 2000, chatOf({ sessionId: "f", build: idle })).notices, [], "answered: no turn ended");
 });
 
 // An agent can ask twice about one step (its tool call): each ask is its own (by its id), told as it comes

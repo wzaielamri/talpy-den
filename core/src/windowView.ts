@@ -48,7 +48,10 @@ export function statusBarView(state: ViewState, account: AccountShown | null, sh
     const own = !account || usage.group.id === account.group?.id;
     tail = own ? `${tail} ${pct}`.trim() : `${tail} · ${usage.group.name} ${pct}`;
   }
-  const lines = !hereChecked(state.status) && state.errorText ? [state.errorText] : tooltipLines(groups, counts, state.hosts);
+  // (this computer's status unavailable: why, then, while the icon counts chats (another agent's, an SSH host's), what
+  // it counts)
+  const lines = hereChecked(state.status) || !state.errorText ? tooltipLines(groups, counts, state.hosts)
+              : count ? [state.errorText, ...tooltipLines(groups, counts, state.hosts)] : [state.errorText];
   return {
     overall,
     count,

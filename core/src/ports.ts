@@ -264,6 +264,9 @@ export interface WindowView {
   emptyChat: EmptyChatView;
   chats: TrayChat[]; // the tray's chats: those that need you, then those at work, ten at most
   menu: TrayMenuView; // the rest of the tray's menu (VS Code's window has no such menu: it reads none of it)
+  // A coding agent's chat at work (working, or waiting for you: session.ts agentsBusy), set only then: the app's Quit
+  // asks the core how many and asks you first; without it, Quit asks nothing of the core
+  agentsAtWork?: true;
 }
 
 // The window itself (VS Code: vscodeWindow.ts VsCodeWindow)

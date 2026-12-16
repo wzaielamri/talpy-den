@@ -11,8 +11,11 @@
 //   could come back only by starting the app again, and nothing would quit the app.
 // Started with --hidden (the autostart entry's, firstStart.ts autostartEntry): no window while there's a tray (the app
 // is in it); with none, the dashboard shows as at a plain start: an app with no window and no icon would run unseen.
+// Quit (the tray's, the command menu's) while coding agents' chats work or wait for you asks first (quitWithAgents).
 
+import type { HostServices } from "../host";
 import { trayShown } from "../platform/linux/trayWatch";
+import type { AgentsBusy } from "../session";
 
 export type DashboardClose = "hide" | "close";
 export type LastWindowClose = "stay" | "quit";
@@ -30,4 +33,63 @@ export async function lastWindowCloses(env: Readonly<NodeJS.ProcessEnv>, gdbus =
 // doesn't ask the bus
 export async function startsHidden(argv: readonly string[], env: Readonly<NodeJS.ProcessEnv>, gdbus = "gdbus"): Promise<boolean> {
   return argv.includes("--hidden") && (await trayShown(env, gdbus));
+}
+
+// Quit's question's buttons (the app's modal box draws Cancel too)
+export const KEEP_RUNNING = "Keep Running";
+export const STOP_AND_QUIT = "Stop and Quit";
+// How long Quit waits for the core at most: for its count (no answer: Quit as before), and for Stop and Quit's stop
+export const QUIT_WAIT_MS = 2000;
+
+// (what p gives, or undefined once ms passed, or as it fails)
+async function within<T>(p: Promise<T> | T | undefined, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([Promise.resolve(p).catch(() => undefined), new Promise<undefined>((done) => (timer = setTimeout(() => done(undefined), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// "2 agent chats are working. Stop them, or keep them running in the background?"
+export function agentsQuestion({ working, waiting }: AgentsBusy): string {
+  const chats = (n: number) => `${n} agent chat${n === 1 ? "" : "s"}`;
+  const is = (n: number) => (n === 1 ? "is" : "are");
+  const said = !waiting ? `${chats(working)} ${is(working)} working.`
+             : !working ? `${chats(waiting)} ${is(waiting)} waiting for you.`
+             : `${chats(working)} ${is(working)} working and ${waiting} ${is(waiting)} waiting for you.`;
+  const them = working + waiting === 1 ? "it" : "them";
+  return `${said} Stop ${them}, or keep ${them} running in the background?`;
+}
+
+// Quit, asking first while coding agents' chats are at work (atWork: the window's view says so, WindowView.agentsAtWork;
+// none, Quit asks nothing of the core). busy: the core's count of them (QUIT_WAIT_MS at most; none, or no answer: Quit
+// as before). Asked in the app's modal box: Keep Running (the default) quits the app alone, the core keeps the chats
+// and tells of them through the desktop's notifications; Stop and Quit stops each one first (stop: the session's
+// stopAgents), then quits; Cancel, or the box closed, does nothing. One question at a time: a Quit while it's open does
+// nothing
+export function quitWithAgents(o: {
+  host: Pick<HostServices, "message">;
+  atWork: () => boolean;
+  busy: () => Promise<AgentsBusy | undefined> | undefined;
+  stop: () => Promise<void> | undefined;
+  quit: () => void;
+  waitMs?: number;
+}): () => Promise<void> {
+  let asking = false;
+  return async () => {
+    if (asking) return;
+    if (!o.atWork()) return o.quit();
+    asking = true;
+    try {
+      const waitMs = o.waitMs ?? QUIT_WAIT_MS;
+      const busy = await within(o.busy(), waitMs);
+      if (!busy || busy.working + busy.waiting <= 0) return o.quit();
+      const choice = await o.host.message("warning", agentsQuestion(busy), { modal: true }, KEEP_RUNNING, STOP_AND_QUIT);
+      if (choice === STOP_AND_QUIT) await within(o.stop(), waitMs);
+      if (choice === KEEP_RUNNING || choice === STOP_AND_QUIT) o.quit();
+    } finally {
+      asking = false;
+    }
+  };
 }

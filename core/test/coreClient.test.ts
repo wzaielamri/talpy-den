@@ -20,7 +20,7 @@ import { Emitter } from "../src/events";
 import { Connection } from "../src/protocol/connection";
 import { type ClientKind, coreHello, welcome } from "../src/protocol/hello";
 import { BUILD } from "../src/protocol/version";
-import type { SessionCall, SessionEnd, StartedSession } from "../src/session";
+import type { AgentsBusy, SessionCall, SessionEnd, StartedSession } from "../src/session";
 import type { HostMessage, RecentChat } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { coreEnv, coreTestEnvironment, newRuntime, skip, startCore } from "./support/coreProcess";
@@ -56,11 +56,13 @@ function options(w: Win, runtime: string, more: { timeoutMs?: number } = {}) {
   };
 }
 
-// The window's own session as keepSession is given it: what it ran, and how it ended (none yet: undefined)
-function recording(): StartedSession & { runs: SessionCall[]; ended: SessionEnd | undefined } {
+// The window's own session as keepSession is given it: what it ran, and how it ended (none yet: undefined); busy: what
+// it says of the agents' chats at work
+function recording(): StartedSession & { runs: SessionCall[]; ended: SessionEnd | undefined; busy: AgentsBusy } {
   const s = {
-    runs: [] as SessionCall[], ended: undefined as SessionEnd | undefined,
+    runs: [] as SessionCall[], ended: undefined as SessionEnd | undefined, busy: { working: 0, waiting: 0 },
     run: async (call: SessionCall) => void s.runs.push(call),
+    agentsBusy: async () => s.busy,
     dispose: async (end: SessionEnd = "window closed") => void (s.ended ??= end),
   };
   return s;
@@ -130,6 +132,8 @@ test("keepSession: in-process when no core, connected when one comes back on a d
   assert.deepEqual([owns, alone.connected], [1, false], "started at once");
   await alone.run({ call: "refresh" });
   assert.equal(own.runs.length, 1);
+  own.busy = { working: 1, waiting: 2 };
+  assert.deepEqual(await alone.agentsBusy(), { working: 1, waiting: 2 }, "the agents' chats at work: its session's");
   // a core: connected; it goes, the window connects again to the core that comes back (activate.py starts it 1 s on)
   const runtime = newRuntime();
   const core = await realCore(t, runtime);
@@ -142,6 +146,7 @@ test("keepSession: in-process when no core, connected when one comes back on a d
   kept.onDidChange(() => void told.push(kept.connected));
   await kept.run({ call: "toggleDemo" });
   assert.ok(kept.connected, w.log.join("\n"));
+  assert.deepEqual(await kept.agentsBusy(), { working: 0, waiting: 0 }, "the core's session's: no agent used");
   assert.ok(await until(() => w.fake.recorded.messages.some((m) => m.text === "Talpy Den shows made-up demo chats now."), 20000), "run by the core's session");
   const first = core.kill("SIGKILL");
   assert.ok(await until(() => w.log.filter((l) => l === CONNECTED).length === 2, 30000), w.log.join("\n"));

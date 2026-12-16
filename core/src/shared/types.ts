@@ -345,6 +345,9 @@ export interface Session {
   stats?: ChatStats | null;
   plan?: ChatPlan | null; // the plan it made
   stopped?: Stop | null; // a usage limit (or an expired login) stopped it
+  // another agent's chat (agents/acp/status.ts) whose last turn ended, nothing since: one that waited and goes idle so
+  // ended its turn (told as its end, transitions.ts), never an ask of no turn answered
+  turnEnd?: true;
   // other chats with a process that changed some of the same files
   overlaps?: Overlap[] | null;
   // --remote: shell commands, run on the machine the session is on

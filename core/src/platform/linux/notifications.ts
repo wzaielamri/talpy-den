@@ -19,7 +19,10 @@
 //   (Plasma replaces one in its history there, with no popup: a chat's next notification would go unseen). One still on
 //   its way when a newer one of its key (or close) came is closed as soon as Notify gives its id. The signals of an id
 //   replaced or closed so are the older one's, ignored till a Notify gives that id again.
-// - close(key): the notification of key closed (CloseNotification), its answer null.
+// - close(key): the notification of key closed (CloseNotification), its answer null. As the app quits, or as these
+//   notifications end right after (dispose ends every gdbus call of theirs still on its way: the core's agentNotices.ts
+//   as a window comes) (atExit), through a gdbus of its own that neither ends (detached), so the close still reaches
+//   the server.
 // - KDE's reply field (Notice.reply): where the server says it has inline-reply (GetCapabilities, asked once it's
 //   first wanted, and again only after a call that failed), the notification has an inline-reply action ("Reply") with
 //   the field's placeholder and its button's text and icon as hints, in place of the action it stands in for (instead);
@@ -48,6 +51,7 @@
 // - Only lifecycle notes are logged, never a notification's words, a reply's, or what gdbus printed.
 
 import type { Disposable } from "../../events";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -70,11 +74,12 @@ export interface Notice {
 // replaced, or expired from the history), or "unshown" (no notification server, no gdbus, or the call failed)
 export type NoticeShown = number | null | "unshown" | { reply: string };
 
-// close: the notification of a key closed, if one is open (its answer null); inlineReply: whether the server has KDE's
-// reply field
+// close: the notification of a key closed, if one is open (its answer null; atExit: the process, or these notifications,
+// end next: see the top);
+// inlineReply: whether the server has KDE's reply field
 export interface Notices extends Disposable {
   show(n: Notice): Promise<NoticeShown>;
-  close(key: string): void;
+  close(key: string, atExit?: boolean): void;
   inlineReply(): Promise<boolean>;
 }
 
@@ -327,7 +332,7 @@ export class DesktopNotifications implements Notices {
     });
   }
 
-  close(key: string): void {
+  close(key: string, atExit = false): void {
     const last = this.keyed.get(key);
     if (!last) return;
     this.keyed.delete(key);
@@ -335,7 +340,7 @@ export class DesktopNotifications implements Notices {
       last.dropped = true; // (closed as its id comes)
       return;
     }
-    this.closeId(last.id!);
+    this.closeId(last.id!, atExit);
     last.open.answer(null);
   }
 
@@ -380,9 +385,19 @@ export class DesktopNotifications implements Notices {
   }
 
   // CloseNotification for id, its signals the closed one's from now on
-  private closeId(id: number): void {
+  private closeId(id: number, atExit = false): void {
     this.void(id);
     if (this.disposed) return;
+    if (atExit) {
+      try {
+        const child = spawn(this.gdbus, [...METHOD("CloseNotification"), `uint32 ${id}`], { env: helperEnv(this.env), stdio: "ignore", detached: true });
+        child.on("error", () => undefined); // (no gdbus: nothing was shown through it)
+        child.unref();
+      } catch {
+        // (nothing more to do)
+      }
+      return;
+    }
     const abort = new AbortController();
     this.aborts.add(abort);
     void runProcess(this.gdbus, [...METHOD("CloseNotification"), `uint32 ${id}`], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal })

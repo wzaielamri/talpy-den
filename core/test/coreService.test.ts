@@ -24,7 +24,11 @@ import { serveHost } from "../src/remote/serveHost";
 import { servePorts } from "../src/remote/servePorts";
 import { acpId } from "../src/agents";
 import { HERE } from "../src/agents/acp/machine";
-import { CoreService, HELD_WAIT_MS, stopService } from "../src/service/core";
+import { quitWithAgents, STOP_AND_QUIT } from "../src/app/trayHost";
+import type { Notice, Notices, NoticeShown } from "../src/platform/linux/notifications";
+import { TAKEOVER_MS } from "../src/service/agentNotices";
+import { type CoreOptions, CoreService, HELD_WAIT_MS, stopService } from "../src/service/core";
+import { startSession } from "../src/session";
 import { demoState } from "../src/shared/demo";
 import { HOLD_MS } from "../src/shared/pane";
 import { FakeHost } from "./fakeHost";
@@ -37,7 +41,7 @@ const SECRET = "the reply held a moment, word for word";
 // A core of the test's own: its socket in a private folder, its backend the stubs (chat: the row the status
 // lists; pane.py notes each call, a line of JSON each, and answers --send "sent in the background", or hangs a
 // while once told to), its journal kept. Stopped (and its server closed) when the test is done
-async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs?: number) {
+async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs?: number, notices?: () => Notices, start?: CoreOptions["start"]) {
   const dir = fs.mkdtempSync(path.join(environment.root, "core-service-"));
   const run = path.join(dir, "run");
   fs.mkdirSync(path.join(run, "talpy-den"), { recursive: true, mode: 0o700 });
@@ -73,7 +77,7 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs
   ].join("\n") + "\n");
   const journal: string[] = [];
   const locked = new Emitter<boolean>();
-  const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event }, idleGraceMs });
+  const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event }, idleGraceMs, notices, start });
   const socket = path.join(run, "talpy-den", "core.sock");
   const server = net.createServer((s) => core.accept(s));
   server.listen(socket);
@@ -106,8 +110,9 @@ function panePids(code: string): number[] {
 
 // A window connected to the core at socket as VS Code's connects (serveHost and servePorts first, the hello from
 // their snapshots, start() on the welcome), its dashboard page open and ready; closing: why the core said it closed
-async function windowOn(socket: string) {
+async function windowOn(socket: string, values: Record<string, unknown> = {}) {
   const fake = new FakeHost();
+  for (const [key, value] of Object.entries(values)) fake.values.set(key, value);
   const fakes: FakePorts = fakePorts();
   fakes.pages.open({ ready: true });
   const s = net.connect({ path: socket });
@@ -285,7 +290,7 @@ test("no window: an agent at work keeps the agents' host till it's done, then it
   assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
   await sleep(500); // (well past the grace)
   assert.equal(c.core.agentHost, agents, "kept while the agent works");
-  assert.ok(c.journal.includes("No window: the coding agents stay while one works, waits or has a message queued"), c.journal.join("\n"));
+  assert.ok(c.journal.includes("No window: the coding agents stay while a chat starts, works, waits for you or has a message about to go"), c.journal.join("\n"));
   assert.doesNotThrow(() => process.kill(pid(), 0), "its process runs");
   await agents.cancel(r.key);
   assert.ok(await until(() => c.core.agentHost === undefined), "ended once it was done");
@@ -298,4 +303,214 @@ test("no window: an agent at work keeps the agents' host till it's done, then it
     }
   }), "its process ended");
   assert.ok(!c.journal.join("\n").includes("PROMPT-WORDS"), "nothing said in the chat in the journal");
+});
+
+// No window (the app quit with Keep Running): the core tells of its agents' chats on the desktop itself, as a window's
+// notifier would, with the last window's settings: a chat that waits as the window leaves, taken over a moment later
+// (told again here, once, its buttons answering: the window's toast is gone with it; a window back within the moment,
+// VS Code's reloading, and nothing is shown); a permission ask after, with the agent's choices; each answered from its
+// notification and withdrawn once answered; the turn's end. A window coming ends it
+test("no window: the core tells of its agents' chats on the desktop, a permission answered there", { timeout: 60000 }, async (t) => {
+  const shown: { n: Notice; answer: (a: NoticeShown) => void }[] = [];
+  const closed: string[] = [];
+  let ended = 0;
+  const notices: Notices = {
+    show: (n) => new Promise((answer) => void shown.push({ n, answer })),
+    close: (key) => void closed.push(key),
+    inlineReply: async () => false,
+    dispose: () => void ended++,
+  };
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => notices);
+  const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  const options = [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" },
+                   { optionId: "always", name: "Always allow", kind: "allow_always" }];
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ ask: { toolCallId: "t1", options } }, { ask: { toolCallId: "t2", options } }, { say: "Done." }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  void agents.send(r.key, "PROMPT-WORDS");
+  assert.ok(await until(() => agents.chat(r.key)?.asks.length === 1), "it asks");
+  w.close();
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  const reloaded = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  await sleep(TAKEOVER_MS + 500);
+  assert.deepEqual([shown.length, ended], [0, 1], "a window back within the moment: nothing shown");
+  reloaded.close();
+  assert.ok(await until(() => c.journal.filter((l) => / left: 0 open$/.test(l)).length === 2), c.journal.join("\n"));
+  assert.ok(await until(() => shown.length === 1), "the ask that waited as the window left, taken over");
+  const taken = shown[0].n;
+  assert.deepEqual([taken.actions, taken.expireMs > 0, typeof taken.key], [["Allow", "Deny", "Always allow"], true, "string"], "the agent's own choices");
+  await sleep(100);
+  assert.deepEqual([shown.length, closed], [1, []], "once, and open while it waits");
+  shown[0].answer(0); // (Allow, from the notification: through the agents' host)
+  assert.ok(await until(() => shown.length === 2), "its next ask told");
+  const ask = shown[1].n;
+  assert.deepEqual([ask.actions, ask.key, closed], [["Allow", "Deny", "Always allow"], taken.key, [taken.key]], "the one answered withdrawn");
+  shown[1].answer(0);
+  assert.ok(await until(() => shown.length === 3), "its turn's end told");
+  assert.deepEqual([shown[2].n.actions, closed], [[], [taken.key, ask.key]], "the ask's notification withdrawn once answered");
+  assert.ok(await until(() => c.core.agentHost === undefined), "the host ended once it was done");
+  assert.deepEqual(shown.map((s) => s.n.summary), ["PROMPT-WORDS asks for a permission", "PROMPT-WORDS asks for a permission", "PROMPT-WORDS finished"],
+                   "the window's words (the chat named by its prompt)");
+  assert.ok(!c.journal.join("\n").includes("PROMPT-WORDS"), "nothing said in the chat in the journal");
+  await windowOn(c.socket);
+  assert.ok(await until(() => ended === 2), "a window came: the core no longer tells");
+});
+
+// The last window leaves with no agent at work: nothing to tell of, so the core starts nothing for it (no desktop
+// notifications made)
+test("no window, no agent at work: the core starts nothing to tell of its agents' chats", { timeout: 60000 }, async (t) => {
+  let made = 0;
+  const notices: Notices = { show: async () => null, close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 60000, () => (made++, notices));
+  const w = await windowOn(c.socket);
+  assert.ok(c.core.agentsOf(), "the agents' host, none at work");
+  w.close();
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  await sleep(200);
+  assert.equal(made, 0);
+});
+
+// No agent at work as the last window leaves, then one asks for a permission with no turn of its own (an agent may): the
+// core tells of it from then on (once: its desktop notifications made once), the ask answered from its notification
+test("no window, an agent's ask after it left: the core tells of it from then on, answered there", { timeout: 60000 }, async (t) => {
+  const shown: { n: Notice; answer: (a: NoticeShown) => void }[] = [];
+  let made = 0;
+  const notices: Notices = { show: (n) => new Promise((answer) => void shown.push({ n, answer })), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 60000, () => (made++, notices));
+  const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  const ask = path.join(c.dir, "ask");
+  const options = [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" }];
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ askWhen: { file: ask, toolCallId: "t1", options } }, { say: "Done." }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await agents.send(r.key, "PROMPT-WORDS");
+  assert.ok(await until(() => agents.chat(r.key)?.state.state === "idle" && !agents.busy()), "its turn over");
+  w.close();
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  await sleep(100);
+  assert.equal(made, 0, "none at work: nothing started");
+  fs.writeFileSync(ask, "");
+  assert.ok(await until(() => shown.length === 1), "the ask told");
+  assert.deepEqual([shown[0].n.summary, shown[0].n.actions, made], ["PROMPT-WORDS asks for a permission", ["Allow", "Deny"], 1]);
+  shown[0].answer(0);
+  assert.ok(await until(() => fs.readFileSync(record, "utf8").includes('"answered"')), "answered from its notification");
+  assert.ok(fs.readFileSync(record, "utf8").includes('"optionId":"yes"'));
+  await sleep(100);
+  assert.equal(made, 1, "once");
+});
+
+// No window, an agent at work, so the core tells of its chats; then a window whose session doesn't start (it throws, or
+// its connection closes as it starts): the core tells of them again, as no window does
+test("a window whose session doesn't start: the core still tells of its agents' chats", { timeout: 60000 }, async (t) => {
+  let made = 0;
+  let ended = 0;
+  const notices: Notices = { show: async () => null, close: () => undefined, inlineReply: async () => false, dispose: () => void ended++ };
+  let fails: "" | "throws" | "closes" = "";
+  const start: CoreOptions["start"] = (host, ports, options) => {
+    if (fails === "throws") throw new Error("a session that doesn't start");
+    if (fails === "closes") ports.window.show({ big: "x".repeat(MAX_FRAME + 1) } as never); // (an event that can't be sent: closed)
+    return startSession(host, ports, options);
+  };
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => (made++, notices), start);
+  const w = await windowOn(c.socket);
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ waitCancel: true }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await agents.send(r.key, "PROMPT-WORDS");
+  w.close();
+  assert.ok(await until(() => made === 1), "no window: the core tells");
+  fails = "throws";
+  await windowOn(c.socket).catch(() => undefined);
+  assert.ok(await until(() => c.journal.some((l) => /its session didn't start/.test(l))), c.journal.join("\n"));
+  assert.ok(await until(() => made === 2), "its session didn't start: the core tells again");
+  assert.equal(ended, 1);
+  fails = "closes";
+  await windowOn(c.socket).catch(() => undefined);
+  assert.ok(await until(() => made === 3), "closed as its session started: the core tells again");
+  assert.deepEqual([ended, c.core.sessions], [2, 0]);
+  await agents.cancel(r.key);
+});
+
+// Stop and Quit (the app's Quit, as main.ts asks it): the chat at work stopped (session/cancel), then the app quits
+// with the agent's answer still to come; the core tells of its chats from then on, and the turn's end, the agent's
+// cancelled, is told as stopped, never as finished
+test("Stop and Quit, the agent answering after the app quit: the core tells the turn was stopped, never that it finished", { timeout: 60000 }, async (t) => {
+  const shown: Notice[] = [];
+  let made = 0;
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => (made++, notices));
+  const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  const answer = path.join(c.dir, "answer");
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ untilCancel: true }, { untilFile: answer }, { stop: "cancelled" }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  void agents.send(r.key, "PROMPT-WORDS");
+  assert.ok(await until(() => w.fakes.window.shown.at(-1)?.agentsAtWork === true), "the window's view says one is at work");
+  const asked: string[] = [];
+  let quits = 0;
+  const quit = quitWithAgents({
+    host: { message: async <A extends string | { title: string }>(_level: unknown, text: string, _options?: unknown, ...actions: A[]) =>
+      (asked.push(text), actions.find((a) => a === STOP_AND_QUIT)) },
+    atWork: () => !!w.fakes.window.shown.at(-1)?.agentsAtWork,
+    busy: () => w.session.agentsBusy(),
+    stop: () => w.session.run({ call: "stopAgents" }),
+    quit: () => {
+      quits++;
+      w.close();
+    },
+  });
+  await quit();
+  assert.deepEqual([asked, quits], [["1 agent chat is working. Stop it, or keep it running in the background?"], 1]);
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  assert.ok(await until(() => fs.readFileSync(record, "utf8").includes('"session/cancel"')), "stopped");
+  assert.equal(agents.chat(r.key)?.state.state, "working", "its answer still to come");
+  assert.equal(made, 1, "the core tells of its chats");
+  fs.writeFileSync(answer, "");
+  assert.ok(await until(() => shown.length === 1), "the turn's end told");
+  await sleep(100);
+  assert.deepEqual(shown.map((n) => n.summary), ["PROMPT-WORDS was stopped"]);
 });

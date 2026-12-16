@@ -101,6 +101,7 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
     },
     onDidChange: kept.onDidChange,
     run: (call) => kept.run(call),
+    agentsBusy: () => kept.agentsBusy(),
     retry: () => kept.retry(),
     dispose(): void {
       kept.dispose();

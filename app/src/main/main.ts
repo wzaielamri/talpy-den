@@ -64,7 +64,7 @@ import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/fol
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
 import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
-import { dashboardCloses, lastWindowCloses, startsHidden } from "../../../core/src/app/trayHost";
+import { dashboardCloses, lastWindowCloses, quitWithAgents, startsHidden } from "../../../core/src/app/trayHost";
 import type { AppDesktop } from "../../../core/src/app/schema";
 import { SettingsFile, settingsPath } from "../../../core/src/app/settingsFile";
 import { StateFile, statePath } from "../../../core/src/app/stateFile";
@@ -223,9 +223,17 @@ if (!app.requestSingleInstanceLock()) {
     const editor = new DesktopEditor(host, backend);
     const snippet = path.join(codeDir, "..", "statusline-snippet.sh");
     let session: KeptSession | undefined; // (the tray's commands: once it's started)
-    // (what the tray and the pages' commands share: Open Settings, the app's; Quit, the session first; Set Up Usage
-    // Bars on the snippet the app carries)
+    // (what the tray and the pages' commands share: Open Settings, the app's; Quit, the session first, asking first
+    // while coding agents' chats work or wait for you (only then is the core asked how many: a Claude-only Quit asks it
+    // nothing); Set Up Usage Bars on the snippet the app carries)
     const quit = () => quitApp(session ?? { dispose: () => undefined });
+    const quitAsking = quitWithAgents({
+      host,
+      atWork: () => !!shellPort.view?.agentsAtWork,
+      busy: () => session?.agentsBusy(),
+      stop: () => session?.run({ call: "stopAgents" }),
+      quit,
+    });
     const openSettings = () => host.openSettings("");
     const usageBars = (remove: boolean) => setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings, { remove });
     // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…, one at a time; its
@@ -248,7 +256,8 @@ if (!app.requestSingleInstanceLock()) {
     const tray = new AppTray({
       pages: dashboard,
       run: fromTray,
-      quit,
+      quit: () => void quitAsking(),
+      lastQuit: quit,
       setUpUsageBars: () => void usageBars(false),
       openSettings: () => void host.fromTray({ id: "talpyDen.openSettings", label: "Open Settings" }, openSettings),
       watcher: trayWatch,
@@ -299,7 +308,7 @@ if (!app.requestSingleInstanceLock()) {
       setUpUsageBars: usageBars,
       setUpAgain: () => setUp(true),
       showDashboard: () => dashboard.show(),
-      quit,
+      quit: () => quitAsking(),
       switchView: () => host.switchView(),
       about: () => showAbout(host, {
         electron: process.versions.electron, chromium: process.versions.chrome, node: process.versions.node,

@@ -14,13 +14,13 @@ import { Actions } from "./actions";
 import { isAcp } from "./agents";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
 import { Backend } from "./agents/claudeCode/backend";
-import type { AcpHost } from "./agents/acp/host";
+import type { AcpChatView, AcpHost } from "./agents/acp/host";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
 import { Dashboard } from "./dashboard";
 import { CHAT_ID, chatProfileOf, DashboardPages } from "./dashboardPages";
 import { dictationModels } from "./dictation";
-import type { Disposable, Event } from "./events";
+import { type Disposable, Emitter, type Event } from "./events";
 import type { HostServices } from "./host";
 import { noLinks, Notifier } from "./notify";
 import { findJobRef, OpenWatch } from "./openRequests";
@@ -81,7 +81,8 @@ export interface SessionOptions {
 //   (its chatProfile) made the default as the account switch makes it (the widget's Default Account: accounts.py
 //   --default); setTalpyLevel, how lively Talpy is (the setting talpyLevel; also the … menu's Playful, Quiet and Still
 //   Talpy, in VS Code and the app);
-//   openUsagePage, claude.ai's usage page in the browser (as the app's Open Usage Page on claude.ai).
+//   openUsagePage, claude.ai's usage page in the browser (as the app's Open Usage Page on claude.ai);
+// - stopAgents: each coding agent's chat at work (agentsBusy's) stopped as its Stop stops it (Quit's Stop and Quit).
 export type SessionCall =
   | { call: "openChat"; chat: ChatRef } | { call: "nextChat"; needsYou?: boolean } | { call: "switchAccount" } | { call: "accounts" } | { call: "addAccount" }
   | { call: "chatKey"; key: string } | { call: "answerOldest"; decision: "allow" | "deny" }
@@ -92,10 +93,46 @@ export type SessionCall =
   | { call: "showHidden"; kind: HiddenKind } | { call: "play"; game?: GameName } | { call: "toggleDemo" }
   | { call: "answerPermissions" } | { call: "liveMode" } | { call: "dictationModels" } | { call: "suggestHiddenReplies" }
   | { call: "sendPlanFeedback"; file: string; slug: string }
-  | { call: "makeDefault"; profile: string } | { call: "setTalpyLevel"; level: TalpyLevel } | { call: "openUsagePage" };
+  | { call: "makeDefault"; profile: string } | { call: "setTalpyLevel"; level: TalpyLevel } | { call: "openUsagePage" }
+  | { call: "stopAgents" };
 
-// run: done once the call is (a call after dispose does nothing)
-export interface Session extends Disposable { run(call: SessionCall): Promise<void> }
+// The coding agents' chats at work (Quit's question, the app's: app/trayHost.ts quitWithAgents): working on a turn, and
+// waiting for you (a permission, a question)
+export interface AgentsBusy { working: number; waiting: number }
+
+// run: done once the call is (a call after dispose does nothing). agentsBusy: the coding agents' chats at work now, as
+// the core has them (none while no window used an agent: nothing is made for the asking; none after dispose)
+export interface Session extends Disposable {
+  run(call: SessionCall): Promise<void>;
+  agentsBusy(): Promise<AgentsBusy>;
+}
+
+// The chats at work of the agents' host (none: not made, or ended), counted, and each one stopped (AcpHost.cancel: a
+// waiting one's asks answered cancelled, then the turn's stop; one whose message is about to go, as it opens, handed
+// back to Talpy Chat's box, so no turn starts; the host and the other chats left as they are). One about to start a turn
+// counts as working: Quit asks then, not after a turn it didn't say of has begun
+function atWork(host: Pick<AcpHost, "chats"> | undefined): { working: string[]; waiting: string[] } {
+  const working: string[] = [];
+  const waiting: string[] = [];
+  for (const c of host?.chats() ?? []) {
+    const as = atWorkAs(c);
+    if (as === "working") working.push(c.key);
+    else if (as === "waiting") waiting.push(c.key);
+  }
+  return { working, waiting };
+}
+// (a chat of the agents' host, for Quit: working on a turn, or about to start one (toGo); waiting for you; else none)
+function atWorkAs(c: AcpChatView): "working" | "waiting" | null {
+  return c.state.state === "working" ? "working" : c.state.state === "waiting" ? "waiting" : c.toGo ? "working" : null;
+}
+export function agentsBusyOf(host: Pick<AcpHost, "chats"> | undefined): AgentsBusy {
+  const { working, waiting } = atWork(host);
+  return { working: working.length, waiting: waiting.length };
+}
+export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "cancel"> | undefined): Promise<void> {
+  const { working, waiting } = atWork(host);
+  await Promise.all([...working, ...waiting].map((key) => host!.cancel(key).catch(() => undefined)));
+}
 
 // How a window's session ends. "window closed": its window closed (the other end closed the connection or reset it
 // as its process ended, or VS Code ended the window's own session), and what its chats' tabs held a moment to be
@@ -222,11 +259,45 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const showWindow = (state: ViewState = dash.state()) => {
     const unseen = { finished: dash.unseenCount(state), waiting: dash.unseenWaitingCount(state), finishes: dash.unseenFinishes() };
     const next = windowView(state, unseen, accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
+    // (an agent's chat at work: the app's Quit asks the core about them first; none, no question and no request)
+    const agents = options.agentsIfMade?.();
+    hearAtWork(agents);
+    const busy = agentsBusyOf(agents);
+    if (busy.working + busy.waiting > 0) next.agentsAtWork = true;
     const json = JSON.stringify(next);
     if (json === windowShown) return;
     windowShown = json;
     window.show(next);
   };
+  // Quit's check (the view's agentsAtWork) as the agents' host tells each chat's change: a chat that begins or ends being
+  // at work though no row the dashboard shows changes (a message queued as the chat opens: toGo) shows the window
+  // again, once the host is done with the change (one show for a burst). Each change reads its own chat alone. Heard
+  // once the host is made; a window that never used an agent has none: nothing heard, and Quit asks nothing
+  let atWorkHeard: { host: AcpHost; listener: Disposable } | undefined;
+  let atWorkSoon = false;
+  function hearAtWork(agents: AcpHost | undefined): void {
+    if (agents === atWorkHeard?.host) return;
+    atWorkHeard?.listener.dispose();
+    atWorkHeard = undefined;
+    if (!agents) return;
+    const keys = new Set(agents.chats().flatMap((c) => (atWorkAs(c) ? [c.key] : [])));
+    const listener = agents.events((e) => {
+      if (e.type !== "changed") return;
+      const was = keys.size > 0;
+      const c = agents.chat(e.chatKey);
+      if (c && atWorkAs(c)) keys.add(e.chatKey);
+      else keys.delete(e.chatKey);
+      if (was === keys.size > 0 || atWorkSoon) return;
+      atWorkSoon = true;
+      setImmediate(() => {
+        atWorkSoon = false;
+        if (atWorkHeard?.host === agents) showWindow();
+      });
+    });
+    atWorkHeard = { host: agents, listener };
+  }
+  held.push({ dispose: () => (atWorkHeard?.listener.dispose(), (atWorkHeard = undefined)) });
+  if (options.onAgentsMade) held.push(options.onAgentsMade((made) => hearAtWork(made)));
   // each chat's tab: its conversation, a reply box, what it asks, its review (the side questions panel's pick
   // and whether it's open kept in the host's state)
   const panes = new ChatPanes(host, backend, dash, surfaces, actions, terminals, editor);
@@ -395,7 +466,12 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
         case "openUsagePage":
           await host.openExternal(USAGE_PAGE);
           return;
+        case "stopAgents":
+          return stopAgentsOf(options.agentsIfMade?.()); // (none made: nothing to stop, and none made for it)
       }
+    },
+    async agentsBusy(): Promise<AgentsBusy> {
+      return agentsBusyOf(disposed ? undefined : options.agentsIfMade?.());
     },
     dispose(end: SessionEnd = "window closed"): Promise<void> {
       if (disposed) return sent;
@@ -422,6 +498,45 @@ export function chatNowOf(dash: Pick<Dashboard, "state" | "moreChat">, ref: Chat
   if (profile === null) return null;
   const { session, recent } = findPaneRow(state, host, id, true, profile);
   return session ? chatRefOf(session, ref.host) : recent ? recentRef(recent, ref.host) : null;
+}
+
+// A window's own session (VS Code's without the core service) with its own coding agents' host: made at the first call
+// that needs it (agents), as the core service's is, and ended with that session. A window that joins the core later
+// (KeptSession.retry), or closes, leaves none of its agents' processes running where no window shows them.
+// make: the host's maker (agents/agentHost.ts agentHostOf: what it brings is loaded then); start: the session
+// (startSession, these options with the window's own)
+export function startOwnSession(make: () => AcpHost, start: (agents: Pick<SessionOptions, "agents" | "agentsIfMade" | "onAgentsMade" | "agentsOwn">) => StartedSession): StartedSession {
+  let agents: AcpHost | undefined;
+  let ended = false;
+  const made = new Emitter<AcpHost>(); // (told to the session: its dashboard reads the host from then on)
+  const session = start({
+    agents: () => {
+      if (ended) return undefined;
+      if (!agents) {
+        agents = make();
+        made.fire(agents);
+      }
+      return agents;
+    },
+    agentsIfMade: () => (ended ? undefined : agents),
+    onAgentsMade: made.event,
+    agentsOwn: true,
+  });
+  return {
+    run: (call) => session.run(call),
+    agentsBusy: () => session.agentsBusy(),
+    dispose(end?: SessionEnd): Promise<void> {
+      if (ended) return session.dispose(end);
+      ended = true;
+      const sent = session.dispose(end); // (first: it reads and drives the agents)
+      // (a turn at work is cut off here with no word: fine as its window closes. As "cut off" (KeptSession.retry: the
+      // window joins the core) it would be as silent; that can't happen today, as only the app asks retry() and its own
+      // session has no agents of its own. A window that ever does: ask first, as the app's Quit does (quitWithAgents))
+      agents?.dispose();
+      made.dispose();
+      return sent;
+    },
+  };
 }
 
 // A Claude chat by its id (chatTab's: never a claude-acp chat of that id, which has the id of the Claude chat it is):

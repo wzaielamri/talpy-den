@@ -173,7 +173,8 @@ function chatState(sent: unknown[], name: string): SessionState | undefined {
 
 // A session that records what it ran
 function recording(): StartedSession & { runs: SessionCall[]; disposed: boolean } {
-  const s = { runs: [] as SessionCall[], disposed: false, run: async (call: SessionCall) => void s.runs.push(call), dispose: async () => void (s.disposed = true) };
+  const s = { runs: [] as SessionCall[], disposed: false, run: async (call: SessionCall) => void s.runs.push(call), agentsBusy: async () => ({ working: 0, waiting: 0 }),
+              dispose: async () => void (s.disposed = true) };
   return s;
 }
 

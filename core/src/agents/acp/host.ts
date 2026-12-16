@@ -4,13 +4,15 @@
 //   first use (process.ts), shared by that agent's chats there; it ends AGENT_IDLE_MS after its last chat went idle or
 //   closed, unless a window shows one of its chats (showing).
 // - A chat: its state (chat.ts) from the agent's updates, your messages, its open asks and its queue. A message sent
-//   while the agent works or waits goes into the queue, and the oldest goes when the turn ends; you can take one back
-//   till then (unqueue; not one whose send waits for the chat's open: that send has it). After a turn you stopped, one
-//   that failed, the agent's end, an open that failed, or the chat's close, what was queued is handed back, as you
-//   wrote it, for Talpy Chat to put back in its box (takeBack; a closed chat's kept till taken): it never goes to the
-//   agent unasked. The agent ending mid-turn stops the chat ("The agent ended." / "The connection to <machine> was
-//   lost." / "The agent crashed."), its asks go, and nothing starts till you send again: that starts the agent and
-//   opens the chat first (session/load, else session/resume), then your message goes.
+//   while the agent works or waits goes into the queue, and the oldest goes when the turn ends (an ask of no turn
+//   answered, or the chat's open done, when it was sent meanwhile); you can take one back till then (unqueue; not one
+//   whose send waits for the chat's open: that send has it). At a Stop (of a turn, of an ask of no turn, or of a chat
+//   whose message is about to go), a turn that failed or that the agent cancelled itself, the agent's end, an open that
+//   failed, or the chat's close, what was queued is handed back, as you wrote it, for Talpy Chat to put back in its box
+//   (takeBack; a closed chat's kept till taken): it never goes to the agent unasked. One sent after a Stop, while the
+//   stopped turn's end is still to come, goes as it ends. The agent ending mid-turn stops the chat ("The agent ended." /
+//   "The connection to <machine> was lost." / "The agent crashed."), its asks go, and nothing starts till you send
+//   again: that starts the agent and opens the chat first (session/load, else session/resume), then your message goes.
 // - Asks: the agent's permission requests, with its own options, and its elicitations (a link to open: one Open
 //   choice, declined when it can't be opened; a form: its questions, as Claude's are asked, forms.ts; one that can't
 //   be shown so is declined). The first answer wins; any later one is told it was answered. A turn's end answers
@@ -70,6 +72,7 @@ export const SIGN_IN_TIMEOUT_MS = 300000; // an agent's own sign-in (authenticat
 const ENDING_MS = 5000;
 
 const QUEUED = "Queued: it goes when the agent's turn ends.";
+const STOPPED_FIRST = "Stopped before it was sent.";
 const GONE = "This chat isn't open any more.";
 const ALLOW_FIRST = "Allow this command first";
 const CANT_REOPEN = "This agent can't reopen chats.";
@@ -130,8 +133,9 @@ export interface AgentOffers {
 
 // A chat as the host hands it out. state is the host's own, read only: it changes as the agent's updates come
 // (events say when). queued: your messages waiting for the agent's turn to end (not one whose send waits for the
-// chat's open: its send has it); handedBack: how many that won't go wait for Talpy Chat's box (takeBack). offers: its
-// agent's, as its process answered (null: none has yet)
+// chat's open: its send has it); toGo: one of the queue goes by itself (a turn on its way to its end, the chat opening,
+// or an ask of no turn just answered); handedBack: how many that won't go wait for Talpy Chat's box (takeBack). offers:
+// its agent's, as its process answered (null: none has yet)
 export interface AcpChatView {
   key: string;
   machine: Machine;
@@ -140,6 +144,7 @@ export interface AcpChatView {
   state: AcpChatState;
   asks: AcpAsk[];
   queued: string[];
+  toGo?: true;
   handedBack: number;
   process: "starting" | "running" | "gone";
   offers: AgentOffers | null;
@@ -207,8 +212,9 @@ interface AgentThere {
 
 // A message waiting for the agent's turn to end: what goes (text, pictures) and what you wrote (draft: what Talpy
 // Chat's box gets back, should it not go). opening: its send waits for the chat's open, and its caller has it back
-// should that fail (never handed back too)
-interface Queued { text: string; pictures: Picture[]; draft: string; opening?: boolean }
+// should that fail (never handed back too); stopped: a Stop came while it waited for that open (its send says so, and
+// its caller has it back)
+interface Queued { text: string; pictures: Picture[]; draft: string; opening?: boolean; stopped?: boolean }
 
 interface OpenAsk {
   ask: AcpAsk;
@@ -232,12 +238,23 @@ interface Chat {
   readonly queue: Queued[];
   readonly handedBack: Queued[]; // (messages that didn't go: Stop, a failed turn, the agent's end, its close; takeBack)
   prompting: boolean; // a session/prompt in flight
+  turns: number; // the session/prompts sent (a Stop is for the turn it was asked in)
+  stopping: boolean; // its turn was asked to stop (session/cancel): it ends stopped, whatever the agent answers
+  // its last ask of no turn answered: what's queued goes in a moment, once the answer is written (goOnSoon's)
+  goingOn: ReturnType<typeof setImmediate> | null;
   opening?: Promise<OpenResult>;
   replayed: boolean;
   readonly startedAt: number;
   recordedAt: number;
   unrecorded: boolean; // changed since its record was written
   closed: boolean;
+}
+
+// Whether a message of the chat's queue goes by itself: with a turn on its way to its end, the chat opening for it, or
+// its last ask of no turn just answered while its agent runs (one sent while that ask waits: the chat waits meanwhile,
+// at work, then goes on). What a Stop, a failed turn, the agent's end or a failed open met isn't queued: it's handed back
+function toGo(chat: Chat): boolean {
+  return (chat.prompting || !!chat.opening || (!!chat.goingOn && chat.proc?.status === "running")) && chat.queue.length > 0;
 }
 
 /** A process's key: the machine, the agent and a hash of the environment's overrides (sorted), never their values */
@@ -351,10 +368,11 @@ export class AcpHost implements Disposable {
   }
 
   /** Your message to the chat (pictures only to an agent that takes them; draft: what you wrote, handed back should it
-   * not go): sent now when the agent is idle, else queued till its turn ends; a chat whose agent ended starts it again
-   * and opens the chat first. Done once it's sent or queued (not when the turn ends). One that couldn't be opened (its
-   * command needs your yes again, the agent didn't start): not kept, the caller has it to send again (it would go
-   * twice); one queued meanwhile is handed back */
+   * not go): sent now when the agent is idle, else queued till its turn ends (one sent after a Stop, while the stopped
+   * turn's end is still to come: as it ends); a chat whose agent ended starts it again and opens the chat first. Done
+   * once it's sent or queued (not when the turn ends). One that couldn't be opened (its command needs your yes again,
+   * the agent didn't start), or that a Stop met as it waited for that open: not kept, the caller has it to send again
+   * (it would go twice); one queued meanwhile is handed back */
   async send(key: string, text: string, pictures: Picture[] = [], draft = text): Promise<{ ok: boolean; queued: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat || this.disposed) return { ok: false, queued: false, message: GONE };
@@ -362,7 +380,8 @@ export class AcpHost implements Disposable {
     if (pictures.length && chat.offers && !chat.offers.image) return { ok: false, queued: false, message: `${nameOf(chat.agent)} doesn't take pictures.` };
     const mine: Queued = { text, pictures, draft };
     chat.queue.push(mine);
-    if (chat.prompting || chat.opening || AT_WORK.has(chat.state.state)) {
+    // (an ask of no turn just answered: it waits for the turn that goes on then, while the agent runs)
+    if (chat.prompting || chat.opening || (chat.goingOn && chat.proc?.status === "running") || AT_WORK.has(chat.state.state)) {
       this.changed(chat);
       return { ok: true, queued: true, message: QUEUED };
     }
@@ -379,24 +398,49 @@ export class AcpHost implements Disposable {
         return { ok: false, queued: false, message: r.message };
       }
       if (chat.closed || this.disposed) return { ok: false, queued: false, message: GONE };
+      if (mine.stopped) return { ok: false, queued: false, message: STOPPED_FIRST }; // (Stop and Quit as it opened: no turn starts)
     }
-    // (said as it is: sent now, the oldest; else it waits, behind one sent while the chat opened, say)
+    // (said as it is: sent now, the oldest, or by the open's end already; else it waits, behind one sent while the chat
+    // opened, say)
     this.next(chat);
     return chat.queue.includes(mine) ? { ok: true, queued: true, message: QUEUED } : { ok: true, queued: false, message: "" };
   }
 
-  /** Stops the agent's turn: its open asks answered cancelled, then session/cancel. The turn ends when the agent says
-   * so ("Stopped."); what was queued is handed back then */
+  /** Stops the agent's turn: what was queued handed back (Talpy Chat's box), its open asks answered cancelled, then
+   * session/cancel. The turn ends when the agent says so, stopped ("Stopped.", and a stopped turn to the notifiers,
+   * never a finished one), even if the agent says it ended its turn (end_turn: ACP wants cancelled, but an agent may
+   * answer the prompt as it was ending) or answers with an error of its own (an aborted call); a message sent before
+   * then goes as it ends. A Stop of an ask of no turn hands back what was queued too. A chat with no turn and no ask
+   * whose message is about to go (it opens, or its ask of no turn was just answered): that message is handed back (one
+   * whose send waits for the open: that send says so), and no turn starts (Stop and Quit) */
   async cancel(key: string): Promise<void> {
     const chat = this.chatList.get(key);
-    const p = chat && this.running(chat);
-    if (!chat || !p || (!chat.prompting && !chat.asks.size)) return;
+    if (!chat) return;
+    if (!chat.prompting && !chat.asks.size) {
+      if (!toGo(chat)) return;
+      for (const q of chat.queue) if (q.opening) q.stopped = true;
+      chat.queue.splice(0, chat.queue.length, ...chat.queue.filter((q) => !q.opening)); // (its send has it back)
+      this.handBack(chat);
+      if (chat.goingOn) clearImmediate(chat.goingOn);
+      chat.goingOn = null;
+      this.changed(chat);
+      return;
+    }
+    const p = this.running(chat);
+    if (!p) return;
+    const { turns, prompting } = chat;
+    const back = chat.queue.length;
+    this.handBack(chat);
+    if (prompting) chat.stopping = true;
     for (const open of [...chat.asks.values()]) {
       open.settle(null);
       this.closeAsk(open, "cancelled");
     }
+    if (back !== chat.queue.length) this.changed(chat);
     // (their answers go first: the SDK writes them in the microtasks before this)
     await new Promise<void>((done) => setImmediate(done));
+    // (the turn it was for ended meanwhile, and your next message may have started another: that one isn't stopped)
+    if (chat.turns !== turns || chat.prompting !== prompting || chat.closed) return;
     await p.agent.notify(acp.methods.agent.session.cancel, { sessionId: chat.sessionId }).catch(() => undefined);
   }
 
@@ -433,14 +477,31 @@ export class AcpHost implements Disposable {
   }
 
   /** Answers an ask: optionId one of its options (a form's: "accept", with answers, or "decline"), null to cancel it.
-   * The first answer wins: one to an ask answered or gone is refused, "Already answered" */
+   * The first answer wins: one to an ask answered or gone is refused, "Already answered". An ask of no turn: cancelled,
+   * it's a Stop of that ask (what was queued is handed back); the last one answered, a message sent while it waited
+   * goes once the answer is written (an agent may take a new prompt as an interrupt of what it asked) */
   answer(askId: string, optionId: string | null, answers?: Answers): { ok: boolean; message: string } {
     const open = this.asks.get(askId);
     if (!open) return { ok: false, message: ANSWERED };
     const refused = open.settle(optionId, answers);
     if (refused) return { ok: false, message: refused };
+    const chat = open.chat;
+    if (!chat.prompting && optionId === null) this.handBack(chat);
+    else if (!chat.prompting && chat.asks.size === 1 && chat.queue.length) this.goOnSoon(chat);
     this.closeAsk(open, optionId === null ? "cancelled" : "answered");
     return { ok: true, message: "" };
+  }
+
+  // What's queued goes on after the moment the SDK takes to write the answer just given (its microtasks), the chat at
+  // work meanwhile (toGo); one that can't go then is told, so the host's watchers see nothing at work. (The agent's end
+  // meanwhile ends the moment: ended)
+  private goOnSoon(chat: Chat): void {
+    if (chat.goingOn) clearImmediate(chat.goingOn);
+    chat.goingOn = setImmediate(() => {
+      chat.goingOn = null;
+      this.next(chat);
+      if (!chat.prompting && !chat.closed && !this.disposed) this.changed(chat);
+    });
   }
 
   /** One of the chat's session config options set (session/set_config_option); the agent's answer is its new set */
@@ -541,7 +602,8 @@ export class AcpHost implements Disposable {
    * process there (started as it last was, if it isn't running), a link it asks to open meanwhile shown through link
    * (none: declined; one still shown as the sign-in ends: declined then); done once the agent answered, or after
    * SIGN_IN_TIMEOUT_MS: that process ended (a sign-in left waiting ends with it), unless a chat on it works, waits,
-   * starts or has queued text (then it's kept, and a retry authenticates again there). terminal (once its command ran in a terminal, or as it opens where its end can't be seen),
+   * starts or has a queued message on its way (toGo; then it's kept, and a retry authenticates again there). terminal
+   * (once its command ran in a terminal, or as it opens where its end can't be seen),
    * and env on a host: its processes there are retired (each holds the sign-in and the environment it started with),
    * so its next start reads the new ones. env's message says what to set: here, in Talpy Den's environment, which its
    * agents' get as it starts (so restart it) */
@@ -632,10 +694,11 @@ export class AcpHost implements Disposable {
     };
   }
 
-  /** A chat working, waiting, starting or with queued text; a chat starting */
+  /** A chat working, waiting or starting, or with a queued message on its way (toGo: not one handed back); a start
+   * under way */
   busy(): boolean {
     if (this.pending > 0) return true;
-    for (const c of this.chatList.values()) if (c.prompting || c.queue.length || AT_WORK.has(c.state.state)) return true;
+    for (const c of this.chatList.values()) if (c.prompting || toGo(c) || AT_WORK.has(c.state.state)) return true;
     return false;
   }
 
@@ -669,6 +732,7 @@ export class AcpHost implements Disposable {
       state: c.state,
       asks: [...c.asks.values()].map((a) => a.ask),
       queued: c.queue.filter((q) => !q.opening).map((q) => q.text),
+      ...(toGo(c) ? { toGo: true as const } : {}),
       handedBack: c.handedBack.length,
       process: c.proc && c.proc.status !== "gone" ? c.proc.status : "gone",
       offers: c.offers,
@@ -687,7 +751,8 @@ export class AcpHost implements Disposable {
     return {
       key, machine, agent, sessionId, chatId: chatIdOf(sessionId),
       state: newChatState(sessionId, cwd, this.now()), launch, env, proc: null, offers: null, asks: new Map(), queue: [],
-      handedBack, prompting: false, replayed: false, startedAt, recordedAt: -Infinity, unrecorded: false, closed: false,
+      handedBack, prompting: false, turns: 0, stopping: false, goingOn: null, replayed: false, startedAt, recordedAt: -Infinity,
+      unrecorded: false, closed: false,
     };
   }
 
@@ -850,9 +915,9 @@ export class AcpHost implements Disposable {
     if (auth && proc.status !== "gone" && !proc.retired) this.setAuth(proc.machine, proc.agent, auth);
   }
 
-  // Whether a chat on the process works, waits (an ask open), starts or has queued text
+  // Whether a chat on the process works, waits (an ask open), starts or has a queued message on its way (toGo)
   private atWorkOn(proc: Proc): boolean {
-    for (const c of this.chatList.values()) if (c.proc === proc && (c.prompting || c.asks.size || c.queue.length || AT_WORK.has(c.state.state))) return true;
+    for (const c of this.chatList.values()) if (c.proc === proc && (c.prompting || c.asks.size || toGo(c) || AT_WORK.has(c.state.state))) return true;
     return false;
   }
 
@@ -865,7 +930,8 @@ export class AcpHost implements Disposable {
     return false;
   }
 
-  // Its process ended: its chats' asks go; a chat at work is stopped, saying why
+  // Its process ended: its chats' asks go; a chat at work is stopped, saying why; what was queued is handed back (one
+  // that was to go on after an ask of no turn too: it can't now)
   private ended(proc: Proc, why: ExitWhy): void {
     proc.status = "gone";
     clearTimeout(proc.idleTimer);
@@ -886,26 +952,31 @@ export class AcpHost implements Disposable {
         addNote(chat.state, said, why !== "ended", this.now());
       }
       chat.prompting = false;
+      chat.stopping = false;
+      if (chat.goingOn) clearImmediate(chat.goingOn);
+      chat.goingOn = null;
       this.handBack(chat);
       this.changed(chat);
     }
     this.emitter.fire({ type: "agents" });
   }
 
-  // The oldest queued message to the agent, when it can take one
+  // The oldest queued message to the agent, when it can take one (not while it asks something)
   private next(chat: Chat): void {
     const proc = chat.proc;
     const p = this.running(chat);
-    if (!proc || !p || chat.closed || this.disposed || chat.prompting || chat.opening || !chat.queue.length) return;
+    if (!proc || !p || chat.closed || this.disposed || chat.prompting || chat.opening || chat.asks.size || !chat.queue.length) return;
     const { text, pictures } = chat.queue.shift()!;
     chat.prompting = true;
+    chat.turns++;
+    chat.stopping = false;
     turnStarted(chat.state, text, this.now());
     this.changed(chat);
     this.idleCheck(proc);
     const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data }))];
     p.agent.request(acp.methods.agent.session.prompt, { sessionId: chat.sessionId, prompt }).then(
       (r) => this.turnDone(chat, proc, stopOf(r), null),
-      (error) => void this.endOf(proc, error).then(() => this.turnDone(chat, proc, "error", messageOf(error))),
+      (error) => void this.endOf(proc, error).then(() => this.turnDone(chat, proc, "error", messageOf(error), error instanceof acp.RequestError)),
     );
   }
 
@@ -927,19 +998,25 @@ export class AcpHost implements Disposable {
   }
 
   // A turn's end: what's still asked is answered cancelled (an ask the agent sent after a Stop: ACP wants each
-  // answered); the queue goes on after a turn that ended as the agent meant it to; after one stopped or failed it's
-  // handed back
-  private turnDone(chat: Chat, proc: Proc, stop: acp.StopReason | "error", message: string | null): void {
+  // answered); the queue goes on after a turn that ended as the agent meant it to, and after one you stopped (what was
+  // queued before the Stop was handed back then); after one that failed, or that the agent cancelled itself, it's
+  // handed back. own: an error answer the agent sent itself
+  private turnDone(chat: Chat, proc: Proc, stop: acp.StopReason | "error", message: string | null, own = false): void {
     if (this.disposed || chat.proc !== proc || !chat.prompting) return; // (its agent ended meanwhile: said then)
     chat.prompting = false;
+    // (you stopped it: whatever the agent says, its own error too (an aborted call); a lost connection failed)
+    const stopped = chat.stopping;
+    if (stopped && (stop !== "error" || (own && proc.status === "running"))) stop = "cancelled";
+    chat.stopping = false;
+    // (the turn's end first, so the change that closes an ask still open shows it, with the chat idle: told once)
+    if (!chat.closed) turnEnded(chat.state, stop, message, this.now());
     for (const open of [...chat.asks.values()]) {
       open.settle(null);
       this.closeAsk(open, "cancelled");
     }
     if (chat.closed) return;
-    turnEnded(chat.state, stop, message, this.now());
     this.record(chat, false);
-    const goesOn = stop !== "cancelled" && stop !== "error";
+    const goesOn = stop !== "error" && (stop !== "cancelled" || stopped);
     if (!goesOn) this.handBack(chat);
     this.changed(chat);
     if (goesOn) this.next(chat);
@@ -988,7 +1065,18 @@ export class AcpHost implements Disposable {
     chat.state.state = "starting";
     if (!was) this.chatList.set(key, chat);
     this.changed(chat);
-    const opening = this.reopen(chat, !was).finally(() => (chat.opening = undefined));
+    // (in one step: a message sent while it opened, told "Queued", goes as the open ends, the chat at work all along)
+    const opening = this.reopen(chat, !was).then(
+      (r) => {
+        chat.opening = undefined;
+        if (r.ok) this.next(chat);
+        return r;
+      },
+      (error: unknown) => {
+        chat.opening = undefined;
+        throw error;
+      },
+    );
     chat.opening = opening;
     return opening;
   }
@@ -1047,6 +1135,7 @@ export class AcpHost implements Disposable {
       // (its process ended meanwhile: why, as it was said; else the agent's own answer)
       message ??= chat.state.state === "stopped" && chat.state.stoppedWhy ? chat.state.stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
       if (chat.proc === proc) chat.proc = null;
+      this.handBack(chat); // (what was queued meanwhile won't go; one whose send waits for this open: that send has it)
       if (fresh) {
         chat.closed = true;
         if (this.chatList.get(chat.key) === chat) this.chatList.delete(chat.key);
@@ -1232,6 +1321,7 @@ export class AcpHost implements Disposable {
     const open: OpenAsk = { ask, chat, ...how };
     this.asks.set(ask.id, open);
     chat.asks.set(ask.id, open);
+    if (!chat.prompting) chat.state.ended = null; // (an ask of no turn: its end is no turn's, the last one told already)
     if (chat.state.state === "working" || chat.state.state === "idle") chat.state.state = "waiting";
     this.emitter.fire({ type: "ask", ask });
     this.changed(chat);

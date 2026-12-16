@@ -198,8 +198,9 @@ export class FakeNotices implements Notices {
     return this.answer(n);
   }
 
-  close(key: string): void {
-    this.closed.push(key);
+  // (one closed as the process ends: noted so)
+  close(key: string, atExit = false): void {
+    this.closed.push(atExit ? `${key} (at exit)` : key);
   }
 
   async inlineReply(): Promise<boolean> {

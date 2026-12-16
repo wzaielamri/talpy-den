@@ -478,6 +478,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
           if (call.call === "refresh") await new Promise<void>((done) => (finish = done));
           if (call.call === "addAccount") throw new Error("Couldn't add it");
         },
+        agentsBusy: async () => ({ working: 2, waiting: 1 }),
         dispose: () => void (disposed = true),
       };
       const session = serve(inner);
@@ -493,6 +494,7 @@ export function portsContract(label: string, make: MakePortsWorld): void {
       await refreshing;
       assert.equal(done, true);
       await assert.rejects(session.run({ call: "addAccount" }), { message: "Couldn't add it" });
+      assert.deepEqual(await session.agentsBusy(), { working: 2, waiting: 1 }, "the agents' chats at work, as the session counts them");
       // disposed: a call does nothing
       session.dispose();
       assert.equal(disposed, true);

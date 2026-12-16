@@ -23,7 +23,7 @@ import type {
 } from "../host";
 import type { ChatPage, ChatPlace, ChatWhere, Place, PlanComment, WindowView } from "../ports";
 import { CLOSING, type Connection } from "../protocol/connection";
-import type { SessionCall } from "../session";
+import type { AgentsBusy, SessionCall } from "../session";
 import type { NewChatAnswer, NewChatForm } from "../shared/newChat";
 import type { PaneHostMessage, PaneMessage } from "../shared/pane";
 import type { HostMessage } from "../shared/types";
@@ -152,6 +152,8 @@ export interface ToCore {
   "input.validate": { p: { id: number; value: string }; r: string | null };
   // one of the window's commands, run by its session in the core: answered once it's done
   "session.run": { p: { call: SessionCall }; r: void };
+  // the coding agents' chats at work in the core (the app's Quit asks, when the window's view says there are some)
+  "session.agentsBusy": { p: Record<string, never>; r: AgentsBusy };
 }
 
 // Events a window sends the core: what changed in it, each with the values as they were when it changed

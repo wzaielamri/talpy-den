@@ -122,3 +122,25 @@ test("chatById: the Claude chat of its id, never a claude-acp chat of that id", 
   assert.deepEqual(await chatById(dash, "", id), chatRefOf(claude));
   assert.equal(await chatById(dash, "", "a-only"), null);
 });
+
+// This computer's other agents' chats alone (Status.agentsOnly: before its check answers, or while it fails) aren't its
+// check's answer: a chat tab brought back waits for it all the same, and the Projects tab isn't read for it till then
+test("chatById waits for this computer's check while only its agents' chats are listed", async () => {
+  const read: string[] = [];
+  const { dash, set } = stub({ status: { groups: [], agentsOnly: true } as never }, { more: (_host, id) => (listed && id === ID ? ref() : null) });
+  Object.assign(dash, { projects: async () => (read.push(""), {}) });
+  let listed = false;
+  let answer: ChatRef | null | undefined;
+  void chatById(dash, "", ID, 5000).then((a) => (answer = a));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([answer, read], [undefined, []], "waits: no answer of the check's yet");
+  listed = true;
+  set({ status: { groups: [] } as never });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(answer?.name, "More chat");
+  // given up on (a short wait), the Projects tab isn't read while only agents' chats are listed
+  listed = false;
+  set({ status: { groups: [], agentsOnly: true } as never });
+  assert.equal(await chatById(dash, "", ID, 20), null);
+  assert.deepEqual(read, []);
+});

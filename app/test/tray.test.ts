@@ -10,10 +10,12 @@ import * as path from "node:path";
 import { mock, test } from "node:test";
 import * as zlib from "node:zlib";
 import type { AccountShown } from "../../core/src/accountSwitch";
-import type { DashboardClose, LastWindowClose } from "../../core/src/app/trayHost";
+import { type DashboardClose, KEEP_RUNNING, type LastWindowClose, quitWithAgents, STOP_AND_QUIT } from "../../core/src/app/trayHost";
+import type { AcpHost } from "../../core/src/agents/acp/host";
+import type { MessageLevel, MessageOptions } from "../../core/src/host";
 import { Emitter } from "../../core/src/events";
 import type { TrayChat, TrayMenuView, WindowView } from "../../core/src/ports";
-import type { SessionCall } from "../../core/src/session";
+import { agentsBusyOf, type SessionCall, stopAgentsOf } from "../../core/src/session";
 import { demoState } from "../../core/src/shared/demo";
 import { CHAT_COLORS, type ChatColor, type ChatRef, OVERALLS, type Overall, type ViewState } from "../../core/src/shared/types";
 import { statusBarView } from "../../core/src/windowView";
@@ -136,7 +138,7 @@ function lockState(locked = false) {
   return lock;
 }
 
-function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
+function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void; lastQuit?: () => void; iconDir?: string; watcher?: ReturnType<typeof trayWatcher>; closes?: DashboardClose; lastCloses?: LastWindowClose;
                    lastClosing?: () => Promise<LastWindowClose>; panel?: ReturnType<typeof panelState>; lock?: ReturnType<typeof lockState>;
                    style?: () => TrayIconStyle } = {}) {
   const ran: SessionCall[] = [];
@@ -146,7 +148,8 @@ function tray(o: { env?: NodeJS.ProcessEnv; pages?: AppPages; quit?: () => void;
   const watcher = o.watcher ?? trayWatcher();
   const before = Tray.made.length;
   const made = new AppTray({
-    pages, run: (call, label) => void (ran.push(call), labels.push(label)), quit: o.quit ?? (() => void asked.quit++), setUpUsageBars: () => void asked.usageBars++,
+    pages, run: (call, label) => void (ran.push(call), labels.push(label)), quit: o.quit ?? (() => void asked.quit++), lastQuit: o.lastQuit,
+    setUpUsageBars: () => void asked.usageBars++,
     openSettings: () => void asked.settings++, iconDir: o.iconDir ?? ICONS, watcher, env: o.env ?? {}, panel: o.panel, lock: o.lock, style: o.style,
     closing: async () => {
       asked.closing++;
@@ -399,6 +402,80 @@ test("Quit ends the app and its session; closing the dashboard only hides it", a
   pages.dispose();
 });
 
+// Quit (the tray's, the command menu's) while other agents' chats work or wait for you: asked first, in the app's own
+// modal box as its other questions (a warning; the default button Keep Running, then Cancel, then Stop and Quit, in
+// VS Code's order). Keep Running: the app quits alone (the core keeps the chats: coreService.test.ts, "no window: an agent
+// at work keeps the agents' host"); Stop and Quit:
+// each one at work stopped first (a waiting one's ask answered cancelled with it), then the app quits; Cancel, or the
+// box closed: nothing. None at work, as the window's view says (a Claude-only Quit): no question, nothing asked of the
+// core; the core says none (they ended meanwhile), or doesn't answer: Quit as before. One question at a time
+test("Quit with agents' chats at work asks first: Keep Running, Stop and Quit, Cancel; with none, Quit as before", async () => {
+  const cancelled: string[] = [];
+  const views: { key: string; state: { state: string }; asks: { id: string }[] }[] = [["w1", "working"], ["w2", "working"], ["a1", "waiting"], ["i1", "idle"]]
+    .map(([key, state]) => ({ key, state: { state }, asks: state === "waiting" ? [{ id: `ask-${key}` }] : [] }));
+  const agents = { chats: () => views, cancel: async (key: string) => void cancelled.push(key) } as unknown as AcpHost;
+  const shown: { level: MessageLevel; text: string; options?: MessageOptions; actions: string[] }[] = [];
+  let answer: string | undefined;
+  let answered: (() => void) | undefined;
+  const host = {
+    message: async <A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]) => {
+      shown.push({ level, text, options, actions: actions.map((a) => (typeof a === "string" ? a : a.title)) });
+      await new Promise<void>((done) => (answered = done));
+      return actions.find((a) => a === answer);
+    },
+  };
+  let atWork = false;
+  let busyAsked = 0;
+  let busy: () => Promise<{ working: number; waiting: number }> = async () => agentsBusyOf(agents);
+  let quits = 0;
+  const quit = quitWithAgents({
+    host, atWork: () => atWork, busy: () => (busyAsked++, busy()), stop: () => stopAgentsOf(agents), quit: () => void quits++, waitMs: 200,
+  });
+  const ask = async (choice: string | undefined) => {
+    const asked = shown.length;
+    const done = quit();
+    assert.ok(await until(() => shown.length === asked + 1, 2000), "asked");
+    answer = choice;
+    answered!();
+    await done;
+  };
+  // none at work: Quit as before, nothing asked of the core
+  await quit();
+  assert.deepEqual([quits, busyAsked, shown.length], [1, 0, 0]);
+  // at work: asked, in the app's modal box
+  atWork = true;
+  await ask(undefined); // (closed: as Cancel)
+  assert.deepEqual(shown[0], { level: "warning", text: "2 agent chats are working and 1 is waiting for you. Stop them, or keep them running in the background?",
+                               options: { modal: true }, actions: [KEEP_RUNNING, STOP_AND_QUIT] });
+  // (drawn by the box as Stop and Quit, Cancel, Keep Running, the default: vscode/test/dialogs.test.ts)
+  assert.deepEqual([quits, cancelled], [1, []], "Cancel: nothing");
+  await ask(KEEP_RUNNING);
+  assert.deepEqual([quits, cancelled], [2, []], "Keep Running: the app quits alone, none stopped");
+  // (one question at a time: a Quit while it's open does nothing)
+  const first = quit();
+  assert.ok(await until(() => shown.length === 3, 2000));
+  await quit();
+  assert.equal(shown.length, 3, "no second question");
+  answer = STOP_AND_QUIT;
+  answered!();
+  await first;
+  assert.deepEqual([quits, cancelled.sort()], [3, ["a1", "w1", "w2"]], "Stop and Quit: each at work stopped, then the app quits");
+  // the words for one chat, and for chats that wait alone
+  views.splice(0, views.length, { key: "w1", state: { state: "working" }, asks: [] });
+  await ask(KEEP_RUNNING);
+  assert.equal(shown.at(-1)!.text, "1 agent chat is working. Stop it, or keep it running in the background?");
+  views.splice(0, views.length, { key: "a1", state: { state: "waiting" }, asks: [{ id: "ask-a1" }] }, { key: "a2", state: { state: "waiting" }, asks: [{ id: "ask-a2" }] });
+  await ask(KEEP_RUNNING);
+  assert.equal(shown.at(-1)!.text, "2 agent chats are waiting for you. Stop them, or keep them running in the background?");
+  // the core says none at work now, or doesn't answer in time: Quit as before, no question
+  const before = [quits, shown.length];
+  views.splice(0, views.length);
+  await quit();
+  busy = () => new Promise(() => undefined);
+  await quit();
+  assert.deepEqual([quits, shown.length], [before[0] + 2, before[1]]);
+});
+
 // GNOME with Wayland: the tray's Quit Talpy Den came with an activation token (the AppIndicator extension gives one with
 // each click), which no window shows with, and GNOME shows its loading cursor for it, 15 s after the app is gone, unless
 // a window takes it: the app's focused window does (focus(), which Chromium does with the token), before the app quits.
@@ -530,7 +607,10 @@ test("with no tray, closing the dashboard closes it alone, and the app quits wit
   const pages = dashboard();
   const order: string[] = [];
   const session = { dispose: () => void order.push(`session disposed (quits: ${app.quits})`) };
-  const t = tray({ pages, quit: () => quitApp(session), closes: "close", lastCloses: "quit", watcher: trayWatcher(false) });
+  // (the app quitting with its last window asks nothing: Quit's question about agents' chats at work isn't asked then,
+  // and they keep running in the core, as with Keep Running)
+  const t = tray({ pages, quit: () => assert.fail("Quit's question asked"), lastQuit: () => quitApp(session), closes: "close", lastCloses: "quit",
+                   watcher: trayWatcher(false) });
   app.once("before-quit", () => pages.quitting());
   await pages.show();
   const chat = new BrowserWindow({ title: "Bench short chat — Talpy Chat" }); // (a chat's window, open)

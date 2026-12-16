@@ -17,6 +17,8 @@
   installed.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 - No Claude Code account needed for an agent's chat: New chat offers the agents found; with none anywhere, it says why.
+- With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
+  notification) or finishes.
 
 ### Fixed
 

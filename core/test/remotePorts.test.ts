@@ -88,7 +88,7 @@ function connect(options: { prepare?: (fakes: FakePorts) => void; fakes?: FakePo
     const served = serveSession(core, session);
     const remote = new RemoteSession(win);
     made.push(remote, served);
-    return { run: (call) => remote.run(call), dispose: () => (remote.dispose(), served.dispose(), session.dispose()) };
+    return { run: (call) => remote.run(call), agentsBusy: () => remote.agentsBusy(), dispose: () => (remote.dispose(), served.dispose(), session.dispose()) };
   };
   return { ports, fakes, fake, served, win, core, settle, serve };
 }

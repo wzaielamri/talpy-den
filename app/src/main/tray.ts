@@ -95,7 +95,10 @@ import { badgeFile, badgeFill, BLINK_MS, dimmed, PULSES, rgbOf, trayBadge, withB
 export interface AppTrayOptions {
   pages: AppPages; // the dashboard
   run: (call: SessionCall, label: string) => void; // the session's (label: the item's, for a failure to name it)
-  quit: () => void; // the app's Quit (quitApp)
+  quit: () => void; // the app's Quit (quitApp; asking first while agents' chats work: trayHost.ts quitWithAgents)
+  // the app quitting as its last window closes (none: quit): nothing to ask in then, so asks nothing (the agents' chats
+  // keep running in the core, as Quit's Keep Running leaves them)
+  lastQuit?: () => void;
   setUpUsageBars: () => void; // Set Up Plan Usage Bars… (core/src/usageBars.ts)
   openSettings: () => void; // the app's Open Settings (its host's)
   watcher: TrayState; // whether the desktop has a tray (core/src/platform/linux/trayWatch.ts TrayWatch)
@@ -385,11 +388,11 @@ export class AppTray implements WindowPort, Disposable {
     if ((await this.o.closing()) === "close" && !this.disposed) this.o.pages.closeWindow();
   }
 
-  // No window of the app's left: it quits when the desktop has no tray to live in (the session first: quit). Unless a
-  // window came while the bus was asked (the app started again: its dashboard made again)
+  // No window of the app's left: it quits when the desktop has no tray to live in (the session first: lastQuit). Unless
+  // a window came while the bus was asked (the app started again: its dashboard made again)
   private async lastClosed(): Promise<void> {
     const what = await this.o.lastClosing();
-    if (what === "quit" && !this.disposed && !BrowserWindow.getAllWindows().length && !this.o.pages.window) this.o.quit();
+    if (what === "quit" && !this.disposed && !BrowserWindow.getAllWindows().length && !this.o.pages.window) (this.o.lastQuit ?? this.o.quit)();
   }
 
   // How the icon is drawn for a state: the glyph for a dark panel or a light one, and the colour to paint it in, if any:

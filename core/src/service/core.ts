@@ -7,8 +7,11 @@
 // pool and the lock watch start with the first session, the agents' host when a window first uses an agent (loaded
 // only then: agents/agentHost.ts); they stop idleGraceMs (30 s) after the last one closed, so a window that reloads (a
 // VS Code reload, the one after an account switch) finds them running, and a core with no window for longer runs no
-// Python and no gdbus. An agent at work then (working, waiting for an answer, or with a message queued) keeps its
-// host till it's done, unless a window comes first.
+// Python and no gdbus. An agent at work then (AcpHost.busy: a chat starting, working, waiting for an answer, or with a
+// queued message about to go; not one handed back to Talpy Chat's box) keeps its host till it's done, unless a window
+// comes first; meanwhile the core tells of its chats on the desktop itself (agentNotices.ts: one that asks, finishes,
+// fails or was stopped; those that wait as the window leaves a moment later, so a window that reloads is back first),
+// with the last window's notification settings, till a window comes.
 //
 // A connection:
 // - says hello within helloTimeoutMs, else it's closed; a hello of another build, protocol or client is refused,
@@ -31,6 +34,7 @@ import { type AcpHost, agentHostOf } from "../agents/agentHost";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import { type Disposable, Emitter } from "../events";
 import { type LockState, LockWatch } from "../platform/linux/lock";
+import type { Notices } from "../platform/linux/notifications";
 import { CLOSING, Connection, connectionOf, OTHER_END_CLOSED, streamFailed } from "../protocol/connection";
 import { type ClientKind, coreHello, type Hello, welcome } from "../protocol/hello";
 import { hearCore } from "../remote/methods";
@@ -39,6 +43,7 @@ import { remotePorts } from "../remote/remotePorts";
 import { serveSession } from "../remote/serveSession";
 import { type SessionEnd, type StartedSession, startSession } from "../session";
 import { settingsOf } from "../settings";
+import type { AgentNotices, AgentNoticeSettings } from "./agentNotices";
 
 export const HELLO_TIMEOUT_MS = 5000;
 export const HALF_OPEN_MS = 2000; // a closed connection's socket, dropped this long on if its window keeps its end open
@@ -61,6 +66,8 @@ export interface CoreOptions {
   lock?: LockState; // whether the screen is locked (none: a LockWatch of the core's own, while a window is there)
   helloTimeoutMs?: number;
   idleGraceMs?: number; // (IDLE_GRACE_MS)
+  notices?: () => Notices; // the desktop's notifications, for the agents' chats with no window (none: DesktopNotifications)
+  start?: typeof startSession; // a window's session's start (none: startSession; the tests')
 }
 
 // Stops the service: no more connections, the core disposed. A part that throws as it stops is noted by its kind
@@ -102,6 +109,9 @@ export class CoreService implements Disposable {
   private agents?: AcpHost;
   private readonly agentsMade = new Emitter<AcpHost>(); // (told to the sessions: their dashboards read it from then on)
   private agentsKept?: Disposable; // (no window, an agent at work: its host ends once none is)
+  private agentNotices?: AgentNotices; // (no window: the agents' chats told on the desktop by the core)
+  private agentsWatch?: Disposable; // (no window, none at work: the change that puts an agent at work starts agentNotices)
+  private noticeSettings?: AgentNoticeSettings; // (the last window's that closed)
   private readonly hosts = new Map<Connection, RemoteHost>(); // (the windows', the newest last: the agents' Python and links)
   private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool, the lock watch and the agents' host end when it fires)
   private accepted = 0;
@@ -144,6 +154,10 @@ export class CoreService implements Disposable {
     this.disposed = true;
     for (const conn of [...this.connections]) conn.close(STOPPING);
     this.release(true);
+    this.agentNotices?.dispose();
+    this.agentNotices = undefined;
+    this.agentsWatch?.dispose();
+    this.agentsWatch = undefined;
     this.agentsMade.dispose();
   }
 
@@ -204,9 +218,13 @@ export class CoreService implements Disposable {
       this.idleTimer = undefined;
       this.agentsKept?.dispose();
       this.agentsKept = undefined;
+      this.agentNotices?.dispose(); // (the window's notifier tells of them now)
+      this.agentNotices = undefined;
+      this.agentsWatch?.dispose();
+      this.agentsWatch = undefined;
       this.pool ??= new WorkerPool({ log });
       const lock = this.options.lock ?? (this.lockWatch ??= new LockWatch(log));
-      session = startSession(host, ports, {
+      session = (this.options.start ?? startSession)(host, ports, {
         codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock,
         journal: (m) => log(`Window #${number}: ${m}`), agents: () => this.agentsOf(),
         agentsIfMade: () => this.agents, onAgentsMade: this.agentsMade.event,
@@ -217,11 +235,13 @@ export class CoreService implements Disposable {
       disposeParts();
       log(`Connection #${number}: its session didn't start (${kindOf(err)})`);
       conn.close("its session didn't start");
+      this.noticeAgents(); // (no window after all: the core tells of its agents' chats again)
       return this.idle();
     }
     if (conn.closed) {
       // (closed while its session started: an event it couldn't be sent)
       disposeParts();
+      this.noticeAgents();
       return this.idle();
     }
     this.windows.add(conn);
@@ -234,10 +254,12 @@ export class CoreService implements Disposable {
     let said = false;
     parts.push(hearCore(conn, CLOSING, () => void (said = true)));
     conn.onClose((reason) => {
+      if (this.agents) this.noticeSettings = noticeSettingsOf(host); // (before its host is disposed; none: a Claude-only window's)
       disposeParts(WINDOW_WENT.has(reason) && !said ? "window closed" : "cut off");
       this.windows.delete(conn);
       this.hosts.delete(conn);
       log(`Window #${number} left: ${this.windows.size} open`);
+      this.noticeAgents();
       // (the requests its close rejected are told unhandled after it: counted till the next turn)
       setImmediate(() => {
         const failed = this.unawaited.get(conn) ?? 0;
@@ -246,6 +268,28 @@ export class CoreService implements Disposable {
       });
       this.idle();
     });
+  }
+
+  // No window left with an agent at work: the core tells of its chats on the desktop (agentNotices.ts and the desktop's
+  // notifications, loaded now: a core whose windows never used an agent loads neither). None at work: nothing to tell
+  // of yet, but an agent may ask with no turn of its own (no window can start one): the change that puts one at work
+  // starts it then, once (while the host is there: it ends with the others otherwise)
+  private noticeAgents(): void {
+    const agents = this.agents;
+    if (this.windows.size || this.disposed || !agents || this.agentNotices) return;
+    if (!agents.busy()) {
+      // (once the host is done with the change, as keepAgents)
+      this.agentsWatch ??= agents.events(() => queueMicrotask(() => {
+        if (this.agents === agents) this.noticeAgents();
+      }));
+      return;
+    }
+    this.agentsWatch?.dispose();
+    this.agentsWatch = undefined;
+    const { AgentNotices: Told } = require("./agentNotices") as typeof import("./agentNotices");
+    const { DesktopNotifications } = require("../platform/linux/notifications") as typeof import("../platform/linux/notifications");
+    const notices = this.options.notices?.() ?? new DesktopNotifications(process.env, this.options.log);
+    this.agentNotices = new Told(agents, notices, this.noticeSettings ?? { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 });
   }
 
   // What the windows of a kind of client keep, shared by them (made with the first of them)
@@ -302,6 +346,8 @@ export class CoreService implements Disposable {
     if (!agents || (!force && this.keepAgents(agents))) return;
     this.agentsKept?.dispose();
     this.agentsKept = undefined;
+    this.agentsWatch?.dispose();
+    this.agentsWatch = undefined;
     this.agents = undefined;
     agents.dispose();
   }
@@ -310,7 +356,7 @@ export class CoreService implements Disposable {
   private keepAgents(agents: AcpHost): boolean {
     if (!agents.busy()) return false;
     if (!this.agentsKept) {
-      this.options.log("No window: the coding agents stay while one works, waits or has a message queued");
+      this.options.log("No window: the coding agents stay while a chat starts, works, waits for you or has a message about to go");
       this.agentsKept = agents.events((e) => {
         if (e.type !== "changed" && e.type !== "agents") return;
         // (once the host is done with the change: it may go on with it after its event)
@@ -321,4 +367,10 @@ export class CoreService implements Disposable {
     }
     return true;
   }
+}
+
+// The notification settings of a window (its host's): the last one's that closed are the core's with no window
+function noticeSettingsOf(host: RemoteHost): AgentNoticeSettings {
+  const settings = settingsOf(host);
+  return { notifyWaiting: settings.notifyWaiting(), notifyDone: settings.notifyDone(), notifyDoneMinSeconds: settings.notifyDoneMinSeconds() };
 }
