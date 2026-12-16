@@ -14,6 +14,7 @@ import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import { acpId } from "../src/agents";
 import { authActions, type AuthAction } from "../src/agents/acp/auth";
+import { ID_CHARS } from "../src/agents/acp/chat";
 import { AcpHost, type HostDeps, type HostEvent } from "../src/agents/acp/host";
 import { HERE, type Machine } from "../src/agents/acp/machine";
 import { commandLine, type Launch } from "../src/agents/acp/registry";
@@ -168,6 +169,7 @@ test("ways to sign in read defensively: what isn't one is left out, names made o
     { id: "lines", name: "Sign\nin\u202e  with\tGoogle  ", type: null },
     { id: "blank", name: "\u3164Sign\u00adin\u{e0020}now\u061c", type: "agent" },
     { id: "two", name: "Keys", type: "env_var", vars: [{ name: "A_KEY" }, { name: "B_KEY" }, { name: "A_KEY" }] },
+    { id: "m".repeat(ID_CHARS + 1), name: "Long id", type: "agent" }, // (an id goes back to the agent: never cut, left out)
   ]), launch, HERE);
   assert.deepEqual(actions, [
     { kind: "agent", methodId: "noname", label: "noname" },

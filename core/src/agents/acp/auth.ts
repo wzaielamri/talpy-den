@@ -16,7 +16,7 @@
 
 import type * as acp from "@agentclientprotocol/sdk";
 import { hostLabel, UNSEEN_CHARS } from "../../shared/model";
-import { cut, LINE_CHARS, MAX_LIST } from "./chat";
+import { cut, isId, LINE_CHARS, MAX_LIST } from "./chat";
 import type { Machine } from "./machine";
 import { commandLine, type Launch } from "./registry";
 
@@ -58,7 +58,8 @@ export function authActions(init: acp.InitializeResponse, launch: Launch, machin
   let there = false; // (an agent's own method on a host or in a container: one terminal for them all)
   for (const m of methods.slice(0, MAX_LIST)) {
     const method = objectOf(m);
-    if (!method || typeof method.id !== "string" || !method.id) continue;
+    // (its id goes back to the agent: one too long is left out, never cut)
+    if (!method || !isId(method.id) || !method.id) continue;
     const id: string = method.id;
     const label = oneLine(typeof method.name === "string" && oneLine(method.name) ? method.name : id);
     const type = method.type ?? "agent"; // (none: the agent's own, as ACP has it)
