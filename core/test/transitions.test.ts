@@ -179,12 +179,15 @@ test("a chat put aside: its permission prompt told again only as a snooze ends b
                                                request: `r-${id}`, toolUse: null, answer: "hook" });
   const snooze = (until: number): ChatHold => ({ kind: "snooze", at: NOW + 5 * S, until, said: "", ask: null });
   const done: ChatHold = { kind: "done", at: NOW + 5 * S, until: null, said: "", ask: null };
-  // each step: when (s), its state, its prompt, its hold, its words; what each check told (notices, sound)
-  const run = (steps: [number, SessionState, string | null, ChatHold | null, string?][]) => {
-    const t = new TransitionTracker();
+  // each step: when (s), its state, its prompt, its hold, its words; what each check told (notices, sound). The
+  // tracker's clock: the step's time, lag seconds on (a status that comes in after it was made)
+  const run = (steps: [number, SessionState, string | null, ChatHold | null, string?][], lag = 0) => {
+    let clock = NOW;
+    const t = new TransitionTracker(() => clock);
     return steps.map(([x, state, id, held, detail]) => {
       const groups = oneChat(state, NOW + 2 * S);
       groups[0].sessions[0] = { ...groups[0].sessions[0], permission: id ? ask(id) : null, held, ...(detail ? { detail } : {}) };
+      clock = NOW + (x + lag) * S;
       const c = t.track("", groups, NOW + x * S, undefined, OPTS);
       return `${c.notices.length}${c.sound ? " " + c.sound : ""}`;
     });
@@ -197,6 +200,8 @@ test("a chat put aside: its permission prompt told again only as a snooze ends b
                    "no check while it held");
   assert.deepEqual(run([...began, [10, "waiting", "test", snooze(NOW + 100 * S)], [50, "waiting", "test", null], [101, "waiting", "test", null]]),
                    ["0", "1 waiting", "0", "0", "0"], "Unsnooze before its end: nothing");
+  assert.deepEqual(run([...began, [10, "waiting", "test", snooze(NOW + 100 * S)], [99, "waiting", "test", null]], 2), ["0", "1 waiting", "0", "1"],
+                   "a status made a moment before its end, come in after it: its end by the clock");
   assert.deepEqual(run([...began, [10, "waiting", "test", done], [20, "waiting", "test", done], [700, "waiting", "test", null], [710, "waiting", "test", null]]),
                    ["0", "1 waiting", "0", "0", "0", "0"], "Mark as done, then Mark as needing me: nothing");
   assert.deepEqual(run([...began, [10, "waiting", "test", done], [30, "waiting", "test", null, "Something new"], [40, "waiting", "test", null, "Something new"]]),

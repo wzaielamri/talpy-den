@@ -37,7 +37,7 @@ const NONE_CLEARED: ReadonlySet<string> = new Set();
 export const TAKEOVER_MS = 2000; // (the moment a window that reloads is back within)
 
 export class AgentNotices implements Disposable {
-  private readonly tracker = new TransitionTracker();
+  private readonly tracker = new TransitionTracker(() => this.now()); // (its clock: this one's)
   private readonly listener: Disposable;
   private readonly waiting = new Set<string>(); // (the waiting notifications shown, by key, while their chat waits)
   // (those told within the first moment, by key: shown as it ends if their chat still waits; none from then on)

@@ -130,6 +130,9 @@ export class TransitionTracker {
   private toldAsks = new Map<string, AskShown>(); // chats told about with Allow / Deny buttons while they wait: the prompt told
   private snoozedTill = new Map<string, number>(); // chats snoozed as last tracked: when their snooze ends
 
+  // now: the clock its owner goes by (a snooze's end is judged by it too, as by the status's time)
+  constructor(private readonly now: () => number = Date.now) {}
+
   track(source: string, groups: Group[], nowMs: number, host: string | undefined, opts: NotifyOptions): Changes {
     const changes: Changes = { notices: [], petEvents: [], sound: "", finished: [] };
     const next = new Map<string, SessionState>();
@@ -162,7 +165,7 @@ export class TransitionTracker {
         const snoozedTill = this.snoozedTill.get(sid);
         if (s.held?.kind === "snooze" && s.held.until !== null) this.snoozedTill.set(sid, s.held.until);
         else this.snoozedTill.delete(sid);
-        if (!s.held && snoozedTill !== undefined && snoozedTill <= Math.max(nowMs, Date.now())) this.toldAsks.delete(sid);
+        if (!s.held && snoozedTill !== undefined && snoozedTill <= Math.max(nowMs, this.now())) this.toldAsks.delete(sid);
         if (s.held && s.state === "waiting" && answersHere(s.permission)) this.toldAsks.set(sid, shownAsk(s.permission)!);
         if (!primed) continue;
         const stop = stopOf(s);
