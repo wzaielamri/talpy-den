@@ -91,6 +91,14 @@ export class AgentChats {
     });
   }
 
+  // Whether the dashboard shows the agent's group of groupId on host ("": this computer; else an SSH host or a container
+  // whose last check answered): an agent's group's + from a page goes only there, never to a machine the page names
+  groupShown(groupId: string, agent: AcpAgentId, host: string): boolean {
+    if (host && !this.p.dash.answeringHosts().includes(host)) return false;
+    const state = this.p.dash.state();
+    return allGroups(state.status, state.hosts).some((g) => g.id === groupId && g.agent === agent && (g.host ?? "") === host);
+  }
+
   // ---------------------------------------------------------------- VS Code's quick pick
 
   // VS Code's New Chat…, before Claude's steps: once this computer answered (LOOK_HERE_MS at most), which agent, where

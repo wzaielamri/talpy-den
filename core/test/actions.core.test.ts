@@ -1498,9 +1498,54 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
   }
 });
 
+// An agent's group as the dashboard lists it on a machine (its id: the agent and the machine)
+const geminiOn = (host: string) => ({ ...work(host || undefined), id: `acp:gemini@${host}`, agent: "acp:gemini", name: "Gemini CLI" }) as unknown as Group;
+
+// A page names the group and the machine of an agent's +: taken only where the dashboard shows that agent's group, on
+// this computer or a host or container whose last check answered; any other machine is never searched or asked
+test("an agent's group's + from a page: only a group the dashboard shows, on a machine it lists; no other is searched", async () => {
+  for (const client of ["vscode", "app"] as const) {
+    const searched: string[] = [];
+    const waited: string[] = [];
+    const s = setup({ client, groups: [withFolders(), geminiOn("")], hostGroups: [work("lab"), geminiOn("lab")], answering: ["lab"],
+                      which: { lab: { gemini: "/opt/gemini/bin/gemini" } } });
+    s.fake.values.set("agents", ["gemini"]);
+    agentsOf(s.actions);
+    s.actions.agentFind = async (m, agents, deps) => (searched.push(machineKey(m)), findAgents(m, agents, deps));
+    s.fake.answer.newChat = () => undefined;
+    for (const [groupId, host] of [
+      ["acp:gemini@user@evil.example", "user@evil.example"], // (an SSH host you never added)
+      ["acp:gemini@docker:hidden", "docker:hidden"], // (a container that isn't shown)
+      ["acp:gemini@lab", "box"], // (a group of another machine)
+      ["acp:goose@lab", "lab"], // (an agent with no group there)
+      ["acp:gemini@lab", ""],
+    ]) {
+      // (done at once: nothing opened to wait on; anything that did is closed, so the test goes on to say so)
+      const done = await Promise.race([s.actions.newChat(groupId, host).then(() => true), new Promise((r) => setTimeout(() => r(false), 200))]);
+      for (const qp of s.fake.recorded.quickPicks) if (qp.shown) qp.hide();
+      if (!done) waited.push(host);
+    }
+    assert.deepEqual([searched, waited, s.fake.recorded.quickPicks.length, s.fake.recorded.newChats.length, s.errors, s.fake.recorded.messages],
+                     [[], [], 0, 0, [], []], client);
+    // (lab's group, lab answering: taken)
+    const asking = s.actions.newChat("acp:gemini@lab", "lab");
+    if (client === "vscode") {
+      const where = await pickList(s.fake, 0);
+      where.hide();
+    }
+    await asking;
+    assert.ok(searched.includes("lab"), client);
+  }
+  // a host whose last check didn't answer: its group (kept from before) isn't taken
+  const quiet = setup({ groups: [withFolders()], hostGroups: [work("lab"), geminiOn("lab")], answering: [] });
+  quiet.fake.values.set("agents", ["gemini"]);
+  await quiet.actions.newChat("acp:gemini@lab", "lab");
+  assert.equal(quiet.fake.recorded.quickPicks.length, 0);
+});
+
 test("an agent's group's +: New chat with that agent there, its machine checked meanwhile; the dialog opens on it", async () => {
   const hosts = held();
-  const group = setup({ groups: [withFolders()], hostGroups: [work("lab")], answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } }, hold: hosts.hold });
+  const group = setup({ groups: [withFolders()], hostGroups: [work("lab"), geminiOn("lab")], answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } }, hold: hosts.hold });
   group.fake.values.set("agents", ["gemini"]);
   const g = agentsOf(group.actions);
   const asking = group.actions.newChat("acp:gemini@lab", "lab");
@@ -1517,7 +1562,7 @@ test("an agent's group's +: New chat with that agent there, its machine checked 
   await asking;
   assert.deepEqual(g.started.map((s) => [s.machine, s.cwd]), [[{ kind: "remote", ident: "lab" }, "/home/me"]]);
   // the app's dialog opens on it there
-  const app = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")], answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } } });
+  const app = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab"), geminiOn("lab")], answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } } });
   agentsOf(app.actions);
   app.fake.answer.newChat = () => undefined;
   await app.actions.newChat("acp:gemini@lab", "lab");
@@ -1526,7 +1571,7 @@ test("an agent's group's +: New chat with that agent there, its machine checked 
 
   // no Claude account, the agent gone from its machine: both say that agent's why there alone, alike
   const said = await Promise.all((["vscode", "app"] as const).map(async (client) => {
-    const gone = setup({ client, groups: [], answering: ["lab"], which: { lab: {} } });
+    const gone = setup({ client, groups: [], hostGroups: [geminiOn("lab")], answering: ["lab"], which: { lab: {} } });
     gone.fake.values.set("agents", ["gemini"]);
     gone.actions.agentEnv = NO_AGENTS;
     gone.fake.answer.newChat = async (f, later) => {
