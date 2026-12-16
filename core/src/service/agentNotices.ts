@@ -8,8 +8,10 @@
 // it: a toast with VS Code's window; the app's notification, closed as the app quits, AppHost). Only TAKEOVER_MS on,
 // though, and only if it still waits: a window that reloads (VS Code's) is back by then, and nothing flashes up; a chat
 // that begins to wait within that moment waits for it too, and a turn that ends then is told at once. The settings are
-// those of the last window that closed (Notify waiting, Notify done and its minimum seconds). A form's questions and a
-// link to open need a window: told with no buttons. No sound (the notification server's own, if it plays one). A
+// those of the last window that closed (Notify waiting, Notify done and its minimum seconds), and so are the chats'
+// marks (Dashboard.agentNoticeMarks): one with Notify me off is never told, one put aside (Mark as done, Snooze) isn't
+// while that holds, as the window's notifier has them (holds.ts; a snooze that ends tells it then). A form's questions
+// and a link to open need a window: told with no buttons. No sound (the notification server's own, if it plays one). A
 // window coming ends it (its notifier tells from then on): what it showed stays on the desktop, but a waiting one's
 // buttons would answer nothing then, so those are closed. Every close here goes through a gdbus of its own: the
 // notifications' end (a window coming, maybe while a close is on its way) would cut a close of theirs off.
@@ -19,14 +21,18 @@ import { acpGroups } from "../agents/acp/status";
 import type { AcpHost } from "../agents/acp/host";
 import { machineKey } from "../agents/acp/machine";
 import type { Disposable } from "../events";
+import { applyHolds } from "../holds";
 import { noLinks } from "../notify";
 import type { Notices } from "../platform/linux/notifications";
 import { TOAST_MS } from "../shared/dialogs";
-import { trackKey } from "../shared/model";
+import { chatMark, trackKey } from "../shared/model";
+import type { ChatMark } from "../shared/types";
 import { questionsOf } from "../shared/pane";
 import { askHead, type Notice, type NotifyOptions, TransitionTracker } from "../transitions";
 
-export type AgentNoticeSettings = Pick<NotifyOptions, "notifyWaiting" | "notifyDone" | "notifyDoneMinSeconds">;
+// marks: the chats' marks the window had (Notify me off, a hold), by their chat's mark id and machine
+export type AgentNoticeSettings = Pick<NotifyOptions, "notifyWaiting" | "notifyDone" | "notifyDoneMinSeconds"> & { marks?: readonly ChatMark[] };
+const NONE_CLEARED: ReadonlySet<string> = new Set();
 
 export const TAKEOVER_MS = 2000; // (the moment a window that reloads is back within)
 
@@ -37,6 +43,7 @@ export class AgentNotices implements Disposable {
   // (those told within the first moment, by key: shown as it ends if their chat still waits; none from then on)
   private held: Map<string, Notice> | undefined = new Map();
   private readonly moment: ReturnType<typeof setTimeout> | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined; // (the next snooze's end: its chat is told then)
   private waitingNow = new Set<string>(); // (the chats that wait, by a notice's key, as last checked)
   private tracked = new Set<string>(); // (the machines tracked last: one whose chats all closed is tracked once more)
   private seen = ""; // (the chats' states and asks as last tracked: a reply as it comes changes neither)
@@ -59,6 +66,7 @@ export class AgentNotices implements Disposable {
     this.disposed = true;
     this.listener.dispose();
     clearTimeout(this.moment);
+    clearTimeout(this.holdTimer);
     this.held = undefined;
     // (the notifications end next: each close on its own way, a gdbus their end doesn't cut off, as every close here is)
     for (const key of this.waiting) this.notices.close(key, true);
@@ -66,23 +74,34 @@ export class AgentNotices implements Disposable {
     this.notices.dispose();
   }
 
-  private check(takeOver = false): void {
+  // (snoozeEnded: a snooze's end, the chats as they were)
+  private check(takeOver = false, snoozeEnded = false): void {
     if (this.disposed) return;
     const chats = this.host.chats();
     const seen = chats.map((c) => `${c.key}:${c.state.state}:${c.asks.map((a) => a.id).join(",")}`).join("|");
-    if (seen === this.seen) return;
+    if (seen === this.seen && !snoozeEnded) return;
     this.seen = seen;
     const now = this.now();
     const machines = new Set(chats.map((c) => machineKey(c.machine)));
     const waitingNow = new Set<string>();
+    const { marks } = this.settings;
+    const marked = { marks: marks ? [...marks] : [] }; // (as this computer's status has them: chatMark)
+    let next: number | null = null;
     for (const m of new Set([...machines, ...this.tracked])) {
       const groups = acpGroups(chats, [], new Map(), m, now);
+      // (the holds on their rows, as the window's: none cleared here, the window clears them as it comes)
+      const held = applyHolds(groups, m, marks, now, NONE_CLEARED, false).next;
+      if (held !== null) next = next === null ? held : Math.min(next, held);
+      const options = { ...this.settings, quiet: (chat: string) => !chatMark(marked, chat, m || undefined).notify };
       for (const g of groups) for (const s of g.sessions) if (s.state === "waiting") waitingNow.add(trackKey(s, m || undefined)); // (a notice's key)
       // (taking over: learnt without the chats that wait, so they're told now, as a chat that begins to wait is)
-      if (takeOver) this.tracker.track("acp:" + m, groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => s.state !== "waiting") })), now, m || undefined, this.settings);
-      const changes = this.tracker.track("acp:" + m, groups, now, m || undefined, this.settings);
+      if (takeOver) this.tracker.track("acp:" + m, groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => s.state !== "waiting") })), now, m || undefined, options);
+      const changes = this.tracker.track("acp:" + m, groups, now, m || undefined, options);
       for (const n of changes.notices) this.show(n);
     }
+    clearTimeout(this.holdTimer);
+    this.holdTimer = next === null ? undefined : setTimeout(() => this.check(false, true), Math.max(0, next - now) + 50);
+    this.holdTimer?.unref?.();
     this.tracked = machines;
     this.waitingNow = waitingNow;
     for (const key of [...this.waiting]) {

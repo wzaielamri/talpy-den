@@ -367,6 +367,41 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   assert.ok(await until(() => ended === 2), "a window came: the core no longer tells");
 });
 
+// The last window leaves: the chats' marks its session had (Dashboard.agentNoticeMarks) go to the core's own notices,
+// as its settings do: a chat with Notify me off that waits as it leaves isn't told
+test("no window: a chat with Notify me off in the last window isn't told by the core either", { timeout: 60000 }, async (t) => {
+  const shown: Notice[] = [];
+  let made = 0;
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  let quiet = "";
+  const start: CoreOptions["start"] = (host, ports, options) => ({ ...startSession(host, ports, options), agentNoticeMarks: () => (quiet ? [{ chat: quiet, notify: false as const }] : []) });
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => (made++, notices), start);
+  const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  const options = [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" }];
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ ask: { toolCallId: "t1", options } }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  void agents.send(r.key, "PROMPT-WORDS");
+  assert.ok(await until(() => agents.chat(r.key)?.asks.length === 1), "it asks");
+  quiet = `${acpId("gemini")}|${agents.chat(r.key)!.chatId}`; // (its mark: by its profile and id)
+  w.close();
+  assert.ok(await until(() => made === 1), "no window: the core tells");
+  await sleep(TAKEOVER_MS + 500);
+  assert.equal(shown.length, 0, "Notify me off: not told");
+  await agents.cancel(r.key);
+});
+
 // The last window leaves with no agent at work: nothing to tell of, so the core starts nothing for it (no desktop
 // notifications made)
 test("no window, no agent at work: the core starts nothing to tell of its agents' chats", { timeout: 60000 }, async (t) => {

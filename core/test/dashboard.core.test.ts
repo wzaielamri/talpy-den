@@ -20,6 +20,8 @@ import { WorkerPool } from "../src/agents/claudeCode/worker";
 import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
+import type { Notice, Notices } from "../src/platform/linux/notifications";
+import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
 import { holdAsk, holdSaid, petKeyOf } from "../src/shared/model";
 import type { Answers, HostState, QueuedTask, Session, Status } from "../src/shared/types";
@@ -1229,6 +1231,60 @@ test("an agent's chat put aside: held while it asks the same, let go at its next
     await settle();
     assert.deepEqual([row().held, dash.needingYou().length], [undefined, 1], "it asks something else: it needs you again");
     assert.deepEqual(helpers, [["--mark", mark, "--hold", "none", "--held-at", String(NOW)]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// The core's own notices with no window (service/agentNotices.ts) go by the chats' marks as the window's do: Notify me
+// off, Mark as done and Snooze, as the window had them as it closed (agentNoticeMarks). Four agent chats: one with
+// Notify me off begins to wait, one marked done and one snoozed while they wait, and one that begins to wait. The
+// window tells of the last alone; the core, taking over all four as they wait, tells of that one alone too
+test("Notify me off, Mark as done and Snooze: the core's notices with no window tell what the window's do", async () => {
+  const { fake, editor } = setup();
+  const told: Changes[] = [];
+  const notifier = { handle: (c: Changes) => void told.push(c), isLeader: () => true, settle() {} } as unknown as Notifier;
+  const dash = new Dashboard(fake, editor, { action: async () => ({ ok: true, message: "" }) } as unknown as Backend, notifier);
+  const priv = dash as unknown as { status: Status; acpUpdate(): void };
+  priv.status = statusOf(NOW, []);
+  const agents = new StubAgents();
+  const [quiet, done, snoozed, plain] = ["g1", "g2", "g3", "g4"].map((id) => {
+    const chat = agentChat(id, "working");
+    chat.state.title = id;
+    return chat;
+  });
+  const asking = (chat: AcpChatView, id: string) => {
+    chat.state.state = "waiting";
+    chat.asks = [{ ...agentAsk(chat.key), id }];
+  };
+  asking(done, "ask-2");
+  asking(snoozed, "ask-3");
+  agents.list = [quiet, done, snoozed, plain];
+  const markOf = (chat: AcpChatView) => `${GEMINI}|${chat.chatId}`;
+  const rowOfChat = (chat: AcpChatView) => dash.state().status!.groups.find((g) => g.agent === GEMINI)!.sessions.find((r) => r.chatId === chat.chatId)!;
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost); // (what the window learns first: nothing told)
+    const holdOf = (chat: AcpChatView, kind: "done" | "snooze") =>
+      ({ kind, at: NOW, until: kind === "snooze" ? NOW + HOUR : null, said: holdSaid(rowOfChat(chat)), ask: holdAsk(rowOfChat(chat).permission) });
+    priv.status = statusOf(NOW, [], [{ chat: markOf(quiet), notify: false }, { chat: markOf(done), hold: holdOf(done, "done") },
+                                     { chat: markOf(snoozed), hold: holdOf(snoozed, "snooze") }, { chat: markOf(plain), color: "blue" }]);
+    priv.acpUpdate();
+    asking(quiet, "ask-1");
+    asking(plain, "ask-4");
+    agents.fire({ type: "ask", ask: plain.asks[0] });
+    await settle();
+    const byWindow = told.flatMap((c) => c.notices).filter((n) => n.kind === "waiting").map((n) => n.session.chatId);
+    assert.deepEqual(byWindow, [plain.chatId], "the window: the one that isn't quiet nor put aside");
+    // the window closes: the core takes over, with the marks it had
+    const marks = dash.agentNoticeMarks();
+    assert.deepEqual(marks.map((m) => [m.chat, m.notify ?? true, m.hold?.kind ?? null]),
+                     [[markOf(quiet), false, null], [markOf(done), true, "done"], [markOf(snoozed), true, "snooze"]], "(a colour alone: not needed)");
+    const shown: Notice[] = [];
+    const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+    const core = new AgentNotices(agents as unknown as AcpHost, notices, { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0, marks }, () => NOW, 0);
+    core.dispose();
+    assert.deepEqual(shown.map((n) => n.summary), ["g4 asks for a permission"], "the core: that one too");
+    assert.equal(shown.length, byWindow.length, "the same count");
   } finally {
     dash.dispose();
   }

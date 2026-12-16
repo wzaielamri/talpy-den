@@ -261,7 +261,8 @@ export class CoreService implements Disposable {
     let said = false;
     parts.push(hearCore(conn, CLOSING, () => void (said = true)));
     conn.onClose((reason) => {
-      if (this.agents) this.noticeSettings = noticeSettingsOf(host); // (before its host is disposed; none: a Claude-only window's)
+      // (before its host and session are disposed; none: a Claude-only window's)
+      if (this.agents) this.noticeSettings = { ...noticeSettingsOf(host), marks: session?.agentNoticeMarks?.() ?? [] };
       disposeParts(WINDOW_WENT.has(reason) && !said ? "window closed" : "cut off");
       this.windows.delete(conn);
       this.hosts.delete(conn);

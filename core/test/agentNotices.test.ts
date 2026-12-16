@@ -13,9 +13,11 @@ import { acpId } from "../src/agents";
 import { newChatState, type TurnState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { HERE } from "../src/agents/acp/machine";
+import { acpGroups } from "../src/agents/acp/status";
 import { Emitter } from "../src/events";
 import { DesktopNotifications, type Notice, type Notices, type NoticeShown } from "../src/platform/linux/notifications";
 import { AgentNotices, TAKEOVER_MS } from "../src/service/agentNotices";
+import { holdAsk, holdSaid, markIdOf } from "../src/shared/model";
 import { closeCalls, notifyCalls, stubGdbus } from "./support/gdbusStub";
 import { until } from "./support/modes";
 
@@ -212,5 +214,31 @@ test("an agent's option called Open is a button, never the click on the notifica
   } finally {
     told.dispose();
     notes.dispose();
+  }
+});
+
+// A chat snoozed while it waits (its mark, as the last window had it): not told while the snooze holds; told once it
+// ends, as a window's notifier tells it then, though nothing changed in the chat
+test("a chat snoozed as the window closed: told once its snooze ends", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let clock = 1_800_000_000_000;
+  const events = new Emitter<HostEvent>();
+  const views = [chatOf("perm", "waiting", {})];
+  const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const [row] = acpGroups(views, [], new Map(), "", clock)[0].sessions;
+  const hold = { kind: "snooze" as const, at: clock, until: clock + 60_000, said: holdSaid(row), ask: holdAsk(row.permission) };
+  const shown: Notice[] = [];
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const told = new AgentNotices(host, notices, { ...SETTINGS, marks: [{ chat: markIdOf(row), hold }] }, () => clock, 0);
+  try {
+    assert.equal(shown.length, 0, "snoozed: not told");
+    clock += 30_000;
+    t.mock.timers.tick(30_000);
+    assert.equal(shown.length, 0);
+    clock += 30_000;
+    t.mock.timers.tick(30_000 + 100);
+    assert.deepEqual(shown.map((n) => n.summary), ["perm asks for a permission"], "its snooze ended: told");
+  } finally {
+    told.dispose();
   }
 });

@@ -33,7 +33,7 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, countStates, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, overallState, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
-import type { ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
+import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -1220,6 +1220,17 @@ export class Dashboard implements Disposable {
     for (const s of stale) this.clearHold(s);
     if (next === null) this.holdNext.delete(source);
     else this.holdNext.set(source, next);
+  }
+
+  // The marks the core's own notices of the agents' chats go by once no window is there (service/agentNotices.ts), as
+  // the window's go by them: each chat's Notify me off and its hold (Mark as done, Snooze), one this window asked to be
+  // cleared left out (what else a mark holds isn't needed there)
+  agentNoticeMarks(): ChatMark[] {
+    return (this.status?.marks ?? []).flatMap((m) => {
+      const hold = m.hold && !this.holdsCleared.has(holdKey(m.chat, m.host || "", m.hold.at)) ? m.hold : undefined;
+      if (m.notify !== false && !hold) return [];
+      return [{ chat: m.chat, ...(m.host ? { host: m.host } : {}), ...(m.notify === false ? { notify: false as const } : {}), ...(hold ? { hold: { ...hold } } : {}) }];
+    });
   }
 
   // The next snooze's end, timed: its chat counts again then

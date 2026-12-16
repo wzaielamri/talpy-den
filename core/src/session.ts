@@ -30,7 +30,7 @@ import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
 import { chatRefOf, duration, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
-import { type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
+import { type ChatMark, type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
 // What a window gives its session (ports.ts): its terminals, its own UI (Claude Code's panel, the doc tab, the
@@ -143,8 +143,9 @@ export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "cancel"> | und
 export type SessionEnd = "window closed" | "cut off";
 
 // The session startSession made, as its maker holds it: dispose says how it ends (none: its window closed) and is
-// done once the replies it sends as it's cut off are on their way, or couldn't go
-export interface StartedSession extends Session { dispose(end?: SessionEnd): Promise<void> }
+// done once the replies it sends as it's cut off are on their way, or couldn't go; agentNoticeMarks: the chats' marks
+// the core's own notices go by once no window is there (Dashboard.agentNoticeMarks; none: none)
+export interface StartedSession extends Session { dispose(end?: SessionEnd): Promise<void>; agentNoticeMarks?(): ChatMark[] }
 
 // The Monday recap: asked a minute after the session starts, then every half hour (week.py says when it's due:
 // once a week, for whichever window asks first)
@@ -473,6 +474,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     async agentsBusy(): Promise<AgentsBusy> {
       return agentsBusyOf(disposed ? undefined : options.agentsIfMade?.());
     },
+    agentNoticeMarks: () => (disposed ? [] : dash.agentNoticeMarks()),
     dispose(end: SessionEnd = "window closed"): Promise<void> {
       if (disposed) return sent;
       disposed = true;
