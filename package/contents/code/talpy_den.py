@@ -15644,8 +15644,19 @@ def absolute_folders(search_path, home):
         if os.path.isabs(d):
             folders.append(d)
         elif (d == "~" or d.startswith("~/")) and os.path.isabs(home):
-            folders.append(os.path.join(home, d[2:]))
+            folders.append(in_home(home, d[1:]))
     return os.pathsep.join(folders)
+
+
+def in_home(home, rest):
+    """home and rest (what follows a leading ~: "", or "/…") as one path, as
+    the core's path.join makes it: "~//tools" is home's tools, never /tools;
+    "." and ".." and repeated slashes made plain, a trailing slash kept."""
+    joined = home + "/" + rest if rest else home
+    plain = os.path.normpath(joined)
+    if plain.startswith("//"):  # (POSIX keeps a leading "//" as it is; path.join doesn't)
+        plain = "/" + plain.lstrip("/")
+    return plain + "/" if joined.endswith("/") and plain != "/" else plain
 
 
 CLAUDE_SHELL_CHECK_INTERVAL = 3600  # seconds between asking the login shell (see cached_find_claude)

@@ -1292,12 +1292,21 @@ class FindClaudeTests(unittest.TestCase):
         # (a PATH set in quotes in ~/.profile keeps "~/…", which bash reads as the home folder as it looks a command
         # up: so does this, as the core's absolutePath does; ~user and a ~ elsewhere are left out)
         tools = self.exe(self.home / "tools/bin/claude")
-        for path, found in (("~/tools/bin", str(tools)), ("~nobody/tools/bin:a/~/tools/bin", "claude"),
-                            ("~/nowhere:~", "claude")):
+        for path, found in (("~/tools/bin", str(tools)), ("~//tools/bin", str(tools)), ("~///tools/bin", str(tools)),
+                            ("~nobody/tools/bin:a/~/tools/bin", "claude"), ("~/nowhere:~", "claude")):
             os.environ["SHELL"] = str(self.exe(self.home / "login-shell", f"#!/bin/sh\necho 'PATH={path}'\n"))
             self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), found, path)
         on_home = self.exe(self.home / "claude")
         self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), str(on_home), "~ alone")
+
+    def test_absolute_folders_read_a_tilde_as_the_core_does(self):
+        # (the same entries give what the core's absolutePath gives, searchPath.ts: path.join's plain path, a
+        # trailing slash kept)
+        cases = {"~/tools": "/h/tools", "~": "/h", "~/": "/h/", "~//tools": "/h/tools", "~///tools": "/h/tools",
+                 "~/./tools": "/h/tools", "~/../etc": "/etc", "~/tools/": "/h/tools/", "~/tools//bin": "/h/tools/bin",
+                 "~/a:~/b:~": "/h/a:/h/b:/h", "~nobody/x": "", "~+/x": "", "a/~/b": "", "/a/~/b": "/a/~/b",
+                 ":~/tools:": "/h/tools", "/usr/local/bin:~/bin:.": "/usr/local/bin:/h/bin", ".": "", "": ""}
+        self.assertEqual({c: td.absolute_folders(c, "/h") for c in cases}, cases)
 
     def test_status_checks_ask_the_login_shell_once_an_hour(self):
         cache = self.home / "cache"
