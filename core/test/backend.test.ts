@@ -292,6 +292,19 @@ test("helperEnv's PATH is PATH's absolute folders alone; a helper started by nam
   }
 });
 
+// A terminal Talpy Den opens runs its command, and your shell after it, on your own PATH, as you'd type it there:
+// helperEnv keeps that PATH as it was, where the helpers' isn't the same, for them to give back to such a terminal
+// alone (jump.py user_env). A helper's environment given again keeps the first one's. (TALPY_…: never an agent's,
+// sessionEnv)
+test("helperEnv keeps your own PATH, as it was, in TALPY_DEN_USER_PATH", () => {
+  const env = helperEnv({ PATH: "~/bin::/usr/bin:.", HOME: "/h" });
+  assert.deepEqual([env.PATH, env.TALPY_DEN_USER_PATH], ["/h/bin:/usr/bin", "~/bin::/usr/bin:."]);
+  assert.deepEqual(helperEnv(env), env, "a helper's environment again: the same");
+  for (const base of [{ HOME: "/h" }, { PATH: "/h/bin:/usr/bin", HOME: "/h" }])
+    assert.deepEqual(helperEnv(helperEnv(base)), helperEnv(base), "no PATH, or one the helpers' is already: none");
+  assert.equal("TALPY_DEN_USER_PATH" in helperEnv({ PATH: "/h/bin:/usr/bin" }), false);
+});
+
 // Ended by whoever asked (an AbortSignal: HostWatch's run ended for a new one): SIGTERM, then SIGKILL after the grace
 // for a helper that stays, and its answer is what it gave by then (never an AbortError while the
 // helper still runs)

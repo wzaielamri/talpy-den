@@ -123,7 +123,11 @@ function phoneDevices(list: unknown[]): PhoneDevice[] {
 // the two that say where VS Code's extensions are (the backend's
 // vscode_extension_folders reads them, as VS Code's environment service does).
 // Its PATH is base's absolute folders alone (searchPath.ts): a helper started by
-// name, and what it starts by name (claude, git), is never one in the working folder
+// name, and what it starts by name (claude, git), is never one in the working folder.
+// Your own PATH, as it was, goes along in TALPY_DEN_USER_PATH where it isn't that
+// already (base's own when base is a helper's environment already): a terminal or
+// app a helper opens for you gets it back (jump.py user_env), so what runs there
+// finds programs as you would. No agent gets it (sessionEnv: TALPY_…)
 const KEPT_VSCODE = new Set(["VSCODE_EXTENSIONS", "VSCODE_PORTABLE"]);
 export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -132,6 +136,7 @@ export function helperEnv(base: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv 
     env[k] = v;
   }
   env.PATH = absolutePath(base.PATH, base.HOME);
+  if (env.TALPY_DEN_USER_PATH === undefined && base.PATH !== undefined && base.PATH !== env.PATH) env.TALPY_DEN_USER_PATH = base.PATH;
   return env;
 }
 

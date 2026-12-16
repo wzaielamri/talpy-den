@@ -1371,7 +1371,7 @@ test("an agent's environment is the session's: no Talpy Den, VS Code or Electron
   const { h } = hostOf({
     env: {
       PATH: process.env.PATH ?? "", HOME: root, TD_TEST_TOKEN: "the session's",
-      TALPY_DEN_CORE_IDLE_GRACE_MS: "50", TALPY_DEN_CLOCK: "24h", TALPY_LEVELS: "1", TALPY_CHAT_ONLY: "1",
+      TALPY_DEN_CORE_IDLE_GRACE_MS: "50", TALPY_DEN_CLOCK: "24h", TALPY_LEVELS: "1", TALPY_CHAT_ONLY: "1", TALPY_DEN_USER_PATH: "/home/me/bin:.",
       VSCODE_EXTENSIONS: "/x/ext", VSCODE_PORTABLE: "/x/portable", VSCODE_PID: "1", ELECTRON_RUN_AS_NODE: "1", APPLICATION_INSIGHTS_NO_DIAGNOSTIC_CHANNEL: "1",
     },
   });

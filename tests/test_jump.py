@@ -121,6 +121,49 @@ class OpenTerminalTests(unittest.TestCase):
                     os.environ["XDG_CONFIG_HOME"] = old
 
 
+class TerminalPathTests(unittest.TestCase):
+    """A terminal Talpy Den opens runs its command, and your shell after it, on your own PATH: the one the core
+    keeps in TALPY_DEN_USER_PATH (helperEnv). Only the helper's own lookups (the terminal program) use its PATH."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        saved = {k: os.environ.get(k) for k in ("PATH", "SHELL", "TALPY_DEN_USER_PATH")}
+        self.addCleanup(lambda: [os.environ.__setitem__(k, v) if v is not None else os.environ.pop(k, None)
+                                 for k, v in saved.items()])
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        terminal = bin_dir / "xdg-terminal-exec"  # (a stand-in terminal: runs its command line right here)
+        terminal.write_text('#!/bin/sh\nexec "$@"\n')
+        terminal.chmod(0o755)
+        self.helpers_path = str(bin_dir)
+        os.environ["PATH"] = self.helpers_path
+        os.environ["SHELL"] = "/bin/true"  # (your shell after the command: ends at once)
+        os.environ.pop("TALPY_DEN_USER_PATH", None)
+
+    def seen(self):
+        """The PATH, and TALPY_DEN_USER_PATH, that the command in a terminal open_terminal opened sees."""
+        out = self.dir / "out"
+        command = f'printf "%s|%s" "$PATH" "${{TALPY_DEN_USER_PATH-none}}" > {shlex.quote(str(out))}'
+        started = []
+        popen = lambda *a, **k: started.append(subprocess.Popen(*a, **k))  # (the real one, waited for below)
+        with Patch(scope_prefix=lambda name: [], on_gnome=lambda: False, desktops=lambda: [],
+                   subprocess=type("S", (), {"Popen": staticmethod(popen), "DEVNULL": subprocess.DEVNULL})):
+            self.assertTrue(jump.open_terminal(str(self.dir), command))
+        (terminal,) = started
+        self.assertEqual(terminal.wait(timeout=10), 0)
+        return out.read_text()
+
+    def test_a_terminal_gets_your_own_path_back(self):
+        os.environ["TALPY_DEN_USER_PATH"] = "/nonexistent/yours:."  # (no terminal on it: found on the helpers' PATH)
+        self.assertEqual(self.seen(), "/nonexistent/yours:.|none")
+        self.assertEqual(os.environ["PATH"], self.helpers_path, "the helper's own PATH stays")
+
+    def test_without_one_kept_the_terminal_gets_the_helpers_path_as_before(self):
+        self.assertEqual(self.seen(), f"{self.helpers_path}|none")
+
+
 class DesktopTests(unittest.TestCase):
     """Plasma keeps doing what it did; GNOME gets its own terminal, dialog and window raising."""
 
@@ -1157,11 +1200,12 @@ class FindClaudeTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         (self.home / "empty").mkdir()
-        saved = {k: os.environ.get(k) for k in ("PATH", "SHELL")}
+        saved = {k: os.environ.get(k) for k in ("PATH", "SHELL", "TALPY_DEN_USER_PATH")}
         self.addCleanup(lambda: [os.environ.__setitem__(k, v) if v is not None else os.environ.pop(k, None)
                                  for k, v in saved.items()])
         os.environ["PATH"] = str(self.home / "empty")  # nothing on PATH
         os.environ["SHELL"] = str(self.home / "no-shell")
+        os.environ.pop("TALPY_DEN_USER_PATH", None)
 
     def exe(self, path, text="#!/bin/sh\n"):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1183,6 +1227,16 @@ class FindClaudeTests(unittest.TestCase):
                                            f"#!/bin/sh\necho Welcome back\necho PATH={claude.parent}:/usr/bin\n"))
         self.assertEqual(td.find_claude(self.home), "claude")  # status checks never start a shell
         self.assertEqual(td.find_claude(self.home, ask_shell=True), str(claude))
+
+    def test_a_terminal_runs_claude_by_name_only_when_its_path_has_it(self):
+        # (a terminal gets your own PATH back, TALPY_DEN_USER_PATH: claude by name only when that PATH has it)
+        claude = self.exe(self.home / "tools/claude")
+        os.environ["PATH"] = str(claude.parent)  # the helpers' own PATH has it
+        self.assertEqual(jump.claude_in_terminal(self.home), "claude")
+        os.environ["TALPY_DEN_USER_PATH"] = "~/tools"  # yours: a ~ that the terminal's sh needn't read as home
+        self.assertEqual(jump.claude_in_terminal(self.home), str(claude))
+        os.environ["TALPY_DEN_USER_PATH"] = f"/nonexistent:{claude.parent}"
+        self.assertEqual(jump.claude_in_terminal(self.home), "claude")
 
     def test_status_checks_ask_the_login_shell_once_an_hour(self):
         cache = self.home / "cache"

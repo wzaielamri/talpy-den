@@ -1034,11 +1034,37 @@ def scope_prefix(name):
     return base + [f"--unit={unit}", "--"]
 
 
+def user_path():
+    """Your own PATH, as it was, where the core gave the helpers another one
+    (TALPY_DEN_USER_PATH, helperEnv: PATH's absolute folders alone, so
+    nothing a helper starts by name comes from its working folder); else
+    None: the helpers run on yours (the widget, or yours was that already)."""
+    return os.environ.get("TALPY_DEN_USER_PATH")
+
+
+def user_env():
+    """The environment for a program you then use yourself (a terminal, VS
+    Code): the helper's, with your own PATH back, so the command a terminal
+    runs and your shell after it find programs as you would; None where
+    the helpers run on yours already (user_path)."""
+    yours = user_path()
+    if yours is None:
+        return None
+    env = dict(os.environ)
+    del env["TALPY_DEN_USER_PATH"]
+    env["PATH"] = yours
+    return env
+
+
 def start_app(args, cwd=None):
     """Start a program that lives on by itself (a terminal, VS Code), in a
-    systemd scope of its own where possible (see scope_prefix)."""
+    systemd scope of its own where possible (see scope_prefix), on your own
+    PATH (user_env). The program itself is looked up on the helper's."""
+    env = user_env()
+    if env is not None:
+        args = [shutil.which(args[0]) or args[0]] + list(args[1:])
     subprocess.Popen(scope_prefix(Path(args[0]).name) + list(args), cwd=cwd, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
 
 
 def remote_folder_uri(host, folder):
@@ -1162,9 +1188,15 @@ def claude_path(home):
 
 
 def claude_in_terminal(home):
-    """How a terminal we open runs claude: by name when it's on our PATH (the
-    terminal inherits that), else by its full path; None if there's none."""
-    return "claude" if shutil.which("claude") else claude_path(home)
+    """How a terminal we open runs claude: by name when it's on the PATH the
+    terminal gets (yours, user_env: in one of its absolute folders), else by
+    its full path; None if there's none."""
+    yours = user_path()
+    if yours is None:
+        on_its_path = shutil.which("claude")
+    else:
+        on_its_path = shutil.which("claude", path=os.pathsep.join(d for d in yours.split(os.pathsep) if os.path.isabs(d)))
+    return "claude" if on_its_path else claude_path(home)
 
 
 def jump_job(profile, job_id, job, name, home=None):
