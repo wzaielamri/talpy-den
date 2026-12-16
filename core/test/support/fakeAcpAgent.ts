@@ -40,6 +40,7 @@ export interface FakeScenario {
   close?: boolean; // offers session/close
   image?: boolean; // takes pictures (promptCapabilities.image)
   list?: { sessionId: string; cwd: string; title?: string; updatedAt?: string }[];
+  listFails?: string; // session/list answers with this error (offered when list is)
   configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
@@ -181,7 +182,10 @@ function main(): void {
     });
   if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
   if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), {}));
-  if (scenario.list) app.onRequest(acp.methods.agent.session.list, () => ({ sessions: scenario.list ?? [] }));
+  if (scenario.list) app.onRequest(acp.methods.agent.session.list, () => {
+    if (scenario.listFails) throw new acp.RequestError(-32603, scenario.listFails);
+    return { sessions: scenario.list ?? [] };
+  });
 
   // What auth/status says: the scenario's state and accounts once signed in
   function statusOf(): acp.AuthStatusResponse {

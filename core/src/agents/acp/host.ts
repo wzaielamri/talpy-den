@@ -621,9 +621,12 @@ export class AcpHost implements Disposable {
   }
 
   /** The chats the agent lists (session/list, every page up to LIST_MAX), in cwd when given; [] when it doesn't offer
-   * a list, or can't be started */
+   * a list. One that couldn't be asked (refused, the host disposed, the agent not started, an answer that failed)
+   * rejects, never an empty list: what it listed before stays as it was */
   async listSessions(machine: Machine, agent: AcpAgentId, launch: Launch, cwd?: string): Promise<{ sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]> {
-    if (this.disposed || this.refusal(agent, launch, {})) return [];
+    if (this.disposed) throw new Error("The agents have stopped.");
+    const refused = this.refusal(agent, launch, {});
+    if (refused) throw new Error(refused);
     const proc = this.claim(machine, agent, launch, {});
     try {
       const p = await proc.ready;
@@ -640,8 +643,6 @@ export class AcpHost implements Disposable {
         if (!cursor) break;
       }
       return out.slice(0, LIST_MAX);
-    } catch {
-      return [];
     } finally {
       this.unclaim(proc);
     }

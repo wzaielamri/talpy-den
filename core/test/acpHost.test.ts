@@ -1199,6 +1199,17 @@ test("the chats an agent lists; none when it doesn't offer a list", async () => 
   assert.deepEqual(await h.listSessions(HERE, GEMINI, launchOf(scenario({ turns: [[]] }))), []);
 });
 
+// A listing that couldn't be had is a failure, never an empty list (the dashboard keeps what the agent listed before)
+test("a listing that fails rejects: its answer an error, its agent not started, the host disposed", async () => {
+  const { h } = hostOf();
+  const failing = scenario({ list: [{ sessionId: "a1", cwd: "/work" }], listFails: "Listing broke", turns: [[]] });
+  await assert.rejects(h.listSessions(HERE, GEMINI, launchOf(failing)), { message: "Listing broke" });
+  const missing = { ...launchOf(failing), argv: [join(root, "no-such-agent")] };
+  await assert.rejects(h.listSessions(HERE, GEMINI, missing));
+  h.dispose();
+  await assert.rejects(h.listSessions(HERE, GEMINI, launchOf(scenario({ list: [], turns: [[]] }))));
+});
+
 test("a message whose send waits for the chat's open: not listed, not taken back; it goes first, said as sent, one sent meanwhile after it", async () => {
   const w = scenario({ loadSession: true, loadDelayMs: 300, turns: [[], [], []] });
   const { h } = hostOf();
@@ -1467,7 +1478,7 @@ test("a risky environment override needs your yes, whatever the launch; another 
   const start = (env: Record<string, string>, kind: Launch["kind"] = "custom") => h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, kind), env });
   assert.deepEqual(await start({ LD_PRELOAD: "" }), { ok: false, message: "Allow LD_PRELOAD for this agent first" });
   assert.deepEqual(await start({ NODE_OPTIONS: "" }, "npx"), { ok: false, message: "Allow this command and NODE_OPTIONS first" });
-  assert.deepEqual(await h.listSessions(HERE, GEMINI, { ...launchOf(w), env: { ...launchOf(w).env, LD_PRELOAD: "" } }), []);
+  await assert.rejects(h.listSessions(HERE, GEMINI, { ...launchOf(w), env: { ...launchOf(w).env, LD_PRELOAD: "" } }), { message: "Allow LD_PRELOAD for this agent first" });
   assert.equal(existsSync(w.record), false, "nothing ran");
   assert.equal((await start({ TD_TEST_OVERRIDE: "1" })).ok, true);
   new Consent(join(stateDir, CONSENT_FILE)).allow("gemini", registryAgent("gemini")!.version, "custom", ["LD_PRELOAD"]);
