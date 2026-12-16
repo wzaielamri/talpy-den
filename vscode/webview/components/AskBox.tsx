@@ -4,11 +4,13 @@
 // agent's: a button for each of its own choices, in its order, by its names
 // (its Nos as Deny, with a note), and its form's questions as Claude's are.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
 import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askKeyOf, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
+import { withEscapes } from "../util/escapes";
 import { Markdown } from "../util/markdown";
 import { Diff } from "./CodeView";
 
@@ -25,6 +27,15 @@ export function askKey(ask: PermissionAsk): string {
 // any prompt, a fresh one's too (keyTooSoon)
 const SETTLE_MS = ASK_SETTLE_MS;
 const FRESH_MS = 3000;
+
+// The words over what it asks: who asks, and what (a plan, questions, a command to run, a file to change: what
+// reorders or hides its name framed, util/escapes.tsx)
+export function askTitleOf(ask: PermissionAsk, who: string): ComponentChildren {
+  const questions = ask.questions ?? [];
+  return ask.plan ? `${who} has a plan, ready to start:` : questions.length
+    ? questions.length > 1 ? `${who} asks you ${questions.length} questions:` : `${who} asks you:`
+    : ask.command ? `${who} asks to run:` : ask.file ? <>{who} asks to change {withEscapes(ask.file)}:</> : `${who} asks: ${ask.line}`;
+}
 
 // What it asks with when there's no command or change to show (an MCP
 // tool's, a page's): in a row the first ARG_ROWS, one line each (the chat's
@@ -98,9 +109,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   const [noFor, setNoFor] = useState<{ k: string; c: AskChoice | null }>({ k: "", c: null });
   const no = choices.length ? ((noFor.k === k ? noFor.c : null) ?? askChoiceFor(choices, "deny") ?? choices.find((c) => c.no) ?? null) : null;
   const pick = (c: AskChoice, words = "") => (c.id ? onAnswer("pick", words, { [ACP_OPTION]: [c.id] }) : onAnswer("deny", words));
-  const title = plan ? `${who} has a plan, ready to start:` : questions.length
-    ? questions.length > 1 ? `${who} asks you ${questions.length} questions:` : `${who} asks you:`
-    : ask.command ? `${who} asks to run:` : ask.file ? `${who} asks to change ${ask.file}:` : `${who} asks: ${ask.line}`;
+  const title = askTitleOf(ask, who);
   // (another agent's form: its own words for it, as text, under the title; not where they're its one question's, nor in
   // a row, whose own line says them)
   const said = ask.answer === "acp" && questions.length && !compact ? shortLine(ask.line, SAID_CHARS) : "";

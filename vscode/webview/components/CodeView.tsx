@@ -170,7 +170,7 @@ export function Listing({ lines, path = "", max = 0 }: { lines: string[]; path?:
 export function ToolDetail({ item, path }: { item: PaneItem; path: string }) {
   const name = item.name ?? "", input = item.input ?? "", output = item.output ?? "";
   const bad = item.status === "error";
-  const out = output ? <div class={`cv-out${bad ? " bad" : ""}`}>{output}</div> : null;
+  const out = output ? <div class={`cv-out${bad ? " bad" : ""}`}>{withEscapes(output)}</div> : null;
   if (name === "Bash" && input.startsWith("$ ")) {
     const st = {};
     return (
@@ -201,7 +201,7 @@ export function ToolDetail({ item, path }: { item: PaneItem; path: string }) {
     <div class="pane-tool-detail cv-detail">
       {input.split("\n").filter((l) => l !== "").map((l, i) => {
         const k = /^([\w-]{1,40}): (.*)$/.exec(l);
-        return <div key={i} class="cv-field">{k ? <><span class="cv-name">{k[1]}</span>{"  "}{k[2]}</> : l}</div>;
+        return <div key={i} class="cv-field">{k ? <><span class="cv-name">{k[1]}</span>{"  "}{withEscapes(k[2])}</> : withEscapes(l)}</div>;
       })}
       {out}
     </div>

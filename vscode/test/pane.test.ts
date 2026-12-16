@@ -30,7 +30,8 @@ import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
 import { clipboardWrites, overrides, recorded } from "./vscode-stub";
 import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/util/markdown";
-import { Code, Listing } from "../webview/components/CodeView";
+import { Code, Listing, ToolDetail } from "../webview/components/CodeView";
+import { askTitleOf } from "../webview/components/AskBox";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
 
@@ -737,6 +738,24 @@ test("a line of code: a changed word's mark never cuts a character of two code u
     assert.equal(textOf(html), text);
     assert.ok(/<mark class="cv-word">[^]*<span class="cv-unseen"/.test(html), "the frame inside the mark");
   }
+});
+
+// What reorders or hides text is framed in the page's other code too: a reply's or plan's code block (with a language
+// and without), a file Claude asks to change, what a tool printed and what it was asked with. Copied text as it is
+test("a code block, a file asked to change, a tool's output: what reorders or hides their text framed too", () => {
+  const code = 'if (isAdmin) { \u202e } \u2066// check later\u2069 \u2066 return; }';
+  for (const lang of ["ts", ""]) {
+    const copied: string[] = [];
+    const html = asHtml(Markdown({ text: "```" + lang + "\n" + code + "\n```", onCopy: (c) => void copied.push(c) }));
+    assert.deepEqual(framesIn(html), ["\\u202e", "\\u2066", "\\u2069", "\\u2066"], lang || "no language");
+    assert.ok(textOf(html).includes(code), "its text as it is");
+  }
+  const ask = { tool: "Edit", line: "Edit", command: "", file: "src/a\u202egnp.ts", diff: [], always: "", request: null, answer: "" as const };
+  assert.deepEqual(framesIn(view(askTitleOf(ask, "Claude"))), ["\\u202e"]);
+  assert.equal(textOf(view(askTitleOf(ask, "Claude"))), "Claude asks to change src/a\u202egnp.ts:");
+  const tool = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: a\u2066b", output: "found \u202ex\nnext", status: "done" } as unknown as PaneItem, path: "" }));
+  assert.deepEqual(framesIn(tool), ["\\u2066", "\\u202e"]);
+  assert.ok(textOf(tool).includes("found \u202ex\nnext"), "its lines kept");
 });
 
 // The same headings and table rules as before, read without a search back over the line

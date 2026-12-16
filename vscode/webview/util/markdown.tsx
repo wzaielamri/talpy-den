@@ -8,6 +8,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { fenceLanguage, highlight } from "../../vendor/codeview.mjs";
+import { unseenAt, withEscapes } from "./escapes";
 
 // A code block's Copy: framed thin while the pointer is on it (.md-copy:hover),
 // and Copied for a moment after a click, as in the Plasma pane
@@ -33,15 +34,24 @@ function CopyButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-// A code block's text in its language's colors (.cv-kw…; as written for one without)
+// A code block's text in its language's colors (.cv-kw…; as written for one without), what reorders or hides its text
+// framed (util/escapes.tsx; copied as it is: onCopy has the block's own text)
 function colored(text: string, lang: string): ComponentChildren {
   const kind = fenceLanguage(lang);
-  if (!kind || text.length > 200000) return text;
+  if (!kind || text.length > 200000) return withEscapes(text);
   const state = {};
-  return text.split("\n").map((line, n) => [
-    n ? "\n" : "",
-    ...highlight(line, kind, state).map(([k, t], i) => (k ? <span key={`${n}.${i}`} class={`cv-${k}`}>{t}</span> : t)),
-  ]);
+  return text.split("\n").map((line, n) => {
+    const unseen = unseenAt(line);
+    let at = 0;
+    return [
+      n ? "\n" : "",
+      ...highlight(line, kind, state).map(([k, t], i) => {
+        const shown = unseen.length ? withEscapes(line, at, at + t.length, unseen) : t;
+        at += t.length;
+        return k ? <span key={`${n}.${i}`} class={`cv-${k}`}>{shown}</span> : shown;
+      }),
+    ];
+  });
 }
 
 // Each line is read in a time that grows with its length alone: no pattern here can search a line again from each of
