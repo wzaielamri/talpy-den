@@ -2044,6 +2044,25 @@ export function boxWith(back: string, box: string): string {
 // The box once what it asked is answered (said: your reply that answered it, typed in the box or a chip's; note: the
 // ask's own note box's): answered, your reply leaves the box; answered but its note didn't go (warn), the box keeps it,
 // or has it back (a chip's, or the note box's); not answered, the box as it is
+// Another agent's form answered (as it asked it: its key, questions and defaults, with your answers), and what its chat
+// asks now: a form asked again, the next thing it asks in the same turn, has what you sent in its fields asked as
+// before (the same question, default and options); anything else asked, its turn over or another chat: nothing, and
+// nothing after. sent: what's kept for the next look (till something else is asked)
+export interface FormSent { chat: string; ask: string; questions: Question[]; answers: Answers }
+export function formAskedAgain(sent: FormSent | null, now: { chat: string; ask: string; questions: Question[] | undefined; turn: boolean }):
+    { sent: FormSent | null; refill: Answers | null } {
+  if (!sent || sent.chat !== now.chat || !now.turn) return { sent: null, refill: null };
+  if (!now.ask || now.ask === sent.ask) return { sent, refill: null };
+  const asked = (q: Question) => JSON.stringify([q.preset ?? null, !!q.multiSelect, q.other ?? true, q.options.map((o) => [o.label, o.description])]);
+  const refill: Answers = {};
+  for (const q of now.questions ?? []) {
+    const was = sent.questions.find((x) => x.question === q.question);
+    const answer = sent.answers[q.question];
+    if (was && answer?.length && asked(was) === asked(q)) refill[q.question] = answer.slice();
+  }
+  return { sent: null, refill: Object.keys(refill).length ? refill : null };
+}
+
 export function boxAfterAnswer(box: string, said: string, note: string, r: { ok: boolean; warn?: boolean }): string {
   const words = said.trim();
   const has = !!words && box.trimStart().startsWith(words);

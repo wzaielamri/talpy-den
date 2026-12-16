@@ -289,8 +289,10 @@ interface Chosen {
 // instead (as "Type something." in Claude's dialog); then Send answers. An
 // agent's form's: words of your own only where its field takes them (other),
 // its defaults picked or typed first (preset), only its required ones needed,
-// your words sent as typed (the agent checks them against its field's own
-// rules); asked again, its fields of the same question have what you sent
+// your words sent as typed: Talpy Den's core checks what's required, lengths
+// and formats first (forms.ts content, wordsWrong), and leaves a field's
+// pattern to the agent. Asked again (refill, ChatView: the next thing it asks
+// in that turn), its fields asked as before have what you sent
 function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline, sendKey, refill = null }: {
   questions: Question[];
   enabled: boolean;
@@ -306,7 +308,8 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     if (again?.length) {
       const labels = again.filter((v) => q.options.some((o) => o.label === v));
       const text = q.other === false ? "" : (again.find((v) => !labels.includes(v)) ?? "");
-      return [[i, { labels: q.multiSelect ? labels : labels.slice(0, 1), text }]];
+      // (none of it fits the field now: its default, as asked)
+      if (labels.length || text) return [[i, { labels: q.multiSelect ? labels : labels.slice(0, 1), text }]];
     }
     if (!q.preset) return [];
     return [[i, q.options.some((o) => o.label === q.preset) ? { labels: [q.preset], text: "" } : { labels: [], text: q.preset }]];

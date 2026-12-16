@@ -9,8 +9,9 @@ import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
 import { agentNameOf } from "../../core/src/shared/model";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, askChoiceFor, askChoices, boxAfterAnswer,
-         chatAgentOf, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption, type OptionPicks } from "../../core/src/shared/pane";
-import type { PermissionAsk } from "../../core/src/shared/types";
+         chatAgentOf, formAskedAgain, optionPickers, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption, type FormSent,
+         type OptionPicks } from "../../core/src/shared/pane";
+import type { PermissionAsk, Question } from "../../core/src/shared/types";
 
 const ICON = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString("base64");
 
@@ -133,6 +134,29 @@ test("the box after an answer: the reply that answered leaves it; a note that di
   assert.equal(boxAfterAnswer("   ", "", " Use staging \n", warn), "Use staging");
   assert.equal(boxAfterAnswer("draft", "", "", warn), "draft");
   assert.equal(boxAfterAnswer("draft", "", "note", ok), "draft");
+});
+
+test("an agent's form asked again: the next thing it asks in the same turn, its fields asked as before have what you sent", () => {
+  const branch: Question = { question: "Branch?", header: "Branch", multiSelect: false, options: [], other: true, preset: "fix/week-53", required: true };
+  const pr: Question = { question: "Open a pull request?", header: "PR", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }],
+                         other: false, preset: "Yes", required: false };
+  const sent: FormSent = { chat: "c1", ask: "form-1", questions: [branch, pr], answers: { "Branch?": ["Fix Week 53"], "Open a pull request?": ["No"] } };
+  const at = (ask: string, questions: Question[] | undefined, turn = true, chat = "c1") => ({ chat, ask, questions, turn });
+  // (still the form you answered, or nothing asked yet: kept, nothing to fill)
+  assert.deepEqual(formAskedAgain(sent, at("form-1", [branch, pr])), { sent, refill: null });
+  assert.deepEqual(formAskedAgain(sent, at("", undefined)), { sent, refill: null });
+  // (asked again: what you sent, in the fields asked as before; used once)
+  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr])), { sent: null, refill: sent.answers });
+  // (a field whose default or options changed: the agent's new one, not yours)
+  assert.deepEqual(formAskedAgain(sent, at("form-2", [{ ...branch, preset: "fix/iso-week-53" }, pr])), { sent: null, refill: { "Open a pull request?": ["No"] } });
+  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, { ...pr, options: [...pr.options, { label: "Draft", description: "" }] }])),
+                   { sent: null, refill: { "Branch?": ["Fix Week 53"] } });
+  assert.deepEqual(formAskedAgain(sent, at("form-2", [{ ...branch, question: "Tag?" }])), { sent: null, refill: null });
+  // (its turn over, another chat, or something else asked first: none, and none after)
+  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr], false)), { sent: null, refill: null });
+  assert.deepEqual(formAskedAgain(sent, at("form-2", [branch, pr], true, "c2")), { sent: null, refill: null });
+  assert.deepEqual(formAskedAgain(sent, at("ask-2", undefined)), { sent: null, refill: null });
+  assert.deepEqual(formAskedAgain(null, at("form-2", [branch, pr])), { sent: null, refill: null });
 });
 
 test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {

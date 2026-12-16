@@ -227,19 +227,24 @@ let agentOptions: Conversation["configOptions"] = [
   { id: "mode", name: "Approval mode", category: "mode", type: "select", value: "default",
     options: [{ value: "default", name: "Ask first" }, { value: "auto_edit", name: "Accept edits" }, { value: "yolo", name: "Allow everything" }] },
 ];
-// (its form as the agent asks it: a pattern for its branch, which nothing here checks, and a length the core does)
-const agentForm = formOf({ type: "object", required: ["branch"], properties: {
-  branch: { type: "string", title: "Branch", description: "Which branch should the fix go on?", default: "fix/week-53", pattern: "^[a-z0-9/._-]+$", maxLength: 40 },
+// (its form as the agent asks it: a pattern for its branch, which nothing here checks, and a length the core does;
+// branch: its default, another when it asks again with &reask=default)
+const agentFormOf = (branch: string) => formOf({ type: "object", required: ["branch"], properties: {
+  branch: { type: "string", title: "Branch", description: "Which branch should the fix go on?", default: branch, pattern: "^[a-z0-9/._-]+$", maxLength: 40 },
   pullRequest: { type: "boolean", title: "Pull request", description: "Open a pull request?", default: true },
 } })!;
+const agentForm = agentFormOf("fix/week-53");
+// (a permission of its own, with four choices: as it asks first, or between a form's answer and its next form)
+const agentRunAsk = (request: string, allowOnly = false) => ({
+  tool: "execute", line: "npm test -- parser", key: request, command: "npm test -- parser", file: "", diff: [], always: "", request, toolUse: "tool/t9", answer: "acp" as const,
+  options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
+            ...(allowOnly ? [] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
 if (agentId) {
   const asks = params.get("ask") ?? "permission";
   const permission = asks === "none" ? null : asks === "form"
     ? { tool: "tool", line: params.get("said") === "html" ? "Pick a branch <img src=x onerror=alert(1)> for the fix" : "The fix is ready to commit. Where should it go?",
         command: "", file: "", diff: [], always: "", request: "ask-form", answer: "acp" as const, options: [], questions: agentForm.questions }
-    : { tool: "execute", line: "npm test -- parser", key: "ask-1", command: "npm test -- parser", file: "", diff: [], always: "", request: "ask-1", toolUse: "tool/t9", answer: "acp" as const,
-        options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
-                  ...(asks === "allowonly" ? [] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] };
+    : agentRunAsk("ask-1", asks === "allowonly");
   Object.assign(chat, {
     profileDir: agentId, agent: agentId, agentName, agentIcon, profile: agentName, state: permission ? "waiting" : "working",
     stateText: permission ? "Needs input · 1m" : "Working · 6m", stateShort: permission ? "Needs input" : "Working", route: "background", canMove: false,
@@ -463,6 +468,7 @@ if (params.get("chipmenu") === "1")
   }, 400);
 
 let nextAsked = false;   // (?next=1: the next prompt asked once)
+let reasked = 0;   // (&reask=…: asked again so many times)
 // The conversation as the core reads it (again: as another agent's chat changes, its settings say their values now)
 const conversationNow = () => ({ type: "conversation" as const, answer: { ok: true, items: fresh ? [] : items, more: !fresh, stamp: "1", ...turnEnd, ...marksOf(), ...sidesOfHarness(),
       // (?recap=1: Claude's own recap, written when you came back: Since you last looked shows it)
@@ -535,20 +541,25 @@ window.addEventListener("harness-post", (e: Event) => {
     setTimeout(() => send(conversationNow()), 400);
   } else if (m.type === "answer" && (agentId || params.has("next") || params.has("answer"))) {
     // (&answer=fail: it isn't asking that any more. Another agent's form: your answers as the core takes them, forms.ts,
-    // its own checks saying why not; &reask=1: taken, then the agent asks again, saying why, as one whose own check
-    // refused them would)
-    const answers = (m as unknown as { answers?: Record<string, string[]> }).answers ?? {};
-    const made = agentId && chat.permission?.questions?.length ? agentForm.content(answers) : null;
+    // its own checks saying why not. &reask=1: taken, then the agent asks it again in that turn, saying why, as one whose
+    // own check refused them would; =default: again, its branch's default another; =later: again, in its next turn;
+    // =permission: a permission of its own first, the form again once that's answered)
+    const a = m as unknown as { decision?: string; answers?: Record<string, string[]> };
+    const made = agentId && a.decision === "answer" && chat.permission?.questions?.length ? agentForm.content(a.answers ?? {}) : null;
     const refused = made && "message" in made ? made.message : "";
     const fail = params.get("answer") === "fail" || !!refused;
     const why = refused || `${agentId ? agentName : "Claude"} isn't asking that any more`;
     setTimeout(() => send({ type: "result", kind: "answer", ok: !fail, message: fail ? why : "" }), 300);
-    if (!fail && params.get("reask") === "1" && !nextAsked && chat.permission) {
-      nextAsked = true;
+    const reask = params.get("reask");
+    if (!fail && reask && chat.permission && reasked < (reask === "permission" ? 2 : 1)) {
+      reasked++;
       const again = { ...chat.permission, request: "ask-form-again", key: "ask-form-again",
-                      line: "That branch name has capitals or spaces: use lowercase letters, digits and - / . _ only." };
-      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "working", busy: true, atWork: true, permission: null } }), 350);
-      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: again } }), 900);
+                      line: "That branch name has capitals or spaces: use lowercase letters, digits and - / . _ only.",
+                      ...(reask === "default" ? { questions: agentFormOf("fix/iso-week-53").questions } : {}) };
+      const next = reask === "permission" && reasked === 1 ? agentRunAsk("ask-between") : again;
+      setTimeout(() => send({ type: "chat", chat: { ...chat, permission: null, busy: reask !== "later", atWork: reask !== "later",
+                                                    ...(reask === "later" ? { state: "idle", stateText: "Idle · now", stateShort: "Idle" } : { state: "working" }) } }), 350);
+      setTimeout(() => send({ type: "chat", chat: { ...chat, state: "waiting", permission: next } }), reask === "later" ? 1300 : 900);
     }
     // (?next=1: answered, the chat goes on and asks its next thing a moment later: a key pressed for the first never
     // answers the next)
