@@ -33,6 +33,8 @@ import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/ut
 import { Code, diffBody, Listing, ToolDetail } from "../webview/components/CodeView";
 import { diffRows } from "../vendor/codeview.mjs";
 import { askTitleOf, AskWords } from "../webview/components/AskBox";
+import type { AcpToolCall } from "../../core/src/agents/acp/chat";
+import { ASK_LINE_CHARS, askLines } from "../../core/src/agents/acp/items";
 import { toolCallOf } from "../webview/chat/ItemRow";
 import { FRAMES_MAX, unseenAt } from "../webview/util/escapes";
 import { ribbonCss } from "../webview/util/ribbons";
@@ -716,6 +718,21 @@ test("a line of code: what reorders or hides its text drawn as escapes, the line
   assert.match(css, /\.cv-unseen \{[^}]*display: inline-block;/);
   assert.match(css, /\.cv-unseen::before \{[^}]*content: attr\(data-esc\);/);
   assert.match(css, /\.cv-unseen > \.cv-raw \{[^}]*font-size: 0;/, "the character itself not drawn (a control's box would show twice)");
+});
+
+// An agent's ask: its change's lines are cut at ASK_LINE_CHARS as the core sends them (askLines), then drawn as any
+// diff's: the hidden characters kept before the cut each in a frame of their own (so none reorders the note after
+// them), none of those past it, and an emoji the cut would split left out whole
+test("an agent's ask's change cut at ASK_LINE_CHARS: the hidden characters it keeps framed, none past the cut, never half a character", () => {
+  const newText = `${"x".repeat(ASK_LINE_CHARS - 4)}\u202e\u2066\u{1F600}${"\u2069y".repeat(50)}\n`;
+  const step = { id: "t1", title: "Write a.ts", kind: "edit", status: "pending", diffs: [{ path: "/w/a.ts", oldText: null, newText }] };
+  const lines = askLines(step as unknown as AcpToolCall, "/w");
+  const rows = diffRows(lines);
+  const html = view(diffBody(rows, {}, new Map(rows.map((r, i) => [r, i])), 0, "ts", false));
+  assert.deepEqual(framesIn(html), ["\\u202e", "\\u2066"]);
+  assert.equal(html.replace(FRAME, "").search(UNSEEN_CHARS), -1, "none outside a frame of its own");
+  assert.ok(textOf(html).includes(`x\u202e\u2066… (${2 + 100} more characters)`), "the note after the cut, the emoji past it");
+  assert.ok(!LONE.test(textOf(html)), "never half a character");
 });
 
 // The joiners and direction marks that emoji, scripts that join letters and right-to-left prose need (ZWJ, ZWNJ, LRM,
