@@ -224,8 +224,9 @@ test("an ask about a step: its title, kind, change and command from the step", a
 });
 
 // An ask goes to every window with every push, and through the page's diff: its change is cut as Claude's ask is, at
-// ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more (the step's own item keeps the chat's caps)
-test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more", async () => {
+// ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more of each (what's past a line's cut is part of what you
+// allow: never cut unsaid; the step's own item keeps the chat's caps)
+test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying how many more lines, and characters of a line", async () => {
   const newText = Array.from({ length: 1000 }, (_, i) => (i === 0 ? "x".repeat(2000) : `line ${i}`)).join("\n") + "\n";
   const w = scenario({
     turns: [[
@@ -240,8 +241,8 @@ test("an ask's change is cut at ASK_DIFF_LINES lines of ASK_LINE_CHARS, saying h
   const [ask] = asksOf(events);
   assert.equal(ask.diff.length, ASK_DIFF_LINES + 1);
   assert.equal(ask.diff.at(-1), `… (${1001 - ASK_DIFF_LINES} more lines)`); // (a hunk's head and the 1000 lines added)
-  assert.ok(ask.diff.every((l) => l.length <= ASK_LINE_CHARS), "each line cut");
-  assert.equal(ask.diff[1], `+${"x".repeat(ASK_LINE_CHARS - 1)}`);
+  assert.equal(ask.diff[1], `+${"x".repeat(ASK_LINE_CHARS - 1)}… (${2001 - ASK_LINE_CHARS} more characters)`);
+  assert.ok(ask.diff.slice(2).every((l) => l.length <= ASK_LINE_CHARS && !l.includes("more characters")), "only a cut line says so");
   h.answer(ask.id, "allow");
   await until(() => stateOf(h, key) === "idle");
 });

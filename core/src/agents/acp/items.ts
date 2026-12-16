@@ -162,7 +162,8 @@ export function stepLines(t: AcpToolCall, cwd: string): string[] {
 }
 
 // An ask's change: its first ASK_DIFF_LINES lines, each ASK_LINE_CHARS at most (Claude's ask is cut at the same 400:
-// talpy_den.py DIFF_LINES; the chat's lines at pane.py's DIFF_LINE_CHARS), then how many more
+// talpy_den.py DIFF_LINES; the chat's lines at pane.py's DIFF_LINE_CHARS), then how many more; a line cut says how many
+// more characters it had (what's past the cut is part of what you allow: never cut unsaid)
 export const ASK_DIFF_LINES = 400, ASK_LINE_CHARS = 500;
 
 /** A step's changes as an ask about it shows them (stepLines', cut: an ask goes to every window with every push).
@@ -170,7 +171,8 @@ export const ASK_DIFF_LINES = 400, ASK_LINE_CHARS = 500;
 export function askLines(t: AcpToolCall, cwd: string): string[] {
   const lines = stepLines(t, cwd);
   if (lines.length <= ASK_DIFF_LINES && lines.every((l) => l.length <= ASK_LINE_CHARS)) return lines;
-  const shown = lines.slice(0, ASK_DIFF_LINES).map((l) => (l.length > ASK_LINE_CHARS ? l.slice(0, ASK_LINE_CHARS) : l));
+  const shown = lines.slice(0, ASK_DIFF_LINES)
+    .map((l) => (l.length > ASK_LINE_CHARS ? `${l.slice(0, ASK_LINE_CHARS)}… (${l.length - ASK_LINE_CHARS} more characters)` : l));
   if (lines.length > ASK_DIFF_LINES) shown.push(`… (${lines.length - ASK_DIFF_LINES} more lines)`);
   return shown;
 }
