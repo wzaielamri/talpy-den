@@ -275,6 +275,20 @@ class LoginTests(Home):
         last = self.calls_made()[-1]
         self.assertEqual((last["args"], last["path"], last["userPath"]), (["auth", "logout"], yours, None))
 
+    def test_a_claude_found_by_name_gets_its_own_node_first(self):
+        # (an npm install under nvm runs `#!/usr/bin/env node`: the folder of the claude that runs, found by name on
+        # the helpers' PATH, goes first on yours)
+        node = self.bin / "node"
+        write(node, "#!/bin/sh\n")
+        node.chmod(0o755)
+        profile, _ = accounts.find_profile(self.home, [], ".claude-work")
+        yours = "/nonexistent/yours:."
+        with mock.patch.dict(os.environ, {"TALPY_DEN_USER_PATH": yours, "NOTE_PATH": "1"}):
+            for check in (lambda: accounts.run_claude(profile, self.home, "claude", ["auth", "logout"]),
+                          lambda: accounts.auth_status(profile, self.home, "claude")):
+                check()
+                self.assertEqual(self.calls_made()[-1]["path"], f"{self.bin}:{yours}")
+
     def test_logout(self):
         ok, message = accounts.logout(self.home, [], ".claude-work")
         self.assertTrue(ok, message)

@@ -125,7 +125,8 @@ def find_profile(home, extra, key):
 
 
 def claude_env(profile, home, claude):
-    """The environment that runs claude on this profile (your own PATH: td.user_environ)."""
+    """The environment that runs claude (the one that runs: td.program_for_you's) on this profile (your own PATH:
+    td.user_environ)."""
     env = td.user_environ()
     value = td.config_dir_value(profile, home)
     if value is None:
@@ -141,7 +142,8 @@ def claude_env(profile, home, claude):
 def run_claude(profile, home, claude, args, timeout=60):
     """(exit code, last line of its output) of claude args on this profile."""
     try:
-        r = subprocess.run([td.program_for_you(claude), *args], env=claude_env(profile, home, claude), cwd=str(home),
+        claude = td.program_for_you(claude)
+        r = subprocess.run([claude, *args], env=claude_env(profile, home, claude), cwd=str(home),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, str(exc)
@@ -275,7 +277,8 @@ def remove_command(profile, home):
 def auth_status(profile, home, claude):
     """What `claude auth status` says about the profile: {loggedIn, method, email}."""
     try:
-        r = subprocess.run([td.program_for_you(claude), "auth", "status", "--json"], env=claude_env(profile, home, claude),
+        claude = td.program_for_you(claude)
+        r = subprocess.run([claude, "auth", "status", "--json"], env=claude_env(profile, home, claude),
                            cwd=str(home), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         data = json.loads(r.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -749,10 +752,11 @@ def stop_service(profile, home, claude):
     name = td.service_config_dir(profile)
     if name is None:
         return ""
-    env = claude_env(profile, home, claude)
-    env["CLAUDE_CONFIG_DIR"] = name  # the service is keyed by the name it runs under
     try:
-        subprocess.run([td.program_for_you(claude), "daemon", "stop", "--any"], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
+        claude = td.program_for_you(claude)
+        env = claude_env(profile, home, claude)
+        env["CLAUDE_CONFIG_DIR"] = name  # the service is keyed by the name it runs under
+        subprocess.run([claude, "daemon", "stop", "--any"], env=env, cwd=str(home), stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         pass
