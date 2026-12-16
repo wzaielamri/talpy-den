@@ -313,7 +313,8 @@ export function hostContract(label: string, make: MakeHostWorld): void {
       const env = host.environment;
       assert.deepEqual([env.remoteName, env.remoteAuthority, env.web, env.sessionId, env.client], ["ssh-remote", "ssh-remote+lab", true, "window-7", "app"]);
       assert.equal(make().host.environment.client, "vscode", "a window of VS Code's unless said");
-      assert.deepEqual(helperEnv(env.variables), variables, "the environment the window's helpers run with");
+      // (its PATH's absolute folders, the C library's default with none: never the working folder)
+      assert.deepEqual(helperEnv(env.variables), { ...variables, PATH: "/usr/bin:/bin" }, "the environment the window's helpers run with");
       // as it is at each read: the window opened a container's folder
       fake.environment.remoteAuthority = "dev-container+abc";
       fake.setFolders([{ name: "shop", path: "/workspaces/shop", remote: true, uri: "vscode-remote://dev-container%2Babc/workspaces/shop" }]);
