@@ -764,6 +764,9 @@ test("a code block, a file asked to change, a tool's output: what reorders or hi
   const ask = { tool: "Edit", line: "Edit", command: "", file: "src/a\u202egnp.ts", diff: [], always: "", request: null, answer: "" as const };
   assert.deepEqual(framesIn(view(askTitleOf(ask, "Claude"))), ["\\u202e"]);
   assert.equal(textOf(view(askTitleOf(ask, "Claude"))), "Claude asks to change src/a\u202egnp.ts:");
+  const other = { ...ask, tool: "mcp__docs__fetch", line: "mcp__docs__fetch: a\u2066b", file: "" };
+  assert.deepEqual([framesIn(view(askTitleOf(other, "Claude"))), textOf(view(askTitleOf(other, "Claude")))],
+                   [["\\u2066"], "Claude asks: mcp__docs__fetch: a\u2066b"], "an ask with no command, file, questions or plan");
   const tool = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: a\u2066b", output: "found \u202ex\nnext", status: "done" } as unknown as PaneItem, path: "" }));
   assert.deepEqual(framesIn(tool), ["\\u2066", "\\u202e"]);
   assert.ok(textOf(tool).includes("found \u202ex\nnext"), "its lines kept");

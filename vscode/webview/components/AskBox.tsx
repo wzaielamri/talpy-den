@@ -28,13 +28,13 @@ export function askKey(ask: PermissionAsk): string {
 const SETTLE_MS = ASK_SETTLE_MS;
 const FRESH_MS = 3000;
 
-// The words over what it asks: who asks, and what (a plan, questions, a command to run, a file to change: what
-// reorders or hides its name framed, util/escapes.tsx)
+// The words over what it asks: who asks, and what (a plan, questions, a command to run, a file to change, else its
+// line: what reorders or hides a name or line framed, util/escapes.tsx)
 export function askTitleOf(ask: PermissionAsk, who: string): ComponentChildren {
   const questions = ask.questions ?? [];
   return ask.plan ? `${who} has a plan, ready to start:` : questions.length
     ? questions.length > 1 ? `${who} asks you ${questions.length} questions:` : `${who} asks you:`
-    : ask.command ? `${who} asks to run:` : ask.file ? <>{who} asks to change {withEscapes(ask.file)}:</> : `${who} asks: ${ask.line}`;
+    : ask.command ? `${who} asks to run:` : ask.file ? <>{who} asks to change {withEscapes(ask.file)}:</> : <>{who} asks: {withEscapes(ask.line)}</>;
 }
 
 // The command it would run, and what it asks with when there's no command or change to show (args), what reorders or
