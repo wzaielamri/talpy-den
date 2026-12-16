@@ -718,10 +718,10 @@ test("a line of code: what reorders or hides its text drawn as escapes, the line
   assert.match(css, /\.cv-unseen > \.cv-raw \{[^}]*font-size: 0;/, "the character itself not drawn (a control's box would show twice)");
 });
 
-// The joiners and direction marks that emoji, Persian, Indic scripts and right-to-left prose need (ZWJ, ZWNJ, LRM, RLM)
-// drawn as they are between two characters past ASCII, as VS Code's editor leaves them; framed elsewhere, as what
+// The joiners and direction marks that emoji, scripts that join letters and right-to-left prose need (ZWJ, ZWNJ, LRM,
+// RLM) drawn as they are between two characters past ASCII, as VS Code's editor leaves them; framed elsewhere, as what
 // reorders (an override, an isolate) and a zero-width space are everywhere
-test("a line of code: an emoji's, Persian's or Hindi's joiner and a mark in right-to-left prose drawn whole; framed between ASCII", () => {
+test("a line of code: a joiner in an emoji or a script, and a mark in right-to-left prose, drawn whole; framed between ASCII", () => {
   const whole = ["## \u{1F9D1}\u200d\u{1F4BB} Developers \u{1F62E}\u200d\u{1F4A8} \u2764\ufe0f\u200d\u{1F525}",
                  "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 (fa)", "\u0915\u094d\u200d\u0937 (hi)",
                  "\u0645\u0631\u062d\u0628\u0627\u200f\u0639\u0627\u0644\u0645\u200e\u0627 (ar)"];

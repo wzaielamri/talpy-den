@@ -5,7 +5,7 @@
 // character stays in the frame after its escape (CSS ::before, never copied), so text copied is as it was, but isn't
 // drawn (.cv-raw: a control would show as a box beside its escape). Left as they are: a tab, a line break, \r (a CRLF
 // file's line end); a joiner or direction mark (ZWJ, ZWNJ, LRM, RLM) between two visible letters past ASCII, which an
-// emoji's sequence, Persian, an Indic conjunct or right-to-left prose need (VS Code's own rule for them). One place (a
+// emoji's sequence, a script's joined letters or right-to-left prose need (VS Code's own rule for them). One place (a
 // reply, a file's lines, a diff, a step's details, a command) frames FRAMES_MAX of them at most, what reorders text
 // first: the rest stay as they are (what reorders text, a direction mark too, in a span of its own: .cv-apart, an
 // inline-block as a frame is), so it's drawn at once and copied, quoted and found as written, and a note says how many
