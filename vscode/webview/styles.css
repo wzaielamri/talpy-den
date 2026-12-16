@@ -3732,6 +3732,21 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   word-break: break-word;
 }
 
+/* What reorders or hides a line's text, as its escape in a frame of its own (CodeView's seen): an inline-block is a
+   bidi paragraph of its own, so the character in it reorders nothing around it; the escape is ::before, never copied.
+   An outline, not a border: the row keeps its height */
+.cv-unseen {
+  display: inline-block;
+  padding: 0 1px;
+  outline: 1px solid var(--vscode-editorUnicodeHighlight-border, var(--vscode-editorWarning-foreground, #cca700));
+  outline-offset: -1px;
+  border-radius: 2px;
+}
+
+.cv-unseen::before {
+  content: attr(data-esc);
+}
+
 .add mark.cv-word {
   background: var(--cv-add-word);
   color: inherit;

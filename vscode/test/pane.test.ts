@@ -5,7 +5,7 @@
 // into elements only (no link that runs anything).
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
@@ -21,7 +21,7 @@ import { settingNames } from "../src/legacySettings";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
-import { ago, chatRefOf, clockText, recentRef } from "../../core/src/shared/model";
+import { ago, chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
@@ -30,6 +30,7 @@ import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
 import { clipboardWrites, overrides, recorded } from "./vscode-stub";
 import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/util/markdown";
+import { Code, Listing } from "../webview/components/CodeView";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
 
@@ -668,6 +669,39 @@ test("Claude's Markdown: a long paragraph, table or link is drawn as ever; plain
   assert.ok(md(`${header}\n|${"---|".repeat(700)}\n|${" 1 |".repeat(700)}`).includes("<table"), "a table with a wide header");
   const url = "https://example.org/" + "a".repeat(5100);
   assert.ok(md(`See ${url}`).includes(`href="${url}"`), "a long link");
+});
+
+// A line of code (a diff's, an ask's, a file's) with what reorders or hides its text (a right-to-left override, an
+// isolate, a zero-width space: Trojan Source) shows each as its escape in a frame of its own, an inline-block (a bidi
+// paragraph of its own: it reorders nothing around it). The characters stay in the page after their escape (CSS
+// ::before, never copied), so text copied is the line as it is
+test("a line of code: what reorders or hides its text drawn as escapes, the line copied as it is", () => {
+  // (as asHtml, a component without hooks drawn as what it returns)
+  const view = (n: unknown): string => {
+    if (n === null || n === undefined || typeof n === "boolean") return "";
+    if (Array.isArray(n)) return n.map(view).join("");
+    if (typeof n !== "object") return String(n);
+    const { type, props } = n as { type: string | ((p: unknown) => unknown); props: Record<string, unknown> };
+    if (typeof type === "function") return view(type(props));
+    const attrs = Object.entries(props).filter(([k, v]) => k !== "children" && k !== "key" && typeof v === "string").map(([k, v]) => ` ${k}="${v}"`).join("");
+    return `<${type}${attrs}>${view(props.children)}</${type}>`;
+  };
+  const frame = /<span class="cv-unseen" data-esc="([^"]*)" title="([^"]*)">([^<]*)<\/span>/g;
+  const line = "if (isAdmin) { \u202e } \u2066// check later\u2069 \u2066 return; }\u200b";
+  const html = view(Listing({ lines: [line, "plain();"], path: "a.ts" }));
+  assert.deepEqual([...html.matchAll(frame)].map((m) => [m[1], m[3]]),
+                   [["\\u202e", "\u202e"], ["\\u2066", "\u2066"], ["\\u2069", "\u2069"], ["\\u2066", "\u2066"], ["\\u200b", "\u200b"]]);
+  assert.equal([...html.matchAll(frame)][0][2], "The character U+202E is invisible.");
+  assert.equal(html.replace(frame, "").search(UNSEEN_CHARS), -1, "none outside a frame of its own");
+  assert.equal(html.replace(/<[^>]*>/g, ""), `1${line}2plain();`, "the text copied: the line as it is (after its number)");
+  // a changed word's mark keeps its place; a CRLF file's \r as ever; a line with none: as it was
+  assert.equal(view(Code({ text: "a\u202eb", lang: "", state: {}, mark: [1, 2] })),
+               '<span>a<mark class="cv-word"><span class="cv-unseen" data-esc="\\u202e" title="The character U+202E is invisible.">\u202e</span></mark>b</span>');
+  assert.equal(view(Code({ text: "x = 1;\r", lang: "", state: {} })), "x = 1;\r");
+  assert.equal(view(Code({ text: "x = 1;", lang: "", state: {} })), "x = 1;");
+  const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
+  assert.match(css, /\.cv-unseen \{[^}]*display: inline-block;/);
+  assert.match(css, /\.cv-unseen::before \{[^}]*content: attr\(data-esc\);/);
 });
 
 // The same headings and table rules as before, read without a search back over the line

@@ -8,13 +8,29 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { changed, diffRows, highlight, language, pairs, readLines, splitRows, type DiffRow } from "../../vendor/codeview.mjs";
+import { showControls, UNSEEN_CHARS } from "../../../core/src/shared/model";
 import type { PaneItem } from "../../../core/src/shared/pane";
 import { I, Icon } from "../util/icons";
 
 const TAB = "    ";
 
+// What reorders or hides a line's text (UNSEEN_CHARS: a right-to-left override, an isolate, a zero-width space, a
+// control) as its escape (\u202e) in a frame of its own, as VS Code's editor marks them: an inline-block, a bidi
+// paragraph of its own, so the character reorders nothing around it. It stays in the page after its escape (CSS
+// ::before, never copied), so text copied is the line as it is. A line with none: as it was. (\r: a CRLF file's line
+// end, a space as ever)
+const UNSEEN_ONE = new RegExp(`(${UNSEEN_CHARS.source})`, "u");
+function seen(s: string): ComponentChildren {
+  if (s.search(UNSEEN_CHARS) < 0) return s;
+  return s.split(UNSEEN_ONE).map((part, i) => {
+    if (i % 2 === 0 || part === "\r") return part;
+    const code = part.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+    return <span key={i} class="cv-unseen" data-esc={showControls(part)} title={`The character U+${code} is invisible.`}>{part}</span>;
+  });
+}
+
 // A line of code as colored spans, mark [start, end) set off
-function Code({ text, lang, state, mark }: { text: string; lang: string; state: { block?: boolean }; mark?: [number, number] | null }) {
+export function Code({ text, lang, state, mark }: { text: string; lang: string; state: { block?: boolean }; mark?: [number, number] | null }) {
   const runs = highlight(text.replace(/\t/g, TAB), lang, state);
   const out: ComponentChildren[] = [];
   let at = 0;
@@ -23,9 +39,9 @@ function Code({ text, lang, state, mark }: { text: string; lang: string; state: 
     const end = at + s.length;
     if (mark && mark[0] < end && mark[1] > at) {
       const a = Math.max(0, mark[0] - at), b = Math.min(s.length, mark[1] - at);
-      out.push(<span key={i} class={cls}>{s.slice(0, a)}<mark class="cv-word">{s.slice(a, b)}</mark>{s.slice(b)}</span>);
+      out.push(<span key={i} class={cls}>{seen(s.slice(0, a))}<mark class="cv-word">{seen(s.slice(a, b))}</mark>{seen(s.slice(b))}</span>);
     } else {
-      out.push(cls ? <span key={i} class={cls}>{s}</span> : s);
+      out.push(cls ? <span key={i} class={cls}>{seen(s)}</span> : seen(s));
     }
     at = end;
   });
@@ -118,7 +134,7 @@ function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index
       {sideBySide
         ? splitRows(cut.rows).map((p, i) => {
             const r = (p.left ?? p.right)!;
-            if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk cv-wide">{i > 0 ? "⋯ " : ""}{r.text}</div> : null;
+            if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk cv-wide">{i > 0 ? "⋯ " : ""}{seen(r.text)}</div> : null;
             if (r.kind === "note") return <div key={i} class="cv-note cv-wide">{r.text}</div>;
             const side = (s: DiffRow | null, st: object, which: "old" | "new") =>
               s ? (
@@ -130,7 +146,7 @@ function diffBody(all: DiffRow[], marks: Record<number, [number, number]>, index
             return <div key={i} class="cv-pair">{side(p.left, left, "old")}{side(p.right, right, "new")}</div>;
           })
         : cut.rows.map((r, i) => {
-            if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk">{i > 0 ? "⋯ " : ""}{r.text}</div> : null;
+            if (r.kind === "hunk") return i > 0 || r.text ? <div key={i} class="cv-hunk">{i > 0 ? "⋯ " : ""}{seen(r.text)}</div> : null;
             if (r.kind === "note") return <div key={i} class="cv-note">{r.text}</div>;
             return (
               <div key={i} class={`cv-row ${r.kind}`}>
