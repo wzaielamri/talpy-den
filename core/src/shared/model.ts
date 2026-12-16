@@ -1122,6 +1122,12 @@ export function showControls(text: string): string {
   });
 }
 
+// Text of several lines shown as it is, its lines kept, each with its other UNSEEN_CHARS written out (showControls), as
+// a command to confirm is shown: an agent's step's title. One with none: the same text
+export function showLines(text: string): string {
+  return text.search(UNSEEN_CHARS) < 0 ? text : text.split("\n").map(showControls).join("\n");
+}
+
 // Another agent's text (or anything not to be trusted) as one line of at most max characters: its unseen characters
 // (UNSEEN_CHARS) left out (one that breaks a line or spaces: a space), spaces run together, cut with "…" (never in a
 // character's middle). Only the text's start is looked at (4 × max)

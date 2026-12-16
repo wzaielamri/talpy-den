@@ -18,6 +18,7 @@
 //   never changes. The lines are shared between calls: read only.
 
 import { structuredPatch } from "diff";
+import { showLines } from "../../shared/model";
 import type { PaneItem } from "../../shared/pane";
 import { CONTEXT, cut, differing, type AcpChatState, type AcpDiff, type AcpToolCall } from "./chat";
 import { toolKey } from "./ids";
@@ -120,12 +121,14 @@ export interface ReviewedFile {
   notShown?: number;
 }
 
+// (its title, the line you read before you allow it: what reorders, hides or blanks out text written out, showLines)
 function toolItem(t: AcpToolCall, cwd: string, at: number): PaneItem {
+  const title = showLines(t.title);
   const it: PaneItem = {
     kind: "tool",
     key: toolKey(t.id),
-    name: t.title,
-    line: t.title,
+    name: title,
+    line: title,
     toolKind: t.kind,
     status: STATUS[t.status],
     output: t.output,

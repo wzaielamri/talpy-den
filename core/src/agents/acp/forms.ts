@@ -10,7 +10,12 @@
 //   web address, a date, a date and time); else why not, and the form stays asked. (A pattern isn't checked, here or
 //   on the page, and doesn't go with its question: no regular expression of an agent's runs in Talpy Den. The agent
 //   checks its own, and says so if your words don't fit.)
+// - Its words as a row has an agent's (shortLine): the question, its header, each choice and its description, the
+//   default, each one line, what reorders, hides or blanks out text left out (a direction override in a choice could
+//   show it as another). Your answers are keyed by those words, and a choice goes back as the agent's own value. Two
+//   choices that read the same once so are told apart by their values; still the same: none (it can't be shown).
 
+import { shortLine } from "../../shared/model";
 import { ownAnswer, type Answers, type Question } from "../../shared/types";
 import { cut, LINE_CHARS, MAX_LIST } from "./chat";
 
@@ -57,18 +62,18 @@ export function formOf(schema: unknown): Form | null {
       : p?.type === "string" ? choicesOf(p)
       : null;
     if (!p || !choices) return null;
-    let question = cut(description || title || key, LINE_CHARS);
-    if (fields.some((f) => f.question.question === question)) question = cut(`${question} (${key})`, LINE_CHARS);
+    let question = shortLine(description || title || key, LINE_CHARS) || shortLine(key, LINE_CHARS);
+    if (fields.some((f) => f.question.question === question)) question = shortLine(`${question} (${key})`, LINE_CHARS);
     if (fields.some((f) => f.question.question === question)) return null;
     const preset =
       choices.length ? (choices.find((c) => c.value === p.default)?.label ?? null)
-      : typeof p.default === "string" ? cut(p.default, LINE_CHARS)
+      : typeof p.default === "string" ? shortLine(p.default, LINE_CHARS)
       : null;
     fields.push({
       key,
       question: {
         question,
-        header: cut(title || key, HEADER_CHARS),
+        header: shortLine(title || key, HEADER_CHARS),
         multiSelect: false,
         options: choices.map((c) => ({ label: c.label, description: c.description })),
         other: !choices.length,
@@ -108,23 +113,26 @@ export function formOf(schema: unknown): Form | null {
   };
 }
 
-// A string field's choices (its oneOf's, else its enum's), [] for words of your own, null when they aren't words
+// A string field's choices (its oneOf's, else its enum's), [] for words of your own, null when they aren't words or
+// two read the same
 function choicesOf(p: Record<string, any>): Choice[] | null {
   const out: Choice[] = [];
-  const add = (value: string, label: string, description: string) => {
-    const shown = out.some((c) => c.label === label) ? `${label} (${value})` : label;
-    out.push({ label: cut(shown, LINE_CHARS), value, description: cut(description, LINE_CHARS) });
+  const add = (value: string, label: string, description: string): boolean => {
+    let shown = shortLine(label, LINE_CHARS) || shortLine(value, LINE_CHARS);
+    if (out.some((c) => c.label === shown)) shown = shortLine(`${shown} (${value})`, LINE_CHARS);
+    if (out.some((c) => c.label === shown)) return false;
+    out.push({ label: shown, value, description: shortLine(description, LINE_CHARS) });
+    return true;
   };
   if (Array.isArray(p.oneOf)) {
     for (const o of p.oneOf.slice(0, MAX_LIST)) {
       const c = objectOf(o);
       if (typeof c?.const !== "string") return null;
-      add(c.const, typeof c.title === "string" && c.title ? c.title : c.const, typeof c.description === "string" ? c.description : "");
+      if (!add(c.const, typeof c.title === "string" && c.title ? c.title : c.const, typeof c.description === "string" ? c.description : "")) return null;
     }
   } else if (Array.isArray(p.enum)) {
     for (const v of p.enum.slice(0, MAX_LIST)) {
-      if (typeof v !== "string") return null;
-      add(v, v, "");
+      if (typeof v !== "string" || !add(v, v, "")) return null;
     }
   }
   return out;

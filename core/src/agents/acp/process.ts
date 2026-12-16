@@ -33,7 +33,7 @@ import { killAtExit } from "../../platform/linux/leftAtExit";
 import { underPdeathsig } from "../../platform/linux/pdeathsig";
 import { onPath } from "../../platform/linux/searchPath";
 import { BUILD } from "../../protocol/version";
-import { shellQuote } from "../../shared/model";
+import { shellQuote, UNSEEN_CHARS } from "../../shared/model";
 import { homeOf, runLine, type Machine, type MachineDeps } from "./machine";
 
 export interface ClientHandlers {
@@ -523,13 +523,15 @@ function isMessage(line: Buffer): boolean {
 }
 
 // A line as text to show: terminal escapes (OSC, such as a link's, and CSI, such as a colour's) and control
-// characters left out, trimmed, at most SAID_CHARS (cut with …)
+// characters left out, and what else reorders, hides or blanks out text (UNSEEN_CHARS: direction marks, overrides,
+// zero widths), trimmed, at most SAID_CHARS (cut with …)
 function cleaned(bytes: Buffer): string {
   const text = bytes
     .toString("utf8")
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
+    .replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : ""))
     .trim();
   const chars = Array.from(text);
   return chars.length > SAID_CHARS ? chars.slice(0, SAID_CHARS - 1).join("") + "…" : text;

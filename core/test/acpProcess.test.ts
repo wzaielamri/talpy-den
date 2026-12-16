@@ -516,6 +516,12 @@ test("the filter: what it said leaves out terminal escapes (a link's, a colour's
   assert.equal(f.said, "Install it first");
 });
 
+// (a direction override would show "Install gpj.exe" as "Install exe.jpg": what reorders, hides or blanks out text, out)
+test("the filter: what it said leaves out what reorders or hides text (direction marks, overrides, zero widths)", async () => {
+  const { f } = await filtered(["Install \u202egpj.exe\u202c now\u200b\u2066!\u2069\u061c\u200f\n"]);
+  assert.equal(f.said, "Install gpj.exe now!");
+});
+
 test("the filter: more than NOISE_LINES lines before any JSON fail once", async () => {
   const { f, out, noisy } = await filtered([Array.from({ length: NOISE_LINES + 1 }, (_, i) => `line ${i}\n`).join(""), '{"id":1}\n']);
   assert.equal(noisy, 1);

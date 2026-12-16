@@ -30,6 +30,28 @@ test("a form's fields as questions: choices, yes/no, words of your own; their de
   assert.deepEqual(f.content({ "Which plan?": ["Pro"], Name: ["Ada"] }), { content: { plan: "pro", name: "Ada" } });
 });
 
+// What you decide on, as a row has it: an agent's question, header, choices, their descriptions and its default each on
+// one line, what reorders, hides or blanks out text left out; your answer goes back as the agent's own value. Two
+// choices that read the same once cleaned, even with their values: the form can't be shown so
+test("a form's words on one line, without what reorders or hides text; your answer the agent's own value", () => {
+  const f = form({
+    target: { type: "string", title: "Tar\u202eget", description: "Deploy\nwhere?\u200b",
+              oneOf: [{ const: "prod\u202e", title: "Pro\u202educ\u202ction", description: "Live\u2066 site\u2069" }, { const: "test", title: "Test\u001b[31m" }],
+              default: "prod\u202e" },
+    note: { type: "string", title: "Note", default: "hi\u202eereh" },
+  });
+  assert.deepEqual(f.questions.map((q) => [q.question, q.header, q.options, q.preset]), [
+    ["Deploy where?", "Target", [{ label: "Production", description: "Live site" }, { label: "Test[31m", description: "" }], "Production"],
+    ["Note", "Note", [], "hiereh"],
+  ]);
+  assert.deepEqual(f.content({ "Deploy where?": ["Production"], Note: ["x"] }), { content: { target: "prod\u202e", note: "x" } });
+  // (the same words once cleaned: told apart by their values, cleaned too; past that, not shown)
+  const two = form({ pick: { type: "string", oneOf: [{ const: "a", title: "Same" }, { const: "b", title: "Sa\u200bme" }] } });
+  assert.deepEqual(two.questions[0].options.map((o) => o.label), ["Same", "Same (b)"]);
+  assert.deepEqual(two.content({ pick: ["Same (b)"] }), { content: { pick: "b" } });
+  assert.equal(formOf({ type: "object", properties: { pick: { type: "string", enum: ["b", "b\u200b", "b\u200c"] } } }), null);
+});
+
 test("forms that can't be shown as questions: none", () => {
   assert.equal(formOf(null), null);
   assert.equal(formOf({ type: "object", properties: {} }), null);

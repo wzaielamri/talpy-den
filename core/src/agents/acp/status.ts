@@ -6,8 +6,8 @@
 // reads the agents' registry).
 // - An agent's words in a row (a title, a reply's line, a step's title, an ask's line and choices) are one line of at
 //   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command keeps its lines, each with them
-//   written out (showControls), as a command to confirm is shown. A form's questions stay as the agent asked them:
-//   your answers go back keyed by their words.
+//   written out (showControls), as a command to confirm is shown. A form's questions stay as forms.ts made them (its
+//   words one line each, the same characters left out): your answers go back keyed by their words.
 
 import { homedir } from "node:os";
 import { basename } from "node:path";
