@@ -23,7 +23,7 @@ import { shortLine } from "../../shared/model";
 import type { CommandOffer, Offers, SendHow, SendResult } from "../../shared/pane";
 import { ACP_OPTION, type Answers, type AskShown, type ChatRef, type Decision } from "../../shared/types";
 import { agentInfo } from "../info";
-import type { AcpAsk, AcpAskOption, AcpChatView, AcpHost } from "./host";
+import type { AcpAsk, AcpAskOption, AcpChatView, AcpHost, OpenHow } from "./host";
 import { machineKey } from "./machine";
 
 const GONE = "This chat isn't open any more.";
@@ -37,13 +37,14 @@ const HISTORY_MAX = 200; // your earlier messages ↑ goes through (pane.py's CO
 // The kind of choice each of Claude's answers picks among an agent's
 const KIND_OF: Partial<Record<Decision, AcpAskOption["kind"]>> = { allow: "allow_once", always: "allow_always", deny: "reject_once" };
 
-/** The agents' host, or none in this window (its chats refused, saying so) */
-export function acpDriverOf(host: AcpHost | undefined): ChatDriver {
-  return host ? new AcpDriver(host) : new NoAgents();
+/** The agents' host, or none in this window (its chats refused, saying so); how: the window's way to ask you first,
+ * where a message opens its chat again (AcpHost.send) */
+export function acpDriverOf(host: AcpHost | undefined, how: OpenHow = {}): ChatDriver {
+  return host ? new AcpDriver(host, how) : new NoAgents();
 }
 
 export class AcpDriver implements ChatDriver {
-  constructor(private readonly host: AcpHost) {}
+  constructor(private readonly host: AcpHost, private readonly how: OpenHow = {}) {}
 
   name(chat: ChatRef): string {
     return nameOf(chat);
@@ -60,7 +61,7 @@ export class AcpDriver implements ChatDriver {
     if (how !== "auto" && how !== "enter") return { ok: false, message: `Not available for ${nameOf(chat)}.` };
     const v = this.viewOf(chat);
     if (!v) return { ok: false, message: GONE };
-    const r = await this.host.send(v.key, text, pictures, o.draft ?? text);
+    const r = await this.host.send(v.key, text, pictures, o.draft ?? text, this.how);
     if (!r.ok) return { ok: false, message: r.message };
     // (queued: the line under the box says so; it goes into the chat as the agent's turn ends)
     return r.queued ? { ok: true, message: r.message } : { ok: true, message: "", went: true };

@@ -20,6 +20,8 @@
 //   what's still asked as cancelled (one the agent asked after a Stop).
 // - Your yes (consent.ts) to a package runner's launch, and to an environment override that changes how programs
 //   start (RISKY_ENV), whatever the launch: asked for before the agent runs.
+// - A Copilot CLI chat VS Code started (vscodeCopilot.ts), opened on this computer while VS Code runs: asked first, in
+//   the window that opens it (OpenHow), as both would write to it; Cancel, or no window to ask in: it isn't opened.
 // - Signing in (auth.ts): a start the agent refuses for a sign-in (-32000) says so with its ways to sign in, kept for
 //   the agent and machine (signInActions). signIn runs one: the agent's own (authenticate, on its process there,
 //   SIGN_IN_TIMEOUT_MS at most, then that process ends unless a chat at work uses it; a link it asks to open
@@ -59,6 +61,7 @@ import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
+import { startedInOpenVsCode } from "./vscodeCopilot";
 
 export const AGENT_IDLE_MS = 300000;
 const RECORD_EVERY_MS = 60000; // a chat's record, at most this often at a turn's end
@@ -85,6 +88,14 @@ const NOT_A_CHOICE = "That isn't one of this prompt's choices.";
 const NOT_RUNNING = "The agent isn't running: send a message to start it.";
 const NOT_OPENED = "The link couldn't be opened.";
 const UNSHOWN = "asked for something Talpy Den can't show here.";
+// A Copilot CLI chat VS Code started, opened while VS Code runs (vscodeCopilot.ts): asked first
+const COPILOT_CLI = "github-copilot-cli";
+export const VS_CODE_QUESTION: SharedQuestion = Object.freeze({
+  text: "This chat was started in VS Code, and VS Code is open.",
+  detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code.",
+  go: "Open Here Anyway",
+});
+export const NOT_OPENED_VS_CODE = "Not opened: VS Code may have this chat open.";
 
 // A chat in these is the agent's at work (or about to be)
 const AT_WORK: ReadonlySet<TurnState> = new Set<TurnState>(["starting", "working", "waiting"]);
@@ -174,6 +185,12 @@ export type HostDeps = MachineDeps & {
 
 type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolean };
 
+/** A question for you before a chat opens, in the window that opens it (a modal message: go, or Cancel) */
+export interface SharedQuestion { text: string; detail: string; go: string }
+/** How a chat opens (open, and a send that opens it again): ask, the window's way to ask you first; with none, what
+ * needs your answer doesn't open */
+export interface OpenHow { ask?: (q: SharedQuestion) => Promise<boolean> }
+
 interface Proc {
   readonly key: string;
   readonly machine: Machine;
@@ -248,6 +265,7 @@ interface Chat {
   goingOn: ReturnType<typeof setImmediate> | null;
   opening?: Promise<OpenResult>;
   replayed: boolean;
+  bothWrite?: true; // (you said to open it here although VS Code may have it open: not asked again)
   readonly startedAt: number;
   recordedAt: number;
   unrecorded: boolean; // changed since its record was written
@@ -365,9 +383,22 @@ export class AcpHost implements Disposable {
   /** A chat the agent has (its own, or one Talpy Den started) opened here: session/load (its history replayed into
    * the chat), else session/resume (the agent keeps its history: a note says where it is), else refused. One open
    * already, and its agent running: as it is; its agent ended: started again with the chat's own environment
-   * overrides */
-  open(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch): Promise<OpenResult> {
-    return this.openChat(machine, agent, sessionId, cwd, launch, {});
+   * overrides. A Copilot CLI chat VS Code started, while VS Code runs: only once you said so (how.ask), before its
+   * agent starts */
+  open(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch, how: OpenHow = {}): Promise<OpenResult> {
+    return this.openChat(machine, agent, sessionId, cwd, launch, {}, how);
+  }
+
+  /** Whether a process of the agent starts or runs on the machine */
+  runs(machine: Machine, agent: AcpAgentId): boolean {
+    const m = machineKey(machine);
+    for (const p of this.procs.values()) if (p.agent === agent && machineKey(p.machine) === m && p.status !== "gone") return true;
+    return false;
+  }
+
+  /** How the agent last started on the machine (a chat's start or open, its list), in this host; none yet */
+  lastLaunch(machine: Machine, agent: AcpAgentId): Launch | undefined {
+    return this.there.get(thereKey(machine, agent))?.launch;
   }
 
   /** Your message to the chat (pictures only to an agent that takes them; draft: what you wrote, handed back should it
@@ -375,8 +406,8 @@ export class AcpHost implements Disposable {
    * turn's end is still to come: as it ends); a chat whose agent ended starts it again and opens the chat first. Done
    * once it's sent or queued (not when the turn ends). One that couldn't be opened (its command needs your yes again,
    * the agent didn't start), or that a Stop met as it waited for that open: not kept, the caller has it to send again
-   * (it would go twice); one queued meanwhile is handed back */
-  async send(key: string, text: string, pictures: Picture[] = [], draft = text): Promise<{ ok: boolean; queued: boolean; message: string }> {
+   * (it would go twice); one queued meanwhile is handed back. how: the open's, as open's */
+  async send(key: string, text: string, pictures: Picture[] = [], draft = text, how: OpenHow = {}): Promise<{ ok: boolean; queued: boolean; message: string }> {
     const chat = this.chatList.get(key);
     if (!chat || this.disposed) return { ok: false, queued: false, message: GONE };
     if (!text.trim() && !pictures.length) return { ok: false, queued: false, message: "Write a message first." };
@@ -391,7 +422,7 @@ export class AcpHost implements Disposable {
     if (chat.proc?.status !== "running") {
       mine.opening = true;
       this.changed(chat);
-      const r = await this.openChat(chat.machine, chat.agent, chat.sessionId, chat.state.cwd, chat.launch, chat.env);
+      const r = await this.openChat(chat.machine, chat.agent, chat.sessionId, chat.state.cwd, chat.launch, chat.env, how);
       mine.opening = false;
       if (!r.ok) {
         const at = chat.queue.indexOf(mine);
@@ -1088,7 +1119,8 @@ export class AcpHost implements Disposable {
   }
 
   // (env: a new chat's overrides; one in the list keeps its own)
-  private openChat(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch, env: Record<string, string>): Promise<OpenResult> {
+  private openChat(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch, env: Record<string, string>,
+                   how: OpenHow): Promise<OpenResult> {
     if (this.disposed) return Promise.resolve({ ok: false, message: GONE, replayed: false });
     const key = chatKeyOf(machine, agent, sessionId);
     const was = this.chatList.get(key);
@@ -1103,7 +1135,7 @@ export class AcpHost implements Disposable {
     if (!was) this.chatList.set(key, chat);
     this.changed(chat);
     // (in one step: a message sent while it opened, told "Queued", goes as the open ends, the chat at work all along)
-    const opening = this.reopen(chat, !was).then(
+    const opening = this.reopen(chat, !was, how).then(
       (r) => {
         chat.opening = undefined;
         if (r.ok) this.next(chat);
@@ -1119,9 +1151,17 @@ export class AcpHost implements Disposable {
   }
 
   // The chat opened with its agent (started first, if it isn't running): loaded, else resumed. A new one that can't be
-  // leaves the list; one that was there stops, saying why
-  private async reopen(chat: Chat, fresh: boolean): Promise<OpenResult> {
+  // leaves the list; one that was there stops, saying why. A Copilot CLI chat VS Code started, while VS Code runs
+  // (vscodeCopilot.ts): asked first (how.ask), before its agent starts; no, or no way to ask: not opened
+  private async reopen(chat: Chat, fresh: boolean, how: OpenHow): Promise<OpenResult> {
     const name = nameOf(chat.agent);
+    if (!chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI && chat.machine.kind === "here"
+        && (await startedInOpenVsCode(chat.sessionId, this.deps.env))) {
+      const yes = !!how.ask && (await how.ask(VS_CODE_QUESTION).catch(() => false)) === true;
+      if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
+      if (!yes) return this.notOpened(chat, fresh, NOT_OPENED_VS_CODE);
+      chat.bothWrite = true;
+    }
     const proc = this.claim(chat.machine, chat.agent, chat.launch, chat.env);
     chat.proc = proc;
     let replayed = false;
@@ -1172,18 +1212,7 @@ export class AcpHost implements Disposable {
       // (its process ended meanwhile: why, as it was said; else the agent's own answer)
       message ??= chat.state.state === "stopped" && chat.state.stoppedWhy ? chat.state.stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
       if (chat.proc === proc) chat.proc = null;
-      this.handBack(chat); // (what was queued meanwhile won't go; one whose send waits for this open: that send has it)
-      if (fresh) {
-        chat.closed = true;
-        if (this.chatList.get(chat.key) === chat) this.chatList.delete(chat.key);
-        // (what it had back from its close stays, once: a close during this open moved it already)
-        if (chat.handedBack.length) this.leftBack.set(chat.key, [...(this.leftBack.get(chat.key) ?? []), ...chat.handedBack.splice(0)]);
-      } else {
-        chat.state.state = "stopped";
-        chat.state.stoppedWhy = message;
-      }
-      this.changed(chat);
-      return { ok: false, message, replayed: false };
+      return this.notOpened(chat, fresh, message);
     } finally {
       this.unclaim(proc);
     }
@@ -1195,6 +1224,23 @@ export class AcpHost implements Disposable {
     this.changed(chat);
     this.idleCheck(proc);
     return { ok: true, key: chat.key, message: "", replayed };
+  }
+
+  // An open that failed, saying why: what was queued meanwhile handed back (it won't go; one whose send waits for this
+  // open: that send has it); a new chat leaves the list (what it had back from its close kept, once: a close during
+  // this open moved it already), one that was there stops
+  private notOpened(chat: Chat, fresh: boolean, message: string): OpenResult {
+    this.handBack(chat);
+    if (fresh) {
+      chat.closed = true;
+      if (this.chatList.get(chat.key) === chat) this.chatList.delete(chat.key);
+      if (chat.handedBack.length) this.leftBack.set(chat.key, [...(this.leftBack.get(chat.key) ?? []), ...chat.handedBack.splice(0)]);
+    } else {
+      chat.state.state = "stopped";
+      chat.state.stoppedWhy = message;
+    }
+    this.changed(chat);
+    return { ok: false, message, replayed: false };
   }
 
   // The chat of proc's with this session, unless it closed

@@ -8,14 +8,14 @@
 // environment override, needs. (The forms' questions and answers: acpForms.test.ts.)
 
 import * as assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { ID_CHARS, LINE_CHARS } from "../src/agents/acp/chat";
-import { AcpHost, EARLY_CHARS, processKeyOf, recordsLine, type HostEvent } from "../src/agents/acp/host";
+import { AcpHost, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recordsLine, VS_CODE_QUESTION, type HostEvent, type SharedQuestion } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { secretToolKeyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf } from "../src/agents/acp/machine";
@@ -970,6 +970,45 @@ test("opening a chat: loaded (its history replayed), else resumed (a note), else
   const r3 = await h.open(HERE, GEMINI, "sess-3", root, launchOf(neither));
   assert.deepEqual(r3, { ok: false, message: "This agent can't reopen chats.", replayed: false });
   assert.equal(h.chats().length, 2);
+});
+
+// A Copilot CLI chat VS Code started (its vscode.metadata.json in Copilot's store), opened while a VS Code agent host
+// runs (an entry whose pid runs): both would write to it, so you're asked first, before its agent starts; no (or no way
+// to ask) opens nothing. Only that: another chat of Copilot's, another agent's chat, or VS Code closed, isn't asked
+test("a Copilot CLI chat VS Code started, opened while VS Code runs: asked first; no opens nothing, yes opens it", async () => {
+  const home = join(root, "copilot-vscode");
+  mkdirSync(join(home, ".copilot", "session-state", "vs-1"), { recursive: true });
+  writeFileSync(join(home, ".copilot", "session-state", "vs-1", "vscode.metadata.json"), "{}");
+  const entries = join(home, ".config", "Code", "agent-host", "local-endpoint", "entries");
+  mkdirSync(entries, { recursive: true });
+  writeFileSync(join(entries, "1.json"), JSON.stringify({ pid: process.pid, connectionToken: "example-token" }));
+  const COPILOT = acpId("github-copilot-cli");
+  const w = scenario({ loadSession: true, history: [{ say: "From VS Code." }], turns: [[]] });
+  const { h } = hostOf({ env: { PATH: process.env.PATH ?? "", HOME: home } });
+  const asked: SharedQuestion[] = [];
+  const ask = (yes: boolean) => async (q: SharedQuestion) => (asked.push(q), yes);
+  assert.deepEqual(await h.open(HERE, COPILOT, "vs-1", root, launchOf(w), { ask: ask(false) }), { ok: false, message: NOT_OPENED_VS_CODE, replayed: false });
+  assert.deepEqual(asked, [VS_CODE_QUESTION]);
+  assert.deepEqual(VS_CODE_QUESTION, {
+    text: "This chat was started in VS Code, and VS Code is open.",
+    detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code.",
+    go: "Open Here Anyway",
+  });
+  assert.equal(h.chat(chatKeyOf(HERE, COPILOT, "vs-1")), undefined);
+  assert.deepEqual(recordOf(w.record).pids, [], "its agent never started");
+  assert.deepEqual(await h.open(HERE, COPILOT, "vs-1", root, launchOf(w)), { ok: false, message: NOT_OPENED_VS_CODE, replayed: false }, "no way to ask");
+  const r = await h.open(HERE, COPILOT, "vs-1", root, launchOf(w), { ask: ask(true) });
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(replies(h, r.key!), ["From VS Code."]);
+  assert.equal(asked.length, 2);
+  // not VS Code's, another agent's, VS Code closed: nothing asked
+  assert.equal((await h.open(HERE, COPILOT, "cli-1", root, launchOf(w), { ask: ask(false) })).ok, true);
+  assert.equal((await h.open(HERE, GEMINI, "vs-1", root, launchOf(w), { ask: ask(false) })).ok, true);
+  rmSync(join(entries, "1.json"));
+  mkdirSync(join(home, ".copilot", "session-state", "vs-3"), { recursive: true });
+  writeFileSync(join(home, ".copilot", "session-state", "vs-3", "vscode.metadata.json"), "{}");
+  assert.equal((await h.open(HERE, COPILOT, "vs-3", root, launchOf(w), { ask: ask(false) })).ok, true);
+  assert.equal(asked.length, 2);
 });
 
 test("a package runner's launch without your yes isn't started; with it, it is", async () => {
