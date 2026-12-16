@@ -2219,6 +2219,29 @@ test("Reopen on an agent's chat whose agent isn't installed: why, its Reopen sti
   }
 });
 
+// A kept tile's chat Talpy Den knew only by its route-safe id when its read was made (no record of it, its agent's list
+// not here yet): its agent's list comes, Reopen opens the chat by its session, and the tile shows it
+test("a kept tile's chat known only by its route-safe id at first: its agent's list comes, Reopen shows the chat", async () => {
+  const sessionId = "late/1";
+  const id = chatIdOf(sessionId);
+  assert.notEqual(id, sessionId);
+  const known: Record<string, { sessionId: string; cwd: string; title: string | null }> = {};
+  const { got, surfaces, panes, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] }, known);
+  try {
+    panes.open({ key: id, sessionId: id, chatId: id, profileDir: GEMINI_ID, name: "Late", kind: "chat" }, "chat", true, true);
+    surfaces.opened[0].say({ type: "ready" });
+    await until(() => conversation()?.reopen === true, 15000);
+    assert.deepEqual(conversation(), { ok: false, reopen: true, message: "This chat is closed." });
+    known[id] = { sessionId, cwd: acpRoot, title: "Late" }; // (its agent's list came)
+    surfaces.opened[0].say({ type: "reopen" });
+    await until(() => conversation()?.items?.length === 2, 15000);
+    assert.deepEqual(conversation().items.map((i: PaneItem) => i.text), ["Fix the tests", "Fixed them."]);
+    assert.deepEqual(got().filter((m) => m.method === "session/load").map((m) => m.params.sessionId), [sessionId]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // Reopen on a chat Talpy Den has no record of (nor its agent listed, nor its row names): nothing opened, why under its box
 test("Reopen on an agent's chat Talpy Den doesn't know: nothing opened, said why", async () => {
   const { got, surfaces, panes, launches, conversation } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] });

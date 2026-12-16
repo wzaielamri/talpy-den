@@ -40,4 +40,6 @@ export interface ChatReader extends Disposable {
   // Its chat being opened again (another agent's: chatPanes.ts agentOpen), what came of it once it's done: nothing
   // shown meanwhile, then the chat, or why it didn't open
   opening?(open: Promise<{ ok: boolean; message: string; final?: boolean }>): void;
+  // (another agent's) the agents' host's key of the chat it reads
+  readonly chatKey?: string;
 }

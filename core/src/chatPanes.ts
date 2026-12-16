@@ -307,7 +307,15 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const opening = this.openAgentChat(host, known).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
     this.agentOpens.set(known.key, opening);
     void opening.then(() => this.agentOpens.get(known.key) === opening && this.agentOpens.delete(known.key));
-    this.reads.get(paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId))?.opening?.(opening);
+    // (a read made before Talpy Den knew the chat's session, by the key of its route-safe id (no record of it, its
+    // agent's list not here yet): made again for its panes, so it reads the chat being opened)
+    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
+    const was = this.reads.get(key)?.chatKey;
+    if (was !== undefined && was !== known.key) {
+      this.reads.delete(key);
+      for (const pane of this.panesOf(key)) pane.readAgain();
+    }
+    this.reads.get(key)?.opening?.(opening);
     return opening;
   }
 
@@ -1572,6 +1580,11 @@ class Pane implements Disposable, ReadPlace {
   // In the side bar's view (VS Code), which holds one chat: openChanged
   get inSideBar(): boolean {
     return !this.disposed && this.surface.inSideBar === true;
+  }
+
+  // Its chat's read made again (ChatPanes.agentOpen: another agent's chat whose session Talpy Den knows now)
+  readAgain(): void {
+    this.rejoin();
   }
 
   // Its chat's read: the one of its id now (moved to a new id, started), shared with its other pane's
