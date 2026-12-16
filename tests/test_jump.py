@@ -1288,6 +1288,17 @@ class FindClaudeTests(unittest.TestCase):
         os.environ["SHELL"] = str(self.exe(self.home / "login-shell", f"#!/bin/sh\necho PATH=.:{tools.parent}\n"))
         self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), str(tools))
 
+    def test_a_tilde_in_the_login_shells_path_is_the_home_folder(self):
+        # (a PATH set in quotes in ~/.profile keeps "~/…", which bash reads as the home folder as it looks a command
+        # up: so does this, as the core's absolutePath does; ~user and a ~ elsewhere are left out)
+        tools = self.exe(self.home / "tools/bin/claude")
+        for path, found in (("~/tools/bin", str(tools)), ("~nobody/tools/bin:a/~/tools/bin", "claude"),
+                            ("~/nowhere:~", "claude")):
+            os.environ["SHELL"] = str(self.exe(self.home / "login-shell", f"#!/bin/sh\necho 'PATH={path}'\n"))
+            self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), found, path)
+        on_home = self.exe(self.home / "claude")
+        self.assertEqual(td.find_claude(self.home, ask_shell=True, bundled=False), str(on_home), "~ alone")
+
     def test_status_checks_ask_the_login_shell_once_an_hour(self):
         cache = self.home / "cache"
         claude = self.exe(self.home / "tools/bin/claude")

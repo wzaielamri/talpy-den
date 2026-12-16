@@ -15625,12 +15625,27 @@ def find_claude(home, ask_shell=False, bundled=True):
     import shutil
     found = shutil.which("claude", path=os.pathsep.join([os.environ.get("PATH", ""), *claude_places(home)]))
     if not found and ask_shell:
-        # (its absolute folders alone: a "." or an empty entry there is whatever folder this runs in)
-        shell_path = os.pathsep.join(d for d in login_shell_path(home).split(os.pathsep) if os.path.isabs(d))
+        shell_path = absolute_folders(login_shell_path(home), home)
         found = shutil.which("claude", path=shell_path) if shell_path else None
     if not found and bundled:
         found = bundled_claude(home)
     return found or "claude"
+
+
+def absolute_folders(search_path, home):
+    """search_path's absolute folders, in order, with a leading ~ or ~/ in
+    home (as bash reads one as it looks a command up, and the core's
+    absolutePath; home: an absolute one, else yours); any other entry left
+    out: a "." or an empty one is whatever folder this runs in, ~user or a
+    ~ elsewhere isn't the home folder."""
+    home = str(home) if home and os.path.isabs(str(home)) else os.path.expanduser("~")
+    folders = []
+    for d in search_path.split(os.pathsep):
+        if os.path.isabs(d):
+            folders.append(d)
+        elif (d == "~" or d.startswith("~/")) and os.path.isabs(home):
+            folders.append(os.path.join(home, d[2:]))
+    return os.pathsep.join(folders)
 
 
 CLAUDE_SHELL_CHECK_INTERVAL = 3600  # seconds between asking the login shell (see cached_find_claude)
