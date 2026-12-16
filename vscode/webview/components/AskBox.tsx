@@ -37,6 +37,26 @@ export function askTitleOf(ask: PermissionAsk, who: string): ComponentChildren {
     : ask.command ? `${who} asks to run:` : ask.file ? <>{who} asks to change {withEscapes(ask.file)}:</> : `${who} asks: ${ask.line}`;
 }
 
+// The command it would run, and what it asks with when there's no command or change to show (args), what reorders or
+// hides their text framed (util/escapes.tsx: it's what you allow); a link's whole address under its "Opens <host>", the
+// host set off in it (a row has the host only)
+export function AskWords({ ask, compact }: { ask: PermissionAsk; compact: boolean }) {
+  const args = ask.args ?? [];
+  const link = ask.link && !compact ? linkParts(ask.link) : null;
+  return (
+    <>
+      {ask.command ? <pre class="ask-command">{withEscapes(ask.command)}</pre> : null}
+      {args.length ? (
+        <div class={"ask-command ask-args" + (compact ? " compact" : "")}>
+          {(compact ? args.slice(0, ARG_ROWS) : args).map((a, i) => <div key={i}>{withEscapes(compact ? a.replace(/\s+/g, " ") : a)}</div>)}
+          {compact && args.length > ARG_ROWS ? <div class="ask-more">… {args.length - ARG_ROWS} more: Talpy Chat shows them all</div> : null}
+          {link ? <div class="ask-link">{link.before}<strong class="ask-link-host">{link.host}</strong>{link.rest}</div> : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 // What it asks with when there's no command or change to show (an MCP
 // tool's, a page's): in a row the first ARG_ROWS, one line each (the chat's
 // tab: all of them)
@@ -101,9 +121,6 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   const canAnswer = ask.answer === "hook" || ask.answer === "keys" || ask.answer === "acp";
   const questions = ask.questions ?? [];
   const plan = ask.plan ?? null;
-  const args = ask.args ?? [];
-  // (a link's whole address, under its "Opens <host>", the host set off in it; a row has the host only)
-  const link = ask.link && !compact ? linkParts(ask.link) : null;
   // (another agent's: its own choices, and the No a note goes with)
   const choices = askChoices(ask);
   const [noFor, setNoFor] = useState<{ k: string; c: AskChoice | null }>({ k: "", c: null });
@@ -159,14 +176,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
     <div class="ask-box">
       <div class="ask-title">{fresh ? "New prompt · " : ""}{title}</div>
       {saidShown ? <div class="ask-question-text ask-said">{saidShown}</div> : null}
-      {ask.command ? <pre class="ask-command">{ask.command}</pre> : null}
-      {args.length ? (
-        <div class={"ask-command ask-args" + (compact ? " compact" : "")}>
-          {(compact ? args.slice(0, ARG_ROWS) : args).map((a, i) => <div key={i}>{compact ? a.replace(/\s+/g, " ") : a}</div>)}
-          {compact && args.length > ARG_ROWS ? <div class="ask-more">… {args.length - ARG_ROWS} more: Talpy Chat shows them all</div> : null}
-          {link ? <div class="ask-link">{link.before}<strong class="ask-link-host">{link.host}</strong>{link.rest}</div> : null}
-        </div>
-      ) : null}
+      <AskWords ask={ask} compact={compact} />
       {plan ? (
         <div class={"ask-plan" + (compact ? " compact" : "")}>
           <Markdown text={plan.text} />

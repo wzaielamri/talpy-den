@@ -4981,6 +4981,7 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
 }
 
 .pane-tool-args {
+  unicode-bidi: isolate; /* (set apart: nothing in them reorders the line) */
   margin-left: 0.6em;
   color: var(--vscode-textPreformat-foreground, var(--td-link));
   font-family: var(--vscode-editor-font-family, monospace);
@@ -6287,6 +6288,11 @@ button.pane-side-from:hover {
   background: var(--pane-code-bg, var(--vscode-textCodeBlock-background));
   color: var(--pane-code, inherit);
   font-size: 0.88em;
+}
+
+/* (inline code set apart: nothing in it reorders the words around it) */
+.md :not(pre) > code {
+  unicode-bidi: isolate;
 }
 
 .md-codeblock {

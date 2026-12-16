@@ -31,7 +31,8 @@ import { ViewHost } from "../src/view";
 import { clipboardWrites, overrides, recorded } from "./vscode-stub";
 import { headingOf, inline, LONG_LINE, Markdown, tableRule } from "../webview/util/markdown";
 import { Code, Listing, ToolDetail } from "../webview/components/CodeView";
-import { askTitleOf } from "../webview/components/AskBox";
+import { askTitleOf, AskWords } from "../webview/components/AskBox";
+import { toolCallOf } from "../webview/chat/ItemRow";
 import { FRAMES_MAX } from "../webview/util/escapes";
 import { ribbonCss } from "../webview/util/ribbons";
 import { ESC_ORDER, escTarget, KEY_GROUPS, KEYS, keyText, withKey } from "../vendor/keys.mjs";
@@ -786,6 +787,31 @@ test("a code block with ten thousand hidden characters: the first FRAMES_MAX fra
     assert.ok(took < 50, `${took} ms`);
   }
   assert.equal(FRAMES_MAX, 200);
+});
+
+// The command Claude asks to run and what an ask names (a tool's arguments) are what you allow: what reorders or hides
+// their text is framed, in the chat and in a row, the text copied as it is
+test("the command an ask would run and its arguments: what reorders or hides them framed", () => {
+  const ask = { tool: "Bash", line: "Bash: ls", command: "ls a\u202eb", file: "", diff: [], always: "", request: null, answer: "" as const,
+                args: ["path: a\u2066b\u2069"] };
+  for (const compact of [false, true]) {
+    const html = view(AskWords({ ask, compact }));
+    assert.deepEqual(framesIn(html), ["\\u202e", "\\u2066", "\\u2069"], compact ? "a row" : "the chat");
+    assert.ok(textOf(html).includes("ls a\u202eb") && textOf(html).includes("path: a\u2066b\u2069"));
+  }
+});
+
+// Inline code in a reply and a collapsed step's arguments: what reorders or hides their text framed, and each set apart
+// (isolated), so nothing in them reorders the words around them; plain words as they are
+test("inline code and a step's arguments: framed and set apart; plain words as they are", () => {
+  assert.equal(md("see `a\u202eb` here"),
+               '<p>see <code>a<span class="cv-unseen" data-esc="\\u202e" title="The character U+202E is invisible."><span class="cv-raw">\u202e</span></span>b</code> here</p>');
+  assert.equal(md("see `ab` here, \u05e9\u05dc"), "<p>see <code>ab</code> here, \u05e9\u05dc</p>");
+  assert.deepEqual(framesIn(view(toolCallOf("Bash", "Bash: ls a\u202eb"))), ["\\u202e"]);
+  assert.deepEqual(framesIn(view(toolCallOf("Bash", "List a\u2066b"))), ["\\u2066"], "a line with no arguments of its own");
+  const css = readFileSync(join(__dirname, "..", "..", "webview", "styles.css"), "utf8");
+  assert.match(css, /\.md :not\(pre\) > code \{[^}]*unicode-bidi: isolate;/);
+  assert.match(css, /\.pane-tool-args \{[^}]*unicode-bidi: isolate;/);
 });
 
 // The same headings and table rules as before, read without a search back over the line

@@ -121,7 +121,7 @@ export function inline(text: string, key = "i"): ComponentChildren[] {
     }
     if (m.index > last) out.push(text.slice(last, m.index));
     const k = `${key}-${n++}`;
-    if (m[1] !== undefined) out.push(<code key={k}>{m[1]}</code>);
+    if (m[1] !== undefined) out.push(<code key={k}>{withEscapes(m[1])}</code>);
     else if (m[2] !== undefined || m[3] !== undefined) out.push(<strong key={k}>{inline(m[2] ?? m[3], k)}</strong>);
     else if (m[4] !== undefined || m[5] !== undefined) out.push(<em key={k}>{inline(m[4] ?? m[5], k)}</em>);
     else if (m[6] !== undefined) {

@@ -30,10 +30,11 @@
 - Long lines in a reply no longer hold Talpy Chat up: a line of tens of thousands of characters (a heading or a
   table's rule padded with spaces, a run of `[`) took up to half a second each time the chat was drawn. A line over
   20,000 characters now shows as plain text.
-- Hidden characters in code are shown: a right-to-left override, an isolate or a zero-width space in a diff, a file's
-  lines, a reply's code block, a file Claude asks to change or a tool's output is drawn as its escape, such as
-  `\u202e`, so a line can't read differently from what it does. An emoji's, Persian's or Hindi's joiners stay as they
-  are, and copied text keeps them all.
+- Hidden characters in code are shown: a right-to-left override, an isolate or a zero-width space in a command Claude
+  asks to run or what it asks with, a diff, a file's lines, a reply's code block or inline code, a step's arguments, a
+  file Claude asks to change or a tool's output is drawn as its escape, such as `\u202e`, so a line can't read
+  differently from what it does. An emoji's, Persian's or Hindi's joiners stay as they are, copied text keeps them all,
+  and a tool's output leaves out its colour codes.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.

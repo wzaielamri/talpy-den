@@ -14,6 +14,7 @@ import { Diff, ToolDetail } from "../components/CodeView";
 import { MadeLine } from "../components/MadeLine";
 import { I, Icon, T } from "../util/icons";
 import { useLightTheme } from "../util/lightTheme";
+import { withEscapes } from "../util/escapes";
 import { Markdown } from "../util/markdown";
 import { shell } from "../util/shell";
 import { DARK, LIGHT, runs as ansiRuns } from "../../vendor/ansi.mjs";
@@ -262,6 +263,18 @@ function FoldMore({ id, fold, whole, onToggle }: { id: string; fold: Fold; whole
   );
 }
 
+// A step's call on its collapsed line: its tool's name and its arguments ("Bash: npm test"), or its line as it is; what
+// reorders or hides their text framed (util/escapes.tsx), the arguments set apart (CSS: isolated)
+export function toolCallOf(name: string, line: string) {
+  const args = name && line.startsWith(name + ": ") ? line.slice(name.length + 2) : "";
+  return (
+    <span class="pane-tool-call">
+      <strong>{args ? name : withEscapes(line)}</strong>
+      {args ? <span class="pane-tool-args">{withEscapes(args)}</span> : null}
+    </span>
+  );
+}
+
 // A tool call: ● Bash  npm test in green, red, or (still going) blinking,
 // under it ⎿ what came of it, and an edit's change (its first lines; open,
 // all of it); click for what it ran and got (CodeView.tsx)
@@ -291,10 +304,7 @@ function ToolLine({ item, open, outWhole, onOut, onToggle, asking, going, gap, s
           <BlinkDot on={tone === "asking" || tone === "going"} />
         </span>
         <span class="pane-tool-body">
-          <span class="pane-tool-call">
-            <strong>{args ? name : line}</strong>
-            {args ? <span class="pane-tool-args">{args}</span> : null}
-          </span>
+          {toolCallOf(name, line)}
           {summary ? <span class="pane-tool-summary">⎿&nbsp;&nbsp;{summary}</span> : null}
         </span>
       </button>
