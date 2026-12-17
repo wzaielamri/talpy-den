@@ -890,13 +890,13 @@ export class Dashboard implements Disposable {
           this.tracker.overlaps("ssh:" + host, result.groups, host, opts),
         );
         const resets = this.tracker.resets("ssh:" + host, result.groups);
-        Object.assign(now, { loading: false, ok: true, error: "", result, updatedAt: Date.now(), login: false, loggedIn: !!answer.loggedIn, stopped: false, gone: false, cached: false });
+        Object.assign(now, { loading: false, ok: true, error: "", result, updatedAt: Date.now(), login: false, loggedIn: !!answer.loggedIn, unreachable: false, stopped: false, gone: false, cached: false });
         this.hostAnswered.set(host, asked);
         this.react(changes, resets);
         this.watches.get(host)?.checked(); // (a watcher that couldn't reach it runs again)
       } else {
         // keep the last answer to show (dimmed) with the error
-        Object.assign(now, { loading: false, ok: false, error: answer.error || "no answer", login: !!answer.login, loggedIn: false, stopped: !!answer.stopped, gone: !!answer.gone, cached: false });
+        Object.assign(now, { loading: false, ok: false, error: answer.error || "no answer", login: !!answer.login, loggedIn: false, unreachable: !!answer.unreachable, stopped: !!answer.stopped, gone: !!answer.gone, cached: false });
         this.host.log.warn(`${host}: ${now.error}`);
       }
     } finally {
@@ -1848,9 +1848,11 @@ export class Dashboard implements Disposable {
   }
 
   // The agents' groups after Claude Code's, on copies: the checks' answers stay as they came. A host's (or a
-  // container's) whose check hasn't answered yet, or doesn't: its agents' chats alone (agentsOnly); one that isn't
-  // answering (its check failed, it's stopped): each group says so, and each row whose agent doesn't run there now (its
-  // next message starts it there) unless it says why it stopped
+  // container's) whose check hasn't answered yet, or doesn't: its agents' chats alone (agentsOnly); one nothing gets
+  // to now (a container stopped or gone; a host its check couldn't connect to, unless an agent's own connection there
+  // works: one of its chats runs): each group says so, and each row whose agent doesn't run there now (its next
+  // message starts it there) unless it says why it stopped. A check that failed otherwise (python3 missing there, say)
+  // says nothing of the agents
   private withAcp(st: { status: Status | null; hosts: HostState[] }): { status: Status | null; hosts: HostState[] } {
     if (!this.acpNow.size) return st;
     const here = this.acpNow.get("");
@@ -1862,7 +1864,10 @@ export class Dashboard implements Disposable {
       hosts: st.hosts.map((h) => {
         const made = this.acpNow.get(h.name);
         if (!made) return h;
-        const said = h.stopped && !h.loading ? `${hostLabel(h.name)} is stopped.` : h.error ? `${hostLabel(h.name)} isn't answering.` : "";
+        const live = made.some((g) => g.sessions.some((s) => this.acpRunning.has(s.key)));
+        const said = h.stopped && !h.loading ? `${hostLabel(h.name)} is stopped.`
+          : h.gone ? `There's no container ${hostLabel(h.name)} any more.`
+          : h.unreachable && h.error && !live ? `${hostLabel(h.name)} isn't answering.` : "";
         const groups = said ? made.map((g) => quietGroup(g, said, this.acpRunning)) : made;
         return { ...h, result: h.result ? { ...h.result, groups: [...h.result.groups, ...groups] } : agentsOnly(groups) };
       }),

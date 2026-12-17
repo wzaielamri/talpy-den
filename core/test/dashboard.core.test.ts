@@ -1075,37 +1075,49 @@ test("an agent's chats show as its own group after Claude's, on this computer an
 });
 
 // A host whose check failed (what it said before kept, dimmed) or never answered: its agents' chats are the core's own,
-// so they show all the same and count (the badge, the tray, what needs you), each that isn't running there saying the
-// host isn't answering, as its group does; one whose agent runs there (its own connection) is as it is
+// so they show all the same and count (the badge, the tray, what needs you). One nothing gets to now (its check got no
+// connection; a container stopped or gone): each of its agents' chats that isn't running there says so, as its group
+// does; unless one of them runs there (its own connection works): then, as one whose check failed otherwise (python3
+// missing there), nothing said
 test("a host that isn't answering: its agents' chats show and count all the same, those not running there and their group saying so", () => {
   const { fake, editor, notifier } = setup();
-  fake.values.set("sshHosts", ["lab", "build-server", "web"]);
+  fake.values.set("sshHosts", ["lab", "build-server", "web", "box", "docker:api", "docker:db"]);
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
   const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
   priv.status = statusOf(NOW, [rowOf("claude-1", "idle", NOW)]);
-  priv.hosts.set("lab", { ...lab(statusOf(NOW, [rowOf("claude-2", "idle", NOW)])), ok: false, error: "Can't reach lab: Connection timed out" });
-  priv.hosts.set("build-server", { ...lab(null), name: "build-server", ok: false, error: "Can't reach build-server: Connection timed out", updatedAt: 0 });
+  const failed = (name: string, error: string, more: Partial<HostState> = {}): HostState => ({ ...lab(null), name, ok: false, error, updatedAt: 0, ...more });
+  priv.hosts.set("lab", { ...lab(statusOf(NOW, [rowOf("claude-2", "idle", NOW)])), ok: false, error: "Can't reach lab: Connection timed out", unreachable: true });
+  priv.hosts.set("build-server", failed("build-server", "Can't reach build-server: Connection timed out", { unreachable: true }));
   priv.hosts.set("web", { ...lab(null), name: "web", loading: true, ok: false, updatedAt: 0 });
+  priv.hosts.set("box", failed("box", "python3 isn't installed on box; Talpy Den needs it there."));
+  priv.hosts.set("docker:api", failed("docker:api", "There's no container api any more.", { gone: true }));
+  priv.hosts.set("docker:db", failed("docker:db", "db is stopped.", { stopped: true }));
   const agents = new StubAgents();
   const notRunning = (c: AcpChatView): AcpChatView => ({ ...c, process: "gone" });
-  agents.list = [notRunning(agentChat("l1", "idle", machineOf("lab"))), agentChat("l2", "working", machineOf("lab")),
-                 notRunning(agentChat("b1", "idle", machineOf("build-server"))), notRunning(agentChat("w1", "idle", machineOf("web")))];
+  const idleOn = (id: string, on: string) => notRunning(agentChat(id, "idle", machineOf(on)));
+  agents.list = [idleOn("b1", "build-server"), idleOn("w1", "web"), idleOn("x1", "box"), idleOn("a1", "docker:api"), idleOn("d1", "docker:db"),
+                 idleOn("l1", "lab"), agentChat("l2", "working", machineOf("lab"))];
   try {
     dash.useAgents(() => agents as unknown as AcpHost);
     const state = dash.state();
-    const on = (name: string) => state.hosts.find((h) => h.name === name)!;
-    const [claude, gemini] = on("lab").result!.groups;
-    assert.deepEqual([claude.note, gemini.note], [undefined, "lab isn't answering."]);
-    assert.deepEqual(gemini.sessions.map((s) => [s.chatId, s.detail === "lab isn't answering."]), [["l1", true], ["l2", false]]);
-    // never answered: its agents' chats alone, said so
-    const never = on("build-server").result!;
+    const said = (name: string) => state.hosts.find((h) => h.name === name)!.result!.groups.filter((g) => g.agent === GEMINI)
+      .map((g) => [g.note, g.sessions.map((s) => [s.chatId, s.detail])]);
+    // never answered, no connection: its agents' chats alone, said so
+    const never = state.hosts.find((h) => h.name === "build-server")!.result!;
     assert.equal(never.agentsOnly, true);
-    assert.deepEqual(never.groups.map((g) => [g.note, g.sessions.map((s) => [s.chatId, s.detail])]), [["build-server isn't answering.", [["b1", "build-server isn't answering."]]]]);
+    assert.deepEqual(said("build-server"), [["build-server isn't answering.", [["b1", "build-server isn't answering."]]]]);
+    // a container stopped, or gone
+    assert.deepEqual(said("docker:db"), [["db is stopped.", [["d1", "db is stopped."]]]]);
+    assert.deepEqual(said("docker:api"), [["There's no container api any more.", [["a1", "There's no container api any more."]]]]);
+    // no connection for its check, but an agent's chat there runs: nothing said; nor of a check that failed otherwise
+    const [claude, gemini] = state.hosts.find((h) => h.name === "lab")!.result!.groups;
+    assert.deepEqual([claude.note, gemini.note], [undefined, undefined]);
+    assert.ok(gemini.sessions.every((s) => !/answering/.test(s.detail ?? "")));
+    assert.ok(said("box").every(([note, rows]) => note === undefined && (rows as [string, string][]).every(([, d]) => !/answering/.test(d ?? ""))));
     // still connecting the first time: shown, nothing said yet
-    const connecting = on("web").result!;
-    assert.deepEqual(connecting.groups.map((g) => [g.note, g.sessions.map((s) => s.detail === "web isn't answering.")]), [[undefined, [false]]]);
+    assert.ok(said("web").every(([note]) => note === undefined));
     // counted: the agents' chats of every host, Claude's of one that answered (lab's are from before)
-    assert.deepEqual(allGroups(state.status, state.hosts).flatMap((g) => g.sessions.map((s) => s.chatId)).sort(), ["b1", "claude-1", "l1", "l2", "w1"]);
+    assert.deepEqual(allGroups(state.status, state.hosts).flatMap((g) => g.sessions.map((s) => s.chatId)).sort(), ["a1", "b1", "claude-1", "d1", "l1", "l2", "w1", "x1"]);
     assert.equal(priv.hosts.get("build-server")!.result, null, "the checks' answers: as they came");
   } finally {
     dash.dispose();

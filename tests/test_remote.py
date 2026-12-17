@@ -1783,15 +1783,23 @@ class LoginTests(FakeSSH):
         return [shlex.split(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
     def test_status_says_when_a_login_would_help(self):
-        for mode, login in (("denied", True), ("hostkey", True), ("unreachable", False)):
+        # (and when nothing gets there: no connection, no login wanted; its agents' chats there say it isn't answering)
+        for mode, login, unreachable in (("denied", True, False), ("hostkey", True, False), ("unreachable", False, True)):
             self.mode(mode)
-            self.assertIs(remote.status("lab")["login"], login, mode)
+            out = remote.status("lab")
+            self.assertEqual((out["login"], out["unreachable"]), (login, unreachable), mode)
+            self.assertIs(remote.status("docker:web@lab")["unreachable"], unreachable, mode)  # (its host's ssh)
         # (2026-11-03) not a container's engine saying no there: a login changes nothing, its error says why
         from unittest import mock
         denied = subprocess.CompletedProcess([], 1, "", "permission denied while trying to connect to the Docker daemon "
                                              "socket at unix:///var/run/docker.sock: connect: permission denied\n")
         with mock.patch.object(remote, "ssh", return_value=denied):
             self.assertIs(remote.status("docker:web@lab")["login"], False)
+            self.assertIs(remote.status("docker:web@lab")["unreachable"], False)
+        # (ssh got there, the check didn't work: python3 missing there)
+        missing = subprocess.CompletedProcess([], 127, "", "sh: 1: python3: not found\n")
+        with mock.patch.object(remote, "ssh", return_value=missing):
+            self.assertIs(remote.status("lab")["unreachable"], False)
 
     def test_logged_in_while_the_connection_you_opened_is_there(self):
         self.assertIs(remote.status("lab")["loggedIn"], False)

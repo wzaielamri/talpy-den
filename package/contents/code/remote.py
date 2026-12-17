@@ -1286,7 +1286,8 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
     try:
         r = run_script(host, args, host_script(), STATUS_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "host": host, "error": f"{p.label} didn't answer within {STATUS_TIMEOUT} s."}
+        return {"ok": False, "host": host, "error": f"{p.label} didn't answer within {STATUS_TIMEOUT} s.",
+                "unreachable": True}
     except OSError as exc:
         return {"ok": False, "host": host, "error": cant_run(p, exc)}
     elapsed = int((time.time() - started) * 1000)
@@ -1294,8 +1295,9 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
         why, kind = paused_told(p, *container_problem(p, r.returncode, r.stderr), r.stderr) if p.container else (None, "")
         # (only ssh's own failure asks for a login: not the engine's "permission denied" on its socket there)
         login = p.host is not None and r.returncode == 255 and needs_login(r.stderr) and not why
+        # (unreachable: ssh's own failure to connect, not a login it wants: nothing gets there now, an agent neither)
         out = {"ok": False, "host": host, "error": why or explain(host, r.returncode, r.stderr), "elapsedMs": elapsed,
-               "login": login}
+               "login": login, "unreachable": p.host is not None and r.returncode == 255 and not login and not why}
         if kind in ("stopped", "paused", "gone"):  # (stopped: Start, and no checks until then; gone; paused)
             out[kind] = True
         return out

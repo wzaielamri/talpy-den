@@ -336,12 +336,12 @@ export class Backend {
 
   // login: the host wants a password (or a passphrase, a code, its host key
   // confirmed); loggedIn: the check went through a connection you logged in with;
-  // a container's: stopped (Start), gone
-  async hostStatus(host: string, args: string[]): Promise<{ ok: boolean; result?: Status; error?: string; login?: boolean; loggedIn?: boolean; stopped?: boolean; gone?: boolean }> {
+  // unreachable: no connection to it (or no answer in time); a container's: stopped (Start), gone
+  async hostStatus(host: string, args: string[]): Promise<{ ok: boolean; result?: Status; error?: string; login?: boolean; loggedIn?: boolean; unreachable?: boolean; stopped?: boolean; gone?: boolean }> {
     const r = await this.json(["remote.py", "--status", host, ...args], 70000);
     if (!r) return { ok: false, error: `${hostLabel(host)}: no answer from the SSH helper` };
     if (r.ok && r.result) return { ok: true, result: r.result as Status, loggedIn: !!r.loggedIn };
-    return { ok: false, error: String(r.error || r.message || "no answer"), login: !!r.login, stopped: !!r.stopped, gone: !!r.gone };
+    return { ok: false, error: String(r.error || r.message || "no answer"), login: !!r.login, unreachable: !!r.unreachable, stopped: !!r.stopped, gone: !!r.gone };
   }
 
   // The chats with every word of query (talpy_den.py --find; an SSH

@@ -724,6 +724,7 @@ export interface HostState {
   // Log in… opens a terminal where ssh asks for it (remote.py --login-here)
   login?: boolean;
   loggedIn?: boolean; // the checks go through a connection you logged in with: Disconnect closes it
+  unreachable?: boolean; // its last check got no connection to it (or no answer in time): nothing gets there now
   // A container's: stopped (Start; it isn't checked until Start or Refresh),
   // gone, and its engine and image or dev container folder (· on its host)
   stopped?: boolean;
