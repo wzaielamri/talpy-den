@@ -534,6 +534,8 @@ test("the settings page lists its sections: a click shows one, the keys go throu
     await page.getByRole("button", { name: "Clear Settings Search Input" }).click();
     await back().click();
   } finally {
+    // (closed whatever came, so the tests after it find the dashboard)
+    if ((await pageShows()).settings) await back().click();
     await size(440, 780);
   }
 });
