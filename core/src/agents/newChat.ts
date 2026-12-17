@@ -76,24 +76,20 @@ const commandShown = (command: string) => shortLine(showControls(command), 160);
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
 
-  // The agents New chat offers (talpyDen.agents, as it's set: the registry's ids; null: not set, the featured ones)
-  added(): string[] | null {
-    return settingsOf(this.p.host).agents();
-  }
-
   // A search for other coding agents, started now (its code loaded now), on this computer and each host or container
-  // that answers (group: an agent's group's +; host: that agent on that machine alone): those of talpyDen.agents (not
-  // set: the featured ones that can start; an empty list: none); ready unless it said it wants a sign-in there. An agent can start where its own
-  // command is found, where your yes covers its npx or uvx launch and that runner is found, and here with your own
-  // command (talpyDen.agentCommands)
-  search(group?: AcpAgentId, host?: string): AgentSearch {
+  // that answers: those talpyDen.agents offers (the featured ones unless set false, any other set true), each listed
+  // where it can start; ready unless it said it wants a sign-in there. group: an agent's group's + (that agent listed on
+  // its machine too, why not where it can't start; alone: that agent on that machine alone). An agent can start where
+  // its own command is found, where your yes covers its npx or uvx launch and that runner is found, and here with your
+  // own command (talpyDen.agentCommands)
+  search(group?: { agent: AcpAgentId; host: string; alone?: boolean }): AgentSearch {
     const code = offersCode();
-    const alone = group && host !== undefined;
-    const { agents, listed } = alone ? { agents: [group], listed: new Set([group]) } : code.offeredAgents(this.added(), group);
-    const machines = alone ? [host] : ["", ...this.p.dash.answeringHosts()];
+    const agents = group?.alone ? [group.agent] : code.offeredAgents(settingsOf(this.p.host).agents(), group?.agent);
+    const machines = group?.alone ? [group.host] : ["", ...this.p.dash.answeringHosts()];
     const custom = settingsOf(this.p.host).agentCommands();
     const consent = this.consent();
-    return new code.AgentSearch(agents, listed, machines, {
+    const pinned = group && { agent: group.agent, machine: group.host };
+    return new code.AgentSearch(agents, pinned, machines, {
       env: this.p.env(),
       backendJson: (argv, ms) => this.p.backend.helperJson(argv, ms),
       signedOut: (m, agent) => this.p.agentsIfMade()?.authState(m, agent).signedIn === false,
@@ -139,7 +135,7 @@ export class AgentChats {
 
   // VS Code's New chat on an agent's group (its +): that agent on that machine, where it starts
   async onGroup(agent: AcpAgentId, host: string, task?: string): Promise<void> {
-    const search = this.search(agent, host);
+    const search = this.search({ agent, host, alone: true });
     try {
       await this.where(search, agent, task);
     } finally {
@@ -195,7 +191,8 @@ export class AgentChats {
   private async where(search: AgentSearch, agent: AcpAgentId, task?: string): Promise<void> {
     if (!search.knows(agent)) return this.p.fail("Talpy Den doesn't know that agent.");
     const name = search.nameOf(agent);
-    const mine = () => search.offers().filter((o) => o.agent === agent);
+    // (its machines in their order, this computer first, whichever answered first: the list is made again each time)
+    const mine = () => search.offers().filter((o) => o.agent === agent).sort((a, b) => search.machines.indexOf(a.machine) - search.machines.indexOf(b.machine));
     const over = () => !mine().some((o) => o.ready || o.looking);
     if (over()) return this.whyNot(search, agent);
     type Where = PickItem & { go?: "task" | "start" | "signIn"; offer?: AgentOffer; folder?: string; choose?: "dialog" | "type" };

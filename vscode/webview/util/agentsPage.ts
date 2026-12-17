@@ -25,12 +25,13 @@ export const LOCAL_TITLE = "Local servers";
 export function agentsTitle(host: string | null): string {
   return host ? `Agents on ${hostLabel(host)}` : "Agents on this computer";
 }
-// (listSet: talpyDen.agents is set; added: how many of the agents it names)
-export function agentsNote(listSet: boolean, added: number): string {
+// (set: how talpyDen.agents is set, as the core tells it; added: how many agents New chat offers)
+export function agentsNote(set: AgentsTold["agentsSet"], added: number): string {
   const what = "The coding agents New chat can start a chat with.";
-  if (!listSet) return `${what} Until you add or remove one, New chat offers the featured agents, each on the machines where it can start.`;
-  return added ? `${what} New chat offers the agents added here, each on the machines where it can start.`
-    : `${what} None is added, so New chat offers only Claude.`;
+  if (!added) return `${what} No agents are added, so New chat offers only Claude.`;
+  if (set === "only") return `${what} New chat offers only the agents added here, each on the machines where it can start.`;
+  if (set === "changed") return `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`;
+  return `${what} New chat offers the featured agents, each on the machines where it can start. Add another to offer it too.`;
 }
 export const OFFERED_TAG = { text: "In New chat", tip: "New chat offers it on each machine where it can start." };
 
@@ -80,7 +81,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
   const on = !busy;
   const out: AgentButton[] = [
     r.added
-      ? { id: "remove", label: "Remove", enabled: on, tip: "New chat stops offering it." }
+      ? { id: "remove", label: "Remove", enabled: on, tip: "New chat stops offering it on every machine." }
       : { id: "add", label: "Add", enabled: on, tip: OFFERED_TAG.tip },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });

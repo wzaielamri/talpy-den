@@ -39,7 +39,7 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
     const spec = SETTINGS[i];
     assert.equal(spec.key, key, `#${i} is ${key}`);
     assert.equal(spec.section, section, `${key}'s section`);
-    assert.deepEqual(spec.nullable ? [spec.type, "null"] : spec.type, prop.type, `${key}'s type`);
+    assert.equal(spec.type, prop.type, `${key}'s type`);
     assert.equal(JSON.stringify(spec.default), JSON.stringify(prop.default), `${key}'s default`);
     assert.equal(JSON.stringify(spec.enum), JSON.stringify(prop.enum), `${key}'s enum`);
     assert.equal(spec.minimum, prop.minimum, `${key}'s minimum`);
@@ -53,11 +53,13 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
         assert.deepEqual(prop.items?.required, spec.fields, `${key}'s fields are all there`);
       }
     } else if (spec.type === "object") {
-      // (an object of text fields, each its own, none else; or of commands, an argv list each)
+      // (an object of text fields, each its own, none else; of true or false choices; or of commands, an argv list each)
       if (spec.fields) {
         assert.deepEqual(Object.keys(prop.properties ?? {}), spec.fields, `${key}'s fields`);
         assert.ok(Object.values(prop.properties ?? {}).every((f) => f.type === "string"), `${key}'s fields are text`);
         assert.equal(prop.additionalProperties, false, `${key} has nothing else`);
+      } else if (spec.booleans) {
+        assert.deepEqual(prop.additionalProperties, { type: "boolean" }, `${key}'s choices`);
       } else {
         assert.equal(spec.argvs, true, `${key}: commands`);
         assert.deepEqual(prop.additionalProperties, { type: "array", items: { type: "string" }, minItems: 1 }, `${key}'s commands`);
@@ -172,7 +174,7 @@ test("modelServers: a list of { name, url }, default [], in the schema and in pa
   assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["agents", "agentCommands", "modelServers", "localModels"]);
 });
 
-// The coding agents offered (their registry ids; not set: the featured ones; an empty list: none), your own command
+// The coding agents offered (true or false by registry id; "*": false, only those set true), your own command
 // for an agent (an argv each, no shell), and where the local model servers answer: in the schema and in package.json
 // alike, under Agents, only your user settings', off the app's settings page (its Agents section edits them)
 test("agents, agentCommands and localModels: their types and defaults, in the schema and in package.json alike", () => {
@@ -180,18 +182,19 @@ test("agents, agentCommands and localModels: their types and defaults, in the sc
   const section = pkg.contributes.configuration.find((c: { title: string }) => c.title === "Agents");
   assert.deepEqual(Object.keys(section.properties), ["talpyDen.agents", "talpyDen.agentCommands", "talpyDen.modelServers", "talpyDen.localModels"]);
   const local = { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" };
-  const rows: [string, string | string[], unknown, boolean][] = [["agents", ["array", "null"], null, false], ["agentCommands", "object", {}, true], ["localModels", "object", local, true]];
+  const rows: [string, string, unknown, boolean][] = [["agents", "object", {}, false], ["agentCommands", "object", {}, true], ["localModels", "object", local, true]];
   for (const [key, type, def, noSync] of rows) {
     const spec = specOf(key)!;
-    assert.deepEqual([spec.section, spec.nullable ? [spec.type, "null"] : spec.type, spec.default, spec.ownPage, spec.clients], ["Agents", type, def, true, undefined], key);
+    assert.deepEqual([spec.section, spec.type, spec.default, spec.ownPage, spec.clients], ["Agents", type, def, true, undefined], key);
     const prop = section.properties[`talpyDen.${key}`];
     assert.deepEqual([prop.scope, prop.ignoreSync === true, prop.type, prop.default], ["application", noSync, type, def], key);
   }
   assert.deepEqual(specOf("localModels")!.fields, ["ollama", "lmstudio", "llamacpp"]);
-  assert.equal(problemWith(specOf("agents")!, ["gemini", "goose"]), null);
-  assert.equal(problemWith(specOf("agents")!, [1]), "agents must be a list of text");
-  assert.equal(problemWith(specOf("agents")!, null), null, "null: not set");
-  assert.equal(problemWith(specOf("agents")!, []), null, "an empty list: none");
+  const agents = specOf("agents")!;
+  assert.equal(problemWith(agents, { gemini: false, cline: true, "*": false }), null);
+  assert.equal(problemWith(agents, {}), null, "nothing set: the featured agents");
+  for (const wrong of [["gemini"], { gemini: "yes" }, { gemini: 1 }, null, "gemini"])
+    assert.equal(problemWith(agents, wrong), "agents must be an object of true or false values", JSON.stringify(wrong));
   const commands = specOf("agentCommands")!;
   assert.equal(problemWith(commands, { gemini: ["/opt/gemini/bin/gemini", "--acp"] }), null);
   for (const wrong of [[], { gemini: [] }, { gemini: "gemini --acp" }, { gemini: [1] }, null, "x"])

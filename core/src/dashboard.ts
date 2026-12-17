@@ -1799,18 +1799,20 @@ export class Dashboard implements Disposable {
     return host;
   }
 
-  // Each machine's agents' groups (one with none left out). None, and nothing of theirs loaded (agents/acp/status.ts
-  // reads the agents' registry), while no window used an agent, none is added (talpyDen.agents) and Talpy Den has no
-  // record of a chat with one; an agent added shows on this computer
+  // Each machine's agents' groups (one with none left out): an agent's while it has a chat or a record there, and on
+  // this computer each one you added (set true in talpyDen.agents; a featured one New chat offers unasked never shows
+  // for that). None, and nothing of theirs loaded (agents/acp/status.ts reads the agents' registry), while no window
+  // used an agent, none is added and Talpy Den has no record of a chat with one
   private acpMade(host: AcpHost | undefined, machines: string[], now: number): Map<string, Group[]> {
     const out = new Map<string, Group[]>();
-    const ids = this.settings.agents() ?? [];
+    const choices = this.settings.agents();
+    const added = Object.keys(choices).some((id) => id !== "*" && choices[id]);
     const file = recordsPath(process.env);
-    if (!host && !ids.length && !this.acpRecords && !fs.existsSync(file)) return out;
-    const { agentMarksOn, enabledAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
+    if (!host && !added && !this.acpRecords && !fs.existsSync(file)) return out;
+    const { agentMarksOn, addedAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
     const records = this.records(file);
     const chats = host?.chats() ?? [];
-    const enabled = enabledAgents(ids);
+    const enabled = addedAgents(choices);
     const recentMax = 2 * this.settings.recentChats(); // (a page more, as Claude's: the status's --recent)
     let hidden = 0;
     for (const m of machines) {

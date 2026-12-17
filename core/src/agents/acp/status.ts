@@ -1,6 +1,6 @@
 // The coding agents' chats as the dashboard lists them: on each machine (this computer, an SSH host, a container), a
 // group per agent that has a chat open there, a record of one Talpy Den started (records.ts), chats in its own list,
-// or that you added (talpyDen.agents: this computer's), with a row per open chat, in the shapes Claude Code's accounts
+// or that you added (set true in talpyDen.agents: this computer's), with a row per open chat, in the shapes Claude Code's accounts
 // and chats have (Group, Session): the rows, the needs-you count, the notifications, the pets and the tray take them
 // as they are. The dashboard loads this only once a window used an agent, or a record or an added agent is there (it
 // reads the agents' registry).
@@ -214,7 +214,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
   };
 }
 
-export { enabledAgents } from "./registry";
+export { addedAgents } from "./registry";
 
 /** A chat in an agent's own list (AcpHost.listSessions's) */
 export interface ListedChat { sessionId: string; cwd: string; title: string | null; updatedAt: number | null }

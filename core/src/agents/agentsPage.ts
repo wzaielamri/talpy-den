@@ -3,10 +3,10 @@
 // - The agents, on this computer or a host or container shown ("On:"): the registry's, the featured first. What the
 //   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
 //   answer 10 minutes; Refresh forgets it), each row filled in when it answers. Never on a timer, never at startup.
-// - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it from New chat (talpyDen.agents: not set, the featured ones are offered, each
-//   where it can start, so the first Add or Remove writes them all, with the change: one agent changed, on every
-//   machine; an empty list offers none); Sign in… (its ways, its
-//   process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
+// - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it from New chat, on every machine
+//   (talpyDen.agents, true or false by registry id: the featured agents are offered unless set false, any other only
+//   set true; "*": false offers only those set true). Each writes that agent's entry alone, so an agent featured
+//   later is offered with nothing written. Sign in… (its ways, its process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
 //   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
 //   command found, which may be another program (the path the core found, never one the page names); its install
 //   page (the registry's website, else its repository, https:// alone); your own command (this computer's,
@@ -31,7 +31,7 @@ import { askFirst, findAgents, forgetFound, foundKept, launchOf, runnersKept, ty
 import type { AcpHost } from "./acp/host";
 import { NO_KEY_FOUND, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
-import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
+import { agentOffered, FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { checkUrl, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
 
 export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
@@ -126,6 +126,13 @@ function argvOf(v: unknown): string[] | null {
   return [...(v as string[])];
 }
 
+/** How talpyDen.agents is set: not at all (the featured agents offered), changed (some added or removed), or only
+ * the agents set true ("*": false) */
+export function setOf(choices: Readonly<Record<string, boolean>>): AgentsTold["agentsSet"] {
+  if (choices["*"] === false) return "only";
+  return Object.keys(choices).length ? "changed" : "default";
+}
+
 /** An agent's install page: the registry's website, else its repository, when it's an https:// address */
 export function installPageOf(a: RegistryAgent): string | null {
   for (const url of [a.website, a.repository]) {
@@ -173,7 +180,7 @@ export class AgentsPage {
     const machine = host ?? "";
     const problem = this.problems.get(machine);
     return {
-      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), listSet: settingsOf(this.p.host).agents() !== null,
+      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), agentsSet: setOf(settingsOf(this.p.host).agents()),
       checking: this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
       ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}),
@@ -244,7 +251,7 @@ export class AgentsPage {
     const all = registryAgents();
     const found = this.foundOn(machine);
     const settings = settingsOf(this.p.host);
-    const added = settings.agents();
+    const choices = settings.agents();
     const custom = machine ? {} : settings.agentCommands();
     const consent = this.consent();
     const runners = (this.p.runners ?? runnersKept)(m);
@@ -260,7 +267,7 @@ export class AgentsPage {
       return {
         id: a.id, name: shortLine(a.name, 80) || a.id, icon: iconOf(a.icon), version: shortLine(a.version, 40), license: shortLine(a.license, 60),
         description: shortLine(a.description, 300), featured,
-        added: added ? added.includes(a.id) : featured,
+        added: agentOffered(choices, a.id),
         found: f ? showControls(f.path) : "",
         ask: !!f && askFirst(f.path) && !consent.commandAllowed(a.id, f.path),
         command: own ? showControls(own.shown) : "",
@@ -282,7 +289,7 @@ export class AgentsPage {
     switch (ask.act) {
       case "add":
       case "remove":
-        return this.offered(a.id, ask.act === "add");
+        return this.choose(a.id, ask.act === "add");
       case "allow": {
         const pkg = packageLaunches(a)[0];
         if (!pkg) return `${name} has no npx or uvx command.`;
@@ -312,12 +319,18 @@ export class AgentsPage {
     }
   }
 
-  // talpyDen.agents with the agent added or removed: not set yet, the agents offered now (every featured one, each
-  // where it can start) with the change, so the others stay offered where they were. None left: an empty list, none
-  // offered
-  private async offered(id: string, add: boolean): Promise<string> {
-    const base = settingsOf(this.p.host).agents() ?? FEATURED;
-    await this.write("agents", [...new Set(add ? [...base, id] : base.filter((x) => x !== id))]);
+  // talpyDen.agents with one agent's entry changed, its other entries as they are (one written by hand that isn't true
+  // or false, too: never dropped). Add: a featured agent's false taken out (offered as featured ones are), unless "*"
+  // is false; any other set true. Remove: a featured agent set false; any other's entry taken out. None left: unset
+  private async choose(id: string, add: boolean): Promise<string> {
+    const raw = this.p.host.settings.inspect("agents")?.global;
+    const next: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+    const featured = FEATURED.includes(id);
+    if (add && featured && next["*"] !== false) delete next[id];
+    else if (add) next[id] = true;
+    else if (featured) next[id] = false;
+    else delete next[id];
+    await this.p.host.settings.update("agents", Object.keys(next).length ? next : undefined);
     return "";
   }
 

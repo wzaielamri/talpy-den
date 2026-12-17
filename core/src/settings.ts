@@ -86,12 +86,14 @@ export class Settings {
     const { serversOf } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
     return serversOf(this.values.get<unknown>("modelServers", []));
   }
-  // The coding agents New chat offers, by their registry ids (as an agent's id takes them: AGENT_KEY), each once; null
-  // while it isn't set (a value that isn't a list neither): the featured ones. [] offers none
-  agents(): string[] | null {
-    const v = this.values.get<unknown>("agents", null);
-    if (!Array.isArray(v)) return null;
-    return [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => AGENT_KEY.test(x)))];
+  // Which coding agents New chat offers: true or false by registry id (as an agent's id takes them: AGENT_KEY), and
+  // "*" for every agent not set (registry.ts agentOffered); read entry by entry, one that isn't true or false left out
+  agents(): Record<string, boolean> {
+    const v = this.values.get<unknown>("agents", {});
+    const out: Record<string, boolean> = {};
+    if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+    for (const [k, on] of Object.entries(v)) if ((k === "*" || AGENT_KEY.test(k)) && typeof on === "boolean") out[k] = on;
+    return out;
   }
   // Your own commands for coding agents, by registry id: an argv each (its program a word, never an option), run with no
   // shell, on this computer

@@ -55,13 +55,15 @@ test("an agent's lines and buttons: where it is found, signed in or not; Allowâ€
   assert.ok(agentButtons(found, null, true).every((b) => !b.enabled), "all off while an act runs");
 });
 
-test("what New chat offers, said as talpyDen.agents is: not set, the featured ones; a list, those; empty, none", () => {
-  assert.equal(agentsNote(false, 9), "The coding agents New chat can start a chat with. Until you add or remove one, New chat offers the featured agents, " +
-    "each on the machines where it can start.");
-  assert.equal(agentsNote(true, 2), "The coding agents New chat can start a chat with. New chat offers the agents added here, each on the machines where it can start.");
-  assert.equal(agentsNote(true, 0), "The coding agents New chat can start a chat with. None is added, so New chat offers only Claude.");
-  const remove = agentButtons({ ...GEMINI, added: true }, null, false)[0];
-  assert.deepEqual([remove.label, remove.tip], ["Remove", "New chat stops offering it."]);
+test("what New chat offers, said as talpyDen.agents is: not set, the featured ones; changed; only those added; none", () => {
+  const what = "The coding agents New chat can start a chat with.";
+  assert.equal(agentsNote("default", 9), `${what} New chat offers the featured agents, each on the machines where it can start. Add another to offer it too.`);
+  assert.equal(agentsNote("changed", 9),
+    `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`);
+  assert.equal(agentsNote("only", 2), `${what} New chat offers only the agents added here, each on the machines where it can start.`);
+  for (const set of ["only", "changed"] as const) assert.equal(agentsNote(set, 0), `${what} No agents are added, so New chat offers only Claude.`);
+  const remove = (r: typeof GEMINI) => agentButtons({ ...r, added: true }, null, false)[0];
+  assert.deepEqual([remove(GEMINI).label, remove(GEMINI).tip], ["Remove", "New chat stops offering it on every machine."]);
 });
 
 test("your own command, a word a line: the program first, never an option", () => {

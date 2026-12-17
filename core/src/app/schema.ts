@@ -40,8 +40,8 @@ export interface SettingSpec {
   fields?: readonly string[];
   // An object of commands: each value an argv, a list of text (VS Code's additionalProperties: an array of strings)
   argvs?: true;
-  // null taken too, as not set (VS Code's type: [type, "null"]): its default is null
-  nullable?: true;
+  // An object of choices: each value true or false, by its key (VS Code's additionalProperties: a boolean)
+  booleans?: true;
   // No row on the app's settings page: a page of its own edits it, with what goes beside it (the Agents section: Model
   // servers' keys, which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it
   // does any list or object (Edit in settings.json)
@@ -108,7 +108,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
   { key: "showContainers", section: "Hosts", type: "boolean", default: true, title: "Show containers", description: "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in Talpy Den: Show Claude on SSH Hosts and Containers…. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs python3 there. Off, Talpy Den never runs docker, podman or nerdctl." },
   { key: "containerDays", section: "Hosts", type: "integer", default: 30, title: "Container days", description: "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.", minimum: 0, maximum: 365 },
-  { key: "agents", section: "Agents", type: "array", default: null, nullable: true, title: "Agents", description: "The coding agents New chat offers besides Claude, by their registry ids (\"gemini\", \"goose\"), each on the machines where it can start. Not set: the featured agents. An empty list: none. The app's Settings → Agents adds and removes them.", ownPage: true },
+  { key: "agents", section: "Agents", type: "object", default: {}, booleans: true, title: "Agents", description: "Which coding agents New chat offers besides Claude, by registry id: true adds one, false removes one (\"cline\": true, \"goose\": false). The featured agents are offered unless set to false, any other agent only when set to true, and \"*\": false offers only those set to true. Each is offered on the machines where it can start. The app's Settings → Agents changes it.", ownPage: true },
   { key: "agentCommands", section: "Agents", type: "object", default: {}, title: "Agent commands", description: "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]), run as it is, without a shell, on this computer. It's used in place of the agent's own command.", argvs: true, ownPage: true },
   { key: "modelServers", section: "Agents", type: "array", default: [], title: "Model servers", description: "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (https://…/v1, or http:// for one on this computer). Their keys are kept in your desktop keyring, never in this setting.", fields: ["name", "url"], ownPage: true },
   { key: "localModels", section: "Agents", type: "object", default: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" }, title: "Local model servers", description: "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents.", fields: ["ollama", "lmstudio", "llamacpp"], ownPage: true },
@@ -205,13 +205,14 @@ export function itemsTaken(spec: SettingSpec, value: unknown): { items: unknown[
   return { items, dropped: value.length - items.length };
 }
 
-// An object of commands' entries the setting takes (an argvs setting: each an argv) and how many it leaves out, as
-// VS Code's settings.ts agentCommands reads them one by one; null for another setting, or a value that isn't an object
-export function commandsTaken(spec: SettingSpec, value: unknown): { commands: Record<string, unknown>; dropped: number } | null {
-  if (!spec.argvs || !value || typeof value !== "object" || Array.isArray(value)) return null;
+// An object's entries the setting takes (an argvs setting: each an argv; a booleans one: each true or false) and how
+// many it leaves out, as VS Code's settings.ts reads them one by one; null for another setting, or a value that isn't
+// an object
+export function entriesTaken(spec: SettingSpec, value: unknown): { entries: Record<string, unknown>; dropped: number } | null {
+  if (!(spec.argvs || spec.booleans) || !value || typeof value !== "object" || Array.isArray(value)) return null;
   const entries = Object.entries(value as Record<string, unknown>);
   const taken = entries.filter(([k, v]) => problemWith(spec, { [k]: v }) === null);
-  return { commands: Object.fromEntries(taken), dropped: entries.length - taken.length };
+  return { entries: Object.fromEntries(taken), dropped: entries.length - taken.length };
 }
 
 // "a", "a and b", "a, b and c"
@@ -223,7 +224,6 @@ function wordsList(words: readonly string[]): string {
 // its value is the desktop's, which the core asks for (settingRows.ts), so the settings file never holds one
 export function problemWith(spec: SettingSpec, value: unknown): string | null {
   if (spec.system) return `${spec.key} isn't kept in the settings file: it's the desktop's`;
-  if (value === null && spec.nullable) return null;
   switch (spec.type) {
     case "boolean":
       if (typeof value !== "boolean") return `${spec.key} must be true or false`;
@@ -234,6 +234,10 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
       if (fields) {
         const fine = object && Object.entries(value as Record<string, unknown>).every(([k, v]) => fields.includes(k) && typeof v === "string");
         return fine ? null : `${spec.key} must be an object with ${wordsList(fields.map((f) => `"${f}"`))} as text and nothing else`;
+      }
+      if (spec.booleans) {
+        const fine = object && Object.values(value as Record<string, unknown>).every((v) => typeof v === "boolean");
+        return fine ? null : `${spec.key} must be an object of true or false values`;
       }
       const fine = object && Object.values(value as Record<string, unknown>).every((v) => Array.isArray(v) && v.length > 0 && v.every((w) => typeof w === "string"));
       return fine ? null : `${spec.key} must be an object of commands, each a list of text`;

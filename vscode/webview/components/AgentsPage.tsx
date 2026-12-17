@@ -129,7 +129,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
         <div class="setting-item-title">
           <span class="setting-item-label">{agentsTitle(host)}</span>
         </div>
-        <div class="setting-item-description" id="agents-on-description">{agentsNote(!!now?.listSet, rows.filter((r) => r.added).length)}</div>
+        <div class="setting-item-description" id="agents-on-description">{agentsNote(now?.agentsSet ?? "default", rows.filter((r) => r.added).length)}</div>
         <div class="setting-item-value agents-on-value">
           {on.length > 1 ? (
             <select class="setting-select" value={host ?? ""} aria-label={ON_LABEL} aria-describedby="agents-on-description"

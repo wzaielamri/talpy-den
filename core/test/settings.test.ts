@@ -98,22 +98,20 @@ test("modelServers: the setting's servers, checked, with their ids; none set, no
   assert.deepEqual(settings.modelServers(), [], "a value it doesn't take: none");
 });
 
-// The coding agents offered (their registry ids, each once; not set: null, the featured ones; [] none), the commands
+// Which coding agents New chat offers (true or false by registry id, "*" for the rest; entry by entry), the commands
 // you gave some of them (an argv each, no shell), and where the local model servers answer (each address its default
 // where it isn't set)
 test("agents, agentCommands and localModels: what's set, checked; else their defaults", () => {
   const { fake, settings } = make();
-  assert.equal(settings.agents(), null, "not set");
-  fake.set("agents", []);
-  assert.deepEqual(settings.agents(), [], "an empty list: none");
+  assert.deepEqual(settings.agents(), {}, "not set");
   assert.deepEqual(settings.agentCommands(), {});
   assert.deepEqual(settings.localModels(), { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
-  fake.set("agents", ["gemini", " goose ", "gemini", "", 5, "-rf", "a/b"]);
-  assert.deepEqual(settings.agents(), ["gemini", "goose"], "each once, ids only");
-  fake.set("agents", "gemini");
-  assert.equal(settings.agents(), null, "a value that isn't a list: as not set");
-  fake.set("agents", null);
-  assert.equal(settings.agents(), null);
+  fake.set("agents", { gemini: false, cline: true, "*": false, goose: "yes", kimi: 1, "-rf": true, "a/b": true, " qwen-code ": false });
+  assert.deepEqual(settings.agents(), { gemini: false, cline: true, "*": false }, "true or false by an id, or \"*\"; nothing else");
+  for (const v of [["gemini"], "gemini", null]) {
+    fake.set("agents", v);
+    assert.deepEqual(settings.agents(), {}, `${JSON.stringify(v)}: as not set`);
+  }
   fake.set("agentCommands", {
     gemini: ["/opt/gemini/bin/gemini", "--acp"], goose: [], codex: "codex-acp", "-x": ["/bin/x"], kimi: ["", "acp"], qwen: ["qwen", 5],
     "pi-acp": ["-e", "x"], opencode: ["opencode", "acp"],

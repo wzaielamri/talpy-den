@@ -1525,15 +1525,12 @@
         "properties": {
             "talpyDen.agents": {
               "scope": "application",
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "type": "string"
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
               },
-              "default": null,
-              "markdownDescription": "The coding agents New chat offers besides Claude, by their registry ids (`\"gemini\"`, `\"goose\"`), each on the machines where it can start. Not set: the featured agents. An empty list: none. The app's Settings → Agents adds and removes them.",
+              "default": {},
+              "markdownDescription": "Which coding agents New chat offers besides Claude, by registry id: `true` adds one, `false` removes one (`\"cline\": true`, `\"goose\": false`). The featured agents are offered unless set to `false`, any other agent only when set to `true`, and `\"*\": false` offers only those set to `true`. Each is offered on the machines where it can start. The app's Settings → Agents changes it.",
               "order": 1
             },
             "talpyDen.agentCommands": {

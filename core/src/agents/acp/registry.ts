@@ -108,9 +108,22 @@ export function registryAgent(id: string): RegistryAgent | undefined {
   return byId.get(id);
 }
 
-/** The agents of talpyDen.agents that the registry has (ids as it names them: "gemini"), each once */
-export function enabledAgents(ids: readonly string[]): AcpAgentId[] {
-  return [...new Set(ids)].filter((id) => !!registryAgent(id)).map(acpId);
+/** Whether New chat offers an agent, as talpyDen.agents chooses (true or false by registry id): its own choice when
+ * it has one; else, unless "*" is false, only a featured one. So an agent featured in a later snapshot is offered
+ * with nothing written, and a featured one you removed stays removed */
+export function agentOffered(choices: Readonly<Record<string, boolean>>, id: string): boolean {
+  if (Object.hasOwn(choices, id)) return choices[id] === true;
+  return choices["*"] !== false && FEATURED.includes(id);
+}
+
+/** The agents New chat offers (the featured ones first, then by name) */
+export function chosenAgents(choices: Readonly<Record<string, boolean>>): AcpAgentId[] {
+  return registryAgents().filter((a) => agentOffered(choices, a.id)).map((a) => acpId(a.id));
+}
+
+/** The agents you added (set true) that the registry has: the dashboard shows each one's group before its first chat */
+export function addedAgents(choices: Readonly<Record<string, boolean>>): AcpAgentId[] {
+  return Object.keys(choices).filter((id) => id !== "*" && choices[id] === true && !!registryAgent(id)).map(acpId);
 }
 
 // The binary a Linux machine runs: linux-x86_64's, else another Linux one's

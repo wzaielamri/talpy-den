@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { Emitter, type Disposable, type Event } from "../events";
 import type { HostSettings, SettingScope } from "../host";
 import type { DesktopFontKey, DesktopFonts } from "../platform/linux/fonts";
-import { type AppDesktop, commandsTaken, defaultFor, itemsTaken, problemWith, SETTINGS, type SettingClient, specIn, specOf } from "./schema";
+import { type AppDesktop, defaultFor, entriesTaken, itemsTaken, problemWith, SETTINGS, type SettingClient, specIn, specOf } from "./schema";
 import { xdgDir } from "../settings";
 import { readObjectFile, updateObjectFile } from "./stateFile";
 
@@ -181,8 +181,8 @@ export class SettingsFile implements HostSettings, Disposable {
     if (spec.system) return defaultFor(spec, this.client);
     const taken = itemsTaken(spec, set);
     if (taken) return taken.items;
-    const commands = commandsTaken(spec, set);
-    if (commands) return commands.commands;
+    const entries = entriesTaken(spec, set);
+    if (entries) return entries.entries;
     return set !== undefined && problemWith(spec, set) === null ? set : defaultFor(spec, this.client);
   }
 
@@ -242,7 +242,7 @@ export class SettingsFile implements HostSettings, Disposable {
   // leaves as many out as before is said again)
   private sayLeftOut(): void {
     const leftOut = this.problem !== null ? [] : SETTINGS.flatMap((spec) => {
-      const dropped = itemsTaken(spec, this.values[spec.key])?.dropped ?? commandsTaken(spec, this.values[spec.key])?.dropped ?? 0;
+      const dropped = itemsTaken(spec, this.values[spec.key])?.dropped ?? entriesTaken(spec, this.values[spec.key])?.dropped ?? 0;
       return dropped ? [`${spec.key}: ${dropped} item${dropped === 1 ? "" : "s"} it doesn't take ${dropped === 1 ? "is" : "are"} left out`] : [];
     });
     const said = leftOut.join("; ");

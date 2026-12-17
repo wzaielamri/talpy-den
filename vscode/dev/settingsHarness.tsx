@@ -11,8 +11,8 @@
 // then done (?acting=1: it stays running). The Agents section (core/src/agents/agentsPage.ts) is answered with made-up
 // agents, each with its registry icon (Gemini CLI found and signed in, goose found by a name other programs use too,
 // here and on build-server, Codex and Copilot not installed, OpenCode on build-server; Install page says what it came to
-// under its row) and model servers (one with a key stored, one the keyring gave none for,
-// Ollama found here). What the page posts is kept in window.hostPosts.
+// under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add and Remove change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here). What the page
+// posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
@@ -76,19 +76,34 @@ const agentRow = (id: string, name: string, more: Partial<AgentRow>): AgentRow =
   own: [], runner: null, page: false, signedIn: null, ready: false, ...more,
 });
 const npx = (pkg: string, allowed = false) => ({ kind: "npx" as const, shown: `npx -y ${pkg} --acp`, allowed, found: true });
+// (talpyDen.agents as ?offers= sets it: default, not set; changed, goose removed and Cline added; only, Gemini CLI
+// and Cline alone; none, no agent. Add and Remove change it as the core does)
+const OFFERS: Record<string, Record<string, boolean>> = { default: {}, changed: { goose: false, cline: true }, only: { "*": false, gemini: true, cline: true }, none: { "*": false } };
+let choices: Record<string, boolean> = { ...(OFFERS[params.get("offers") ?? "default"] ?? {}) };
+const offered = (r: AgentRow) => (Object.hasOwn(choices, r.id) ? choices[r.id] : choices["*"] !== false && r.featured);
+const agentsSet = (): AgentsTold["agentsSet"] => (choices["*"] === false ? "only" : Object.keys(choices).length ? "changed" : "default");
+const choose = (act: string, row: AgentRow | undefined) => {
+  if (!row || (act !== "add" && act !== "remove")) return;
+  const next = { ...choices };
+  if (act === "add" && row.featured && next["*"] !== false) delete next[row.id];
+  else if (act === "add") next[row.id] = true;
+  else if (row.featured) next[row.id] = false;
+  else delete next[row.id];
+  choices = next;
+};
 const agentsOn = (host: string | null): AgentRow[] => [
   agentRow("gemini", "Gemini CLI", { version: "0.73.0", description: "Google's open-source coding agent.", runner: npx("@google/gemini-cli@0.73.0"),
-    ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, added: true, signedIn: true }) }),
+    ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, signedIn: true }) }),
   agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0") }),
   agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", page: true,
-    ...(host ? { found: "/home/alice/.opencode/bin/opencode", ready: true, added: true } : {}) }),
+    ...(host ? { found: "/home/alice/.opencode/bin/opencode", ready: true } : {}) }),
   agentRow("goose", "goose", { version: "1.63.0", page: true, found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true, ready: true }),
   agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4") }),
   agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
   agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
-];
+].map((r) => ({ ...r, added: offered(r) }));
 const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }): AgentsTold => ({
-  type: "agentsPage", host, on: machines, agents: agentsOn(host), listSet: true, checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
+  type: "agentsPage", host, on: machines, agents: agentsOn(host), agentsSet: agentsSet(), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
 });
 const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
   id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,
@@ -125,7 +140,10 @@ posts.push = (...ms: unknown[]) => {
         const agent = (m as { agent: string }).agent;
         setTimeout(() => send(agentsAnswer(host, agent)), 20);
         // (Install page: what it came to, under its row)
-        setTimeout(() => send(agentsAnswer(host, null, ask.act === "installPage" ? { said: "Couldn't open the install page.", saidOn: agent } : undefined)), 400);
+        setTimeout(() => {
+          choose(ask.act!, agentsOn(host).find((r) => r.id === agent));
+          send(agentsAnswer(host, null, ask.act === "installPage" ? { said: "Couldn't open the install page.", saidOn: agent } : undefined));
+        }, 400);
       }
     }
     if (ask.type === "agentServers") {

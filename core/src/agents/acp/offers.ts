@@ -1,10 +1,12 @@
 // New Chat…'s other coding agents: which of them can start a chat on which machine ("" this computer, else an SSH host
 // or a container), looked for as New Chat… opens (never before) and told as each machine answers. What the last search
-// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those of
-// talpyDen.agents, each listed on every machine, why not where it can't start; it not set: the featured ones, each only
-// where it can start; an empty list: none (nothing searched). An agent can start where its own command is found, where your yes covers its npx or
-// uvx launch and that runner is found, and on this computer with your own command (talpyDen.agentCommands). An offer
-// keeps its place in the list once it's there (a page's answer names it by its place): those found later come after.
+// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those
+// talpyDen.agents offers (the featured ones unless set false, any other set true; none: nothing searched), each listed
+// only on the machines where it can start. An agent can start where its own command is found, where your yes covers
+// its npx or uvx launch and that runner is found, and on this computer with your own command (talpyDen.agentCommands).
+// Till the offers are first read, they're in the agents' order, each on the machines in theirs (whichever answered
+// first); from then on an offer keeps its place in the list (a page's answer names it by its place): those found later
+// come after.
 
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter } from "../../events";
@@ -13,7 +15,7 @@ import { SIGN_IN_FIRST } from "../../shared/newChat";
 import { agentInfo } from "../info";
 import { findAgents, foundKept, launchOf, runnersKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
-import { enabledAgents, FEATURED, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
+import { chosenAgents, FEATURED, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 
 // An agent on a machine as New Chat… offers it: ready to start there, or why not; signIn: it said it wants a sign-in
 // there (why: SIGN_IN_FIRST, Sign In… offered); looking: that machine hasn't answered yet; found: its own command there;
@@ -24,7 +26,7 @@ export interface AgentOffer {
   launch?: Launch; command: string;
 }
 
-// talpyDen.agents set to none the registry has
+// talpyDen.agents set to offer none ("*": false, none set true that the registry has)
 const NONE_SET = "New chat is set to offer no other coding agents (talpyDen.agents).";
 
 // How an agent stands across the machines: ready on one; else asks for a sign-in on one; else still looked for; else
@@ -44,17 +46,12 @@ export interface SearchDeps extends MachineDeps {
   runners?(m: Machine): ReadonlySet<string> | undefined;
 }
 
-/** The agents New Chat… offers: those of ids (talpyDen.agents) the registry has, each once, listed on every machine;
- * null (not set): the featured ones, listed only where found; []: none. also: an agent's group's (its +), listed too */
-export function offeredAgents(ids: readonly string[] | null, also?: AcpAgentId): { agents: AcpAgentId[]; listed: Set<AcpAgentId> } {
-  const added = ids ? enabledAgents(ids) : [];
-  const agents = ids ? added : enabledAgents(FEATURED);
-  const listed = new Set(added);
-  if (also && registryAgent(registryIdOf(also))) {
-    if (!agents.includes(also)) agents.push(also);
-    listed.add(also);
-  }
-  return { agents, listed };
+/** The agents New Chat… offers: those talpyDen.agents' choices offer (registry.ts agentOffered), the featured ones
+ * first; also: an agent's group's (its +), offered too */
+export function offeredAgents(choices: Readonly<Record<string, boolean>>, also?: AcpAgentId): AcpAgentId[] {
+  const agents = chosenAgents(choices);
+  if (also && registryAgent(registryIdOf(also)) && !agents.includes(also)) agents.push(also);
+  return agents;
 }
 
 // One search of New Chat…'s: each machine's last answer at once, then each one's own as it comes (onDidChange); stop():
@@ -67,9 +64,12 @@ export class AgentSearch {
   private readonly changed = new Emitter<void>();
   readonly onDidChange = this.changed.event;
   private stopped = false;
+  private read = false; // (the offers were read: each keeps its place from now on)
 
-  constructor(agents: readonly AcpAgentId[], private readonly listed: ReadonlySet<AcpAgentId>, private readonly machines: readonly string[],
-              private readonly deps: SearchDeps) {
+  // (pinned: the one offer listed whatever its state, why not where it can't start: an agent's group's +, on its
+  // machine; every other offer is listed only where the agent can start)
+  constructor(agents: readonly AcpAgentId[], private readonly pinned: { agent: AcpAgentId; machine: string } | undefined,
+              readonly machines: readonly string[], private readonly deps: SearchDeps) {
     this.known = agents.flatMap((agent) => {
       const a = registryAgent(registryIdOf(agent));
       if (!a) return [];
@@ -103,6 +103,7 @@ export class AgentSearch {
 
   // The offers, in the order they were listed
   offers(): AgentOffer[] {
+    this.read = true;
     return this.order.map(({ k, machine }) => this.offerOf(this.known[k], machine));
   }
 
@@ -132,11 +133,14 @@ export class AgentSearch {
     return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, name);
   }
 
-  // No agent offered at all (none of the featured ones can start anywhere, or talpyDen.agents names none): where none
-  // was found, in a sentence
+  // No agent offered at all (none of those offered can start anywhere, or talpyDen.agents offers none): where none was
+  // found, in a sentence; one agent offered: its own (missingText)
   noneFoundText(): string {
     if (!this.known.length) return NONE_SET;
-    return this.notFound(this.machines, () => true, "None of the featured coding agents is installed", "other coding agents");
+    if (this.known.length === 1) return this.missingText(this.known[0].agent);
+    const featured = this.known.every((k) => FEATURED.includes(k.a.id));
+    const missing = featured ? "None of the featured coding agents is installed" : "None of the coding agents New chat offers is installed";
+    return this.notFound(this.machines, () => true, missing, "other coding agents");
   }
 
   // "<missing> on this computer or on lab." (each machine that answered without it), then which didn't answer (a
@@ -203,14 +207,16 @@ export class AgentSearch {
     this.changed.fire(undefined);
   }
 
-  // (an agent listed on every machine; another, where it can start: each once, after those listed before)
+  // (an agent listed where it can start, the one pinned too: each once, after those listed before)
   private list(): void {
+    const pinned = this.pinned;
     this.known.forEach((k, i) => {
       for (const machine of this.machines) {
         if (this.order.some((o) => o.k === i && o.machine === machine)) continue;
-        if (this.listed.has(k.agent) || this.launchOn(k, machine).launch) this.order.push({ k: i, machine });
+        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch) this.order.push({ k: i, machine });
       }
     });
+    if (!this.read) this.order.sort((a, b) => a.k - b.k || this.machines.indexOf(a.machine) - this.machines.indexOf(b.machine));
   }
 
   // How the agent starts on that machine now (launchOf's order): your own command (this computer's), its own command

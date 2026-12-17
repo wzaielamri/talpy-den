@@ -1110,21 +1110,24 @@ test("an agent's chat that begins to wait: it needs you, once; one notification 
   }
 });
 
-test("no agent used, none added, no record of a chat: no group of theirs; a record or an added agent: its group", () => {
+test("no agent used, none added, no record of a chat: no group of theirs, a featured one's neither; a record or an agent you added: its group", () => {
   const { fake, editor, notifier } = setup();
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
   (dash as unknown as { status: Status }).status = statusOf(NOW, []);
   const file = recordsPath(process.env);
   try {
     dash.useAgents(() => undefined);
-    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"]);
+    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"], "the featured agents offered, none shown for that");
+    fake.set("agents", { goose: false });
+    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"], "one removed: still none");
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s 1", chatId: chatIdOf("s 1"), cwd: "/work/api", title: "Fix it", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
-    fake.set("agents", ["opencode", "no-such-agent"]); // (an agent you added: this computer's; the rows made again)
+    // (an agent you added: this computer's; the rows made again. One removed, "*", one the registry hasn't: none)
+    fake.set("agents", { cline: true, opencode: false, "*": true, "no-such-agent": true });
     const groups = dash.state().status!.groups;
-    assert.deepEqual(groups.map((g) => g.agent), ["claude-code", GEMINI, "acp:opencode"]);
+    assert.deepEqual(groups.map((g) => g.agent), ["claude-code", GEMINI, "acp:cline"]);
     assert.deepEqual(groups[1].recent.map((r) => [r.name, r.sessionId]), [["Fix it", chatIdOf("s 1")]], "a record's chat");
-    assert.deepEqual([groups[2].name, groups[2].sessions, groups[2].recent], ["OpenCode", [], []], "an agent added: its group, empty");
+    assert.deepEqual([groups[2].name, groups[2].sessions, groups[2].recent], ["Cline", [], []], "an agent added: its group, empty");
   } finally {
     fs.rmSync(file, { force: true });
     dash.dispose();
@@ -1139,7 +1142,7 @@ test("a session with no agents (the app's own, its core not there): none of thei
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s1", chatId: "s1", cwd: "/work/api", title: null, startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
-    fake.set("agents", ["gemini"]);
+    fake.set("agents", { "*": false, gemini: true });
     assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"]);
   } finally {
     fs.rmSync(file, { force: true });

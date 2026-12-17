@@ -1519,7 +1519,7 @@ export class Actions {
     const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog offers Claude alone)
     if (fromGroup && !agents) return; // (an agent's +: that agent's why alone, said)
     if (!groups.length && (plan || !agents)) return this.fail(NO_ACCOUNT); // (nothing it could start: 1.32.0's why)
-    const search = agents?.search(fromGroup ?? undefined); // (started now: while Claude's offers are read)
+    const search = agents?.search(fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined); // (started now: while Claude's offers are read)
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     const shown = plan && given ? [given] : groups;
     const offers = await Promise.all(shown.map((g) => this.newChatOffer(g, plan, g === given ? first : undefined)));
