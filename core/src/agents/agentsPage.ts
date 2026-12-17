@@ -51,7 +51,7 @@ const SERVER_ID = /^[0-9a-f]{64}$/;
 const ICON = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/;
 const ICON_MAX = 64 * 1024;
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
-const REFUSED = "Talpy Den didn't take that request.";
+const REFUSED = "That request isn't valid.";
 const RESETTING = "*"; // (busy: the setting cleared, no agent's act)
 
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
@@ -504,7 +504,7 @@ export class AgentsPage {
       if (!s) return "That server isn't listed any more.";
       const name = shortLine(s.name, NAME_MAX) || s.url;
       const sure = await this.p.host.message("warning", `Remove ${name}?`,
-        { modal: true, detail: "It's taken off the list, and its key is deleted from the desktop keyring. This can't be undone." }, "Remove");
+        { modal: true, detail: "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone." }, "Remove");
       if (sure !== "Remove") return "";
       let removed: boolean;
       try {

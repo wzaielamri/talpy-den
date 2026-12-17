@@ -194,14 +194,14 @@ test("an ask the core doesn't take, or one made while another runs there, is ans
   const { hear } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }], acp });
   await hear({ type: "agentsPage", act: "load", host: null });
   const refused = lastAgents(await hear({ type: "agentsPage", act: "command", host: null, agent: "gemini", argv: ["x".repeat(4097)] }));
-  assert.deepEqual([refused.host, refused.busy, refused.said], [null, null, "Talpy Den didn't take that request."]);
+  assert.deepEqual([refused.host, refused.busy, refused.said], [null, null, "That request isn't valid."]);
   const signingIn = hear({ type: "agentsPage", act: "signIn", host: null, agent: "gemini" });
   const meanwhile = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "cline" }));
   assert.deepEqual([meanwhile.busy, row(meanwhile, "cline").added], ["gemini", false], "told the act that runs; nothing else done");
   go();
   assert.equal(lastAgents(await signingIn).busy, null);
   const servers = lastServers(await hear({ type: "agentServers", act: "remove", id: "abc" }));
-  assert.equal(servers.said, "Talpy Den didn't take that request.");
+  assert.equal(servers.said, "That request isn't valid.");
 });
 
 test("your own command: one word per item, no shell; set on this computer alone, checked first, the setting's others kept", async () => {
@@ -312,7 +312,7 @@ test("model servers: entries written by hand that aren't servers are kept as the
   s = lastServers(await hear({ type: "agentServers", act: "remove", id: serverId("https://c.example/v1") }));
   assert.equal((fake.values.get("modelServers") as unknown[]).length, 5, "Remove… asks first: Cancel keeps it");
   assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Remove Other?", actions: ["Remove"],
-    options: { modal: true, detail: "It's taken off the list, and its key is deleted from the desktop keyring. This can't be undone." } });
+    options: { modal: true, detail: "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone." } });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined);
   s = lastServers(await hear({ type: "agentServers", act: "remove", id: serverId("https://c.example/v1") }));
   assert.deepEqual(fake.values.get("modelServers"), [...odd, { name: "Mine again", url: "https://b.example/v1" }]);

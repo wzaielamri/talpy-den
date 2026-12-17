@@ -348,7 +348,7 @@ function ServersPart({ shown, told, post, fileBroken }:
         <ServerItem key={s.id} server={s} checking={checking}>
           <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => edit(s)}>Edit…</button>
           <button type="button" class="btn secondary setting-item-action" disabled={busy}
-            title="Asks first, then takes it off the list and deletes its key from the keyring." onClick={() => post({ type: "agentServers", act: "remove", id: s.id })}>Remove…</button>
+            title="Asks first, then takes it off the list and deletes any key it has from the keyring." onClick={() => post({ type: "agentServers", act: "remove", id: s.id })}>Remove…</button>
         </ServerItem>
       ))}
       <div class="setting-item setting-item-text agents-server-form" data-key="agents.servers.add">
