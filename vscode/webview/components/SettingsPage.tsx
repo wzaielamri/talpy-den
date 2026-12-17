@@ -33,16 +33,19 @@
 //   answers, Pick SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
 //   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
 //   each ask of theirs the session's to decide;
-// - last, the Accounts section (AccountsPage.tsx: the Plasma widget's Accounts page), the window's
-//   session's too, none of it the settings file's (a file that can't be read leaves it on); a search lists it when its
-//   words are about it, counted as one.
+// - then the Agents section (AgentsPage.tsx: the coding agents on each machine and the model servers), and last the
+//   Accounts section (AccountsPage.tsx: the Plasma widget's Accounts page), the window's session's too, none of it the
+//   settings file's (a file that can't be read leaves them on); a search lists each when its words are about it,
+//   counted as one.
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
 import { ACCOUNTS_SECTION, accountsMatch } from "../util/accountsPage";
+import { AGENTS_SECTION, agentsMatch } from "../util/agentsPage";
 import { CODICONS } from "../util/dialogs";
 import { AccountsPage } from "./AccountsPage";
+import { AgentsPage } from "./AgentsPage";
 import { ContextMenu } from "./ContextMenu";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
@@ -199,9 +202,12 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
   const shownSections = sections
     .map((s) => ({ title: s.title, rows: s.rows.filter((row) => matches(row, query)) }))
     .filter((s) => s.rows.length > 0);
-  // (the Accounts section, last: once the settings are there, and while a search's words are about it)
+  // (the Agents section, then the Accounts section, last: once the settings are there, and while a search's words are
+  // about them)
+  const agents = !!told && agentsMatch(query);
   const accounts = !!told && accountsMatch(query);
-  const toc = [...shownSections.map((s) => ({ title: s.title, count: s.rows.length })), ...(accounts ? [{ title: ACCOUNTS_SECTION, count: 1 }] : [])];
+  const toc = [...shownSections.map((s) => ({ title: s.title, count: s.rows.length })), ...(agents ? [{ title: AGENTS_SECTION, count: 1 }] : []),
+    ...(accounts ? [{ title: ACCOUNTS_SECTION, count: 1 }] : [])];
   const found = toc.reduce((n, s) => n + s.count, 0);
   const broken = told?.broken ?? null;
 
@@ -279,6 +285,7 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
             </section>
           ))}
           {/* (kept while a search leaves it out, hidden: what's picked and typed in it stays, and it isn't asked again) */}
+          {told ? <AgentsPage shown={shown} post={postCore} hidden={!agents} fileBroken={broken !== null} /> : null}
           {told ? <AccountsPage shown={shown} post={postCore} hidden={!accounts} /> : null}
           {told && found === 0 ? <div class="settings-none">{foundText(0)}</div> : null}
         </div>

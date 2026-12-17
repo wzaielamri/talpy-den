@@ -5,6 +5,7 @@
 
 import { type Accounts, accountsAsk } from "./accounts";
 import type { Actions } from "./actions";
+import type { AgentsPage } from "./agents/agentsPage";
 import { AGENT_ID } from "./agentRun";
 import { USAGE_PAGE } from "./app/commands"; // (the page's link to Claude's usage page: Open Usage Page on claude.ai's)
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
@@ -69,8 +70,9 @@ export function chatProfileOf(state: Pick<ViewState, "status" | "hosts">, host: 
 }
 
 // What the app's settings page asks of the window's session, besides the settings themselves (the app's host's): its
-// rows the core fills in (settingRows.ts), and the accounts
-export interface PageExtras { rows?: SettingRows; accounts?: Accounts }
+// rows the core fills in (settingRows.ts), the accounts, and its Agents section (agents: made, and its code loaded, as
+// the section first asks: agents/agentsPage.ts)
+export interface PageExtras { rows?: SettingRows; accounts?: Accounts; agents?: () => Pick<AgentsPage, "hear"> }
 
 export class DashboardPages implements Disposable {
   private chatPanes?: ChatPanes;
@@ -780,6 +782,20 @@ export class DashboardPages implements Disposable {
         if (ask && this.extras.accounts) void this.extras.accounts.page(ask, (told) => page.post(told));
         break;
       }
+      case "agentsPage":
+      case "agentServers":
+        // (the app's settings page's Agents section: its session's alone, answered to the page that asked, each message
+        // checked there; one from VS Code's page is ignored)
+        if (this.host.environment.client === "app" && this.extras.agents) {
+          // (a failure logged by its kind alone: what it says may hold a host's or an agent's words)
+          const failed = (e: unknown) => this.host.log.warn(`agents page: ${e instanceof Error ? e.name : typeof e}`);
+          try {
+            void this.extras.agents().hear(m, (told) => page.post(told)).catch(failed);
+          } catch (e) {
+            failed(e);
+          }
+        }
+        break;
     }
   }
 }

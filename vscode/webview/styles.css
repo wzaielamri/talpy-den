@@ -9052,6 +9052,127 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .nc-agent-icon {
   opacity: 0.7;
 }
 
+/* The Agents section (AgentsPage.tsx), in the Accounts section's look: an agent's title line is its icon, its name,
+   its Added tag and its version and licence (in the description's colour, at the line's end); where it is (a path or
+   a command) in the editor's font, wrapping anywhere; More agents a quiet fold, as a heading's twistie; its dialogs'
+   command in a code box that wraps its lines; the model servers' fields side by side, one a line on a narrow page */
+.agents-on-value {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.setting-item-title.agents-agent-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+  overflow: visible;
+}
+
+.setting-item-title.agents-agent-title .setting-item-label {
+  margin-right: 0;
+}
+
+.agents-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.agents-about {
+  margin-left: auto;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  font-weight: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.agents-where.code,
+.agents-command {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size, 12px);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.agents-where {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.agents-more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground, inherit);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agents-more-toggle:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+  outline-offset: 2px;
+}
+
+.agents-more-toggle .icon.turned {
+  transform: rotate(90deg);
+}
+
+.agents-registry {
+  padding: 4px 14px 12px 38px;
+}
+
+.agents-command {
+  max-height: 40vh;
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  background: var(--vscode-textCodeBlock-background, var(--vscode-input-background, rgba(127, 127, 127, 0.1)));
+  color: var(--vscode-foreground, inherit);
+}
+
+.agents-dialog {
+  pointer-events: auto;
+}
+
+.agents-command-input {
+  width: 100%;
+  margin-top: 10px;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.agents-server-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.agents-server-fields .setting-text-input {
+  width: min(100%, 240px);
+}
+
+.agents-local-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+}
+
+.agents-models {
+  overflow-wrap: anywhere;
+}
+
 .settings-broken {
   margin: 4px 14px 8px 38px;
 }

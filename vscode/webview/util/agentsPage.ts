@@ -1,0 +1,172 @@
+// The app's settings page's Agents section (components/AgentsPage.tsx): its words, each agent's lines and buttons, its
+// dialogs' words, and the model servers' lines. What an agent can do on a machine is the core's (core/src/agents/
+// agentsPage.ts, which checks each ask again); here are only the words and which buttons show. VS Code's page never
+// shows it (its settings editor edits the same settings), so its words are the app's.
+
+import { hostLabel, hostWhere } from "../../../core/src/shared/model";
+import type { AccountsOn, AgentRow, HostMessage, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
+
+export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
+export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
+export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
+
+// The section's title, in the sections' list too
+export const AGENTS_SECTION = "Agents";
+export const ON_LABEL = "On";
+export const THIS_COMPUTER: AccountsOn = { host: null, label: "This computer", container: false };
+export const CHECKING = "Checking…";
+export const WORKING = "Working…";
+export const REFRESH = "Refresh";
+export const MORE_AGENTS = "More agents";
+export const SERVERS_TITLE = "Model servers";
+export const LOCAL_TITLE = "Local model servers";
+
+// The first row: whose agents, and what an agent is here
+export function agentsTitle(host: string | null): string {
+  return host ? `Agents on ${hostLabel(host)}` : "Agents on this computer";
+}
+export const AGENTS_NOTE = "The coding agents New chat can start a chat with. New chat offers the agents you add; with none added, it offers " +
+  "the featured agents found on each machine.";
+
+// The registry the list comes from, under it
+export function registryLine(r: { version: string; date: string }): string {
+  return `From the ACP registry, version ${r.version} (${r.date}).`;
+}
+
+// The machines "On" offers: the core's last word, else this computer
+export function machines(told: Record<string, AgentsTold>, host: string | null): AccountsOn[] {
+  return (told[host ?? ""] ?? Object.values(told).at(-1))?.on ?? [THIS_COMPUTER];
+}
+
+// An agent's lines: its name; its version and licence; where it is (the path found, your own command, its runner) or
+// why it isn't; its sign-in as it last said
+export interface AgentLines { title: string; about: string; where: string; signIn: string }
+export function agentLines(r: AgentRow, host: string | null, checking: boolean): AgentLines {
+  const there = host ? hostWhere(host) : "on this computer";
+  const runner = r.runner;
+  const where = r.command ? `Your command: ${r.command}`
+    : r.found ? r.found
+    : runner?.allowed ? (runner.found ? `Runs with ${runner.kind}` : `Runs with ${runner.kind}, which isn't found ${there}`)
+    : checking ? CHECKING
+    : "Not installed";
+  return {
+    title: r.name,
+    about: [r.version, r.license].filter(Boolean).join(" · "),
+    where,
+    signIn: r.signedIn === true ? "Signed in" : r.signedIn === false ? "Not signed in" : "",
+  };
+}
+
+export type AgentButtonId = "add" | "remove" | "trust" | "signIn" | "install" | "page" | "command";
+export interface AgentButton { id: AgentButtonId; label: string; enabled: boolean; tip: string }
+
+// How an agent not installed can be: its npx or uvx command (Install command…), else its install page (an agent with a
+// binary alone); none for one found, or started with your own command
+export function installButtons(r: AgentRow): AgentButtonId[] {
+  if (r.found || r.command) return [];
+  return r.runner ? ["install"] : r.page ? ["page"] : [];
+}
+
+// An agent's buttons, always in the same order: Add or Remove; Allow… for a command found that may be another
+// program; Sign in… where it can start; Install command… or Install page where it isn't installed; Command… on this
+// computer. All off while an act runs
+export function agentButtons(r: AgentRow, host: string | null, busy: boolean): AgentButton[] {
+  const on = !busy;
+  const out: AgentButton[] = [
+    r.added
+      ? { id: "remove", label: "Remove", enabled: on, tip: "New chat no longer offers it." }
+      : { id: "add", label: "Add", enabled: on, tip: "New chat offers it on every machine." },
+  ];
+  if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
+  if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign in…", enabled: on, tip: "Shows the agent's ways to sign in." });
+  for (const id of installButtons(r)) {
+    out.push(id === "install"
+      ? { id, label: "Install command…", enabled: on, tip: `Shows the ${r.runner!.kind} command that runs it.` }
+      : { id, label: "Install page", enabled: on, tip: "Opens its install page in the browser." });
+  }
+  if (host === null) out.push({ id: "command", label: "Command…", enabled: on, tip: "Starts it with a command of your own on this computer." });
+  return out;
+}
+
+// The Install command… dialog: what the command does, the line it runs (drawn as it is, its hidden characters as
+// escapes), and its button: allow it (Consent), or take that back once allowed
+export interface InstallDialog { title: string; text: string; command: string; button: string; allowed: boolean }
+export function installDialog(r: AgentRow): InstallDialog | null {
+  const runner = r.runner;
+  if (!runner) return null;
+  const from = runner.kind === "npx" ? "the npm registry" : "PyPI";
+  return {
+    title: `Install command for ${r.name}`,
+    text: `Talpy Den can run ${r.name} with ${runner.kind} when you start a chat with it. ${runner.kind} downloads version ${r.version} ` +
+      `from ${from} the first time.`,
+    command: runner.shown,
+    button: runner.allowed ? `Don't run it with ${runner.kind}` : `Run it with ${runner.kind} when I start a chat`,
+    allowed: runner.allowed,
+  };
+}
+
+// The Allow… dialog, for a command found that may be another program (a name other programs use too, or a folder
+// agents aren't installed in)
+export function trustDialog(r: AgentRow): { title: string; text: string; command: string; button: string } {
+  return {
+    title: `Allow this command for ${r.name}?`,
+    text: `Talpy Den found it by its name, but it may be another program. Allow it only if it's ${r.name}.`,
+    command: r.found,
+    button: "Allow",
+  };
+}
+
+// Your own command, as the Command… dialog's box has it: one word a line, the program first. The words (trailing empty
+// lines dropped), or why they aren't a command
+export function commandWords(text: string): { argv: string[]; problem: string } {
+  const lines = text.replace(/\r/g, "").split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  if (!lines.length) return { argv: [], problem: "" };
+  if (!lines[0].trim()) return { argv: lines, problem: "Put the program on the first line." };
+  if (lines[0].startsWith("-")) return { argv: lines, problem: "The first line is the program, not an option." };
+  if (lines.length > 64) return { argv: lines, problem: "A command has 64 words at most." };
+  return { argv: lines, problem: "" };
+}
+export const COMMAND_NOTE = "The program and each of its arguments, one a line, run as they are, without a shell. Talpy Den starts the " +
+  "agent with it on this computer, in place of its own command. Empty: its own command.";
+
+// Whether a search finds the section (each word somewhere in its title or what it's about)
+const ABOUT = "agents: coding agents on this computer or a host, add, remove, sign in, install command, npx, uvx, install page, " +
+  "command, gemini, codex, opencode, goose, copilot, qwen, mistral, kimi, model servers, openai, key, keyring, ollama, lm studio, llama.cpp, " +
+  "local models, refresh";
+export function agentsMatch(query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.every((word) => ABOUT.includes(word));
+}
+
+// ---------------------------------------------------------------- model servers
+
+export const SERVERS_NOTE = "Your own OpenAI-compatible model servers, online or on this computer. Their keys are kept in your desktop " +
+  "keyring, never in the settings file.";
+export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
+export const KEY_PLACEHOLDER = "API key (optional)";
+export const KEY_KEEP = "Leave it empty to keep the stored key";
+
+// A server's lines: its name; its address; its key as the keyring said (never the key); its models, or why not
+export function serverLines(s: ServerRow, checking: boolean): { title: string; url: string; key: string; models: string; problem: string } {
+  const n = s.models?.length ?? 0;
+  return {
+    title: s.name,
+    url: s.url,
+    key: s.local ? "" : s.key === "stored" ? "Key: stored in the keyring" : s.key,
+    models: s.models ? (n ? `${n} ${n === 1 ? "model" : "models"}: ${s.models.slice(0, 8).join(", ")}${n > 8 ? ", …" : ""}` : "No models listed")
+      : checking ? CHECKING : "",
+    problem: s.models ? "" : s.problem,
+  };
+}
+
+// Under your servers: entries of the setting that aren't servers, kept as they are
+export function keptNote(kept: number): string {
+  return kept ? `${kept} ${kept === 1 ? "entry" : "entries"} of the setting ${kept === 1 ? "isn't a model server" : "aren't model servers"} (written by hand). ` +
+    `${kept === 1 ? "It's" : "They're"} kept as ${kept === 1 ? "it is" : "they are"}.` : "";
+}
+
+// The local servers' line when none answered
+export function localNote(found: number, checking: boolean): string {
+  return found ? "Found at these addresses on this computer." : checking ? CHECKING : "None answered at these addresses on this computer.";
+}

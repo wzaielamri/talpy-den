@@ -1,0 +1,390 @@
+// The app's settings page's Agents section (SettingsPage.tsx, before Accounts), in the Accounts section's look:
+// - its first row: whose agents ("Agents on this computer", or on a host or container the view shows, picked with its
+//   On drop-down when there are hosts), what an agent is here, Refresh (the machine searched again now), and the
+//   core's problem (a search that failed) or Checking… while it's searched;
+// - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
+//   version and licence, the path of its command found (or your own command, or its runner, or Not installed), its
+//   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, Install command… (an npx
+//   or uvx agent not installed: its line, drawn as it is, and Run it with npx when I start a chat) or Install page (an
+//   agent with a binary alone), Command… (your own, on this computer);
+// - the registry's version and date;
+// - the model servers: yours (each its address, its key as the keyring said it, never the key, its models; Edit… and
+//   Remove), the local ones found, where those are looked for, and the form to add one (its key a password field).
+// Everything it shows is the window's session's (agentsPage and agentServers, to the page that asked: core/src/agents/
+// agentsPage.ts), every button an ask the session checks again. It asks as it comes into view, once each time the
+// page is shown, and as a machine is picked or Refresh is pressed: never on a timer. While an act runs on a machine,
+// its buttons are off; the list comes again once it's done. Text from the registry and the agents is drawn as text; a
+// command, a path and an address with their hidden characters as escapes; an icon only as an <img> of its SVG data URL.
+
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { AgentRow, LocalAddresses, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
+import {
+  AGENTS_NOTE, AGENTS_SECTION, agentButtons, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, installDialog,
+  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, ON_LABEL, REFRESH, registryLine, serverLines,
+  SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog, WORKING,
+} from "../util/agentsPage";
+import { withEscapes } from "../util/escapes";
+import { I, Icon } from "../util/icons";
+import { createStore, useStore } from "../util/store";
+import { Tag } from "./Tag";
+
+// What the session last told of each machine's agents, by its id ("" this computer's), and of the model servers
+export const agentsTold = createStore<Record<string, AgentsTold>>({});
+export const serversTold = createStore<ServersTold | null>(null);
+export function gotAgentsPage(m: AgentsTold): void {
+  agentsTold.set({ ...agentsTold.get(), [m.host ?? ""]: m });
+}
+export function gotAgentServers(m: ServersTold): void {
+  serversTold.set(m);
+}
+
+// (the buttons that write a setting: off while the settings file can't be read)
+const WRITES: readonly AgentButtonId[] = ["add", "remove", "command"];
+
+// (an icon from the registry: only an SVG data URL, drawn as an image, never as markup)
+const iconOf = (icon: string | null) => (icon && icon.startsWith("data:image/svg+xml;base64,") ? icon : null);
+
+// A dialog of the section's: Install command…, Allow… or Command… on an agent
+type Open = { kind: "install" | "trust" | "command"; agent: AgentRow } | null;
+
+// shown: the settings page shown (a new at each time); post: to the window's session; hidden: a search leaves it out;
+// fileBroken: the settings file can't be read, so what writes a setting is off (as every row of the page is)
+export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
+  { shown: { at: number } | null; post: (m: WebviewMessage) => void; hidden?: boolean; fileBroken?: boolean }) {
+  const told = useStore(agentsTold);
+  const servers = useStore(serversTold);
+  const [host, setHost] = useState<string | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [open, setOpen] = useState<Open>(null);
+  const section = useRef<HTMLElement>(null);
+  const asked = useRef<number | null>(null);
+  const picked = useRef(host);
+  picked.current = host;
+
+  const now = told[host ?? ""];
+  const on = machines(told, host);
+  const rows = now?.agents ?? [];
+  const busy = !!now?.busy || acting !== null;
+  const load = (h: string | null, act: "load" | "refresh" = "load") => post({ type: "agentsPage", act, host: h });
+
+  // Asked as it comes into view, once each time the page is shown
+  useEffect(() => {
+    const el = section.current;
+    if (!shown || !el || asked.current === shown.at) return undefined;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      asked.current = shown.at;
+      load(picked.current);
+      post({ type: "agentServers", act: "load" });
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [shown]);
+
+  // An act done (the session told the machine's list again, nothing running): its buttons on again
+  useEffect(() => {
+    if (now && !now.busy && acting !== null) setActing(null);
+  }, [now]);
+
+  // A machine picked that isn't one shown any more: this computer's
+  useEffect(() => {
+    if (host !== null && !on.some((o) => o.host === host)) pick(null);
+  }, [on.map((o) => o.host).join("\n")]);
+
+  const pick = (h: string | null) => {
+    setHost(h);
+    setActing(null);
+    load(h);
+  };
+  const act = (agent: AgentRow, id: AgentButtonId) => {
+    if (id === "install" || id === "trust" || id === "command") return setOpen({ kind: id, agent });
+    setActing(agent.id);
+    const acts = { add: "add", remove: "remove", signIn: "signIn", page: "installPage" } as const;
+    post({ type: "agentsPage", act: acts[id], host, agent: agent.id });
+  };
+  const ask = (m: WebviewMessage, agent: string) => {
+    setOpen(null);
+    setActing(agent);
+    post(m);
+  };
+
+  const featured = rows.filter((r) => r.featured);
+  const others = rows.filter((r) => !r.featured);
+  const row = (r: AgentRow) => (
+    <AgentItem key={r.id} agent={r} host={host} checking={!!now?.checking} busy={busy} fileBroken={fileBroken} working={acting === r.id || now?.busy === r.id}
+      onAct={(id) => act(r, id)} />
+  );
+  return (
+    <section ref={section} class="settings-group agents-page" data-section={AGENTS_SECTION} hidden={hidden}>
+      <h2 class="settings-group-title">{AGENTS_SECTION}</h2>
+      <div class="setting-item agents-on" data-key="agents.on">
+        <div class="setting-item-title">
+          <span class="setting-item-label">{agentsTitle(host)}</span>
+        </div>
+        <div class="setting-item-description" id="agents-on-description">{AGENTS_NOTE}</div>
+        <div class="setting-item-value agents-on-value">
+          {on.length > 1 ? (
+            <select class="setting-select" value={host ?? ""} aria-label={ON_LABEL} aria-describedby="agents-on-description"
+              onChange={(e) => pick(e.currentTarget.value || null)}>
+              {on.map((o) => <option key={o.host ?? ""} value={o.host ?? ""}>{o.label}</option>)}
+            </select>
+          ) : null}
+          <button type="button" class="btn secondary setting-item-action" disabled={!!now?.checking || busy} onClick={() => load(host, "refresh")}>{REFRESH}</button>
+        </div>
+        {now?.problem ? <div class="setting-item-validation-message" role="alert">{now.problem}</div>
+          : !now || now.checking ? <div class="setting-item-said" aria-live="polite">{CHECKING}</div> : null}
+        {now?.said ? <div class="setting-item-said" aria-live="polite">{now.said}</div> : null}
+      </div>
+      {featured.map(row)}
+      {others.length ? (
+        <div class="setting-item agents-more" data-key="agents.more">
+          <button type="button" class="agents-more-toggle" aria-expanded={more} onClick={() => setMore(!more)}>
+            <Icon name={I.folded} class={more ? "turned" : ""} />
+            <span>{MORE_AGENTS} ({others.length})</span>
+          </button>
+        </div>
+      ) : null}
+      {more ? others.map(row) : null}
+      {now ? <div class="setting-item-said agents-registry">{registryLine(now.registry)}</div> : null}
+      <ServersPart told={servers} post={post} fileBroken={fileBroken} />
+      {open ? <AgentDialog open={open} onClose={() => setOpen(null)} onAsk={(m) => ask(m, open.agent.id)} /> : null}
+    </section>
+  );
+}
+
+// An agent, as a setting's row: its icon and name, its version and licence; where it is; its sign-in; its buttons
+function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean; busy: boolean; fileBroken: boolean; working: boolean; onAct(id: AgentButtonId): void }) {
+  const r = p.agent;
+  const lines = agentLines(r, p.host, p.checking);
+  const icon = iconOf(r.icon);
+  const id = `agent-${r.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  return (
+    <div class={"setting-item agents-agent" + (r.added ? " added" : "")} data-agent={r.id}>
+      <div class="setting-item-title agents-agent-title" id={`${id}-title`}>
+        {icon ? <img class="agents-icon" src={icon} alt="" /> : <span class="agents-icon" aria-hidden="true" />}
+        <span class="setting-item-label">{lines.title}</span>
+        {r.added ? <Tag text="Added" title="New chat offers it." /> : null}
+        <span class="agents-about">{lines.about}</span>
+      </div>
+      {r.description ? <div class="setting-item-description">{r.description}</div> : null}
+      <div class={"agents-where" + (r.found || r.command ? " code" : "")} title={lines.where}>{withEscapes(lines.where)}</div>
+      {lines.signIn ? <div class="setting-item-description agents-sign-in">{lines.signIn}</div> : null}
+      <div class="setting-item-actions">
+        {agentButtons(r, p.host, p.busy).map((b) => (
+          <button key={b.id} type="button" class="btn secondary setting-item-action" disabled={!b.enabled || (p.fileBroken && WRITES.includes(b.id))} title={b.tip}
+            aria-describedby={`${id}-title`} onClick={() => p.onAct(b.id)}>{b.label}</button>
+        ))}
+      </div>
+      {p.working ? <div class="setting-item-said" aria-live="polite">{WORKING}</div> : null}
+    </div>
+  );
+}
+
+// The section's dialog over the page, VS Code's modal look: its words, the command in a code box (its hidden
+// characters as escapes, its lines wrapped), its buttons; Escape or Cancel closes it, asking nothing
+function AgentDialog({ open, onClose, onAsk }: { open: NonNullable<Open>; onClose(): void; onAsk(m: WebviewMessage): void }) {
+  const r = open.agent;
+  const first = useRef<HTMLButtonElement | HTMLTextAreaElement | null>(null);
+  const [text, setText] = useState(open.kind === "command" ? commandText(r) : "");
+  useLayoutEffect(() => first.current?.focus(), []);
+  const words = commandWords(text);
+  let title: string;
+  let body: ComponentChildren;
+  let buttons: { label: string; primary?: boolean; disabled?: boolean; go(): void }[];
+  if (open.kind === "install") {
+    const d = installDialog(r)!;
+    title = d.title;
+    body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
+    buttons = [{ label: d.button, primary: true, go: () => onAsk({ type: "agentsPage", act: d.allowed ? "revoke" : "allow", host: null, agent: r.id }) }];
+  } else if (open.kind === "trust") {
+    const d = trustDialog(r);
+    title = d.title;
+    body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
+    buttons = [{ label: d.button, primary: true, go: () => onAsk({ type: "agentsPage", act: "trust", host: null, agent: r.id }) }];
+  } else {
+    title = `Command for ${r.name}`;
+    body = (
+      <>
+        <div class="dialog-message-detail" id="agents-command-note">{COMMAND_NOTE}</div>
+        <textarea ref={(el) => void (first.current = el)} class={"setting-textarea agents-command-input" + (words.problem ? " invalid-input" : "")}
+          rows={4} value={text} spellcheck={false} aria-label={title} aria-describedby="agents-command-note" placeholder={"/opt/agent/bin/agent\n--acp"}
+          onInput={(e) => setText(e.currentTarget.value)} />
+        {words.problem ? <div class="setting-item-validation-message" role="alert">{words.problem}</div> : null}
+      </>
+    );
+    buttons = [{ label: "Save", primary: true, disabled: !!words.problem, go: () => onAsk({ type: "agentsPage", act: "command", host: null, agent: r.id, argv: words.argv }) }];
+  }
+  return (
+    <div class="dialog-layer with-modal agents-dialog" onKeyDown={(e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    }}>
+      <div class="dialog-modal-block">
+        <div class="dialog-shadow">
+          <div class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
+            <div class="dialog-message-row">
+              <div class="dialog-message-container">
+                <div class="dialog-message" id="agents-dialog-title">{title}</div>
+                {body}
+              </div>
+            </div>
+            <div class="dialog-buttons-row">
+              <div class="dialog-buttons">
+                {buttons.map((b, i) => (
+                  <button key={b.label} type="button" class={b.primary ? "btn" : "btn secondary"} disabled={b.disabled}
+                    ref={i === 0 && open.kind !== "command" ? (el) => void (first.current = el) : undefined} onClick={b.go}>{b.label}</button>
+                ))}
+                <button type="button" class="btn secondary" onClick={onClose}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// (your own command as the dialog's box shows it: a word a line)
+const commandText = (r: AgentRow) => r.own.join("\n");
+
+// The model servers: yours, the local ones found, where those are looked for, and the form to add or edit one
+function ServersPart({ told, post, fileBroken }: { told: ServersTold | null; post: (m: WebviewMessage) => void; fileBroken: boolean }) {
+  const [editing, setEditing] = useState<ServerRow | null>(null);
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [local, setLocal] = useState<LocalAddresses | null>(null);
+  const busy = !!told?.busy || fileBroken; // (an edit writes the setting: off while the file can't be read)
+  const checking = !!told?.checking;
+  const servers = told?.servers ?? [];
+  const found = told?.local ?? [];
+  const addresses = local ?? told?.addresses ?? null;
+
+  // (an edit done: the form emptied)
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy && !told?.said) {
+      setEditing(null);
+      setName("");
+      setUrl("");
+      setKey("");
+      setLocal(null);
+    }
+    wasBusy.current = busy;
+  }, [busy]);
+
+  const edit = (s: ServerRow) => {
+    setEditing(s);
+    setName(s.name);
+    setUrl(s.url);
+    setKey("");
+  };
+  const save = () => {
+    if (editing) post({ type: "agentServers", act: "edit", id: editing.id, name, url, key: key || null });
+    else post({ type: "agentServers", act: "add", name, url, key });
+    setKey("");
+  };
+  return (
+    <>
+      <div class="setting-item agents-servers" data-key="agents.servers">
+        <div class="setting-item-title">
+          <span class="setting-item-category">{AGENTS_SECTION}: </span>
+          <span class="setting-item-label">{SERVERS_TITLE}</span>
+        </div>
+        <div class="setting-item-description">{SERVERS_NOTE}</div>
+        <div class="setting-item-actions">
+          <button type="button" class="btn secondary setting-item-action" disabled={!told || checking || busy}
+            onClick={() => post({ type: "agentServers", act: "refresh" })}>Refresh models</button>
+        </div>
+        {told && !told.keyring ? <div class="setting-item-validation-message" role="alert">{NO_KEYRING}</div> : null}
+        {told?.said ? <div class="setting-item-said" aria-live="polite">{told.said}</div> : null}
+        {keptNote(told?.kept ?? 0) ? <div class="setting-item-said">{keptNote(told?.kept ?? 0)}</div> : null}
+      </div>
+      {servers.map((s) => (
+        <ServerItem key={s.id} server={s} checking={checking}>
+          <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => edit(s)}>Edit…</button>
+          <button type="button" class="btn secondary setting-item-action" disabled={busy}
+            onClick={() => post({ type: "agentServers", act: "remove", id: s.id })}>Remove</button>
+        </ServerItem>
+      ))}
+      <div class="setting-item setting-item-text agents-server-form" data-key="agents.servers.add">
+        <div class="setting-item-title">
+          <span class="setting-item-category">{SERVERS_TITLE}: </span>
+          <span class="setting-item-label">{editing ? `Edit ${editing.name}` : "Add a server"}</span>
+        </div>
+        <div class="agents-server-fields">
+          <input type="text" class="setting-text-input" value={name} placeholder="Name" aria-label="Name" maxLength={120} spellcheck={false} disabled={busy}
+            onInput={(e) => setName(e.currentTarget.value)} />
+          <input type="text" class="setting-text-input" value={url} placeholder="https://…/v1" aria-label="Address" maxLength={2048} spellcheck={false} disabled={busy}
+            onInput={(e) => setUrl(e.currentTarget.value)} />
+          <input type="password" class="setting-text-input" value={key} placeholder={editing ? KEY_KEEP : KEY_PLACEHOLDER} aria-label="Key" disabled={busy}
+            maxLength={8192} autocomplete="off" spellcheck={false} onInput={(e) => setKey(e.currentTarget.value)} />
+        </div>
+        <div class="setting-item-actions">
+          <button type="button" class="btn secondary setting-item-action" disabled={busy || !url.trim()} onClick={save}>{editing ? "Save" : "Add"}</button>
+          {editing ? (
+            <>
+              <button type="button" class="btn secondary setting-item-action" disabled={busy}
+                onClick={() => post({ type: "agentServers", act: "edit", id: editing.id, name, url, key: "" })}>Remove key</button>
+              <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => {
+                setEditing(null);
+                setName("");
+                setUrl("");
+                setKey("");
+              }}>Cancel</button>
+            </>
+          ) : null}
+        </div>
+        {busy ? <div class="setting-item-said" aria-live="polite">{WORKING}</div> : null}
+      </div>
+      <div class="setting-item agents-local" data-key="agents.localModels">
+        <div class="setting-item-title">
+          <span class="setting-item-category">{SERVERS_TITLE}: </span>
+          <span class="setting-item-label">{LOCAL_TITLE}</span>
+        </div>
+        <div class="setting-item-description">{localNote(found.length, checking)}</div>
+        {addresses ? (
+          <div class="agents-server-fields">
+            {(["ollama", "lmstudio", "llamacpp"] as const).map((k) => (
+              <label key={k} class="agents-local-field">
+                <span>{({ ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp" })[k]}</span>
+                <input type="text" class="setting-text-input" value={addresses[k]} spellcheck={false} maxLength={2048} disabled={busy}
+                  onInput={(e) => setLocal({ ...addresses, [k]: e.currentTarget.value })} />
+              </label>
+            ))}
+          </div>
+        ) : null}
+        {local ? (
+          <div class="setting-item-actions">
+            <button type="button" class="btn secondary setting-item-action" disabled={busy}
+              onClick={() => post({ type: "agentServers", act: "local", local })}>Save</button>
+          </div>
+        ) : null}
+      </div>
+      {found.map((s) => <ServerItem key={s.local} server={s} checking={checking} />)}
+    </>
+  );
+}
+
+// A server, as a setting's row: its name and address, its key as the keyring said it, its models or why not
+function ServerItem({ server, checking, children }: { server: ServerRow; checking: boolean; children?: ComponentChildren }) {
+  const lines = serverLines(server, checking);
+  return (
+    <div class="setting-item agents-server" data-server={server.id || server.local}>
+      <div class="setting-item-title agents-agent-title">
+        <span class="setting-item-label">{lines.title}</span>
+        <span class="agents-about">{withEscapes(lines.url)}</span>
+      </div>
+      {lines.key ? <div class="setting-item-description">{lines.key}</div> : null}
+      {lines.models ? <div class="setting-item-description agents-models">{lines.models}</div> : null}
+      {lines.problem ? <div class="setting-item-validation-message">{lines.problem}</div> : null}
+      {children ? <div class="setting-item-actions">{children}</div> : null}
+    </div>
+  );
+}
+

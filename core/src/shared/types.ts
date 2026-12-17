@@ -1437,6 +1437,20 @@ export type WebviewMessage =
   | { type: "accountsPage"; act: "load"; host: string | null }
   | { type: "accountsPage"; act: AccountAct; host: string | null; key: string }
   | { type: "accountsPage"; act: "add"; host: string | null; add: AccountAdd }
+  // (the app's settings page's Agents section, on this computer (host null) or a host or container shown: load, the
+  // agents there as last found, then found again; refresh, found again now; an act on one agent, by its registry id;
+  // command, your own command for it (this computer's; [] none). VS Code's page never posts it: core/src/agents/agentsPage.ts)
+  | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
+  | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }
+  | { type: "agentsPage"; act: "command"; host: null; agent: string; argv: string[] }
+  // (its model servers: load, yours and the local ones found, with their models; refresh, their models again; add,
+  // edit (key: a new one; null: the one kept; "": none) and remove one of yours (by its id); local, where the local
+  // ones answer. A key is only ever sent this way, never back)
+  | { type: "agentServers"; act: "load" | "refresh" }
+  | { type: "agentServers"; act: "add"; name: string; url: string; key: string }
+  | { type: "agentServers"; act: "edit"; id: string; name: string; url: string; key: string | null }
+  | { type: "agentServers"; act: "remove"; id: string }
+  | { type: "agentServers"; act: "local"; local: LocalAddresses }
   | DialogPageMessage; // (a dialog the page drew for a host with none of its own: the host's, never the dashboard's)
 
 // A choice the core gives a setting's drop-down (a phone KDE Connect paired: its id, and its name as it shows)
@@ -1473,6 +1487,38 @@ export interface AccountAdd { name: string; shareFrom: string; command: boolean 
 // A machine the Accounts section's "On:" offers: this computer (host null), or an SSH host or container shown
 export interface AccountsOn { host: string | null; label: string; container: boolean }
 
+// An act on an agent of the Agents section: add or remove it from New chat (talpyDen.agents); sign in to it there;
+// allow (revoke: take back) its npx or uvx launch; trust its command found there, which may be another program; open
+// its install page
+export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust" | "installPage";
+
+// A coding agent as the Agents section lists it on a machine. name, description: the registry's, one line each;
+// icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it (talpyDen.agents, or,
+// with none set, a featured one that can start there); found: the path of its own command there ("" none), its
+// hidden characters escaped; ask: found, but its name or folder says it may be another program, and you haven't
+// trusted it; command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
+// where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
+// line it runs as the registry has it (shown as it is, its hidden characters escaped where it's drawn), whether you
+// allowed it and whether that runner is found there; page: its install page can be opened (an agent with no package
+// launch); signedIn: as it last said there (null: not known); ready: New chat can start it there
+export interface AgentRow {
+  id: string; name: string; icon: string | null; version: string; license: string; description: string; featured: boolean;
+  added: boolean; found: string; ask: boolean; command: string; own: string[];
+  runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
+  page: boolean; signedIn: boolean | null; ready: boolean;
+}
+
+// Where the local model servers answer (talpyDen.localModels)
+export interface LocalAddresses { ollama: string; lmstudio: string; llamacpp: string }
+
+// A model server as the Agents section lists it: yours (talpyDen.modelServers: its id, the sha256 of its address) or
+// a local one found (local: which; no id). key: "stored" once the keyring gave one, "none" for a local one, else what
+// the keyring said (NO_KEY_FOUND, or why it couldn't be read); models: its model ids (null: not asked, or the list
+// failed: problem says why)
+export interface ServerRow {
+  id: string; name: string; url: string; local?: "ollama" | "lmstudio" | "llamacpp"; key: string; models: string[] | null; problem: string;
+}
+
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best
 export type ScoredGame = "run" | "dig";
 export type GameName = "peekaboo" | ScoredGame;
@@ -1507,4 +1553,15 @@ export type HostMessage =
   // login can run there; busy: an act runs (the list comes again once it's done): core/src/accounts.ts)
   | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
       canCheck: boolean; busy: boolean; problem?: string }
+  // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
+  // registry's others by name), still checked there (checking), an act under way (busy: its agent's id), the registry
+  // snapshot's version and date, what the last act came to (said), why the search failed (problem):
+  // core/src/agents/agentsPage.ts)
+  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; checking: boolean; busy: string | null;
+      registry: { version: string; date: string }; said?: string; problem?: string }
+  // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
+  // can be reached; checking: their models are asked for; busy: an edit runs; kept: entries of the setting that aren't
+  // servers, kept as they are; said: what the last edit came to)
+  | { type: "agentServers"; servers: ServerRow[]; local: ServerRow[]; addresses: LocalAddresses; keyring: boolean; checking: boolean;
+      busy: boolean; kept: number; said?: string }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

@@ -1,0 +1,81 @@
+// The app's settings page's Agents section (webview/util/agentsPage.ts, which components/AgentsPage.tsx draws): an
+// agent's lines and buttons, the Install command… dialog's words and command, your own command typed a word a line,
+// and the model servers' lines. Pure: no page.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { AgentRow, ServerRow } from "../../core/src/shared/types";
+import {
+  agentButtons, agentLines, agentsMatch, commandWords, installButtons, installDialog, keptNote, machines, registryLine, serverLines, trustDialog,
+} from "../webview/util/agentsPage";
+
+const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
+  id, name: id, icon: null, version: "1.0.0", license: "MIT", description: "", featured: true, added: false, found: "", ask: false, command: "", own: [],
+  runner: null, page: false, signedIn: null, ready: false, ...more,
+});
+const GEMINI = agent("gemini", {
+  name: "Gemini CLI", version: "0.73.0", license: "Apache-2.0",
+  runner: { kind: "npx", shown: "npx -y @google/gemini-cli@0.73.0 --acp", allowed: false, found: true },
+});
+const GOOSE = agent("goose", { name: "goose", version: "1.63.0", page: true });
+const ids = (r: AgentRow, host: string | null = null) => agentButtons(r, host, false).map((b) => b.label);
+
+test("Install command… for an npx agent not installed: the exact line it runs, and a button that allows it", () => {
+  assert.deepEqual(installButtons(GEMINI), ["install"]);
+  assert.deepEqual(installDialog(GEMINI), {
+    title: "Install command for Gemini CLI",
+    text: "Talpy Den can run Gemini CLI with npx when you start a chat with it. npx downloads version 0.73.0 from the npm registry the first time.",
+    command: "npx -y @google/gemini-cli@0.73.0 --acp",
+    button: "Run it with npx when I start a chat",
+    allowed: false,
+  });
+  const allowed = { ...GEMINI, runner: { ...GEMINI.runner!, allowed: true } };
+  assert.equal(installDialog(allowed)?.button, "Don't run it with npx");
+  assert.deepEqual(agentLines(allowed, null, false).where, "Runs with npx");
+  assert.deepEqual(agentLines({ ...allowed, runner: { ...allowed.runner!, found: false } }, "lab", false).where, "Runs with npx, which isn't found on lab");
+});
+
+test("an agent with a binary alone offers its install page only", () => {
+  assert.deepEqual(installButtons(GOOSE), ["page"]);
+  assert.equal(installDialog(GOOSE), null);
+  assert.deepEqual(ids(GOOSE), ["Add", "Install page", "Command…"]);
+  assert.deepEqual(ids(GOOSE, "lab"), ["Add", "Install page"], "your own command: this computer's alone");
+});
+
+test("an agent's lines and buttons: where it is found, signed in or not; Allow… for a command that may be another program", () => {
+  const found = { ...GEMINI, found: "/home/me/.local/bin/gemini", ready: true, added: true, signedIn: false };
+  assert.deepEqual(agentLines(found, null, false), { title: "Gemini CLI", about: "0.73.0 · Apache-2.0", where: "/home/me/.local/bin/gemini", signIn: "Not signed in" });
+  assert.deepEqual(ids(found), ["Remove", "Sign in…", "Command…"], "installed: no install command");
+  const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true };
+  assert.deepEqual(ids(generic), ["Add", "Allow…", "Command…"]);
+  assert.deepEqual(trustDialog(generic).command, "/usr/bin/goose");
+  assert.equal(agentLines(GOOSE, null, true).where, "Checking…");
+  assert.equal(agentLines(GOOSE, null, false).where, "Not installed");
+  assert.equal(agentLines({ ...GOOSE, command: "/opt/goose acp", ready: true }, null, false).where, "Your command: /opt/goose acp");
+  assert.ok(agentButtons(found, null, true).every((b) => !b.enabled), "all off while an act runs");
+});
+
+test("your own command, a word a line: the program first, never an option", () => {
+  assert.deepEqual(commandWords("/opt/gemini/bin/gemini\n--acp\n\n"), { argv: ["/opt/gemini/bin/gemini", "--acp"], problem: "" });
+  assert.deepEqual(commandWords("  \n"), { argv: [], problem: "" });
+  assert.equal(commandWords("--acp\ngemini").problem, "The first line is the program, not an option.");
+  assert.equal(commandWords("\ngemini").problem, "Put the program on the first line.");
+  assert.deepEqual(commandWords("gemini\na b; rm -rf ~").argv, ["gemini", "a b; rm -rf ~"], "a word as it is: no shell");
+});
+
+test("model servers: a key said as the keyring said it, never the key; models listed; entries written by hand kept", () => {
+  const s: ServerRow = { id: "a".repeat(64), name: "Work", url: "https://models.example.com/v1", key: "stored", models: ["a", "b"], problem: "" };
+  assert.deepEqual(serverLines(s, false), { title: "Work", url: "https://models.example.com/v1", key: "Key: stored in the keyring", models: "2 models: a, b", problem: "" });
+  const locked = { ...s, key: "No key found in the keyring (it may be locked).", models: null, problem: "Work answered HTTP 401." };
+  assert.deepEqual([serverLines(locked, false).key, serverLines(locked, false).problem], ["No key found in the keyring (it may be locked).", "Work answered HTTP 401."]);
+  assert.equal(keptNote(0), "");
+  assert.equal(keptNote(2), "2 entries of the setting aren't model servers (written by hand). They're kept as they are.");
+});
+
+test("the section's other words: the machines offered, the registry, a search that finds it", () => {
+  assert.deepEqual(machines({}, null), [{ host: null, label: "This computer", container: false }]);
+  assert.equal(registryLine({ version: "1.0.0", date: "2026-12-14" }), "From the ACP registry, version 1.0.0 (2026-12-14).");
+  assert.equal(agentsMatch("gemini"), true);
+  assert.equal(agentsMatch("ollama key"), true);
+  assert.equal(agentsMatch("font"), false);
+});

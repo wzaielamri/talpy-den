@@ -8,16 +8,21 @@
 // ?wait=1: no answer (the rows as they wait). The Accounts section (core/src/accounts.ts page) is answered as the session
 // would, with the demo's accounts: this computer's personal (the default, a chat running) and work (its claude-work
 // command made), and the SSH host build-server's team (the default) and old (logged out, hidden); an act is told running,
-// then done (?acting=1: it stays running). What the page posts is kept in window.hostPosts.
+// then done (?acting=1: it stays running). The Agents section (core/src/agents/agentsPage.ts) is answered with made-up
+// agents (Gemini CLI found and signed in, goose found by a name other programs use too, Codex and Copilot not
+// installed, OpenCode on build-server) and model servers (one with a key stored, one the keyring gave none for,
+// Ollama found here). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
 import { SETTINGS } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
-import type { AccountInfo, HostMessage } from "../../core/src/shared/types";
+import type { AccountInfo, AgentRow, HostMessage, ServerRow } from "../../core/src/shared/types";
 
 type AccountsTold = Extract<HostMessage, { type: "accountsPage" }>;
+type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
+type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
 
 const params = new URLSearchParams(location.search);
 const send = (m: AppHostMessage | HostMessage) => window.postMessage(m, "*");
@@ -62,6 +67,40 @@ const accountsAnswer = (host: string | null, busy: boolean): AccountsTold => ({
   type: "accountsPage", host, on: machines, accounts: accountsOn[host ?? ""] ?? null, linked: true, canDefault: true, canCheck: true, busy,
 });
 
+// (the Agents section's answers, as agentsPage.ts gives them: made-up agents and servers)
+const ICON = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#4b8bf5"/></svg>')}`;
+const agentRow = (id: string, name: string, more: Partial<AgentRow>): AgentRow => ({
+  id, name, icon: ICON, version: "1.0.0", license: "Apache-2.0", description: "", featured: true, added: false, found: "", ask: false, command: "",
+  own: [], runner: null, page: false, signedIn: null, ready: false, ...more,
+});
+const npx = (pkg: string, allowed = false) => ({ kind: "npx" as const, shown: `npx -y ${pkg} --acp`, allowed, found: true });
+const agentsOn = (host: string | null): AgentRow[] => [
+  agentRow("gemini", "Gemini CLI", { version: "0.73.0", description: "Google's open-source coding agent.", runner: npx("@google/gemini-cli@0.73.0"),
+    ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, added: true, signedIn: true }) }),
+  agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0") }),
+  agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", page: true,
+    ...(host ? { found: "/home/alice/.opencode/bin/opencode", ready: true, added: true } : {}) }),
+  agentRow("goose", "goose", { version: "1.63.0", page: true, ...(host ? {} : { found: "/usr/bin/goose", ask: true, ready: true }) }),
+  agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4") }),
+  agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
+  agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
+];
+const agentsAnswer = (host: string | null, busy: string | null): AgentsTold => ({
+  type: "agentsPage", host, on: machines, agents: agentsOn(host), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" },
+});
+const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
+  id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,
+});
+const serversAnswer = (busy: boolean): ServersTold => ({
+  type: "agentServers", keyring: true, checking: false, busy, kept: 0,
+  servers: [
+    server("Work models", "https://models.example.com/v1", { models: ["coder-large", "coder-small", "embed-1"] }),
+    server("Lab box", "https://lab.example.org/v1", { key: "No key found in the keyring (it may be locked).", models: null, problem: "Lab box answered HTTP 401." }),
+  ],
+  local: [{ id: "", name: "Ollama", url: "http://127.0.0.1:11434/v1", local: "ollama", key: "none", models: ["llama3.2", "qwen2.5-coder"], problem: "" }],
+  addresses: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" },
+});
+
 const posts = (window as unknown as { hostPosts: unknown[] }).hostPosts;
 posts.push = (...ms: unknown[]) => {
   for (const m of ms) {
@@ -75,6 +114,21 @@ posts.push = (...ms: unknown[]) => {
       else {
         setTimeout(() => send(accountsAnswer(host, true)), 20);
         if (params.get("acting") !== "1") setTimeout(() => send(accountsAnswer(host, false)), 400);
+      }
+    }
+    if (ask.type === "agentsPage") {
+      const host = ask.host ?? null;
+      if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(agentsAnswer(host, null)), 20);
+      else {
+        setTimeout(() => send(agentsAnswer(host, (m as { agent: string }).agent)), 20);
+        setTimeout(() => send(agentsAnswer(host, null)), 400);
+      }
+    }
+    if (ask.type === "agentServers") {
+      if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(serversAnswer(false)), 20);
+      else {
+        setTimeout(() => send(serversAnswer(true)), 20);
+        setTimeout(() => send(serversAnswer(false)), 400);
       }
     }
   }

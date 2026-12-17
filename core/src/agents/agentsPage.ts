@@ -1,0 +1,537 @@
+// The app's Settings → Agents (DashboardPages, the app's session only), loaded as the section first asks: a core
+// whose page never shows it loads none of this (nor the registry it reads).
+// - The agents, on this computer or a host or container shown ("On:"): the registry's, the featured first. What the
+//   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
+//   answer 10 minutes; Refresh forgets it), each row filled in when it answers. Never on a timer, never at startup.
+// - Each agent's acts: Add or Remove it from New chat (talpyDen.agents: none set, the featured ones that can start on
+//   a machine are offered there, so the first Add or Remove writes those, with the change); Sign in… (its ways, its
+//   process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
+//   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
+//   command found, which may be another program (the path the core found, never one the page names); its install
+//   page (the registry's website, else its repository, https:// alone); your own command (this computer's,
+//   talpyDen.agentCommands: an argv, no shell).
+// - Your model servers (talpyDen.modelServers) and the local ones found at their addresses (talpyDen.localModels),
+//   with their models, asked for as the section loads and on Refresh. A server's key is kept in the desktop keyring
+//   (keyring.ts) and never leaves the core: the page is told "stored", or what the keyring said (NO_KEY_FOUND, never
+//   that none is stored). Entries of the setting that aren't servers (written by hand) are kept as they are.
+// Every message from the page is checked first (agentsAsk, serversAsk): ids, hosts, sizes, argv; one that isn't one
+// does nothing.
+
+import { join } from "node:path";
+import { acpId, type AcpAgentId } from "../agents";
+import { problemWith, specOf } from "../app/schema";
+import type { HostServices } from "../host";
+import { AGENT_KEY, settingsOf } from "../settings";
+import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
+import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, ServerRow, ViewState, WebviewMessage } from "../shared/types";
+import { Consent, CONSENT_FILE } from "./acp/consent";
+import { askFirst, findAgents, forgetFound, foundKept, launchOf, runnersKept, type Found } from "./acp/find";
+import type { AcpHost } from "./acp/host";
+import { NO_KEY_FOUND, type Keyring } from "./acp/keyring";
+import { machineOf, type Machine } from "./acp/machine";
+import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
+import { checkUrl, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
+
+export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
+export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
+export type ServersAsk = Extract<WebviewMessage, { type: "agentServers" }>;
+export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
+
+const ACTS: readonly AgentAct[] = ["add", "remove", "signIn", "allow", "revoke", "trust", "installPage"];
+const HOST_MAX = 512; // (a host's or a container's id, at most)
+const ARGS_MAX = 64; // (your own command's words, at most)
+const ARG_MAX = 4096; // (each word's characters, at most)
+const NAME_MAX = 120; // (a server's name)
+const URL_MAX = 2048; // (an address)
+const KEY_MAX = 8192; // (a key)
+const SERVER_ID = /^[0-9a-f]{64}$/;
+const ICON = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/;
+const ICON_MAX = 64 * 1024;
+const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
+
+// What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
+// (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
+// (agents: made for a sign-in; agentsIfMade: read, never made), an agent's sign-in run as New chat's runs it
+// (signIn), the desktop keyring and the model servers' fetch, and how a machine is searched (find: a test's own)
+export interface AgentsPagePorts {
+  host: HostServices;
+  state(): Pick<ViewState, "hosts">;
+  backendJson(argv: string[], timeoutMs: number): Promise<unknown>;
+  env(): Readonly<NodeJS.ProcessEnv>;
+  stateDir(): string;
+  agents(): AcpHost | undefined;
+  agentsIfMade(): AcpHost | undefined;
+  signIn(agent: AcpAgentId, methodId: string, host?: string): Promise<unknown>;
+  keyring(): Keyring;
+  fetchJson(): FetchJson;
+  find?: typeof findAgents;
+  runners?(m: Machine): ReadonlySet<string> | undefined; // (the package runners found there: find.ts runnersKept, unless a test's own)
+}
+
+/** A page's agentsPage, as one the core takes (a machine: null, or a host's id; a registry agent's id; your own command
+ * as an argv of text: its program not an option; one per line, so no line break in a word), else null */
+export function agentsAsk(m: unknown): AgentsAsk | null {
+  if (!m || typeof m !== "object") return null;
+  const r = m as Record<string, unknown>;
+  if (r.type !== "agentsPage") return null;
+  const host = r.host === null ? null : typeof r.host === "string" && r.host && r.host.length <= HOST_MAX ? r.host : undefined;
+  if (host === undefined) return null;
+  if (r.act === "load" || r.act === "refresh") return { type: "agentsPage", act: r.act, host };
+  const agent = typeof r.agent === "string" && AGENT_KEY.test(r.agent) && registryAgent(r.agent) ? r.agent : null;
+  if (!agent) return null;
+  if (r.act === "command") {
+    const argv = argvOf(r.argv);
+    return host === null && argv ? { type: "agentsPage", act: "command", host: null, agent, argv } : null;
+  }
+  return ACTS.includes(r.act as AgentAct) ? { type: "agentsPage", act: r.act as AgentAct, host, agent } : null;
+}
+
+/** A page's agentServers, as one the core takes (text no longer than a name, an address or a key is; a server's id;
+ * the three local addresses), else null */
+export function serversAsk(m: unknown): ServersAsk | null {
+  if (!m || typeof m !== "object") return null;
+  const r = m as Record<string, unknown>;
+  if (r.type !== "agentServers") return null;
+  const text = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
+  const id = typeof r.id === "string" && SERVER_ID.test(r.id) ? r.id : null;
+  switch (r.act) {
+    case "load":
+    case "refresh":
+      return { type: "agentServers", act: r.act };
+    case "add":
+      return text(r.name, NAME_MAX) && text(r.url, URL_MAX) && text(r.key, KEY_MAX)
+        ? { type: "agentServers", act: "add", name: r.name as string, url: r.url as string, key: r.key as string } : null;
+    case "edit":
+      return id && text(r.name, NAME_MAX) && text(r.url, URL_MAX) && (r.key === null || text(r.key, KEY_MAX))
+        ? { type: "agentServers", act: "edit", id, name: r.name as string, url: r.url as string, key: r.key as string | null } : null;
+    case "remove":
+      return id ? { type: "agentServers", act: "remove", id } : null;
+    case "local": {
+      const l = r.local && typeof r.local === "object" && !Array.isArray(r.local) ? (r.local as Record<string, unknown>) : null;
+      if (!l || Object.keys(l).some((k) => !(LOCAL_KINDS as string[]).includes(k)) || !LOCAL_KINDS.every((k) => text(l[k], URL_MAX))) return null;
+      return { type: "agentServers", act: "local", local: { ollama: l.ollama as string, lmstudio: l.lmstudio as string, llamacpp: l.llamacpp as string } };
+    }
+  }
+  return null;
+}
+
+// Your own command as the page sends it: words of text, the program first (not blank, not an option), or none
+function argvOf(v: unknown): string[] | null {
+  if (!Array.isArray(v) || v.length > ARGS_MAX) return null;
+  if (!v.every((w) => typeof w === "string" && w.length <= ARG_MAX && !/[\0\r\n]/.test(w))) return null;
+  if (v.length && (!v[0].trim() || v[0].startsWith("-"))) return null;
+  return [...(v as string[])];
+}
+
+/** An agent's install page: the registry's website, else its repository, when it's an https:// address */
+export function installPageOf(a: RegistryAgent): string | null {
+  for (const url of [a.website, a.repository]) {
+    if (!url) continue;
+    try {
+      if (new URL(url).protocol === "https:") return url;
+    } catch {
+      // (not an address)
+    }
+  }
+  return null;
+}
+
+export class AgentsPage {
+  private readonly searching = new Map<string, Promise<void>>(); // (machine -> its search running)
+  private readonly found = new Map<string, Found[]>(); // (machine -> what its last search found)
+  private readonly problems = new Map<string, string>(); // (machine -> why its last search failed)
+  private readonly acting = new Map<string, string>(); // (machine -> the agent an act runs on)
+  private servers: ServerRow[] = [];
+  private local: ServerRow[] = [];
+  private kept = 0;
+  private keyringThere = true;
+  private reading?: Promise<void>;
+  private editing = false;
+
+  constructor(private readonly p: AgentsPagePorts) {}
+
+  /** A page's message for the section, answered to that page (tell); any other does nothing */
+  async hear(m: unknown, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
+    const a = agentsAsk(m);
+    if (a) return this.agentsPage(a, tell);
+    const s = serversAsk(m);
+    if (s) return this.serversPage(s, tell);
+  }
+
+  // ---------------------------------------------------------------- the agents
+
+  private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold) => void): Promise<void> {
+    const machine = ask.host ?? "";
+    const answer = (said?: string): AgentsTold => {
+      const problem = this.problems.get(machine);
+      return {
+        type: "agentsPage", host: ask.host, on: this.on(), agents: this.rowsOn(machine), checking: this.searching.has(machine),
+        busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
+        ...(said ? { said } : {}), ...(problem ? { problem } : {}),
+      };
+    };
+    if (ask.host !== null && !this.on().some((o) => o.host === ask.host)) {
+      return tell({ ...answer(), agents: [], checking: false, problem: `${hostLabel(ask.host)} isn't one of the hosts shown now.` });
+    }
+    if (ask.act === "load" || ask.act === "refresh") {
+      if (ask.act === "refresh" && !this.searching.has(machine)) {
+        forgetFound(machineOf(machine));
+        this.found.delete(machine);
+      }
+      const search = this.search(machine);
+      tell(answer());
+      await search;
+      return tell(answer());
+    }
+    const act = ask as Exclude<AgentsAsk, { act: "load" | "refresh" }>;
+    if (this.acting.has(machine)) return; // (one act at a time on a machine: the page's buttons are off meanwhile)
+    this.acting.set(machine, act.agent);
+    let said = "";
+    try {
+      tell(answer());
+      said = await this.act(act, machine);
+    } catch (e) {
+      said = e instanceof Error ? e.message : String(e);
+    } finally {
+      this.acting.delete(machine);
+    }
+    tell(answer(said));
+  }
+
+  // The machines "On:" offers: this computer, then each host and container shown that answered
+  private on(): AccountsOn[] {
+    return [
+      { host: null, label: "This computer", container: false },
+      ...this.p.state().hosts.filter((h) => h.result && !h.error).map((h) => ({ host: h.name, label: hostLabel(h.name), container: !!containerOf(h.name) })),
+    ];
+  }
+
+  // A machine searched for every agent of the registry (one search; one running is shared)
+  private search(machine: string): Promise<void> {
+    const running = this.searching.get(machine);
+    if (running) return running;
+    const find = this.p.find ?? findAgents;
+    const done = find(machineOf(machine), registryAgents(), { env: this.p.env(), backendJson: (argv, ms) => this.p.backendJson(argv, ms) })
+      .then((found) => {
+        this.found.set(machine, found);
+        this.problems.delete(machine);
+      }, (e: unknown) => {
+        const why = shortLine(e instanceof Error ? e.message : String(e), 300);
+        this.problems.set(machine, `Couldn't check ${machine ? hostLabel(machine) : "this computer"}${why ? `: ${why}` : "."}`);
+      })
+      .finally(() => this.searching.delete(machine));
+    this.searching.set(machine, done);
+    return done;
+  }
+
+  // Each agent of the registry as the section lists it on the machine, from what was last found there
+  private rowsOn(machine: string): AgentRow[] {
+    const m = machineOf(machine);
+    const all = registryAgents();
+    const found = this.foundOn(machine);
+    const settings = settingsOf(this.p.host);
+    const added = settings.agents();
+    const custom = machine ? {} : settings.agentCommands();
+    const consent = this.consent();
+    const runners = (this.p.runners ?? runnersKept)(m);
+    const acp = this.p.agentsIfMade();
+    return all.map((a) => {
+      const f = found.find((x) => x.agentId === a.id);
+      const own = Object.hasOwn(custom, a.id) ? launchOf(a, undefined, custom[a.id]) : null;
+      const pkg = packageLaunches(a)[0] ?? null;
+      const allowed = !!pkg && consent.allowed(a.id, a.version, pkg.kind, Object.keys(pkg.env));
+      const runnerFound = !!pkg && !!runners?.has(pkg.kind);
+      const featured = FEATURED.includes(a.id);
+      const ready = !!own || !!f || (allowed && runnerFound);
+      return {
+        id: a.id, name: shortLine(a.name, 80) || a.id, icon: iconOf(a.icon), version: shortLine(a.version, 40), license: shortLine(a.license, 60),
+        description: shortLine(a.description, 300), featured,
+        added: added.length ? added.includes(a.id) : featured && ready,
+        found: f ? showControls(f.path) : "",
+        ask: !!f && askFirst(f.path) && !consent.commandAllowed(a.id, f.path),
+        command: own ? showControls(own.shown) : "",
+        own: own && !own.argv.some((w) => /[\r\n]/.test(w)) ? [...own.argv] : [],
+        runner: pkg ? { kind: pkg.kind as "npx" | "uvx", shown: pkg.shown, allowed, found: runnerFound } : null,
+        page: !pkg && !!installPageOf(a),
+        signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
+        ready,
+      };
+    });
+  }
+
+  // An act on an agent there: what it came to, in a sentence ("" for nothing to say)
+  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" }>, machine: string): Promise<string> {
+    const a = registryAgent(ask.agent)!;
+    const name = shortLine(a.name, 80) || a.id;
+    const where = machine ? hostWhere(machine) : "on this computer";
+    switch (ask.act) {
+      case "add":
+      case "remove":
+        return this.offered(a.id, ask.act === "add", machine);
+      case "allow": {
+        const pkg = packageLaunches(a)[0];
+        if (!pkg) return `${name} has no npx or uvx command.`;
+        this.consent().allow(a.id, a.version, pkg.kind, Object.keys(pkg.env));
+        return "";
+      }
+      case "revoke":
+        this.consent().revoke(a.id);
+        return "";
+      case "trust": {
+        const f = this.foundOf(a, machine);
+        if (!f) return `${name} isn't installed ${where}.`;
+        this.consent().allowCommand(a.id, f.path);
+        return "";
+      }
+      case "installPage": {
+        const url = installPageOf(a);
+        if (!url) return `${name} has no install page.`;
+        return (await this.p.host.openExternal(url)) ? "" : "Couldn't open the install page.";
+      }
+      case "signIn":
+        return this.signIn(a, name, machine, where);
+      case "command":
+        return this.command(a.id, ask.argv);
+    }
+  }
+
+  // talpyDen.agents with the agent added or removed: none set yet, the agents offered now (the featured ones that can
+  // start here) with the change. None left: back to that default, and said
+  private async offered(id: string, add: boolean, machine: string): Promise<string> {
+    const list = settingsOf(this.p.host).agents();
+    const base = list.length ? list : this.rowsOn(machine).filter((r) => r.added).map((r) => r.id);
+    const next = [...new Set(add ? [...base, id] : base.filter((x) => x !== id))];
+    await this.write("agents", next);
+    return next.length ? "" : "New chat offers the featured agents found on each machine again.";
+  }
+
+  private async signIn(a: RegistryAgent, name: string, machine: string, where: string): Promise<string> {
+    const launch = this.launchOn(a, machine);
+    if (!launch) return `${name} isn't installed ${where}.`;
+    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consent().commandAllowed(a.id, launch.argv[0] ?? "")) {
+      return `Allow ${name}'s command first.`;
+    }
+    const acp = this.p.agents();
+    if (!acp) return "The agents aren't available in this window.";
+    const r = await acp.signInWays(machineOf(machine), acpId(a.id), launch);
+    if (!r.ok) return shortLine(r.message, 400); // (it may hold the agent's own words: one line, its hidden characters left out)
+    if (!r.ways.length) return `${name} offers no way to sign in ${where}.`;
+    const way = r.ways.length === 1 ? r.ways[0] : (await this.p.host.pick(r.ways.map((w) => ({ label: w.label, way: w })), {
+      title: `Sign in to ${name}${machine ? ` ${where}` : ""}`, placeHolder: "How to sign in",
+    }))?.way;
+    if (way) await this.p.signIn(acpId(a.id), way.methodId, machine || undefined);
+    return "";
+  }
+
+  // How the agent starts there now: your own command (this computer's), its own command found, else its npx or uvx
+  // launch once allowed and that runner is found
+  private launchOn(a: RegistryAgent, machine: string): Launch | null {
+    const custom = machine ? undefined : settingsOf(this.p.host).agentCommands()[a.id];
+    const f = this.foundOf(a, machine);
+    if (custom || f) return launchOf(a, f, custom);
+    const pkg = packageLaunches(a)[0];
+    const ok = pkg && this.consent().allowed(a.id, a.version, pkg.kind, Object.keys(pkg.env)) && (this.p.runners ?? runnersKept)(machineOf(machine))?.has(pkg.kind);
+    return ok ? pkg : null;
+  }
+
+  // What the last search on the machine found (this section's, else one New chat ran: find.ts foundKept)
+  private foundOn(machine: string): Found[] {
+    return this.found.get(machine) ?? foundKept(machineOf(machine), registryAgents()) ?? [];
+  }
+
+  private foundOf(a: RegistryAgent, machine: string): Found | undefined {
+    return this.foundOn(machine).find((f) => f.agentId === a.id);
+  }
+
+  // talpyDen.agentCommands with the agent's command set ([]: taken out), the setting's other entries as they are
+  private async command(id: string, argv: string[]): Promise<string> {
+    const raw = this.p.host.settings.inspect("agentCommands")?.global;
+    const next: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+    if (argv.length) next[id] = argv;
+    else delete next[id];
+    await this.write("agentCommands", next);
+    return "";
+  }
+
+  private consent(): Consent {
+    return new Consent(join(this.p.stateDir(), CONSENT_FILE));
+  }
+
+  // A setting written as the app's Settings writes one: checked first (schema.ts problemWith), set back to its default
+  // unset
+  private async write(key: string, value: unknown): Promise<void> {
+    const spec = specOf(key)!;
+    const problem = problemWith(spec, value);
+    if (problem) throw new Error(`Couldn't save: ${problem}.`);
+    await this.p.host.settings.update(key, JSON.stringify(value) === JSON.stringify(spec.default) ? undefined : value);
+  }
+
+  // ---------------------------------------------------------------- the model servers
+
+  private async serversPage(ask: ServersAsk, tell: (told: ServersTold) => void): Promise<void> {
+    const answer = (said?: string): ServersTold => ({
+      type: "agentServers", servers: this.servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
+      checking: !!this.reading, busy: this.editing, kept: this.kept, ...(said ? { said } : {}),
+    });
+    if (ask.act === "load" || ask.act === "refresh") {
+      const reading = this.read();
+      tell(answer());
+      await reading;
+      return tell(answer());
+    }
+    if (this.editing) return;
+    this.editing = true;
+    let said = "";
+    try {
+      tell(answer());
+      said = await this.edit(ask as Exclude<ServersAsk, { act: "load" | "refresh" }>);
+    } catch (e) {
+      said = e instanceof Error ? e.message : String(e);
+    } finally {
+      this.editing = false;
+    }
+    const reading = this.read();
+    tell(answer(said));
+    await reading;
+    tell(answer(said));
+  }
+
+  // Your servers (their keys looked up, their models asked for) and the local ones found, all at once (one read
+  // running is shared)
+  private read(): Promise<void> {
+    if (this.reading) return this.reading;
+    const reading = (async () => {
+      const settings = settingsOf(this.p.host);
+      const mine = settings.modelServers();
+      const raw = this.p.host.settings.inspect("modelServers")?.global;
+      this.kept = Array.isArray(raw) ? Math.max(0, raw.length - mine.length) : 0;
+      // (each as it was, while it's asked)
+      const was = new Map(this.servers.map((x) => [x.id, x]));
+      this.servers = mine.map((s) => this.shown(s, was.get(s.id)?.key ?? "", was.get(s.id)?.models ?? null, was.get(s.id)?.problem ?? ""));
+      const keyring = this.p.keyring();
+      const fetchJson = this.p.fetchJson();
+      this.keyringThere = await keyring.available().catch(() => false);
+      const locals = findLocalServers(settings.localModels(), fetchJson).catch(() => []);
+      // (the keys one after the other: a locked keyring asks to be unlocked once, not once for each)
+      const keys: { key: string | null; said: string }[] = [];
+      for (const s of mine) {
+        if (!this.keyringThere) {
+          keys.push({ key: null, said: "The desktop keyring can't be reached." });
+          continue;
+        }
+        try {
+          const key = await keyring.lookup(s.id);
+          keys.push({ key, said: key ? "stored" : NO_KEY_FOUND });
+        } catch (e) {
+          keys.push({ key: null, said: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      const servers = await Promise.all(mine.map(async (s, i) => {
+        const list = await listModels(s, keys[i].key, fetchJson);
+        return this.shown(s, keys[i].said, list.ok ? list.models : null, list.ok ? "" : list.message);
+      }));
+      const local = await locals;
+      this.servers = servers;
+      this.local = local.map((s) => this.shown(s, "none", s.models, ""));
+    })().finally(() => {
+      if (this.reading === reading) this.reading = undefined;
+    });
+    this.reading = reading;
+    return reading;
+  }
+
+  private shown(s: ModelServer, key: string, models: string[] | null, problem: string): ServerRow {
+    return {
+      id: s.local ? "" : s.id, name: shortLine(s.name, NAME_MAX) || s.url, url: showControls(s.url), ...(s.local ? { local: s.local } : {}),
+      key, models: models?.map((m) => shortLine(m, 256)) ?? null, problem: shortLine(problem, 300),
+    };
+  }
+
+  // An edit of your servers (or of where the local ones answer): what it came to, in a sentence
+  private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string> {
+    const keyring = this.p.keyring();
+    if (ask.act === "local") return this.localAddresses(ask.local);
+    const mine = settingsOf(this.p.host).modelServers();
+    if (ask.act === "remove") {
+      const s = mine.find((x) => x.id === ask.id);
+      if (!s) return "That server isn't listed any more.";
+      let removed: boolean;
+      try {
+        removed = await keyring.clear(s.id);
+      } catch (e) {
+        return `${e instanceof Error ? e.message : String(e)} ${s.name} is kept.`;
+      }
+      await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
+      return removed ? "" : `${s.name} is removed. ${NO_KEY_FOUND}`;
+    }
+    const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
+    const checked = checkUrl(ask.url);
+    if (!checked.ok) return checked.message;
+    const id = serverId(checked.url);
+    const label = name || new URL(checked.url).host;
+    if (ask.act === "add") {
+      if (mine.some((x) => x.id === id)) return "That server is listed already.";
+      if (ask.key) await keyring.store(id, label, ask.key);
+      try {
+        await this.writeServers((items) => [...items, { name: label, url: checked.url }]);
+      } catch (e) {
+        if (ask.key) await keyring.clear(id).catch(() => false);
+        throw e;
+      }
+      return "";
+    }
+    const was = mine.find((x) => x.id === ask.id);
+    if (!was) return "That server isn't listed any more.";
+    if (id !== was.id && mine.some((x) => x.id === id)) return "That address is listed already.";
+    let note = "";
+    if (ask.key) {
+      await keyring.store(id, label, ask.key);
+      if (id !== was.id) await keyring.clear(was.id).catch(() => false);
+    } else if (ask.key === "") {
+      if (!(await keyring.clear(was.id))) note = NO_KEY_FOUND;
+    } else if (id !== was.id) {
+      // (its key moves with its address)
+      const key = await keyring.lookup(was.id);
+      if (key) {
+        await keyring.store(id, label, key);
+        await keyring.clear(was.id);
+      } else note = `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}`;
+    }
+    await this.writeServers((items) => items.map((item) => (itemId(item) === was.id ? { name: label, url: checked.url } : item)));
+    return note;
+  }
+
+  // talpyDen.modelServers changed (change): its entries as the settings file has them, those that aren't servers kept
+  // as they are (written by hand: the settings file gives the servers alone, so they're never shown, never dropped);
+  // the servers checked (schema.ts problemWith) before it's written
+  private async writeServers(change: (items: unknown[]) => unknown[]): Promise<void> {
+    const raw = this.p.host.settings.inspect("modelServers")?.global;
+    const next = change(Array.isArray(raw) ? raw : []);
+    const problem = problemWith(specOf("modelServers")!, next.filter((item) => itemId(item) !== ""));
+    if (problem) throw new Error(`Couldn't save: ${problem}.`);
+    await this.p.host.settings.update("modelServers", next.length ? next : undefined);
+  }
+
+  // talpyDen.localModels: each an address on this computer
+  private async localAddresses(local: LocalAddresses): Promise<string> {
+    const next = {} as LocalAddresses;
+    for (const k of LOCAL_KINDS) {
+      const url = local[k].trim();
+      const checked = checkUrl(url);
+      if (!checked.ok || !isLoopback(new URL(checked.url).hostname)) return `${LOCAL_NAMES[k]}: enter an address on this computer, such as http://127.0.0.1:11434.`;
+      next[k] = url;
+    }
+    await this.write("localModels", next);
+    return "";
+  }
+}
+
+// A setting's entry's server id (its address as checkUrl keeps it), or "" for one that isn't a server
+function itemId(item: unknown): string {
+  return serversOf([item])[0]?.id ?? "";
+}
+
+// The registry's icon, when it's an SVG data URL of a sensible size (drawn only as an <img>)
+function iconOf(icon: string | null): string | null {
+  return icon && icon.length <= ICON_MAX && ICON.test(icon) ? icon : null;
+}

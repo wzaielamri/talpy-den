@@ -13,8 +13,9 @@ import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
 import { isAcp } from "./agents";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
-import { Backend } from "./agents/claudeCode/backend";
+import { Backend, helperEnv } from "./agents/claudeCode/backend";
 import type { AcpChatView, AcpHost } from "./agents/acp/host";
+import type { AgentsPage } from "./agents/agentsPage";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
 import { Dashboard } from "./dashboard";
@@ -225,7 +226,24 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   // (the app's settings page's rows the core fills in: told to every page; its picker of hosts is the session's)
   const rows = new SettingRows(host, backend, (m) => pages.broadcast(m), (call) => session.run(call));
   // (what Open Settings shows; the game bests in the host's state; what the app's settings page asks)
-  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock, { rows, accounts });
+  // (the app's settings page's Agents section: its code, and the registry it reads, loaded as it first asks)
+  let agentsPage: AgentsPage | undefined;
+  const agentsPageOf = (): AgentsPage => {
+    if (agentsPage) return agentsPage;
+    const { AgentsPage: Page } = require("./agents/agentsPage") as typeof import("./agents/agentsPage");
+    const { secretToolKeyring } = require("./agents/acp/keyring") as typeof import("./agents/acp/keyring");
+    const { fetchJsonWith } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
+    const { stateDirOf } = require("./agents/acp/recordsPath") as typeof import("./agents/acp/recordsPath");
+    const env = helperEnv(process.env);
+    return (agentsPage = new Page({
+      host, state: () => dash.state(), backendJson: (argv, ms) => backend.helperJson(argv, ms), env: () => env, stateDir: () => stateDirOf(env),
+      agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
+      signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
+      keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith(),
+    }));
+  };
+  const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock,
+    { rows, accounts, ...(options.agents ? { agents: agentsPageOf } : {}) });
   held.push(pages);
   // The Monday recap: once a week, the last 7 days in a few words; Open the Recap shows the view on its Recap
   // tab (week.py marks the week: the widget and other windows don't show it again)

@@ -19,11 +19,14 @@ const skip = { skip: "skip" in shown ? shown.skip : false };
 let world: World | undefined;
 let app: ElectronApplication;
 let page: Page;
+// (Settings → Agents looks for the model servers on this computer as it comes into view: here at a port nothing
+// answers on, so a test never asks the machine's own Ollama, LM Studio or llama.cpp)
+const QUIET_LOCAL = { localModels: { ollama: "http://127.0.0.1:9", lmstudio: "http://127.0.0.1:9", llamacpp: "http://127.0.0.1:9" } };
 const consoleLines: string[] = [];
 
 before(async () => {
   if ("skip" in shown) return;
-  world = await makeWorld(shown.kind);
+  world = await makeWorld(shown.kind, { settings: QUIET_LOCAL });
   app = await world.launch();
   page = await app.firstWindow();
   page.on("console", (m) => void consoleLines.push(m.text()));
@@ -380,6 +383,14 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await phone.scrollIntoViewIfNeeded();
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(phoneLists().length, 1, "once a show");
+  // the Agents section, before Accounts: the registry's agents, the featured first, asked for as it comes into view
+  // (none installed in this home), and the registry it lists them from
+  const agentsSection = page.locator('.settings-group[data-section="Agents"]');
+  await agentsSection.scrollIntoViewIfNeeded();
+  await agentsSection.locator(".agents-agent").first().waitFor({ timeout: 20000 });
+  assert.deepEqual([await agentsSection.locator(".agents-on .setting-item-label").innerText(),
+    await agentsSection.locator(".agents-agent .setting-item-label").first().innerText()], ["Agents on this computer", "Gemini CLI"]);
+  assert.match(await agentsSection.locator(".agents-registry").innerText(), /^From the ACP registry, version \S+ \(\d{4}-\d\d-\d\d\)\.$/);
   // the Accounts section, last: its list asked for as it comes into view (accounts.py --list --check, through the
   // window's session), and drawn from the core's answer: this home has no account, so the Add form alone, Add and Log
   // In… on once a name with no problem is typed (the world's claude stand-in found)
@@ -475,7 +486,7 @@ test("the settings page lists its sections: a click shows one, the keys go throu
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     const entries = page.locator(".settings-toc-entry");
     assert.deepEqual(await entries.allInnerTexts(),
-      ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App", "Accounts"]);
+      ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App", "Agents", "Accounts"]);
     assert.equal(await marked(), "Appearance");
     // narrow: a strip under the search box, as wide as the page
     assert.ok(await page.evaluate(() => {
@@ -545,7 +556,7 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   assert.equal(fs.readFileSync(settingsJson(), "utf8"), "{", "the file left as it is");
   assert.equal(await box.isChecked(), true, "the default, as it was");
   // fixed: the banner goes (the folder is watched), and the controls are back
-  fs.writeFileSync(settingsJson(), "{}");
+  fs.writeFileSync(settingsJson(), JSON.stringify(QUIET_LOCAL));
   await banner.waitFor({ state: "detached", timeout: 10000 });
   assert.equal(await box.isDisabled(), false);
   await back().click();
@@ -1433,7 +1444,7 @@ describe("Talpy Chat's windows", skip, () => {
     await world?.dispose(); // (the dashboard's tests are done: one app at a time)
     world = undefined;
     // (a click opens its chat in its own window, as these tests have it: the chat area, the default, is area.test.ts's)
-    chatsWorld = await makeWorld(shown.kind, { chats: true, settings: { chatOpensIn: "window" } });
+    chatsWorld = await makeWorld(shown.kind, { chats: true, settings: { chatOpensIn: "window", ...QUIET_LOCAL } });
     chatsApp = await chatsWorld.launch();
     dash = await chatsApp.firstWindow();
   }, { timeout: 120000 });

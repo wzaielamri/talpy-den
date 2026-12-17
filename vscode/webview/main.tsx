@@ -39,6 +39,7 @@ import { gotMoveAsk } from "./components/MoveAsk";
 import { CommandMenu } from "./components/CommandMenu";
 import { dropLog, gotLog, LogPanel, logShown } from "./components/LogPanel";
 import { gotAccountsPage } from "./components/AccountsPage";
+import { gotAgentServers, gotAgentsPage } from "./components/AgentsPage";
 import { gotSettingRow, SettingsPage, settingsShown, settingsTold, themeTold } from "./components/SettingsPage";
 import { TitleBar } from "./components/TitleBar";
 import { followWindow } from "./components/WindowControls";
@@ -322,6 +323,12 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     case "accountsPage": // (the settings page's Accounts section: the session's)
       gotAccountsPage(msg);
+      break;
+    case "agentsPage": // (the settings page's Agents section: the session's)
+      gotAgentsPage(msg);
+      break;
+    case "agentServers":
+      gotAgentServers(msg);
       break;
     case "appLog":
       gotLog(msg);

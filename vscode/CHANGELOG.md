@@ -19,6 +19,8 @@
   Chat. A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 - No Claude Code account needed for an agent's chat: New chat offers the agents found; with none anywhere, it says why.
+- Settings for other coding agents: `talpyDen.agents` (the agents New chat offers), `talpyDen.agentCommands` (your own
+  command for one) and `talpyDen.localModels` (where the model servers on this computer answer).
 - New chat shows the command an agent starts with on each machine, and starts an agent with your own command
   (`talpyDen.agentCommands`) or through npx or uvx once you've allowed it. A command found by a name other programs use
   too, or outside the folders agents are installed in, is asked about once before it starts. While machines are still
