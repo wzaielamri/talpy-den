@@ -935,14 +935,14 @@ NVM_VERSIONS = AGENT_DIRS[-1].split("/*/")[0]
 # there, as on Fedora, or that fails, and an `exec zsh` in it can't take the shell: the PATH stays as it was then),
 # then each of AGENT_DIRS that's there (nvm writes to ~/.bashrc, not ~/.profile), nvm's versions newest first (vX.Y.Z
 # by number, POSIX sort; other names left out): a node or npx by name is the newest one
+AGENT_MORE_PATH = ('for td_dir in' + "".join(' "$HOME"/' + d for d in AGENT_DIRS[:-1]) + '; do '
+                   '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
+                   'for td_v in $(ls -1 "$HOME"/' + NVM_VERSIONS + " 2>/dev/null | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' "
+                   "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do "
+                   'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
+                   'export PATH; ')
 AGENT_PATH = ('td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); '
-              '[ -n "$td_login" ] && PATH=$td_login; '
-              'for td_dir in' + "".join(' "$HOME"/' + d for d in AGENT_DIRS[:-1]) + '; do '
-              '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
-              'for td_v in $(ls -1 "$HOME"/' + NVM_VERSIONS + " 2>/dev/null | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' "
-              "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do "
-              'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
-              'export PATH; ')
+              '[ -n "$td_login" ] && PATH=$td_login; ' + AGENT_MORE_PATH)
 
 
 def agent_which(ident, names):
@@ -979,26 +979,35 @@ def agent_which(ident, names):
     return {"found": found}
 
 
-def agent_vars(names):
-    """What goes after AGENT_PATH for an agent's own keys (the variables its
-    sign-in methods name, names): each as the login sets it in ~/.profile,
-    read in a subshell as AGENT_PATH reads the PATH, and exported; one the
-    profile leaves unset or empty stays as it was. A value is quoted for the
-    eval by sh itself (its ' as '\\'') and printed by its own printf: never
-    on a command line, here or there."""
+def agent_login(names=()):
+    """AGENT_PATH, and with names (the variables an agent's sign-in methods
+    name: its own keys) those too, from the same one reading of ~/.profile
+    in a subshell: each as the login sets it there, exported; one it leaves
+    unset or empty stays as it was. A value is quoted for the eval by sh
+    itself (its ' as '\\'') and printed by its own printf: never on a
+    command line, here or there. A name that isn't one: ValueError."""
+    names = list(dict.fromkeys(names))
+    odd = [n for n in names if not isinstance(n, str) or not AGENT_VAR.fullmatch(n)]
+    if odd:
+        raise ValueError(f"not a variable's name: {odd[0]!r}")
+    if len(names) > AGENT_VARS_MAX:
+        raise ValueError(f"more than {AGENT_VARS_MAX} variables")
     if not names:
-        return ""
-    return ('td_vars=$(. ~/.profile >/dev/null 2>&1 </dev/null; for td_n in ' + " ".join(names) + '; do '
+        return AGENT_PATH
+    read = ["PATH"] + [n for n in names if n != "PATH"]
+    return ('td_vars=$(. ~/.profile >/dev/null 2>&1 </dev/null; for td_n in ' + " ".join(read) + '; do '
             r'eval "td_v=\${$td_n-}"; [ -n "$td_v" ] || continue; td_q=; while :; do case $td_v in '
-            r'''*"'"*) td_q=$td_q${td_v%%"'"*}"'\\''"; td_v=${td_v#*"'"};; *) td_q=$td_q$td_v; break;; esac; done; '''
-            r'''printf "%s='%s' " "$td_n" "$td_q"; done); [ -n "$td_vars" ] && eval "export $td_vars"; ''')
+            r"""*"'"*) td_q=$td_q${td_v%%"'"*}"'\\''"; td_v=${td_v#*"'"};; *) td_q=$td_q$td_v; break;; esac; done; """
+            r"""printf "%s='%s' " "$td_n" "$td_q"; done); [ -n "$td_vars" ] && eval "export $td_vars"; """
+            + AGENT_MORE_PATH)
+
 
 
 def agent_line(ident, command, names=()):
     """{"argv": the command line here that runs command (POSIX shell, as the
     core builds it: `env K=V … bin args`, a command first, as exec takes
     it) on the SSH host or in the container ident, on AGENT_PATH's PATH,
-    with names (agent_vars) from the login there, and in sh's place
+    with names (agent_login) from the login there, and in sh's place
     (exec), its stdin and stdout piped, no terminal}: ssh -T in batch mode
     (it never asks; ServerAliveInterval first, as ssh keeps an option's
     first value), or the engine's exec -i (over ssh for a host's) as the
@@ -1007,7 +1016,7 @@ def agent_line(ident, command, names=()):
     {"ok": False, "error"} in --attach's words. command shows in ssh's argv
     here and sh's there: no secret goes in it."""
     p = place(ident)
-    line = AGENT_PATH + agent_vars(names) + "exec " + command
+    line = agent_login(names) + "exec " + command
     if not p.container:
         return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
     found, why = running_container(p)

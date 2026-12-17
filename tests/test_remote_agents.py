@@ -133,8 +133,9 @@ class AgentLineTests(AgentTests):
     def test_an_agents_own_keys_come_from_the_login_profile(self):
         # (only the variables named, read there and exported to the agent: never on a command line, here or there)
         secret = "sk-it's a\"secret$(id)`x`\\"
-        (self.fake_home / ".profile").write_text(
-            f"export GEMINI_API_KEY={shlex.quote(secret)}\nexport OTHER_KEY=not-for-it\nexport EMPTY_KEY=\n")
+        (self.fake_home / ".profile").write_text(  # (read once: the PATH and the keys at once)
+            f"echo x >>\"$HOME/read\"\nexport GEMINI_API_KEY={shlex.quote(secret)}\nexport OTHER_KEY=not-for-it\n"
+            "export EMPTY_KEY=\n")
         printer = self.fake_home / "bin/printer"
         printer.parent.mkdir(parents=True, exist_ok=True)
         printer.write_text('#!/bin/sh\nprintf "%s|%s|%s|%s" "$GEMINI_API_KEY" "${OTHER_KEY-unset}" "${EMPTY_KEY-unset}" '
@@ -145,6 +146,7 @@ class AgentLineTests(AgentTests):
         r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, secret + "|unset|unset|unset"), r.stderr)
         self.assertNotIn("sk-", self.log.read_text())  # (the command ssh ran there)
+        self.assertEqual((self.fake_home / "read").read_text(), "x\n")
         # (without names: the PATH alone, as before)
         argv = self.run_main("--agent-line", "lab", "bin/printer")["argv"]
         self.assertEqual(argv[-1], remote.posix(remote.AGENT_PATH + "exec bin/printer"))
@@ -159,6 +161,10 @@ class AgentLineTests(AgentTests):
                 remote.main(["--agent-line", "lab", "gemini --acp", "GEMINI_API_KEY", odd])
             self.assertEqual(stop.exception.code, 2, odd)
             self.assertIn(repr(odd), err.getvalue())
+            with self.assertRaises(ValueError):  # (a caller of its own: never pasted into sh)
+                remote.agent_line("lab", "gemini --acp", ["GEMINI_API_KEY", odd])
+        with self.assertRaises(ValueError):
+            remote.agent_line("lab", "gemini --acp", [f"K{n}" for n in range(remote.AGENT_VARS_MAX + 1)])
 
 
 class AgentWhichTests(AgentTests):
