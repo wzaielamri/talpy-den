@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Backend } from "../src/agents/claudeCode/backend";
-import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, type SharedQuestion } from "../src/agents/acp/host";
+import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, VS_CODE_UNSURE, type SharedQuestion } from "../src/agents/acp/host";
 import { AGENT_LINE_MS, AGENT_PATH, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import type { Launch } from "../src/agents/acp/registry";
 import { chatKeyOf } from "../src/agents/acp/ids";
@@ -234,16 +234,21 @@ test("a Copilot CLI chat on a host VS Code started: asked first while VS Code ru
   const w = scenario({ loadSession: true, history: [{ say: "From VS Code." }], turns: [[]] });
   const asked: SharedQuestion[] = [];
   const ask = (yes: boolean) => async (q: SharedQuestion) => (asked.push(q), yes);
-  // no VS Code there at all: can't tell, asked
+  // no VS Code agent host there at all: can't tell, asked so
   assert.deepEqual(await h.open(LAB, COPILOT, "vs-1", "/srv/app", launchOf(w), { ask: ask(false) }), { ok: false, message: NOT_OPENED_VS_CODE, replayed: false });
-  assert.deepEqual(asked, [VS_CODE_QUESTION]);
+  assert.deepEqual(asked, [VS_CODE_UNSURE]);
+  assert.deepEqual(VS_CODE_UNSURE, {
+    text: "Talpy Den can't tell whether VS Code has this chat open.",
+    detail: "It may have been started in VS Code. If you open it here while VS Code has it open, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code.",
+    go: "Open Here Anyway",
+  });
   assert.deepEqual(recordOf(w.record).pids, [], "its agent never started");
   // VS Code's server there, its agent host running
   const entries = join(s.home, ".vscode-server", "data", "agent-host", "local-endpoint", "entries");
   mkdirSync(entries, { recursive: true });
   writeFileSync(join(entries, "1.json"), JSON.stringify({ pid: process.pid, connectionToken: "example-token" }));
   assert.equal((await h.open(LAB, COPILOT, "vs-1", "/srv/app", launchOf(w), { ask: ask(false) })).ok, false);
-  assert.equal(asked.length, 2);
+  assert.deepEqual(asked, [VS_CODE_UNSURE, VS_CODE_QUESTION]);
   const yes = await h.open(LAB, COPILOT, "vs-1", "/srv/app", launchOf(w), { ask: ask(true) });
   assert.equal(yes.ok, true, yes.message);
   assert.equal(asked.length, 3);
@@ -253,9 +258,10 @@ test("a Copilot CLI chat on a host VS Code started: asked first while VS Code ru
   assert.equal((await h.open(LAB, COPILOT, "vs-2", "/srv/app", launchOf(w), { ask: ask(false) })).ok, true);
   assert.equal(asked.length, 3);
   assert.ok(h.chat(chatKeyOf(LAB, COPILOT, "vs-2")));
-  // a host that doesn't answer: asked
+  // a host that doesn't answer: can't tell, asked so
   const { h: h2, s: s2 } = hostOn("unreachable");
   assert.equal((await h2.open(LAB, COPILOT, "vs-9", "/srv/app", launchOf(w), { ask: ask(false) })).ok, false);
+  assert.deepEqual(asked.at(-1), VS_CODE_UNSURE);
   assert.equal(asked.length, 4);
   assert.deepEqual(s2.calls().map(([host]) => host), ["lab"]);
 });

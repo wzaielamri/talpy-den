@@ -104,6 +104,13 @@ export const VS_CODE_QUESTION: SharedQuestion = Object.freeze({
   detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code.",
   go: "Open Here Anyway",
 });
+// (a Copilot CLI chat on a host or in a container, whose VS Code there Talpy Den couldn't look at, or which VS Code
+// started where no agent host of VS Code's says it runs)
+export const VS_CODE_UNSURE: SharedQuestion = Object.freeze({
+  text: "Talpy Den can't tell whether VS Code has this chat open.",
+  detail: "It may have been started in VS Code. If you open it here while VS Code has it open, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code.",
+  go: "Open Here Anyway",
+});
 export const NOT_OPENED_VS_CODE = "Not opened: VS Code may have this chat open.";
 
 // A chat in these is the agent's at work (or about to be)
@@ -1209,13 +1216,14 @@ export class AcpHost implements Disposable {
 
   // The chat opened with its agent (started first, if it isn't running): loaded, else resumed. A new one that can't be
   // leaves the list; one that was there stops, saying why. A Copilot CLI chat VS Code started, while VS Code runs
-  // (vscodeCopilot.ts; on a host or in a container, remote.py's look there): asked first (how.ask), before its agent
-  // starts; no, or no way to ask: not opened. Refused for a sign-in on a host or in a container: once more with its
+  // (vscodeCopilot.ts; on a host or in a container, remote.py's look there, and one it can't tell there: VS_CODE_UNSURE):
+  // asked first (how.ask), before its agent starts; no, or no way to ask: not opened. Refused for a sign-in on a host or in a container: once more with its
   // own keys there (keysLeftOut)
   private async reopen(chat: Chat, fresh: boolean, how: OpenHow, again = false): Promise<OpenResult> {
     const name = nameOf(chat.agent);
-    if (!again && !chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI && (await this.vsCodeMayHave(chat))) {
-      const yes = !!how.ask && (await how.ask(VS_CODE_QUESTION).catch(() => false)) === true;
+    const vsCode = !again && !chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI ? await this.vsCodeHas(chat) : false;
+    if (vsCode !== false) {
+      const yes = !!how.ask && (await how.ask(vsCode === null ? VS_CODE_UNSURE : VS_CODE_QUESTION).catch(() => false)) === true;
       if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
       if (!yes) return this.notOpened(chat, fresh, NOT_OPENED_VS_CODE);
       chat.bothWrite = true;
@@ -1298,15 +1306,15 @@ export class AcpHost implements Disposable {
     return { ok: true, key: chat.key, message: "", replayed };
   }
 
-  // Whether VS Code may have this Copilot CLI chat open (it started it, and its agent host runs): here, as
-  // vscodeCopilot.ts reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
-  // vscode.metadata.json is there and each agent host's pid runs). There, one it can't tell (no agent host's entries,
-  // the machine didn't answer) may be: asked
-  private async vsCodeMayHave(chat: Chat): Promise<boolean> {
+  // Whether VS Code has this Copilot CLI chat open (it started it, and its agent host runs): here, as vscodeCopilot.ts
+  // reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
+  // vscode.metadata.json is there and each agent host's pid runs). null: it can't be told there (VS Code started it,
+  // and no agent host of VS Code's says whether it runs; or the machine didn't answer)
+  private async vsCodeHas(chat: Chat): Promise<boolean | null> {
     if (chat.machine.kind === "here") return startedInOpenVsCode(chat.sessionId, this.deps.env);
     if (!sessionFolderOk(chat.sessionId)) return false;
     const r = objectOf(await this.deps.backendJson(["remote.py", "--copilot-vscode", chat.machine.ident, chat.sessionId], COPILOT_CHECK_MS).catch(() => null));
-    return r?.open !== false;
+    return typeof r?.open === "boolean" ? r.open : null;
   }
 
   // An open that failed, saying why: what was queued meanwhile handed back (it won't go; one whose send waits for this
