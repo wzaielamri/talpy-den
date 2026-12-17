@@ -17,6 +17,7 @@ import type { SignInLink } from "./agents/acp/auth";
 import type { AcpHost } from "./agents/acp/host";
 import type { Machine } from "./agents/acp/machine";
 import type { SearchDeps } from "./agents/acp/offers";
+import { stateDirOf } from "./agents/acp/recordsPath";
 import { helperEnv, type Answer, type Backend, type FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
 import type { AgentChats } from "./agents/newChat";
@@ -226,6 +227,7 @@ export class Actions {
   agentEnv?: Readonly<NodeJS.ProcessEnv>;
   agentFind?: SearchDeps["find"];
   agentLookMs?: number;
+  agentStateDir?: string; // (where your yeses to agent commands are kept: a test's own)
   agentChatsCode?: () => typeof import("./agents/newChat"); // (how New Chat…'s agent code is loaded: a test's own)
 
   // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens; none, said
@@ -247,6 +249,7 @@ export class Actions {
       host: this.host, dash: this.dash, backend: this.backend,
       agents: () => this.agents?.(), agentsIfMade: () => this.agentsIfMade?.(),
       env: () => this.agentEnv ?? helperEnv(process.env), find: () => this.agentFind, lookMs: () => this.agentLookMs ?? lookHereMs(process.env),
+      stateDir: () => this.agentStateDir ?? stateDirOf(helperEnv(process.env)),
       disposed: () => this.disposed, talpyChat: () => !!this.panes, openChat: (chat) => this.openAgentChat(chat),
       fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       signIn: (agent, methodId, host) => this.agentSignIn(agent, methodId, host),

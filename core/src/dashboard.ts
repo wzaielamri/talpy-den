@@ -1804,8 +1804,7 @@ export class Dashboard implements Disposable {
   // record of a chat with one; an agent added shows on this computer
   private acpMade(host: AcpHost | undefined, machines: string[], now: number): Map<string, Group[]> {
     const out = new Map<string, Group[]>();
-    const added = this.host.settings.get<unknown>("agents", []);
-    const ids = Array.isArray(added) ? added.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+    const ids = this.settings.agents();
     const file = recordsPath(process.env);
     if (!host && !ids.length && !this.acpRecords && !fs.existsSync(file)) return out;
     const { agentMarksOn, enabledAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");

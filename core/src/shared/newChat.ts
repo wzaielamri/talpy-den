@@ -60,6 +60,7 @@ export interface NewChatAgent {
   ready: boolean;
   signIn: boolean;
   why: string;
+  command?: string; // the command it starts with there, to show (its found path, else the line it runs: escaped, one line)
   account?: NewChatAccount;
 }
 

@@ -12,6 +12,7 @@ import { Actions, AGENTS_FAILED } from "../src/actions";
 import { CLAUDE_CODE } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { newChatState } from "../src/agents/acp/chat";
+import { Consent, CONSENT_FILE } from "../src/agents/acp/consent";
 import { findAgents, forgetFound, foundKept } from "../src/agents/acp/find";
 import type { AcpHost, StartChat } from "../src/agents/acp/host";
 import { chatKeyOf } from "../src/agents/acp/ids";
@@ -39,6 +40,9 @@ const work = (host?: string) => ({
 
 // (this computer as no agent is found on it: nothing on PATH, a home folder with nothing in it)
 const NO_AGENTS = { PATH: "", HOME: path.join(os.tmpdir(), "talpy-den-test-no-home") };
+// (Talpy Den's state folder: where your yeses to agent commands are kept; none kept, unless a test keeps one)
+const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-test-state-"));
+after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
 
 // (when lab's last check that answered started)
 const LAB_CHECKED_AT = 1_800_000_000_000;
@@ -102,6 +106,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
   actions.agentEnv = NO_AGENTS;
   actions.agentLookMs = 60_000;
+  actions.agentStateDir = stateDir;
   forgetFound();
   // (Talpy Chat's new tabs: what each was opened with)
   const opened: unknown[][] = [];
@@ -899,11 +904,11 @@ test("an agent's chat opens in Talpy Chat alone, Open in Claude Code too; withou
 
 // ---------------------------------------------------------------- New chat with another coding agent
 
-// This computer as the agents are looked for on it: gemini (Gemini CLI's own command) on PATH, nothing else; HOME an
-// empty folder (no agent in the folders agents get installed in)
+// This computer as the agents are looked for on it: gemini (Gemini CLI's own command) in ~/.local/bin, on PATH,
+// nothing else (a folder agents get installed in: it starts without being asked about first)
 const agentRoot = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-new-chat-agents-"));
-const GEMINI_BIN = path.join(agentRoot, "bin", "gemini");
-fs.mkdirSync(path.dirname(GEMINI_BIN));
+const GEMINI_BIN = path.join(agentRoot, "home", ".local", "bin", "gemini");
+fs.mkdirSync(path.dirname(GEMINI_BIN), { recursive: true });
 fs.writeFileSync(GEMINI_BIN, "#!/bin/sh\n", { mode: 0o755 });
 const AGENT_ENV = { PATH: path.dirname(GEMINI_BIN), HOME: path.join(agentRoot, "home") };
 after(() => fs.rmSync(agentRoot, { recursive: true, force: true }));
@@ -1135,7 +1140,7 @@ test("no Claude account: New chat opens at once all the same, Claude greyed; wha
   none.fake.values.set("agents", ["goose"]);
   await none.actions.newChat();
   assert.deepEqual([nobody.fake.recorded.newChats, nobody.errors, none.fake.recorded.quickPicks, none.errors], [[],
-    ["No Claude Code account found yet: run `claude` once in a terminal. No other coding agent was found on this computer."], [],
+    ["No Claude Code account found yet: run `claude` once in a terminal. None of the featured coding agents is installed on this computer."], [],
     ["No Claude Code account found yet: run `claude` once in a terminal. goose isn't installed on this computer."]]);
 });
 
@@ -1192,7 +1197,7 @@ test("no Claude account, no agent anywhere: the same end whenever the machines a
     return answer(later!.last, { go: false, account: 0, folder: { kind: "none" } });
   };
   await late.actions.newChat();
-  const noneHere = "No Claude Code account found yet: run `claude` once in a terminal. No other coding agent was found on this computer.";
+  const noneHere = "No Claude Code account found yet: run `claude` once in a terminal. None of the featured coding agents is installed on this computer.";
   assert.deepEqual([rows(lateFirst!), lateFirst!.checking, late.errors],
     [[["claude-code", "", false, "No Claude Code account found yet"]], "Checking this computer for other coding agents…", [noneHere]]);
   const quickLook = held();
@@ -1202,7 +1207,11 @@ test("no Claude account, no agent anywhere: the same end whenever the machines a
   const asking = quick.actions.newChat();
   await until(() => !!quick.fake.recorded.quickPicks[0]?.shown);
   const step = quick.fake.recorded.quickPicks[0];
-  assert.deepEqual([step.busy, described(step)], [true, [["Claude", "no Claude Code account found yet"]]]);
+  assert.deepEqual([step.busy, described(step)],
+    [true, [["Claude", "no Claude Code account found yet"], ["$(loading~spin) Checking this computer for other coding agents…", ""]]],
+    "Claude's row alone: which machines are still checked, on a line that can't be picked");
+  step.accept(step.items[1]);
+  assert.equal(step.shown, true);
   quickLook.go();
   await asking;
   assert.deepEqual([step.shown, quick.errors], [false, [noneHere]]);
@@ -1246,13 +1255,64 @@ test("Start with an agent: its host starts the chat there, in the folder picked,
   answers.push((form) => answer(form, { agent: "acp:gemini", account: 1, folder: { kind: "chosen", path: "/srv/new" } }));
   await app.actions.newChat();
   assert.deepEqual([forms[1].task, acp.started[1].cwd, acp.started[1].text], ["", "/srv/new", undefined]);
-  // on lab, where it's found: a folder typed there, its home known from Claude's account there
-  assert.deepEqual(forms[1].agents.map((a) => [a.machine, a.ready]), [["", true], ["", true], ["lab", true]]);
-  answers.push((form) => answer(form, { agent: "acp:gemini", account: 2, folder: { kind: "typed", text: "~/proj" } }));
+  // on lab, where it's found: a folder typed there, its home known from Claude's account there; each machine's row
+  // says the command it starts with
+  assert.deepEqual(forms[1].agents.map((a) => [a.machine, a.ready, a.command ?? ""]),
+    [["", true, ""], ["", true, GEMINI_BIN], ["lab", true, "/opt/gemini/bin/gemini"]]);
+  // found outside the agents' folders, it may be another program: asked about first; declined, nothing starts
+  const onLab = (form: NewChatForm) => answer(form, { agent: "acp:gemini", account: 2, folder: { kind: "typed", text: "~/proj" } });
+  const asked: string[] = [];
+  app.fake.answer.message = (text) => void asked.push(text);
+  answers.push(onLab);
+  await app.actions.newChat();
+  const question = "Start Gemini CLI with /opt/gemini/bin/gemini on lab?";
+  assert.deepEqual([acp.started.length, asked, app.fake.recorded.messages.at(-1)?.options?.detail],
+    [2, [question], "It isn't in a folder coding agents are installed in. Start it only if it's Gemini CLI. Talpy Den doesn't ask again for this command."]);
+  app.fake.answer.message = (text) => (asked.push(text), "Start");
+  answers.push(onLab);
   await app.actions.newChat();
   assert.deepEqual([acp.started[2].machine, acp.started[2].cwd, acp.started[2].launch.argv], [{ kind: "remote", ident: "lab" }, "/home/me/proj", ["/opt/gemini/bin/gemini", "--acp"]]);
   assert.deepEqual(openedChats(app.opened)[2], ["open", "acp|lab|acp:gemini|s1", "acp:gemini", "lab", "chat"]);
-  assert.equal(acp.made(), 3, "made as each starts");
+  // the yes kept for that path: not asked again
+  answers.push(onLab);
+  await app.actions.newChat();
+  assert.deepEqual([acp.started.length, asked.length], [4, 2]);
+  assert.equal(acp.made(), 4, "made as each starts");
+});
+
+// An agent not installed starts all the same with your own command (this computer's), or through npx once you allowed
+// its launch and npx is found there: ready in New chat, started that way
+test("New chat: an agent with your own command, or with its npx launch allowed and npx found, is ready", async () => {
+  const runners = path.join(agentRoot, "runners");
+  fs.mkdirSync(runners, { recursive: true });
+  fs.writeFileSync(path.join(runners, "npx"), "#!/bin/sh\n", { mode: 0o755 });
+  const app = setup({ client: "app", groups: [withFolders()] });
+  app.fake.values.set("agents", ["gemini", "goose"]);
+  app.fake.values.set("agentCommands", { goose: ["/opt/goose/goose-acp", "acp"] });
+  const acp = agentsOf(app.actions);
+  app.actions.agentEnv = { PATH: runners, HOME: path.join(agentRoot, "empty-home") };
+  app.actions.agentStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-test-state-"));
+  after(() => fs.rmSync(app.actions.agentStateDir!, { recursive: true, force: true }));
+  const forms: NewChatForm[] = [];
+  const answers: ((form: NewChatForm) => NewChatAnswer | undefined)[] = [() => undefined];
+  app.fake.answer.newChat = onceLooked((form) => (forms.push(form), answers.shift()?.(form)));
+  await app.actions.newChat();
+  const npx = "npx -y @google/gemini-cli@0.73.0 --acp";
+  assert.deepEqual(forms[0].agents.map((a) => [a.agent, a.ready, a.why, a.command ?? ""]), [
+    ["claude-code", true, "", ""], ["acp:gemini", false, "Not installed on this computer", ""], ["acp:goose", true, "", "/opt/goose/goose-acp acp"],
+  ], "npx found, its launch not allowed: not ready");
+  new Consent(path.join(app.actions.agentStateDir!, CONSENT_FILE)).allow("gemini", registryAgent("gemini")!.version, "npx", []);
+  answers.push((form) => answer(form, { agent: "acp:gemini", account: 1, folder: { kind: "listed", index: 0 } }),
+               (form) => answer(form, { agent: "acp:goose", account: 2, folder: { kind: "listed", index: 0 } }));
+  await app.actions.newChat();
+  await app.actions.newChat();
+  assert.deepEqual(forms[1].agents.map((a) => [a.agent, a.ready, a.command ?? ""]),
+    [["claude-code", true, ""], ["acp:gemini", true, npx], ["acp:goose", true, "/opt/goose/goose-acp acp"]]);
+  assert.deepEqual(acp.started.map((s) => [s.agent, s.launch.kind, s.launch.argv]), [
+    ["acp:gemini", "npx", ["npx", "-y", "@google/gemini-cli@0.73.0", "--acp"]],
+    ["acp:goose", "custom", ["/opt/goose/goose-acp", "acp"]],
+  ]);
+  assert.deepEqual(app.fake.recorded.messages, [], "neither asked about: your own command, a launch you allowed");
 });
 
 test("an agent offers Talpy Chat alone, and now alone; an answer it didn't offer starts nothing; one that can't start now, said why", async () => {
@@ -1360,7 +1420,10 @@ test("VS Code's New Chat… asks the agent first once there's one, then where, b
     ["$(folder) ~/app", "", false],
     ["$(folder) ~/notes", "", false],
     ["$(folder-opened) Choose folder…", "", false],
+    [`$(terminal) ${GEMINI_BIN}`, "starts with this command", false],
   ]]);
+  where.accept(labelled(where, `$(terminal) ${GEMINI_BIN}`));
+  assert.equal(where.shown, true, "the command's line can't be picked");
   where.accept(labelled(where, "$(folder) ~/app"));
   await asking;
   assert.deepEqual(acp.started.map((s) => [s.machine, s.agent, s.cwd, s.text]), [[{ kind: "here" }, "acp:gemini", "/w/app", undefined]]);
@@ -1435,7 +1498,8 @@ test("VS Code's quick pick: one ready nowhere says why, Sign In… where it want
   bothAgents.accept(labelled(bothAgents, "Gemini CLI"));
   const where = await pickList(both.fake, 1);
   assert.deepEqual(where.items.map((i) => i.label), [
-    "$(sparkle) Start with a task…", "This computer", "$(sign-in) Sign in to Gemini CLI…", "lab", "$(home) Home folder (~)", "$(edit) Type a folder…",
+    "$(sparkle) Start with a task…", "This computer", "$(sign-in) Sign in to Gemini CLI…", `$(terminal) ${GEMINI_BIN}`,
+    "lab", "$(home) Home folder (~)", "$(edit) Type a folder…", "$(terminal) /opt/gemini/bin/gemini",
   ]);
   where.accept(labelled(where, "$(sign-in) Sign in to Gemini CLI…"));
   await picking;
@@ -1567,7 +1631,8 @@ test("an agent's group's +: New chat with that agent there, its machine checked 
   assert.equal(at.shown, true, "nothing to pick there yet");
   hosts.go();
   const where = await pickList(group.fake, 0);
-  assert.deepEqual(where.items.map((i) => i.label), ["$(sparkle) Start with a task…", "lab", "$(home) Home folder (~)", "$(edit) Type a folder…"]);
+  assert.deepEqual(where.items.map((i) => i.label),
+    ["$(sparkle) Start with a task…", "lab", "$(home) Home folder (~)", "$(edit) Type a folder…", "$(terminal) /opt/gemini/bin/gemini"]);
   assert.deepEqual(group.fake.recorded.progress, []);
   where.accept(labelled(where, "$(home) Home folder (~)"));
   await asking;

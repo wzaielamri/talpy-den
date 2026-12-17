@@ -14,7 +14,8 @@ import { Emitter, type Disposable } from "../events";
 import { folderOf, tildeFolder, typedFolder, windowFolders } from "../folders";
 import type { HostServices, NewChatForms, PickItem } from "../host";
 import { noLinks } from "../notify";
-import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere } from "../shared/model";
+import { settingsOf } from "../settings";
+import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import {
   AGENTS_GONE, answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, startable, TALPY_CHAT_ONLY, type NewChatAccount,
   type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm,
@@ -22,6 +23,7 @@ import {
 import type { ChatRef, Project } from "../shared/types";
 import type { AuthAction } from "./acp/auth";
 import type { AcpHost } from "./acp/host";
+import type { Consent } from "./acp/consent";
 import type { AgentOffer, AgentSearch, AgentState, SearchDeps } from "./acp/offers";
 import type { Backend } from "./claudeCode/backend";
 
@@ -38,7 +40,8 @@ const SIGN_IN = "Sign In…";
 // What New Chat… with an agent asks of the actions: the window, the dashboard, the backend; the agents' host (made at
 // agents()' call: a start, a sign-in; agentsIfMade: once made, never making it); where an agent's command is looked
 // for here (env), how a machine is searched (find: findAgents, unless a test's own) and how long this computer's
-// answer is waited for (lookMs: lookHereMs); Talpy Chat (talpyChat: it's
+// answer is waited for (lookMs: lookHereMs); Talpy Den's state folder, where your yeses to commands are kept
+// (stateDir); Talpy Chat (talpyChat: it's
 // in this window; openChat: on a chat); a failure said (failSaying: logged in other words); an agent's sign-in run;
 // the task typed and not yet started (task)
 export interface AgentChatPorts {
@@ -50,6 +53,7 @@ export interface AgentChatPorts {
   env(): Readonly<NodeJS.ProcessEnv>;
   find(): SearchDeps["find"];
   lookMs(): number;
+  stateDir(): string;
   disposed(): boolean;
   talpyChat(): boolean;
   openChat(chat: ChatRef): void;
@@ -65,30 +69,45 @@ const offersCode = () => (offers ??= require("./acp/offers") as typeof import(".
 
 // The Agent step's words for how an agent stands
 const STATE_WORDS: Record<AgentState, string> = { ready: "", signIn: "sign in first", looking: "checking…", missing: "not installed" };
+const START = "Start";
+// (a command's path or line as a list shows it: its hidden characters as escapes, cut to a line)
+const commandShown = (command: string) => shortLine(showControls(command), 160);
 
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
 
   // The agents you added (talpyDen.agents, as it's set: the registry's ids)
   added(): string[] {
-    const added = this.p.host.settings.get<unknown>("agents", []);
-    return Array.isArray(added) ? added.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+    return settingsOf(this.p.host).agents();
   }
 
   // A search for other coding agents, started now (its code loaded now), on this computer and each host or container
   // that answers (group: an agent's group's +; host: that agent on that machine alone): those you added, else the
-  // featured ones it finds; ready unless it said it wants a sign-in there
+  // featured ones that can start; ready unless it said it wants a sign-in there. An agent can start where its own
+  // command is found, where your yes covers its npx or uvx launch and that runner is found, and here with your own
+  // command (talpyDen.agentCommands)
   search(group?: AcpAgentId, host?: string): AgentSearch {
     const code = offersCode();
     const alone = group && host !== undefined;
     const { agents, listed } = alone ? { agents: [group], listed: new Set([group]) } : code.offeredAgents(this.added(), group);
     const machines = alone ? [host] : ["", ...this.p.dash.answeringHosts()];
+    const custom = settingsOf(this.p.host).agentCommands();
+    const consent = this.consent();
     return new code.AgentSearch(agents, listed, machines, {
       env: this.p.env(),
       backendJson: (argv, ms) => this.p.backend.helperJson(argv, ms),
       signedOut: (m, agent) => this.p.agentsIfMade()?.authState(m, agent).signedIn === false,
       find: this.p.find(),
+      custom: (id) => (Object.hasOwn(custom, id) ? custom[id] : undefined),
+      allowed: (a, launch) => consent.allowed(a.id, a.version, launch.kind, Object.keys(launch.env)),
     });
+  }
+
+  // Your yeses to agent commands (consent.ts), in Talpy Den's state folder
+  private consent(): Consent {
+    const { Consent: Yeses, CONSENT_FILE } = require("./acp/consent") as typeof import("./acp/consent");
+    const { join } = require("node:path") as typeof import("node:path");
+    return new Yeses(join(this.p.stateDir(), CONSENT_FILE));
   }
 
   // ---------------------------------------------------------------- VS Code's quick pick
@@ -145,7 +164,7 @@ export class AgentChats {
   // checked); "claude", the agent picked, or "over": nothing left to pick (no Claude account, and every agent offered
   // found nowhere)
   private async pickAgent(search: AgentSearch, claude: boolean): Promise<AcpAgentId | "claude" | "over" | undefined> {
-    type Item = PickItem & { agent: AcpAgentId | "claude" };
+    type Item = PickItem & { agent?: AcpAgentId | "claude" };
     const items = () => {
       const list: Item[] = [{ label: "Claude", ...(claude ? {} : { description: NO_CLAUDE[0].toLowerCase() + NO_CLAUDE.slice(1) }), agent: "claude" }];
       for (const o of search.offers()) {
@@ -153,15 +172,18 @@ export class AgentChats {
         const why = STATE_WORDS[search.stateOf(o.agent)];
         list.push({ label: o.name, ...(why ? { description: why } : {}), agent: o.agent });
       }
+      // (Claude's row alone while machines are checked: which, on a line of its own that can't be picked)
+      const checking = list.length === 1 ? search.checkingText() : "";
+      if (checking) list.push({ label: `$(loading~spin) ${checking}` });
       return list;
     };
     // (no Claude account: the cursor off Claude's row, on the first agent that can start, once there's one)
     const cursor = claude ? undefined : {
       leave: (i: Item) => i.agent === "claude",
-      aim: (i: Item) => i.agent !== "claude" && ["ready", "signIn"].includes(search.stateOf(i.agent)),
+      aim: (i: Item) => !!i.agent && i.agent !== "claude" && ["ready", "signIn"].includes(search.stateOf(i.agent)),
     };
-    const picked = await this.livePick(search, { placeHolder: "New chat with which agent?" }, items, (a, b) => a.agent === b.agent,
-      () => !claude && search.nothingToPick, undefined, cursor);
+    const picked = await this.livePick(search, { placeHolder: "New chat with which agent?" }, items, (a, b) => a.agent === b.agent && a.label === b.label,
+      () => !claude && search.nothingToPick, (i) => !!i.agent, cursor);
     return picked === "over" ? "over" : picked?.agent;
   }
 
@@ -187,6 +209,8 @@ export class AgentChats {
         if (o.looking) list.push({ label: o.why });
         else if (o.signIn) list.push({ label: `$(sign-in) Sign in to ${name}…`, go: "signIn", offer: o });
         else list.push(...this.folderItems(o));
+        // (the command it starts with there, on a line that can't be picked)
+        if (o.command && !o.looking) list.push({ label: `$(terminal) ${commandShown(o.command)}`, description: "starts with this command" });
       }
       return list;
     };
@@ -324,7 +348,8 @@ export class AgentChats {
       places: [{ place: "talpy", hint: "It starts now, Talpy Chat open on it", task: "It starts now with the task, Talpy Chat open on it" }],
       off: [], blocked: o.why, needsTask: "", limit: "", later: false,
     };
-    return { agent: o.agent, name: o.name, icon: o.icon, machine: o.machine, ready: o.ready, signIn: o.signIn, why: o.why, account };
+    return { agent: o.agent, name: o.name, icon: o.icon, machine: o.machine, ready: o.ready, signIn: o.signIn, why: o.why,
+             ...(o.command ? { command: commandShown(o.command) } : {}), account };
   }
 
   // The dialog's answer for an agent: its chat started there, in the folder picked, with the task; or its Sign In…
@@ -360,19 +385,19 @@ export class AgentChats {
   }
 
   // A chat with another coding agent on its machine, in a folder there, with the task (or none): the agents' host
-  // (made now) starts the agent's own command found there, then the chat, and Talpy Chat opens on it. A start the
-  // agent refuses for a sign-in offers its ways (Sign In…); any other failure is said, never logged (it may hold the
-  // agent's words)
+  // (made now) starts the agent as the offer starts it (its own command found there, your own command, or its npx or
+  // uvx launch you allowed), then the chat, and Talpy Chat opens on it. A command found that may be another program
+  // (find.ts askFirst) is asked about first, once per path. A start the agent refuses for a sign-in offers its ways
+  // (Sign In…); any other failure is said, never logged (it may hold the agent's words)
   private async start(o: AgentOffer, cwd: string, task: string): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
+    const launch = o.launch;
+    if (!launch) return this.p.fail(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
+    if (launch.kind === "own" && !(await this.commandAllowed(o, launch.argv[0] ?? ""))) return;
+    if (this.p.disposed()) return;
     const acp = this.p.agents();
     if (!acp) return this.p.fail(AGENTS_GONE);
-    const { launchOf } = require("./acp/find") as typeof import("./acp/find");
-    const { registryAgent } = require("./acp/registry") as typeof import("./acp/registry");
     const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
-    const a = registryAgent(registryIdOf(o.agent));
-    const launch = a && o.found ? launchOf(a, o.found, undefined) : null;
-    if (!launch) return this.p.fail(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
     const r = await this.p.host.progress({ where: "window", title: `Starting ${o.name}…` },
       () => acp.start({ machine: machineOf(o.machine), agent: o.agent, cwd, launch, ...(task ? { text: task } : {}) }));
     if (this.p.disposed()) return;
@@ -386,6 +411,29 @@ export class AgentChats {
     if (!chat || !this.p.talpyChat()) return;
     const { sessionOf } = require("./acp/status") as typeof import("./acp/status");
     this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined));
+  }
+
+  // Whether the agent's command found at path may start: yes unless it may be another program (askFirst: a name other
+  // programs use too, or a folder agents aren't installed in) and you haven't said yes to it there; else asked now,
+  // your yes kept (consent.ts)
+  private async commandAllowed(o: AgentOffer, path: string): Promise<boolean> {
+    const { askFirst, GENERIC_NAMES } = require("./acp/find") as typeof import("./acp/find");
+    const id = registryIdOf(o.agent);
+    const consent = this.consent();
+    if (!askFirst(path) || consent.commandAllowed(id, path)) return true;
+    const bin = path.slice(path.lastIndexOf("/") + 1);
+    const why = GENERIC_NAMES.includes(bin) ? `Other programs are also called ${commandShown(bin)}.` : "It isn't in a folder coding agents are installed in.";
+    const said = await this.p.host.message("warning", noLinks(`Start ${o.name} with ${commandShown(path)}${o.machine ? ` ${hostWhere(o.machine)}` : ""}?`), {
+      modal: true, detail: noLinks(`${why} Start it only if it's ${o.name}. Talpy Den doesn't ask again for this command.`),
+    }, START);
+    if (said !== START) return false;
+    try {
+      consent.allowCommand(id, path);
+      return true;
+    } catch (error) {
+      this.p.failSaying(`Couldn't keep your answer: ${error instanceof Error ? error.message : String(error)}`, "Couldn't keep the answer to an agent's command.");
+      return false;
+    }
   }
 
   // New Chat…'s Sign In… for an agent on a machine where it said it wants one: its ways there, as its process offered

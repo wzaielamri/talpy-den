@@ -154,12 +154,12 @@ export function agentChoices(form: NewChatForm, s: NewChatState): { agent: Agent
 }
 
 // The account list with another agent picked: its machines (index: its entry), each with why not where it isn't
-// ready; problem: it can't be picked there at all. Claude's: none (its accounts)
+// ready, else the command it starts with there; problem: it can't be picked there at all. Claude's: none (its accounts)
 export function machineChoices(form: NewChatForm, s: NewChatState): { index: number; label: string; why: string; problem: string; checked: boolean }[] {
   const now = agentOf(form, s);
   if (!now) return [];
   return form.agents.flatMap((e, i) =>
-    e.agent === now.agent && e.account ? [{ index: i, label: e.account.label, why: e.why, problem: startable(e) ? "" : e.why, checked: i === s.agent }] : []);
+    e.agent === now.agent && e.account ? [{ index: i, label: e.account.label, why: e.why || e.command || "", problem: startable(e) ? "" : e.why, checked: i === s.agent }] : []);
 }
 
 // The agent picked asks you to sign in on its machine first (Start waits; its Sign In… is offered)

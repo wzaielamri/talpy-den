@@ -2,22 +2,26 @@
 // or a container), looked for as New Chat… opens (never before) and told as each machine answers. What the last search
 // found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those you
 // added (talpyDen.agents), each listed on every machine, why not where it can't start; none added: the featured ones,
-// each only where it's found. An offer keeps its place in the list once it's there (a page's answer names it by its
-// place): those found later come after.
+// each only where it can start. An agent can start where its own command is found, where your yes covers its npx or
+// uvx launch and that runner is found, and on this computer with your own command (talpyDen.agentCommands). An offer
+// keeps its place in the list once it's there (a page's answer names it by its place): those found later come after.
 
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
 import { SIGN_IN_FIRST } from "../../shared/newChat";
 import { agentInfo } from "../info";
-import { findAgents, foundKept, type Found } from "./find";
+import { findAgents, foundKept, launchOf, runnersKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
-import { enabledAgents, FEATURED, registryAgent, type RegistryAgent } from "./registry";
+import { enabledAgents, FEATURED, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 
 // An agent on a machine as New Chat… offers it: ready to start there, or why not; signIn: it said it wants a sign-in
-// there (why: SIGN_IN_FIRST, Sign In… offered); looking: that machine hasn't answered yet; found: its own command there
+// there (why: SIGN_IN_FIRST, Sign In… offered); looking: that machine hasn't answered yet; found: its own command there;
+// launch: how it starts there (where it can); command: that launch to show ("" none): the path of the command found,
+// else the line it runs
 export interface AgentOffer {
   agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; signIn: boolean; why: string; looking: boolean; found?: Found;
+  launch?: Launch; command: string;
 }
 
 // How an agent stands across the machines: ready on one; else asks for a sign-in on one; else still looked for; else
@@ -29,6 +33,12 @@ export interface SearchDeps extends MachineDeps {
   signedOut(m: Machine, agent: AcpAgentId): boolean;
   // how a machine is searched: findAgents (a test's own, to take its time)
   find?: typeof findAgents;
+  // your own command for the agent (talpyDen.agentCommands, by its registry id): this computer's alone
+  custom?(agentId: string): string[] | undefined;
+  // whether your yes covers the agent's npx or uvx launch (consent.ts), asked once per search
+  allowed?(a: RegistryAgent, launch: Launch): boolean;
+  // the package runners found on m (find.ts runnersKept, unless a test's own)
+  runners?(m: Machine): ReadonlySet<string> | undefined;
 }
 
 /** The agents New Chat… offers: those of ids (talpyDen.agents) the registry has, each once, listed on every machine;
@@ -47,7 +57,7 @@ export function offeredAgents(ids: readonly string[], also?: AcpAgentId): { agen
 // One search of New Chat…'s: each machine's last answer at once, then each one's own as it comes (onDidChange); stop():
 // told nothing more (the searches run on, their answers kept for the next one)
 export class AgentSearch {
-  private readonly known: { agent: AcpAgentId; a: RegistryAgent; name: string; icon: string | null }[];
+  private readonly known: { agent: AcpAgentId; a: RegistryAgent; name: string; icon: string | null; custom: Launch | null; yes: Launch[] }[];
   private readonly answers = new Map<string, Found[] | null>(); // (machine -> found there; null: it didn't answer)
   private readonly asking = new Set<string>(); // (machines searched now)
   private readonly order: { k: number; machine: string }[] = []; // (the offers listed: an agent of known, a machine)
@@ -61,7 +71,9 @@ export class AgentSearch {
       const a = registryAgent(registryIdOf(agent));
       if (!a) return [];
       const { name, icon } = agentInfo(agent);
-      return [{ agent, a, name, icon }];
+      const custom = deps.custom?.(a.id);
+      return [{ agent, a, name, icon, custom: custom?.length ? launchOf(a, undefined, custom) : null,
+                yes: packageLaunches(a).filter((l) => !!deps.allowed?.(a, l)) }];
     });
     const all = this.known.map((k) => k.a);
     for (const m of machines) {
@@ -114,24 +126,27 @@ export class AgentSearch {
     const k = this.known.find((x) => x.agent === agent);
     const name = this.nameOf(agent);
     if (!k) return `Talpy Den doesn't know ${name}.`;
-    return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, `${name} wasn't found`);
+    return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, name);
   }
 
-  // No agent offered at all (none added, none of the featured ones found): where none was found, in a sentence
+  // No agent offered at all (none added, none of the featured ones can start anywhere): where none was found, in a
+  // sentence
   noneFoundText(): string {
-    return this.notFound(this.machines, () => true, "No other coding agent was found", "No other coding agent was found");
+    return this.notFound(this.machines, () => true, "None of the featured coding agents is installed", "other coding agents");
   }
 
-  // "<missing> on this computer or on lab." (each machine that answered without it), then which didn't answer
-  private notFound(machines: readonly string[], without: (found: Found[]) => boolean, missing: string, none: string): string {
+  // "<missing> on this computer or on lab." (each machine that answered without it), then which didn't answer (a
+  // host's name as it's written); none answered: "Talpy Den couldn't check for <what>: lab didn't answer."
+  private notFound(machines: readonly string[], without: (found: Found[]) => boolean, missing: string, what: string): string {
     const answered = machines.filter((m) => {
       const found = this.answers.get(m);
       return !!found && without(found);
     });
     const places = answered.map((m) => (m ? hostWhere(m) : "on this computer"));
-    const quiet = machines.filter((m) => this.answers.get(m) === null).map((m) => (m ? hostLabel(m) : "This computer"));
-    const says = quiet.length ? ` ${listed(quiet, "and")} didn't answer.` : "";
-    return places.length ? `${missing} ${listed(places, "or")}.${says}` : says ? `${none}:${says}` : `${none}.`;
+    const quiet = machines.filter((m) => this.answers.get(m) === null).map((m) => (m ? hostLabel(m) : "this computer"));
+    const didnt = `${listed(quiet, "and")} didn't answer.`;
+    if (places.length) return `${missing} ${listed(places, "or")}.${quiet.length ? ` ${didnt.replace(/^this computer/, "This computer")}` : ""}`;
+    return `Talpy Den couldn't check for ${what}${quiet.length ? `: ${didnt}` : "."}`;
   }
 
   // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there (missingText's
@@ -184,26 +199,39 @@ export class AgentSearch {
     this.changed.fire(undefined);
   }
 
-  // (an agent listed on every machine; another, where it's found: each once, after those listed before)
+  // (an agent listed on every machine; another, where it can start: each once, after those listed before)
   private list(): void {
     this.known.forEach((k, i) => {
       for (const machine of this.machines) {
         if (this.order.some((o) => o.k === i && o.machine === machine)) continue;
-        if (this.listed.has(k.agent) || this.answers.get(machine)?.some((f) => f.agentId === k.a.id)) this.order.push({ k: i, machine });
+        if (this.listed.has(k.agent) || this.launchOn(k, machine).launch) this.order.push({ k: i, machine });
       }
     });
   }
 
+  // How the agent starts on that machine now (launchOf's order): your own command (this computer's), its own command
+  // found there, else its npx or uvx launch your yes covers, once that runner is found there; none: it can't (yet)
+  private launchOn(k: AgentSearch["known"][number], machine: string): { launch: Launch | null; found?: Found } {
+    if (!machine && k.custom) return { launch: k.custom };
+    const found = this.answers.get(machine)?.find((f) => f.agentId === k.a.id);
+    if (found) return { launch: launchOf(k.a, found, undefined), found };
+    if (!k.yes.length || !this.answers.get(machine)) return { launch: null };
+    const runners = (this.deps.runners ?? runnersKept)(machineOf(machine));
+    return { launch: k.yes.find((l) => runners?.has(l.kind)) ?? null };
+  }
+
   private offerOf(k: AgentSearch["known"][number], machine: string): AgentOffer {
     const answer = this.answers.get(machine);
-    const found = answer?.find((f) => f.agentId === k.a.id);
-    const signIn = !!found && this.deps.signedOut(machineOf(machine), k.agent);
+    const { launch, found } = this.launchOn(k, machine);
+    const signIn = !!launch && this.deps.signedOut(machineOf(machine), k.agent);
     const label = machine ? hostLabel(machine) : "this computer";
-    const why = found ? (signIn ? SIGN_IN_FIRST : "")
+    const why = launch ? (signIn ? SIGN_IN_FIRST : "")
       : answer === undefined ? `Checking ${label}…`
       : answer === null ? `${machine ? label : "This computer"} didn't answer`
       : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
-    return { agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: answer === undefined, ...(found ? { found } : {}) };
+    const command = !launch ? "" : launch.kind === "own" ? launch.argv[0] : launch.shown;
+    return { agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,
+             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command };
   }
 }
 

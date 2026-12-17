@@ -11,6 +11,7 @@
 - **New chat can start a chat with another coding agent**, here or on a host: any you've added, else the ones it finds installed.
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
 - **No Claude Code account needed for an agent's chat:** New chat offers the agents found; with none anywhere, it says why.
+- **New chat shows the command an agent starts with** on each machine, and starts an agent with your own command (`talpyDen.agentCommands`) or through npx or uvx once you've allowed it. A command found by a name other programs use too, or outside the folders agents are installed in, is asked about once before it starts.
 - **Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy Chat.** A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
 - **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running, they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open.
 - **Programs Talpy Den starts by name never come from the working folder:** with an empty or relative entry in PATH (a trailing `:`), a `python3`, `git` or `claude` that Talpy Den itself started could be one in the folder VS Code was started in, not the installed one.
