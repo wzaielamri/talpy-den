@@ -9,8 +9,9 @@
 // would, with the demo's accounts: this computer's personal (the default, a chat running) and work (its claude-work
 // command made), and the SSH host build-server's team (the default) and old (logged out, hidden); an act is told running,
 // then done (?acting=1: it stays running). The Agents section (core/src/agents/agentsPage.ts) is answered with made-up
-// agents (Gemini CLI found and signed in, goose found by a name other programs use too, Codex and Copilot not
-// installed, OpenCode on build-server) and model servers (one with a key stored, one the keyring gave none for,
+// agents, each with its registry icon (Gemini CLI found and signed in, goose found by a name other programs use too,
+// here and on build-server, Codex and Copilot not installed, OpenCode on build-server; Install page says what it came to
+// under its row) and model servers (one with a key stored, one the keyring gave none for,
 // Ollama found here). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
@@ -81,13 +82,13 @@ const agentsOn = (host: string | null): AgentRow[] => [
   agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0") }),
   agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", page: true,
     ...(host ? { found: "/home/alice/.opencode/bin/opencode", ready: true, added: true } : {}) }),
-  agentRow("goose", "goose", { version: "1.63.0", page: true, ...(host ? {} : { found: "/usr/bin/goose", ask: true, ready: true }) }),
+  agentRow("goose", "goose", { version: "1.63.0", page: true, found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true, ready: true }),
   agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4") }),
   agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
   agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
 ];
-const agentsAnswer = (host: string | null, busy: string | null): AgentsTold => ({
-  type: "agentsPage", host, on: machines, agents: agentsOn(host), listSet: true, checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" },
+const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }): AgentsTold => ({
+  type: "agentsPage", host, on: machines, agents: agentsOn(host), listSet: true, checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
 });
 const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
   id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,
@@ -121,8 +122,10 @@ posts.push = (...ms: unknown[]) => {
       const host = ask.host ?? null;
       if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(agentsAnswer(host, null)), 20);
       else {
-        setTimeout(() => send(agentsAnswer(host, (m as { agent: string }).agent)), 20);
-        setTimeout(() => send(agentsAnswer(host, null)), 400);
+        const agent = (m as { agent: string }).agent;
+        setTimeout(() => send(agentsAnswer(host, agent)), 20);
+        // (Install page: what it came to, under its row)
+        setTimeout(() => send(agentsAnswer(host, null, ask.act === "installPage" ? { said: "Couldn't open the install page.", saidOn: agent } : undefined)), 400);
       }
     }
     if (ask.type === "agentServers") {
