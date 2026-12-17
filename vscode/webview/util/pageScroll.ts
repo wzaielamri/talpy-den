@@ -27,6 +27,12 @@ export function pageScrollBy(dy: number): void {
   pageScroller().scrollBy(0, dy);
 }
 
+// Whether it's scrolled as far down as it goes
+export function pageAtEnd(): boolean {
+  const el = pageScroller();
+  return el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+}
+
 // The height of what shows of it, and of all of it
 export function pageViewHeight(): number {
   return besideArea() ? document.body.clientHeight : window.innerHeight;

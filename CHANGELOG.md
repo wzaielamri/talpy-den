@@ -21,6 +21,7 @@
 - **Hidden characters in code are shown:** a right-to-left override, an isolate or a zero-width space in a command Claude asks to run or what it asks with, a diff, a file's lines, a reply's code block or inline code, a step's arguments, a file Claude asks to change or a tool's output is drawn as its escape, such as `\u202e`, so a line can't read differently from what it does. A reply, a file, a diff or a step marks the first 200, those that reorder text first, and says how many more it has. Copied text keeps them all, and a tool's output leaves out its colour codes.
 - **A snooze far ahead no longer keeps the dashboard busy:** one ending more than 24.8 days away (the computer's clock set back while it held) redrew the dashboard every millisecond.
 - **A snoozed chat's permission prompt is told again when the snooze ends,** quietly, with no sound; it wasn't before. Taking a snooze back or marking a chat as done tells nothing, as before.
+- **The settings page's sections list keeps the section you clicked marked when that section gets shorter:** with Accounts clicked, a later look at the accounts that failed marked the section above it instead.
 
 ## 1.32.0 (2026-12-14)
 

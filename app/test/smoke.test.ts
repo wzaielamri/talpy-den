@@ -599,6 +599,68 @@ test("the settings page's last section clicked stays shown and marked while a se
   }
 });
 
+// The last section clicked stays marked as it gets shorter itself (its accounts' list failing on a later ask): the
+// page, at its end, scrolls up with it, as it can't scroll as far any more; so too when the page is laid out before the
+// frame (something on it reading where a row is), which moves its scroll before the heading can be put back. Scrolled,
+// the mark follows the page again
+test("the settings page's last section clicked stays marked as it gets shorter, the page at its end", skip, async () => {
+  const size = (width: number, height: number) =>
+    app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
+  const marked = () => page.locator(".settings-toc-entry.selected").innerText();
+  type Seen = { told?: Record<string, Record<string, unknown>> };
+  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).told?.[t], type);
+  const scroll = () => page.evaluate(() => {
+    const el = document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!;
+    return { top: el.scrollTop, end: el.scrollTop >= el.scrollHeight - el.clientHeight - 1 };
+  });
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  // (the sections' answers, as the page's window gets them: the last of each)
+  await page.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
+    const w = window as unknown as Seen;
+    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.told = { ...w.told, [e.data.type]: e.data };
+  }));
+  try {
+    await size(1000, 780);
+    await gear();
+    await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
+    assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
+    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
+    const servers = await page.evaluate(() => {
+      const r = document.querySelector('.setting-item[data-key="agents.servers"]')!.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight;
+    });
+    assert.ok(await until(async () => (await told("agentsPage"))?.checking === false && (!servers || (await told("agentServers"))?.checking === false)
+      && Array.isArray((await told("accountsPage"))?.accounts), 20000), "the sections' answers");
+    // (clicked again, the sections above it filled in: as far as the page scrolls)
+    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
+    await frames();
+    assert.equal(await marked(), "Accounts");
+    const before = await scroll();
+    assert.ok(before.end, "the page at its end");
+    // (the page laid out as soon as the section changes, before the frame)
+    await page.evaluate(() => new MutationObserver(() => void document.body.getBoundingClientRect())
+      .observe(document.querySelector('.settings-group[data-section="Accounts"]')!, { childList: true, subtree: true }));
+    // its list failing: its rows and the form to add one gone, the page's scroll up with them
+    const accounts = (await told("accountsPage"))!;
+    await page.evaluate((m) => window.postMessage({ ...m, accounts: null, problem: "Couldn't list the accounts." }, "*"), accounts);
+    assert.ok(await until(async () => (await scroll()).top < before.top, 5000), "the page scrolled up with it");
+    await frames();
+    assert.equal(await marked(), "Accounts", "shorter");
+    // listed again: as long as before, still marked
+    await page.evaluate((m) => window.postMessage(m, "*"), accounts);
+    assert.ok(await until(() => page.locator('.setting-item[data-key="accounts.add.name"]').isVisible(), 5000));
+    await frames();
+    assert.equal(await marked(), "Accounts", "listed again");
+    // scrolled up: the section at the top marked
+    await pageScrollTo(0);
+    assert.ok(await until(async () => (await marked()) === "Appearance", 5000), "scrolled");
+  } finally {
+    // (closed whatever came, so the tests after it find the dashboard)
+    if ((await pageShows()).settings) await back().click();
+    await size(440, 780);
+  }
+});
+
 test("a broken settings file: the page says so and changes nothing", skip, async () => {
   fs.mkdirSync(path.dirname(settingsJson()), { recursive: true });
   fs.writeFileSync(settingsJson(), "{");
