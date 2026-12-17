@@ -1015,7 +1015,7 @@ test("a package runner's launch without your yes isn't started; with it, it is",
   const w = scenario({ turns: [[]] });
   const { h, stateDir } = hostOf();
   const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, "npx") });
-  assert.deepEqual(r, { ok: false, message: "Allow this command first" });
+  assert.deepEqual(r, { ok: false, message: "Allow this command first, in the app's Settings → Agents" });
   assert.equal(existsSync(w.record), false, "nothing ran");
   new Consent(join(stateDir, "agent-consent.json")).allow("gemini", registryAgent("gemini")!.version, "npx", []);
   const r2 = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w, "npx") });
@@ -1034,7 +1034,7 @@ test("a message whose chat can't be opened again isn't kept: sent again, it goes
   process.kill(recordOf(w.record).pids[0], "SIGKILL");
   await until(() => chatOf(h, key).process === "gone");
   rmSync(join(stateDir, CONSENT_FILE));
-  assert.deepEqual(await h.send(key, "hello"), { ok: false, queued: false, message: "Allow this command first" });
+  assert.deepEqual(await h.send(key, "hello"), { ok: false, queued: false, message: "Allow this command first, in the app's Settings → Agents" });
   assert.deepEqual(chatOf(h, key).queued, []);
   assert.equal(h.busy(), false);
   allow();
@@ -1424,7 +1424,7 @@ test("a found command asked about first isn't started without your yes to it at 
   writeFileSync(goose, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)}\n`, { mode: 0o755 });
   const launch: Launch = { kind: "own", argv: [goose], env: { FAKE_ACP_SCENARIO: w.file }, needsYes: false, shown: goose };
   const r = await h.start({ machine: HERE, agent: "acp:goose", cwd: root, launch });
-  assert.deepEqual(r, { ok: false, message: "Allow this command first" });
+  assert.deepEqual(r, { ok: false, message: "Allow this command first, in New chat or in the app's Settings → Agents" });
   assert.equal(existsSync(w.record), false, "nothing ran");
   new Consent(join(stateDir, CONSENT_FILE)).allowCommand("goose", goose);
   assert.equal((await h.start({ machine: HERE, agent: "acp:goose", cwd: root, launch })).ok, true);

@@ -82,7 +82,10 @@ const ENDING_MS = 5000;
 const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
 const GONE = "This chat isn't open any more.";
-const ALLOW_FIRST = "Allow this command first";
+// (where each yes is given: a command found that may be another program, in New chat as it starts the agent or with
+// Allow… in the app's Settings → Agents; an npx or uvx launch, with Install command… there)
+const ALLOW_FOUND = "Allow this command first, in New chat or in the app's Settings → Agents";
+const ALLOW_FIRST = "Allow this command first, in the app's Settings → Agents";
 const CANT_REOPEN = "This agent can't reopen chats.";
 const FORM_NOTE = "This agent asked for a form Talpy Den can't show.";
 const ANSWERED = "Already answered";
@@ -841,7 +844,7 @@ export class AcpHost implements Disposable {
     const id = registryIdOf(agent);
     const names = Object.keys({ ...launch.env, ...env });
     this.consentFile ??= new Consent(join(this.deps.stateDir, CONSENT_FILE));
-    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FIRST;
+    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FOUND;
     if (this.consentFile.allowed(id, registryAgent(id)?.version ?? "", launch.kind, names)) return null;
     const risky = names.filter((k) => RISKY_ENV.test(k)).sort().join(", ");
     if (!risky) return ALLOW_FIRST;
