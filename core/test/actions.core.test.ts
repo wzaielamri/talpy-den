@@ -1330,7 +1330,7 @@ test("an agent offers Talpy Chat alone, and now alone; an answer it didn't offer
   assert.deepEqual(answerOf(ok, form!), ok);
   assert.equal("agent" in answerOf({ ...ok, agent: undefined, account: 0 }, form!)!, false, "without one: Claude's, on its account");
   // not installed anywhere: not listed, so an answer for it is one it didn't offer
-  app.fake.answer.newChat = onceLooked((f) => answer(f, { agent: "acp:goose", account: 2 }));
+  app.fake.answer.newChat = onceLooked((f) => ((form = f), answer(f, { agent: "acp:goose", account: 2 })));
   await app.actions.newChat();
   assert.deepEqual([form!.agents.map((a) => a.agent), acp.started, app.errors, app.fake.recorded.messages], [["claude-code", "acp:gemini"], [], [], []]);
   // its group's + on a machine still checked: listed there as it opens, but it can't start yet: its answer starts nothing
