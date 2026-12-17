@@ -12,10 +12,11 @@ import { Tag } from "./Tag";
 import { Spinner } from "./Spinner";
 
 // An SSH host or a container you picked: its accounts, chats and recent
-// chats. Its last good answer is kept when a check fails: shown dimmed, under
-// the error. A stopped container says so, with Start (it isn't checked until
-// Start or Refresh). Before its first answer (or with none), its other coding
-// agents' chats alone (agentsOnly): the core's own, as they are, never dimmed.
+// chats. Its last good answer is kept when a check fails: Claude's shown
+// dimmed, under the error. A stopped container says so, with Start (it isn't
+// checked until Start or Refresh). Its other coding agents' chats: the core's
+// own, as they are, never dimmed; before its first answer (or with none),
+// those alone (agentsOnly).
 export function HostSection({ host: h, groups }: { host: HostState; groups: Group[] }) {
   const view = useView();
   const now = view.now;

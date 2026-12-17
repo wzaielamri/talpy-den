@@ -2256,8 +2256,9 @@ button.wf-phase-line:hover {
   max-width: calc(var(--td-gu) * 6);
 }
 
-/* A failed check keeps the last answer, dimmed under the error */
-.host.stale .host-groups {
+/* A failed check keeps the last answer, dimmed under the error (Claude's: another coding agent's chats run on their
+   own connection, and say so on their group when it's quiet) */
+.host.stale .host-groups .group:not(.agent-group) {
   opacity: 0.5;
 }
 

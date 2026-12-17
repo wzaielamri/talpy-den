@@ -61,7 +61,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
   const newChat = newChatTip(g, host);
 
   return (
-    <section class="group" aria-label={(host ? hostLabel(host) + ": " : "") + g.title}>
+    <section class={"group" + (isAcp(g.agent) ? " agent-group" : "")} aria-label={(host ? hostLabel(host) + ": " : "") + g.title}>
       <div class="group-head">
         {/* (a host's name is in its section's head: not again before each of its accounts) */}
         {icon ? <img class="icon group-icon" src={icon} width={16} height={16} alt="" aria-hidden="true" /> : null}
