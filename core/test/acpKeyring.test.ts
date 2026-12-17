@@ -118,8 +118,9 @@ test("lookup: exit 1 with words on stderr is a failure, not 'no key'; a signal t
 });
 
 // Looked up first (libsecret's lookup asks to unlock a locked keyring; its clear passes locked items by, exits 1 and
-// says nothing, the same as for none), then cleared: removed (true); none found (a server you added with no key, or a
-// keyring left locked): false, never said to be removed; a clear that fails after a key was found: a failure
+// says nothing, the same as for none), then cleared whatever it said: removed (true); none found (a server you added
+// with no key, or a keyring left locked): false, never said to be removed, its clear run all the same (a key it can
+// reach goes); a clear that fails after a key was found: a failure
 test("clear: looked up first, then secret-tool clear with the server's attributes; none found is false, a failure says its exit code", async () => {
   let answers: Answer[] = [];
   const { run, calls } = spy(() => answers.shift() ?? { code: 0, stdout: "" });
@@ -128,10 +129,13 @@ test("clear: looked up first, then secret-tool clear with the server's attribute
   assert.equal(await keyring.clear(ID), true);
   assert.deepEqual(calls.map((c) => c.args), [["lookup", "service", "talpy-den", "server", ID], ["clear", "service", "talpy-den", "server", ID]]);
   for (const nothing of [{ code: 1, stdout: "" }, { code: 1, stdout: "", said: false }, { code: 0, stdout: "" }]) {
-    calls.length = 0;
-    answers = [nothing];
-    assert.equal(await keyring.clear(ID), false);
-    assert.deepEqual(calls.map((c) => c.args[0]), ["lookup"], "nothing cleared");
+    for (const cleared of [{ code: 0, stdout: "" }, { code: 1, stdout: "" }]) {
+      calls.length = 0;
+      answers = [nothing, cleared];
+      assert.equal(await keyring.clear(ID), false);
+      assert.deepEqual(calls.map((c) => c.args), [["lookup", "service", "talpy-den", "server", ID], ["clear", "service", "talpy-den", "server", ID]],
+        "cleared all the same");
+    }
   }
   answers = [{ code: 0, stdout: KEY }, { code: 1, stdout: "" }];
   await assert.rejects(keyring.clear(ID), /The desktop keyring didn't remove the key \(secret-tool exit 1\)/, "found, then not removed");

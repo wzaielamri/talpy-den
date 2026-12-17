@@ -87,10 +87,12 @@ export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
       return key || null;
     },
     async clear(serverId) {
-      if ((await keyring.lookup(serverId)) === null) return false; // (none found, or the keyring still locked: NO_KEY_FOUND)
+      // (looked up first: libsecret's lookup asks to unlock a locked keyring. Cleared whatever it said: none found may be
+      // a keyring left locked, whose key clear may still reach; false then, NO_KEY_FOUND, and its clear's failure too)
+      const had = (await keyring.lookup(serverId)) !== null;
       const r = await run("clear", serverId);
-      if (r.code !== 0) throw new Error(failed("didn't remove the key", r.code));
-      return true;
+      if (r.code !== 0 && had) throw new Error(failed("didn't remove the key", r.code));
+      return had;
     },
   };
   return keyring;

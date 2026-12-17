@@ -303,9 +303,23 @@ test("model servers: an edit moves the key with a new address; a remove whose ke
   await hear({ type: "agentServers", act: "add", name: "Work", url: "https://a.example/v1", key: KEY });
   await hear({ type: "agentServers", act: "edit", id: serverId("https://a.example/v1"), name: "Work", url: "https://b.example/v1", key: null });
   assert.deepEqual([[...k.held.keys()], fake.values.get("modelServers")], [[serverId("https://b.example/v1")], [{ name: "Work", url: "https://b.example/v1" }]]);
+  // (the settings file not written: the key stays where the server listed finds it)
+  const update = fake.settings.update;
+  (fake.settings as { update: typeof update }).update = async () => { throw new Error("The settings file can't be read."); };
+  let s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId("https://b.example/v1"), name: "Work", url: "https://c.example/v1", key: null }));
+  assert.deepEqual([s.said, [...k.held.keys()], fake.values.get("modelServers")],
+    ["The settings file can't be read.", [serverId("https://b.example/v1")], [{ name: "Work", url: "https://b.example/v1" }]]);
+  (fake.settings as { update: typeof update }).update = update;
+  // (a key the keyring doesn't keep at the new address: the server back where its key is)
+  const store = k.keyring.store;
+  k.keyring.store = async () => { throw new Error("The desktop keyring didn't keep the key (secret-tool exit 3)."); };
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId("https://b.example/v1"), name: "Work", url: "https://c.example/v1", key: null }));
+  assert.deepEqual([s.said, [...k.held.keys()], fake.values.get("modelServers")],
+    ["The desktop keyring didn't keep the key (secret-tool exit 3).", [serverId("https://b.example/v1")], [{ name: "Work", url: "https://b.example/v1" }]]);
+  k.keyring.store = store;
   const failing = pageOf({ keyring: spyKeyring({ clearFails: true }).keyring });
   failing.fake.values.set("modelServers", [{ name: "Work", url: "https://b.example/v1" }]);
-  const s = lastServers(await failing.hear({ type: "agentServers", act: "remove", id: serverId("https://b.example/v1") }));
+  s = lastServers(await failing.hear({ type: "agentServers", act: "remove", id: serverId("https://b.example/v1") }));
   assert.deepEqual([failing.fake.values.get("modelServers"), s.said],
     [[{ name: "Work", url: "https://b.example/v1" }], "The desktop keyring didn't remove the key (secret-tool exit 3). Work is kept."]);
 });

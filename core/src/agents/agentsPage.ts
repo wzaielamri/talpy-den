@@ -501,23 +501,29 @@ export class AgentsPage {
     }
     const was = mine.find((x) => x.id === ask.id);
     if (!was) return "That server isn't listed any more.";
-    if (id !== was.id && mine.some((x) => x.id === id)) return "That address is listed already.";
-    let note = "";
-    if (ask.key) {
-      await keyring.store(id, label, ask.key);
-      if (id !== was.id) await keyring.clear(was.id).catch(() => false);
-    } else if (ask.key === "") {
-      if (!(await keyring.clear(was.id))) note = NO_KEY_FOUND;
-    } else if (id !== was.id) {
-      // (its key moves with its address)
-      const key = await keyring.lookup(was.id);
-      if (key) {
-        await keyring.store(id, label, key);
-        await keyring.clear(was.id);
-      } else note = `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}`;
-    }
+    const moved = id !== was.id;
+    if (moved && mine.some((x) => x.id === id)) return "That address is listed already.";
+    // (the key it has, read before anything changes: it moves with a new address)
+    const had = moved && ask.key === null ? await keyring.lookup(was.id) : null;
+    // The setting first, then the key: a write that fails leaves the key where the server listed finds it; a key that
+    // isn't kept at the new address puts the server back where its key is
     await this.writeServers((items) => items.map((item) => (itemId(item) === was.id ? { name: label, url: checked.url } : item)));
-    return note;
+    const key = ask.key || had;
+    try {
+      if (key) await keyring.store(id, label, key);
+    } catch (e) {
+      if (moved) await this.writeServers((items) => items.map((item) => (itemId(item) === id ? { name: was.name, url: was.url } : item))).catch(() => undefined);
+      throw e;
+    }
+    if (ask.key === "" || (moved && key)) {
+      // (its old key: taken out, by Remove key, or once it's kept at the new address)
+      try {
+        if (!(await keyring.clear(was.id)) && ask.key === "") return NO_KEY_FOUND;
+      } catch (e) {
+        return `${ask.key === "" ? "" : "Its old key is still in the keyring. "}${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+    return moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "";
   }
 
   // talpyDen.modelServers changed (change): its entries as the settings file has them, those that aren't servers kept
