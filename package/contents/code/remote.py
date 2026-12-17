@@ -12,9 +12,11 @@
     python3 -I remote.py --attach-agent CONTAINER COMMAND   the same for an agent's sign-in: an ssh to its host
                                                     forwards no SSH agent and no X11
     python3 -I remote.py --agent-which HOST BIN...  where each command BIN (a coding agent's) is on HOST
-    python3 -I remote.py --agent-line HOST COMMAND [VAR...]   the command line here that runs COMMAND on HOST,
-                                                    its stdin and stdout piped (a coding agent, speaking ACP on
-                                                    them), with the VARs (its own keys) as ~/.profile sets them there
+    python3 -I remote.py --agent-line HOST COMMAND [VAR...] [--end TOKEN...]   the command line here that runs
+                                                    COMMAND on HOST, its stdin and stdout piped (a coding agent,
+                                                    speaking ACP on them), with the VARs (its own keys) as
+                                                    ~/.profile sets them there, and its token; the agents of the
+                                                    TOKENs (lines of before whose end wasn't seen) ended there first
     python3 -I remote.py --copilot-vscode HOST SESSION_ID   whether VS Code may have that Copilot CLI chat of
                                                     HOST open
     python3 -I remote.py --status HOST [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens]
@@ -88,6 +90,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import select
 import selectors
 import shlex
@@ -1015,56 +1018,127 @@ def agent_login(names=()):
 
 
 AGENT_KILL_AFTER = 3  # s from an agent's SIGTERM to its SIGKILL there (process.ts KILL_AFTER_MS)
+AGENT_END_WAIT = 10  # s a start there waits at most for an agent of before to end (process.ts' line takes 25 s)
+AGENT_TOKEN = re.compile(r"[0-9a-f]{32}")  # an agent process's there (machine.ts TOKEN)
+AGENT_ENDED_MAX = 16  # tokens a line ends first, at most (machine.ts ENDED_MAX)
+AGENT_TOOLS = ("sh", "cat", "sleep", "rm", "mkdir", "chmod")  # what the sh there needs besides the agent
+
+# A process's identity there, for sh (one copy in each sh that needs it): td_lx set on Linux, where /proc/PID/stat
+# says a process's start time (its 22nd field: a pid used again has another); td_st PID sets td_s to it, else fails
+# (no such process, or a zombie's); td_id PID sets td_s to it, "x" when it's gone, "-" where it can't be known;
+# td_up PID START: whether that process runs (where START is "-": whether one with that pid does); td_is PID START:
+# whether that very process runs (never true where it can't be known), what a kill asks first
+AGENT_IDENTITY = (
+    'td_lx=; [ -r /proc/self/stat ] && td_lx=1; '
+    'td_st() { td_s=; [ -n "$td_lx" ] && read -r td_s <"/proc/$1/stat" || return 1; td_s=${td_s##*) }; '
+    'case $td_s in [ZX]*) return 1;; esac; set -- $td_s; td_s=${20}; } 2>/dev/null; '
+    'td_id() { if [ -n "$td_lx" ]; then td_st "$1" || td_s=x; else td_s=-; fi; }; '
+    'td_up() { if [ "$2" = - ]; then kill -0 "$1" 2>/dev/null; else td_st "$1" && [ "$td_s" = "$2" ]; fi; }; '
+    'td_is() { [ "$2" != - ] && td_up "$1" "$2"; }; ')
 
 
-def agent_exec(command):
-    """sh that runs command (an agent's: a command first) with the session's
-    input and output, and ends it once that input ends: the connection went
+def agent_token():
+    """A new agent process's token: random, naming its record there (no secret)."""
+    return secrets.token_hex(16)
+
+
+def agent_exec(command, token=None, ended=(), names=(), label="the host"):
+    """sh that runs command (an agent's: a command first, exec'd: its pid is
+    its sh's, its SIGINT and SIGQUIT as they came) with the session's input
+    and output, and ends it once that input ends: the connection went
     (sshd, or the engine's exec, closes it then, and ends nothing: there's
-    no terminal to hang up), or the core ended it. The input comes through
-    a cat that says its pid first and ends with it; a sh beside the agent
-    (its parent) looks each second at both: once the cat is gone, the agent
-    has a second to end on its own, then gets SIGTERM and, AGENT_KILL_AFTER
-    s on, SIGKILL, so none runs on there, its keys in its environment, once
-    nothing here can reach it. One that ends on its own ends the cat, and
-    the line exits with its status. POSIX sh only (dash, busybox's ash: a
-    wait there waits for a whole pipeline, so the agent is a job of its
-    own); the cat holds none of the session's output."""
-    return ("{ sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | { read -r td_w; exec 4<&0 </dev/null; "
-            + command + ' <&4 4<&- & td_a=$!; exec 4<&-; td_n=; '
-            'while kill -0 "$td_a" 2>/dev/null; do '
-            'if [ -n "$td_n" ]; then td_n=$((td_n + 1)); case $td_n in 2) kill -TERM "$td_a" 2>/dev/null;; '
-            + str(2 + AGENT_KILL_AFTER) + ') kill -KILL "$td_a" 2>/dev/null;; esac; '
-            'elif ! kill -0 "$td_w" 2>/dev/null; then td_n=1; fi; sleep 1; done; '
-            'wait "$td_a"; td_x=$?; [ -n "$td_n" ] || kill "$td_w" 2>/dev/null; exit "$td_x"; }')
+    no terminal to hang up), or the core ended it; or once a later line
+    asks, its token's (ended: those of lines whose end the core didn't see,
+    a connection that went without a word, which sshd there may not notice
+    for hours).
+    - The input comes through a cat that says its pid first. Beside the
+      agent a watcher (a job of its sh before that execs the agent, its
+      output nowhere) looks each second: once the cat is gone, or a later
+      line asked, the agent gets SIGTERM (when its input ended, a second
+      on: it may end on that) and, AGENT_KILL_AFTER s on, SIGKILL. One that
+      ends on its own ends the cat, and the line exits with its status.
+    - The record of the token: a file in a folder only you may read
+      ($XDG_RUNTIME_DIR/talpy-den/agents, else ~/.cache/talpy-den/agents;
+      0700, the file 0600, none if neither can be made), with the
+      watcher's and the agent's pid and start time (AGENT_IDENTITY), no key.
+      A later line ends it by making TOKEN.end beside it and waits
+      (AGENT_END_WAIT s at most) till neither runs; one whose watcher is gone
+      it ends itself. Only that very process (its pid and start time) is
+      ever sent a signal, where that can be known (Linux): elsewhere only
+      the watcher's own, its own children's, and nothing a later line asks.
+    - The cat and the watcher run without the keys (names).
+    - What it needs there besides sh's builtins (AGENT_TOOLS), looked up
+      first: one that's missing fails the start with a line for the core
+      (AGENT_MARK, then why, of label). POSIX sh only (dash, busybox's ash)."""
+    token = token or agent_token()
+    ended = list(dict.fromkeys(ended))
+    if not AGENT_TOKEN.fullmatch(token) or any(not AGENT_TOKEN.fullmatch(t) for t in ended) \
+            or len(ended) > AGENT_ENDED_MAX or token in ended:
+        raise ValueError("not an agent's token")
+    keys = agent_names(names)
+    drop = "unset " + " ".join(keys) + "; " if keys else ""
+    said = AGENT_MARK + " "
+    missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to run an agent.")
+    out = ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
+           'for td_c in ' + " ".join(AGENT_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
+           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY +
+           'td_d=; td_mk() { (umask 077; mkdir -p "$1") 2>/dev/null && chmod 700 "$1" 2>/dev/null && td_d=$1; }; '
+           'case ${XDG_RUNTIME_DIR-} in /?*) [ -d "$XDG_RUNTIME_DIR" ] && td_mk "$XDG_RUNTIME_DIR/talpy-den/agents";; esac; '
+           '[ -n "$td_d" ] || case ${HOME-} in /?*) td_mk "$HOME/.cache/talpy-den/agents";; esac; ')
+    if ended:
+        busy = shlex.quote(said + f"An agent Talpy Den started on {label} before is still ending. Try again in a moment.")
+        out += ('[ -z "$td_d" ] || for td_e in ' + " ".join(ended) + '; do td_f=$td_d/$td_e; [ -f "$td_f" ] || continue; '
+                'td_wp=; td_ws=-; td_ap=; td_as=-; read -r td_wp td_ws td_ap td_as <"$td_f"; '
+                '(umask 077; : >"$td_f.end"); td_k=0; '
+                'while td_up "$td_wp" "$td_ws" || td_is "$td_ap" "$td_as"; do '
+                '[ "$td_k" -lt ' + str(AGENT_END_WAIT) + ' ] || { printf \'%s\\n\' ' + busy + '; exit 1; }; '
+                'if ! td_up "$td_wp" "$td_ws"; then if [ "$td_k" -lt ' + str(AGENT_KILL_AFTER) + ' ]; '
+                'then kill -TERM "$td_ap"; else kill -KILL "$td_ap"; fi 2>/dev/null; fi; '
+                'td_k=$((td_k + 1)); "$td_sl" 1 || break; done; rm -f "$td_f" "$td_f.end"; done; ')
+    inner = ('td_t=' + token + '; td_d=$1; td_sl=$2; td_a=$$; read -r td_w || exit 1; ' + AGENT_IDENTITY +
+             'td_id "$td_a"; td_as=$td_s; td_id "$td_w"; td_ws=$td_s; td_r=; [ -z "$td_d" ] || td_r=$td_d/$td_t; '
+             '( ' + drop + 'if [ -n "$td_r" ]; then umask 077; sh -c \'echo $PPID\' >"$td_r" && read -r td_me <"$td_r" '
+             '&& td_id "$td_me" && printf \'%s %s %s %s\\n\' "$td_me" "$td_s" "$td_a" "$td_as" >"$td_r" || td_r=; fi; '
+             'td_n=0; while td_up "$td_a" "$td_as"; do '
+             'if [ "$td_n" -gt 0 ]; then td_n=$((td_n + 1)); case $td_n in 2) kill -TERM "$td_a";; '
+             + str(2 + AGENT_KILL_AFTER) + ') kill -KILL "$td_a";; esac; '
+             'elif ! td_up "$td_w" "$td_ws"; then td_n=1; '
+             'elif [ -n "$td_r" ] && [ -f "$td_r.end" ]; then td_n=2; kill -TERM "$td_a"; fi; '
+             '"$td_sl" 1 || exit 0; done; td_up "$td_w" "$td_ws" && kill "$td_w"; [ -z "$td_r" ] || rm -f "$td_r" "$td_r.end" '
+             ') </dev/null >/dev/null 2>&1 & exec ' + command)
+    return out + ('{ ' + drop + "sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | sh -c " + shlex.quote(inner)
+                  + ' td-agent "$td_d" "$td_sl"')
 
 
-def agent_script(command, names=()):
+def agent_script(command, names=(), token=None, ended=(), label="the host"):
     """The sh that runs command (an agent's) on an SSH host or in a
     container: on AGENT_PATH's PATH, with names from the login there
     (agent_login), in sh's place (agent_exec)."""
-    return agent_login(names) + agent_exec(command)
+    return agent_login(names) + agent_exec(command, token, ended, names, label)
 
 
-def agent_line(ident, command, names=()):
+def agent_line(ident, command, names=(), ended=()):
     """{"argv": the command line here that runs command (POSIX shell, as the
     core builds it: `env K=V … bin args`, a command first, as exec takes
     it) on the SSH host or in the container ident (agent_script: its stdin
-    and stdout piped, no terminal)}: ssh -T in batch mode (it never asks
-    and forwards nothing; ServerAliveInterval first, as ssh keeps an
-    option's first value), or the engine's exec -i (over ssh for a host's)
-    as the container's user, asked anew (one inspect: a container made
-    again may have another user). A container that isn't running, or can't
-    be asked: {"ok": False, "error"} in --attach's words. command shows in
-    ssh's argv here and sh's there: no secret goes in it."""
+    and stdout piped, no terminal), "token": its own}: ssh -T in batch mode
+    (it never asks and forwards nothing; ServerAliveInterval first, as ssh
+    keeps an option's first value), or the engine's exec -i (over ssh for a
+    host's) as the container's user, asked anew (one inspect: a container
+    made again may have another user). The agents of the tokens ended (the
+    core's lines of before there, whose end it didn't see) end there first.
+    A container that isn't running, or can't be asked: {"ok": False,
+    "error"} in --attach's words. command shows in ssh's argv here and sh's
+    there: no secret goes in it."""
     p = place(ident)
-    line = agent_script(command, names)
+    token = agent_token()
+    line = agent_script(command, names, token, ended, p.label)
     if not p.container:
-        return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
+        return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)], "token": token}
     found, why = running_container(p)
     if found is None:
         return {"ok": False, "error": why, "message": why}
-    return {"argv": exec_line(p, line, found["user"])}
+    return {"argv": exec_line(p, line, found["user"]), "token": token}
 
 
 # Copilot CLI's chats VS Code started (the core's vscodeCopilot.ts, for this computer's): each has a
@@ -2146,12 +2220,15 @@ def main(argv=None):
                 sys.stderr.write(f"not a command name: {odd[0]!r}\n")
                 sys.exit(2)
             out = agent_which(args[0], args[1:])
-        elif action == "--agent-line" and 2 <= len(args) <= 2 + AGENT_VARS_MAX:
-            odd = [n for n in args[2:] if not AGENT_VAR.fullmatch(n)]
-            if odd:
-                sys.stderr.write(f"not a variable's name: {odd[0]!r}\n")
+        elif action == "--agent-line" and len(args) >= 2:
+            rest = args[2:]
+            cut = rest.index("--end") if "--end" in rest else len(rest)
+            names, ended = rest[:cut], rest[cut + 1:]
+            odd = [n for n in names if not AGENT_VAR.fullmatch(n)] + [t for t in ended if not AGENT_TOKEN.fullmatch(t)]
+            if odd or len(names) > AGENT_VARS_MAX or len(ended) > AGENT_ENDED_MAX:
+                sys.stderr.write(f"not a variable's name or an agent's token: {odd[0]!r}\n" if odd else "too many\n")
                 sys.exit(2)
-            out = agent_line(args[0], args[1], args[2:])
+            out = agent_line(args[0], args[1], names, ended)
         elif action == "--copilot-vscode" and len(args) == 2:
             if not copilot_session_ok(args[1]):
                 sys.stderr.write(f"not a chat's id: {args[1]!r}\n")

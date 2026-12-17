@@ -58,19 +58,28 @@ case "$FAKE_SSH_MODE" in
   warning)  # the host's shell warns on stderr after the command's output
     cd "$FAKE_HOME" && env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd"
     rc=$?; echo "bash: warning: setlocale: LC_ALL: cannot change locale (de_DE.UTF-8)" >&2; exit $rc ;;
-  drop)  # the connection goes on SIGUSR1: ssh exits 255, and sshd there closes the session's input (the core here
-         # its output's pipes) but ends nothing (there's no terminal to hang up): what runs there runs on, unless that
-         # end ends it. On SIGTERM (the core ending ssh) the same, exit 143. Its input comes through a cat (relay) so
-         # that its end can be closed so
+  drop)  # the connection goes. On SIGUSR1 as when sshd there notices: ssh exits 255, and sshd closes the session's
+         # input (the core here its output's pipes) but ends nothing (there's no terminal to hang up): what runs there
+         # runs on, unless that end ends it. On SIGUSR2 without a word (ssh gives up after ServerAlive*, exit 255; sshd
+         # there hasn't noticed): the session's input stays open and its output is taken as before, so what runs there
+         # runs on as if nothing happened (a holder keeps both, till what runs there closes its output). On SIGTERM
+         # (the core ending ssh) as on SIGUSR1, ssh's exit 255 too. What runs there reads and writes through relays
     cd "$FAKE_HOME" || exit 1
-    exec 3<&0
-    exec 4< <(exec cat <&3 3<&-)
-    relay=$!
-    env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" $FAKE_REMOTE_ENV bash -c "$cmd" <&4 3<&- 4<&- &
-    child=$!; exec 3<&- 4<&-
-    trap 'kill "$relay" 2>/dev/null; exit 255' USR1
-    trap 'kill "$relay" 2>/dev/null; exit 143' TERM
-    wait "$child"; exit $? ;;
+    fifo=$(mktemp -d) && mkfifo "$fifo/in" "$fifo/out" || exit 1
+    env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" $FAKE_REMOTE_ENV bash -c "$cmd" \
+      <"$fifo/in" >"$fifo/out" &
+    child=$!
+    exec 5>"$fifo/in" 6<"$fifo/out" 3<&0
+    rm -r "$fifo"
+    cat <&3 >&5 3<&- 5>&- 6<&- &
+    rin=$!
+    cat <&6 3<&- 5>&- 6<&- &
+    rout=$!
+    exec 3<&- 0<&-
+    trap 'kill "$rin" "$rout" 2>/dev/null; exit 255' USR1 TERM
+    trap 'kill "$rin" "$rout" 2>/dev/null; cat <&6 >/dev/null 2>&1 & [ -n "$FAKE_SSH_PIDFILE" ] && echo $! > "$FAKE_SSH_PIDFILE.holder"; exit 255' USR2
+    wait "$child"; rc=$?
+    exec 5>&-; wait "$rout"; kill "$rin" 2>/dev/null; exit $rc ;;
 esac
 cd "$FAKE_HOME" && exec env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" $FAKE_REMOTE_ENV bash -c "$cmd"
 '''
@@ -315,7 +324,7 @@ class FakeSSH(unittest.TestCase):
         self.env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_HOME": str(self.fake_home),
                     "FAKE_PATH": f"{python_dir}:/usr/bin:/bin", "FAKE_SSH_LOG": str(self.log),
                     "XDG_CACHE_HOME": str(root / "local-cache"), "XDG_RUNTIME_DIR": str(root / "runtime")}
-        self.saved = {k: os.environ.get(k) for k in [*self.env, "FAKE_SSH_MODE", "FAKE_REMOTE_ENV"]}
+        self.saved = {k: os.environ.get(k) for k in [*self.env, "FAKE_SSH_MODE", "FAKE_REMOTE_ENV", "FAKE_SSH_PIDFILE"]}
         os.environ.update(self.env)
 
     def tearDown(self):

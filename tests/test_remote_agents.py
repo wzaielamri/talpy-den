@@ -24,7 +24,8 @@ from test_containers import DEV_LABELS, FakeEngines  # noqa: E402
 
 class AgentTests(FakeEngines):
     def setUp(self):
-        tools = {tool: shutil.which(tool) for tool in ("ls", "grep", "sort")}  # (a host's own, for nvm's: AGENT_PATH)
+        # (a host's own: for nvm's (AGENT_PATH), for an agent's records there (AGENT_TOOLS), and the stand-in's drop)
+        tools = {tool: shutil.which(tool) for tool in ("ls", "grep", "sort", "rm", "mkdir", "chmod", "mkfifo", "mktemp")}
         super().setUp()
         for tool, found in tools.items():
             (self.tools / tool).symlink_to(found)
@@ -46,12 +47,15 @@ class AgentTests(FakeEngines):
 
 class AgentLineTests(AgentTests):
     def test_a_hosts_line(self):
-        argv = self.run_main("--agent-line", "lab", "gemini --acp")["argv"]
+        out = self.run_main("--agent-line", "lab", "gemini --acp")
+        argv, token = out["argv"], out["token"]
         self.assertEqual(argv[:3], ["ssh", "-o", "ServerAliveInterval=15"])  # (first: ssh keeps an option's first value)
         self.assertIn("BatchMode=yes", argv)  # (never asks: there's no terminal)
         self.assertIn("ForwardAgent=no", argv)  # (nor an SSH agent, nor X11, whatever ~/.ssh/config says)
         self.assertIn("ForwardX11=no", argv)
-        self.assertEqual(argv[-3:], ["-T", "lab", remote.posix(remote.agent_script("gemini --acp"))])
+        self.assertEqual(argv[-3:], ["-T", "lab", remote.posix(remote.agent_script("gemini --acp", token=token, label="lab"))])
+        self.assertRegex(token, r"\A[0-9a-f]{32}\Z")  # (its own: random, each line's)
+        self.assertNotEqual(self.run_main("--agent-line", "lab", "gemini --acp")["token"], token)
         # it runs there, stdin and stdout piped
         self.installed(self.fake_home, "bin", "echoer")
         argv = self.run_main("--agent-line", "lab", "env 'K=v w' bin/echoer")["argv"]
@@ -65,9 +69,9 @@ class AgentLineTests(AgentTests):
     def test_a_containers_line(self):
         self.engine("docker")
         self.put({"web": self.container("web", labels=DEV_LABELS, users=["root", "vscode"])})
-        argv = self.run_main("--agent-line", "docker:web", "gemini --acp")["argv"]
-        self.assertEqual(argv, ["docker", "exec", "-i", "-u", "vscode", "web", "sh", "-c",
-                                remote.agent_script("gemini --acp")])
+        out = self.run_main("--agent-line", "docker:web", "gemini --acp")
+        self.assertEqual(out["argv"], ["docker", "exec", "-i", "-u", "vscode", "web", "sh", "-c",
+                                       remote.agent_script("gemini --acp", token=out["token"], label="web")])
         self.installed(self.homes / "web", "bin", "echoer")
         argv = self.run_main("--agent-line", "docker:web", "bin/echoer")["argv"]
         r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
@@ -76,12 +80,14 @@ class AgentLineTests(AgentTests):
     def test_a_hosts_containers_line(self):
         self.engine("podman", self.host_engines)
         self.put({"web": self.container("web")})
-        argv = self.run_main("--agent-line", "podman:web@lab", "gemini --acp")["argv"]
+        out = self.run_main("--agent-line", "podman:web@lab", "gemini --acp")
+        argv = out["argv"]
         self.assertEqual(argv[0], "ssh")
         self.assertEqual(argv[-3:-1], ["-T", "lab"])
         self.assertIn("ForwardAgent=no", argv)
         self.assertIn("ForwardX11=no", argv)
-        self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c " + shlex.quote(remote.agent_script("gemini --acp")))
+        script = remote.agent_script("gemini --acp", token=out["token"], label="web on lab")
+        self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c " + shlex.quote(script))
 
     def test_an_nvm_agent_starts_with_its_node(self):
         # (found in nvm's folder with no profile naming it, and started there: its `#!/usr/bin/env node` gets the
@@ -155,8 +161,9 @@ class AgentLineTests(AgentTests):
         self.assertNotIn("sk-", self.log.read_text())  # (the command ssh ran there)
         self.assertEqual((self.fake_home / "read").read_text(), "x\n")
         # (without names: the PATH alone, as before)
-        argv = self.run_main("--agent-line", "lab", "bin/printer")["argv"]
-        self.assertEqual(argv[-1], remote.posix(remote.AGENT_PATH + remote.agent_exec("bin/printer")))
+        out = self.run_main("--agent-line", "lab", "bin/printer")
+        argv = out["argv"]
+        self.assertEqual(argv[-1], remote.posix(remote.AGENT_PATH + remote.agent_exec("bin/printer", out["token"], label="lab")))
         r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout, "|unset|unset|unset")
 
@@ -173,6 +180,17 @@ class AgentLineTests(AgentTests):
         with self.assertRaises(ValueError):
             remote.agent_line("lab", "gemini --acp", [f"K{n}" for n in range(remote.AGENT_VARS_MAX + 1)])
 
+    def test_odd_tokens_refused(self):
+        # (an agent's token to end there: its record's name, pasted into sh: 32 hex digits, at most AGENT_ENDED_MAX)
+        many = [remote.agent_token() for _ in range(remote.AGENT_ENDED_MAX + 1)]
+        for odd in (["$(id)"], ["A" * 32], ["../" + "a" * 29], many):
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                remote.main(["--agent-line", "lab", "gemini --acp", "GEMINI_API_KEY", "--end", *odd])
+            self.assertEqual(stop.exception.code, 2, odd)
+            with self.assertRaises(ValueError):
+                remote.agent_line("lab", "gemini --acp", ["GEMINI_API_KEY"], odd)
+        self.assertIn("argv", self.run_main("--agent-line", "lab", "gemini --acp", "--end", *many[:-1]))
 
     def test_what_a_shared_connection_carries_is_dropped(self):
         # (an SSH agent's socket and an X display, which a connection another ssh opened, forwarding them, may carry:
@@ -188,6 +206,7 @@ class AgentLineTests(AgentTests):
         r = subprocess.run(["ssh", "-T", "lab", remote.posix(remote.AGENT_PATH + "bin/printer")], input="",
                            capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, "unset|unset|unset"), r.stderr)
+
 
 # An agent that ignores SIGTERM and its input's end, its pid first: only SIGKILL ends it
 STUBBORN = """import os, signal, sys, time
@@ -209,13 +228,39 @@ def running(pid):
         return False
 
 
+def default_signals():
+    """(a child's, before it runs) SIGINT and SIGQUIT as a login's are: not ignored, whatever this process had."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+
+
+def start_of(pid):
+    """A process's start time (/proc/PID/stat's 22nd field), as the records there have it."""
+    with open(f"/proc/{pid}/stat") as f:
+        return f.read().rpartition(")")[2].split()[19]
+
+
 class AgentEndTests(AgentTests):
     """An agent there ends once its connection goes: ssh -T has no terminal, so sshd hangs up nothing and only
-    closes the session's input; the stand-in's drop mode does that, and leaves what runs there running."""
+    closes the session's input (the stand-in's drop mode, on SIGUSR1); and once a later line names its token (a
+    connection that went without a word, on SIGUSR2: sshd there hasn't noticed, its input stays open)."""
 
-    def started(self, command):
-        ssh = subprocess.Popen(self.run_main("--agent-line", "lab", command)["argv"], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def setUp(self):
+        super().setUp()
+        self.agents = self.fake_home / ".cache/talpy-den/agents"  # (its records: no $XDG_RUNTIME_DIR there)
+
+    def tearDown(self):
+        # (the lines ended first, then their watchers, a second on at most, with their records, before the home goes)
+        self.doCleanups()
+        end = time.monotonic() + 10
+        while self.agents.is_dir() and any(self.agents.iterdir()) and time.monotonic() < end:
+            time.sleep(0.05)
+        super().tearDown()
+
+    def started(self, command, *more):
+        out = self.run_main("--agent-line", "lab", command, *more)
+        ssh = subprocess.Popen(out["argv"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               preexec_fn=default_signals)
 
         def done():
             if ssh.poll() is None:
@@ -225,19 +270,31 @@ class AgentEndTests(AgentTests):
                 with contextlib.suppress(OSError):
                     f.close()
         self.addCleanup(done)
-        return ssh
+        return ssh, out["token"]
 
-    def stubborn(self):
+    def stubborn(self, *more):
         path = self.fake_home / "bin/stubborn"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(STUBBORN)
-        ssh = self.started("python3 bin/stubborn")
+        ssh, token = self.started("python3 bin/stubborn", *more)
         agent = int(ssh.stdout.readline())
         self.addCleanup(lambda: running(agent) and os.kill(agent, signal.SIGKILL))
         ssh.stdin.write(b"ping\n")
         ssh.stdin.flush()
         self.assertEqual(ssh.stdout.readline(), b"ping\n")
-        return ssh, agent
+        return ssh, agent, token
+
+    def stubborn_ones(self):
+        """The pids of the stubborn agents that run there (this test's: in its home)."""
+        found = []
+        for d in os.listdir("/proc"):
+            if not d.isdigit() or not running(int(d)):
+                continue
+            with contextlib.suppress(OSError):
+                if (Path(f"/proc/{d}/cmdline").read_bytes() == b"python3\0bin/stubborn\0"
+                        and os.readlink(f"/proc/{d}/cwd") == str(self.fake_home)):
+                    found.append(int(d))
+        return found
 
     def gone(self, pid, within=20):
         end = time.monotonic() + within
@@ -248,29 +305,134 @@ class AgentEndTests(AgentTests):
 
     def test_the_connection_goes(self):
         self.mode("drop")
-        ssh, agent = self.stubborn()
+        ssh, agent, _ = self.stubborn()
         ssh.send_signal(signal.SIGUSR1)
         self.assertEqual(ssh.wait(10), 255)
         self.assertTrue(running(agent))  # (the stand-in ended nothing there)
         self.gone(agent)
 
     def test_the_core_ends_it(self):
-        # (its input's end, then SIGTERM to ssh, as the core ends one)
+        # (its input's end, then SIGTERM to ssh, as the core ends one: ssh exits 255 then)
         self.mode("drop")
-        ssh, agent = self.stubborn()
+        ssh, agent, _ = self.stubborn()
         ssh.stdin.close()
         ssh.terminate()
-        self.assertEqual(ssh.wait(10), 143)
+        self.assertEqual(ssh.wait(10), 255)
         self.gone(agent)
 
     def test_one_that_ends_on_its_own(self):
         # (its input still open: the line ends with it, its status)
         self.installed(self.fake_home, "bin", "once").write_text('#!/bin/sh\nread -r l; echo "$l"; exit 4\n')
-        ssh = self.started("bin/once")
+        ssh, _ = self.started("bin/once")
         ssh.stdin.write(b"ping\n")
         ssh.stdin.flush()
         self.assertEqual(ssh.stdout.readline(), b"ping\n")
         self.assertEqual(ssh.wait(10), 4)
+
+    def test_a_connection_that_goes_without_a_word(self):
+        # (sshd there hasn't noticed: its input stays open, so the agent, with its keys, runs on; the next line
+        # names its token, and ends it there before its own agent starts: one runs then)
+        self.mode("drop")
+        os.environ["FAKE_SSH_PIDFILE"] = str(Path(self.tmp.name) / "ssh.pid")
+        holder = Path(os.environ["FAKE_SSH_PIDFILE"] + ".holder")
+        self.addCleanup(lambda: holder.exists() and running(int(holder.read_text())) and os.kill(int(holder.read_text()), signal.SIGKILL))
+        ssh, agent, token = self.stubborn()
+        record = self.agents / token
+        ssh.send_signal(signal.SIGUSR2)
+        self.assertEqual(ssh.wait(10), 255)
+        time.sleep(3)
+        self.assertTrue(running(agent))  # (nothing there noticed)
+        self.assertEqual(self.stubborn_ones(), [agent])
+        # its record: the watcher's pid and start time, the agent's, in a folder only you may read
+        watcher, watcher_start, there, there_start = record.read_text().split()
+        self.assertEqual((int(there), there_start), (agent, start_of(agent)))
+        self.assertEqual(start_of(int(watcher)), watcher_start)
+        self.assertEqual((stat_mode(self.agents), stat_mode(record)), (0o700, 0o600))
+        ssh2, agent2, token2 = self.stubborn("--end", token)
+        self.assertFalse(running(agent))  # (ended before the new one started: it ignores SIGTERM, so SIGKILL)
+        self.assertFalse(running(int(watcher)))
+        self.assertEqual(self.stubborn_ones(), [agent2])
+        self.assertFalse(record.exists())
+        self.assertTrue((self.agents / token2).exists())
+        self.gone(int(holder.read_text()), within=5)  # (nothing of that session is left there)
+
+    def test_only_that_very_process_is_ended(self):
+        # (a record whose pid runs with another start time is another process now: left alone, and no wait; one whose
+        # watcher is gone but whose agent runs, that very one by its start time, is ended by the next line itself)
+        self.installed(self.fake_home, "bin", "echoer")
+        other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: other.poll() is None and (other.kill(), other.wait()))
+        self.agents.mkdir(parents=True)
+        used_again, left = remote.agent_token(), remote.agent_token()
+        (self.agents / used_again).write_text(f"{other.pid} 1 {other.pid} 1\n")
+        t = time.monotonic()
+        ssh, _ = self.started("bin/echoer", "--end", used_again)
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")
+        self.assertLess(time.monotonic() - t, 5)
+        self.assertIsNone(other.poll())
+        self.assertFalse((self.agents / used_again).exists())
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(10), 0)
+        (self.agents / left).write_text(f"{2 ** 22 + 1} 1 {other.pid} {start_of(other.pid)}\n")
+        ssh, _ = self.started("bin/echoer", "--end", left)
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")
+        self.assertEqual(other.wait(10), -signal.SIGTERM)
+
+    def test_its_signals_are_as_they_came(self):
+        # (exec'd by its sh, not a job of it: SIGINT and SIGQUIT not ignored, for it and for what it runs)
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        ssh, _ = self.started("bin/pid")
+        agent = int(ssh.stdout.readline())
+        with open(f"/proc/{agent}/status") as f:
+            ignored = int(next(line for line in f if line.startswith("SigIgn:")).split()[1], 16)
+        self.assertEqual(ignored & (1 << (signal.SIGINT - 1) | 1 << (signal.SIGQUIT - 1)), 0)
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")
+        self.assertEqual(Path(f"/proc/{agent}/cmdline").read_bytes(), b"cat\0")  # (exec'd: its sh's pid, the line's)
+
+    def test_without_sleep_there(self):
+        # (the watcher's wait: never without one; the start fails, saying why, at once)
+        (self.tools / "sleep").unlink()
+        ssh, _ = self.started("bin/anything")
+        out, _ = ssh.communicate(timeout=10)
+        self.assertEqual(ssh.returncode, 1)
+        self.assertEqual(out.decode(), remote.AGENT_MARK + " The command sleep wasn't found on lab. Talpy Den needs it "
+                                                           "there to run an agent.\n")
+
+    def test_its_record_under_the_runtime_folder(self):
+        # (where there's $XDG_RUNTIME_DIR: gone with the login; removed once the agent ended)
+        runtime = Path(self.tmp.name) / "host-runtime"
+        runtime.mkdir(mode=0o700)
+        os.environ["FAKE_REMOTE_ENV"] = f"XDG_RUNTIME_DIR={runtime}"
+        (self.fake_home / ".profile").write_text("export GEMINI_API_KEY=sk-not-in-a-record\n")
+        self.installed(self.fake_home, "bin", "echoer")
+        ssh, token = self.started("bin/echoer", "GEMINI_API_KEY")
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")
+        record = runtime / "talpy-den/agents" / token
+        end = time.monotonic() + 10
+        while not (record.exists() and len(record.read_text().split()) == 4):
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        self.assertNotIn("sk-", record.read_text())
+        self.assertEqual((stat_mode(record.parent), stat_mode(record)), (0o700, 0o600))
+        self.assertFalse(self.agents.exists())
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(10), 0)
+        end = time.monotonic() + 10
+        while record.exists():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+
+
+def stat_mode(path):
+    return os.stat(path).st_mode & 0o777
 
 
 class AgentWhichTests(AgentTests):
