@@ -1523,6 +1523,31 @@
         "title": "Agents",
         "order": 8,
         "properties": {
+            "talpyDen.agents": {
+              "scope": "application",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "markdownDescription": "The coding agents New chat offers, by their registry ids (`\"gemini\"`, `\"goose\"`), on every machine. None: the featured agents found on a machine are offered there. The app's Settings → Agents adds and removes them.",
+              "order": 1
+            },
+            "talpyDen.agentCommands": {
+              "scope": "application",
+              "ignoreSync": true,
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "default": {},
+              "markdownDescription": "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (`\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]`), run as it is, without a shell, on this computer. It's used in place of the agent's own command.",
+              "order": 2
+            },
             "talpyDen.modelServers": {
               "scope": "application",
               "ignoreSync": true,
@@ -1547,7 +1572,34 @@
               },
               "default": [],
               "markdownDescription": "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (`https://…/v1`, or `http://` for one on this computer). Their keys are kept in your desktop keyring, never in this setting.",
-              "order": 1
+              "order": 3
+            },
+            "talpyDen.localModels": {
+              "scope": "application",
+              "ignoreSync": true,
+              "type": "object",
+              "properties": {
+                "ollama": {
+                  "type": "string",
+                  "description": "Ollama's address."
+                },
+                "lmstudio": {
+                  "type": "string",
+                  "description": "LM Studio's address."
+                },
+                "llamacpp": {
+                  "type": "string",
+                  "description": "llama.cpp's server's address."
+                }
+              },
+              "additionalProperties": false,
+              "default": {
+                "ollama": "http://127.0.0.1:11434",
+                "lmstudio": "http://127.0.0.1:1234",
+                "llamacpp": "http://127.0.0.1:8080"
+              },
+              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents.",
+              "order": 4
             }
         }
       },

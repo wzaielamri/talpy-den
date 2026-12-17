@@ -1,5 +1,5 @@
 // One schema for every setting Talpy Den has: what each is, its default, bounds and words, so the settings page, the
-// settings file's reading and the tests agree. The first 53 are VS Code's (vscode/package.json's order, which a test
+// settings file's reading and the tests agree. The first 56 are VS Code's (vscode/package.json's order, which a test
 // checks), then the app's own. The page's text is plain; the VS Code editor shows the same from package.json.
 
 // (No import but shortcut.ts's, which has none: the app's pages read SettingSpec too, through shared/app.ts, and their
@@ -7,7 +7,7 @@
 
 import { acceleratorProblem } from "./shortcut";
 
-export type SettingType = "boolean" | "integer" | "number" | "string" | "array";
+export type SettingType = "boolean" | "integer" | "number" | "string" | "array" | "object";
 export type SettingClient = "vscode" | "app";   // protocol/hello.ts's ClientKind (schema.test.ts keeps them the same)
 
 export interface SettingSpec {
@@ -35,11 +35,14 @@ export interface SettingSpec {
   // the app's page (VS Code's package.json has it deprecated, which hides it there unless it's set)
   hidden?: true;
   // A list's items when they're objects, not text: their fields, each text, all there and nothing else (VS Code's
-  // items.properties, required and additionalProperties: false)
+  // items.properties, required and additionalProperties: false). An object's own fields: each text, any of them left
+  // out (it keeps its default), nothing else (VS Code's properties and additionalProperties: false)
   fields?: readonly string[];
-  // No row on the app's settings page: a page of its own edits it, with what goes beside it (Model servers: their keys,
-  // which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it does any list of
-  // objects (Edit in settings.json)
+  // An object of commands: each value an argv, a list of text (VS Code's additionalProperties: an array of strings)
+  argvs?: true;
+  // No row on the app's settings page: a page of its own edits it, with what goes beside it (the Agents section: Model
+  // servers' keys, which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it
+  // does any list or object (Edit in settings.json)
   ownPage?: true;
   // A text written only as its field is left (the keyboard leaves it, or the page is put away), never a second after
   // the last key: the global shortcut's key, each new one of which is a bind (on Plasma's Wayland a portal's request,
@@ -103,7 +106,10 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
   { key: "showContainers", section: "Hosts", type: "boolean", default: true, title: "Show containers", description: "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in Talpy Den: Show Claude on SSH Hosts and Containers…. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs python3 there. Off, Talpy Den never runs docker, podman or nerdctl." },
   { key: "containerDays", section: "Hosts", type: "integer", default: 30, title: "Container days", description: "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.", minimum: 0, maximum: 365 },
+  { key: "agents", section: "Agents", type: "array", default: [], title: "Agents", description: "The coding agents New chat offers, by their registry ids (\"gemini\", \"goose\"), on every machine. None: the featured agents found on a machine are offered there. The app's Settings → Agents adds and removes them.", ownPage: true },
+  { key: "agentCommands", section: "Agents", type: "object", default: {}, title: "Agent commands", description: "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]), run as it is, without a shell, on this computer. It's used in place of the agent's own command.", argvs: true, ownPage: true },
   { key: "modelServers", section: "Agents", type: "array", default: [], title: "Model servers", description: "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (https://…/v1, or http:// for one on this computer). Their keys are kept in your desktop keyring, never in this setting.", fields: ["name", "url"], ownPage: true },
+  { key: "localModels", section: "Agents", type: "object", default: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" }, title: "Local model servers", description: "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents.", fields: ["ollama", "lmstudio", "llamacpp"], ownPage: true },
   { key: "pollInterval", section: "Advanced", type: "integer", default: 2000, title: "Poll interval", description: "While a chat works, how often this computer's chats are checked while the view is open, in milliseconds: how often a working chat's line (what it's doing) is brought up to date (every 10 s while the view is hidden, 6 s at most often in a window that isn't focused). No effect with Live Mode… on: a working chat's steps show as they happen then, and it's checked every 6 s. A chat that starts, ends, starts working, asks for something or finishes its turn is checked the moment it does, either way.", minimum: 1000, maximum: 60000 },
   { key: "idlePollInterval", section: "Advanced", type: "integer", default: 20000, title: "Idle poll interval", description: "While no chat works, how often this computer's chats are checked, in milliseconds: for what changes while no chat does anything (plan usage and its forecast, a usage limit resetting, a queued task coming due, a Claude that crashed). Without Live Mode, never more often than \"Poll interval\". A chat that changes is checked at once anyway.", minimum: 1000, maximum: 300000 },
   { key: "extraConfigDirs", section: "Advanced", type: "array", default: [], title: "Extra config dirs", description: "More Claude Code config folders to read. ~/.claude, every ~/.claude-* folder and $CLAUDE_CONFIG_DIR are found without this." },
@@ -197,6 +203,11 @@ export function itemsTaken(spec: SettingSpec, value: unknown): { items: unknown[
   return { items, dropped: value.length - items.length };
 }
 
+// "a", "a and b", "a, b and c"
+function wordsList(words: readonly string[]): string {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
 // Why a value isn't one this setting takes, or null (the core's words: its refusals, its log). A system row takes none:
 // its value is the desktop's, which the core asks for (settingRows.ts), so the settings file never holds one
 export function problemWith(spec: SettingSpec, value: unknown): string | null {
@@ -205,6 +216,16 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
     case "boolean":
       if (typeof value !== "boolean") return `${spec.key} must be true or false`;
       return null;
+    case "object": {
+      const object = !!value && typeof value === "object" && !Array.isArray(value);
+      const fields = spec.fields;
+      if (fields) {
+        const fine = object && Object.entries(value as Record<string, unknown>).every(([k, v]) => fields.includes(k) && typeof v === "string");
+        return fine ? null : `${spec.key} must be an object with ${wordsList(fields.map((f) => `"${f}"`))} as text and nothing else`;
+      }
+      const fine = object && Object.values(value as Record<string, unknown>).every((v) => Array.isArray(v) && v.length > 0 && v.every((w) => typeof w === "string"));
+      return fine ? null : `${spec.key} must be an object of commands, each a list of text`;
+    }
     case "array": {
       const fields = spec.fields;
       if (!fields) return !Array.isArray(value) || value.some((v) => typeof v !== "string") ? `${spec.key} must be a list of text` : null;

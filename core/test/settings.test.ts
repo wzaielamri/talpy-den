@@ -98,6 +98,29 @@ test("modelServers: the setting's servers, checked, with their ids; none set, no
   assert.deepEqual(settings.modelServers(), [], "a value it doesn't take: none");
 });
 
+// The coding agents you added (their registry ids, each once), the commands you gave some of them (an argv each, no
+// shell), and where the local model servers answer (each address its default where it isn't set)
+test("agents, agentCommands and localModels: what's set, checked; else their defaults", () => {
+  const { fake, settings } = make();
+  assert.deepEqual(settings.agents(), []);
+  assert.deepEqual(settings.agentCommands(), {});
+  assert.deepEqual(settings.localModels(), { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
+  fake.set("agents", ["gemini", " goose ", "gemini", "", 5, "-rf", "a/b"]);
+  assert.deepEqual(settings.agents(), ["gemini", "goose"], "each once, ids only");
+  fake.set("agents", "gemini");
+  assert.deepEqual(settings.agents(), []);
+  fake.set("agentCommands", {
+    gemini: ["/opt/gemini/bin/gemini", "--acp"], goose: [], codex: "codex-acp", "-x": ["/bin/x"], kimi: ["", "acp"], qwen: ["qwen", 5],
+    "pi-acp": ["-e", "x"], opencode: ["opencode", "acp"],
+  });
+  assert.deepEqual(settings.agentCommands(), { gemini: ["/opt/gemini/bin/gemini", "--acp"], opencode: ["opencode", "acp"] },
+    "an argv of text whose command is a word, by an agent's id; nothing else");
+  fake.set("agentCommands", ["gemini"]);
+  assert.deepEqual(settings.agentCommands(), {});
+  fake.set("localModels", { ollama: "http://127.0.0.1:11500", lmstudio: 5 });
+  assert.deepEqual(settings.localModels(), { ollama: "http://127.0.0.1:11500", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
+});
+
 test("setSshHosts writes talpyDen.sshHosts", async () => {
   const { fake, settings } = make();
   await settings.setSshHosts(["h1", "h2"]);

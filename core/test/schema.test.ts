@@ -14,6 +14,7 @@ import { repoPath } from "./support/repo";
 interface Prop {
   type: string; default: unknown; enum?: string[]; minimum?: number; maximum?: number;
   items?: { type: string; properties?: Record<string, { type: string }>; required?: string[] };
+  properties?: Record<string, { type: string }>; additionalProperties?: boolean | { type: string; items?: { type: string }; minItems?: number };
 }
 const vscodeSettings = (): [string, string, Prop][] => {
   const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
@@ -33,7 +34,7 @@ const plasmaEntries = (): { name: string; type: string; def: string }[] => {
 
 test("every VS Code setting is in the schema with its type, default, enum, bounds and order", () => {
   const mine = vscodeSettings();
-  assert.equal(mine.length, 53);
+  assert.equal(mine.length, 56);
   mine.forEach(([key, section, prop], i) => {
     const spec = SETTINGS[i];
     assert.equal(spec.key, key, `#${i} is ${key}`);
@@ -51,12 +52,22 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
         assert.ok(Object.values(prop.items?.properties ?? {}).every((f) => f.type === "string"), `${key}'s fields are text`);
         assert.deepEqual(prop.items?.required, spec.fields, `${key}'s fields are all there`);
       }
+    } else if (spec.type === "object") {
+      // (an object of text fields, each its own, none else; or of commands, an argv list each)
+      if (spec.fields) {
+        assert.deepEqual(Object.keys(prop.properties ?? {}), spec.fields, `${key}'s fields`);
+        assert.ok(Object.values(prop.properties ?? {}).every((f) => f.type === "string"), `${key}'s fields are text`);
+        assert.equal(prop.additionalProperties, false, `${key} has nothing else`);
+      } else {
+        assert.equal(spec.argvs, true, `${key}: commands`);
+        assert.deepEqual(prop.additionalProperties, { type: "array", items: { type: "string" }, minItems: 1 }, `${key}'s commands`);
+      }
     } else assert.equal(spec.fields, undefined, `${key} has no fields`);
     assert.equal(spec.enumLabels?.length, spec.enum?.length, `${key}'s labels`);
     assert.ok(spec.title && spec.title[0] === spec.title[0].toUpperCase(), `${key} has a title`);
     assert.ok(spec.description.length > 0 && !/`|\*\*|#talpyDen/.test(spec.description), `${key}'s description is plain`);
   });
-  assert.deepEqual(SETTINGS.slice(53).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
+  assert.deepEqual(SETTINGS.slice(56).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
     "phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey", "keyboardAnswers"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
   assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "playfulTalpy", "includeCurrentRemote"]);
@@ -158,7 +169,35 @@ test("modelServers: a list of { name, url }, default [], in the schema and in pa
   // (Agents between Hosts and Advanced)
   const orders = Object.fromEntries(pkg.contributes.configuration.map((c: { title: string; order: number }) => [c.title, c.order]));
   assert.deepEqual([orders.Hosts, orders.Agents, orders.Advanced], [7, 8, 9]);
-  assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["modelServers"]);
+  assert.deepEqual(SETTINGS.filter((s) => s.ownPage).map((s) => s.key), ["agents", "agentCommands", "modelServers", "localModels"]);
+});
+
+// The coding agents shown (their registry ids; none: the featured ones found on a machine), your own command for an
+// agent (an argv each, no shell), and where the local model servers answer: in the schema and in package.json alike,
+// under Agents, only your user settings', off the app's settings page (its Agents section edits them)
+test("agents, agentCommands and localModels: their types and defaults, in the schema and in package.json alike", () => {
+  const pkg = JSON.parse(fs.readFileSync(repoPath("vscode", "package.json"), "utf8"));
+  const section = pkg.contributes.configuration.find((c: { title: string }) => c.title === "Agents");
+  assert.deepEqual(Object.keys(section.properties), ["talpyDen.agents", "talpyDen.agentCommands", "talpyDen.modelServers", "talpyDen.localModels"]);
+  const local = { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" };
+  const rows: [string, string, unknown, boolean][] = [["agents", "array", [], false], ["agentCommands", "object", {}, true], ["localModels", "object", local, true]];
+  for (const [key, type, def, noSync] of rows) {
+    const spec = specOf(key)!;
+    assert.deepEqual([spec.section, spec.type, spec.default, spec.ownPage, spec.clients], ["Agents", type, def, true, undefined], key);
+    const prop = section.properties[`talpyDen.${key}`];
+    assert.deepEqual([prop.scope, prop.ignoreSync === true, prop.type, prop.default], ["application", noSync, type, def], key);
+  }
+  assert.deepEqual(specOf("localModels")!.fields, ["ollama", "lmstudio", "llamacpp"]);
+  assert.equal(problemWith(specOf("agents")!, ["gemini", "goose"]), null);
+  assert.equal(problemWith(specOf("agents")!, [1]), "agents must be a list of text");
+  const commands = specOf("agentCommands")!;
+  assert.equal(problemWith(commands, { gemini: ["/opt/gemini/bin/gemini", "--acp"] }), null);
+  for (const wrong of [[], { gemini: [] }, { gemini: "gemini --acp" }, { gemini: [1] }, null, "x"])
+    assert.equal(problemWith(commands, wrong), "agentCommands must be an object of commands, each a list of text", JSON.stringify(wrong));
+  const models = specOf("localModels")!;
+  assert.equal(problemWith(models, { ollama: "http://127.0.0.1:11500" }), null, "a field left out keeps its default");
+  for (const wrong of [{ ollama: 5 }, { other: "http://127.0.0.1:1" }, [], null])
+    assert.equal(problemWith(models, wrong), 'localModels must be an object with "ollama", "lmstudio" and "llamacpp" as text and nothing else', JSON.stringify(wrong));
 });
 
 // The rows of the phone, the global shortcut and keyboard answers: the app's only, in the sections the widget's
@@ -224,7 +263,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 53 - 4 - 2 - 1 + 15, "VS Code's but its own four, its two hidden ones and the one a page of its own edits, and the app's own fifteen");
+  assert.equal(shown, 56 - 4 - 2 - 4 + 15, "VS Code's but its own four, its two hidden ones and the four a page of its own edits, and the app's own fifteen");
   assert.deepEqual(SETTINGS.filter((s) => s.hidden).map((s) => s.key), ["reopenIn", "clickOpensPane"]);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);

@@ -40,6 +40,13 @@ const SHORTCUT_KEY = "Ctrl+Alt+Shift+C";
 // talpyDen section is read for no folder)
 const SCOPES = ["global", "workspace"] as const;
 
+// A coding agent's registry id as the settings name it (an id that starts with a letter or a digit: never an option)
+export const AGENT_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+// Where the local model servers answer, unless set (schema.ts localModels' default)
+export interface LocalModels { ollama: string; lmstudio: string; llamacpp: string }
+export const LOCAL_MODELS: Readonly<LocalModels> = Object.freeze({ ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
+
 // The model, effort and permission mode a new chat starts with (claude's values; "": Claude's own default)
 export interface ChatStartOptions { model: string; effort: string; mode: string }
 
@@ -78,6 +85,34 @@ export class Settings {
   modelServers(): ModelServer[] {
     const { serversOf } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
     return serversOf(this.values.get<unknown>("modelServers", []));
+  }
+  // The coding agents you added, by their registry ids (as an agent's id takes them: AGENT_KEY), each once; none: the
+  // featured ones found on a machine are offered there
+  agents(): string[] {
+    const v = this.values.get<unknown>("agents", []);
+    const ids = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => AGENT_KEY.test(x)) : [];
+    return [...new Set(ids)];
+  }
+  // Your own commands for coding agents, by registry id: an argv each (its program a word, never an option), run with no
+  // shell, on this computer
+  agentCommands(): Record<string, string[]> {
+    const v = this.values.get<unknown>("agentCommands", {});
+    const out: Record<string, string[]> = {};
+    if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+    for (const [id, argv] of Object.entries(v as Record<string, unknown>)) {
+      if (!AGENT_KEY.test(id) || !Array.isArray(argv) || !argv.length || !argv.every((w) => typeof w === "string")) continue;
+      if (!argv[0].trim() || argv[0].startsWith("-")) continue;
+      out[id] = [...argv];
+    }
+    return out;
+  }
+  // Where the local model servers answer (each address its default where it isn't set as text)
+  localModels(): LocalModels {
+    const v = this.values.get<unknown>("localModels", {});
+    const set = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+    const out = { ...LOCAL_MODELS };
+    for (const k of Object.keys(out) as (keyof LocalModels)[]) if (typeof set[k] === "string" && (set[k] as string).trim()) out[k] = (set[k] as string).trim();
+    return out;
   }
   // Hide This Computer: the dashboard shows the SSH hosts and containers alone, and of this computer only its chats that
   // run (Dashboard.thisComputerHidden: only while one of those shows)
