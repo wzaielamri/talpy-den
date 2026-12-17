@@ -376,10 +376,15 @@ class CopilotTests(AgentTests):
         self.assertEqual(self.ask(), {"open": True})
 
     def test_copilot_home(self):
-        (self.fake_home / ".profile").write_text("")
-        home = self.fake_home / "elsewhere"
-        self.started_in_vscode(home)
+        # (the store where $COPILOT_HOME there says; one that isn't an absolute path: ~/.copilot)
         self.entry(self.fake_home, os.getpid())
+        store = self.fake_home / "elsewhere"
+        self.started_in_vscode(store)
+        os.environ["FAKE_REMOTE_ENV"] = f"COPILOT_HOME={store / '.copilot'}"
+        self.assertEqual(self.ask(), {"open": True})
+        os.environ["FAKE_REMOTE_ENV"] = ""
+        self.assertEqual(self.ask(), {"open": False})
+        os.environ["FAKE_REMOTE_ENV"] = "COPILOT_HOME=elsewhere/.copilot"
         self.assertEqual(self.ask(), {"open": False})
         self.started_in_vscode(self.fake_home)
         self.assertEqual(self.ask(), {"open": True})

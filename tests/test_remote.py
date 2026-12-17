@@ -29,7 +29,8 @@ td = remote.td
 
 FAKE_SSH = r'''#!/bin/bash
 # Stand-in for ssh: skip options, take the host, run the command here with bash
-# in the fake remote home. FAKE_SSH_MODE picks a failure to imitate.
+# in the fake remote home (FAKE_REMOTE_ENV: more of its environment there,
+# NAME=VALUE words). FAKE_SSH_MODE picks a failure to imitate.
 log="$FAKE_SSH_LOG"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -65,13 +66,13 @@ case "$FAKE_SSH_MODE" in
     exec 3<&0
     exec 4< <(exec cat <&3 3<&-)
     relay=$!
-    env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd" <&4 3<&- 4<&- &
+    env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" $FAKE_REMOTE_ENV bash -c "$cmd" <&4 3<&- 4<&- &
     child=$!; exec 3<&- 4<&-
     trap 'kill "$relay" 2>/dev/null; exit 255' USR1
     trap 'kill "$relay" 2>/dev/null; exit 143' TERM
     wait "$child"; exit $? ;;
 esac
-cd "$FAKE_HOME" && exec env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd"
+cd "$FAKE_HOME" && exec env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" $FAKE_REMOTE_ENV bash -c "$cmd"
 '''
 
 
@@ -314,7 +315,7 @@ class FakeSSH(unittest.TestCase):
         self.env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE_HOME": str(self.fake_home),
                     "FAKE_PATH": f"{python_dir}:/usr/bin:/bin", "FAKE_SSH_LOG": str(self.log),
                     "XDG_CACHE_HOME": str(root / "local-cache"), "XDG_RUNTIME_DIR": str(root / "runtime")}
-        self.saved = {k: os.environ.get(k) for k in [*self.env, "FAKE_SSH_MODE"]}
+        self.saved = {k: os.environ.get(k) for k in [*self.env, "FAKE_SSH_MODE", "FAKE_REMOTE_ENV"]}
         os.environ.update(self.env)
 
     def tearDown(self):

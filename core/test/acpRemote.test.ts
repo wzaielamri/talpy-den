@@ -86,7 +86,7 @@ let places = 0;
 
 // A host of the test's own, its agents on "lab" through the stand-in ssh: remote.py through the core's Backend, both
 // with the stand-in's environment
-function hostOn(mode = "drop") {
+function hostOn(mode = "drop", idleMs?: number) {
   const s = fakeSsh(join(root, `place-${++places}`), mode);
   const helpers = new Backend(CODE, () => "python3", s.env);
   const h = new AcpHost({
@@ -94,6 +94,7 @@ function hostOn(mode = "drop") {
     backendJson: (argv, ms) => helpers.helperJson(argv, ms),
     stateDir: join(root, `state-${places}`),
     log: () => undefined,
+    ...(idleMs ? { idleMs } : {}),
   });
   hosts.push(h);
   return { h, s };
@@ -191,6 +192,20 @@ test("an agent's own keys on a host come from the login's ~/.profile there, by n
   const again = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w) });
   assert.ok(again.ok);
   assert.equal(recordOf(w.record).pids.length, 2, "the same process");
+
+  // a process of its own after the last one ended for being idle: named from its start, no second one
+  const { h: h3, s: s3 } = hostOn("", 300);
+  writeFileSync(join(s3.home, ".profile"), `GEMINI_API_KEY='${key.replace(/'/g, "'\\''")}'\nexport GEMINI_API_KEY\n`);
+  const w3 = scenario({ needsAuth: true, authEnv: "GEMINI_API_KEY", authMethods: methodsOffered, recordEnv: ["GEMINI_API_KEY"], turns: [[{ say: "Signed in." }]] });
+  const r3 = await h3.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w3), text: "Hi" });
+  assert.ok(r3.ok, r3.ok ? "" : r3.message);
+  await until(() => replies(h3, r3.key).includes("Signed in."));
+  await until(() => h3.chat(r3.key)!.process === "gone");
+  const r4 = await h3.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w3) });
+  assert.ok(r4.ok, r4.ok ? "" : r4.message);
+  assert.deepEqual(recordOf(w3.record).envs, [{ GEMINI_API_KEY: null }, { GEMINI_API_KEY: key }, { GEMINI_API_KEY: key }]);
+  assert.equal(s3.calls().length, 3);
+  assert.ok(s3.calls()[2][1].includes("GEMINI_API_KEY"), "named at once");
 
   // one the profile doesn't set: started again once, then the sign-in's ways, where to set it said
   const { h: h2, s: s2 } = hostOn("");
