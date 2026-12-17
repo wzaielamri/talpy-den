@@ -131,7 +131,7 @@ export async function runLine(
     const all: NodeJS.ProcessEnv = { ...sessionEnv(deps.env), ...(PATH ? { PATH } : {}), ...env, ...more.secretEnv };
     return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH, all.HOME) } };
   }
-  if (Object.keys(more.secretEnv ?? {}).length) throw new Error(`Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)} yet.`);
+  if (Object.keys(more.secretEnv ?? {}).length) throw new Error(`Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)}.`);
   const vars = [...new Set(more.profileVars ?? [])].filter((n) => VAR_NAME.test(n)).slice(0, PROFILE_VARS_MAX);
   const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars], AGENT_LINE_MS)) as Answer;
   const line: unknown = r?.argv;

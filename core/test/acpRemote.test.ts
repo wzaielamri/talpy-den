@@ -210,7 +210,7 @@ test("a key of Talpy Den's never goes to an agent on a host or in a container; h
   const d: MachineDeps = { env: { PATH: "/usr/bin", HOME: root }, backendJson: async (argv) => (asked.push(argv), { argv: ["ssh", "lab", "x"] }) };
   for (const m of [LAB, machineOf("docker:web"), machineOf("podman:box@lab")])
     await assert.rejects(runLine(m, ["gemini", "--acp"], {}, d, { secretEnv: { MODEL_KEY: "sk-secret" } }), (e: Error) => {
-      assert.match(e.message, /can't pass a key/);
+      assert.match(e.message, /^Talpy Den can't pass a key to an agent on (lab|web|box on lab)\.$/);
       assert.ok(!e.message.includes("sk-secret"));
       return true;
     });
