@@ -118,8 +118,10 @@ test("Install command… for an npx agent: the exact line it runs; allowed, your
   const after = lastAgents(await hear({ type: "agentsPage", act: "allow", host: null, agent: "gemini" }));
   assert.equal(consent.allowed("gemini", "0.73.0", "npx", []), true, "your yes, kept");
   assert.deepEqual([row(after, "gemini").runner?.allowed, row(after, "gemini").ready, after.said, after.busy], [true, true, undefined, null]);
+  consent.allowCommand("gemini", "/usr/bin/gemini");
   const revoked = lastAgents(await hear({ type: "agentsPage", act: "revoke", host: null, agent: "gemini" }));
   assert.deepEqual([consent.allowed("gemini", "0.73.0", "npx", []), row(revoked, "gemini").ready], [false, false]);
+  assert.equal(consent.commandAllowed("gemini", "/usr/bin/gemini"), true, "its npx yes alone taken back: a yes to a command found stays");
 });
 
 test("an agent with a binary alone offers its install page, no command to run; the page opens only the registry's https address", async () => {

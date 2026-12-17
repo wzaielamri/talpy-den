@@ -3,7 +3,7 @@
 // - The agents, on this computer or a host or container shown ("On:"): the registry's, the featured first. What the
 //   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
 //   answer 10 minutes; Refresh forgets it), each row filled in when it answers. Never on a timer, never at startup.
-// - Each agent's acts: Add or Remove it from New chat (talpyDen.agents: not set, the featured ones are offered, each
+// - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it from New chat (talpyDen.agents: not set, the featured ones are offered, each
 //   where it can start, so the first Add or Remove writes them all, with the change: one agent changed, on every
 //   machine; an empty list offers none); Sign in… (its ways, its
 //   process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
@@ -287,9 +287,11 @@ export class AgentsPage {
         this.consent().allow(a.id, a.version, pkg.kind, Object.keys(pkg.env));
         return "";
       }
-      case "revoke":
-        this.consent().revoke(a.id);
+      case "revoke": {
+        const pkg = packageLaunches(a)[0];
+        if (pkg) this.consent().revokeLaunch(a.id, pkg.kind as "npx" | "uvx");
         return "";
+      }
       case "trust": {
         const f = this.foundOf(a, machine);
         if (!f) return `${name} isn't installed ${where}.`;

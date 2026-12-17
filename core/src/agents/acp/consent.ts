@@ -78,6 +78,12 @@ export class Consent {
     this.change((yeses) => yeses.filter((y) => y.agent !== agentId));
   }
 
+  /** Your yes to the agent's launch of this kind (npx, uvx) taken back, at any version: its other yeses (a command
+   * found, environment overrides of its other launches) kept. Throws when the file can't be written */
+  revokeLaunch(agentId: string, kind: "npx" | "uvx"): void {
+    this.change((yeses) => yeses.filter((y) => !(y.agent === agentId && y.kind === kind && !y.path)));
+  }
+
   private change(apply: (yeses: Yes[]) => Yes[]): void {
     // (a file that isn't one of these holds no yes: written over)
     updateObjectFile(this.file, (current) => ({ ...current, yes: apply(yesesOf(current)).slice(-KEPT) }), () => undefined);

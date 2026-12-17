@@ -1407,6 +1407,8 @@ test("Consent: a found command's yes is for its agent at its path", () => {
   assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), true, "kept beside the other yeses");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).yes.map((y: Record<string, unknown>) => Object.keys(y).sort()),
     [["agent", "env", "kind", "path", "version"], ["agent", "env", "kind", "version"]], "an agent, a path, and nothing else of the command");
+  c.revokeLaunch("goose", "npx");
+  assert.deepEqual([c.allowed("goose", "1.0.0", "npx", []), c.commandAllowed("goose", "/usr/bin/goose")], [false, true], "the npx yes alone");
   c.revoke("goose");
   assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), false);
 });
