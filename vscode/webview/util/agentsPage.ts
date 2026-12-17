@@ -31,7 +31,7 @@ export function agentsNote(set: AgentsTold["agentsSet"], added: number | null): 
   if (added === 0) return `${what} No agents are added, so New chat offers only Claude.`;
   if (set === "only") return `${what} New chat offers only the agents added here, each on the machines where it can start.`;
   if (set === "changed") return `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`;
-  return `${what} New chat offers the featured agents, each on the machines where it can start. Add another to offer it too.`;
+  return `${what} New chat offers the featured agents, each on the machines where it can start. Add other agents to offer them too.`;
 }
 const OFFERED = "New chat offers it on each machine where it can start.";
 // An agent New chat offers (talpyDen.agents, the same on every machine): its tag, true of the machine shown: In New chat
@@ -91,7 +91,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
   const on = !busy;
   const out: AgentButton[] = [
     r.added
-      ? { id: "remove", label: "Remove", enabled: on, tip: r.featured ? "New chat stops offering it on every machine. Reset to Default offers it again." : "New chat stops offering it on every machine." }
+      ? { id: "remove", label: "Remove", enabled: on, tip: "New chat stops offering it on every machine." }
       : { id: "add", label: "Add", enabled: on, tip: OFFERED },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
