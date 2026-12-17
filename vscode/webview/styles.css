@@ -8234,10 +8234,12 @@ button.pane-side-from:hover {
   margin-left: 4px;
 }
 
-/* An agent's icon: its own drawing in one colour (black, as an image draws it), made light on a dark theme; plain, as
-   the icons beside it */
+/* An agent's icon (New chat's, Settings → Agents'): its own drawing in one colour (black, as an image draws it), made
+   light on a dark theme; plain, as the icons beside it */
 body.vscode-dark .nc-agent-icon,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .nc-agent-icon {
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .nc-agent-icon,
+body.vscode-dark .agents-icon,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .agents-icon {
   filter: invert(1);
 }
 

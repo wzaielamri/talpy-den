@@ -15,6 +15,7 @@
 
 import "../webview/styles.css";
 import "../webview/main";
+import { registryAgent } from "../../core/src/agents/acp/registry";
 import { SETTINGS } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
@@ -67,10 +68,10 @@ const accountsAnswer = (host: string | null, busy: boolean): AccountsTold => ({
   type: "accountsPage", host, on: machines, accounts: accountsOn[host ?? ""] ?? null, linked: true, canDefault: true, canCheck: true, busy,
 });
 
-// (the Agents section's answers, as agentsPage.ts gives them: made-up agents and servers)
-const ICON = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#4b8bf5"/></svg>')}`;
+// (the Agents section's answers, as agentsPage.ts gives them: made-up agents and servers, each with the registry's own
+// icon, drawn in one colour as the real ones are)
 const agentRow = (id: string, name: string, more: Partial<AgentRow>): AgentRow => ({
-  id, name, icon: ICON, version: "1.0.0", license: "Apache-2.0", description: "", featured: true, added: false, found: "", ask: false, command: "",
+  id, name, icon: registryAgent(id)?.icon ?? null, version: "1.0.0", license: "Apache-2.0", description: "", featured: true, added: false, found: "", ask: false, command: "",
   own: [], runner: null, page: false, signedIn: null, ready: false, ...more,
 });
 const npx = (pkg: string, allowed = false) => ({ kind: "npx" as const, shown: `npx -y ${pkg} --acp`, allowed, found: true });
