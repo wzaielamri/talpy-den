@@ -1018,10 +1018,13 @@ def agent_login(names=()):
 
 
 AGENT_KILL_AFTER = 3  # s from an agent's SIGTERM to its SIGKILL there (process.ts KILL_AFTER_MS)
-AGENT_END_WAIT = 10  # s a start there waits at most for an agent of before to end (process.ts' line takes 25 s)
+AGENT_END_WAIT = 10  # s a start there waits at most for the agents of before to end (process.ts' line takes 25 s)
 AGENT_TOKEN = re.compile(r"[0-9a-f]{32}")  # an agent process's there (machine.ts TOKEN)
 AGENT_ENDED_MAX = 16  # tokens a line ends first, at most (machine.ts ENDED_MAX)
 AGENT_TOOLS = ("sh", "cat", "sleep", "rm", "mkdir", "chmod")  # what the sh there needs besides the agent
+# A line the sh of an agent's line there prints before the agent starts, of what the core logs (process.ts
+# AGENT_NOTE): "no-records", no folder there is only yours, so no record of the agent is kept
+AGENT_NOTE = "@@talpy-den-note@@"
 
 # A process's identity there, for sh (one copy in each sh that needs it): td_lx set on Linux, where /proc/PID/stat
 # says a process's start time (its 22nd field: a pid used again has another); td_st PID sets td_s to it, else fails
@@ -1036,10 +1039,69 @@ AGENT_IDENTITY = (
     'td_up() { if [ "$2" = - ]; then kill -0 "$1" 2>/dev/null; else td_st "$1" && [ "$td_s" = "$2" ]; fi; }; '
     'td_is() { [ "$2" != - ] && td_up "$1" "$2"; }; ')
 
+# The records' folder there, td_d: $XDG_RUNTIME_DIR/talpy-den/agents, else ~/.cache/talpy-den/agents, each folder
+# on the way yours and not a link ($HOME may be one: the system's), the last one 0700; none (td_d empty) when no
+# folder is only yours there (a $XDG_RUNTIME_DIR or $HOME another user could change, as an image's /tmp/runtime-…)
+AGENT_FOLDER = (
+    'td_ok() { [ -d "$1" ] && [ ! -h "$1" ] && [ -O "$1" ]; }; td_d=; '
+    'td_mk() { td_p=$1; shift; for td_q; do td_p=$td_p/$td_q; '
+    '[ -e "$td_p" ] || [ -h "$td_p" ] || (umask 077; mkdir "$td_p") 2>/dev/null; td_ok "$td_p" || return 1; done; '
+    'chmod 700 "$td_p" 2>/dev/null && td_d=$td_p; }; '
+    'case ${XDG_RUNTIME_DIR-} in /?*) td_ok "$XDG_RUNTIME_DIR" && td_mk "$XDG_RUNTIME_DIR" talpy-den agents;; esac; '
+    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .cache talpy-den agents;; esac; '
+    '[ -n "$td_d" ] || printf \'%s no-records\\n\' ' + AGENT_NOTE + '; ')
+
 
 def agent_token():
     """A new agent process's token: random, naming its record there (no secret)."""
     return secrets.token_hex(16)
+
+
+def agent_ending(ended, label):
+    """sh that ends the agents of the tokens ended there (in the outer sh, before the agent's line starts): each
+    one's TOKEN.end made beside its record (never through a link), then one wait for them all (AGENT_END_WAIT s at
+    most) till none runs: one whose watcher is gone it ends itself (SIGTERM, SIGKILL AGENT_KILL_AFTER s on), that very
+    process only. Then their records go. One still running then, or a sleep that fails, fails the start with a line
+    for the core, the records kept (the core keeps the tokens)."""
+    busy = shlex.quote(AGENT_MARK + f" An agent Talpy Den started on {label} before is still ending. "
+                                    "Try again in a moment.")
+    slept = shlex.quote(AGENT_MARK + f" The command sleep failed on {label} while an agent Talpy Den started there "
+                                     "before was ending. Try again in a moment.")
+    return (
+        # (a record's four fields: pids, and start times or "-")
+        'td_n() { case $1 in ""|0*|*[!0-9]*) return 1;; esac; }; td_v() { [ "$1" = - ] || td_n "$1"; }; td_all=; '
+        '[ -z "$td_d" ] || for td_e in ' + " ".join(ended) + '; do td_f=$td_d/$td_e; '
+        '[ -f "$td_f" ] && [ ! -h "$td_f" ] || continue; td_wp=; td_ws=; td_ap=; td_as=; '
+        'read -r td_wp td_ws td_ap td_as <"$td_f"; '
+        'if td_n "$td_wp" && td_v "$td_ws" && td_n "$td_ap" && td_v "$td_as"; then '
+        '[ -h "$td_f.end" ] || [ -f "$td_f.end" ] || (set -C; umask 077; : >"$td_f.end") 2>/dev/null; '
+        'td_all="$td_all $td_e:$td_wp:$td_ws:$td_ap:$td_as"; else rm -f "$td_f" "$td_f.end"; fi; done; '
+        'td_k=0; while [ -n "$td_all" ]; do td_m=; for td_x in $td_all; do '
+        'td_x=${td_x#*:}; td_wp=${td_x%%:*}; td_x=${td_x#*:}; td_ws=${td_x%%:*}; td_x=${td_x#*:}; '
+        'td_ap=${td_x%%:*}; td_as=${td_x#*:}; '
+        'if td_up "$td_wp" "$td_ws"; then td_m=1; elif td_is "$td_ap" "$td_as"; then td_m=1; '
+        'if [ "$td_k" -lt ' + str(AGENT_KILL_AFTER) + ' ]; then kill -TERM "$td_ap"; else kill -KILL "$td_ap"; fi 2>/dev/null; '
+        'fi; done; [ -n "$td_m" ] || break; '
+        '[ "$td_k" -lt ' + str(AGENT_END_WAIT) + ' ] || { printf \'%s\\n\' ' + busy + '; exit 1; }; '
+        'td_k=$((td_k + 1)); "$td_sl" 1 || { printf \'%s\\n\' ' + slept + '; exit 1; }; done; '
+        'for td_x in $td_all; do td_f=$td_d/${td_x%%:*}; rm -f "$td_f" "$td_f.end"; done; ')
+
+
+# The watcher of an agent's line there: its own sh (exec'd without the keys), given the token, the records' folder,
+# sleep, and the agent's and the cat's pids and start times. It writes the record (a new file, 0600: never through a
+# link), then looks each second: once the cat is gone the agent gets SIGTERM a second on, once TOKEN.end is there at
+# once, and SIGKILL AGENT_KILL_AFTER s after that; once the agent is gone it ends the cat and removes the record. A
+# sleep that fails ends it there, its record kept (a later line can end the agent)
+AGENT_WATCHER = (
+    'td_t=$1; td_d=$2; td_sl=$3; td_a=$4; td_as=$5; td_w=$6; td_ws=$7; ' + AGENT_IDENTITY +
+    'td_r=; if [ -n "$td_d" ]; then td_r=$td_d/$td_t; umask 077; td_id $$; '
+    '(set -C; printf \'%s %s %s %s\\n\' $$ "$td_s" "$td_a" "$td_as" >"$td_r") 2>/dev/null || td_r=; fi; '
+    'td_n=0; while td_up "$td_a" "$td_as"; do '
+    'if [ "$td_n" -gt 0 ]; then td_n=$((td_n + 1)); case $td_n in 2) kill -TERM "$td_a";; '
+    + str(2 + AGENT_KILL_AFTER) + ') kill -KILL "$td_a";; esac; '
+    'elif ! td_up "$td_w" "$td_ws"; then td_n=1; '
+    'elif [ -n "$td_r" ] && [ -f "$td_r.end" ]; then td_n=2; kill -TERM "$td_a"; fi; '
+    '"$td_sl" 1 || exit 0; done; td_up "$td_w" "$td_ws" && kill "$td_w"; [ -z "$td_r" ] || rm -f "$td_r" "$td_r.end"')
 
 
 def agent_exec(command, token=None, ended=(), names=(), label="the host"):
@@ -1052,21 +1114,26 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host"):
     a connection that went without a word, which sshd there may not notice
     for hours).
     - The input comes through a cat that says its pid first. Beside the
-      agent a watcher (a job of its sh before that execs the agent, its
-      output nowhere) looks each second: once the cat is gone, or a later
-      line asked, the agent gets SIGTERM (when its input ended, a second
-      on: it may end on that) and, AGENT_KILL_AFTER s on, SIGKILL. One that
-      ends on its own ends the cat, and the line exits with its status.
-    - The record of the token: a file in a folder only you may read
-      ($XDG_RUNTIME_DIR/talpy-den/agents, else ~/.cache/talpy-den/agents;
-      0700, the file 0600, none if neither can be made), with the
-      watcher's and the agent's pid and start time (AGENT_IDENTITY), no key.
-      A later line ends it by making TOKEN.end beside it and waits
-      (AGENT_END_WAIT s at most) till neither runs; one whose watcher is gone
-      it ends itself. Only that very process (its pid and start time) is
-      ever sent a signal, where that can be known (Linux): elsewhere only
-      the watcher's own, its own children's, and nothing a later line asks.
-    - The cat and the watcher run without the keys (names).
+      agent a watcher (AGENT_WATCHER: forked by its sh before that execs the
+      agent, then its own sh, its output nowhere) looks each second: once
+      the cat is gone, or a later line asked, the agent gets SIGTERM (when
+      its input ended, a second on: it may end on that) and,
+      AGENT_KILL_AFTER s on, SIGKILL. One that ends on its own ends the cat,
+      and the line exits with its status.
+    - The record of the token: a file in a folder only you may change
+      (AGENT_FOLDER: $XDG_RUNTIME_DIR/talpy-den/agents, else
+      ~/.cache/talpy-den/agents; each folder yours, none a link; 0700, the
+      file 0600), with the watcher's and the agent's pid and start time
+      (AGENT_IDENTITY), no key. Where no folder is only yours there is no
+      record (the core logs that: AGENT_NOTE), and the agent ends only on its
+      input's end. A later line ends the agents of before (agent_ending):
+      their TOKEN.end first, then one wait for them all; one whose watcher
+      is gone it ends itself. Only that very process (its pid and start
+      time) is ever sent a signal, where that can be known (Linux):
+      elsewhere only the watcher's own, its own children's, and nothing a
+      later line asks.
+    - The cat and the watcher run without the keys (names): the cat's sh
+      unsets them, the watcher is a new sh exec'd after that.
     - What it needs there besides sh's builtins (AGENT_TOOLS), looked up
       first: one that's missing fails the start with a line for the core
       (AGENT_MARK, then why, of label). POSIX sh only (dash, busybox's ash)."""
@@ -1077,35 +1144,14 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host"):
         raise ValueError("not an agent's token")
     keys = agent_names(names)
     drop = "unset " + " ".join(keys) + "; " if keys else ""
-    said = AGENT_MARK + " "
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to run an agent.")
     out = ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
            'for td_c in ' + " ".join(AGENT_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
-           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY +
-           'td_d=; td_mk() { (umask 077; mkdir -p "$1") 2>/dev/null && chmod 700 "$1" 2>/dev/null && td_d=$1; }; '
-           'case ${XDG_RUNTIME_DIR-} in /?*) [ -d "$XDG_RUNTIME_DIR" ] && td_mk "$XDG_RUNTIME_DIR/talpy-den/agents";; esac; '
-           '[ -n "$td_d" ] || case ${HOME-} in /?*) td_mk "$HOME/.cache/talpy-den/agents";; esac; ')
-    if ended:
-        busy = shlex.quote(said + f"An agent Talpy Den started on {label} before is still ending. Try again in a moment.")
-        out += ('[ -z "$td_d" ] || for td_e in ' + " ".join(ended) + '; do td_f=$td_d/$td_e; [ -f "$td_f" ] || continue; '
-                'td_wp=; td_ws=-; td_ap=; td_as=-; read -r td_wp td_ws td_ap td_as <"$td_f"; '
-                '(umask 077; : >"$td_f.end"); td_k=0; '
-                'while td_up "$td_wp" "$td_ws" || td_is "$td_ap" "$td_as"; do '
-                '[ "$td_k" -lt ' + str(AGENT_END_WAIT) + ' ] || { printf \'%s\\n\' ' + busy + '; exit 1; }; '
-                'if ! td_up "$td_wp" "$td_ws" && td_is "$td_ap" "$td_as"; then if [ "$td_k" -lt ' + str(AGENT_KILL_AFTER) + ' ]; '
-                'then kill -TERM "$td_ap"; else kill -KILL "$td_ap"; fi 2>/dev/null; fi; '
-                'td_k=$((td_k + 1)); "$td_sl" 1 || break; done; rm -f "$td_f" "$td_f.end"; done; ')
+           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + (agent_ending(ended, label) if ended else ""))
     inner = ('td_t=' + token + '; td_d=$1; td_sl=$2; td_a=$$; read -r td_w || exit 1; ' + AGENT_IDENTITY +
-             'td_id "$td_a"; td_as=$td_s; td_id "$td_w"; td_ws=$td_s; td_r=; [ -z "$td_d" ] || td_r=$td_d/$td_t; '
-             '( ' + drop + 'if [ -n "$td_r" ]; then umask 077; sh -c \'echo $PPID\' >"$td_r" && read -r td_me <"$td_r" '
-             '&& td_id "$td_me" && printf \'%s %s %s %s\\n\' "$td_me" "$td_s" "$td_a" "$td_as" >"$td_r" || td_r=; fi; '
-             'td_n=0; while td_up "$td_a" "$td_as"; do '
-             'if [ "$td_n" -gt 0 ]; then td_n=$((td_n + 1)); case $td_n in 2) kill -TERM "$td_a";; '
-             + str(2 + AGENT_KILL_AFTER) + ') kill -KILL "$td_a";; esac; '
-             'elif ! td_up "$td_w" "$td_ws"; then td_n=1; '
-             'elif [ -n "$td_r" ] && [ -f "$td_r.end" ]; then td_n=2; kill -TERM "$td_a"; fi; '
-             '"$td_sl" 1 || exit 0; done; td_up "$td_w" "$td_ws" && kill "$td_w"; [ -z "$td_r" ] || rm -f "$td_r" "$td_r.end" '
-             ') </dev/null >/dev/null 2>&1 & exec ' + command)
+             'td_id "$td_a"; td_as=$td_s; td_id "$td_w"; td_ws=$td_s; '
+             '( ' + drop + 'exec sh -c ' + shlex.quote(AGENT_WATCHER) + ' td-watch "$td_t" "$td_d" "$td_sl" '
+             '"$td_a" "$td_as" "$td_w" "$td_ws" ) </dev/null >/dev/null 2>&1 & exec ' + command)
     return out + ('{ ' + drop + "sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | sh -c " + shlex.quote(inner)
                   + ' td-agent "$td_d" "$td_sl"')
 

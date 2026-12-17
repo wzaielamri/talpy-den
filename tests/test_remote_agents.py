@@ -431,6 +431,150 @@ class AgentEndTests(AgentTests):
             time.sleep(0.05)
 
 
+    def test_the_watcher_and_the_cat_hold_no_key(self):
+        # (only the agent has its keys: the cat's sh unsets them, and the watcher is a new sh exec'd after that)
+        (self.fake_home / ".profile").write_text("export GEMINI_API_KEY=sk-only-the-agents\n")
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        ssh, token = self.started("bin/pid", "GEMINI_API_KEY")
+        agent = int(ssh.stdout.readline())
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")  # (its exec of cat done)
+        record = self.agents / token
+        end = time.monotonic() + 10
+        while not (record.exists() and len(record.read_text().split()) == 4):  # (written by the watcher's own sh)
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        watcher = int(record.read_text().split()[0])
+        self.assertIn(b"GEMINI_API_KEY=sk-only-the-agents", environ_of(agent))
+        self.assertNotIn(b"GEMINI_API_KEY", environ_of(watcher))
+        others = [p for p in tree_of(ssh.pid) if p != agent]
+        self.assertIn(watcher, others)
+        self.assertEqual([p for p in others if b"sk-only-the-agents" in environ_of(p)], [])
+
+    def test_a_records_folder_another_user_could_change_isnt_used(self):
+        # (a $XDG_RUNTIME_DIR whose talpy-den/agents is a link, as another user could make it, here to a folder of
+        # yours: neither used nor changed. With ~/.cache a link too, no folder is only yours: the line says so
+        # first, keeps no record, and its agent still ends on its input's end. Then ~/.cache's, made.)
+        runtime, other = Path(self.tmp.name) / "shared-runtime", Path(self.tmp.name) / "other-folder"
+        (runtime / "talpy-den").mkdir(parents=True)
+        other.mkdir()
+        other.chmod(0o755)
+        (runtime / "talpy-den/agents").symlink_to(other)
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (self.fake_home / ".cache").symlink_to(elsewhere)
+        os.environ["FAKE_REMOTE_ENV"] = f"XDG_RUNTIME_DIR={runtime}"
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        ssh, token = self.started("bin/pid")
+        self.assertEqual(ssh.stdout.readline(), remote.AGENT_NOTE.encode() + b" no-records\n")
+        agent = int(ssh.stdout.readline())
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(10), 0)
+        self.gone(agent)
+        self.assertEqual((stat_mode(other), list(other.iterdir()), list(elsewhere.iterdir())), (0o755, [], []))
+        (self.fake_home / ".cache").unlink()
+        ssh, token = self.started("bin/pid")
+        self.assertTrue(ssh.stdout.readline().strip().isdigit())  # (no note: ~/.cache's folder)
+        self.assertEqual((stat_mode(self.agents), stat_mode(other), list(other.iterdir())), (0o700, 0o755, []))
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(10), 0)
+        # a TOKEN.end that's a link there: never written through
+        victim, before = Path(self.tmp.name) / "victim.txt", remote.agent_token()
+        victim.write_text("important\n")
+        (self.agents / before).write_text(f"{2 ** 22 + 1} 1 {2 ** 22 + 2} 1\n")
+        (self.agents / (before + ".end")).symlink_to(victim)
+        ssh, _ = self.started("bin/pid", "--end", before)
+        self.assertTrue(ssh.stdout.readline().strip().isdigit())
+        self.assertEqual(victim.read_text(), "important\n")
+        self.assertFalse((self.agents / (before + ".end")).is_symlink())
+
+    @unittest.skipUnless(os.geteuid() == 0, "needs a folder of another user's (run as root: the container's checks)")
+    def test_a_runtime_folder_of_another_users_isnt_used(self):
+        runtime = Path(self.tmp.name) / "their-runtime"
+        runtime.mkdir(mode=0o777)
+        os.chown(runtime, 65534, 65534)
+        os.environ["FAKE_REMOTE_ENV"] = f"XDG_RUNTIME_DIR={runtime}"
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        ssh, token = self.started("bin/pid")
+        self.assertTrue(ssh.stdout.readline().strip().isdigit())
+        self.assertEqual(list(runtime.iterdir()), [])
+        end = time.monotonic() + 10
+        while not (self.agents / token).exists():  # (~/.cache's)
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(10), 0)
+
+    def test_a_sleep_that_fails_while_one_of_before_ends(self):
+        # (the start fails, saying why; the record stays for the next line, and the new agent never starts)
+        self.installed(self.fake_home, "bin", "echoer")
+        other = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                                  "print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+        self.addCleanup(lambda: other.poll() is None and (other.kill(), other.wait(), other.stdout.close()))
+        other.stdout.readline()
+        self.agents.mkdir(parents=True)
+        before = remote.agent_token()
+        record = self.agents / before
+        record.write_text(f"{2 ** 22 + 1} 1 {other.pid} {start_of(other.pid)}\n")
+        self.addCleanup(lambda: [p.unlink() for p in self.agents.glob(before + "*")])
+        failing = Path(self.tmp.name) / "failing"
+        failing.mkdir()
+        (failing / "sleep").write_text("#!/bin/sh\nexit 1\n")
+        (failing / "sleep").chmod(0o755)
+        os.environ["FAKE_PATH"] = f"{failing}:{os.environ['FAKE_PATH']}"
+        ssh, _ = self.started("bin/echoer", "--end", before)
+        out, _ = ssh.communicate(b"ping\n", timeout=10)
+        self.assertEqual(ssh.returncode, 1)
+        self.assertEqual(out.decode(), remote.AGENT_MARK + " The command sleep failed on lab while an agent Talpy Den "
+                                                           "started there before was ending. Try again in a moment.\n")
+        self.assertTrue(record.exists())
+        self.assertIsNone(other.poll())
+
+    def test_several_of_before_end_together(self):
+        # (one connection that went without a word takes each of its agents' lines: all of them end in one wait,
+        # within the time a start allows for that, not one after another)
+        self.mode("drop")
+        before = []
+        for n in range(3):
+            os.environ["FAKE_SSH_PIDFILE"] = str(Path(self.tmp.name) / f"ssh-{n}.pid")
+            holder = Path(os.environ["FAKE_SSH_PIDFILE"] + ".holder")
+            self.addCleanup(lambda h=holder: h.exists() and running(int(h.read_text())) and os.kill(int(h.read_text()), signal.SIGKILL))
+            ssh, agent, token = self.stubborn()
+            ssh.send_signal(signal.SIGUSR2)
+            self.assertEqual(ssh.wait(10), 255)
+            before.append((agent, token))
+        self.assertEqual(sorted(self.stubborn_ones()), sorted(a for a, _ in before))
+        t = time.monotonic()
+        _, agent, _ = self.stubborn("--end", *(token for _, token in before))
+        took = time.monotonic() - t
+        self.assertEqual(self.stubborn_ones(), [agent])
+        # (each ignores SIGTERM: its watcher's SIGKILL AGENT_KILL_AFTER s after it, a second's look before and
+        # after, so about 4 to 6 s for all; one after another, 12 s and more)
+        self.assertLess(took, 9)
+
+
+def environ_of(pid):
+    with open(f"/proc/{pid}/environ", "rb") as f:
+        return f.read()
+
+
+def tree_of(pid):
+    """pid and the processes under it that run."""
+    parents = {}
+    for d in os.listdir("/proc"):
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            with open(f"/proc/{d}/stat") as f:
+                parents.setdefault(int(f.read().rpartition(")")[2].split()[1]), []).append(int(d))
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        if running(p):
+            out.append(p)
+        todo += parents.get(p, [])
+    return out
+
+
 def stat_mode(path):
     return os.stat(path).st_mode & 0o777
 
