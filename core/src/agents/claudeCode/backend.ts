@@ -207,9 +207,9 @@ function lastLine(text: string): string {
 }
 
 // A terminal's command line for a command in a container (remote.py --attach), run by python with the backend
-// in codeDir
-export function attachCommandLine(python: string, codeDir: string, host: string, command: string): string {
-  return [python, "-I", path.join(codeDir, "remote.py"), "--attach", host, command].map(shellQuote).join(" ");
+// in codeDir; forwarding false (an agent's sign-in): --attach-agent, its ssh to the container's host forwards nothing
+export function attachCommandLine(python: string, codeDir: string, host: string, command: string, forwarding = true): string {
+  return [python, "-I", path.join(codeDir, "remote.py"), forwarding ? "--attach" : "--attach-agent", host, command].map(shellQuote).join(" ");
 }
 
 export class Backend {

@@ -531,16 +531,16 @@ class LastAnswerTests(FakeEngines):
 
 
 class AttachTests(FakeEngines):
-    def attach(self, ident, command="claude --resume x"):
+    def attach(self, ident, command="claude --resume x", action="--attach"):
         ran, out = [], io.StringIO()
         old = os.execvp
         os.execvp = lambda path, argv: ran.append(argv)
         try:
-            with contextlib.redirect_stdout(out):
-                code = remote.attach(ident, command)
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as stop:
+                remote.main([action, ident, command])
         finally:
             os.execvp = old
-        return code, ran, out.getvalue()
+        return stop.exception.code, ran, out.getvalue()
 
     def test_a_terminal_in_the_container(self):
         self.engine("podman")
@@ -564,6 +564,19 @@ class AttachTests(FakeEngines):
         self.assertNotIn("BatchMode=yes", line)  # (a terminal may ask for a password)
         self.assertEqual(remote.td.shlex.split(test_unwrap(line[-1])),
                          ["docker", "exec", "-it", "-e", "TERM", "-e", "COLORTERM", "api", "sh", "-c", "claude"])
+        self.assertFalse([o for o in line if o.startswith(("ForwardAgent", "ForwardX11"))])  # (as ~/.ssh/config says)
+        # an agent's sign-in (--attach-agent): its ssh forwards no SSH agent and no X11, whatever ~/.ssh/config says
+        code, ran, _ = self.attach("docker:api@lab", "gemini", "--attach-agent")
+        (line,) = ran
+        self.assertEqual(line[-3:-1], ["-t", "lab"])
+        self.assertIn("ForwardAgent=no", line)
+        self.assertIn("ForwardX11=no", line)
+        self.assertNotIn("BatchMode=yes", line)
+        self.assertEqual(remote.td.shlex.split(test_unwrap(line[-1]))[-3:], ["sh", "-c", "gemini"])
+        # (one here: no ssh, nothing to forward)
+        self.engine("docker")
+        code, ran, _ = self.attach("docker:api", "gemini", "--attach-agent")
+        self.assertEqual(ran, [["docker", "exec", "-it", "-e", "TERM", "-e", "COLORTERM", "api", "sh", "-c", "gemini"]])
 
     def test_a_paused_one_says_so(self):
         # (an exec in it would wait till it's unpaused)

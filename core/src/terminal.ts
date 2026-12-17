@@ -13,9 +13,12 @@ export type Place = { kind: "local" } | { kind: "windowHost" } | { kind: "ssh"; 
 // for a password or a host key in the terminal. Like remote.py, it leaves out
 // the host's own RemoteCommand and port forwards, and has sh run the command
 // (it's POSIX shell; the login shell there may be csh or fish). env: the
-// window's environment (where the shared connections are: controlDir)
-export function sshCommand(host: string, command: string, env: Readonly<NodeJS.ProcessEnv>): string {
+// window's environment (where the shared connections are: controlDir);
+// forwarding false (an agent's sign-in): no SSH agent and no X11 forwarded,
+// whatever ~/.ssh/config says (remote.py's ssh_options)
+export function sshCommand(host: string, command: string, env: Readonly<NodeJS.ProcessEnv>, forwarding = true): string {
   const opts = [...controlOptions(env), "-o", "ServerAliveInterval=10", "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"];
+  if (!forwarding) opts.push("-o", "ForwardX11=no", "-o", "ForwardAgent=no");
   return ["ssh", ...opts, "-t", host, posixCommand(command)].map(shellQuote).join(" ");
 }
 
@@ -39,10 +42,11 @@ export function posixCommand(command: string): string {
 // computer, or the window's host: its terminal starts there), remote.py
 // --attach for a container (run by python with the backend in codeDir: the
 // engine's exec, over ssh -t for one on an SSH host), ssh -t for an SSH host
-// (sshCommand; env: the window's environment)
-export function terminalLine(place: Place, command: string, python: string, codeDir: string, env: Readonly<NodeJS.ProcessEnv>): string {
+// (sshCommand; env: the window's environment). forwarding false (an agent's
+// sign-in): an ssh there forwards no SSH agent and no X11 (--attach-agent)
+export function terminalLine(place: Place, command: string, python: string, codeDir: string, env: Readonly<NodeJS.ProcessEnv>, forwarding = true): string {
   if (place.kind !== "ssh") return command;
-  return containerOf(place.host) ? attachCommandLine(python, codeDir, place.host, command) : sshCommand(place.host, command, env);
+  return containerOf(place.host) ? attachCommandLine(python, codeDir, place.host, command, forwarding) : sshCommand(place.host, command, env, forwarding);
 }
 
 // Text typed into a chat's terminal as one paste (Claude takes it in as

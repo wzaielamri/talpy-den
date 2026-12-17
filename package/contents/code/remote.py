@@ -9,6 +9,8 @@
     python3 -I remote.py --start CONTAINER          start a stopped container
     python3 -I remote.py --last HOST...             each one's last answer (kept by --status), for the next start
     python3 -I remote.py --attach CONTAINER COMMAND (in a terminal) COMMAND in the container, in this terminal
+    python3 -I remote.py --attach-agent CONTAINER COMMAND   the same for an agent's sign-in: an ssh to its host
+                                                    forwards no SSH agent and no X11
     python3 -I remote.py --agent-which HOST BIN...  where each command BIN (a coding agent's) is on HOST
     python3 -I remote.py --agent-line HOST COMMAND [VAR...]   the command line here that runs COMMAND on HOST,
                                                     its stdin and stdout piped (a coding agent, speaking ACP on
@@ -232,18 +234,21 @@ def control_dir():
     return d
 
 
-def ssh_options(batch=True):
+def ssh_options(batch=True, forwarding=True):
     """Options for every connection: batch mode (never ask, never hang), keep
-    one connection per host open for reuse, no X11/agent forwarding. A host's
-    RemoteCommand (e.g. starting tmux) and port forwards from ~/.ssh/config
-    are left out: they'd replace the widget's command, or hold your tunnels'
-    ports in the shared connection."""
+    one connection per host open for reuse, no X11/agent forwarding (a
+    terminal's, batch False, forwards what ~/.ssh/config says unless
+    forwarding is False). A host's RemoteCommand (e.g. starting tmux) and
+    port forwards from ~/.ssh/config are left out: they'd replace the
+    widget's command, or hold your tunnels' ports in the shared connection."""
     d = control_dir()
     opts = ["-o", "ControlMaster=auto", "-o", f"ControlPath={d}/%C", "-o", "ControlPersist=300"] if d else []
     opts += ["-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3",
              "-o", "RemoteCommand=none", "-o", "ClearAllForwardings=yes"]
     if batch:
         opts += ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ForwardX11=no", "-o", "ForwardAgent=no"]
+    elif not forwarding:
+        opts += ["-o", "ForwardX11=no", "-o", "ForwardAgent=no"]
     return opts
 
 
@@ -694,9 +699,10 @@ def exec_user(p, fresh=False):
     return (found["user"] if found else ""), False
 
 
-def exec_line(p, command, user="", tty=False):
+def exec_line(p, command, user="", tty=False, forwarding=True):
     """The engine's exec running command (POSIX shell) in p's container, as
-    user; tty: in a terminal here (with its TERM), and an ssh that may ask."""
+    user; tty: in a terminal here (with its TERM), and an ssh that may ask
+    (forwarding: ssh_options')."""
     argv = [p.engine, "exec", "-it" if tty else "-i"]
     if tty:
         argv += ["-e", "TERM", "-e", "COLORTERM"]
@@ -705,7 +711,7 @@ def exec_line(p, command, user="", tty=False):
     argv += [p.name, "sh", "-c", command]
     if p.host is None:
         return argv
-    return ["ssh", *ssh_options(batch=not tty), "-t" if tty else "-T", p.host,
+    return ["ssh", *ssh_options(batch=not tty, forwarding=forwarding), "-t" if tty else "-T", p.host,
             posix(" ".join(shlex.quote(a) for a in argv))]
 
 
@@ -882,10 +888,12 @@ def start(ident):
     return True, f"Started {p.label}"
 
 
-def attach(ident, command):
+def attach(ident, command, forwarding=True):
     """In this terminal: command (POSIX shell, e.g. claude --resume) in a
     terminal of its own in the container ident (exec -it, over ssh -t for
-    one on an SSH host). A container that isn't running says so (exit 1)."""
+    one on an SSH host: forwarding False, an agent's sign-in's, forwards no
+    SSH agent and no X11 whatever ~/.ssh/config says). A container that
+    isn't running says so (exit 1)."""
     p = place(ident)
     if not p.container:
         raise ValueError(f"not a container: {ident}")
@@ -893,7 +901,7 @@ def attach(ident, command):
     if found is None:
         print(why)
         return 1
-    line = exec_line(p, command, found["user"], tty=True)
+    line = exec_line(p, command, found["user"], tty=True, forwarding=forwarding)
     sys.stdout.flush()
     os.execvp(line[0], line)
 
@@ -2073,6 +2081,8 @@ def main(argv=None):
             out = {"ok": True, "last": last_answers(args)}
         elif action == "--attach" and len(args) == 2:  # (in the terminal open_remote opens)
             sys.exit(attach(*args))
+        elif action == "--attach-agent" and len(args) == 2:  # (an agent's sign-in in a terminal: the core's)
+            sys.exit(attach(*args, forwarding=False))
         elif action == "--agent-which" and len(args) >= 2:
             odd = [n for n in args[1:] if not AGENT_COMMAND.fullmatch(n)]
             if odd:

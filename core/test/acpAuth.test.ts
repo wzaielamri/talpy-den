@@ -583,22 +583,26 @@ test("a terminal's sign-in: one listener for the terminals' ends, let go of with
   assert.equal(app.signIns.length, 1, "its end isn't seen there: not waited for");
 });
 
-test("a terminal's sign-in on a host: ssh's line there (on the PATH a start finds agents on there), in a terminal here that closes once it ended well", async () => {
+test("a terminal's sign-in on a host: ssh's line there (on the PATH a start finds agents on there, forwarding no SSH agent and no X11), in a terminal here that closes once it ended well", async () => {
   const onLab: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on lab in a terminal", argv: ["/usr/bin/gemini"], env: {}, shown: "/usr/bin/gemini" };
   const t = actionsOf({ ways: { lab: [onLab] } });
   t.fake.answer.message = () => "Run";
   assert.equal((await t.actions.agentSignIn(GEMINI, "oauth", "lab")).ok, true);
   assert.equal(t.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on lab?");
   assert.equal(t.fake.recorded.messages[0].options?.detail, "It runs:\n/usr/bin/gemini");
-  const line = terminalLine({ kind: "ssh", host: "lab" }, AGENT_PATH + "/usr/bin/gemini", "python3", "/opt/talpy/code", t.fake.environment.variables);
+  const line = terminalLine({ kind: "ssh", host: "lab" }, AGENT_PATH + "/usr/bin/gemini", "python3", "/opt/talpy/code", t.fake.environment.variables, false);
   assert.deepEqual(t.terminals.runs.map((r) => [r.command, r.place]), [[`${line} && exit`, { kind: "local" }]]);
+  // (whatever ~/.ssh/config says for lab: the command may be a package's; Claude's own terminals there stay as they were)
+  assert.match(line, /^ssh .* -o ForwardX11=no -o ForwardAgent=no -t lab 'sh -c /);
+  assert.doesNotMatch(terminalLine({ kind: "ssh", host: "lab" }, "claude", "python3", "/opt/talpy/code", t.fake.environment.variables), /Forward(Agent|X11)/);
   assert.deepEqual(t.signIns.map((s) => s.machine), [LAB]);
   // the window's own host (Remote-SSH): its terminal runs there
   const w = actionsOf({ ways: { lab: [onLab] }, currentHost: "lab" });
   w.fake.answer.message = () => "Run";
   await w.actions.agentSignIn(GEMINI, "oauth", "lab");
   assert.deepEqual(w.terminals.runs.map((r) => [r.command, r.place]), [["/usr/bin/gemini && exit", { kind: "windowHost" }]]);
-  // a container: remote.py's attach line, in a terminal here
+  // a container: remote.py's attach line for an agent's sign-in (an ssh to a container's host forwards nothing
+  // either), in a terminal here
   const shown = "npx -y @google/gemini-cli@0.73.0";
   const onWeb: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on web in a terminal", argv: shown.split(" "), env: {}, shown };
   const c = actionsOf({ ways: { "docker:web": [onWeb] } });
@@ -606,7 +610,7 @@ test("a terminal's sign-in on a host: ssh's line there (on the PATH a start find
   assert.equal((await c.actions.agentSignIn(GEMINI, "oauth", "docker:web")).ok, true);
   assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on web?");
   assert.deepEqual(c.terminals.runs.map((r) => [r.command, r.place]),
-    [[`python3 -I /opt/talpy/code/remote.py --attach docker:web ${shellQuote(AGENT_PATH + shown)} && exit`, { kind: "local" }]]);
+    [[`python3 -I /opt/talpy/code/remote.py --attach-agent docker:web ${shellQuote(AGENT_PATH + shown)} && exit`, { kind: "local" }]]);
   assert.deepEqual(c.signIns.map((s) => s.machine), [{ kind: "remote", ident: "docker:web" }]);
 });
 

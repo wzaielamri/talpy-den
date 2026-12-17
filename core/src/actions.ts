@@ -2124,9 +2124,10 @@ export class Actions {
       if (asked !== run || this.disposed) return NOT_DONE;
       const place = this.place(host);
       // (closes once its command ended well; stays when it didn't, with what it said: the line here for a host's or a
-      // container's, the command there on the PATH an agent's start finds it on there, AGENT_PATH)
+      // container's, the command there on the PATH an agent's start finds it on there, AGENT_PATH, its ssh forwarding
+      // no SSH agent and no X11: the command may be a package's)
       const { AGENT_PATH } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
-      const line = place.kind === "ssh" ? terminalLine(place, AGENT_PATH + a.shown, this.settings.python(), this.backend.codeDir, this.host.environment.variables) : a.shown;
+      const line = place.kind === "ssh" ? terminalLine(place, AGENT_PATH + a.shown, this.settings.python(), this.backend.codeDir, this.host.environment.variables, false) : a.shown;
       let terminal: TerminalHandle;
       try {
         terminal = await this.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, "sign in", `${line} && exit`,

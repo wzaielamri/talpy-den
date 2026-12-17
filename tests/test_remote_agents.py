@@ -46,6 +46,8 @@ class AgentLineTests(AgentTests):
         argv = self.run_main("--agent-line", "lab", "gemini --acp")["argv"]
         self.assertEqual(argv[:3], ["ssh", "-o", "ServerAliveInterval=15"])  # (first: ssh keeps an option's first value)
         self.assertIn("BatchMode=yes", argv)  # (never asks: there's no terminal)
+        self.assertIn("ForwardAgent=no", argv)  # (nor an SSH agent, nor X11, whatever ~/.ssh/config says)
+        self.assertIn("ForwardX11=no", argv)
         self.assertEqual(argv[-3:], ["-T", "lab", remote.posix(remote.AGENT_PATH + "exec gemini --acp")])
         # it runs there, stdin and stdout piped
         self.installed(self.fake_home, "bin", "echoer")
@@ -70,6 +72,8 @@ class AgentLineTests(AgentTests):
         argv = self.run_main("--agent-line", "podman:web@lab", "gemini --acp")["argv"]
         self.assertEqual(argv[0], "ssh")
         self.assertEqual(argv[-3:-1], ["-T", "lab"])
+        self.assertIn("ForwardAgent=no", argv)
+        self.assertIn("ForwardX11=no", argv)
         self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c " + shlex.quote(remote.AGENT_PATH + "exec gemini --acp"))
 
     def test_an_nvm_agent_starts_with_its_node(self):
@@ -158,6 +162,18 @@ class AgentLineTests(AgentTests):
 
 
 class AgentWhichTests(AgentTests):
+    def test_its_look_ups_forward_nothing(self):
+        # (the look-ups there too, its own and Copilot CLI's: no SSH agent, no X11, whatever ~/.ssh/config says)
+        from unittest import mock
+        seen, real = [], remote.run_capped
+        with mock.patch.object(remote, "run_capped", side_effect=lambda line, *a, **kw: seen.append(line) or real(line, *a, **kw)):
+            self.run_main("--agent-which", "lab", "gemini")
+            self.run_main("--copilot-vscode", "lab", CopilotTests.SESSION)
+        self.assertEqual([line[0] for line in seen], ["ssh", "ssh"])
+        for line in seen:
+            self.assertIn("ForwardAgent=no", line)
+            self.assertIn("ForwardX11=no", line)
+
     def test_found_on_the_login_path(self):
         # (a login greeting doesn't count; ~/.profile's PATH does)
         gemini = self.installed(self.fake_home, "tools/bin")
