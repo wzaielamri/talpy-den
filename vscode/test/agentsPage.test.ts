@@ -63,7 +63,8 @@ test("what New chat offers, said as talpyDen.agents is: not set, the featured on
   assert.equal(agentsNote("only", 2), `${what} New chat offers only the agents added here, each on the machines where it can start.`);
   for (const set of ["only", "changed"] as const) assert.equal(agentsNote(set, 0), `${what} No agents are added, so New chat offers only Claude.`);
   const remove = (r: typeof GEMINI) => agentButtons({ ...r, added: true }, null, false)[0];
-  assert.deepEqual([remove(GEMINI).label, remove(GEMINI).tip], ["Remove", "New chat stops offering it on every machine."]);
+  assert.deepEqual([remove(GEMINI).label, remove(GEMINI).tip], ["Remove", "New chat stops offering it on every machine. Reset to Default offers it again."]);
+  assert.equal(remove({ ...GEMINI, featured: false }).tip, "New chat stops offering it on every machine.");
 });
 
 test("your own command, a word a line: the program first, never an option", () => {

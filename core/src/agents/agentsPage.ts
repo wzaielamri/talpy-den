@@ -6,7 +6,8 @@
 // - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it from New chat, on every machine
 //   (talpyDen.agents, true or false by registry id: the featured agents are offered unless set false, any other only
 //   set true; "*": false offers only those set true). Each writes that agent's entry alone, so an agent featured
-//   later is offered with nothing written. Sign in… (its ways, its process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
+//   later is offered with nothing written; reset clears the setting. Sign in… (its ways, its process started for them
+//   if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
 //   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
 //   command found, which may be another program (the path the core found, never one the page names); its install
 //   page (the registry's website, else its repository, https:// alone); your own command (this computer's,
@@ -51,6 +52,7 @@ const ICON = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/;
 const ICON_MAX = 64 * 1024;
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "Talpy Den didn't take that request.";
+const RESETTING = "*"; // (busy: the setting cleared, no agent's act)
 
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
@@ -79,7 +81,7 @@ export function agentsAsk(m: unknown): AgentsAsk | null {
   if (r.type !== "agentsPage") return null;
   const host = r.host === null ? null : typeof r.host === "string" && r.host && r.host.length <= HOST_MAX ? r.host : undefined;
   if (host === undefined) return null;
-  if (r.act === "load" || r.act === "refresh") return { type: "agentsPage", act: r.act, host };
+  if (r.act === "load" || r.act === "refresh" || r.act === "reset") return { type: "agentsPage", act: r.act, host };
   const agent = typeof r.agent === "string" && AGENT_KEY.test(r.agent) && registryAgent(r.agent) ? r.agent : null;
   if (!agent) return null;
   if (r.act === "command") {
@@ -203,19 +205,20 @@ export class AgentsPage {
       await search;
       return tell(answer());
     }
-    const act = ask as Exclude<AgentsAsk, { act: "load" | "refresh" }>;
     if (this.acting.has(machine)) return tell(answer()); // (one act at a time on a machine: told the one running)
-    this.acting.set(machine, act.agent);
+    const act = ask.act === "reset" ? null : (ask as Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" }>);
+    const agent = act?.agent ?? RESETTING;
+    this.acting.set(machine, agent);
     let said = "";
     try {
       tell(answer());
-      said = await this.act(act, machine);
+      said = act ? await this.act(act, machine) : await this.reset();
     } catch (e) {
       said = e instanceof Error ? e.message : String(e);
     } finally {
       this.acting.delete(machine);
     }
-    tell(this.agentsTold(ask.host, said, act.agent));
+    tell(this.agentsTold(ask.host, said, act?.agent));
   }
 
   // The machines "On:" offers: this computer, then each host and container shown that answered
@@ -282,7 +285,7 @@ export class AgentsPage {
   }
 
   // An act on an agent there: what it came to, in a sentence ("" for nothing to say)
-  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" }>, machine: string): Promise<string> {
+  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" }>, machine: string): Promise<string> {
     const a = registryAgent(ask.agent)!;
     const name = shortLine(a.name, 80) || a.id;
     const where = machine ? hostWhere(machine) : "on this computer";
@@ -331,6 +334,12 @@ export class AgentsPage {
     else if (featured) next[id] = false;
     else delete next[id];
     await this.p.host.settings.update("agents", Object.keys(next).length ? next : undefined);
+    return "";
+  }
+
+  // talpyDen.agents cleared: the featured agents offered, and no other
+  private async reset(): Promise<string> {
+    await this.p.host.settings.update("agents", undefined);
     return "";
   }
 

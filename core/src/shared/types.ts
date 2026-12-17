@@ -1438,9 +1438,10 @@ export type WebviewMessage =
   | { type: "accountsPage"; act: AccountAct; host: string | null; key: string }
   | { type: "accountsPage"; act: "add"; host: string | null; add: AccountAdd }
   // (the app's settings page's Agents section, on this computer (host null) or a host or container shown: load, the
-  // agents there as last found, then found again; refresh, found again now; an act on one agent, by its registry id;
-  // command, your own command for it (this computer's; [] none). VS Code's page never posts it: core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
+  // agents there as last found, then found again; refresh, found again now; reset, talpyDen.agents cleared (the featured
+  // agents offered); an act on one agent, by its registry id; command, your own command for it (this computer's; []
+  // none). VS Code's page never posts it: core/src/agents/agentsPage.ts)
+  | { type: "agentsPage"; act: "load" | "refresh" | "reset"; host: string | null }
   | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }
   | { type: "agentsPage"; act: "command"; host: null; agent: string; argv: string[] }
   // (its model servers: load, yours and the local ones found, with their models; refresh, their models again; add,
@@ -1556,7 +1557,7 @@ export type HostMessage =
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
   // registry's others by name), how talpyDen.agents is set (agentsSet: not at all, the featured agents offered;
   // changed, some added or removed; only, "*": false, only those added), still checked there (checking), an act under
-  // way (busy: its agent's id), the registry snapshot's version and date, what
+  // way (busy: its agent's id; "*", reset), the registry snapshot's version and date, what
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem):
   // core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; agentsSet: "default" | "changed" | "only"; checking: boolean; busy: string | null;

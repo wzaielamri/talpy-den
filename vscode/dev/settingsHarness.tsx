@@ -11,7 +11,8 @@
 // then done (?acting=1: it stays running). The Agents section (core/src/agents/agentsPage.ts) is answered with made-up
 // agents, each with its registry icon (Gemini CLI found and signed in, goose found by a name other programs use too,
 // here and on build-server, Codex and Copilot not installed, OpenCode on build-server; Install page says what it came to
-// under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add and Remove change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here). What the page
+// under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add, Remove and Reset to Default
+// change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here). What the page
 // posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
@@ -77,12 +78,13 @@ const agentRow = (id: string, name: string, more: Partial<AgentRow>): AgentRow =
 });
 const npx = (pkg: string, allowed = false) => ({ kind: "npx" as const, shown: `npx -y ${pkg} --acp`, allowed, found: true });
 // (talpyDen.agents as ?offers= sets it: default, not set; changed, goose removed and Cline added; only, Gemini CLI
-// and Cline alone; none, no agent. Add and Remove change it as the core does)
+// and Cline alone; none, no agent. Add, Remove and Reset to Default change it as the core does)
 const OFFERS: Record<string, Record<string, boolean>> = { default: {}, changed: { goose: false, cline: true }, only: { "*": false, gemini: true, cline: true }, none: { "*": false } };
 let choices: Record<string, boolean> = { ...(OFFERS[params.get("offers") ?? "default"] ?? {}) };
 const offered = (r: AgentRow) => (Object.hasOwn(choices, r.id) ? choices[r.id] : choices["*"] !== false && r.featured);
 const agentsSet = (): AgentsTold["agentsSet"] => (choices["*"] === false ? "only" : Object.keys(choices).length ? "changed" : "default");
 const choose = (act: string, row: AgentRow | undefined) => {
+  if (act === "reset") choices = {};
   if (!row || (act !== "add" && act !== "remove")) return;
   const next = { ...choices };
   if (act === "add" && row.featured && next["*"] !== false) delete next[row.id];
@@ -137,7 +139,7 @@ posts.push = (...ms: unknown[]) => {
       const host = ask.host ?? null;
       if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(agentsAnswer(host, null)), 20);
       else {
-        const agent = (m as { agent: string }).agent;
+        const agent = ask.act === "reset" ? "*" : (m as { agent: string }).agent;
         setTimeout(() => send(agentsAnswer(host, agent)), 20);
         // (Install page: what it came to, under its row)
         setTimeout(() => {

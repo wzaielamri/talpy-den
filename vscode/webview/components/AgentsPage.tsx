@@ -1,6 +1,7 @@
 // The app's settings page's Agents section (SettingsPage.tsx, before Accounts), in the Accounts section's look:
 // - its first row: whose agents ("Agents on this computer", or on a host or container the view shows, picked with its
-//   On drop-down when there are hosts), what New chat offers, Refresh (the machine searched again now), and the
+//   On drop-down when there are hosts), what New chat offers, Refresh (the machine searched again now), Reset to
+//   Default (talpyDen.agents changed: cleared, the featured agents offered), and the
 //   core's problem (a search that failed) or Checking… while it's searched; what an act came to shows under the row
 //   of the agent it was on (here when that row isn't drawn);
 // - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
@@ -24,7 +25,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
   AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, dialogAsk, installDialog,
-  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, OFFERED_TAG, ON_LABEL, REFRESH, registryLine, serverLines,
+  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, OFFERED_TAG, ON_LABEL, REFRESH, registryLine, RESET, RESETTING, serverLines,
   SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog, WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
@@ -138,6 +139,13 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
             </select>
           ) : null}
           <button type="button" class="btn secondary setting-item-action" disabled={!!now?.checking || busy} onClick={() => load(host, "refresh")}>{REFRESH}</button>
+          {now && now.agentsSet !== "default" ? (
+            <button type="button" class="btn secondary setting-item-action" disabled={busy || fileBroken} title={RESET.tip}
+              onClick={() => {
+                setActing(RESETTING);
+                post({ type: "agentsPage", act: "reset", host });
+              }}>{RESET.text}</button>
+          ) : null}
         </div>
         {now?.problem ? <div class="setting-item-validation-message" role="alert">{now.problem}</div>
           : !now || now.checking ? <div class="setting-item-said" aria-live="polite">{CHECKING}</div> : null}

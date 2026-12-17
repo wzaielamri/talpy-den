@@ -136,7 +136,7 @@ test("an agent with a binary alone offers its install page, no command to run; t
   assert.deepEqual(fake.recorded.external, ["https://block.github.io/goose/", "https://block.github.io/goose/"], "the page names no address");
 });
 
-test("Add and Remove write that agent's entry alone, whatever the machine shown, the setting's others kept", async () => {
+test("Add and Remove write that agent's entry alone, whatever the machine shown, the setting's others kept; Reset to Default clears it", async () => {
   // (OpenCode found on lab alone: still offered there after a change made while this computer is shown)
   const { hear, fake } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }],
                                   labFound: [{ agentId: "opencode", bin: "opencode", path: "/home/me/.opencode/bin/opencode" }] });
@@ -157,6 +157,10 @@ test("Add and Remove write that agent's entry alone, whatever the machine shown,
   assert.deepEqual([fake.values.get("agents"), t.agentsSet, t.agents.some((a) => a.added)], [{ "*": false, gemini: false, kimi: "yes" }, "only", false]);
   t = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "codex-acp" }));
   assert.deepEqual([fake.values.get("agents"), t.agents.filter((a) => a.added).map((a) => a.id)], [{ "*": false, gemini: false, kimi: "yes", "codex-acp": true }, ["codex-acp"]]);
+  const told = (await hear({ type: "agentsPage", act: "reset", host: null })) as AgentsTold[];
+  assert.deepEqual(told.map((x) => x.busy), ["*", null], "running, then done");
+  assert.deepEqual([fake.values.has("agents"), told[1].agentsSet, told[1].said, told[1].saidOn], [false, "default", undefined, undefined]);
+  assert.deepEqual(told[1].agents.filter((a) => a.added).map((a) => a.id), FEATURED, "the featured agents offered again, no other");
 });
 
 test("a command found by a name other programs use too: it asks; Allow keeps your yes for the path the core found", async () => {
@@ -228,6 +232,7 @@ test("the page's messages are checked: an agent the registry has, a host shown, 
     { type: "agentsPage", act: "load", host: "x".repeat(513) },
     { type: "agentsPage", act: "add", host: null, agent: ["gemini"] },
   ]) assert.equal(agentsAsk(m), null, JSON.stringify(m));
+  assert.deepEqual(agentsAsk({ type: "agentsPage", act: "reset", host: "lab", agent: "nobody" }), { type: "agentsPage", act: "reset", host: "lab" }, "reset: no agent");
   const { hear, fake } = pageOf();
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "nowhere" }));
   assert.deepEqual([t.agents, t.problem], [[], "nowhere isn't one of the hosts shown now."]);

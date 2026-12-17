@@ -34,6 +34,9 @@ export function agentsNote(set: AgentsTold["agentsSet"], added: number): string 
   return `${what} New chat offers the featured agents, each on the machines where it can start. Add another to offer it too.`;
 }
 export const OFFERED_TAG = { text: "In New chat", tip: "New chat offers it on each machine where it can start." };
+// Back to the featured agents: talpyDen.agents cleared (busy while it's done: RESETTING, as the core tells it)
+export const RESETTING = "*";
+export const RESET = { text: "Reset to Default", tip: "Clears talpyDen.agents, so New chat offers the featured agents and no others." };
 
 // The registry the list comes from, under it
 export function registryLine(r: { version: string; date: string }): string {
@@ -81,7 +84,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
   const on = !busy;
   const out: AgentButton[] = [
     r.added
-      ? { id: "remove", label: "Remove", enabled: on, tip: "New chat stops offering it on every machine." }
+      ? { id: "remove", label: "Remove", enabled: on, tip: r.featured ? "New chat stops offering it on every machine. Reset to Default offers it again." : "New chat stops offering it on every machine." }
       : { id: "add", label: "Add", enabled: on, tip: OFFERED_TAG.tip },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
