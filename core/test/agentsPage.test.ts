@@ -51,6 +51,7 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[] } = {}) {
   forgetFound();
   const fake = new FakeHost({ client: "app" });
+  fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
   const stateDir = path.join(root, `state-${dirs++}`);
   const told: (AgentsTold | ServersTold)[] = [];
   const fetched: { url: string; auth: boolean }[] = [];
@@ -292,6 +293,12 @@ test("model servers: entries written by hand that aren't servers are kept as the
   assert.deepEqual(fake.values.get("modelServers"), [...odd, { name: "Mine", url: "https://b.example/v1" }, { name: "Other", url: "https://c.example/v1" }]);
   s = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId("https://b.example/v1"), name: "Mine again", url: "https://b.example/v1", key: null }));
   assert.deepEqual((fake.values.get("modelServers") as unknown[]).slice(0, 4), [...odd, { name: "Mine again", url: "https://b.example/v1" }]);
+  fake.answer.message = () => undefined;
+  s = lastServers(await hear({ type: "agentServers", act: "remove", id: serverId("https://c.example/v1") }));
+  assert.equal((fake.values.get("modelServers") as unknown[]).length, 5, "Remove… asks first: Cancel keeps it");
+  assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Remove Other?", actions: ["Remove"],
+    options: { modal: true, detail: "It's taken off the list, and its key is deleted from the desktop keyring. This can't be undone." } });
+  fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined);
   s = lastServers(await hear({ type: "agentServers", act: "remove", id: serverId("https://c.example/v1") }));
   assert.deepEqual(fake.values.get("modelServers"), [...odd, { name: "Mine again", url: "https://b.example/v1" }]);
   assert.equal(s.said, `Other is removed. ${NO_KEY_FOUND}`, "no key found: said as the keyring can't tell none from locked");

@@ -14,7 +14,7 @@
 // - Your model servers (talpyDen.modelServers) and the local ones found at their addresses (talpyDen.localModels),
 //   with their models, asked for as the section loads and on Refresh. A server's key is kept in the desktop keyring
 //   (keyring.ts) and never leaves the core: the page is told "stored", or what the keyring said (NO_KEY_FOUND, never
-//   that none is stored). Entries of the setting that aren't servers (written by hand) are kept as they are.
+//   that none is stored). Remove asks first: its key can't be got back. Entries of the setting that aren't servers (written by hand) are kept as they are.
 // Every message from the page is checked first (agentsAsk, serversAsk): ids, hosts, sizes, argv; one that isn't one
 // does nothing but say so (the page's buttons, off while it waits, come on again), as an act asked while another runs
 // on that machine is answered with the one running.
@@ -474,14 +474,18 @@ export class AgentsPage {
     if (ask.act === "remove") {
       const s = mine.find((x) => x.id === ask.id);
       if (!s) return "That server isn't listed any more.";
+      const name = shortLine(s.name, NAME_MAX) || s.url;
+      const sure = await this.p.host.message("warning", `Remove ${name}?`,
+        { modal: true, detail: "It's taken off the list, and its key is deleted from the desktop keyring. This can't be undone." }, "Remove");
+      if (sure !== "Remove") return "";
       let removed: boolean;
       try {
         removed = await keyring.clear(s.id);
       } catch (e) {
-        return `${e instanceof Error ? e.message : String(e)} ${s.name} is kept.`;
+        return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
-      return removed ? "" : `${s.name} is removed. ${NO_KEY_FOUND}`;
+      return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
     }
     const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
     const checked = checkUrl(ask.url);

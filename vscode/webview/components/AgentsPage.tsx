@@ -9,7 +9,7 @@
 //   agent with a binary alone), Command… (your own, on this computer);
 // - the registry's version and date;
 // - the model servers: yours (each its address, its key as the keyring said it, never the key, its models; Edit… and
-//   Remove), the local ones found, where those are looked for, and the form to add one (its key a password field).
+//   Remove…, which the core asks about first), the local ones found, where those are looked for, and the form to add one (its key a password field).
 // Everything it shows is the window's session's (agentsPage and agentServers, to the page that asked: core/src/agents/
 // agentsPage.ts), every button an ask the session checks again. It asks as it comes into view, once each time the
 // page is shown, and as a machine is picked or Refresh is pressed: never on a timer. While an act runs on a machine,
@@ -310,7 +310,7 @@ function ServersPart({ told, post, fileBroken }: { told: ServersTold | null; pos
         <ServerItem key={s.id} server={s} checking={checking}>
           <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => edit(s)}>Edit…</button>
           <button type="button" class="btn secondary setting-item-action" disabled={busy}
-            onClick={() => post({ type: "agentServers", act: "remove", id: s.id })}>Remove</button>
+            title="Asks first, then takes it off the list and deletes its key from the keyring." onClick={() => post({ type: "agentServers", act: "remove", id: s.id })}>Remove…</button>
         </ServerItem>
       ))}
       <div class="setting-item setting-item-text agents-server-form" data-key="agents.servers.add">
