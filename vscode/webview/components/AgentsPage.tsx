@@ -198,6 +198,17 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
   const first = useRef<HTMLButtonElement | HTMLTextAreaElement | null>(null);
   const [text, setText] = useState(open.kind === "command" ? commandText(r) : "");
   useLayoutEffect(() => first.current?.focus(), []);
+  // (Escape closes it wherever the keyboard is: a click on its words takes the focus off its buttons)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
   const words = commandWords(text);
   let title: string;
   let body: ComponentChildren;
@@ -226,12 +237,7 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
     buttons = [{ label: "Save", primary: true, disabled: !!words.problem, go: () => onAsk({ type: "agentsPage", act: "command", host: null, agent: r.id, argv: words.argv }) }];
   }
   return (
-    <div class="dialog-layer with-modal agents-dialog" onKeyDown={(e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    }}>
+    <div class="dialog-layer with-modal agents-dialog">
       <div class="dialog-modal-block">
         <div class="dialog-shadow">
           <div class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
