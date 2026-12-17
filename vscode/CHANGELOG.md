@@ -32,6 +32,8 @@
   connects again and opens the chat where it left off. An agent's own key, set in `~/.profile` there, is read as it
   starts and never put on a command line; signing in in a terminal there finds the agent as a chat's start does; and a
   Copilot CLI chat VS Code started there asks first while VS Code runs there.
+- A host or container that isn't answering keeps its agents' chats listed and counted, each saying it isn't answering.
+  Hiding an agent's chat there hides it on that machine only.
 
 ### Fixed
 

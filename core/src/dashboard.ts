@@ -116,6 +116,7 @@ export class Dashboard implements Disposable {
   private acpSeen = ""; // (acpNow as JSON: made again with no change, nothing is told)
   private acpRows = new Map<string, string>(); // chat key -> its state and asks as last made (rowWord): a change of them, at once
   private acpHidden = 0; // (the agents' rows you hid, as last made: counted with this computer's hidden chats)
+  private acpRunning = new Set<string>(); // the chats whose agent's process runs, as last made (by key)
   private acpTimer?: NodeJS.Timeout; // (a chat that changes as it works: made again after ACP_PACE_MS)
   private acpSoon = false; // (made again at once, at the next turn of the loop)
   private acpRecords?: ChatRecords; // (the chats Talpy Den started: read once the file is there)
@@ -1823,6 +1824,7 @@ export class Dashboard implements Disposable {
     }
     this.acpHidden = hidden;
     this.acpRows = new Map(chats.map((c) => [c.key, rowWord(c)]));
+    this.acpRunning = new Set(chats.filter((c) => c.process === "running").map((c) => c.key));
     return out;
   }
 
@@ -1845,7 +1847,10 @@ export class Dashboard implements Disposable {
     return acpGroups(chats, records, recents, m, now, { ...o, stars: agentStarsOn(this.status, m) });
   }
 
-  // The agents' groups after Claude Code's, on copies: the checks' answers stay as they came
+  // The agents' groups after Claude Code's, on copies: the checks' answers stay as they came. A host's (or a
+  // container's) whose check hasn't answered yet, or doesn't: its agents' chats alone (agentsOnly); one that isn't
+  // answering (its check failed, it's stopped): each group says so, and each row whose agent doesn't run there now (its
+  // next message starts it there) unless it says why it stopped
   private withAcp(st: { status: Status | null; hosts: HostState[] }): { status: Status | null; hosts: HostState[] } {
     if (!this.acpNow.size) return st;
     const here = this.acpNow.get("");
@@ -1855,8 +1860,11 @@ export class Dashboard implements Disposable {
       status: st.status && here ? { ...st.status, groups: [...st.status.groups, ...here], dismissed } : here?.some((g) => g.sessions.length) ? agentsOnly(here)
         : st.status && this.acpHidden ? { ...st.status, dismissed } : st.status,
       hosts: st.hosts.map((h) => {
-        const groups = this.acpNow.get(h.name);
-        return groups && h.result ? { ...h, result: { ...h.result, groups: [...h.result.groups, ...groups] } } : h;
+        const made = this.acpNow.get(h.name);
+        if (!made) return h;
+        const said = h.stopped && !h.loading ? `${hostLabel(h.name)} is stopped.` : h.error ? `${hostLabel(h.name)} isn't answering.` : "";
+        const groups = said ? made.map((g) => quietGroup(g, said, this.acpRunning)) : made;
+        return { ...h, result: h.result ? { ...h.result, groups: [...h.result.groups, ...groups] } : agentsOnly(groups) };
       }),
     };
   }
@@ -1957,13 +1965,20 @@ export class Dashboard implements Disposable {
 // once it answered without an error (allGroups leaves out one that failed, or that shows its last answer from before,
 // and its chats aren't gone then)
 function sourceChecked(id: string, status: Status | null, hosts: readonly HostState[]): boolean {
-  if (id.startsWith("ssh:")) return hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && !!h.result && !h.error && !h.cached);
+  // (another coding agent's there are the core's own: listed as they are, whatever the host's check said)
+  if (id.startsWith("ssh:")) return hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && (id.startsWith(`ssh:${h.name}|acp:`) || (!!h.result && !h.error && !h.cached)));
   // (this computer's agents' chats are listed before its check answers, with nothing of Claude's: agentsOnly)
   return !!status && (!status.agentsOnly || id.startsWith("acp:"));
 }
 
-// This computer's status while its check hasn't answered (or doesn't), its agents' chats there: their rows show, and
-// what needs you, as the notifications say
+// A machine's agents' group while the machine isn't answering (said: why): the group says so, and each row whose agent
+// doesn't run there now, unless it says why it stopped (a turn it broke off: failed)
+function quietGroup(g: Group, said: string, running: ReadonlySet<string>): Group {
+  return { ...g, note: said, sessions: g.sessions.map((s) => (running.has(s.key) || s.reason === "failed" ? s : { ...s, detail: said })) };
+}
+
+// A machine's status while its check hasn't answered (or doesn't), its agents' chats there: their rows show, and what
+// needs you, as the notifications say
 function agentsOnly(groups: Group[]): Status {
   const counts = countStates(groups);
   return { ok: true, generatedAt: Date.now(), overall: overallState(groups, counts), counts, groups, dismissed: 0, canShare: false, errors: [], agentsOnly: true };

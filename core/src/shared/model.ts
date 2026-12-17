@@ -8,11 +8,15 @@ import { CHAT_COLORS } from "./types";
 // This computer's accounts and the hosts', for the counts, the badge and
 // what needs you. A host whose last check failed still shows what it said
 // before (dimmed), and at start what it said last time until its first check
-// answers, but that doesn't count here: you can't reach its chats.
+// answers, but that doesn't count here: you can't reach its chats. Its other
+// coding agents' chats count all the same (the core runs them, and knows them
+// as they are).
 export function allGroups(status: Status | null, hosts: HostState[]): Group[] {
   const out: Group[] = status ? status.groups.slice() : [];
   for (const h of hosts) {
-    if (h.result && !h.error && !h.cached) for (const g of h.result.groups) out.push({ ...g, host: h.name });
+    // (another coding agent's chats there are the core's own, as they are now, whatever its check said)
+    const answered = !h.error && !h.cached;
+    if (h.result) for (const g of h.result.groups) if (answered || isAcp(g.agent)) out.push({ ...g, host: h.name });
   }
   return out;
 }

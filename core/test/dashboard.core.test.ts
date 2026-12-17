@@ -23,7 +23,7 @@ import { Notifier } from "../src/notify";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
-import { holdAsk, holdSaid, petKeyOf } from "../src/shared/model";
+import { allGroups, holdAsk, holdSaid, petKeyOf } from "../src/shared/model";
 import type { Answers, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
@@ -1069,6 +1069,44 @@ test("an agent's chats show as its own group after Claude's, on this computer an
     assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1], "the checks' answers: as they came");
     dash.state();
     assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// A host whose check failed (what it said before kept, dimmed) or never answered: its agents' chats are the core's own,
+// so they show all the same and count (the badge, the tray, what needs you), each that isn't running there saying the
+// host isn't answering, as its group does; one whose agent runs there (its own connection) is as it is
+test("a host that isn't answering: its agents' chats show and count all the same, those not running there and their group saying so", () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab", "build-server", "web"]);
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  priv.status = statusOf(NOW, [rowOf("claude-1", "idle", NOW)]);
+  priv.hosts.set("lab", { ...lab(statusOf(NOW, [rowOf("claude-2", "idle", NOW)])), ok: false, error: "Can't reach lab: Connection timed out" });
+  priv.hosts.set("build-server", { ...lab(null), name: "build-server", ok: false, error: "Can't reach build-server: Connection timed out", updatedAt: 0 });
+  priv.hosts.set("web", { ...lab(null), name: "web", loading: true, ok: false, updatedAt: 0 });
+  const agents = new StubAgents();
+  const notRunning = (c: AcpChatView): AcpChatView => ({ ...c, process: "gone" });
+  agents.list = [notRunning(agentChat("l1", "idle", machineOf("lab"))), agentChat("l2", "working", machineOf("lab")),
+                 notRunning(agentChat("b1", "idle", machineOf("build-server"))), notRunning(agentChat("w1", "idle", machineOf("web")))];
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const state = dash.state();
+    const on = (name: string) => state.hosts.find((h) => h.name === name)!;
+    const [claude, gemini] = on("lab").result!.groups;
+    assert.deepEqual([claude.note, gemini.note], [undefined, "lab isn't answering."]);
+    assert.deepEqual(gemini.sessions.map((s) => [s.chatId, s.detail === "lab isn't answering."]), [["l1", true], ["l2", false]]);
+    // never answered: its agents' chats alone, said so
+    const never = on("build-server").result!;
+    assert.equal(never.agentsOnly, true);
+    assert.deepEqual(never.groups.map((g) => [g.note, g.sessions.map((s) => [s.chatId, s.detail])]), [["build-server isn't answering.", [["b1", "build-server isn't answering."]]]]);
+    // still connecting the first time: shown, nothing said yet
+    const connecting = on("web").result!;
+    assert.deepEqual(connecting.groups.map((g) => [g.note, g.sessions.map((s) => s.detail === "web isn't answering.")]), [[undefined, [false]]]);
+    // counted: the agents' chats of every host, Claude's of one that answered (lab's are from before)
+    assert.deepEqual(allGroups(state.status, state.hosts).flatMap((g) => g.sessions.map((s) => s.chatId)).sort(), ["b1", "claude-1", "l1", "l2", "w1"]);
+    assert.equal(priv.hosts.get("build-server")!.result, null, "the checks' answers: as they came");
   } finally {
     dash.dispose();
   }

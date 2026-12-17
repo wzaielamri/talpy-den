@@ -14,19 +14,21 @@ import { Spinner } from "./Spinner";
 // An SSH host or a container you picked: its accounts, chats and recent
 // chats. Its last good answer is kept when a check fails: shown dimmed, under
 // the error. A stopped container says so, with Start (it isn't checked until
-// Start or Refresh).
+// Start or Refresh). Before its first answer (or with none), its other coding
+// agents' chats alone (agentsOnly): the core's own, as they are, never dimmed.
 export function HostSection({ host: h, groups }: { host: HostState; groups: Group[] }) {
   const view = useView();
   const now = view.now;
   const result = h.result;
-  const stale = !h.ok && result !== null;
+  const agentsOnly = !!result?.agentsOnly;
+  const stale = !h.ok && result !== null && !agentsOnly;
   const container = containerOf(h.name);
   const name = hostLabel(h.name);
   const stopped = !!h.stopped && !h.loading;
   // the machine's own name, when the ssh alias differs; a container's engine and image (· on its host)
   const machine = container ? h.detail ?? container.engine : result?.host && result.host.split(".")[0] !== h.name ? result.host : "";
   const updated =
-    h.loading && !result
+    h.loading && (!result || agentsOnly)
       ? "connecting…"
       : !h.updatedAt
         ? ""
@@ -123,7 +125,7 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
         ))}
       </div>
 
-      {h.ok && result && groups.length === 0 ? (
+      {h.ok && result && !agentsOnly && groups.length === 0 ? (
         <div class="muted host-empty">{container ? "No Claude Code config in this container (~/.claude, ~/.claude-*)" : "No Claude Code config on this host (~/.claude, ~/.claude-*)"}</div>
       ) : null}
     </section>

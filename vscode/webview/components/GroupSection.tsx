@@ -89,6 +89,9 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
         {multiProfile ? <span class="small muted nowrap">{(g.profiles ?? []).join(" + ")}</span> : null}
       </div>
 
+      {/* (another coding agent's on a host or in a container that isn't answering: it says so) */}
+      {g.note ? <div class="group-note small muted">{g.note}</div> : null}
+
       {settings.showPet ? (
         <AccountStage
           stageKey={key}

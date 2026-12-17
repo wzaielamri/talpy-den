@@ -839,6 +839,10 @@ button.pane-ctx[aria-expanded="true"] {
   color: var(--td-link);
 }
 
+.group-note {
+  margin: 4px 0 2px;
+}
+
 .no-sessions {
   padding: 2px 0;
 }

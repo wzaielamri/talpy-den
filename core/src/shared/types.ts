@@ -647,6 +647,8 @@ export interface Group {
   cap?: { pct: number; label: string; key: string; resetsAt: number; held?: boolean } | null;
   // An account you hid (accounts.py --hide) that shows all the same: chats of it are in the list
   hidden?: boolean;
+  // Another coding agent's on an SSH host or in a container that isn't answering: a line under its head that says so
+  note?: string;
 }
 
 export interface Status {
