@@ -15,6 +15,10 @@
 //   (deps.signal): "ended".
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind. One
 //   still running as the core exits gets SIGKILL then (leftAtExit.ts), the timer gone with the core.
+// - On a host or in a container its line has a token (machine.ts LeftThere): one whose end there wasn't seen (its ssh,
+//   or engine, exited 255 or by a signal: the connection went, maybe without a word, or it was ended here) goes to
+//   deps.left, and the next start there ends it first; a start that worked forgets those it ended. A line there that
+//   says why it can't start (AGENT_MARK) fails with that.
 // - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), "broken" (the
 //   SDK closed the connection while it ran: a message past its size limit, its stdout closed; nothing reads it then, so
 //   one that doesn't end within a moment is ended), else "crashed"; requests still waiting for an answer reject.
@@ -34,7 +38,7 @@ import { underPdeathsig } from "../../platform/linux/pdeathsig";
 import { onPath } from "../../platform/linux/searchPath";
 import { BUILD } from "../../protocol/version";
 import { shellQuote, UNSEEN_CHARS } from "../../shared/model";
-import { homeOf, runLine, type Machine, type MachineDeps } from "./machine";
+import { AGENT_MARK, END_WAIT_MS, homeOf, runLine, type LeftThere, type Machine, type MachineDeps } from "./machine";
 
 export interface ClientHandlers {
   update(n: acp.SessionNotification): void;
@@ -127,7 +131,7 @@ export class AcpProcess implements Disposable {
   static async start(
     spec: ProcessSpec,
     handlers: ClientHandlers,
-    deps: MachineDeps & { log(m: string): void; signal?: AbortSignal; initTimeoutMs?: number /* tests */ },
+    deps: MachineDeps & { log(m: string): void; signal?: AbortSignal; initTimeoutMs?: number /* tests */; left?: LeftThere },
   ): Promise<AcpProcess> {
     const who = `${spec.agentId} on ${spec.machine.kind === "here" ? "this computer" : spec.machine.ident}`;
     const shown = spec.argv.map(shellQuote).join(" ");
@@ -136,17 +140,21 @@ export class AcpProcess implements Disposable {
       return new AcpStartError(why, shown, null, message);
     };
     if (deps.signal?.aborted) throw failed("ended", CANCELED);
+    const there = spec.machine.kind === "remote" ? spec.machine.ident : null;
+    const ended = there !== null ? deps.left?.of(there) ?? [] : [];
     let line: Awaited<ReturnType<typeof runLine>>;
     try {
-      line = await runLine(spec.machine, spec.argv, spec.env, deps, { profileVars: spec.profileVars, secretEnv: spec.secretEnv });
+      line = await runLine(spec.machine, spec.argv, spec.env, deps, { profileVars: spec.profileVars, secretEnv: spec.secretEnv, ended });
     } catch (error) {
       throw failed("lost", error instanceof Error ? error.message : String(error));
     }
     if (deps.signal?.aborted) throw failed("ended", CANCELED);
     const cant = cantRun(line.file, line.env.PATH ?? "");
     if (cant) throw failed("crashed", cant);
-    const p = new AcpProcess(spec, line, handlers, deps.log, who);
-    await p.initialize(deps.initTimeoutMs ?? (spec.firstRun ? FIRST_RUN_TIMEOUT_MS : INIT_TIMEOUT_MS), shown, deps.signal);
+    const p = new AcpProcess(spec, line, handlers, deps.log, who, there !== null ? deps.left : undefined);
+    const timeoutMs = deps.initTimeoutMs ?? (spec.firstRun ? FIRST_RUN_TIMEOUT_MS : INIT_TIMEOUT_MS);
+    await p.initialize(timeoutMs + (ended.length ? END_WAIT_MS : 0), shown, deps.signal);
+    if (there !== null && ended.length) deps.left?.ended(there, ended);
     return p;
   }
 
@@ -155,10 +163,11 @@ export class AcpProcess implements Disposable {
 
   private constructor(
     readonly spec: ProcessSpec,
-    line: { file: string; args: string[]; env: NodeJS.ProcessEnv },
+    line: { file: string; args: string[]; env: NodeJS.ProcessEnv; token?: string },
     handlers: ClientHandlers,
     private readonly log: (m: string) => void,
     private readonly who: string,
+    left?: LeftThere,
   ) {
     const ssh = basename(line.file) === "ssh";
     const [file, ...args] = underPdeathsig([line.file, ...line.args], line.env.PATH ?? "");
@@ -180,6 +189,8 @@ export class AcpProcess implements Disposable {
       child.on("exit", (code, signal) => {
         this.status = { code, signal };
         clearTimeout(this.killer);
+        // (its end there not seen: the next start there ends it first)
+        if (left && line.token && spec.machine.kind === "remote" && (code === null || code === 255)) left.add(spec.machine.ident, line.token);
         // (a process it left behind may hold its stdout: what came within a moment is all)
         this.grace = setTimeout(() => (child.stdout!.destroy(), child.stderr!.destroy()), PIPE_GRACE_MS);
       });
@@ -250,7 +261,7 @@ export class AcpProcess implements Disposable {
 
   private initialize(timeoutMs: number, shown: string, signal: AbortSignal | undefined): Promise<void> {
     return new Promise((resolve, reject) => {
-      const fail = (why: ExitWhy, message?: string): void => {
+      const fail = (why: ExitWhy, message?: string, said: () => string | null = () => this.filter.said): void => {
         if (!this.starting || this.why) return;
         this.why = why;
         clearTimeout(timer);
@@ -259,14 +270,16 @@ export class AcpProcess implements Disposable {
         void this.gone.then(() => {
           this.starting = false;
           this.log(`${this.who}: ended (${LOGGED[why]})`);
-          reject(new AcpStartError(why, shown, this.filter.said, message));
+          reject(new AcpStartError(why, shown, said(), message));
         });
       };
       this.failStart = fail;
       // Ended before it answered: one that sent no message and either printed something else or ended well isn't
       // an ACP agent (an installer stub saying it isn't installed); else as any end (one that couldn't start: why)
+      // (its line there said why it can't start: that, as it is)
       this.startExit = (ssh) =>
-        !this.filter.seenMessage && (this.filter.skipped > 0 || this.status?.code === 0) ? fail("not-acp") : fail(this.endOf(ssh), this.spawnError);
+        this.spec.machine.kind === "remote" && this.filter.marked ? fail("crashed", this.filter.marked, () => null)
+        : !this.filter.seenMessage && (this.filter.skipped > 0 || this.status?.code === 0) ? fail("not-acp") : fail(this.endOf(ssh), this.spawnError);
       // No answer in time: one that printed only text that isn't a message isn't an ACP agent; one that said
       // nothing, or started to, is slow
       const timer = setTimeout(() => fail(!this.filter.seenMessage && this.filter.skipped > 0 ? "not-acp" : "timeout"), timeoutMs);
@@ -390,6 +403,8 @@ function within(p: Promise<unknown>, ms: number): Promise<void> {
 }
 
 const NL = 0x0a;
+const MARK = Buffer.from(AGENT_MARK + " ");
+const MARKED_BYTES = MARK.length + SAID_BYTES;
 
 /** An agent's stdout as the SDK reads it: its JSON lines (from their first `{`), and no other. Before its first
  * JSON-RPC message (a line that is a JSON object with jsonrpc "2.0"), other lines (JSON ones too: a logger's) are
@@ -397,11 +412,14 @@ const NL = 0x0a;
  * calls tooNoisy, once, and nothing passes from then on. After the first, a line that isn't JSON is dropped and
  * counted (dropped). A line of only whitespace isn't counted as one (its bytes are, before the first). Only a line
  * that may be the first message is held, up to NOISE_BYTES (it is one, whole, or it's text); after it a JSON line
- * passes as it comes, in pieces, and one that isn't is dropped as it comes (said keeps at most SAID_BYTES). */
+ * passes as it comes, in pieces, and one that isn't is dropped as it comes (said keeps at most SAID_BYTES). A line
+ * before it that starts with AGENT_MARK and a space is what an agent's line there says (marked: the rest of it, as
+ * said is kept). */
 export class LineFilter extends Transform {
   seenMessage = false;
   skipped = 0;
   dropped = 0;
+  marked: string | null = null;
   private bytes = 0; // (before the first message)
   private failed = false;
   // at a line's start (its leading whitespace), in one that may be the first message, in a JSON line after it, in another
@@ -411,6 +429,8 @@ export class LineFilter extends Transform {
   private saidText: string | null = null;
   private saidPart: Buffer[] = []; // (the first line that isn't a message, as far as it came, up to SAID_BYTES)
   private saidBytes = 0;
+  private head: Buffer[] = []; // (the text line's start, up to MARKED_BYTES, while none was marked)
+  private headBytes = 0;
 
   constructor(private readonly tooNoisy: () => void) {
     super();
@@ -492,6 +512,12 @@ export class LineFilter extends Transform {
       this.saidPart = [];
       this.saidBytes = 0;
     }
+    if (this.mode === "text" && this.head.length) {
+      const head = Buffer.concat(this.head);
+      if (head.subarray(0, MARK.length).equals(MARK)) this.marked = cleaned(head.subarray(MARK.length)) || null;
+      this.head = [];
+      this.headBytes = 0;
+    }
     this.mode = "start";
   }
 
@@ -501,6 +527,11 @@ export class LineFilter extends Transform {
       const kept = part.subarray(0, SAID_BYTES - this.saidBytes);
       this.saidPart.push(kept);
       this.saidBytes += kept.length;
+    }
+    if (this.marked === null && this.headBytes < MARKED_BYTES) {
+      const kept = part.subarray(0, MARKED_BYTES - this.headBytes);
+      this.head.push(kept);
+      this.headBytes += kept.length;
     }
     this.counted(part.length);
   }

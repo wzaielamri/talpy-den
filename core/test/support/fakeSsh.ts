@@ -2,8 +2,11 @@
 // host: it skips ssh's options, logs the host and the command, and runs the command here with bash, in a home of its
 // own (the host's), on FAKE_PATH. Its "drop" mode (on by default here) exits 255 on SIGUSR1, as ssh does when the
 // connection goes, and closes the input of what runs there, as sshd does then, but ends nothing: what runs there runs
-// on unless that ends it. remote.py (the real one) gives the lines it runs: env is what the core's helpers and the
-// agents' processes run with (its PATH has the stand-in first; HOME and the XDG folders the test's own).
+// on unless that ends it; on SIGUSR2 it exits 255 the same but keeps that input open and takes its output, as sshd does
+// until it notices a connection that went without a word: what runs there runs on as if nothing happened; on SIGTERM
+// (the core ending it) as on SIGUSR1, exit 255 as ssh's. remote.py (the real one) gives the lines it runs: env is what
+// the core's helpers and the agents' processes run with (its PATH has the stand-in first; HOME and the XDG folders the
+// test's own).
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

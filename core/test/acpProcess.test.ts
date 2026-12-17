@@ -464,6 +464,15 @@ test("the filter: a JSON line split across chunks passes whole; text before it i
   assert.equal(noisy, 0);
 });
 
+test("the filter: a line of an agent's line there, before any JSON, after a login's banner, in pieces: marked, the rest of it; none after the first message", async () => {
+  const { f } = await filtered(["Welcome to lab\n@@talpy-den-", "agent@@ The command sleep wasn't found on lab.\x1b[0m\n", "@@talpy-den-agent@@ second\n"]);
+  assert.equal(f.marked, "The command sleep wasn't found on lab.");
+  assert.equal(f.said, "Welcome to lab");
+  const after = await filtered(['{"jsonrpc":"2.0","method":"x"}\n', "@@talpy-den-agent@@ too late\n"]);
+  assert.equal(after.f.marked, null);
+  assert.equal((await filtered(["@@talpy-den-agent@@x\n", "x @@talpy-den-agent@@ y\n"])).f.marked, null);
+});
+
 test("the filter: a very long line before any JSON fails at NOISE_BYTES, and nothing is kept of it but what it said", async () => {
   const chunk = Buffer.alloc(64 * 1024, "a");
   let noisy = 0;

@@ -1,20 +1,22 @@
 // Agents on an SSH host or in a container: the ACP host (core/src/agents/acp/host.ts) starts one through remote.py's
 // --agent-line (the real one, run by the core's Backend) and the Python tests' stand-in ssh (support/fakeSsh.ts),
 // which runs the fake agent here, in a home of its own. A connection that goes (ssh's exit 255) stops a chat at work,
-// saying so, and the next message starts the agent there again and loads the chat before it goes; an agent's own keys
-// come from the login's ~/.profile there, by name; a key of Talpy Den's never goes there; a Copilot CLI chat VS Code
-// may have open there is asked about first; and a sign-in terminal there finds the agent as a start does.
+// saying so, and the next message starts the agent there again and loads the chat before it goes (one that went
+// without a word left the agent running there: that line ends it first); a line there that can't start says why; an
+// agent's own keys come from the login's ~/.profile there, by name; a key of Talpy Den's never goes there; a Copilot
+// CLI chat VS Code may have open there is asked about first; and a sign-in terminal there finds the agent as a start
+// does.
 
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, VS_CODE_UNSURE, type SharedQuestion } from "../src/agents/acp/host";
-import { AGENT_LINE_MS, AGENT_PATH, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
+import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, LeftThere, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import type { Launch } from "../src/agents/acp/registry";
 import { chatKeyOf } from "../src/agents/acp/ids";
 import { acpGroups } from "../src/agents/acp/status";
@@ -63,6 +65,16 @@ function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+// Whether pid runs (a zombie, ended, doesn't)
+function running(pid: number): boolean {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
   } catch {
     return false;
   }
@@ -155,6 +167,67 @@ test("an agent left on a host by a connection that went ends there: once its inp
   await until(() => h.chat(r.key)!.process === "gone");
   assert.ok(alive(there), "the stand-in ends nothing there");
   await until(() => !alive(there));
+});
+
+test("an agent a connection that went without a word left on a host runs on there, as sshd there hasn't noticed, till the next message: that ends it there before its new one starts; one runs then", async () => {
+  const { h, s } = hostOn();
+  // (it ignores SIGTERM and its input's end: only SIGKILL ends it)
+  const w = scenario({ ignoreTerm: true, loadSession: true, history: [{ you: "Hi" }, { say: "Hi." }], turns: [[{ say: "Hi." }]] });
+  const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await until(() => replies(h, r.key).includes("Hi."));
+  const [first] = recordOf(w.record).pids;
+  const token = /td_t=([0-9a-f]{32});/.exec(s.calls()[0][1])?.[1];
+  assert.ok(token, "its line's token");
+  process.kill(s.pid(), "SIGUSR2");
+  await until(() => h.chat(r.key)!.process === "gone");
+  await sleep(2500);
+  assert.ok(running(first), "nothing there noticed: it runs on");
+  const sent = await h.send(r.key, "Again");
+  assert.equal(sent.ok, true, sent.message);
+  await until(() => recordOf(w.record).pids.length === 2);
+  const second = recordOf(w.record).pids[1];
+  assert.ok(!running(first), "ended there before the new one started");
+  assert.deepEqual(recordOf(w.record).pids.filter(running), [second]);
+  assert.match(s.calls()[1][1], new RegExp(`for td_e in ${token};`), "the next line named it");
+  await until(() => recordOf(w.record).got.some((m) => m.method === "session/prompt" && m.params.prompt[0].text === "Again"));
+  assert.deepEqual(recordOf(w.record).pids.filter(running), [second]);
+});
+
+test("an agent's line there that says why it can't start: the start fails with that", async () => {
+  // (a host with no sleep on its PATH: the guard of an agent there would have no wait)
+  const s = fakeSsh(join(root, `place-${++places}`), "");
+  const tools = join(root, `tools-${places}`);
+  mkdirSync(tools);
+  for (const tool of ["bash", "sh", "cat", "rm", "mkdir", "chmod"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), join(tools, tool));
+  const env = { ...s.env, FAKE_PATH: tools };
+  const helpers = new Backend(CODE, () => "python3", env);
+  const h = new AcpHost({ env, backendJson: (argv, ms) => helpers.helperJson(argv, ms), stateDir: join(root, `state-${places}`), log: () => undefined });
+  hosts.push(h);
+  const w = scenario({ turns: [[{ say: "Hi." }]] });
+  const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
+  assert.equal(r.ok, false);
+  assert.match(r.ok ? "" : r.message, /^Gemini CLI didn't start\. The command sleep wasn't found on lab\. Talpy Den needs it there to run an agent\.\nCommand: /);
+  assert.ok(!(r.ok ? "" : r.message).includes(AGENT_MARK) && !(r.ok ? "" : r.message).includes("It printed"));
+  assert.deepEqual(recordOf(w.record).pids, [], "its agent never started");
+});
+
+test("the processes there whose end wasn't seen, by machine: each once, the newest ENDED_MAX; a start that ended them forgets them", () => {
+  const left = new LeftThere();
+  const t = (n: number) => n.toString(16).padStart(32, "0");
+  left.add("lab", t(1));
+  left.add("lab", t(1));
+  left.add("docker:web", t(2));
+  left.add("lab", "not a token");
+  assert.deepEqual(left.of("lab"), [t(1)]);
+  for (let n = 3; n < 3 + ENDED_MAX; n++) left.add("lab", t(n));
+  assert.equal(left.of("lab").length, ENDED_MAX);
+  assert.equal(left.of("lab")[0], t(3), "the oldest goes first");
+  left.ended("lab", left.of("lab").slice(0, -1));
+  assert.deepEqual(left.of("lab"), [t(2 + ENDED_MAX)]);
+  assert.deepEqual(left.of("docker:web"), [t(2)]);
+  left.ended("docker:web", [t(2)]);
+  assert.deepEqual(left.of("docker:web"), []);
 });
 
 test("a container's lost connection says so with the container's name", async () => {

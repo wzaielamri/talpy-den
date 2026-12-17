@@ -30,6 +30,43 @@ export interface MachineDeps {
   backendJson(argv: string[], timeoutMs: number): Promise<unknown>;
 }
 
+// remote.py's AGENT_MARK: a line the sh of an agent's line there prints before the agent starts, why it can't (its
+// start fails with the rest of it)
+export const AGENT_MARK = "@@talpy-den-agent@@";
+
+// An agent process's token there (remote.py's AGENT_TOKEN: it names that process's record there), and how many a line
+// ends first, at most (AGENT_ENDED_MAX)
+const TOKEN = /^[0-9a-f]{32}$/;
+export const ENDED_MAX = 16;
+// remote.py's AGENT_END_WAIT and a second: how much longer a start that ends those first may take there
+export const END_WAIT_MS = 11000;
+
+/** The agent processes on hosts and in containers whose end the core didn't see there (by machine ident: their
+ * tokens): a connection that went without a word may leave one running there, with its keys, as sshd there hasn't
+ * noticed. The next line there ends them first (remote.py's --end); a start that worked forgets those it named. */
+export class LeftThere {
+  private readonly by = new Map<string, string[]>();
+
+  /** The tokens of m's to end, oldest first */
+  of(ident: string): string[] {
+    return [...(this.by.get(ident) ?? [])];
+  }
+
+  add(ident: string, token: string): void {
+    if (!TOKEN.test(token)) return;
+    const all = (this.by.get(ident) ?? []).filter((t) => t !== token);
+    all.push(token);
+    this.by.set(ident, all.slice(-ENDED_MAX));
+  }
+
+  /** Those ended there (a line that named them started) */
+  ended(ident: string, tokens: readonly string[]): void {
+    const left = (this.by.get(ident) ?? []).filter((t) => !tokens.includes(t));
+    if (left.length) this.by.set(ident, left);
+    else this.by.delete(ident);
+  }
+}
+
 // remote.py's worst for an agent's line: a container's state and user asked (CONTAINER_STATE_TIMEOUT, 15 s), and 10 s to
 // spare for Python (and ssh, for a host's container) to start
 export const AGENT_LINE_MS = 25000;
@@ -107,6 +144,7 @@ const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export interface LineMore {
   profileVars?: readonly string[];
   secretEnv?: Readonly<Record<string, string>>;
+  ended?: readonly string[]; // (the tokens of processes there to end first: LeftThere's)
 }
 
 /** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command
@@ -116,14 +154,15 @@ export interface LineMore {
  * --agent-line runs it on the PATH an agent is found on there, with profileVars from the login there), which is in
  * ssh's (or the engine's) argv here and sh's there, so in `ps` on both: they're for settings that aren't secret
  * (OLLAMA_HOST). A secret, such as a model server's key, never goes this way: a line there with secretEnv is refused
- * (until a key can go on the agent's stdin). */
+ * (until a key can go on the agent's stdin). A line there has a token (remote.py's: its record there), and ends the
+ * processes of more.ended there before its agent starts. */
 export async function runLine(
   m: Machine,
   argv: string[],
   env: Record<string, string>,
   deps: MachineDeps,
   more: LineMore = {},
-): Promise<{ file: string; args: string[]; env: NodeJS.ProcessEnv }> {
+): Promise<{ file: string; args: string[]; env: NodeJS.ProcessEnv; token?: string }> {
   if (!argv.length) throw new Error("No command to run.");
   if (m.kind === "here") {
     const dir = nodeDir(argv);
@@ -135,12 +174,17 @@ export async function runLine(
   }
   if (Object.keys(more.secretEnv ?? {}).length) throw new Error(`Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)}.`);
   const vars = [...new Set(more.profileVars ?? [])].filter((n) => VAR_NAME.test(n)).slice(0, PROFILE_VARS_MAX);
-  const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars], AGENT_LINE_MS)) as Answer;
+  const ended = [...new Set(more.ended ?? [])].filter((t) => TOKEN.test(t)).slice(-ENDED_MAX);
+  const r = (await deps.backendJson(
+    ["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars, ...(ended.length ? ["--end", ...ended] : [])],
+    AGENT_LINE_MS,
+  )) as Answer;
   const line: unknown = r?.argv;
   if (!Array.isArray(line) || !line.length || !line.every((w) => typeof w === "string")) {
     throw new Error(answerError(r, m.ident));
   }
-  return { file: line[0], args: line.slice(1), env: { ...sessionEnv(deps.env), PATH: absolutePath(deps.env.PATH, deps.env.HOME) } };
+  const token = typeof r?.token === "string" && TOKEN.test(r.token) ? r.token : undefined;
+  return { file: line[0], args: line.slice(1), env: { ...sessionEnv(deps.env), PATH: absolutePath(deps.env.PATH, deps.env.HOME) }, ...(token ? { token } : {}) };
 }
 
 // What an agent's process gets of env (the session's, as the core has it): all of it, as any program you run does (an
