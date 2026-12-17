@@ -548,15 +548,15 @@ test("the settings page's last section clicked stays shown and marked while a se
   const size = (width: number, height: number) =>
     app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
   const marked = () => page.locator(".settings-toc-entry.selected").innerText();
-  type Seen = { told?: Record<string, Record<string, unknown>> };
-  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).told?.[t], type);
+  type Seen = { sectionsTold?: Record<string, Record<string, unknown>> };
+  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).sectionsTold?.[t], type);
   const scrollTop = () => page.evaluate(() => (document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!).scrollTop);
   const heading = () => page.evaluate(() => document.querySelector('.settings-group[data-section="Accounts"]')!.getBoundingClientRect().top);
   const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   // (the sections' answers, as the page's window gets them: the last of each)
   await page.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
     const w = window as unknown as Seen;
-    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.told = { ...w.told, [e.data.type]: e.data };
+    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.sectionsTold = { ...w.sectionsTold, [e.data.type]: e.data };
   }));
   try {
     await size(1000, 780);
@@ -607,8 +607,8 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
   const size = (width: number, height: number) =>
     app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
   const marked = () => page.locator(".settings-toc-entry.selected").innerText();
-  type Seen = { told?: Record<string, Record<string, unknown>> };
-  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).told?.[t], type);
+  type Seen = { sectionsTold?: Record<string, Record<string, unknown>>; layingOut?: MutationObserver };
+  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).sectionsTold?.[t], type);
   const scroll = () => page.evaluate(() => {
     const el = document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!;
     return { top: el.scrollTop, end: el.scrollTop >= el.scrollHeight - el.clientHeight - 1 };
@@ -617,7 +617,7 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
   // (the sections' answers, as the page's window gets them: the last of each)
   await page.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
     const w = window as unknown as Seen;
-    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.told = { ...w.told, [e.data.type]: e.data };
+    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.sectionsTold = { ...w.sectionsTold, [e.data.type]: e.data };
   }));
   try {
     await size(1000, 780);
@@ -638,8 +638,11 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
     const before = await scroll();
     assert.ok(before.end, "the page at its end");
     // (the page laid out as soon as the section changes, before the frame)
-    await page.evaluate(() => new MutationObserver(() => void document.body.getBoundingClientRect())
-      .observe(document.querySelector('.settings-group[data-section="Accounts"]')!, { childList: true, subtree: true }));
+    await page.evaluate(() => {
+      const w = window as unknown as Seen;
+      w.layingOut = new MutationObserver(() => void document.body.getBoundingClientRect());
+      w.layingOut.observe(document.querySelector('.settings-group[data-section="Accounts"]')!, { childList: true, subtree: true });
+    });
     // its list failing: its rows and the form to add one gone, the page's scroll up with them
     const accounts = (await told("accountsPage"))!;
     await page.evaluate((m) => window.postMessage({ ...m, accounts: null, problem: "Couldn't list the accounts." }, "*"), accounts);
@@ -655,7 +658,8 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
     await pageScrollTo(0);
     assert.ok(await until(async () => (await marked()) === "Appearance", 5000), "scrolled");
   } finally {
-    // (closed whatever came, so the tests after it find the dashboard)
+    // (the page laid out as it always is again, and closed whatever came, so the tests after it find the dashboard)
+    await page.evaluate(() => (window as unknown as Seen).layingOut?.disconnect());
     if ((await pageShows()).settings) await back().click();
     await size(440, 780);
   }
