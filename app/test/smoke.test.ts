@@ -538,6 +538,65 @@ test("the settings page lists its sections: a click shows one, the keys go throu
   }
 });
 
+// The last section clicked stays shown and marked while a section above it changes height, as the Agents section does
+// when its answers come (its rows, the first time the page is shown; its Checking… line, there while the core
+// searches): its heading stays where the click put it, though the page's scroll may move (Chromium keeps what's in
+// view in place as a line comes above it). Scrolled, the mark follows the page again
+test("the settings page's last section clicked stays shown and marked while a section above it changes height", skip, async () => {
+  const size = (width: number, height: number) =>
+    app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
+  const marked = () => page.locator(".settings-toc-entry.selected").innerText();
+  type Seen = { told?: Record<string, Record<string, unknown>> };
+  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).told?.[t], type);
+  const scrollTop = () => page.evaluate(() => (document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!).scrollTop);
+  const heading = () => page.evaluate(() => document.querySelector('.settings-group[data-section="Accounts"]')!.getBoundingClientRect().top);
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  // (the sections' answers, as the page's window gets them: the last of each)
+  await page.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
+    const w = window as unknown as Seen;
+    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.told = { ...w.told, [e.data.type]: e.data };
+  }));
+  try {
+    await size(1000, 780);
+    await gear();
+    await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
+    assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
+    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
+    assert.equal(await marked(), "Accounts");
+    const put = await heading();
+    // the sections asked as they came into view (the Agents section, its model servers if the click brought them into
+    // view, the accounts): each answer drawn, the heading where the click put it
+    const servers = await page.evaluate(() => {
+      const r = document.querySelector('.setting-item[data-key="agents.servers"]')!.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight;
+    });
+    assert.ok(await until(async () => (await told("agentsPage"))?.checking === false && (!servers || (await told("agentServers"))?.checking === false)
+      && Array.isArray((await told("accountsPage"))?.accounts), 20000), "the sections' answers");
+    await frames();
+    assert.ok(Math.abs((await heading()) - put) <= 1, `where the click put it: ${put}, now ${await heading()}`);
+    assert.equal(await marked(), "Accounts", "as the answers came");
+    // the Agents section's Checking… line again, above what's in view: the page's scroll moves with it, the mark stays
+    const agents = (await told("agentsPage"))!;
+    const before = await scrollTop();
+    await page.evaluate((m) => window.postMessage({ ...m, checking: true }, "*"), agents);
+    assert.ok(await until(async () => (await scrollTop()) > before, 5000), "the page kept what's in view where it was");
+    await frames();
+    assert.ok(Math.abs((await heading()) - put) <= 1);
+    assert.equal(await marked(), "Accounts", "a line added above");
+    await page.evaluate((m) => window.postMessage(m, "*"), agents);
+    assert.ok(await until(async () => (await scrollTop()) === before, 5000));
+    await frames();
+    assert.equal(await marked(), "Accounts", "and gone again");
+    // scrolled up: the section at the top marked
+    await pageScrollTo(before - 300);
+    assert.ok(await until(async () => (await marked()) === "Agents", 5000), "scrolled");
+  } finally {
+    // (closed whatever came, so the tests after it find the dashboard)
+    if ((await pageShows()).settings) await back().click();
+    await size(440, 780);
+  }
+});
+
 test("a broken settings file: the page says so and changes nothing", skip, async () => {
   fs.mkdirSync(path.dirname(settingsJson()), { recursive: true });
   fs.writeFileSync(settingsJson(), "{");
