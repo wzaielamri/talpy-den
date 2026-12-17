@@ -6,6 +6,7 @@ import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import contextlib
 import io
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -98,6 +99,63 @@ class AgentLineTests(AgentTests):
     def test_not_a_place(self):
         self.assertFalse(self.run_main("--agent-line", "-oProxyCommand=x", "gemini --acp")["ok"])
 
+    def test_a_container_that_isnt_running_says_so(self):
+        # (as --attach says it, and nothing runs in it)
+        self.engine("docker")
+        self.put({"web": self.container("web", state="exited")})
+        out = self.run_main("--agent-line", "docker:web", "gemini --acp")
+        self.assertEqual((out["ok"], out["error"]), (False, "web is stopped. Start it with Start in Talpy Den, or: docker start web"))
+        self.assertNotIn("argv", out)
+        self.put({"web": self.container("web", state="paused")})
+        self.assertEqual(self.run_main("--agent-line", "docker:web", "gemini --acp")["error"], "web is paused (docker unpause web).")
+        self.put({})
+        self.assertEqual(self.run_main("--agent-line", "docker:web", "gemini --acp")["error"], "There's no container web any more.")
+        self.assertEqual([c[:2] for c in self.engine_calls()], [["docker", "container"]] * 3)  # (an inspect each: no exec)
+        self.assertEqual(self.run_main("--agent-line", "podman:web", "gemini --acp")["error"], "Podman isn't installed here.")
+
+    def test_a_container_made_again_runs_as_its_user_now(self):
+        # (the user kept from its last inspect isn't in the one made again: asked anew, as run_on does after "unable to
+        # find user")
+        self.engine("docker")
+        self.put({"web": self.container("web", labels=DEV_LABELS, users=["root", "vscode"])})
+        self.assertIn("vscode", self.run_main("--agent-line", "docker:web", "gemini --acp")["argv"])
+        self.put({"web": self.container("web", id="f" * 64, users=["root"])})
+        self.installed(self.homes / "web", "bin", "echoer")
+        argv = self.run_main("--agent-line", "docker:web", "bin/echoer")["argv"]
+        self.assertEqual(argv[:4], ["docker", "exec", "-i", "web"])
+        r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, "ping\n"), r.stderr)
+
+    def test_an_agents_own_keys_come_from_the_login_profile(self):
+        # (only the variables named, read there and exported to the agent: never on a command line, here or there)
+        secret = "sk-it's a\"secret$(id)`x`\\"
+        (self.fake_home / ".profile").write_text(
+            f"export GEMINI_API_KEY={shlex.quote(secret)}\nexport OTHER_KEY=not-for-it\nexport EMPTY_KEY=\n")
+        printer = self.fake_home / "bin/printer"
+        printer.parent.mkdir(parents=True, exist_ok=True)
+        printer.write_text('#!/bin/sh\nprintf "%s|%s|%s|%s" "$GEMINI_API_KEY" "${OTHER_KEY-unset}" "${EMPTY_KEY-unset}" '
+                           '"${GOOGLE_API_KEY-unset}"\n')
+        printer.chmod(0o755)
+        argv = self.run_main("--agent-line", "lab", "bin/printer", "GEMINI_API_KEY", "EMPTY_KEY", "GOOGLE_API_KEY")["argv"]
+        self.assertNotIn("sk-", " ".join(argv))
+        r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, secret + "|unset|unset|unset"), r.stderr)
+        self.assertNotIn("sk-", self.log.read_text())  # (the command ssh ran there)
+        # (without names: the PATH alone, as before)
+        argv = self.run_main("--agent-line", "lab", "bin/printer")["argv"]
+        self.assertEqual(argv[-1], remote.posix(remote.AGENT_PATH + "exec bin/printer"))
+        r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.stdout, "|unset|unset|unset")
+
+    def test_odd_variable_names_refused(self):
+        for odd in ("GEMINI-KEY", "$(id)", "A B", "1X", ""):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                remote.main(["--agent-line", "lab", "gemini --acp", "GEMINI_API_KEY", odd])
+            self.assertEqual(stop.exception.code, 2, odd)
+            self.assertIn(repr(odd), err.getvalue())
+
 
 class AgentWhichTests(AgentTests):
     def test_found_on_the_login_path(self):
@@ -151,6 +209,90 @@ class AgentWhichTests(AgentTests):
         self.assertFalse(out["ok"])
         self.assertNotIn("found", out)
         self.assertIn("Can't reach lab", out["message"])
+
+    def test_fnm_s_shell_of_the_moment_is_its_default_version(self):
+        # (~/.profile's `eval "$(fnm env)"` puts a folder of that one shell first on PATH, under $XDG_RUNTIME_DIR, gone
+        # once the connection ends: what's there is in fnm's default version, which stays)
+        default = self.fake_home / ".local/share/fnm/aliases/default/bin"
+        gemini = self.installed(self.fake_home, ".local/share/fnm/aliases/default/bin")
+        shell = self.fake_home / "run/fnm_multishells/4242_1700000000000/bin"
+        shell.parent.parent.mkdir(parents=True)
+        shell.parent.symlink_to(default.parent)
+        self.installed(self.fake_home, ".local/share/fnm/aliases/default/bin", "qwen")
+        (self.fake_home / ".profile").write_text(f'PATH="{shell}:$PATH"\n')
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "qwen")["found"],
+                         {"gemini": str(gemini), "qwen": str(default / "qwen")})
+        # (one only that shell's version has, not the default's: it couldn't start later, so it isn't found)
+        other = self.fake_home / "run/fnm_multishells/4243_1700000000001"
+        self.installed(other, "bin", "goose")
+        (self.fake_home / ".profile").write_text(f'PATH="{other}/bin:$PATH"\n')
+        self.assertEqual(self.run_main("--agent-which", "lab", "goose")["found"], {"goose": None})
+
+
+class CopilotTests(AgentTests):
+    """Whether VS Code may have a Copilot CLI chat of a host open (the core asks you first when it may)."""
+
+    SESSION = "3f2a9c1e-0000-4000-8000-00000000abcd"
+
+    def started_in_vscode(self, home):
+        state = home / ".copilot/session-state" / self.SESSION
+        state.mkdir(parents=True)
+        (state / "vscode.metadata.json").write_text("{}")
+
+    def entry(self, home, pid, folder=".vscode-server/data"):
+        entries = home / folder / "agent-host/local-endpoint/entries"
+        entries.mkdir(parents=True, exist_ok=True)
+        (entries / f"{pid}.json").write_text(json.dumps({"pid": pid, "connectionToken": "tok-SECRET", "socket": "/x"}))
+
+    def ask(self, ident="lab", session=None):
+        out = self.run_main("--copilot-vscode", ident, session or self.SESSION)
+        self.assertNotIn("tok-SECRET", json.dumps(out))
+        return out
+
+    def test_a_chat_vscode_didnt_start(self):
+        self.entry(self.fake_home, os.getpid())
+        self.assertEqual(self.ask(), {"open": False})
+
+    def test_a_chat_vscode_started(self):
+        self.started_in_vscode(self.fake_home)
+        self.assertEqual(self.ask(), {"open": None})  # (no agent host's entries there: it can't tell)
+        dead = subprocess.Popen([sys.executable, "-c", ""])
+        dead.wait()
+        self.entry(self.fake_home, dead.pid)
+        self.assertEqual(self.ask(), {"open": False})  # (VS Code's agent host there isn't running)
+        self.entry(self.fake_home, os.getpid(), ".config/Code")
+        self.assertEqual(self.ask(), {"open": True})
+
+    def test_copilot_home(self):
+        (self.fake_home / ".profile").write_text("")
+        home = self.fake_home / "elsewhere"
+        self.started_in_vscode(home)
+        self.entry(self.fake_home, os.getpid())
+        self.assertEqual(self.ask(), {"open": False})
+        self.started_in_vscode(self.fake_home)
+        self.assertEqual(self.ask(), {"open": True})
+
+    def test_in_a_container(self):
+        self.engine("docker")
+        self.put({"web": self.container("web")})
+        self.started_in_vscode(self.homes / "web")
+        self.entry(self.homes / "web", os.getpid())
+        self.assertEqual(self.ask("docker:web"), {"open": True})
+
+    def test_a_host_it_cant_reach(self):
+        self.mode("unreachable")
+        out = self.run_main("--copilot-vscode", "lab", self.SESSION)
+        self.assertFalse(out["ok"])
+        self.assertNotIn("open", out)
+
+    def test_odd_ids_refused(self):
+        for odd in ("..", ".", "a/b", "a\\b", "a\0b", "a\nb", "x" * 256, ""):
+            err = io.StringIO()
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                remote.main(["--copilot-vscode", "lab", odd])
+            self.assertEqual(stop.exception.code, 2, repr(odd))
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == "__main__":

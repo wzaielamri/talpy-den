@@ -10,8 +10,11 @@
     python3 -I remote.py --last HOST...             each one's last answer (kept by --status), for the next start
     python3 -I remote.py --attach CONTAINER COMMAND (in a terminal) COMMAND in the container, in this terminal
     python3 -I remote.py --agent-which HOST BIN...  where each command BIN (a coding agent's) is on HOST
-    python3 -I remote.py --agent-line HOST COMMAND  the command line here that runs COMMAND on HOST, its stdin
-                                                    and stdout piped (a coding agent, speaking ACP on them)
+    python3 -I remote.py --agent-line HOST COMMAND [VAR...]   the command line here that runs COMMAND on HOST,
+                                                    its stdin and stdout piped (a coding agent, speaking ACP on
+                                                    them), with the VARs (its own keys) as ~/.profile sets them there
+    python3 -I remote.py --copilot-vscode HOST SESSION_ID   whether VS Code may have that Copilot CLI chat of
+                                                    HOST open
     python3 -I remote.py --status HOST [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens]
                                      [--usage-refresh N]
     python3 -I remote.py --open HOST COMMAND        a terminal running COMMAND on HOST
@@ -919,11 +922,14 @@ def attach_line(ident, command):
 # --agent-line gives the command line the core starts.
 
 AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's command name, whole (find.ts: COMMAND_NAME)
+AGENT_VAR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # a variable's name, whole (auth.ts: ENV_NAME)
+AGENT_VARS_MAX = 16
 AGENT_MARK = "@@talpy-den-agent@@"
+FNM_DEFAULT = ".local/share/fnm/aliases/default/bin"
 # Folders agents' installers and Node's version managers put them in (Volta's, fnm's default, and last nvm's every
 # version): machine.ts AGENT_DIRS, the same list in the same order, for this computer (a test keeps the two equal)
 AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin", ".volta/bin",
-              ".local/share/fnm/aliases/default/bin", ".nvm/versions/node/*/bin")
+              FNM_DEFAULT, ".nvm/versions/node/*/bin")
 NVM_VERSIONS = AGENT_DIRS[-1].split("/*/")[0]
 # First in an agent's sh there, its search's and its start's alike (one found is one that starts, its node too): the
 # PATH the login sets in ~/.profile, read in a subshell, its output dropped (sh leaves on a `.` of a file that isn't
@@ -943,10 +949,16 @@ AGENT_PATH = ('td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$P
 def agent_which(ident, names):
     """Where each of names (an agent's command) is on the SSH host or in the
     container ident: {"found": {name: its path there, or None}}. One sh
-    there looks them all up (command -v), on AGENT_PATH's PATH."""
+    there looks them all up (command -v), on AGENT_PATH's PATH. One in a
+    folder of fnm's for that one shell (~/.profile's `eval "$(fnm env)"`:
+    fnm_multishells/<id>/bin, under $XDG_RUNTIME_DIR, gone once the
+    connection ends) is fnm's default version's, which stays; not there,
+    it isn't found."""
     p = place(ident)
     command = (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
-               'p=$(command -v "$n"); [ -f "$p" ] && [ -x "$p" ] || p=; '
+               'p=$(command -v "$n"); '
+               'case "$p" in */fnm_multishells/*/bin/"$n") p="$HOME"/' + FNM_DEFAULT + '/"$n";; esac; '
+               '[ -f "$p" ] && [ -x "$p" ] || p=; '
                'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done')
     try:
         r = run_on(ident, command, stdin="")
@@ -968,20 +980,108 @@ def agent_which(ident, names):
     return {"found": found}
 
 
-def agent_line(ident, command):
-    """The command line here that runs command (POSIX shell, as the core
-    builds it: `env K=V … bin args`, a command first, as exec takes it) on
-    the SSH host or in the container ident, on AGENT_PATH's PATH and in
-    sh's place (exec), its stdin and stdout piped, no terminal: ssh -T in
-    batch mode (it never asks; ServerAliveInterval first, as ssh keeps an
-    option's first value), or the engine's exec -i as the container's user
-    (over ssh for a host's). command shows in ssh's argv here and sh's
-    there: no secret goes in it."""
+def agent_vars(names):
+    """What goes after AGENT_PATH for an agent's own keys (the variables its
+    sign-in methods name, names): each as the login sets it in ~/.profile,
+    read in a subshell as AGENT_PATH reads the PATH, and exported; one the
+    profile leaves unset or empty stays as it was. A value is quoted for the
+    eval by sh itself (its ' as '\\'') and printed by its own printf: never
+    on a command line, here or there."""
+    if not names:
+        return ""
+    return ('td_vars=$(. ~/.profile >/dev/null 2>&1 </dev/null; for td_n in ' + " ".join(names) + '; do '
+            r'eval "td_v=\${$td_n-}"; [ -n "$td_v" ] || continue; td_q=; while :; do case $td_v in '
+            r'''*"'"*) td_q=$td_q${td_v%%"'"*}"'\\''"; td_v=${td_v#*"'"};; *) td_q=$td_q$td_v; break;; esac; done; '''
+            r'''printf "%s='%s' " "$td_n" "$td_q"; done); [ -n "$td_vars" ] && eval "export $td_vars"; ''')
+
+
+def agent_line(ident, command, names=()):
+    """{"argv": the command line here that runs command (POSIX shell, as the
+    core builds it: `env K=V … bin args`, a command first, as exec takes
+    it) on the SSH host or in the container ident, on AGENT_PATH's PATH,
+    with names (agent_vars) from the login there, and in sh's place
+    (exec), its stdin and stdout piped, no terminal}: ssh -T in batch mode
+    (it never asks; ServerAliveInterval first, as ssh keeps an option's
+    first value), or the engine's exec -i (over ssh for a host's) as the
+    container's user, asked anew (one inspect: a container made again may
+    have another user). A container that isn't running, or can't be asked:
+    {"ok": False, "error"} in --attach's words. command shows in ssh's argv
+    here and sh's there: no secret goes in it."""
     p = place(ident)
-    line = AGENT_PATH + "exec " + command
+    line = AGENT_PATH + agent_vars(names) + "exec " + command
     if not p.container:
-        return ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]
-    return exec_line(p, line, exec_user(p)[0])
+        return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
+    try:
+        found, r = inspect(p)
+    except subprocess.TimeoutExpired:
+        why = f"{p.label} didn't answer within {CONTAINER_STATE_TIMEOUT} s."
+    except OSError as exc:
+        why = cant_run(p, exc)
+    else:
+        if found is None:
+            why = explain(ident, r.returncode, r.stderr)
+        elif found["state"] == "paused":
+            why = f"{p.label} is paused ({p.engine} unpause {p.name})."
+        elif found["state"] not in td.CONTAINER_RUNNING:
+            why = f"{p.label} is stopped. Start it with Start in Talpy Den, or: {p.engine} start {p.name}"
+        else:
+            return {"argv": exec_line(p, line, found["user"])}
+    return {"ok": False, "error": why, "message": why}
+
+
+# Copilot CLI's chats VS Code started (the core's vscodeCopilot.ts, for this computer's): each has a
+# vscode.metadata.json in the Copilot CLI's store, and VS Code's agent host says it runs in an entry (a JSON file with
+# its pid) under its user data: a desktop's (~/.config/…, a Flatpak's) or its server's (Remote-SSH's ~/.vscode-server)
+COPILOT_MARK = "@@talpy-den-copilot@@"
+VSCODE_DATA = (".config/Code", ".config/Code - Insiders", ".config/VSCodium", ".config/Code - OSS",
+               ".var/app/com.visualstudio.code/config/Code", ".var/app/com.visualstudio.code.insiders/config/Code - Insiders",
+               ".var/app/com.vscodium.codium/config/VSCodium", ".var/app/com.visualstudio.code-oss/config/Code - OSS",
+               ".vscode-server/data", ".vscode-server-insiders/data", ".vscodium-server/data")
+COPILOT_ENTRIES_MAX = 64  # in a folder, at most (vscodeCopilot.ts ENTRIES_MAX)
+COPILOT_ENTRY_LINES = 200  # of an entry, read for its pid, at most
+
+
+def copilot_session_ok(session_id):
+    return (isinstance(session_id, str) and 0 < len(session_id) <= 255 and session_id not in (".", "..")
+            and not re.search(r"[/\\\x00-\x1f\x7f]", session_id))
+
+
+def copilot_vscode(ident, session_id):
+    """Whether VS Code may have the Copilot CLI chat session_id of the SSH
+    host's or the container's open: {"open": False} when VS Code didn't
+    start it (no vscode.metadata.json in $COPILOT_HOME, else ~/.copilot), or
+    no agent host of VS Code's there runs (each entry's pid looked at, a
+    process that's there); True when one runs; None when it can't tell (no
+    agent host's entries there at all). Only whether the file is there and
+    each entry's pid are read (by sh itself, a line at a time: its "pid"
+    and the digits after it), nothing else of either kept or sent."""
+    p = place(ident)
+    command = ('d=$COPILOT_HOME; case "$d" in /*) ;; *) d="$HOME"/.copilot;; esac; '
+               '[ -f "$d"/session-state/' + shlex.quote(session_id) + '/vscode.metadata.json ] || '
+               '{ echo ' + COPILOT_MARK + ' no; exit 0; }; '
+               'seen=; for e in' + "".join(' "$HOME"/' + shlex.quote(f + "/agent-host/local-endpoint/entries") for f in VSCODE_DATA)
+               + '; do [ -d "$e" ] || continue; seen=1; n=0; for f in "$e"/*.json; do '
+               'n=$((n+1)); [ "$n" -le ' + str(COPILOT_ENTRIES_MAX) + ' ] || break; [ -f "$f" ] || continue; pid=; k=0; '
+               'while [ -z "$pid" ] && [ "$k" -lt ' + str(COPILOT_ENTRY_LINES) + ' ] && { IFS= read -r l || [ -n "$l" ]; }; do '
+               'k=$((k+1)); case $l in *\'"pid"\'*) r=${l#*\'"pid"\'}; r=${r#"${r%%[!:\t ]*}"}; pid=${r%%[!0-9]*};; esac; '
+               'done <"$f"; [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null || continue; '
+               'if [ -d /proc/"$pid" ] || kill -0 "$pid" 2>/dev/null; then echo ' + COPILOT_MARK + ' open; exit 0; fi; '
+               'done; done; [ -n "$seen" ] && echo ' + COPILOT_MARK + ' closed || echo ' + COPILOT_MARK + ' unknown')
+    try:
+        r = run_on(ident, command, stdin="")
+    except subprocess.TimeoutExpired:
+        message = f"{p.label} didn't answer within {RUN_TIMEOUT} s"
+        return {"ok": False, "error": message, "message": message}
+    except OSError as exc:
+        message = cant_run(p, exc)
+        return {"ok": False, "error": message, "message": message}
+    said = {"no": False, "closed": False, "open": True, "unknown": None}
+    for line in r.stdout.splitlines():
+        mark, _, word = line.strip().partition(" ")
+        if mark == COPILOT_MARK and word in said:
+            return {"open": said[word]}
+    message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
+    return {"ok": False, "error": message, "message": message}
 
 
 # ---------------------------------------------------------------- container lists
@@ -1999,8 +2099,17 @@ def main(argv=None):
                 sys.stderr.write(f"not a command name: {odd[0]!r}\n")
                 sys.exit(2)
             out = agent_which(args[0], args[1:])
-        elif action == "--agent-line" and len(args) == 2:
-            out = {"argv": agent_line(*args)}
+        elif action == "--agent-line" and 2 <= len(args) <= 2 + AGENT_VARS_MAX:
+            odd = [n for n in args[2:] if not AGENT_VAR.fullmatch(n)]
+            if odd:
+                sys.stderr.write(f"not a variable's name: {odd[0]!r}\n")
+                sys.exit(2)
+            out = agent_line(args[0], args[1], args[2:])
+        elif action == "--copilot-vscode" and len(args) == 2:
+            if not copilot_session_ok(args[1]):
+                sys.stderr.write(f"not a chat's id: {args[1]!r}\n")
+                sys.exit(2)
+            out = copilot_vscode(*args)
         elif action == "--start" and len(args) == 1:
             ok, message = start(args[0])
             out = {"ok": ok, "message": message}
