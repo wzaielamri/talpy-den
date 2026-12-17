@@ -86,12 +86,12 @@ export class Settings {
     const { serversOf } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
     return serversOf(this.values.get<unknown>("modelServers", []));
   }
-  // The coding agents you added, by their registry ids (as an agent's id takes them: AGENT_KEY), each once; none: the
-  // featured ones found on a machine are offered there
-  agents(): string[] {
-    const v = this.values.get<unknown>("agents", []);
-    const ids = Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => AGENT_KEY.test(x)) : [];
-    return [...new Set(ids)];
+  // The coding agents New chat offers, by their registry ids (as an agent's id takes them: AGENT_KEY), each once; null
+  // while it isn't set (a value that isn't a list neither): the featured ones. [] offers none
+  agents(): string[] | null {
+    const v = this.values.get<unknown>("agents", null);
+    if (!Array.isArray(v)) return null;
+    return [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter((x) => AGENT_KEY.test(x)))];
   }
   // Your own commands for coding agents, by registry id: an argv each (its program a word, never an option), run with no
   // shell, on this computer

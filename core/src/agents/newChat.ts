@@ -76,14 +76,14 @@ const commandShown = (command: string) => shortLine(showControls(command), 160);
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
 
-  // The agents you added (talpyDen.agents, as it's set: the registry's ids)
-  added(): string[] {
+  // The agents New chat offers (talpyDen.agents, as it's set: the registry's ids; null: not set, the featured ones)
+  added(): string[] | null {
     return settingsOf(this.p.host).agents();
   }
 
   // A search for other coding agents, started now (its code loaded now), on this computer and each host or container
-  // that answers (group: an agent's group's +; host: that agent on that machine alone): those you added, else the
-  // featured ones that can start; ready unless it said it wants a sign-in there. An agent can start where its own
+  // that answers (group: an agent's group's +; host: that agent on that machine alone): those of talpyDen.agents (not
+  // set: the featured ones that can start; an empty list: none); ready unless it said it wants a sign-in there. An agent can start where its own
   // command is found, where your yes covers its npx or uvx launch and that runner is found, and here with your own
   // command (talpyDen.agentCommands)
   search(group?: AcpAgentId, host?: string): AgentSearch {

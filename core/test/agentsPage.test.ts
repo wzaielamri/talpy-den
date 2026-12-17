@@ -104,9 +104,10 @@ test("the agents on a machine: the featured first, in their order, then the rest
   assert.deepEqual(t.registry, { version: REGISTRY_VERSION, date: REGISTRY_FETCHED });
   const gemini = row(t, "gemini");
   assert.deepEqual([gemini.name, gemini.version, gemini.license, gemini.found, gemini.ask, gemini.ready, gemini.added, gemini.featured],
-    ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, true, true], "found in ~/.local/bin: ready, offered as none is added");
+    ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, true, true], "found in ~/.local/bin: ready, offered as a featured one");
   assert.match(gemini.icon ?? "", /^data:image\/svg\+xml;base64,/);
-  assert.deepEqual([row(t, "codex-acp").found, row(t, "codex-acp").ready, row(t, "codex-acp").added], ["", false, false]);
+  assert.deepEqual([row(t, "codex-acp").found, row(t, "codex-acp").ready, row(t, "codex-acp").added], ["", false, true], "featured: offered where it can start");
+  assert.deepEqual([row(t, "cline").added, t.listSet], [false, false], "talpyDen.agents not set: the featured ones alone");
 });
 
 test("Install command… for an npx agent: the exact line it runs; allowed, your yes is kept and it's ready where npx is found", async () => {
@@ -132,14 +133,21 @@ test("an agent with a binary alone offers its install page, no command to run; t
   assert.deepEqual(fake.recorded.external, ["https://block.github.io/goose/", "https://block.github.io/goose/"], "the page names no address");
 });
 
-test("Add and Remove: none added yet, the first writes the agents offered now with the change; the last removed goes back to that", async () => {
-  const { hear, fake } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }] });
+test("Add and Remove: not set yet, the first writes every featured agent with the change, whatever the machine shown; the last removed leaves none", async () => {
+  // (OpenCode found on lab alone: still offered there after a change made while this computer is shown)
+  const { hear, fake } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }],
+                                  labFound: [{ agentId: "opencode", bin: "opencode", path: "/home/me/.opencode/bin/opencode" }] });
   await hear({ type: "agentsPage", act: "load", host: null });
   let t = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "cline" }));
-  assert.deepEqual([fake.values.get("agents"), row(t, "cline").added, row(t, "gemini").added], [["gemini", "cline"], true, true]);
-  await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" });
-  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "cline" }));
-  assert.deepEqual([fake.values.get("agents"), t.said], [undefined, "New chat offers the featured agents found on each machine again."]);
+  assert.deepEqual([fake.values.get("agents"), row(t, "cline").added, row(t, "gemini").added, t.listSet], [[...FEATURED, "cline"], true, true, true]);
+  fake.values.delete("agents");
+  await hear({ type: "agentsPage", act: "load", host: "lab" });
+  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: "lab", agent: "goose" }));
+  assert.deepEqual([fake.values.get("agents"), t.host, row(t, "opencode").added, row(t, "goose").added], [FEATURED.filter((id) => id !== "goose"), "lab", true, false],
+    "one agent changed, on every machine");
+  fake.values.set("agents", ["gemini"]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" }));
+  assert.deepEqual([fake.values.get("agents"), t.said, t.listSet, t.agents.some((a) => a.added)], [[], undefined, true, false], "none: an empty list, none offered");
 });
 
 test("a command found by a name other programs use too: it asks; Allow keeps your yes for the path the core found", async () => {

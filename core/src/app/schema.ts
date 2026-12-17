@@ -40,6 +40,8 @@ export interface SettingSpec {
   fields?: readonly string[];
   // An object of commands: each value an argv, a list of text (VS Code's additionalProperties: an array of strings)
   argvs?: true;
+  // null taken too, as not set (VS Code's type: [type, "null"]): its default is null
+  nullable?: true;
   // No row on the app's settings page: a page of its own edits it, with what goes beside it (the Agents section: Model
   // servers' keys, which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it
   // does any list or object (Edit in settings.json)
@@ -106,7 +108,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
   { key: "showContainers", section: "Hosts", type: "boolean", default: true, title: "Show containers", description: "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in Talpy Den: Show Claude on SSH Hosts and Containers…. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs python3 there. Off, Talpy Den never runs docker, podman or nerdctl." },
   { key: "containerDays", section: "Hosts", type: "integer", default: 30, title: "Container days", description: "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.", minimum: 0, maximum: 365 },
-  { key: "agents", section: "Agents", type: "array", default: [], title: "Agents", description: "The coding agents New chat offers, by their registry ids (\"gemini\", \"goose\"), on every machine. None: the featured agents found on a machine are offered there. The app's Settings → Agents adds and removes them.", ownPage: true },
+  { key: "agents", section: "Agents", type: "array", default: null, nullable: true, title: "Agents", description: "The coding agents New chat offers besides Claude, by their registry ids (\"gemini\", \"goose\"), each on the machines where it can start. Not set: the featured agents. An empty list: none. The app's Settings → Agents adds and removes them.", ownPage: true },
   { key: "agentCommands", section: "Agents", type: "object", default: {}, title: "Agent commands", description: "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]), run as it is, without a shell, on this computer. It's used in place of the agent's own command.", argvs: true, ownPage: true },
   { key: "modelServers", section: "Agents", type: "array", default: [], title: "Model servers", description: "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (https://…/v1, or http:// for one on this computer). Their keys are kept in your desktop keyring, never in this setting.", fields: ["name", "url"], ownPage: true },
   { key: "localModels", section: "Agents", type: "object", default: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" }, title: "Local model servers", description: "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents.", fields: ["ollama", "lmstudio", "llamacpp"], ownPage: true },
@@ -212,6 +214,7 @@ function wordsList(words: readonly string[]): string {
 // its value is the desktop's, which the core asks for (settingRows.ts), so the settings file never holds one
 export function problemWith(spec: SettingSpec, value: unknown): string | null {
   if (spec.system) return `${spec.key} isn't kept in the settings file: it's the desktop's`;
+  if (value === null && spec.nullable) return null;
   switch (spec.type) {
     case "boolean":
       if (typeof value !== "boolean") return `${spec.key} must be true or false`;

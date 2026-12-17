@@ -1493,8 +1493,8 @@ export interface AccountsOn { host: string | null; label: string; container: boo
 export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust" | "installPage";
 
 // A coding agent as the Agents section lists it on a machine. name, description: the registry's, one line each;
-// icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it (talpyDen.agents, or,
-// with none set, a featured one that can start there); found: the path of its own command there ("" none), its
+// icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it where it can start
+// (in talpyDen.agents; with it not set, a featured one); found: the path of its own command there ("" none), its
 // hidden characters escaped; ask: found, but its name or folder says it may be another program, and you haven't
 // trusted it; command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
 // where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
@@ -1554,10 +1554,11 @@ export type HostMessage =
   | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
       canCheck: boolean; busy: boolean; problem?: string }
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
-  // registry's others by name), still checked there (checking), an act under way (busy: its agent's id), the registry
-  // snapshot's version and date, what the last act came to (said), why the search failed (problem):
+  // registry's others by name), whether talpyDen.agents is set (listSet: else the featured ones are offered), still
+  // checked there (checking), an act under way (busy: its agent's id), the registry snapshot's version and date, what
+  // the last act came to (said), why the search failed (problem):
   // core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; checking: boolean; busy: string | null;
+  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; listSet: boolean; checking: boolean; busy: string | null;
       registry: { version: string; date: string }; said?: string; problem?: string }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; kept: entries of the setting that aren't

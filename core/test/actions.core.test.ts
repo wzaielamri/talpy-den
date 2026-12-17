@@ -1142,6 +1142,13 @@ test("no Claude account: New chat opens at once all the same, Claude greyed; wha
   assert.deepEqual([nobody.fake.recorded.newChats, nobody.errors, none.fake.recorded.quickPicks, none.errors], [[],
     ["No Claude Code account found yet: run `claude` once in a terminal. None of the featured coding agents is installed on this computer."], [],
     ["No Claude Code account found yet: run `claude` once in a terminal. goose isn't installed on this computer."]]);
+  // talpyDen.agents an empty list: no other agent offered, none looked for
+  const empty = setup({ client: "app", groups: [] });
+  empty.fake.values.set("agents", []);
+  empty.actions.agentFind = async () => assert.fail("nothing looked for");
+  await empty.actions.newChat();
+  assert.deepEqual([empty.fake.recorded.newChats, empty.errors],
+    [[], ["No Claude Code account found yet: run `claude` once in a terminal. New chat is set to offer no other coding agents (talpyDen.agents)."]]);
 });
 
 // No Claude account and no agent that can start anywhere: whether the machines answer before New chat shows or after,

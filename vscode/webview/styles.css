@@ -9053,7 +9053,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .nc-agent-icon {
 }
 
 /* The Agents section (AgentsPage.tsx), in the Accounts section's look: an agent's title line is its icon, its name,
-   its Added tag and its version and licence (in the description's colour, at the line's end); where it is (a path or
+   its In New chat tag and its version and licence (in the description's colour, at the line's end); where it is (a path or
    a command) in the editor's font, wrapping anywhere; More agents a quiet fold, as a heading's twistie; its dialogs'
    command in a code box that wraps its lines; the model servers' fields side by side, one a line on a narrow page */
 .agents-on-value {

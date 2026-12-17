@@ -1,8 +1,8 @@
 // New Chat…'s other coding agents: which of them can start a chat on which machine ("" this computer, else an SSH host
 // or a container), looked for as New Chat… opens (never before) and told as each machine answers. What the last search
-// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those you
-// added (talpyDen.agents), each listed on every machine, why not where it can't start; none added: the featured ones,
-// each only where it can start. An agent can start where its own command is found, where your yes covers its npx or
+// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those of
+// talpyDen.agents, each listed on every machine, why not where it can't start; it not set: the featured ones, each only
+// where it can start; an empty list: none (nothing searched). An agent can start where its own command is found, where your yes covers its npx or
 // uvx launch and that runner is found, and on this computer with your own command (talpyDen.agentCommands). An offer
 // keeps its place in the list once it's there (a page's answer names it by its place): those found later come after.
 
@@ -24,6 +24,9 @@ export interface AgentOffer {
   launch?: Launch; command: string;
 }
 
+// talpyDen.agents set to none the registry has
+const NONE_SET = "New chat is set to offer no other coding agents (talpyDen.agents).";
+
 // How an agent stands across the machines: ready on one; else asks for a sign-in on one; else still looked for; else
 // found nowhere
 export type AgentState = "ready" | "signIn" | "looking" | "missing";
@@ -42,10 +45,10 @@ export interface SearchDeps extends MachineDeps {
 }
 
 /** The agents New Chat… offers: those of ids (talpyDen.agents) the registry has, each once, listed on every machine;
- * none: the featured ones, listed only where found. also: an agent's group's (its +), listed too */
-export function offeredAgents(ids: readonly string[], also?: AcpAgentId): { agents: AcpAgentId[]; listed: Set<AcpAgentId> } {
-  const added = enabledAgents(ids);
-  const agents = added.length ? added : enabledAgents(FEATURED);
+ * null (not set): the featured ones, listed only where found; []: none. also: an agent's group's (its +), listed too */
+export function offeredAgents(ids: readonly string[] | null, also?: AcpAgentId): { agents: AcpAgentId[]; listed: Set<AcpAgentId> } {
+  const added = ids ? enabledAgents(ids) : [];
+  const agents = ids ? added : enabledAgents(FEATURED);
   const listed = new Set(added);
   if (also && registryAgent(registryIdOf(also))) {
     if (!agents.includes(also)) agents.push(also);
@@ -129,9 +132,10 @@ export class AgentSearch {
     return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, name);
   }
 
-  // No agent offered at all (none added, none of the featured ones can start anywhere): where none was found, in a
-  // sentence
+  // No agent offered at all (none of the featured ones can start anywhere, or talpyDen.agents names none): where none
+  // was found, in a sentence
   noneFoundText(): string {
+    if (!this.known.length) return NONE_SET;
     return this.notFound(this.machines, () => true, "None of the featured coding agents is installed", "other coding agents");
   }
 

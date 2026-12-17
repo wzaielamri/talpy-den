@@ -86,7 +86,7 @@ const agentsOn = (host: string | null): AgentRow[] => [
   agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
 ];
 const agentsAnswer = (host: string | null, busy: string | null): AgentsTold => ({
-  type: "agentsPage", host, on: machines, agents: agentsOn(host), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" },
+  type: "agentsPage", host, on: machines, agents: agentsOn(host), listSet: true, checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" },
 });
 const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
   id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,

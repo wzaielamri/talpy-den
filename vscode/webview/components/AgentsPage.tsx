@@ -3,7 +3,7 @@
 //   On drop-down when there are hosts), what an agent is here, Refresh (the machine searched again now), and the
 //   core's problem (a search that failed) or Checking… while it's searched;
 // - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
-//   version and licence, the path of its command found (or your own command, or its runner, or Not installed), its
+//   In New chat where New chat offers it, version and licence, the path of its command found (or your own command, or its runner, or Not installed), its
 //   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, Install command… (an npx
 //   or uvx agent not installed: its line, drawn as it is, and Run it with npx when I start a chat) or Install page (an
 //   agent with a binary alone), Command… (your own, on this computer);
@@ -20,8 +20,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  AGENTS_NOTE, AGENTS_SECTION, agentButtons, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, installDialog,
-  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, ON_LABEL, REFRESH, registryLine, serverLines,
+  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, installDialog,
+  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, OFFERED_TAG, ON_LABEL, REFRESH, registryLine, serverLines,
   SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog, WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
@@ -124,7 +124,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
         <div class="setting-item-title">
           <span class="setting-item-label">{agentsTitle(host)}</span>
         </div>
-        <div class="setting-item-description" id="agents-on-description">{AGENTS_NOTE}</div>
+        <div class="setting-item-description" id="agents-on-description">{agentsNote(!!now?.listSet, rows.filter((r) => r.added).length)}</div>
         <div class="setting-item-value agents-on-value">
           {on.length > 1 ? (
             <select class="setting-select" value={host ?? ""} aria-label={ON_LABEL} aria-describedby="agents-on-description"
@@ -166,7 +166,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
       <div class="setting-item-title agents-agent-title" id={`${id}-title`}>
         {icon ? <img class="agents-icon" src={icon} alt="" /> : <span class="agents-icon" aria-hidden="true" />}
         <span class="setting-item-label">{lines.title}</span>
-        {r.added ? <Tag text="Added" title="New chat offers it." /> : null}
+        {r.added ? <Tag text={OFFERED_TAG.text} title={OFFERED_TAG.tip} /> : null}
         <span class="agents-about">{lines.about}</span>
       </div>
       {r.description ? <div class="setting-item-description">{r.description}</div> : null}

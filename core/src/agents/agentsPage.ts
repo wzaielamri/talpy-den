@@ -3,8 +3,9 @@
 // - The agents, on this computer or a host or container shown ("On:"): the registry's, the featured first. What the
 //   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
 //   answer 10 minutes; Refresh forgets it), each row filled in when it answers. Never on a timer, never at startup.
-// - Each agent's acts: Add or Remove it from New chat (talpyDen.agents: none set, the featured ones that can start on
-//   a machine are offered there, so the first Add or Remove writes those, with the change); Sign in… (its ways, its
+// - Each agent's acts: Add or Remove it from New chat (talpyDen.agents: not set, the featured ones are offered, each
+//   where it can start, so the first Add or Remove writes them all, with the change: one agent changed, on every
+//   machine; an empty list offers none); Sign in… (its ways, its
 //   process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
 //   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
 //   command found, which may be another program (the path the core found, never one the page names); its install
@@ -165,7 +166,8 @@ export class AgentsPage {
     const answer = (said?: string): AgentsTold => {
       const problem = this.problems.get(machine);
       return {
-        type: "agentsPage", host: ask.host, on: this.on(), agents: this.rowsOn(machine), checking: this.searching.has(machine),
+        type: "agentsPage", host: ask.host, on: this.on(), agents: this.rowsOn(machine), listSet: settingsOf(this.p.host).agents() !== null,
+        checking: this.searching.has(machine),
         busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
         ...(said ? { said } : {}), ...(problem ? { problem } : {}),
       };
@@ -246,7 +248,7 @@ export class AgentsPage {
       return {
         id: a.id, name: shortLine(a.name, 80) || a.id, icon: iconOf(a.icon), version: shortLine(a.version, 40), license: shortLine(a.license, 60),
         description: shortLine(a.description, 300), featured,
-        added: added.length ? added.includes(a.id) : featured && ready,
+        added: added ? added.includes(a.id) : featured,
         found: f ? showControls(f.path) : "",
         ask: !!f && askFirst(f.path) && !consent.commandAllowed(a.id, f.path),
         command: own ? showControls(own.shown) : "",
@@ -267,7 +269,7 @@ export class AgentsPage {
     switch (ask.act) {
       case "add":
       case "remove":
-        return this.offered(a.id, ask.act === "add", machine);
+        return this.offered(a.id, ask.act === "add");
       case "allow": {
         const pkg = packageLaunches(a)[0];
         if (!pkg) return `${name} has no npx or uvx command.`;
@@ -295,14 +297,13 @@ export class AgentsPage {
     }
   }
 
-  // talpyDen.agents with the agent added or removed: none set yet, the agents offered now (the featured ones that can
-  // start here) with the change. None left: back to that default, and said
-  private async offered(id: string, add: boolean, machine: string): Promise<string> {
-    const list = settingsOf(this.p.host).agents();
-    const base = list.length ? list : this.rowsOn(machine).filter((r) => r.added).map((r) => r.id);
-    const next = [...new Set(add ? [...base, id] : base.filter((x) => x !== id))];
-    await this.write("agents", next);
-    return next.length ? "" : "New chat offers the featured agents found on each machine again.";
+  // talpyDen.agents with the agent added or removed: not set yet, the agents offered now (every featured one, each
+  // where it can start) with the change, so the others stay offered where they were. None left: an empty list, none
+  // offered
+  private async offered(id: string, add: boolean): Promise<string> {
+    const base = settingsOf(this.p.host).agents() ?? FEATURED;
+    await this.write("agents", [...new Set(add ? [...base, id] : base.filter((x) => x !== id))]);
+    return "";
   }
 
   private async signIn(a: RegistryAgent, name: string, machine: string, where: string): Promise<string> {

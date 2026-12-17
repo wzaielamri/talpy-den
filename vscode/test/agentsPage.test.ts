@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentsMatch, commandWords, installButtons, installDialog, keptNote, machines, registryLine, serverLines, trustDialog,
+  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, installButtons, installDialog, keptNote, machines, registryLine, serverLines, trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -53,6 +53,15 @@ test("an agent's lines and buttons: where it is found, signed in or not; Allowâ€
   assert.equal(agentLines(GOOSE, null, false).where, "Not installed");
   assert.equal(agentLines({ ...GOOSE, command: "/opt/goose acp", ready: true }, null, false).where, "Your command: /opt/goose acp");
   assert.ok(agentButtons(found, null, true).every((b) => !b.enabled), "all off while an act runs");
+});
+
+test("what New chat offers, said as talpyDen.agents is: not set, the featured ones; a list, those; empty, none", () => {
+  assert.equal(agentsNote(false, 9), "The coding agents New chat can start a chat with. Until you add or remove one, New chat offers the featured agents, " +
+    "each on the machines where it can start.");
+  assert.equal(agentsNote(true, 2), "The coding agents New chat can start a chat with. New chat offers the agents added here, each on the machines where it can start.");
+  assert.equal(agentsNote(true, 0), "The coding agents New chat can start a chat with. None is added, so New chat offers only Claude.");
+  const remove = agentButtons({ ...GEMINI, added: true }, null, false)[0];
+  assert.deepEqual([remove.label, remove.tip], ["Remove", "New chat stops offering it."]);
 });
 
 test("your own command, a word a line: the program first, never an option", () => {
