@@ -206,6 +206,10 @@ test("your own command: one word per item, no shell; set on this computer alone,
   assert.equal(agentsAsk({ type: "agentsPage", act: "command", host: "lab", agent: "gemini", argv: ["/x"] }), null, "this computer's alone");
   t = lastAgents(await hear({ type: "agentsPage", act: "command", host: null, agent: "gemini", argv: [] }));
   assert.deepEqual([fake.values.get("agentCommands"), row(t, "gemini").command], [{ kimi: ["/opt/kimi/kimi", "acp"] }, ""]);
+  // (an entry written by hand that isn't a command: kept as it is, the others still saved)
+  fake.values.set("agentCommands", { kimi: "kimi acp" });
+  t = lastAgents(await hear({ type: "agentsPage", act: "command", host: null, agent: "gemini", argv: ["/opt/gemini/bin/gemini"] }));
+  assert.deepEqual([fake.values.get("agentCommands"), t.said], [{ kimi: "kimi acp", gemini: ["/opt/gemini/bin/gemini"] }, undefined]);
 });
 
 test("the page's messages are checked: an agent the registry has, a host shown, an act it knows", async () => {

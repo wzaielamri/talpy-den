@@ -242,6 +242,16 @@ test("a list of objects keeps the items it takes; the others are left out, said 
   assert.deepEqual(none.get("modelServers", ["fallback"]), [], "not a list: the default");
 });
 
+// An object of commands (agentCommands) keeps the entries it takes, as VS Code's settings.ts reads them: one written
+// by hand that isn't a command leaves only itself out, said by count
+test("an object of commands keeps the commands it takes; one that isn't left out alone, said by count", () => {
+  const { settings, lines } = setup("app", JSON.stringify({ agentCommands: { gemini: "gemini --acp", goose: ["/opt/goose/goose", "acp"], kimi: [] } }));
+  assert.deepEqual(settings.get("agentCommands", {}), { goose: ["/opt/goose/goose", "acp"] });
+  assert.deepEqual(lines, ["settings: agentCommands: 2 items it doesn't take are left out"]);
+  const { settings: none } = setup("app", JSON.stringify({ agentCommands: ["gemini"] }));
+  assert.deepEqual(none.get("agentCommands", { fallback: [] }), {}, "not an object: the default");
+});
+
 test("the items left out are said again once the app's own write took them out and a hand edit brings as many back", async () => {
   const lab = { name: "Lab", url: "https://llm.example.org/v1" };
   const keyed = { name: "Keyed", url: "https://other.example.org/v1", key: "sk-test-not-a-key" };

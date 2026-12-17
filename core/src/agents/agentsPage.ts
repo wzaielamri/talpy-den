@@ -358,13 +358,17 @@ export class AgentsPage {
     return this.foundOn(machine).find((f) => f.agentId === a.id);
   }
 
-  // talpyDen.agentCommands with the agent's command set ([]: taken out), the setting's other entries as they are
+  // talpyDen.agentCommands with the agent's command set ([]: taken out), checked first, the setting's other entries as
+  // they are (one that isn't a command, written by hand, too: never dropped)
   private async command(id: string, argv: string[]): Promise<string> {
     const raw = this.p.host.settings.inspect("agentCommands")?.global;
     const next: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
-    if (argv.length) next[id] = argv;
-    else delete next[id];
-    await this.write("agentCommands", next);
+    if (argv.length) {
+      const problem = problemWith(specOf("agentCommands")!, { [id]: argv });
+      if (problem) throw new Error(`Couldn't save: ${problem}.`);
+      next[id] = argv;
+    } else delete next[id];
+    await this.p.host.settings.update("agentCommands", Object.keys(next).length ? next : undefined);
     return "";
   }
 

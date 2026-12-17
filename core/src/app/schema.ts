@@ -205,6 +205,15 @@ export function itemsTaken(spec: SettingSpec, value: unknown): { items: unknown[
   return { items, dropped: value.length - items.length };
 }
 
+// An object of commands' entries the setting takes (an argvs setting: each an argv) and how many it leaves out, as
+// VS Code's settings.ts agentCommands reads them one by one; null for another setting, or a value that isn't an object
+export function commandsTaken(spec: SettingSpec, value: unknown): { commands: Record<string, unknown>; dropped: number } | null {
+  if (!spec.argvs || !value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  const taken = entries.filter(([k, v]) => problemWith(spec, { [k]: v }) === null);
+  return { commands: Object.fromEntries(taken), dropped: entries.length - taken.length };
+}
+
 // "a", "a and b", "a, b and c"
 function wordsList(words: readonly string[]): string {
   return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
