@@ -174,7 +174,7 @@ export class AgentChats {
       }
       // (Claude's row alone while machines are checked: which, on a line of its own that can't be picked)
       const checking = list.length === 1 ? search.checkingText() : "";
-      if (checking) list.push({ label: `$(loading~spin) ${checking}` });
+      if (checking) list.push({ label: checking });
       return list;
     };
     // (no Claude account: the cursor off Claude's row, on the first agent that can start, once there's one)

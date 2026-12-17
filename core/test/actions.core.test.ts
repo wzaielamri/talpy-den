@@ -1208,7 +1208,7 @@ test("no Claude account, no agent anywhere: the same end whenever the machines a
   await until(() => !!quick.fake.recorded.quickPicks[0]?.shown);
   const step = quick.fake.recorded.quickPicks[0];
   assert.deepEqual([step.busy, described(step)],
-    [true, [["Claude", "no Claude Code account found yet"], ["$(loading~spin) Checking this computer for other coding agents…", ""]]],
+    [true, [["Claude", "no Claude Code account found yet"], ["Checking this computer for other coding agents…", ""]]],
     "Claude's row alone: which machines are still checked, on a line that can't be picked");
   step.accept(step.items[1]);
   assert.equal(step.shown, true);
