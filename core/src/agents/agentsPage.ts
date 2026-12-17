@@ -265,7 +265,8 @@ export class AgentsPage {
         ask: !!f && askFirst(f.path) && !consent.commandAllowed(a.id, f.path),
         command: own ? showControls(own.shown) : "",
         own: own && !own.argv.some((w) => /[\r\n]/.test(w)) ? [...own.argv] : [],
-        runner: pkg ? { kind: pkg.kind as "npx" | "uvx", shown: pkg.shown, allowed, found: runnerFound } : null,
+        // (its line as found and command are: a line break or tab written as an escape, so a wrap never passes for one)
+        runner: pkg ? { kind: pkg.kind as "npx" | "uvx", shown: showControls(pkg.shown), allowed, found: runnerFound } : null,
         page: !pkg && !!installPageOf(a),
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
         ready,

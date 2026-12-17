@@ -1498,7 +1498,7 @@ export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust
 // hidden characters escaped; ask: found, but its name or folder says it may be another program, and you haven't
 // trusted it; command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
 // where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
-// line it runs as the registry has it (shown as it is, its hidden characters escaped where it's drawn), whether you
+// line it runs as the registry has it (its hidden characters, line breaks and tabs too, written as escapes), whether you
 // allowed it and whether that runner is found there; page: its install page can be opened (an agent with no package
 // launch); signedIn: as it last said there (null: not known); ready: New chat can start it there
 export interface AgentRow {
