@@ -844,23 +844,24 @@ def paused_told(p, why, kind, stderr):
     return why, kind
 
 
-def container_state(ident):
-    """(whether ident is a container that isn't running, a sentence why):
-    (False, "") for a running one and for an SSH host."""
-    p = place(ident)
-    if not p.container:
-        return False, ""
+def running_container(p):
+    """(p's container as an inspect finds it, "") when it runs, else (None,
+    a sentence why, as --attach and an agent's start say it): it's stopped,
+    paused (an exec in it would wait till it's unpaused), gone, or its
+    engine (or its host) didn't answer."""
     try:
         found, r = inspect(p)
     except subprocess.TimeoutExpired:
-        return True, f"{p.label} didn't answer within {CONTAINER_STATE_TIMEOUT} s."
-    except OSError:
-        return True, f"{p.engine_title} isn't installed here."
+        return None, f"{p.label} didn't answer within {CONTAINER_STATE_TIMEOUT} s."
+    except OSError as exc:
+        return None, cant_run(p, exc)
     if found is None:
-        return True, explain(ident, r.returncode, r.stderr)
-    if found["state"] in td.CONTAINER_RUNNING:
-        return (True, f"{p.label} is paused ({p.engine} unpause {p.name}).") if found["state"] == "paused" else (False, "")
-    return True, f"{p.label} is stopped."
+        return None, explain(p.id, r.returncode, r.stderr)
+    if found["state"] == "paused":
+        return None, f"{p.label} is paused ({p.engine} unpause {p.name})."
+    if found["state"] not in td.CONTAINER_RUNNING:
+        return None, f"{p.label} is stopped. Start it with Start in Talpy Den, or: {p.engine} start {p.name}"
+    return found, ""
 
 
 def start(ident):
@@ -888,19 +889,9 @@ def attach(ident, command):
     p = place(ident)
     if not p.container:
         raise ValueError(f"not a container: {ident}")
-    try:
-        found, r = inspect(p)
-    except subprocess.TimeoutExpired:
-        print(f"{p.label} didn't answer within {CONTAINER_STATE_TIMEOUT} s.")
-        return 1
-    except OSError:
-        print(f"{p.engine_title} isn't installed here.")
-        return 1
+    found, why = running_container(p)
     if found is None:
-        print(explain(ident, r.returncode, r.stderr))
-        return 1
-    if found["state"] not in td.CONTAINER_RUNNING:
-        print(f"{p.label} is stopped. Start it with Start in Talpy Den, or: {p.engine} start {p.name}")
+        print(why)
         return 1
     line = exec_line(p, command, found["user"], tty=True)
     sys.stdout.flush()
@@ -1011,22 +1002,10 @@ def agent_line(ident, command, names=()):
     line = AGENT_PATH + agent_vars(names) + "exec " + command
     if not p.container:
         return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
-    try:
-        found, r = inspect(p)
-    except subprocess.TimeoutExpired:
-        why = f"{p.label} didn't answer within {CONTAINER_STATE_TIMEOUT} s."
-    except OSError as exc:
-        why = cant_run(p, exc)
-    else:
-        if found is None:
-            why = explain(ident, r.returncode, r.stderr)
-        elif found["state"] == "paused":
-            why = f"{p.label} is paused ({p.engine} unpause {p.name})."
-        elif found["state"] not in td.CONTAINER_RUNNING:
-            why = f"{p.label} is stopped. Start it with Start in Talpy Den, or: {p.engine} start {p.name}"
-        else:
-            return {"argv": exec_line(p, line, found["user"])}
-    return {"ok": False, "error": why, "message": why}
+    found, why = running_container(p)
+    if found is None:
+        return {"ok": False, "error": why, "message": why}
+    return {"argv": exec_line(p, line, found["user"])}
 
 
 # Copilot CLI's chats VS Code started (the core's vscodeCopilot.ts, for this computer's): each has a

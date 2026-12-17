@@ -565,6 +565,13 @@ class AttachTests(FakeEngines):
         self.assertEqual(remote.td.shlex.split(test_unwrap(line[-1])),
                          ["docker", "exec", "-it", "-e", "TERM", "-e", "COLORTERM", "api", "sh", "-c", "claude"])
 
+    def test_a_paused_one_says_so(self):
+        # (an exec in it would wait till it's unpaused)
+        self.engine("podman")
+        self.put({"shop": self.container("shop", "paused")})
+        code, ran, said = self.attach("podman:shop")
+        self.assertEqual((code, ran, said.strip()), (1, [], "shop is paused (podman unpause shop)."))
+
     def test_open_remote_opens_attach_in_a_terminal(self):
         import jump
         opened, old = [], jump.open_terminal
