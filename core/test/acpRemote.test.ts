@@ -129,7 +129,7 @@ test("a chat on a host: started through ssh there, its reply, its group under th
   await until(() => h.chat(r.key)!.state.state === "stopped");
   assert.equal(h.chat(r.key)!.state.stoppedWhy, "The connection to lab was lost.");
   assert.equal(h.chat(r.key)!.process, "gone");
-  await until(() => !alive(first));
+  await until(() => !alive(first)); // (its input ended there: it ends on that, or is ended)
 
   // the next message: the agent there again (a new ssh), the chat loaded, then the message
   const sent = await h.send(r.key, "Again");
@@ -140,6 +140,20 @@ test("a chat on a host: started through ssh there, its reply, its group under th
   const all = methods(w);
   assert.deepEqual(all.slice(all.lastIndexOf("initialize")), ["initialize", "session/load", "session/prompt"]);
   assert.equal(h.chat(r.key)!.state.stoppedWhy, null);
+});
+
+test("an agent left on a host by a connection that went ends there: once its input ended there, SIGTERM, then SIGKILL", async () => {
+  const { h, s } = hostOn();
+  // (it ignores SIGTERM and its input's end: only SIGKILL ends it)
+  const w = scenario({ ignoreTerm: true, turns: [[{ say: "Hi." }]] });
+  const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await until(() => replies(h, r.key).includes("Hi."));
+  const there = recordOf(w.record).pids[0];
+  process.kill(s.pid(), "SIGUSR1");
+  await until(() => h.chat(r.key)!.process === "gone");
+  assert.ok(alive(there), "the stand-in ends nothing there");
+  await until(() => !alive(there));
 });
 
 test("a container's lost connection says so with the container's name", async () => {

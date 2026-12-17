@@ -1,8 +1,9 @@
 // The stand-in ssh of the Python tests (tests/test_remote.py's FAKE_SSH), for the core's tests of an agent on an SSH
 // host: it skips ssh's options, logs the host and the command, and runs the command here with bash, in a home of its
-// own (the host's), on FAKE_PATH. Its "drop" mode (on by default here) ends what runs there on SIGUSR1 and exits 255,
-// as ssh does when the connection goes. remote.py (the real one) gives the lines it runs: env is what the core's
-// helpers and the agents' processes run with (its PATH has the stand-in first; HOME and the XDG folders the test's own).
+// own (the host's), on FAKE_PATH. Its "drop" mode (on by default here) exits 255 on SIGUSR1, as ssh does when the
+// connection goes, and closes the input of what runs there, as sshd does then, but ends nothing: what runs there runs
+// on unless that ends it. remote.py (the real one) gives the lines it runs: env is what the core's helpers and the
+// agents' processes run with (its PATH has the stand-in first; HOME and the XDG folders the test's own).
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

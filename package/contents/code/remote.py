@@ -1002,21 +1002,51 @@ def agent_login(names=()):
             + AGENT_MORE_PATH)
 
 
+AGENT_KILL_AFTER = 3  # s from an agent's SIGTERM to its SIGKILL there (process.ts KILL_AFTER_MS)
+
+
+def agent_exec(command):
+    """sh that runs command (an agent's: a command first) with the session's
+    input and output, and ends it once that input ends: the connection went
+    (sshd, or the engine's exec, closes it then, and ends nothing: there's
+    no terminal to hang up), or the core ended it. The input comes through
+    a cat that says its pid first and ends with it; a sh beside the agent
+    (its parent) looks each second at both: once the cat is gone, the agent
+    has a second to end on its own, then gets SIGTERM and, AGENT_KILL_AFTER
+    s on, SIGKILL, so none runs on there, its keys in its environment, once
+    nothing here can reach it. One that ends on its own ends the cat, and
+    the line exits with its status. POSIX sh only (dash, busybox's ash: a
+    wait there waits for a whole pipeline, so the agent is a job of its
+    own); the cat holds none of the session's output."""
+    return ("{ sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | { read -r td_w; exec 4<&0 </dev/null; "
+            + command + ' <&4 4<&- & td_a=$!; exec 4<&-; td_n=; '
+            'while kill -0 "$td_a" 2>/dev/null; do '
+            'if [ -n "$td_n" ]; then td_n=$((td_n + 1)); case $td_n in 2) kill -TERM "$td_a" 2>/dev/null;; '
+            + str(2 + AGENT_KILL_AFTER) + ') kill -KILL "$td_a" 2>/dev/null;; esac; '
+            'elif ! kill -0 "$td_w" 2>/dev/null; then td_n=1; fi; sleep 1; done; '
+            'wait "$td_a"; td_x=$?; [ -n "$td_n" ] || kill "$td_w" 2>/dev/null; exit "$td_x"; }')
+
+
+def agent_script(command, names=()):
+    """The sh that runs command (an agent's) on an SSH host or in a
+    container: on AGENT_PATH's PATH, with names from the login there
+    (agent_login), in sh's place (agent_exec)."""
+    return agent_login(names) + agent_exec(command)
+
 
 def agent_line(ident, command, names=()):
     """{"argv": the command line here that runs command (POSIX shell, as the
     core builds it: `env K=V … bin args`, a command first, as exec takes
-    it) on the SSH host or in the container ident, on AGENT_PATH's PATH,
-    with names (agent_login) from the login there, and in sh's place
-    (exec), its stdin and stdout piped, no terminal}: ssh -T in batch mode
-    (it never asks; ServerAliveInterval first, as ssh keeps an option's
-    first value), or the engine's exec -i (over ssh for a host's) as the
-    container's user, asked anew (one inspect: a container made again may
-    have another user). A container that isn't running, or can't be asked:
-    {"ok": False, "error"} in --attach's words. command shows in ssh's argv
-    here and sh's there: no secret goes in it."""
+    it) on the SSH host or in the container ident (agent_script: its stdin
+    and stdout piped, no terminal)}: ssh -T in batch mode (it never asks
+    and forwards nothing; ServerAliveInterval first, as ssh keeps an
+    option's first value), or the engine's exec -i (over ssh for a host's)
+    as the container's user, asked anew (one inspect: a container made
+    again may have another user). A container that isn't running, or can't
+    be asked: {"ok": False, "error"} in --attach's words. command shows in
+    ssh's argv here and sh's there: no secret goes in it."""
     p = place(ident)
-    line = agent_login(names) + "exec " + command
+    line = agent_script(command, names)
     if not p.container:
         return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
     found, why = running_container(p)

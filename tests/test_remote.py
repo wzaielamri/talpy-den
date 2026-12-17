@@ -57,13 +57,18 @@ case "$FAKE_SSH_MODE" in
   warning)  # the host's shell warns on stderr after the command's output
     cd "$FAKE_HOME" && env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd"
     rc=$?; echo "bash: warning: setlocale: LC_ALL: cannot change locale (de_DE.UTF-8)" >&2; exit $rc ;;
-  drop)  # the connection goes on SIGUSR1: what runs there ends, and ssh exits 255 (as its own end ends it, on SIGTERM)
+  drop)  # the connection goes on SIGUSR1: ssh exits 255, and sshd there closes the session's input (the core here
+         # its output's pipes) but ends nothing (there's no terminal to hang up): what runs there runs on, unless that
+         # end ends it. On SIGTERM (the core ending ssh) the same, exit 143. Its input comes through a cat (relay) so
+         # that its end can be closed so
     cd "$FAKE_HOME" || exit 1
     exec 3<&0
-    env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd" <&3 3<&- &
-    child=$!; exec 3<&-
-    trap 'kill -9 "$child" 2>/dev/null; exit 255' USR1
-    trap 'kill "$child" 2>/dev/null; exit 143' TERM
+    exec 4< <(exec cat <&3 3<&-)
+    relay=$!
+    env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd" <&4 3<&- 4<&- &
+    child=$!; exec 3<&- 4<&-
+    trap 'kill "$relay" 2>/dev/null; exit 255' USR1
+    trap 'kill "$relay" 2>/dev/null; exit 143' TERM
     wait "$child"; exit $? ;;
 esac
 cd "$FAKE_HOME" && exec env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd"

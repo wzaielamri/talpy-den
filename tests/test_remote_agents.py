@@ -9,8 +9,10 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -48,19 +50,23 @@ class AgentLineTests(AgentTests):
         self.assertIn("BatchMode=yes", argv)  # (never asks: there's no terminal)
         self.assertIn("ForwardAgent=no", argv)  # (nor an SSH agent, nor X11, whatever ~/.ssh/config says)
         self.assertIn("ForwardX11=no", argv)
-        self.assertEqual(argv[-3:], ["-T", "lab", remote.posix(remote.AGENT_PATH + "exec gemini --acp")])
+        self.assertEqual(argv[-3:], ["-T", "lab", remote.posix(remote.agent_script("gemini --acp"))])
         # it runs there, stdin and stdout piped
         self.installed(self.fake_home, "bin", "echoer")
         argv = self.run_main("--agent-line", "lab", "env 'K=v w' bin/echoer")["argv"]
         r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, "ping\n"), r.stderr)
+        # (its status is the line's)
+        argv = self.run_main("--agent-line", "lab", "sh -c 'cat; exit 3'")["argv"]
+        r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (3, "ping\n"), r.stderr)
 
     def test_a_containers_line(self):
         self.engine("docker")
         self.put({"web": self.container("web", labels=DEV_LABELS, users=["root", "vscode"])})
         argv = self.run_main("--agent-line", "docker:web", "gemini --acp")["argv"]
         self.assertEqual(argv, ["docker", "exec", "-i", "-u", "vscode", "web", "sh", "-c",
-                                remote.AGENT_PATH + "exec gemini --acp"])
+                                remote.agent_script("gemini --acp")])
         self.installed(self.homes / "web", "bin", "echoer")
         argv = self.run_main("--agent-line", "docker:web", "bin/echoer")["argv"]
         r = subprocess.run(argv, input="ping\n", capture_output=True, text=True, timeout=30)
@@ -74,7 +80,7 @@ class AgentLineTests(AgentTests):
         self.assertEqual(argv[-3:-1], ["-T", "lab"])
         self.assertIn("ForwardAgent=no", argv)
         self.assertIn("ForwardX11=no", argv)
-        self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c " + shlex.quote(remote.AGENT_PATH + "exec gemini --acp"))
+        self.assertEqual(unwrapped(argv[-1]), "podman exec -i web sh -c " + shlex.quote(remote.agent_script("gemini --acp")))
 
     def test_an_nvm_agent_starts_with_its_node(self):
         # (found in nvm's folder with no profile naming it, and started there: its `#!/usr/bin/env node` gets the
@@ -149,7 +155,7 @@ class AgentLineTests(AgentTests):
         self.assertEqual((self.fake_home / "read").read_text(), "x\n")
         # (without names: the PATH alone, as before)
         argv = self.run_main("--agent-line", "lab", "bin/printer")["argv"]
-        self.assertEqual(argv[-1], remote.posix(remote.AGENT_PATH + "exec bin/printer"))
+        self.assertEqual(argv[-1], remote.posix(remote.AGENT_PATH + remote.agent_exec("bin/printer")))
         r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout, "|unset|unset|unset")
 
@@ -165,6 +171,90 @@ class AgentLineTests(AgentTests):
                 remote.agent_line("lab", "gemini --acp", ["GEMINI_API_KEY", odd])
         with self.assertRaises(ValueError):
             remote.agent_line("lab", "gemini --acp", [f"K{n}" for n in range(remote.AGENT_VARS_MAX + 1)])
+
+
+# An agent that ignores SIGTERM and its input's end, its pid first: only SIGKILL ends it
+STUBBORN = """import os, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print(os.getpid(), flush=True)
+for line in iter(sys.stdin.readline, ""):
+    print(line.strip(), flush=True)
+while True:
+    time.sleep(60)
+"""
+
+
+def running(pid):
+    """Whether pid runs (a zombie doesn't)."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rpartition(")")[2].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+class AgentEndTests(AgentTests):
+    """An agent there ends once its connection goes: ssh -T has no terminal, so sshd hangs up nothing and only
+    closes the session's input; the stand-in's drop mode does that, and leaves what runs there running."""
+
+    def started(self, command):
+        ssh = subprocess.Popen(self.run_main("--agent-line", "lab", command)["argv"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+        def done():
+            if ssh.poll() is None:
+                ssh.kill()
+                ssh.wait()
+            for f in (ssh.stdin, ssh.stdout):
+                with contextlib.suppress(OSError):
+                    f.close()
+        self.addCleanup(done)
+        return ssh
+
+    def stubborn(self):
+        path = self.fake_home / "bin/stubborn"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(STUBBORN)
+        ssh = self.started("python3 bin/stubborn")
+        agent = int(ssh.stdout.readline())
+        self.addCleanup(lambda: running(agent) and os.kill(agent, signal.SIGKILL))
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")
+        return ssh, agent
+
+    def gone(self, pid, within=20):
+        end = time.monotonic() + within
+        while running(pid):
+            if time.monotonic() > end:
+                self.fail(f"{pid} still runs after {within} s")
+            time.sleep(0.1)
+
+    def test_the_connection_goes(self):
+        self.mode("drop")
+        ssh, agent = self.stubborn()
+        ssh.send_signal(signal.SIGUSR1)
+        self.assertEqual(ssh.wait(10), 255)
+        self.assertTrue(running(agent))  # (the stand-in ended nothing there)
+        self.gone(agent)
+
+    def test_the_core_ends_it(self):
+        # (its input's end, then SIGTERM to ssh, as the core ends one)
+        self.mode("drop")
+        ssh, agent = self.stubborn()
+        ssh.stdin.close()
+        ssh.terminate()
+        self.assertEqual(ssh.wait(10), 143)
+        self.gone(agent)
+
+    def test_one_that_ends_on_its_own(self):
+        # (its input still open: the line ends with it, its status)
+        self.installed(self.fake_home, "bin", "once").write_text('#!/bin/sh\nread -r l; echo "$l"; exit 4\n')
+        ssh = self.started("bin/once")
+        ssh.stdin.write(b"ping\n")
+        ssh.stdin.flush()
+        self.assertEqual(ssh.stdout.readline(), b"ping\n")
+        self.assertEqual(ssh.wait(10), 4)
 
 
 class AgentWhichTests(AgentTests):
