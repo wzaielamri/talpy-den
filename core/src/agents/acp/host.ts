@@ -52,7 +52,7 @@ import { hostLabel, shortLine, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
 import type { Answers } from "../../shared/types";
 import { agentInfo } from "../info";
-import { authActions, authStateOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
+import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
 import { addNote, applyUpdate, configOptionsOf, cut, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst } from "./find";
@@ -63,7 +63,7 @@ import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
-import { startedInOpenVsCode } from "./vscodeCopilot";
+import { sessionFolderOk, startedInOpenVsCode } from "./vscodeCopilot";
 
 export const AGENT_IDLE_MS = 300000;
 const RECORD_EVERY_MS = 60000; // a chat's record, at most this often at a turn's end
@@ -74,6 +74,10 @@ const LIST_PAGES = 10, LIST_MAX = 500; // session/list
 const EARLY_SESSIONS = 16, EARLY_UPDATES = 256;
 export const EARLY_CHARS = 2 * 1024 * 1024;
 const AUTH_REQUIRED = -32000;
+const AGAIN = Symbol("again"); // (a start refused for a sign-in: once more, with the agent's own keys there)
+// remote.py's --copilot-vscode at worst: a container's user asked (15 s), its look there (COPILOT_TIMEOUT, 20 s), and
+// 10 s for Python and ssh to start
+const COPILOT_CHECK_MS = 45000;
 export const SIGN_IN_TIMEOUT_MS = 300000; // an agent's own sign-in (authenticate), at most
 // How long a request that failed because the connection went waits for its process's end (which says how it ended):
 // process.ts sees the exit, then reads what's left of its output, PIPE_GRACE_MS each
@@ -201,6 +205,7 @@ interface Proc {
   readonly key: string;
   readonly machine: Machine;
   readonly agent: AcpAgentId;
+  readonly profileVars: readonly string[]; // (on a host or in a container: its own keys it started with, by name)
   status: "starting" | "running" | "gone";
   ready: Promise<AcpProcess>; // (status "gone" at once as the host ends it for being idle: a send then starts another)
   process?: AcpProcess;
@@ -323,8 +328,16 @@ export class AcpHost implements Disposable {
   /** A new chat (session/new) with the agent on the machine, its process started first if it isn't running; then its
    * config options set and its first message sent (not waited for). A package runner's launch, or a risky
    * environment override, needs your yes first (Consent: the message says what to allow); an agent that wants a
-   * sign-in says so, with the ways to (signIn) */
+   * sign-in says so, with the ways to (signIn); on a host or in a container, once its process there started again
+   * with its own keys from ~/.profile there, when it hadn't (keysLeftOut) */
   async start(o: StartChat): Promise<{ ok: true; key: string } | { ok: false; message: string; signIn?: AuthAction[] }> {
+    const r = await this.startOnce(o, false);
+    if (r !== AGAIN) return r;
+    const again = await this.startOnce(o, true);
+    return again === AGAIN ? { ok: false, message: GONE } : again; // (never: once only)
+  }
+
+  private async startOnce(o: StartChat, again: boolean): Promise<{ ok: true; key: string } | { ok: false; message: string; signIn?: AuthAction[] } | typeof AGAIN> {
     if (this.disposed) return { ok: false, message: GONE };
     const env = { ...o.env };
     const refused = this.refusal(o.agent, o.launch, env);
@@ -348,6 +361,10 @@ export class AcpHost implements Disposable {
       try {
         r = await p.agent.request(acp.methods.agent.session.new, params);
       } catch (error) {
+        if (!again && this.keysLeftOut(proc, error)) {
+          this.restart(o.machine, o.agent);
+          return AGAIN;
+        }
         const ways = authActions(p.init, o.launch, o.machine);
         const unshown = watch.unshown ? `\n${unshownOf(name, ways)}` : "";
         if (error instanceof acp.RequestError && error.code === AUTH_REQUIRED) {
@@ -662,14 +679,15 @@ export class AcpHost implements Disposable {
    * (once its command ran in a terminal, or as it opens where its end can't be seen),
    * and env on a host: its processes there are retired (each holds the sign-in and the environment it started with),
    * so its next start reads the new ones. env's message says what to set: here, in Talpy Den's environment, which its
-   * agents' get as it starts (so restart it) */
+   * agents' get as it starts (so restart it); on a host or in a container, in ~/.profile there, which a start there
+   * reads them from (by name: keyNamesOf) */
   async signIn(machine: Machine, agent: AcpAgentId, a: AuthAction, link?: (l: SignInLink) => Promise<boolean>): Promise<{ ok: boolean; message: string }> {
     if (this.disposed) return { ok: false, message: GONE };
     const name = nameOf(agent);
     if (a.kind === "env") {
       if (machine.kind === "here") return { ok: true, message: `Set ${wordList(a.vars)} in Talpy Den's environment, then restart Talpy Den.` };
       this.restart(machine, agent);
-      return { ok: true, message: `Set ${wordList(a.vars)} in the environment on ${hostLabel(machine.ident)}, then start a chat again.` };
+      return { ok: true, message: `Set ${wordList(a.vars)} in ~/.profile on ${hostLabel(machine.ident)}, then start a chat again.` };
     }
     if (a.kind === "terminal") {
       this.restart(machine, agent);
@@ -861,7 +879,9 @@ export class AcpHost implements Disposable {
     there.env = env;
     let proc = this.procs.get(key);
     if (!proc || proc.status === "gone") {
-      const made: Proc = (proc = { key, machine, agent, status: "starting", ready: undefined!, users: 0, abort: new AbortController(), early: new Map(), earlyChars: 0, watches: new Set() });
+      // (its own keys there by name, as its last start there offered ways to sign in: read from ~/.profile there)
+      const profileVars = machine.kind === "remote" ? keyNamesOf(there.actions) : [];
+      const made: Proc = (proc = { key, machine, agent, profileVars, status: "starting", ready: undefined!, users: 0, abort: new AbortController(), early: new Map(), earlyChars: 0, watches: new Set() });
       this.procs.set(key, made);
       const handlers: ClientHandlers = {
         update: (n) => this.updated(made, n),
@@ -869,7 +889,7 @@ export class AcpHost implements Disposable {
         elicitation: (r) => this.elicitation(made, r),
         authStatus: (n) => this.authSaid(made, n),
       };
-      const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes };
+      const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes, ...(profileVars.length ? { profileVars } : {}) };
       made.ready = AcpProcess.start(spec, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal }).then(
         (p) => {
           made.process = p;
@@ -958,6 +978,14 @@ export class AcpHost implements Disposable {
       this.idleCheck(proc);
     }
     this.setAuth(machine, agent, UNKNOWN_AUTH);
+  }
+
+  // Whether the agent refused a request for a sign-in on a host or in a container whose process there didn't start with
+  // all its own keys (the variables its ways to sign in name, as its initialize offered them: read from ~/.profile
+  // there by a start that names them)
+  private keysLeftOut(proc: Proc, error: unknown): boolean {
+    if (proc.machine.kind !== "remote" || !(error instanceof acp.RequestError) || error.code !== AUTH_REQUIRED) return false;
+    return keyNamesOf(this.there.get(thereKey(proc.machine, proc.agent))?.actions ?? []).some((n) => !proc.profileVars.includes(n));
   }
 
   private thereOf(machine: Machine, agent: AcpAgentId): AgentThere {
@@ -1181,11 +1209,12 @@ export class AcpHost implements Disposable {
 
   // The chat opened with its agent (started first, if it isn't running): loaded, else resumed. A new one that can't be
   // leaves the list; one that was there stops, saying why. A Copilot CLI chat VS Code started, while VS Code runs
-  // (vscodeCopilot.ts): asked first (how.ask), before its agent starts; no, or no way to ask: not opened
-  private async reopen(chat: Chat, fresh: boolean, how: OpenHow): Promise<OpenResult> {
+  // (vscodeCopilot.ts; on a host or in a container, remote.py's look there): asked first (how.ask), before its agent
+  // starts; no, or no way to ask: not opened. Refused for a sign-in on a host or in a container: once more with its
+  // own keys there (keysLeftOut)
+  private async reopen(chat: Chat, fresh: boolean, how: OpenHow, again = false): Promise<OpenResult> {
     const name = nameOf(chat.agent);
-    if (!chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI && chat.machine.kind === "here"
-        && (await startedInOpenVsCode(chat.sessionId, this.deps.env))) {
+    if (!again && !chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI && (await this.vsCodeMayHave(chat))) {
       const yes = !!how.ask && (await how.ask(VS_CODE_QUESTION).catch(() => false)) === true;
       if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
       if (!yes) return this.notOpened(chat, fresh, NOT_OPENED_VS_CODE);
@@ -1196,6 +1225,8 @@ export class AcpHost implements Disposable {
     let replayed = false;
     let message: string | null = null;
     let final = false;
+    let retry = false;
+    const kept = chat.state;
     try {
       let p: AcpProcess;
       try {
@@ -1208,7 +1239,6 @@ export class AcpHost implements Disposable {
       const offers = proc.offers!;
       const params = { sessionId: chat.sessionId, cwd: chat.state.cwd, mcpServers: [] };
       earlyOf(proc, chat.sessionId);
-      const kept = chat.state;
       let loaded = false;
       if (offers.load) {
         // (its history comes again: the chat starts anew, its title kept till the agent says another)
@@ -1238,14 +1268,25 @@ export class AcpHost implements Disposable {
         return { ok: false, message: GONE, replayed: false };
       }
     } catch (error) {
-      if (message === null) await this.endOf(proc, error);
-      if (this.disposed) return { ok: false, message: GONE, replayed: false };
-      // (its process ended meanwhile: why, as it was said; else the agent's own answer)
-      message ??= chat.state.state === "stopped" && chat.state.stoppedWhy ? chat.state.stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
-      if (chat.proc === proc) chat.proc = null;
-      return { ...this.notOpened(chat, fresh, message), ...(final ? { final: true as const } : {}) };
+      if (!again && message === null && !this.disposed && !chat.closed && this.keysLeftOut(proc, error)) {
+        retry = true;
+      } else {
+        if (message === null) await this.endOf(proc, error);
+        if (this.disposed) return { ok: false, message: GONE, replayed: false };
+        // (its process ended meanwhile: why, as it was said; else the agent's own answer)
+        message ??= chat.state.state === "stopped" && chat.state.stoppedWhy ? chat.state.stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
+        if (chat.proc === proc) chat.proc = null;
+        return { ...this.notOpened(chat, fresh, message), ...(final ? { final: true as const } : {}) };
+      }
     } finally {
       this.unclaim(proc);
+    }
+    if (retry) {
+      // (as it was before this open: the history a load began to replay goes, and comes again)
+      chat.state = kept;
+      if (chat.proc === proc) chat.proc = null;
+      this.restart(chat.machine, chat.agent);
+      return this.reopen(chat, fresh, how, true);
     }
     if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
     chat.replayed = replayed;
@@ -1255,6 +1296,17 @@ export class AcpHost implements Disposable {
     this.changed(chat);
     this.idleCheck(proc);
     return { ok: true, key: chat.key, message: "", replayed };
+  }
+
+  // Whether VS Code may have this Copilot CLI chat open (it started it, and its agent host runs): here, as
+  // vscodeCopilot.ts reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
+  // vscode.metadata.json is there and each agent host's pid runs). There, one it can't tell (no agent host's entries,
+  // the machine didn't answer) may be: asked
+  private async vsCodeMayHave(chat: Chat): Promise<boolean> {
+    if (chat.machine.kind === "here") return startedInOpenVsCode(chat.sessionId, this.deps.env);
+    if (!sessionFolderOk(chat.sessionId)) return false;
+    const r = objectOf(await this.deps.backendJson(["remote.py", "--copilot-vscode", chat.machine.ident, chat.sessionId], COPILOT_CHECK_MS).catch(() => null));
+    return r?.open !== false;
   }
 
   // An open that failed, saying why: what was queued meanwhile handed back (it won't go; one whose send waits for this
@@ -1568,7 +1620,7 @@ export function recordsLine(cause: string): string {
 // What a chat says when its agent's process ended mid-turn
 function stoppedWhyOf(why: ExitWhy, m: Machine): string {
   if (why === "ended") return "The agent ended.";
-  if (why === "lost") return `The connection to ${m.kind === "here" ? "this computer" : m.ident} was lost.`;
+  if (why === "lost") return `The connection to ${m.kind === "here" ? "this computer" : hostLabel(m.ident)} was lost.`;
   if (why === "broken") return "The agent's connection broke.";
   return "The agent crashed.";
 }

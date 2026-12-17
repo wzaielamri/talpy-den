@@ -28,6 +28,10 @@
   checked, the Agent step says which.
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification) or finishes.
+- Agents run on SSH hosts and in containers too. A chat whose connection is lost says so, and your next message
+  connects again and opens the chat where it left off. An agent's own key, set in `~/.profile` there, is read as it
+  starts and never put on a command line; signing in in a terminal there finds the agent as a chat's start does; and a
+  Copilot CLI chat VS Code started there asks first while VS Code runs there.
 
 ### Fixed
 

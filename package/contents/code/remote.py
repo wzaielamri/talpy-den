@@ -925,11 +925,11 @@ AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's comman
 AGENT_VAR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # a variable's name, whole (auth.ts: ENV_NAME)
 AGENT_VARS_MAX = 16
 AGENT_MARK = "@@talpy-den-agent@@"
-FNM_DEFAULT = ".local/share/fnm/aliases/default/bin"
 # Folders agents' installers and Node's version managers put them in (Volta's, fnm's default, and last nvm's every
 # version): machine.ts AGENT_DIRS, the same list in the same order, for this computer (a test keeps the two equal)
 AGENT_DIRS = (".local/bin", ".npm-global/bin", ".bun/bin", ".opencode/bin", ".volta/bin",
-              FNM_DEFAULT, ".nvm/versions/node/*/bin")
+              ".local/share/fnm/aliases/default/bin", ".nvm/versions/node/*/bin")
+FNM_DEFAULT = next(d for d in AGENT_DIRS if "/fnm/" in d)
 NVM_VERSIONS = AGENT_DIRS[-1].split("/*/")[0]
 # First in an agent's sh there, its search's and its start's alike (one found is one that starts, its node too): the
 # PATH the login sets in ~/.profile, read in a subshell, its output dropped (sh leaves on a `.` of a file that isn't
@@ -1039,6 +1039,7 @@ VSCODE_DATA = (".config/Code", ".config/Code - Insiders", ".config/VSCodium", ".
                ".vscode-server/data", ".vscode-server-insiders/data", ".vscodium-server/data")
 COPILOT_ENTRIES_MAX = 64  # in a folder, at most (vscodeCopilot.ts ENTRIES_MAX)
 COPILOT_ENTRY_LINES = 200  # of an entry, read for its pid, at most
+COPILOT_TIMEOUT = 20  # (the core waits 45 s: host.ts COPILOT_CHECK_MS)
 
 
 def copilot_session_ok(session_id):
@@ -1068,9 +1069,9 @@ def copilot_vscode(ident, session_id):
                'if [ -d /proc/"$pid" ] || kill -0 "$pid" 2>/dev/null; then echo ' + COPILOT_MARK + ' open; exit 0; fi; '
                'done; done; [ -n "$seen" ] && echo ' + COPILOT_MARK + ' closed || echo ' + COPILOT_MARK + ' unknown')
     try:
-        r = run_on(ident, command, stdin="")
+        r = run_on(ident, command, stdin="", timeout=COPILOT_TIMEOUT)
     except subprocess.TimeoutExpired:
-        message = f"{p.label} didn't answer within {RUN_TIMEOUT} s"
+        message = f"{p.label} didn't answer within {COPILOT_TIMEOUT} s"
         return {"ok": False, "error": message, "message": message}
     except OSError as exc:
         message = cant_run(p, exc)

@@ -82,6 +82,12 @@ export function authActions(init: acp.InitializeResponse, launch: Launch, machin
   return out;
 }
 
+/** The variables the agent's ways to sign in name (its env actions'), each once, in their order: its own keys, which a
+ * start of it on a host or in a container reads from ~/.profile there */
+export function keyNamesOf(actions: readonly AuthAction[]): string[] {
+  return [...new Set(actions.flatMap((a) => (a.kind === "env" ? a.vars : [])))];
+}
+
 /** What an auth/status answer (or an auth/status_update) says, read defensively; null when it isn't one */
 export function authStateOf(r: unknown): AuthState | null {
   const answer = objectOf(r);

@@ -19,6 +19,7 @@ export interface FakeScenario {
   protocolVersion?: unknown; // what its initialize answers as its ACP version (unset: PROTOCOL_VERSION)
   authMethods?: { id: string; name: string; type?: string; args?: string[]; env?: Record<string, string>; vars?: { name: string }[] }[];
   needsAuth?: boolean; // session/new fails -32000 until authenticate
+  authEnv?: string; // with needsAuth: signed in from its start when this variable of its environment is set (its key)
   authHangs?: boolean; // authenticate never answers
   newDelayMs?: number; // how long session/new takes (whether it's signed in is read as it comes, before)
   sessionId?: string; // the id session/new answers with (unset: one of its own, distinct between processes)
@@ -100,7 +101,7 @@ function main(): void {
 
   const sessions = new Map<string, FakeSession>();
   let made = 0;
-  let signedIn = !scenario.needsAuth;
+  let signedIn = !scenario.needsAuth || (!!scenario.authEnv && !!process.env[scenario.authEnv]);
   const open = (sessionId: string): FakeSession => {
     let s = sessions.get(sessionId);
     if (!s) sessions.set(sessionId, (s = { prompts: 0, cancelled: false }));

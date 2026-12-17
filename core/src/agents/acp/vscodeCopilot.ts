@@ -36,10 +36,16 @@ export function vsCodeDataFolders(env: Readonly<NodeJS.ProcessEnv>): string[] {
   return [...PRODUCTS.map(([folder]) => join(config, folder)), ...PRODUCTS.map(([folder, id]) => join(home, ".var", "app", id, "config", folder))];
 }
 
+/** Whether a session id can be one folder's name in the Copilot CLI's store (one that can't has no
+ * vscode.metadata.json: VS Code didn't start it) */
+export function sessionFolderOk(sessionId: string): boolean {
+  return !!sessionId && sessionId !== "." && sessionId !== ".." && !/[/\\\0]/.test(sessionId) && sessionId.length <= 255;
+}
+
 /** Whether VS Code started this Copilot CLI chat (its vscode.metadata.json is there) and a VS Code agent host runs now
- * (an entry whose pid runs). A session id that can't be one folder's name has no such file */
+ * (an entry whose pid runs) */
 export async function startedInOpenVsCode(sessionId: string, env: Readonly<NodeJS.ProcessEnv>): Promise<boolean> {
-  if (!sessionId || sessionId === "." || sessionId === ".." || /[/\\\0]/.test(sessionId) || sessionId.length > 255) return false;
+  if (!sessionFolderOk(sessionId)) return false;
   const marker = await stat(join(copilotHome(env), "session-state", sessionId, "vscode.metadata.json")).then((s) => s.isFile(), () => false);
   if (!marker) return false;
   for (const folder of vsCodeDataFolders(env)) if (await hostRunsIn(join(folder, ENTRIES))) return true;

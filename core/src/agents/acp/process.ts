@@ -51,6 +51,8 @@ export interface ProcessSpec {
   argv: string[];
   env: Record<string, string>;
   firstRun?: boolean; // (a package runner's first launch: it may download the agent first)
+  profileVars?: readonly string[]; // (on a host or in a container: its own keys, by name, from ~/.profile there)
+  secretEnv?: Readonly<Record<string, string>>; // (keys of Talpy Den's own: this computer's agents alone)
 }
 
 export const INIT_TIMEOUT_MS = 20000,
@@ -136,7 +138,7 @@ export class AcpProcess implements Disposable {
     if (deps.signal?.aborted) throw failed("ended", CANCELED);
     let line: Awaited<ReturnType<typeof runLine>>;
     try {
-      line = await runLine(spec.machine, spec.argv, spec.env, deps);
+      line = await runLine(spec.machine, spec.argv, spec.env, deps, { profileVars: spec.profileVars, secretEnv: spec.secretEnv });
     } catch (error) {
       throw failed("lost", error instanceof Error ? error.message : String(error));
     }

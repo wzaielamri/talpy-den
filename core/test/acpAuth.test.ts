@@ -16,11 +16,11 @@ import { acpId } from "../src/agents";
 import { authActions, type AuthAction } from "../src/agents/acp/auth";
 import { ID_CHARS } from "../src/agents/acp/chat";
 import { AcpHost, type HostDeps, type HostEvent } from "../src/agents/acp/host";
-import { HERE, type Machine } from "../src/agents/acp/machine";
+import { AGENT_PATH, HERE, type Machine } from "../src/agents/acp/machine";
 import { commandLine, type Launch } from "../src/agents/acp/registry";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import type { Dashboard } from "../src/dashboard";
-import { showControls } from "../src/shared/model";
+import { shellQuote, showControls } from "../src/shared/model";
 import { terminalLine } from "../src/terminal";
 import { FakeHost } from "./fakeHost";
 import type { FakeScenario } from "./support/fakeAcpAgent";
@@ -435,9 +435,9 @@ test("a terminal's sign-in, or a variable set on a host: the agent's idle proces
   await sleep(200);
   assert.ok(alive(second), "kept");
   assert.deepEqual(await h.signIn(LAB, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY", "B_KEY"] }),
-    { ok: true, message: "Set A_KEY and B_KEY in the environment on lab, then start a chat again." });
+    { ok: true, message: "Set A_KEY and B_KEY in ~/.profile on lab, then start a chat again." });
   assert.deepEqual(await h.signIn({ kind: "remote", ident: "docker:web" }, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY"] }),
-    { ok: true, message: "Set A_KEY in the environment on web, then start a chat again." });
+    { ok: true, message: "Set A_KEY in ~/.profile on web, then start a chat again." });
   assert.equal(authenticates(w).length, 0, "never authenticate: a terminal's method isn't the agent's");
 });
 
@@ -583,14 +583,14 @@ test("a terminal's sign-in: one listener for the terminals' ends, let go of with
   assert.equal(app.signIns.length, 1, "its end isn't seen there: not waited for");
 });
 
-test("a terminal's sign-in on a host: ssh's line there, in a terminal here that closes once it ended well", async () => {
+test("a terminal's sign-in on a host: ssh's line there (on the PATH a start finds agents on there), in a terminal here that closes once it ended well", async () => {
   const onLab: AuthAction = { kind: "terminal", methodId: "oauth", label: "Sign in on lab in a terminal", argv: ["/usr/bin/gemini"], env: {}, shown: "/usr/bin/gemini" };
   const t = actionsOf({ ways: { lab: [onLab] } });
   t.fake.answer.message = () => "Run";
   assert.equal((await t.actions.agentSignIn(GEMINI, "oauth", "lab")).ok, true);
   assert.equal(t.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on lab?");
   assert.equal(t.fake.recorded.messages[0].options?.detail, "It runs:\n/usr/bin/gemini");
-  const line = terminalLine({ kind: "ssh", host: "lab" }, "/usr/bin/gemini", "python3", "/opt/talpy/code", t.fake.environment.variables);
+  const line = terminalLine({ kind: "ssh", host: "lab" }, AGENT_PATH + "/usr/bin/gemini", "python3", "/opt/talpy/code", t.fake.environment.variables);
   assert.deepEqual(t.terminals.runs.map((r) => [r.command, r.place]), [[`${line} && exit`, { kind: "local" }]]);
   assert.deepEqual(t.signIns.map((s) => s.machine), [LAB]);
   // the window's own host (Remote-SSH): its terminal runs there
@@ -606,7 +606,7 @@ test("a terminal's sign-in on a host: ssh's line there, in a terminal here that 
   assert.equal((await c.actions.agentSignIn(GEMINI, "oauth", "docker:web")).ok, true);
   assert.equal(c.fake.recorded.messages[0].text, "Sign in to Gemini CLI in a terminal on web?");
   assert.deepEqual(c.terminals.runs.map((r) => [r.command, r.place]),
-    [[`python3 -I /opt/talpy/code/remote.py --attach docker:web 'npx -y @google/gemini-cli@0.73.0' && exit`, { kind: "local" }]]);
+    [[`python3 -I /opt/talpy/code/remote.py --attach docker:web ${shellQuote(AGENT_PATH + shown)} && exit`, { kind: "local" }]]);
   assert.deepEqual(c.signIns.map((s) => s.machine), [{ kind: "remote", ident: "docker:web" }]);
 });
 

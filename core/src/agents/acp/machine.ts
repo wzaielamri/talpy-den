@@ -7,6 +7,7 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { absolutePath } from "../../platform/linux/searchPath";
+import { hostLabel } from "../../shared/model";
 import { commandLine, nodeDir } from "./registry";
 
 export type Machine = { kind: "here" } | { kind: "remote"; ident: string }; // ident: an SSH host or a container id as remote.py's place() reads it
@@ -29,9 +30,9 @@ export interface MachineDeps {
   backendJson(argv: string[], timeoutMs: number): Promise<unknown>;
 }
 
-// remote.py's worst: a container's user asked first (CONTAINER_STATE_TIMEOUT, 15 s), and 10 s to spare for Python
-// (and ssh, for a host's container) to start
-const LINE_MS = 25000;
+// remote.py's worst for an agent's line: a container's state and user asked (CONTAINER_STATE_TIMEOUT, 15 s), and 10 s to
+// spare for Python (and ssh, for a host's container) to start
+export const AGENT_LINE_MS = 25000;
 
 // Folders under HOME that agents and Node get installed in, in the order they come after PATH: agents' installers'
 // (npm's user prefix, Bun's, OpenCode's), then Node's version managers' (Volta's, fnm's default, each nvm version's:
@@ -47,6 +48,20 @@ export const AGENT_DIRS: readonly string[] = Object.freeze([
   ".local/share/fnm/aliases/default/bin",
   ".nvm/versions/node/*/bin",
 ]);
+
+// remote.py's AGENT_PATH, the same (a test keeps the two equal): first in a command's sh on a host or in a container,
+// so a command there is found as an agent's start finds it (a sign-in's terminal there): the PATH the login sets in
+// ~/.profile (read in a subshell, its output dropped), then AGENT_DIRS there, nvm's versions newest first
+const NVM_VERSIONS = AGENT_DIRS[AGENT_DIRS.length - 1].split("/*/")[0];
+export const AGENT_PATH =
+  'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); ' +
+  '[ -n "$td_login" ] && PATH=$td_login; ' +
+  "for td_dir in" + AGENT_DIRS.slice(0, -1).map((d) => ' "$HOME"/' + d).join("") + "; do " +
+  '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; ' +
+  'for td_v in $(ls -1 "$HOME"/' + NVM_VERSIONS + " 2>/dev/null | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' " +
+  "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do " +
+  'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; ' +
+  "export PATH; ";
 
 /** AGENT_DIRS under home that are there, in order (one with a `*`: each version there, vX.Y.Z, newest first) */
 export async function agentDirs(home: string): Promise<string[]> {
@@ -79,29 +94,46 @@ export function homeOf(env: Readonly<NodeJS.ProcessEnv>): string {
   return env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir();
 }
 
+// An agent's own keys, by name (the variables its sign-in methods name), that a line on a host or in a container reads
+// from the login's ~/.profile there: at most remote.py's AGENT_VARS_MAX, each a variable's name
+const PROFILE_VARS_MAX = 16;
+const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** What a line has besides argv and its overrides: profileVars, an agent's own keys there by name (a host's and a
+ * container's: remote.py's --agent-line reads them from ~/.profile there, never on a command line); secretEnv, keys of
+ * Talpy Den's own (a model server's), for this computer's agents alone */
+export interface LineMore {
+  profileVars?: readonly string[];
+  secretEnv?: Readonly<Record<string, string>>;
+}
+
 /** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command
  * named by its path with its folder first on PATH). Here: argv itself, in this process's env (sessionEnv) with the
- * overrides, its PATH followed by agentDirs (as remote.py's --agent-line has it on a host: an npx under nvm is found). On a host or
- * in a container the overrides go into the command there (`env K=V …`, remote.py's --agent-line runs it on the PATH
- * an agent is found on there), which is in ssh's (or the engine's) argv here and sh's there, so in `ps` on both:
- * they're for settings that aren't secret (OLLAMA_HOST). A secret, such as a model server's key, never goes this
- * way. */
+ * overrides and secretEnv, its PATH followed by agentDirs (as remote.py's --agent-line has it on a host: an npx under
+ * nvm is found). On a host or in a container the overrides go into the command there (`env K=V …`, remote.py's
+ * --agent-line runs it on the PATH an agent is found on there, with profileVars from the login there), which is in
+ * ssh's (or the engine's) argv here and sh's there, so in `ps` on both: they're for settings that aren't secret
+ * (OLLAMA_HOST). A secret, such as a model server's key, never goes this way: a line there with secretEnv is refused
+ * (until a key can go on the agent's stdin). */
 export async function runLine(
   m: Machine,
   argv: string[],
   env: Record<string, string>,
   deps: MachineDeps,
+  more: LineMore = {},
 ): Promise<{ file: string; args: string[]; env: NodeJS.ProcessEnv }> {
   if (!argv.length) throw new Error("No command to run.");
   if (m.kind === "here") {
     const dir = nodeDir(argv);
     const onPath = (deps.env.PATH ?? "").split(":");
-    const more = (await agentDirs(homeOf(deps.env))).filter((d) => d !== dir && !onPath.includes(d));
-    const PATH = [dir, deps.env.PATH ?? "", ...more].filter(Boolean).join(":");
-    const all: NodeJS.ProcessEnv = { ...sessionEnv(deps.env), ...(PATH ? { PATH } : {}), ...env };
+    const dirs = (await agentDirs(homeOf(deps.env))).filter((d) => d !== dir && !onPath.includes(d));
+    const PATH = [dir, deps.env.PATH ?? "", ...dirs].filter(Boolean).join(":");
+    const all: NodeJS.ProcessEnv = { ...sessionEnv(deps.env), ...(PATH ? { PATH } : {}), ...env, ...more.secretEnv };
     return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH, all.HOME) } };
   }
-  const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env)], LINE_MS)) as Answer;
+  if (Object.keys(more.secretEnv ?? {}).length) throw new Error(`Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)} yet.`);
+  const vars = [...new Set(more.profileVars ?? [])].filter((n) => VAR_NAME.test(n)).slice(0, PROFILE_VARS_MAX);
+  const r = (await deps.backendJson(["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars], AGENT_LINE_MS)) as Answer;
   const line: unknown = r?.argv;
   if (!Array.isArray(line) || !line.length || !line.every((w) => typeof w === "string")) {
     throw new Error(answerError(r, m.ident));
