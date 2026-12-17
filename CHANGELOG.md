@@ -8,7 +8,7 @@
 - **Talpy Chat works with other agents:** their replies, steps, diffs, plans, / commands, model and mode pickers, and their permission prompts with their own choices.
 - **A key answers only the prompt shown, once:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press, and one Alt+Y on Claude's questions could send the answers twice.
 - **The Recap opens a chat of every account:** a chat of an account whose folder's name has a space or another unusual character in it (*Claude Work*) didn't open from the Recap.
-- **New chat can start a chat with another coding agent**, here or on a host: any you've added, else the ones it finds installed.
+- **New chat can start a chat with another coding agent**, here or on a host: the featured ones and any you've added, each where it's installed.
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
 - **No Claude Code account needed for an agent's chat:** New chat offers the agents found; with none anywhere, it says why.
 - **Settings → Agents:** add, sign in to and manage coding agents on each machine.
