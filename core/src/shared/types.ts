@@ -1556,10 +1556,10 @@ export type HostMessage =
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
   // registry's others by name), whether talpyDen.agents is set (listSet: else the featured ones are offered), still
   // checked there (checking), an act under way (busy: its agent's id), the registry snapshot's version and date, what
-  // the last act came to (said), why the search failed (problem):
+  // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem):
   // core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; listSet: boolean; checking: boolean; busy: string | null;
-      registry: { version: string; date: string }; said?: string; problem?: string }
+      registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; kept: entries of the setting that aren't
   // servers, kept as they are; said: what the last edit came to)

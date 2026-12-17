@@ -1,7 +1,8 @@
 // The app's settings page's Agents section (SettingsPage.tsx, before Accounts), in the Accounts section's look:
 // - its first row: whose agents ("Agents on this computer", or on a host or container the view shows, picked with its
-//   On drop-down when there are hosts), what an agent is here, Refresh (the machine searched again now), and the
-//   core's problem (a search that failed) or Checking… while it's searched;
+//   On drop-down when there are hosts), what New chat offers, Refresh (the machine searched again now), and the
+//   core's problem (a search that failed) or Checking… while it's searched; what an act came to shows under the row
+//   of the agent it was on (here when that row isn't drawn);
 // - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
 //   In New chat where New chat offers it, version and licence, the path of its command found (or your own command, or its runner, or Not installed), its
 //   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, Install command… (an npx
@@ -114,9 +115,12 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
 
   const featured = rows.filter((r) => r.featured);
   const others = rows.filter((r) => !r.featured);
+  // (what an act came to: under its agent's row, when that row is drawn; else under the first row)
+  const drawn = [...featured, ...(more ? others : [])];
+  const saidOn = now?.said && now.saidOn && drawn.some((r) => r.id === now.saidOn) ? now.saidOn : null;
   const row = (r: AgentRow) => (
     <AgentItem key={r.id} agent={r} host={host} checking={!!now?.checking} busy={busy} fileBroken={fileBroken} working={acting === r.id || now?.busy === r.id}
-      onAct={(id) => act(r, id)} />
+      said={saidOn === r.id && !(acting === r.id || now?.busy === r.id) ? now?.said : undefined} onAct={(id) => act(r, id)} />
   );
   return (
     <section ref={section} class="settings-group agents-page" data-section={AGENTS_SECTION} hidden={hidden}>
@@ -137,7 +141,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
         </div>
         {now?.problem ? <div class="setting-item-validation-message" role="alert">{now.problem}</div>
           : !now || now.checking ? <div class="setting-item-said" aria-live="polite">{CHECKING}</div> : null}
-        {now?.said ? <div class="setting-item-said" aria-live="polite">{now.said}</div> : null}
+        {now?.said && !saidOn ? <div class="setting-item-said" aria-live="polite">{now.said}</div> : null}
       </div>
       {featured.map(row)}
       {others.length ? (
@@ -157,7 +161,8 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
 }
 
 // An agent, as a setting's row: its icon and name, its version and licence; where it is; its sign-in; its buttons
-function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean; busy: boolean; fileBroken: boolean; working: boolean; onAct(id: AgentButtonId): void }) {
+function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean; busy: boolean; fileBroken: boolean; working: boolean; said?: string;
+                        onAct(id: AgentButtonId): void }) {
   const r = p.agent;
   const lines = agentLines(r, p.host, p.checking);
   const icon = iconOf(r.icon);
@@ -180,6 +185,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
         ))}
       </div>
       {p.working ? <div class="setting-item-said" aria-live="polite">{WORKING}</div> : null}
+      {p.said ? <div class="setting-item-said" aria-live="polite">{p.said}</div> : null}
     </div>
   );
 }

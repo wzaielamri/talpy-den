@@ -168,15 +168,15 @@ export class AgentsPage {
 
   // ---------------------------------------------------------------- the agents
 
-  // The section's agents on host as it tells them, with what an act came to (said)
-  private agentsTold(host: string | null, said?: string): AgentsTold {
+  // The section's agents on host as it tells them, with what an act came to (said) and the agent it was on (saidOn)
+  private agentsTold(host: string | null, said?: string, saidOn?: string): AgentsTold {
     const machine = host ?? "";
     const problem = this.problems.get(machine);
     return {
       type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), listSet: settingsOf(this.p.host).agents() !== null,
       checking: this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
-      ...(said ? { said } : {}), ...(problem ? { problem } : {}),
+      ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}),
     };
   }
 
@@ -208,7 +208,7 @@ export class AgentsPage {
     } finally {
       this.acting.delete(machine);
     }
-    tell(answer(said));
+    tell(this.agentsTold(ask.host, said, act.agent));
   }
 
   // The machines "On:" offers: this computer, then each host and container shown that answered
@@ -229,8 +229,9 @@ export class AgentsPage {
         this.found.set(machine, found);
         this.problems.delete(machine);
       }, (e: unknown) => {
+        // ("Couldn't check lab.", then the reason as it was said, a sentence of its own)
         const why = shortLine(e instanceof Error ? e.message : String(e), 300);
-        this.problems.set(machine, `Couldn't check ${machine ? hostLabel(machine) : "this computer"}${why ? `: ${why}` : "."}`);
+        this.problems.set(machine, `Couldn't check ${machine ? hostLabel(machine) : "this computer"}.${why ? ` ${why}${/[.!?]$/.test(why) ? "" : "."}` : ""}`);
       })
       .finally(() => this.searching.delete(machine));
     this.searching.set(machine, done);

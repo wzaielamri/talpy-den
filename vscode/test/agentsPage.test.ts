@@ -88,7 +88,8 @@ test("model servers: a key said as the keyring said it, never the key; models li
   const locked = { ...s, key: "No key found in the keyring (it may be locked).", models: null, problem: "Work answered HTTP 401." };
   assert.deepEqual([serverLines(locked, false).key, serverLines(locked, false).problem], ["No key found in the keyring (it may be locked).", "Work answered HTTP 401."]);
   assert.equal(keptNote(0), "");
-  assert.equal(keptNote(2), "2 entries of the setting aren't model servers (written by hand). They're kept as they are.");
+  assert.equal(keptNote(2), "2 entries in talpyDen.modelServers aren't model servers. They're kept as they are.");
+  assert.equal(keptNote(1), "1 entry in talpyDen.modelServers isn't a model server. It's kept as it is.");
 });
 
 test("the section's other words: the machines offered, the registry, a search that finds it", () => {

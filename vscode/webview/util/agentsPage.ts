@@ -19,7 +19,7 @@ export const WORKING = "Working…";
 export const REFRESH = "Refresh";
 export const MORE_AGENTS = "More agents";
 export const SERVERS_TITLE = "Model servers";
-export const LOCAL_TITLE = "Local model servers";
+export const LOCAL_TITLE = "Local servers";
 
 // The first row: whose agents, and what an agent is here
 export function agentsTitle(host: string | null): string {
@@ -144,8 +144,8 @@ export function commandWords(text: string): { argv: string[]; problem: string } 
   if (lines.some((w) => w.includes("\0"))) return { argv: lines, problem: "A line can't hold a NUL character." };
   return { argv: lines, problem: "" };
 }
-export const COMMAND_NOTE = "The program and each of its arguments, one a line, run as they are, without a shell. Talpy Den starts the " +
-  "agent with it on this computer, in place of its own command. Empty: its own command.";
+export const COMMAND_NOTE = "Enter the program and each argument on its own line. It runs without a shell, on this computer, in place of " +
+  "the agent's own command. Leave it empty to use the agent's own command.";
 
 // Whether a search finds the section (each word somewhere in its title or what it's about)
 const ABOUT = "agents: coding agents on this computer or a host, add, remove, sign in, install command, npx, uvx, install page, " +
@@ -162,7 +162,7 @@ export const SERVERS_NOTE = "Your own OpenAI-compatible model servers, online or
   "keyring, never in the settings file.";
 export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
 export const KEY_PLACEHOLDER = "API key (optional)";
-export const KEY_KEEP = "Leave it empty to keep the stored key";
+export const KEY_KEEP = "Leave empty to keep the current key";
 
 // A server's lines: its name; its address; its key as the keyring said (never the key); its models, or why not
 export function serverLines(s: ServerRow, checking: boolean): { title: string; url: string; key: string; models: string; problem: string } {
@@ -179,8 +179,9 @@ export function serverLines(s: ServerRow, checking: boolean): { title: string; u
 
 // Under your servers: entries of the setting that aren't servers, kept as they are
 export function keptNote(kept: number): string {
-  return kept ? `${kept} ${kept === 1 ? "entry" : "entries"} of the setting ${kept === 1 ? "isn't a model server" : "aren't model servers"} (written by hand). ` +
-    `${kept === 1 ? "It's" : "They're"} kept as ${kept === 1 ? "it is" : "they are"}.` : "";
+  if (!kept) return "";
+  return kept === 1 ? "1 entry in talpyDen.modelServers isn't a model server. It's kept as it is."
+    : `${kept} entries in talpyDen.modelServers aren't model servers. They're kept as they are.`;
 }
 
 // The local servers' line when none answered

@@ -161,7 +161,7 @@ test("a command found by a name other programs use too: it asks; Allow keeps you
   t = lastAgents(await hear({ type: "agentsPage", act: "trust", host: null, agent: "goose" }));
   assert.deepEqual([consent.commandAllowed("goose", goose), row(t, "goose").ask], [true, false]);
   t = lastAgents(await hear({ type: "agentsPage", act: "trust", host: null, agent: "opencode" }));
-  assert.equal(t.said, "OpenCode isn't installed on this computer.");
+  assert.deepEqual([t.said, t.saidOn], ["OpenCode isn't installed on this computer.", "opencode"], "said with the agent it's about, for its row");
 });
 
 test("Allow… and Install command… on a host: the yes is for the command found there, told for that host, its buttons on again", async () => {
@@ -232,7 +232,7 @@ test("on a host: what it found there; your own command isn't offered there; a se
   const failing = pageOf();
   (failing.page as unknown as { p: AgentsPagePorts }).p.find = async () => { throw new Error("lab: ssh: connect to host lab port 22: No route to host"); };
   const f = lastAgents(await failing.hear({ type: "agentsPage", act: "load", host: "lab" }));
-  assert.equal(f.problem, "Couldn't check lab: lab: ssh: connect to host lab port 22: No route to host");
+  assert.equal(f.problem, "Couldn't check lab. lab: ssh: connect to host lab port 22: No route to host.");
 });
 
 test("Sign in…: the agent's ways there, its process started for them; one way runs as New chat's sign-in runs it", async () => {
