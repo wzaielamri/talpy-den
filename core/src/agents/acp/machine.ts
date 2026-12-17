@@ -33,39 +33,16 @@ export interface MachineDeps {
 // remote.py's AGENT_MARK: a line the sh of an agent's line there prints before the agent starts, why it can't (its
 // start fails with the rest of it)
 export const AGENT_MARK = "@@talpy-den-agent@@";
+// remote.py's AGENT_NOTE: a line that sh prints before the agent starts, of what the core logs ("no-records": no
+// folder there is only yours, so no record of the agent is kept there)
+export const AGENT_NOTE = "@@talpy-den-note@@";
 
 // An agent process's token there (remote.py's AGENT_TOKEN: it names that process's record there), and how many a line
-// ends first, at most (AGENT_ENDED_MAX)
-const TOKEN = /^[0-9a-f]{32}$/;
+// ends first, at most (AGENT_ENDED_MAX); left.ts keeps those whose end wasn't seen
+export const TOKEN = /^[0-9a-f]{32}$/;
 export const ENDED_MAX = 16;
 // remote.py's AGENT_END_WAIT and a second: how much longer a start that ends those first may take there
 export const END_WAIT_MS = 11000;
-
-/** The agent processes on hosts and in containers whose end the core didn't see there (by machine ident: their
- * tokens): a connection that went without a word may leave one running there, with its keys, as sshd there hasn't
- * noticed. The next line there ends them first (remote.py's --end); a start that worked forgets those it named. */
-export class LeftThere {
-  private readonly by = new Map<string, string[]>();
-
-  /** The tokens of m's to end, oldest first */
-  of(ident: string): string[] {
-    return [...(this.by.get(ident) ?? [])];
-  }
-
-  add(ident: string, token: string): void {
-    if (!TOKEN.test(token)) return;
-    const all = (this.by.get(ident) ?? []).filter((t) => t !== token);
-    all.push(token);
-    this.by.set(ident, all.slice(-ENDED_MAX));
-  }
-
-  /** Those ended there (a line that named them started) */
-  ended(ident: string, tokens: readonly string[]): void {
-    const left = (this.by.get(ident) ?? []).filter((t) => !tokens.includes(t));
-    if (left.length) this.by.set(ident, left);
-    else this.by.delete(ident);
-  }
-}
 
 // remote.py's worst for an agent's line: a container's state and user asked (CONTAINER_STATE_TIMEOUT, 15 s), and 10 s to
 // spare for Python (and ssh, for a host's container) to start
@@ -144,7 +121,7 @@ const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export interface LineMore {
   profileVars?: readonly string[];
   secretEnv?: Readonly<Record<string, string>>;
-  ended?: readonly string[]; // (the tokens of processes there to end first: LeftThere's)
+  ended?: readonly string[]; // (the tokens of processes there to end first: left.ts LeftThere's)
 }
 
 /** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command

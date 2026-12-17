@@ -15,10 +15,12 @@
 //   (deps.signal): "ended".
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind. One
 //   still running as the core exits gets SIGKILL then (leftAtExit.ts), the timer gone with the core.
-// - On a host or in a container its line has a token (machine.ts LeftThere): one whose end there wasn't seen (its ssh,
-//   or engine, exited 255 or by a signal: the connection went, maybe without a word, or it was ended here) goes to
-//   deps.left, and the next start there ends it first; a start that worked forgets those it ended. A line there that
-//   says why it can't start (AGENT_MARK) fails with that.
+// - On a host or in a container its line has a token (left.ts LeftThere, a file every core shares): written before
+//   it starts; one whose end there wasn't seen (its ssh, or engine, exited 255 or by a signal: the connection went,
+//   maybe without a word, or it was ended here) is lost, and the next start there, this core's or another's, ends it
+//   first; one that ended with the remote's own status goes, and a start that worked forgets those it ended. A line
+//   there that says why it can't start (AGENT_MARK) fails with that; one that says it keeps no record there
+//   (AGENT_NOTE) is logged.
 // - It ended: "ended" (exit 0, or disposed), "lost" (the ssh of a host exited 255: the connection went), "broken" (the
 //   SDK closed the connection while it ran: a message past its size limit, its stdout closed; nothing reads it then, so
 //   one that doesn't end within a moment is ended), else "crashed"; requests still waiting for an answer reject.
@@ -38,7 +40,8 @@ import { underPdeathsig } from "../../platform/linux/pdeathsig";
 import { onPath } from "../../platform/linux/searchPath";
 import { BUILD } from "../../protocol/version";
 import { shellQuote, UNSEEN_CHARS } from "../../shared/model";
-import { AGENT_MARK, END_WAIT_MS, homeOf, runLine, type LeftThere, type Machine, type MachineDeps } from "./machine";
+import type { LeftThere } from "./left";
+import { AGENT_MARK, AGENT_NOTE, END_WAIT_MS, homeOf, runLine, type Machine, type MachineDeps } from "./machine";
 
 export interface ClientHandlers {
   update(n: acp.SessionNotification): void;
@@ -155,6 +158,9 @@ export class AcpProcess implements Disposable {
     const timeoutMs = deps.initTimeoutMs ?? (spec.firstRun ? FIRST_RUN_TIMEOUT_MS : INIT_TIMEOUT_MS);
     await p.initialize(timeoutMs + (ended.length ? END_WAIT_MS : 0), shown, deps.signal);
     if (there !== null && ended.length) deps.left?.ended(there, ended);
+    if (there !== null && p.filter.noted === "no-records") {
+      deps.log(`${who}: no folder there is only yours, so no record of it is kept: it ends there only once its connection's end is seen`);
+    }
     return p;
   }
 
@@ -170,6 +176,8 @@ export class AcpProcess implements Disposable {
     left?: LeftThere,
   ) {
     const ssh = basename(line.file) === "ssh";
+    const there = spec.machine.kind === "remote" && left && line.token ? { ident: spec.machine.ident, token: line.token } : null;
+    if (there) left!.begin(there.ident, there.token); // (before it starts: a core that crashes still leaves it written)
     const [file, ...args] = underPdeathsig([line.file, ...line.args], line.env.PATH ?? "");
     const child = (this.child = spawn(file, args, { cwd: workingFolder(line.env), env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: false }));
     killAtExit(child); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
@@ -189,12 +197,16 @@ export class AcpProcess implements Disposable {
       child.on("exit", (code, signal) => {
         this.status = { code, signal };
         clearTimeout(this.killer);
-        // (its end there not seen: the next start there ends it first)
-        if (left && line.token && spec.machine.kind === "remote" && (code === null || code === 255)) left.add(spec.machine.ident, line.token);
+        // (its end there not seen: the next start there ends it first; else it ended there)
+        if (there) {
+          if (code === null || code === 255) left!.lost(there.ident, there.token);
+          else left!.done(there.ident, there.token);
+        }
         // (a process it left behind may hold its stdout: what came within a moment is all)
         this.grace = setTimeout(() => (child.stdout!.destroy(), child.stderr!.destroy()), PIPE_GRACE_MS);
       });
       child.on("close", () => {
+        if (there && !this.status) left!.done(there.ident, there.token); // (it never started: no exit)
         clearTimeout(this.grace);
         clearTimeout(this.killer);
         if (!this.filter.writableEnded && !this.filter.destroyed) this.filter.end();
@@ -404,6 +416,7 @@ function within(p: Promise<unknown>, ms: number): Promise<void> {
 
 const NL = 0x0a;
 const MARK = Buffer.from(AGENT_MARK + " ");
+const NOTE = Buffer.from(AGENT_NOTE + " ");
 const MARKED_BYTES = MARK.length + SAID_BYTES;
 
 /** An agent's stdout as the SDK reads it: its JSON lines (from their first `{`), and no other. Before its first
@@ -414,12 +427,14 @@ const MARKED_BYTES = MARK.length + SAID_BYTES;
  * that may be the first message is held, up to NOISE_BYTES (it is one, whole, or it's text); after it a JSON line
  * passes as it comes, in pieces, and one that isn't is dropped as it comes (said keeps at most SAID_BYTES). A line
  * before it that starts with AGENT_MARK and a space is what an agent's line there says (marked: the rest of it, as
- * said is kept). */
+ * said is kept); one that starts with AGENT_NOTE and a space, what it notes (noted: the rest of it, the last), is
+ * neither said nor counted as skipped. */
 export class LineFilter extends Transform {
   seenMessage = false;
   skipped = 0;
   dropped = 0;
   marked: string | null = null;
+  noted: string | null = null;
   private bytes = 0; // (before the first message)
   private failed = false;
   // at a line's start (its leading whitespace), in one that may be the first message, in a JSON line after it, in another
@@ -507,16 +522,24 @@ export class LineFilter extends Transform {
         this.text(line);
       }
     }
-    if (this.mode === "text" && this.saidText === null && this.saidPart.length) {
-      this.saidText = cleaned(Buffer.concat(this.saidPart)) || null;
-      this.saidPart = [];
-      this.saidBytes = 0;
-    }
-    if (this.mode === "text" && this.head.length) {
-      const head = Buffer.concat(this.head);
-      if (head.subarray(0, MARK.length).equals(MARK)) this.marked = cleaned(head.subarray(MARK.length)) || null;
-      this.head = [];
-      this.headBytes = 0;
+    // (a note of the line there: not what it said, nor a line skipped)
+    const head = this.mode === "text" && this.head.length ? Buffer.concat(this.head) : null;
+    this.head = [];
+    this.headBytes = 0;
+    if (head && head.subarray(0, NOTE.length).equals(NOTE)) {
+      this.noted = cleaned(head.subarray(NOTE.length)) || null;
+      this.skipped--;
+      if (this.saidText === null) {
+        this.saidPart = [];
+        this.saidBytes = 0;
+      }
+    } else {
+      if (this.mode === "text" && this.saidText === null && this.saidPart.length) {
+        this.saidText = cleaned(Buffer.concat(this.saidPart)) || null;
+        this.saidPart = [];
+        this.saidBytes = 0;
+      }
+      if (head && head.subarray(0, MARK.length).equals(MARK)) this.marked = cleaned(head.subarray(MARK.length)) || null;
     }
     this.mode = "start";
   }

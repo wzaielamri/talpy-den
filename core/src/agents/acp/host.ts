@@ -59,7 +59,8 @@ import { askFirst } from "./find";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
-import { LeftThere, machineKey, type Machine, type MachineDeps } from "./machine";
+import { LEFT_FILE, LeftThere } from "./left";
+import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
@@ -307,7 +308,7 @@ export class AcpHost implements Disposable {
   private readonly emitter = new Emitter<HostEvent>();
   readonly events: Event<HostEvent> = this.emitter.event;
   private readonly procs = new Map<string, Proc>();
-  private readonly left = new LeftThere(); // (processes on hosts and in containers whose end there wasn't seen)
+  private leftFile?: LeftThere; // (processes on hosts and in containers whose end there wasn't seen: left())
   private readonly chatList = new Map<string, Chat>();
   private readonly asks = new Map<string, OpenAsk>();
   private readonly shown = new Map<string, number>(); // chat key -> the windows that show it
@@ -898,7 +899,7 @@ export class AcpHost implements Disposable {
         authStatus: (n) => this.authSaid(made, n),
       };
       const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes, ...(profileVars.length ? { profileVars } : {}) };
-      made.ready = AcpProcess.start(spec, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left }).then(
+      made.ready = AcpProcess.start(spec, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left() }).then(
         (p) => {
           made.process = p;
           if (this.disposed) {
@@ -1181,6 +1182,10 @@ export class AcpHost implements Disposable {
 
   private records(): ChatRecords {
     return (this.recordsFile ??= new ChatRecords(join(this.deps.stateDir, RECORDS_FILE), { log: (_, cause) => this.deps.log(recordsLine(cause)), now: this.now }));
+  }
+
+  private left(): LeftThere {
+    return (this.leftFile ??= new LeftThere(join(this.deps.stateDir, LEFT_FILE), this.deps.log));
   }
 
   // (env: a new chat's overrides; one in the list keeps its own)

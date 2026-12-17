@@ -473,6 +473,14 @@ test("the filter: a line of an agent's line there, before any JSON, after a logi
   assert.equal((await filtered(["@@talpy-den-agent@@x\n", "x @@talpy-den-agent@@ y\n"])).f.marked, null);
 });
 
+test("the filter: a note of an agent's line there, before any JSON, in pieces: noted, neither said nor skipped", async () => {
+  const { f, out } = await filtered(["@@talpy-den-", "note@@ no-records\n", '{"jsonrpc":"2.0","method":"x"}\n']);
+  assert.deepEqual([f.noted, f.said, f.skipped, f.marked], ["no-records", null, 0, null]);
+  assert.equal(out, '{"jsonrpc":"2.0","method":"x"}\n');
+  const banner = await filtered(["Welcome to lab\n@@talpy-den-note@@ no-records\nnpm notice\n"]);
+  assert.deepEqual([banner.f.noted, banner.f.said, banner.f.skipped], ["no-records", "Welcome to lab", 2]);
+});
+
 test("the filter: a very long line before any JSON fails at NOISE_BYTES, and nothing is kept of it but what it said", async () => {
   const chunk = Buffer.alloc(64 * 1024, "a");
   let noisy = 0;

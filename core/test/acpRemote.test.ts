@@ -2,21 +2,23 @@
 // --agent-line (the real one, run by the core's Backend) and the Python tests' stand-in ssh (support/fakeSsh.ts),
 // which runs the fake agent here, in a home of its own. A connection that goes (ssh's exit 255) stops a chat at work,
 // saying so, and the next message starts the agent there again and loads the chat before it goes (one that went
-// without a word left the agent running there: that line ends it first); a line there that can't start says why; an
+// without a word left the agent running there: that line ends it first, a core restarted between too, as the file
+// every core shares says so); a line there that can't start says why, one that keeps no record there is logged; an
 // agent's own keys come from the login's ~/.profile there, by name; a key of Talpy Den's never goes there; a Copilot
 // CLI chat VS Code may have open there is asked about first; and a sign-in terminal there finds the agent as a start
 // does.
 
 import * as assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, VS_CODE_UNSURE, type SharedQuestion } from "../src/agents/acp/host";
-import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, LeftThere, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
+import { ENTRIES_PER_MACHINE, KEPT_DAYS, LEFT_FILE, LeftThere, linesOf, ownerHere, startOf } from "../src/agents/acp/left";
+import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import type { Launch } from "../src/agents/acp/registry";
 import { chatKeyOf } from "../src/agents/acp/ids";
 import { acpGroups } from "../src/agents/acp/status";
@@ -212,22 +214,108 @@ test("an agent's line there that says why it can't start: the start fails with t
   assert.deepEqual(recordOf(w.record).pids, [], "its agent never started");
 });
 
-test("the processes there whose end wasn't seen, by machine: each once, the newest ENDED_MAX; a start that ended them forgets them", () => {
-  const left = new LeftThere();
+test("the processes there whose end wasn't seen, in a file every core shares (0600, its folder 0700): written before each line starts; lost ones ended by any core's next start there, and those of a core that no longer runs; never another running core's in flight", () => {
+  const dir = join(root, "left-state");
+  const file = join(dir, LEFT_FILE);
+  const left = new LeftThere(file);
   const t = (n: number) => n.toString(16).padStart(32, "0");
-  left.add("lab", t(1));
-  left.add("lab", t(1));
-  left.add("docker:web", t(2));
-  left.add("lab", "not a token");
-  assert.deepEqual(left.of("lab"), [t(1)]);
-  for (let n = 3; n < 3 + ENDED_MAX; n++) left.add("lab", t(n));
-  assert.equal(left.of("lab").length, ENDED_MAX);
-  assert.equal(left.of("lab")[0], t(3), "the oldest goes first");
-  left.ended("lab", left.of("lab").slice(0, -1));
-  assert.deepEqual(left.of("lab"), [t(2 + ENDED_MAX)]);
-  assert.deepEqual(left.of("docker:web"), [t(2)]);
-  left.ended("docker:web", [t(2)]);
+  const linesThere = () => linesOf(JSON.parse(readFileSync(file, "utf8")));
+  // this core's: in flight while its process here runs; lost, or gone without a word, ended next
+  left.begin("lab", t(1));
+  assert.deepEqual([statSync(dir).mode & 0o777, statSync(file).mode & 0o777], [0o700, 0o600]);
+  assert.deepEqual(linesThere().map((l) => [l.machine, l.token, l.owner, !!l.lost]), [["lab", t(1), ownerHere(), false]]);
+  assert.deepEqual(left.of("lab"), [], "its process runs");
+  left.lost("lab", t(1));
+  assert.deepEqual(new LeftThere(file).of("lab"), [t(1)], "lost: read again by another (a core restarted)");
   assert.deepEqual(left.of("docker:web"), []);
+  left.ended("lab", [t(1)]);
+  assert.deepEqual([left.of("lab"), linesThere()], [[], []]);
+  left.begin("lab", t(2));
+  left.done("lab", t(2));
+  assert.deepEqual(linesThere(), [], "its end seen there");
+  // another core's: one that runs (a process of yours here), one that ended (a crash), one of another computer's
+  const other = spawn("sleep", ["30"]);
+  const gone = spawn("sleep", ["30"]);
+  try {
+    const owner = (pid: number) => ({ ...ownerHere(), pid, start: startOf(pid)! });
+    const runs = owner(other.pid!);
+    const crashed = owner(gone.pid!);
+    gone.kill("SIGKILL");
+    execFileSync("sh", ["-c", `while [ -e /proc/${gone.pid}/stat ] && ! grep -q '^[^)]*) Z' /proc/${gone.pid}/stat 2>/dev/null; do :; done`]);
+    const at = Date.now() - 1000;
+    const put = (lines: object[]) => writeFileSync(file, JSON.stringify({ left: lines }));
+    put([
+      { machine: "lab", token: t(3), owner: runs, at },
+      { machine: "lab", token: t(4), owner: runs, at: at + 1, lost: true },
+      { machine: "lab", token: t(5), owner: crashed, at: at + 2 },
+      { machine: "lab", token: t(6), owner: { ...runs, host: "another-computer", pid: 1 }, at: at + 3 },
+      { machine: "lab", token: t(7), owner: { ...runs, boot: "a-boot-before" }, at: at + 4 },
+      { machine: "lab", token: t(8), owner: ownerHere(), at: at + 5 }, // (this core's, its process here gone)
+      { machine: "lab", token: t(9), owner: runs, at: Date.now() - (KEPT_DAYS + 1) * 24 * 3600 * 1000, lost: true },
+      { machine: "lab", token: "not a token", owner: runs, at },
+    ]);
+    assert.deepEqual(new LeftThere(file).of("lab"), [t(4), t(5), t(7), t(8)]);
+    assert.equal(left.of("lab").includes(t(3)), false, "another core's line that runs: never ended");
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).left[0]).sort(), ["at", "machine", "owner", "token"]);
+  } finally {
+    other.kill("SIGKILL");
+    gone.kill("SIGKILL");
+  }
+  // the newest ENDED_MAX a start ends; ENTRIES_PER_MACHINE kept
+  writeFileSync(file, "");
+  const many = new LeftThere(file);
+  for (let n = 10; n < 10 + ENTRIES_PER_MACHINE + 3; n++) many.lost("box", t(n));
+  assert.equal(linesThere().length, ENTRIES_PER_MACHINE);
+  assert.deepEqual(new LeftThere(file).of("box"), Array.from({ length: ENDED_MAX }, (_, i) => t(10 + ENTRIES_PER_MACHINE + 3 - ENDED_MAX + i)));
+  // a file that isn't one holds none, and a write replaces it
+  writeFileSync(file, "not JSON");
+  assert.deepEqual(new LeftThere(file).of("box"), []);
+  new LeftThere(file).lost("box", t(99));
+  assert.deepEqual(new LeftThere(file).of("box"), [t(99)]);
+});
+
+test("an agent a connection left on a host is ended by the next start there after a restart of the core: the file says so", async () => {
+  const { h, s } = hostOn();
+  const w = scenario({ sessionId: "lab-again", ignoreTerm: true, loadSession: true, history: [{ you: "Hi" }, { say: "Hi." }], turns: [[{ say: "Hi." }]] });
+  const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await until(() => replies(h, r.key).includes("Hi."));
+  const [first] = recordOf(w.record).pids;
+  const token = /td_t=([0-9a-f]{32});/.exec(s.calls()[0][1])![1];
+  const stateDir = join(root, `state-${places}`);
+  assert.deepEqual(linesOf(JSON.parse(readFileSync(join(stateDir, LEFT_FILE), "utf8"))).map((l) => [l.machine, l.token, !!l.lost]), [["lab", token, false]], "written before it started");
+  process.kill(s.pid(), "SIGUSR2");
+  await until(() => h.chat(r.key)!.process === "gone");
+  h.dispose();
+  assert.ok(running(first), "nothing there noticed: it runs on");
+  // the core again: a new host, nothing in memory
+  const helpers = new Backend(CODE, () => "python3", s.env);
+  const h2 = new AcpHost({ env: s.env, backendJson: (argv, ms) => helpers.helperJson(argv, ms), stateDir, log: () => undefined });
+  hosts.push(h2);
+  const opened = await h2.open(LAB, GEMINI, "lab-again", "/srv/app", launchOf(w));
+  assert.ok(opened.ok, opened.ok ? "" : opened.message);
+  assert.equal(recordOf(w.record).pids.length, 2);
+  const second = recordOf(w.record).pids[1];
+  assert.ok(!running(first), "ended there before the new one started");
+  assert.deepEqual(recordOf(w.record).pids.filter(running), [second]);
+  assert.match(s.calls()[1][1], new RegExp(`for td_e in ${token};`));
+  assert.deepEqual(linesOf(JSON.parse(readFileSync(join(stateDir, LEFT_FILE), "utf8"))).map((l) => l.token).includes(token), false, "forgotten once ended");
+});
+
+test("an agent on a host where no folder is only yours: it starts, and the log says no record of it is kept there", async () => {
+  const s = fakeSsh(join(root, `place-${++places}`), "");
+  mkdirSync(join(root, `elsewhere-${places}`));
+  symlinkSync(join(root, `elsewhere-${places}`), join(s.home, ".cache"));
+  const helpers = new Backend(CODE, () => "python3", s.env);
+  const logged: string[] = [];
+  const h = new AcpHost({ env: s.env, backendJson: (argv, ms) => helpers.helperJson(argv, ms), stateDir: join(root, `state-${places}`), log: (m) => void logged.push(m) });
+  hosts.push(h);
+  const w = scenario({ turns: [[{ say: "Hi." }]] });
+  const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await until(() => replies(h, r.key).includes("Hi."));
+  assert.ok(logged.some((m) => /^acp:gemini on lab: no folder there is only yours, so no record of it is kept: it ends there only once its connection's end is seen$/.test(m)), logged.join("\n"));
+  assert.ok(!logged.some((m) => m.includes(s.home)), "no path");
 });
 
 test("a container's lost connection says so with the container's name", async () => {
