@@ -494,7 +494,7 @@ class StatusTests(FakeSSH):
             out = remote.status("lab")
         finally:
             remote.STATUS_TIMEOUT = old
-        self.assertEqual(out, {"ok": False, "host": "lab", "error": "lab didn't answer within 1 s."})
+        self.assertEqual(out, {"ok": False, "host": "lab", "error": "lab didn't answer within 1 s.", "unreachable": True})
 
     def test_main_prints_json(self):
         r = subprocess.run([sys.executable, "-I", str(CODE / "remote.py"), "--status", "lab", "--no-tokens",
