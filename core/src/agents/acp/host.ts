@@ -730,6 +730,26 @@ export class AcpHost implements Disposable {
     return structuredClone(this.there.get(thereKey(machine, agent))?.actions ?? []);
   }
 
+  /** The agent's ways to sign in on the machine (signInActions'), its process started with launch first when it hasn't
+   * run there yet (the Agents page's Sign in…, before any chat with it); why not when it can't start (a yes it needs
+   * first, a start that failed) */
+  async signInWays(machine: Machine, agent: AcpAgentId, launch: Launch): Promise<{ ok: true; ways: AuthAction[] } | { ok: false; message: string }> {
+    if (this.disposed) return { ok: false, message: "The agents have stopped." };
+    const known = this.signInActions(machine, agent);
+    if (known.length) return { ok: true, ways: known };
+    const refused = this.refusal(agent, launch, {});
+    if (refused) return { ok: false, message: `${refused}.` };
+    const proc = this.claim(machine, agent, launch, {});
+    try {
+      await proc.ready;
+    } catch (error) {
+      return { ok: false, message: startFailed(error, nameOf(agent)) };
+    } finally {
+      this.unclaim(proc);
+    }
+    return { ok: true, ways: this.signInActions(machine, agent) };
+  }
+
   /** A window shows the chat: its agent's process doesn't end for being idle till every such Disposable is disposed */
   showing(key: string): Disposable {
     this.shown.set(key, (this.shown.get(key) ?? 0) + 1);

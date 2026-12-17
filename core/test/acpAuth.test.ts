@@ -219,6 +219,21 @@ test("an agent that needs a sign-in: the start says so with its ways; signed in 
   assert.equal(recordOf(w.record).pids.length, 1, "the same process: it signed in");
 });
 
+// The Agents page's Sign in…: the agent's ways, its process started for them when it hasn't run there yet
+test("signInWays: an agent not run yet is started for its ways; one that ran gives those it offered", async () => {
+  const w = scenario({ needsAuth: true, authMethods: [OAUTH], turns: [[]] });
+  const { h } = hostOf();
+  const launch = launchOf(w);
+  assert.deepEqual(await h.signInWays(HERE, GEMINI, launch), { ok: true, ways: [{ kind: "agent", methodId: "oauth", label: "Sign in with Google" }] });
+  assert.equal(recordOf(w.record).pids.length, 1, "started once");
+  assert.deepEqual(await h.signInWays(HERE, GEMINI, launch), { ok: true, ways: [{ kind: "agent", methodId: "oauth", label: "Sign in with Google" }] });
+  assert.equal(recordOf(w.record).pids.length, 1, "not again");
+  assert.deepEqual(await h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "Sign in with Google" }), { ok: true, message: "" });
+  // a package runner's launch without your yes: not started
+  const npx: Launch = { kind: "npx", argv: ["npx", "-y", "x"], env: {}, needsYes: true, shown: "npx -y x" };
+  assert.deepEqual(await h.signInWays(LAB, GEMINI, npx), { ok: false, message: "Allow this command first." });
+});
+
 test("auth/status: the account's label, for display only; never in the log", async () => {
   const EMAIL = "me@example.com";
   const w = scenario({
