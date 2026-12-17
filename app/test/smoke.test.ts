@@ -599,10 +599,10 @@ test("the settings page's last section clicked stays shown and marked while a se
   }
 });
 
-// The last section clicked stays marked as it gets shorter itself (its accounts' list failing on a later ask): the
-// page, at its end, scrolls up with it, as it can't scroll as far any more; so too when the page is laid out before the
-// frame (something on it reading where a row is), which moves its scroll before the heading can be put back. Scrolled,
-// the mark follows the page again
+// The last section clicked stays marked as it gets shorter itself (an account removed, or its list failing on a later
+// ask, as here, after a click in it): the page, at its end, scrolls up with it, as it can't scroll as far any more; so
+// too when the page is laid out before the frame (something on it reading where a row is), which moves its scroll
+// before the heading can be put back. Scrolled, the mark follows the page again
 test("the settings page's last section clicked stays marked as it gets shorter, the page at its end", skip, async () => {
   const size = (width: number, height: number) =>
     app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
@@ -643,6 +643,8 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
       w.layingOut = new MutationObserver(() => void document.body.getBoundingClientRect());
       w.layingOut.observe(document.querySelector('.settings-group[data-section="Accounts"]')!, { childList: true, subtree: true });
     });
+    // (a click in the section itself, as on an account's Remove…: still held, nothing above it changed)
+    await page.locator('.setting-item[data-key="accounts.add.name"] input').click();
     // its list failing: its rows and the form to add one gone, the page's scroll up with them
     const accounts = (await told("accountsPage"))!;
     await page.evaluate((m) => window.postMessage({ ...m, accounts: null, problem: "Couldn't list the accounts." }, "*"), accounts);
@@ -660,6 +662,48 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
   } finally {
     // (the page laid out as it always is again, and closed whatever came, so the tests after it find the dashboard)
     await page.evaluate(() => (window as unknown as Seen).layingOut?.disconnect());
+    if ((await pageShows()).settings) await back().click();
+    await size(440, 780);
+  }
+});
+
+// What you change in the settings above the section clicked stays where it is: the section's heading is no longer
+// kept where the click put it, as when the page is scrolled. Typed into a Local servers address (the Agents section's
+// end, in view above Accounts clicked), the Save under it comes without the page scrolling the field away
+test("the settings page: an edit above the section clicked stays where it is", skip, async () => {
+  const size = (width: number, height: number) =>
+    app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
+  const marked = () => page.locator(".settings-toc-entry.selected").innerText();
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const top = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().top);
+  try {
+    await size(1000, 780);
+    await gear();
+    await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
+    assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
+    const accounts = page.locator('.settings-toc-entry[data-section="Accounts"]');
+    await accounts.click();
+    const ollama = page.locator('.setting-item[data-key="agents.localModels"] .agents-local-field input').first();
+    await ollama.waitFor({ timeout: 20000 });
+    // (clicked again, the sections above it filled in)
+    await accounts.click();
+    await frames();
+    assert.equal(await marked(), "Accounts");
+    const header = await page.locator(".settings-header").evaluate((e) => e.getBoundingClientRect().bottom);
+    const at = await top(ollama);
+    assert.ok(at > header && at < 780 - 30, `the address in view: ${at}`);
+    await ollama.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("0");
+    await page.locator('.setting-item[data-key="agents.localModels"] button', { hasText: "Save" }).waitFor({ timeout: 5000 });
+    await frames();
+    assert.ok(Math.abs((await top(ollama)) - at) <= 1, `where it was: ${at}, now ${await top(ollama)}`);
+    // the section clicked again: shown and marked, as before
+    await accounts.click();
+    await frames();
+    assert.equal(await marked(), "Accounts");
+  } finally {
+    // (closed whatever came, so the tests after it find the dashboard; the address isn't saved)
     if ((await pageShows()).settings) await back().click();
     await size(440, 780);
   }

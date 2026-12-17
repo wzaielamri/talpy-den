@@ -319,10 +319,10 @@ function useNarrow(el: { current: HTMLElement | null }): boolean {
 // section at the top is the one of the first row in view under the header (VS Code's), or the one clicked while the
 // page is where the click put it: kept there while the settings change height around it (a section's answer coming,
 // such as the Agents section's rows above Accounts, or the section itself getting shorter at the page's end), till the
-// page is scrolled; followed only while the page shows, a frame at most per scroll or change of height, never on a
-// timer, and only the list draws again. One stop for Tab, the highlighted section (or the last one the keyboard was
-// on); ↑ ↓ (← →) Home End move through it and show each, as VS Code's shows the one its focus moves to; Enter or Space
-// shows one and puts the keyboard on its first setting
+// page is scrolled or you change something above it; followed only while the page shows, a frame at most per scroll
+// or change of height, never on a timer, and only the list draws again. One stop for Tab, the highlighted section (or
+// the last one the keyboard was on); ↑ ↓ (← →) Home End move through it and show each, as VS Code's shows the one its
+// focus moves to; Enter or Space shows one and puts the keyboard on its first setting
 function SettingsToc(p: { sections: { title: string; count: number }[]; searching: boolean; active: boolean }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [keyAt, setKeyAt] = useState<string | null>(null); // (the entry the keyboard was on)
@@ -373,11 +373,23 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
       pinned.current = { ...pin, top: pageScrollTop() };
     });
     if (list) changed.observe(list);
+    // (your own input in the settings above the section clicked, a click, a key or the keyboard moved there: it's held
+    // no longer, as a scroll ends it, so what you change there stays where it is, not scrolled away to keep the heading
+    // where the click put it. Input in the section or under it changes nothing above its heading: it's still held)
+    const own = (e: Event) => {
+      const section = pinned.current && sectionEl(pinned.current.title);
+      if (!section || !(e.target instanceof Node)) return;
+      const where = section.compareDocumentPosition(e.target);
+      if (where & Node.DOCUMENT_POSITION_PRECEDING && !(where & Node.DOCUMENT_POSITION_CONTAINS)) pinned.current = null;
+    };
+    const INPUT = ["pointerdown", "keydown", "focusin"];
+    for (const type of INPUT) list?.addEventListener(type, own, true);
     sync();
     return () => {
       off();
       sized.disconnect();
       changed.disconnect();
+      for (const type of INPUT) list?.removeEventListener(type, own, true);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [p.active, titles.join("\n")]);
