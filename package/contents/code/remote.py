@@ -1081,7 +1081,10 @@ def copilot_vscode(ident, session_id):
     process that's there); True when one runs; None when it can't tell (no
     agent host's entries there at all). Only whether the file is there and
     each entry's pid are read (by sh itself, a line at a time: its "pid"
-    and the digits after it), nothing else of either kept or sent."""
+    and the digits after it), nothing else of either kept or sent. No
+    answer: {"ok": False, "message"}, with "unreachable": True when nothing
+    gets there (ssh's own failure, a container that isn't running or
+    can't be used), not when it got there and said nothing in time."""
     p = place(ident)
     command = ('d=$COPILOT_HOME; case "$d" in /*) ;; *) d="$HOME"/.copilot;; esac; '
                '[ -f "$d"/session-state/' + shlex.quote(session_id) + '/vscode.metadata.json ] || '
@@ -1101,14 +1104,15 @@ def copilot_vscode(ident, session_id):
         return {"ok": False, "error": message, "message": message}
     except OSError as exc:
         message = cant_run(p, exc)
-        return {"ok": False, "error": message, "message": message}
+        return {"ok": False, "error": message, "message": message, "unreachable": True}
     said = {"no": False, "closed": False, "open": True, "unknown": None}
     for line in r.stdout.splitlines():
         mark, _, word = line.strip().partition(" ")
         if mark == COPILOT_MARK and word in said:
             return {"open": said[word]}
     message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
-    return {"ok": False, "error": message, "message": message}
+    unreached = r.returncode == 255 or bool(p.container and container_problem(p, r.returncode, r.stderr)[0])
+    return {"ok": False, "error": message, "message": message, **({"unreachable": True} if unreached else {})}
 
 
 # ---------------------------------------------------------------- container lists

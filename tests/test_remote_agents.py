@@ -15,6 +15,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_remote import remote, unwrapped  # noqa: E402
@@ -260,7 +261,6 @@ class AgentEndTests(AgentTests):
 class AgentWhichTests(AgentTests):
     def test_its_look_ups_forward_nothing(self):
         # (the look-ups there too, its own and Copilot CLI's: no SSH agent, no X11, whatever ~/.ssh/config says)
-        from unittest import mock
         seen, real = [], remote.run_capped
         with mock.patch.object(remote, "run_capped", side_effect=lambda line, *a, **kw: seen.append(line) or real(line, *a, **kw)):
             self.run_main("--agent-which", "lab", "gemini")
@@ -397,10 +397,19 @@ class CopilotTests(AgentTests):
         self.assertEqual(self.ask("docker:web"), {"open": True})
 
     def test_a_host_it_cant_reach(self):
+        # (unreachable: nothing gets there; not a host that got the question and said nothing in time)
         self.mode("unreachable")
         out = self.run_main("--copilot-vscode", "lab", self.SESSION)
-        self.assertFalse(out["ok"])
+        self.assertEqual((out["ok"], out.get("unreachable")), (False, True))
         self.assertNotIn("open", out)
+        self.engine("docker")
+        self.put({"web": self.container("web", state="exited")})
+        self.assertEqual(self.ask("docker:web").get("unreachable"), True)
+        self.mode("slow")
+        with mock.patch.object(remote, "COPILOT_TIMEOUT", 1):
+            out = self.run_main("--copilot-vscode", "lab", self.SESSION)
+        self.assertEqual((out["ok"], out["message"]), (False, "lab didn't answer within 1 s"))
+        self.assertNotIn("unreachable", out)
 
     def test_odd_ids_refused(self):
         for odd in ("..", ".", "a/b", "a\\b", "a\0b", "a\nb", "x" * 256, ""):

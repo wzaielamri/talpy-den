@@ -253,7 +253,7 @@ test("an agent's keys go to remote.py by name, after its command; remote.py wait
 // Copilot CLI's chats VS Code started (vscode.metadata.json in its store there), opened while VS Code's agent host
 // runs there (an entry whose pid runs): asked first, as on this computer; when that can't be told there (no VS Code
 // entries at all): asked too; a host that doesn't answer: not opened, saying so (its agent couldn't start there)
-test("a Copilot CLI chat on a host VS Code started: asked first while VS Code runs there, or when that can't be told; a host that doesn't answer says so", async () => {
+test("a Copilot CLI chat on a host VS Code started: asked first while VS Code runs there, or when that can't be told; a host nothing gets to says so, one that said nothing in time asks", async () => {
   const { h, s } = hostOn("");
   const store = join(s.home, ".copilot", "session-state");
   for (const id of ["vs-1", "vs-2"]) {
@@ -294,6 +294,12 @@ test("a Copilot CLI chat on a host VS Code started: asked first while VS Code ru
   assert.equal(asked.length, 3);
   assert.deepEqual(s2.calls().map(([host]) => host), ["lab"]);
   assert.equal(h2.chat(chatKeyOf(LAB, COPILOT, "vs-9")), undefined);
+  // one that got there and said nothing in time: it can't be told, asked so (Cancel: not opened)
+  const slow = { ok: false, error: "lab didn't answer within 20 s", message: "lab didn't answer within 20 s" };
+  const h3 = new AcpHost({ env: s.env, backendJson: async (argv) => (argv[1] === "--copilot-vscode" ? slow : null), stateDir: join(root, "state-slow"), log: () => undefined });
+  hosts.push(h3);
+  assert.deepEqual(await h3.open(LAB, COPILOT, "vs-9", "/srv/app", launchOf(w), { ask: ask(false) }), { ok: false, message: NOT_OPENED_VS_CODE, replayed: false });
+  assert.deepEqual(asked.slice(3), [VS_CODE_UNSURE]);
 });
 
 test("the sign-in terminal's line on a host finds agents as a start there does: remote.py's AGENT_PATH, the same", () => {

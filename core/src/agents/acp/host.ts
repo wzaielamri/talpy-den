@@ -1314,13 +1314,13 @@ export class AcpHost implements Disposable {
   // Whether VS Code has this Copilot CLI chat open (it started it, and its agent host runs): here, as vscodeCopilot.ts
   // reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
   // vscode.metadata.json is there and each agent host's pid runs). null: it can't be told there (VS Code started it,
-  // and no agent host of VS Code's says whether it runs; or remote.py gave no answer); a string: why the machine
-  // couldn't be asked (it isn't answering, a container that's stopped), remote.py's words
+  // and no agent host of VS Code's says whether it runs; or remote.py gave no answer: one that got there and said nothing
+  // in time); a string: why nothing gets there (ssh couldn't connect, a container that's stopped), remote.py's words
   private async vsCodeHas(chat: Chat): Promise<boolean | null | string> {
     if (chat.machine.kind === "here") return startedInOpenVsCode(chat.sessionId, this.deps.env);
     if (!sessionFolderOk(chat.sessionId)) return false;
     const r = objectOf(await this.deps.backendJson(["remote.py", "--copilot-vscode", chat.machine.ident, chat.sessionId], COPILOT_CHECK_MS).catch(() => null));
-    if (r?.ok === false && typeof r.message === "string" && r.message) return r.message; // (it couldn't be asked: why)
+    if (r?.ok === false && r.unreachable === true && typeof r.message === "string" && r.message) return r.message; // (nothing gets there: why)
     return typeof r?.open === "boolean" ? r.open : null;
   }
 
