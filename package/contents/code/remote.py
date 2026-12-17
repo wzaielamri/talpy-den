@@ -1092,7 +1092,7 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host"):
                 '(umask 077; : >"$td_f.end"); td_k=0; '
                 'while td_up "$td_wp" "$td_ws" || td_is "$td_ap" "$td_as"; do '
                 '[ "$td_k" -lt ' + str(AGENT_END_WAIT) + ' ] || { printf \'%s\\n\' ' + busy + '; exit 1; }; '
-                'if ! td_up "$td_wp" "$td_ws"; then if [ "$td_k" -lt ' + str(AGENT_KILL_AFTER) + ' ]; '
+                'if ! td_up "$td_wp" "$td_ws" && td_is "$td_ap" "$td_as"; then if [ "$td_k" -lt ' + str(AGENT_KILL_AFTER) + ' ]; '
                 'then kill -TERM "$td_ap"; else kill -KILL "$td_ap"; fi 2>/dev/null; fi; '
                 'td_k=$((td_k + 1)); "$td_sl" 1 || break; done; rm -f "$td_f" "$td_f.end"; done; ')
     inner = ('td_t=' + token + '; td_d=$1; td_sl=$2; td_a=$$; read -r td_w || exit 1; ' + AGENT_IDENTITY +
