@@ -26,8 +26,9 @@
 //   setUp: false, a state with none;
 // - no tray (gdbus says no StatusNotifierWatcher has the bus's name); tray: true, one (the app makes no icon on the
 //   headless platform all the same: tray.ts);
-// - agent: a gemini command first on PATH that's the fake coding agent (core/test/support/fakeAcpAgent.ts, bundled as
-//   out/test/fake-acp-agent.js) playing that scenario, what it got recorded in agentRecord (none: no gemini at all);
+// - agent: a gemini command on PATH that's the fake coding agent (core/test/support/fakeAcpAgent.ts, bundled as
+//   out/test/fake-acp-agent.js) playing that scenario, in ~/.local/bin (a folder agents are installed in, so New chat
+//   starts it without asking), what it got recorded in agentRecord (none: no gemini at all);
 // - no notification server (gdbus's Notify gets no id); notifications: true, one: each Notify is noted
 //   (notices(): its summary, body and actions, as notifications.ts calls it) and answered with the next id, and the
 //   server's signals are what invoke(id, key) writes (its ActionInvoked, as gdbus monitor prints it), which the app's
@@ -157,6 +158,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
   const bin = path.join(root, "bin");
+  const agentBin = path.join(home, ".local", "bin");
   const runtime = path.join(root, "run");
   const tmp = path.join(root, "tmp");
   const networkLog = path.join(root, "network.log");
@@ -244,7 +246,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   }
   fs.writeFileSync(networkLog, "");
   fs.writeFileSync(ranLog, "");
-  const stub = (name: string, lines: string[]) => fs.writeFileSync(path.join(bin, name), ["#!/bin/sh", ...lines].join("\n") + "\n", { mode: 0o755 });
+  const stub = (name: string, lines: string[], dir = bin) => fs.writeFileSync(path.join(dir, name), ["#!/bin/sh", ...lines].join("\n") + "\n", { mode: 0o755 });
   stub("claude", [`printf 'claude %s\\n' "$*" >> '${ranLog}'`, "exit 97"]);
   for (const tool of NETWORK_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${networkLog}'`, "exit 1"]);
   for (const tool of OTHER_TOOLS) stub(tool, [`printf '${tool} %s\\n' "$*" >> '${ranLog}'`, "exit 1"]);
@@ -254,7 +256,8 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   if (o.agent) {
     const scenario = path.join(root, "agent-scenario.json");
     fs.writeFileSync(scenario, JSON.stringify({ ...o.agent, record: agentRecord }));
-    stub("gemini", [`FAKE_ACP_SCENARIO='${scenario}' exec '${process.execPath}' '${path.join(APP, "out", "test", "fake-acp-agent.js")}' "$@"`]);
+    fs.mkdirSync(agentBin, { recursive: true });
+    stub("gemini", [`FAKE_ACP_SCENARIO='${scenario}' exec '${process.execPath}' '${path.join(APP, "out", "test", "fake-acp-agent.js")}' "$@"`], agentBin);
   }
   stub("systemctl", [`printf 'systemctl %s\\n' "$*" >> '${ranLog}'`, 'case "$*" in *"show -p FragmentPath"*) echo "FragmentPath=" ;; *) exit 1 ;; esac']);
   // (the screen saver's signals: what lock() wrote, from the start, as each LockWatch's monitor (the app's, its
@@ -293,7 +296,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     "esac",
   ]);
   const env: NodeJS.ProcessEnv = {
-    PATH: [bin, "/usr/local/bin", "/usr/bin", "/bin"].join(path.delimiter),
+    PATH: [bin, agentBin, "/usr/local/bin", "/usr/bin", "/bin"].join(path.delimiter),
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_CACHE_HOME: path.join(home, ".cache"),
