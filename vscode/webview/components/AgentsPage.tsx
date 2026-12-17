@@ -5,7 +5,8 @@
 //   core's problem (a search that failed) or Checking… while it's searched; what an act came to shows under the row
 //   of the agent it was on (here when that row isn't drawn);
 // - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
-//   In New chat where New chat offers it, version and licence, the path of its command found (or your own command, or its runner, or Not installed), its
+//   In New chat where New chat offers it on that machine (Added where it's added but can't start there), version and
+//   licence, the path of its command found (or your own command, or its runner, or Not installed), its
 //   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, Install command… (an npx
 //   or uvx agent not installed: its line, drawn as it is, and Run it with npx when I start a chat) or Install page (an
 //   agent with a binary alone), Command… (your own, on this computer);
@@ -25,7 +26,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
   AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, dialogAsk, installDialog,
-  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, OFFERED_TAG, ON_LABEL, REFRESH, registryLine, RESET, RESETTING, serverLines,
+  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL, REFRESH, registryLine, RESET, RESETTING, serverLines,
   SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog, WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
@@ -175,6 +176,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
                         onAct(id: AgentButtonId): void }) {
   const r = p.agent;
   const lines = agentLines(r, p.host, p.checking);
+  const tag = offeredTag(r, p.host);
   const icon = iconOf(r.icon);
   const id = `agent-${r.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   return (
@@ -182,7 +184,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
       <div class="setting-item-title agents-agent-title" id={`${id}-title`}>
         {icon ? <img class="agents-icon" src={icon} alt="" /> : <span class="agents-icon" aria-hidden="true" />}
         <span class="setting-item-label">{lines.title}</span>
-        {r.added ? <Tag text={OFFERED_TAG.text} title={OFFERED_TAG.tip} /> : null}
+        {tag ? <Tag text={tag.text} title={tag.tip} /> : null}
         <span class="agents-about">{lines.about}</span>
       </div>
       {r.description ? <div class="setting-item-description">{r.description}</div> : null}

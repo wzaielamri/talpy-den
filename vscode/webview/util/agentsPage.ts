@@ -33,7 +33,14 @@ export function agentsNote(set: AgentsTold["agentsSet"], added: number | null): 
   if (set === "changed") return `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`;
   return `${what} New chat offers the featured agents, each on the machines where it can start. Add another to offer it too.`;
 }
-export const OFFERED_TAG = { text: "In New chat", tip: "New chat offers it on each machine where it can start." };
+const OFFERED = "New chat offers it on each machine where it can start.";
+// An agent New chat offers (talpyDen.agents, the same on every machine): its tag, true of the machine shown: In New chat
+// where it can start there (New chat lists it there), else Added (listed on the machines where it can start, not this
+// one now: its line says why); none for one not added
+export function offeredTag(r: AgentRow, host: string | null): { text: string; tip: string } | null {
+  if (!r.added) return null;
+  return r.ready ? { text: "In New chat", tip: `New chat offers it ${host ? hostWhere(host) : "on this computer"}.` } : { text: "Added", tip: OFFERED };
+}
 // Back to the featured agents: talpyDen.agents cleared (busy while it's done: RESETTING, as the core tells it)
 export const RESETTING = "*";
 export const RESET = { text: "Reset to Default", tip: "Clears talpyDen.agents, so New chat offers the featured agents and no others." };
@@ -85,7 +92,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
   const out: AgentButton[] = [
     r.added
       ? { id: "remove", label: "Remove", enabled: on, tip: r.featured ? "New chat stops offering it on every machine. Reset to Default offers it again." : "New chat stops offering it on every machine." }
-      : { id: "add", label: "Add", enabled: on, tip: OFFERED_TAG.tip },
+      : { id: "add", label: "Add", enabled: on, tip: OFFERED },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
   if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign in…", enabled: on, tip: "Shows the agent's ways to sign in." });

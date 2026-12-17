@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, registryLine, serverLines, trustDialog,
+  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, offeredTag, registryLine, serverLines,
+  trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -66,6 +67,15 @@ test("what New chat offers, said as talpyDen.agents is: not set, the featured on
   const remove = (r: typeof GEMINI) => agentButtons({ ...r, added: true }, null, false)[0];
   assert.deepEqual([remove(GEMINI).label, remove(GEMINI).tip], ["Remove", "New chat stops offering it on every machine. Reset to Default offers it again."]);
   assert.equal(remove({ ...GEMINI, featured: false }).tip, "New chat stops offering it on every machine.");
+});
+
+test("an agent New chat offers: In New chat where it can start on the machine shown, else Added; none for one not added", () => {
+  const added = { ...GEMINI, added: true };
+  assert.equal(offeredTag(GEMINI, null), null);
+  assert.deepEqual(offeredTag({ ...added, found: "/home/me/.local/bin/gemini", ready: true }, null), { text: "In New chat", tip: "New chat offers it on this computer." });
+  assert.deepEqual(offeredTag({ ...added, ready: true }, "lab"), { text: "In New chat", tip: "New chat offers it on lab." });
+  assert.deepEqual(offeredTag(added, "lab"), { text: "Added", tip: "New chat offers it on each machine where it can start." }, "not installed there: not listed there");
+  assert.equal(agentButtons(GEMINI, null, false)[0].tip, offeredTag(added, null)!.tip, "Add's tip: what Added means");
 });
 
 test("your own command, a word a line: the program first, never an option", () => {
