@@ -18,8 +18,9 @@
 //   choice, declined when it can't be opened; a form: its questions, as Claude's are asked, forms.ts; one that can't
 //   be shown so is declined). The first answer wins; any later one is told it was answered. A turn's end answers
 //   what's still asked as cancelled (one the agent asked after a Stop).
-// - Your yes (consent.ts) to a package runner's launch, and to an environment override that changes how programs
-//   start (RISKY_ENV), whatever the launch: asked for before the agent runs.
+// - Your yes (consent.ts) to a package runner's launch, to an environment override that changes how programs start
+//   (RISKY_ENV), whatever the launch, and to a found command that may not be the agent (find.ts askFirst), at its
+//   path: asked for before the agent runs.
 // - A Copilot CLI chat VS Code started (vscodeCopilot.ts), opened on this computer while VS Code runs: asked first, in
 //   the window that opens it (OpenHow), as both would write to it; Cancel, or no window to ask in: it isn't opened.
 // - Signing in (auth.ts): a start the agent refuses for a sign-in (-32000) says so with its ways to sign in, kept for
@@ -54,6 +55,7 @@ import { agentInfo } from "../info";
 import { authActions, authStateOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
 import { addNote, applyUpdate, configOptionsOf, cut, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
+import { askFirst } from "./find";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
@@ -812,12 +814,14 @@ export class AcpHost implements Disposable {
     return chat.proc?.status === "running" ? chat.proc.process : undefined;
   }
 
-  // What to allow before the launch may run with these overrides (Consent: a package runner's launch; the risky
-  // names of its environment's, its own and the chat's, whatever the launch), else null
+  // What to allow before the launch may run with these overrides (Consent: a found command asked about first, at its
+  // path; a package runner's launch; the risky names of its environment's, its own and the chat's, whatever the
+  // launch), else null
   private refusal(agent: AcpAgentId, launch: Launch, env: Record<string, string>): string | null {
     const id = registryIdOf(agent);
     const names = Object.keys({ ...launch.env, ...env });
     this.consentFile ??= new Consent(join(this.deps.stateDir, CONSENT_FILE));
+    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FIRST;
     if (this.consentFile.allowed(id, registryAgent(id)?.version ?? "", launch.kind, names)) return null;
     const risky = names.filter((k) => RISKY_ENV.test(k)).sort().join(", ");
     if (!risky) return ALLOW_FIRST;

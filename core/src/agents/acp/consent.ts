@@ -1,10 +1,11 @@
 // Your yeses to the agent commands Talpy Den asks about before it runs them: a package runner's launch (npx, uvx: they
-// fetch the agent's package and run it), for an agent at a version, and environment overrides that change how
-// programs start (RISKY_ENV: PATH, LD_PRELOAD, NODE_OPTIONS, a proxy…), by name. An installed command or your own
-// with no such override needs none. One small file in Talpy Den's state folder,
-// $XDG_STATE_HOME/talpy-den/agent-consent.json, 0600 ({"yes": [{agent, version, kind, env}]}), read at each question:
-// another core's yes counts at once. A file that can't be read, or isn't one of these, holds no yes (a yes is never
-// assumed); a yes written over it replaces it.
+// fetch the agent's package and run it), for an agent at a version; environment overrides that change how programs
+// start (RISKY_ENV: PATH, LD_PRELOAD, NODE_OPTIONS, a proxy…), by name; and a found command that may not be the agent
+// (find.ts askFirst: a name other programs use too, or found outside the agents' folders), for an agent at that path.
+// Your own command with no such override needs none. One small file in Talpy Den's state folder,
+// $XDG_STATE_HOME/talpy-den/agent-consent.json, 0600 ({"yes": [{agent, version, kind, env, path?}]}), read at each
+// question: another core's yes counts at once. A file that can't be read, or isn't one of these, holds no yes (a yes
+// is never assumed); a yes written over it replaces it.
 
 import type { Launch } from "./registry";
 import { readObjectFile, updateObjectFile } from "../../app/stateFile";
@@ -18,6 +19,7 @@ interface Yes {
   version: string;
   kind: Launch["kind"];
   env: string[]; // the environment overrides' names it covers
+  path?: string; // a found command's (kind "own"): the path its yes is for, whatever the agent's version
 }
 
 const KINDS: readonly string[] = ["own", "npx", "uvx", "custom"];
@@ -28,10 +30,10 @@ function yesesOf(values: Record<string, unknown>): Yes[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((v) => {
     if (!v || typeof v !== "object") return [];
-    const { agent, version, kind, env } = v as Record<string, unknown>;
+    const { agent, version, kind, env, path } = v as Record<string, unknown>;
     if (typeof agent !== "string" || typeof version !== "string" || typeof kind !== "string" || !KINDS.includes(kind)) return [];
     const names = Array.isArray(env) ? env.filter((e): e is string => typeof e === "string") : [];
-    return [{ agent, version, kind: kind as Launch["kind"], env: names }];
+    return [{ agent, version, kind: kind as Launch["kind"], env: names, ...(kind === "own" && typeof path === "string" && path ? { path } : {}) }];
   });
 }
 
@@ -46,14 +48,26 @@ export class Consent {
     if (kind !== "npx" && kind !== "uvx" && !risky.length) return true;
     const read = readObjectFile(this.file);
     if (read.problem !== null) return false;
-    const yes = yesesOf(read.values).find((y) => y.agent === agentId && y.version === version && y.kind === kind);
+    const yes = yesesOf(read.values).find((y) => y.agent === agentId && y.version === version && y.kind === kind && !y.path);
     return !!yes && risky.every((k) => yes.env.includes(k));
+  }
+
+  /** Whether the agent's command found at path may start (find.ts askFirst's: your yes to it there) */
+  commandAllowed(agentId: string, path: string): boolean {
+    const read = readObjectFile(this.file);
+    return read.problem === null && yesesOf(read.values).some((y) => y.agent === agentId && y.kind === "own" && y.path === path);
+  }
+
+  /** Your yes to the agent's command found at path, kept. Throws when the file can't be written */
+  allowCommand(agentId: string, path: string): void {
+    this.change((yeses) => [...yeses.filter((y) => !(y.agent === agentId && y.kind === "own" && y.path === path)),
+      { agent: agentId, version: "", kind: "own", env: [], path }]);
   }
 
   /** Your yes to it, kept (with the names of overrides a yes to it had before). Throws when the file can't be written */
   allow(agentId: string, version: string, kind: Launch["kind"], envKeys: string[]): void {
     this.change((yeses) => {
-      const same = (y: Yes) => y.agent === agentId && y.version === version && y.kind === kind;
+      const same = (y: Yes) => y.agent === agentId && y.version === version && y.kind === kind && !y.path;
       const env = [...new Set([...(yeses.find(same)?.env ?? []), ...envKeys])].sort();
       return [...yeses.filter((y) => !same(y)), { agent: agentId, version, kind, env }];
     });

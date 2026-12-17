@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
-import { findAgents, forgetFound, launchOf, launchThere } from "../src/agents/acp/find";
+import { askFirst, findAgents, forgetFound, GENERIC_NAMES, launchOf, launchThere, runnersKept } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
 
 const gemini = registryAgent("gemini")!;
@@ -228,13 +228,13 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", goose: null, opencode: "opencode" } }));
   const found = [{ agentId: "gemini", bin: "gemini", path: "/home/u/.local/bin/gemini" }];
   assert.deepEqual(await findAgents(lab, [gemini, goose, opencode, kimi], d), found);
-  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "opencode"], 85000]]);
+  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "npx", "opencode"], 85000]]);
   // the Agents page's list, then a start of one of them: one search; one not searched then: another
   assert.deepEqual(await findAgents(lab, [gemini], d), found);
   assert.deepEqual(await findAgents(lab, [goose, opencode], d), []);
   assert.equal(d.calls.length, 1);
   await findAgents(lab, [gemini, registryAgent("cursor")!], d);
-  assert.deepEqual(d.calls.at(-1)![0], ["remote.py", "--agent-which", "lab", "cursor-agent", "gemini"]);
+  assert.deepEqual(d.calls.at(-1)![0], ["remote.py", "--agent-which", "lab", "cursor-agent", "gemini", "npx"]);
   // asked at once by two: one search
   forgetFound(lab);
   const [x, y] = await Promise.all([findAgents(lab, [gemini, goose, opencode], d), findAgents(lab, [gemini, goose, opencode], d)]);
@@ -246,6 +246,39 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   await assert.rejects(findAgents(lab, [gemini], failing), /Can't reach lab/);
   await assert.rejects(findAgents(lab, [gemini], failing), /Can't reach lab/);
   assert.equal(failing.calls.length, 2);
+});
+
+// The package runners the agents asked about can start with (npx, uvx) are looked for in the same search, as their own
+// commands are: what was found of them is kept with it
+test("npx and uvx are looked for with the agents that can start with them; what was found is kept", async () => {
+  const fast = registryAgent("fast-agent")!; // (uvx)
+  const home = join(tmp, "home");
+  const npx = put(join(tmp, "a"), "npx");
+  const d = deps({ PATH: join(tmp, "a"), HOME: home });
+  assert.equal(runnersKept(HERE), undefined, "nothing searched yet");
+  await findAgents(HERE, [goose], d);
+  assert.deepEqual(runnersKept(HERE), new Set(), "goose has no package launch: none looked for");
+  forgetFound();
+  await findAgents(HERE, [gemini, fast], d);
+  assert.deepEqual(runnersKept(HERE), new Set(["npx"]));
+  void npx;
+  const r = deps({}, () => ({ found: { gemini: null, npx: "/usr/bin/npx", uvx: "/home/u/.local/bin/uvx" } }));
+  await findAgents(lab, [gemini, fast], r);
+  assert.deepEqual(r.calls[0][0], ["remote.py", "--agent-which", "lab", "gemini", "npx", "uvx"]);
+  assert.deepEqual(runnersKept(lab), new Set(["npx", "uvx"]));
+});
+
+// A command found by a name other programs use too (pressly's goose, a migration tool, is goose as well), or outside
+// the folders agents' installers use (on PATH: /usr/bin, /usr/local/bin), may not be the agent: its first start is
+// asked about
+test("a found command is asked about first when its name is generic or it's outside the agents' folders", () => {
+  assert.deepEqual([...GENERIC_NAMES], ["goose", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
+  for (const path of ["/home/u/.local/bin/goose", "/home/u/.opencode/bin/kilo", "/usr/bin/junie", "/usr/local/bin/gemini", "/opt/tools/opencode",
+                      "/usr/bin/copilot", "/home/u/bin/gemini", "/home/u/.nvm/versions/node/bin/gemini"])
+    assert.equal(askFirst(path), true, path);
+  for (const path of ["/home/u/.local/bin/gemini", "/home/u/.npm-global/bin/copilot", "/home/u/.bun/bin/qwen", "/home/u/.opencode/bin/opencode",
+                      "/home/u/.volta/bin/gemini", "/home/u/.local/share/fnm/aliases/default/bin/codex-acp", "/root/.nvm/versions/node/v20.11.0/bin/pi-acp"])
+    assert.equal(askFirst(path), false, path);
 });
 
 test("how an agent starts: your command, else the one installed, else npx/uvx, else none", () => {

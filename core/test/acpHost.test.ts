@@ -1391,6 +1391,43 @@ test("Consent: a package runner's launch needs your yes for its agent, version a
   for (const fine of ["OLLAMA_HOST", "GEMINI_API_KEY", "GOOSE_PROVIDER", "XPATH"]) assert.ok(!RISKY_ENV.test(fine), fine);
 });
 
+// A found command asked about first (find.ts askFirst): your yes is to that agent at that path, kept with the others
+// (whatever the version), taken back with them
+test("Consent: a found command's yes is for its agent at its path", () => {
+  const file = join(root, "consent-path", "agent-consent.json");
+  const c = new Consent(file);
+  assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), false);
+  c.allowCommand("goose", "/usr/bin/goose");
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), true);
+  assert.equal(new Consent(file).commandAllowed("goose", "/usr/bin/goose"), true, "another core reads it");
+  assert.equal(c.commandAllowed("goose", "/usr/local/bin/goose"), false, "another path");
+  assert.equal(c.commandAllowed("kilo", "/usr/bin/goose"), false, "another agent");
+  c.allow("goose", "1.0.0", "npx", []);
+  assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), true, "kept beside the other yeses");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).yes.map((y: Record<string, unknown>) => Object.keys(y).sort()),
+    [["agent", "env", "kind", "path", "version"], ["agent", "env", "kind", "version"]], "an agent, a path, and nothing else of the command");
+  c.revoke("goose");
+  assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), false);
+});
+
+// A found command whose name other programs use too, or found outside the agents' folders, starts only after your yes
+// to it there; one in an agent installer's folder needs none
+test("a found command asked about first isn't started without your yes to it at that path", async () => {
+  const w = scenario({ turns: [[]] });
+  const { h, stateDir } = hostOf();
+  const bin = join(root, "generic-bin");
+  mkdirSync(bin, { recursive: true });
+  const goose = join(bin, "goose");
+  writeFileSync(goose, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)}\n`, { mode: 0o755 });
+  const launch: Launch = { kind: "own", argv: [goose], env: { FAKE_ACP_SCENARIO: w.file }, needsYes: false, shown: goose };
+  const r = await h.start({ machine: HERE, agent: "acp:goose", cwd: root, launch });
+  assert.deepEqual(r, { ok: false, message: "Allow this command first" });
+  assert.equal(existsSync(w.record), false, "nothing ran");
+  new Consent(join(stateDir, CONSENT_FILE)).allowCommand("goose", goose);
+  assert.equal((await h.start({ machine: HERE, agent: "acp:goose", cwd: root, launch })).ok, true);
+});
+
 test("nothing an agent said, nor its stderr, reaches the log", async () => {
   const w = scenario({ turns: [[{ say: "REPLY-WORDS" }, { title: "TITLE-WORDS" }, { ask: { toolCallId: "t1", options: [ALLOW] } }]] });
   const { h, log, events } = hostOf();

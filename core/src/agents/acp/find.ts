@@ -1,8 +1,10 @@
 // Which coding agents are installed on a machine, and how one starts there. An agent installed is its own command
 // (registry.ts ownCommand) found: here on PATH, looked up without a shell, then in the folders agents and Node get
 // installed in (machine.ts AGENT_DIRS: installers', nvm's, …); on a host or in a container by remote.py
-// --agent-which (one sh there, on the same). An answer is kept 10 minutes per machine; the Agents page's Refresh
-// forgets it.
+// --agent-which (one sh there, on the same). The package runners the agents can start with (npx, uvx) are looked for
+// in the same search (runnersKept). An answer is kept 10 minutes per machine; the Agents page's Refresh forgets it.
+// A command found by a name other programs use too (GENERIC_NAMES), or outside the agents' folders, may be another
+// program: its first start is asked about (askFirst; consent.ts keeps the yes per agent and path).
 
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
@@ -10,7 +12,7 @@ import { isAbsolute, join } from "node:path";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
 import type { Launch, RegistryAgent } from "./registry";
-import { agentDirs, answerError, homeOf, machineKey } from "./machine";
+import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
 
 export interface Found {
@@ -25,6 +27,15 @@ const KEPT_MS = 10 * 60_000;
 const WHICH_MS = 85000;
 // A command name remote.py --agent-which takes (its AGENT_COMMAND; it refuses the whole call for one that isn't)
 const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
+// The package runners an agent's launch may need (registry.ts packageLaunches: npx's, uvx's)
+const RUNNERS: readonly string[] = ["npx", "uvx"];
+
+// The agents' own command names that other programs use too (seen in the registry: pressly's goose is a database
+// migration tool, kilo a text editor): a command found by one of them may not be the agent
+export const GENERIC_NAMES: readonly string[] = Object.freeze(["goose", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
+// AGENT_DIRS as a folder's end ("*": one version's folder), the folders agents' installers and Node's version managers
+// put them in under a home (a host's home isn't known here)
+const AGENT_DIR_END = new RegExp(`/(?:${AGENT_DIRS.map((d) => d.split("/").map((part) => (part === "*" ? "[^/]+" : part.replace(/[.+]/g, "\\$&"))).join("/")).join("|")})$`);
 
 // per machine (machineKey): when it was searched, for which commands, and what it found (command -> path)
 const kept = new Map<string, { at: number; bins: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
@@ -36,7 +47,7 @@ const answered = new Map<string, { bins: ReadonlySet<string>; paths: ReadonlyMap
  * container that can't be asked rejects, with remote.py's message, and isn't kept. */
 export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps): Promise<Found[]> {
   const wanted = commandsOf(agents);
-  const bins = [...new Set(wanted.map((w) => w.bin))].sort();
+  const bins = [...new Set([...wanted.map((w) => w.bin), ...runnersOf(agents)])].sort();
   const key = machineKey(m);
   const was = kept.get(key);
   let entry = was && Date.now() - was.at < KEPT_MS && bins.every((b) => was.bins.has(b)) ? was : undefined;
@@ -54,12 +65,32 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
   return foundIn(wanted, await entry.found);
 }
 
+/** Whether a command found at path (an absolute path on its machine) is asked about before its first start: its name
+ * is one other programs use too (GENERIC_NAMES), or it isn't in one of the agents' folders (AGENT_DIRS: found on PATH
+ * elsewhere, such as /usr/bin, where any program of that name could be) */
+export function askFirst(path: string): boolean {
+  const slash = path.lastIndexOf("/");
+  return GENERIC_NAMES.includes(path.slice(slash + 1)) || !AGENT_DIR_END.test(path.slice(0, Math.max(0, slash)));
+}
+
+/** The package runners (npx, uvx) the last search on m found, of those it looked for (an agent's that can start with
+ * one); undefined when none answered */
+export function runnersKept(m: Machine): Set<string> | undefined {
+  const last = answered.get(machineKey(m));
+  return last && new Set(RUNNERS.filter((r) => last.paths.has(r)));
+}
+
 /** What the last search on m found of agents, without searching (the answer may be older than 10 minutes), or
  * undefined when none searched for all their commands has answered yet */
 export function foundKept(m: Machine, agents: readonly RegistryAgent[]): Found[] | undefined {
   const wanted = commandsOf(agents);
   const last = answered.get(machineKey(m));
   return last && wanted.every((w) => last.bins.has(w.bin)) ? foundIn(wanted, last.paths) : undefined;
+}
+
+// The package runners agents can start with (their npx and uvx launches')
+function runnersOf(agents: readonly RegistryAgent[]): string[] {
+  return RUNNERS.filter((r) => agents.some((a) => !!a.distribution[r as "npx" | "uvx"]));
 }
 
 // Each of agents' own command, where it has one remote.py takes
