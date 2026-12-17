@@ -50,10 +50,12 @@ export const AGENT_DIRS: readonly string[] = Object.freeze([
 ]);
 
 // remote.py's AGENT_PATH, the same (a test keeps the two equal): first in a command's sh on a host or in a container,
-// so a command there is found as an agent's start finds it (a sign-in's terminal there): the PATH the login sets in
-// ~/.profile (read in a subshell, its output dropped), then AGENT_DIRS there, nvm's versions newest first
+// so a command there is found as an agent's start finds it (a sign-in's terminal there), with no SSH agent's socket and
+// no X display a shared connection may carry: the PATH the login sets in ~/.profile (read in a subshell, its output
+// dropped), then AGENT_DIRS there, nvm's versions newest first
 const NVM_VERSIONS = AGENT_DIRS[AGENT_DIRS.length - 1].split("/*/")[0];
 export const AGENT_PATH =
+  "unset SSH_AUTH_SOCK DISPLAY XAUTHORITY; " +
   'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); ' +
   '[ -n "$td_login" ] && PATH=$td_login; ' +
   "for td_dir in" + AGENT_DIRS.slice(0, -1).map((d) => ' "$HOME"/' + d).join("") + "; do " +

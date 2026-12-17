@@ -941,7 +941,11 @@ AGENT_MORE_PATH = ('for td_dir in' + "".join(' "$HOME"/' + d for d in AGENT_DIRS
                    "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do "
                    'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; '
                    'export PATH; ')
-AGENT_PATH = ('td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); '
+# What an agent's sh there (its start's, its sign-in's, a look-up's) drops first: an SSH agent's socket and an X
+# display a shared connection may carry (one a terminal opened, forwarding them, whatever this one asked)
+AGENT_UNSET = ("SSH_AUTH_SOCK", "DISPLAY", "XAUTHORITY")
+AGENT_CLEAN = "unset " + " ".join(AGENT_UNSET) + "; "
+AGENT_PATH = (AGENT_CLEAN + 'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); '
               '[ -n "$td_login" ] && PATH=$td_login; ' + AGENT_MORE_PATH)
 
 
@@ -979,23 +983,31 @@ def agent_which(ident, names):
     return {"found": found}
 
 
-def agent_login(names=()):
-    """AGENT_PATH, and with names (the variables an agent's sign-in methods
-    name: its own keys) those too, from the same one reading of ~/.profile
-    in a subshell: each as the login sets it there, exported; one it leaves
-    unset or empty stays as it was. A value is quoted for the eval by sh
-    itself (its ' as '\\'') and printed by its own printf: never on a
-    command line, here or there. A name that isn't one: ValueError."""
+def agent_names(names):
+    """names (an agent's keys, by name), each once, but those of AGENT_UNSET; a
+    name that isn't one, or more than AGENT_VARS_MAX: ValueError."""
     names = list(dict.fromkeys(names))
     odd = [n for n in names if not isinstance(n, str) or not AGENT_VAR.fullmatch(n)]
     if odd:
         raise ValueError(f"not a variable's name: {odd[0]!r}")
     if len(names) > AGENT_VARS_MAX:
         raise ValueError(f"more than {AGENT_VARS_MAX} variables")
+    return [n for n in names if n not in AGENT_UNSET]
+
+
+def agent_login(names=()):
+    """AGENT_PATH, and with names (the variables an agent's sign-in methods
+    name: its own keys) those too, from the same one reading of ~/.profile
+    in a subshell: each as the login sets it there, exported; one it leaves
+    unset or empty stays as it was. A value is quoted for the eval by sh
+    itself (its ' as '\\'') and printed by its own printf: never on a
+    command line, here or there. A name that isn't one: ValueError; one
+    of AGENT_UNSET's stays unset."""
+    names = agent_names(names)
     if not names:
         return AGENT_PATH
     read = ["PATH"] + [n for n in names if n != "PATH"]
-    return ('td_vars=$(. ~/.profile >/dev/null 2>&1 </dev/null; for td_n in ' + " ".join(read) + '; do '
+    return (AGENT_CLEAN + 'td_vars=$(. ~/.profile >/dev/null 2>&1 </dev/null; for td_n in ' + " ".join(read) + '; do '
             r'eval "td_v=\${$td_n-}"; [ -n "$td_v" ] || continue; td_q=; while :; do case $td_v in '
             r"""*"'"*) td_q=$td_q${td_v%%"'"*}"'\\''"; td_v=${td_v#*"'"};; *) td_q=$td_q$td_v; break;; esac; done; """
             r"""printf "%s='%s' " "$td_n" "$td_q"; done); [ -n "$td_vars" ] && eval "export $td_vars"; """

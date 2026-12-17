@@ -174,6 +174,21 @@ class AgentLineTests(AgentTests):
             remote.agent_line("lab", "gemini --acp", [f"K{n}" for n in range(remote.AGENT_VARS_MAX + 1)])
 
 
+    def test_what_a_shared_connection_carries_is_dropped(self):
+        # (an SSH agent's socket and an X display, which a connection another ssh opened, forwarding them, may carry:
+        # never an agent's there, its start's nor its sign-in's, nor a key's name that ~/.profile sets)
+        os.environ["FAKE_REMOTE_ENV"] = "SSH_AUTH_SOCK=/tmp/agent.sock DISPLAY=:0 XAUTHORITY=/tmp/xauth"
+        (self.fake_home / ".profile").write_text("export SSH_AUTH_SOCK=/tmp/profile.sock\n")
+        self.installed(self.fake_home, "bin", "printer").write_text(
+            '#!/bin/sh\nprintf "%s|%s|%s" "${SSH_AUTH_SOCK-unset}" "${DISPLAY-unset}" "${XAUTHORITY-unset}"\n')
+        argv = self.run_main("--agent-line", "lab", "bin/printer", "SSH_AUTH_SOCK")["argv"]
+        r = subprocess.run(argv, input="", capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, "unset|unset|unset"), r.stderr)
+        # (the sign-in terminal's command there: the core's AGENT_PATH, then the agent's)
+        r = subprocess.run(["ssh", "-T", "lab", remote.posix(remote.AGENT_PATH + "bin/printer")], input="",
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, "unset|unset|unset"), r.stderr)
+
 # An agent that ignores SIGTERM and its input's end, its pid first: only SIGKILL ends it
 STUBBORN = """import os, signal, sys, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
