@@ -12,7 +12,9 @@
 //   Remove…, which the core asks about first), the local ones found, where those are looked for, and the form to add one (its key a password field).
 // Everything it shows is the window's session's (agentsPage and agentServers, to the page that asked: core/src/agents/
 // agentsPage.ts), every button an ask the session checks again. It asks as it comes into view, once each time the
-// page is shown, and as a machine is picked or Refresh is pressed: never on a timer. While an act runs on a machine,
+// page is shown, and as a machine is picked or Refresh is pressed: never on a timer. The model servers ask as they
+// themselves come into view (their keys looked up, which may ask to unlock the keyring, their models asked for with
+// them), never as the page is scrolled past the agents. While an act runs on a machine,
 // its buttons are off; the list comes again once it's done. Text from the registry and the agents is drawn as text; a
 // command, a path and an address with their hidden characters as escapes; an icon only as an <img> of its SVG data URL.
 
@@ -78,7 +80,6 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
       seen.disconnect();
       asked.current = shown.at;
       load(picked.current);
-      post({ type: "agentServers", act: "load" });
     });
     seen.observe(el);
     return () => seen.disconnect();
@@ -149,7 +150,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
       ) : null}
       {more ? others.map(row) : null}
       {now ? <div class="setting-item-said agents-registry">{registryLine(now.registry)}</div> : null}
-      <ServersPart told={servers} post={post} fileBroken={fileBroken} />
+      <ServersPart shown={shown} told={servers} post={post} fileBroken={fileBroken} />
       {open ? <AgentDialog open={open} host={host} onClose={() => setOpen(null)} onAsk={(m) => ask(m, open.agent.id)} /> : null}
     </section>
   );
@@ -254,8 +255,25 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
 const commandText = (r: AgentRow) => r.own.join("\n");
 
 // The model servers: yours, the local ones found, where those are looked for, and the form to add or edit one
-function ServersPart({ told, post, fileBroken }: { told: ServersTold | null; post: (m: WebviewMessage) => void; fileBroken: boolean }) {
+function ServersPart({ shown, told, post, fileBroken }:
+  { shown: { at: number } | null; told: ServersTold | null; post: (m: WebviewMessage) => void; fileBroken: boolean }) {
   const [editing, setEditing] = useState<ServerRow | null>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const asked = useRef<number | null>(null);
+
+  // Asked as its own first row comes into view, once each time the page is shown
+  useEffect(() => {
+    const el = head.current;
+    if (!shown || !el || asked.current === shown.at) return undefined;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      asked.current = shown.at;
+      post({ type: "agentServers", act: "load" });
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [shown]);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
@@ -292,7 +310,7 @@ function ServersPart({ told, post, fileBroken }: { told: ServersTold | null; pos
   };
   return (
     <>
-      <div class="setting-item agents-servers" data-key="agents.servers">
+      <div ref={head} class="setting-item agents-servers" data-key="agents.servers">
         <div class="setting-item-title">
           <span class="setting-item-category">{AGENTS_SECTION}: </span>
           <span class="setting-item-label">{SERVERS_TITLE}</span>
