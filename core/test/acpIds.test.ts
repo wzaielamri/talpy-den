@@ -10,8 +10,9 @@ import { acpId, type AcpAgentId } from "../src/agents";
 import { CHAT_ID, chatIdOf, chatKeyOf, profileDirOf } from "../src/agents/acp/ids";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { ChatRecords, RECORDS_FILE, RECORDS_FILE_MAX, RECORDS_MAX, RECORDS_PER_AGENT, recordsPath, TITLE_MAX, type ChatRecord } from "../src/agents/acp/records";
+import { HOST_NAME } from "../src/agents/claudeCode/remoteHost";
 import { ACP_PROFILE_DIR, CHAT_ID as PAGE_CHAT_ID } from "../src/dashboardPages";
-import { chatIdKey } from "../src/shared/model";
+import { chatIdKey, hiddenIdOf } from "../src/shared/model";
 
 const GEMINI = acpId("gemini");
 const OPENCODE = acpId("opencode");
@@ -86,6 +87,12 @@ test("talpy_den.py's AGENT_CHAT is the dashboard pages' agent profile and chat i
   const bare = (r: RegExp) => (assert.equal(r.flags, ""), r.source.replace(/^\^/, "").replace(/\$$/, ""));
   assert.equal(m![1], `${bare(ACP_PROFILE_DIR)}\\|${bare(PAGE_CHAT_ID)}`);
   assert.equal(chatIdKey("acp:gemini", "g1"), "acp:gemini|g1");
+  // (its Hide on a host or in a container: its machine after an "@", as an SSH host's name is, HOST_NAME)
+  const hidden = /^AGENT_HIDDEN = re\.compile\(AGENT_CHAT\.pattern \+ r"\(\?:@(.*)\)\?"\)$/m.exec(py);
+  assert.ok(hidden, "talpy_den.py's AGENT_HIDDEN");
+  assert.equal(hidden![1].replace("{0,252}", "*"), bare(HOST_NAME));
+  assert.equal(hiddenIdOf("acp:gemini|g1", "podman:web@lab"), "acp:gemini|g1@podman:web@lab");
+  assert.equal(hiddenIdOf("acp:gemini|g1", ""), "acp:gemini|g1");
 });
 
 test("a chat's profile dir is its agent; its row key names the machine, the agent and the session", () => {

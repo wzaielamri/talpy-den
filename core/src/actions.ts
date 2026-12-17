@@ -57,6 +57,7 @@ import {
   hasTurn,
   HIDDEN_NOUNS,
   hiddenCount,
+  hiddenIdOf,
   type HiddenKind,
   keptChat,
   machineStatus,
@@ -629,9 +630,10 @@ export class Actions {
   async dismiss(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
     // (another coding agent's chat: by its profile and id (markIdOf), kept on this computer with its other marks, as
-    // the core lists its rows; never by its id alone, which would hide the Claude chat a claude-acp chat is)
+    // the core lists its rows, a host's or a container's with its machine (hiddenIdOf); never by its id alone, which
+    // would hide the Claude chat a claude-acp chat is)
     const answer = isAcp(chat.profileDir as AgentId)
-      ? await this.backend.action("jump.py", ["--dismiss", markIdOf(chat), ...this.settings.configDirArgs()])
+      ? await this.backend.action("jump.py", ["--dismiss", hiddenIdOf(markIdOf(chat), chat.host), ...this.settings.configDirArgs()])
       : chat.host
       ? await this.backend.action("remote.py", ["--dismiss", chat.host, chat.sessionId, ...this.keptArgs(chat)])
       : await this.backend.action("jump.py", ["--dismiss", chat.sessionId, ...this.keptArgs(chat), ...this.settings.configDirArgs()]);

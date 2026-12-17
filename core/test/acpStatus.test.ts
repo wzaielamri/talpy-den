@@ -282,6 +282,15 @@ test("an agent's chats starred or hidden here: by its profile and id, a host's b
   const there = acpGroups([], [{ ...record("r2"), machine: "lab" }], new Map(), "lab", NOW);
   assert.equal(agentMarksOn(there, "lab", status), 0);
   assert.deepEqual(there[0].recent.map((r) => [r.sessionId, !!r.starred]), [["r2", true]]);
+  // and its own Hide (its machine after "@"): one of the same id here isn't hidden there, nor one there here
+  const onLab = (sessionId: string) => chatOf({ agent: CLAUDE, machine: machineOf("lab"), sessionId, state: "waiting", asks: [askOf({ at: NOW - 9000 })] });
+  const labGroups = () => acpGroups([onLab("w1"), onLab("h1")], [], new Map(), "lab", NOW);
+  const labHidden = { agentHidden: { "acp:claude-acp|w1": hiddenAt, "acp:claude-acp|h1@lab": hiddenAt, "acp:claude-acp|w1@build-server": hiddenAt } };
+  const lab = labGroups();
+  assert.equal(agentMarksOn(lab, "lab", labHidden), 1);
+  assert.deepEqual(lab[0].sessions.map((s) => s.chatId), ["w1"]);
+  const mine = made();
+  assert.equal(agentMarksOn(mine, "", { agentHidden: { "acp:claude-acp|w1@lab": hiddenAt } }), 0, "here: not by a host's");
   // nothing listed: as made; a starred row shows its star
   const plain = made();
   assert.equal(agentMarksOn(plain, "", null), 0);

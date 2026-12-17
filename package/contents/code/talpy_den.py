@@ -13437,20 +13437,23 @@ def marked_chats(cache_root, moves=None):
 
 
 # Another coding agent's chat (its profile and id, "acp:<agent>|<chat id>", as the core keeps its marks: a claude-acp
-# chat has the id of the Claude chat it is, and each keeps its own)
+# chat has the id of the Claude chat it is, and each keeps its own); its Hide on an SSH host or in a container, with
+# its machine after an "@" (as remote.py names it, HOST_NAME: "lab", "podman:web@lab")
 AGENT_CHAT = re.compile(r"acp:[A-Za-z0-9._-]{1,80}\|[A-Za-z0-9_][A-Za-z0-9_-]{0,79}")  # (matched whole: fullmatch)
+AGENT_HIDDEN = re.compile(AGENT_CHAT.pattern + r"(?:@[A-Za-z0-9_.@][A-Za-z0-9_.@:-]{0,252})?")
 
 
 def agent_chat_marks(stars, dismissed):
     """Another coding agent's chats you starred or hid, kept here by their
-    profile and id (AGENT_CHAT) as a Claude chat's are by its id, of the
+    profile and id (AGENT_CHAT) as a Claude chat's are by its id (a Hide
+    on a host or in a container, with its machine: AGENT_HIDDEN), of the
     stars and hidden chats a check read (load_stars, load_dismissed): this
     computer's status lists them for the core, which lists those chats
     ("agentStars": [{"chat", "host"}], "agentHidden": {chat: when}), each
     only when there are some (none: the status as it was before agents)."""
     out = {}
     starred = [{"chat": i["id"], "host": i["host"]} for i in stars["chats"] if i["id"].startswith("acp:") and AGENT_CHAT.fullmatch(i["id"])]
-    hidden = {i: t for i, t in dismissed.items() if isinstance(i, str) and i.startswith("acp:") and AGENT_CHAT.fullmatch(i)
+    hidden = {i: t for i, t in dismissed.items() if isinstance(i, str) and i.startswith("acp:") and AGENT_HIDDEN.fullmatch(i)
               and isinstance(t, (int, float)) and not isinstance(t, bool)}
     if starred:
         out["agentStars"] = starred

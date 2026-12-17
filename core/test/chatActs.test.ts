@@ -271,8 +271,8 @@ test("an agent's chat and its Claude twin of one id: each its own colour, Notify
 
 // An agent's chat's Hide and star are kept on this computer and listed in its status (agentHidden, agentStars), whatever
 // the chat's host: this computer is checked after, as after its colour; a Claude chat's on a host, that host
-test("an agent's chat on a host: its Hide and star check this computer after; a Claude chat's, its host", async () => {
-  const { actions, deps } = realActions(stateOf([account("personal", 40)]));
+test("an agent's chat on a host: its Hide (by its machine too) and star check this computer after; a Claude chat's, its host", async () => {
+  const { actions, deps, helpers } = realActions(stateOf([account("personal", 40)]));
   const checked: string[] = [];
   Object.assign(deps.dash, { refresh: async () => void checked.push("here"), pollHost: async (host: string) => void checked.push(host) });
   const agentChat = { key: "acp|lab|acp:claude|c1", sessionId: "c1", chatId: "c1", profileDir: "acp:claude", name: "Fix it", host: "lab" } as ChatRef;
@@ -282,6 +282,10 @@ test("an agent's chat on a host: its Hide and star check this computer after; a 
     await actions.star("chats", markIdOf(chat), chat.host, true);
   }
   assert.deepEqual(checked, ["here", "here", "lab", "lab"]);
+  // (kept here with its machine after "@", so the same id elsewhere stays shown; a container's too)
+  await actions.dismiss({ ...agentChat, host: "podman:web@lab" });
+  assert.deepEqual(helpers.filter(([, args]) => args[0] === "--dismiss"),
+                   [["jump.py", ["--dismiss", "acp:claude|c1@lab"]], ["remote.py", ["--dismiss", "lab", "c1"]], ["jump.py", ["--dismiss", "acp:claude|c1@podman:web@lab"]]]);
 });
 
 // A row's key gone stale (the chat's row changed meanwhile): found by its id among its own kind's rows, so a claude-acp

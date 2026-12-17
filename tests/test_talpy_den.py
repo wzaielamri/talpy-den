@@ -2172,9 +2172,12 @@ class MarkTests(Fixture):
             cache = td.cache_dir(self.home)
             for chat, host in ((agent, ""), (agent, "box"), (self.ID, ""), ("acp:claude-acp|a/b", "")):
                 td.change_stars(cache, "chats", chat, host)
-            td.save_dismissed(cache, {agent: 1700000000000, self.ID: 1700000000000, "acp:x": 1700000000000})
+            # (a host's, a container's: by its machine after "@")
+            td.save_dismissed(cache, {agent: 1700000000000, self.ID: 1700000000000, "acp:x": 1700000000000, agent + "@box": 1700000000001,
+                                      agent + "@podman:web@box": 1700000000002, agent + "@": 1, agent + "@a/b": 1, agent + "@-x": 1})
             self.assertEqual(td.agent_chat_marks(td.load_stars(cache), td.load_dismissed(cache)),
-                             {"agentStars": [{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}], "agentHidden": {agent: 1700000000000}})
+                             {"agentStars": [{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}],
+                              "agentHidden": {agent: 1700000000000, agent + "@box": 1700000000001, agent + "@podman:web@box": 1700000000002}})
             # (none of another agent's: nothing listed, the status as it was)
             self.assertEqual(td.agent_chat_marks({"chats": [{"id": self.ID, "host": ""}], "plans": []}, {self.ID: 1700000000000}), {})
         for args, stars in (([], [{"chat": agent, "host": ""}, {"chat": agent, "host": "box"}]), (["--remote"], None)):

@@ -109,6 +109,11 @@ export function chatIdKey(profileDir: string | null | undefined, chatId: string)
 export function markIdOf(c: { chatId?: string | null; sessionId: string; profileDir?: string | null }): string {
   return chatIdKey(c.profileDir, c.chatId || c.sessionId);
 }
+// Another agent's chat's Hide, as this computer keeps it (dismissed.json, talpy_den.py AGENT_CHAT): its markIdOf, and on
+// an SSH host or in a container its machine after an "@" (the same id elsewhere stays shown)
+export function hiddenIdOf(markId: string, host: string | null | undefined): string {
+  return host ? `${markId}@${host}` : markId;
+}
 // A chat's key among the places it shows in (Talpy Chat's panes and their surfaces: the app's windows, their places and
 // state, its chat area's tiles and drafts, VS Code's editor tabs): "<host>|<chat id>" ("": this computer), another
 // agent's "<host>|<profile>|<chat id>" (chatIdKey)
