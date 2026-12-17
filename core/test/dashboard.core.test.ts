@@ -23,8 +23,8 @@ import { Notifier } from "../src/notify";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
-import { allGroups, holdAsk, holdSaid, petKeyOf } from "../src/shared/model";
-import type { Answers, HostState, QueuedTask, Session, Status } from "../src/shared/types";
+import { allGroups, checkAnswered, countStates, headlineText, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
+import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor } from "./support/fakePorts";
@@ -1110,6 +1110,21 @@ test("a host that isn't answering: its agents' chats show and count all the same
   } finally {
     dash.dispose();
   }
+});
+
+// The hero's headline waits for a check's answer: this computer's, or a host's Claude's; a host's other agents' chats
+// alone (its check still out, or failed) aren't one, as this computer's alone aren't
+test("the headline: a host's other agents' chats alone aren't a check's answer", () => {
+  const agentsThere: Group = { ...statusOf(NOW, [rowOf("g1", "idle", NOW)]).groups[0], agent: GEMINI };
+  const failing: HostState = { ...lab({ ...statusOf(NOW, []), groups: [agentsThere], agentsOnly: true }), ok: false, error: "Can't reach lab: Connection timed out" };
+  const groups = allGroups(null, [failing]);
+  assert.deepEqual(groups.map((g) => [g.host, g.agent]), [["lab", GEMINI]]);
+  assert.equal(hostAnswered(groups), false);
+  assert.equal(checkAnswered(null, groups), false);
+  assert.equal(headlineText({ status: null, errorText: "" }, countStates(groups), hostAnswered(groups)), "Looking for your chats…");
+  const answered = allGroups(null, [lab(statusOf(NOW, [rowOf("claude-2", "idle", NOW)]))]);
+  assert.equal(checkAnswered(null, answered), true);
+  assert.equal(headlineText({ status: null, errorText: "" }, countStates(answered), hostAnswered(answered)), "Your turn in 1 chat");
 });
 
 test("an agent's chat that begins to wait: it needs you, once; one notification with the agent's choices, answered through its host", async () => {

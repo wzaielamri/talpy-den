@@ -8,6 +8,7 @@ import {
   heroMood,
   heroWaiting,
   highUsageText,
+  hostAnswered,
   maxFiveHour,
   overallState,
   setClock,
@@ -133,7 +134,7 @@ export function App() {
   const waiting = heroWaiting(state.status, groups); // (a button once a check answered: the headline says so then)
   const hero: HeroInput = {
     mood: heroMood(state, overall, groups),
-    headline: headlineText(state, counts, groups.some((g) => !!g.host)),
+    headline: headlineText(state, counts, hostAnswered(groups)),
     counts,
     highUsageText: highUsageText(groups),
     contextFullText: contextFullText(groups, (key) => pets.petColor(key)),

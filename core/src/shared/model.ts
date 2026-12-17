@@ -736,9 +736,15 @@ export function hereChecked(status: Status | null | undefined): boolean {
   return !!status && !status.agentsOnly;
 }
 
-// A check answered: this computer's (hereChecked), or a host's with chats (groups: allGroups's, a host's marked)
+// A host's check answered, with chats (groups: allGroups's, a host's marked): Claude's (its other agents' are there
+// whatever its check said: still out, or failed)
+export function hostAnswered(groups: readonly Group[]): boolean {
+  return groups.some((g) => !!g.host && !isAcp(g.agent));
+}
+
+// A check answered: this computer's (hereChecked), or a host's (hostAnswered)
 export function checkAnswered(status: Status | null | undefined, groups: readonly Group[]): boolean {
-  return hereChecked(status) || groups.some((g) => !!g.host);
+  return hereChecked(status) || hostAnswered(groups);
 }
 
 // The hero's headline: the most important thing on the dashboard
