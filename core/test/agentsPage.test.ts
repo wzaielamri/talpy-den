@@ -161,6 +161,36 @@ test("a command found by a name other programs use too: it asks; Allow keeps you
   assert.equal(t.said, "OpenCode isn't installed on this computer.");
 });
 
+test("Allow… and Install command… on a host: the yes is for the command found there, told for that host, its buttons on again", async () => {
+  const labGoose = "/opt/tools/bin/goose";
+  const { hear, consent } = pageOf({ found: [{ agentId: "goose", bin: "goose", path: "/usr/bin/goose" }], labFound: [{ agentId: "goose", bin: "goose", path: labGoose }],
+                                     runners: ["npx"] });
+  let t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual([t.host, row(t, "goose").found, row(t, "goose").ask], ["lab", labGoose, true]);
+  const told = (await hear({ type: "agentsPage", act: "trust", host: "lab", agent: "goose" })) as AgentsTold[];
+  assert.deepEqual(told.map((x) => [x.host, x.busy]), [["lab", "goose"], ["lab", null]], "running, then done: for lab");
+  assert.deepEqual([consent.commandAllowed("goose", labGoose), consent.commandAllowed("goose", "/usr/bin/goose"), row(told[1], "goose").ask], [true, false, false]);
+  t = lastAgents(await hear({ type: "agentsPage", act: "allow", host: "lab", agent: "gemini" }));
+  assert.deepEqual([t.host, t.busy, row(t, "gemini").runner?.allowed, consent.allowed("gemini", "0.73.0", "npx", [])], ["lab", null, true, true]);
+});
+
+test("an ask the core doesn't take, or one made while another runs there, is answered: the page never waits on nothing", async () => {
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  const acp: Partial<AcpHost> = { signInWays: async () => (await held, { ok: true, ways: [] }), authState: () => ({ signedIn: null, label: null }) };
+  const { hear } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }], acp });
+  await hear({ type: "agentsPage", act: "load", host: null });
+  const refused = lastAgents(await hear({ type: "agentsPage", act: "command", host: null, agent: "gemini", argv: ["x".repeat(4097)] }));
+  assert.deepEqual([refused.host, refused.busy, refused.said], [null, null, "Talpy Den didn't take that request."]);
+  const signingIn = hear({ type: "agentsPage", act: "signIn", host: null, agent: "gemini" });
+  const meanwhile = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "cline" }));
+  assert.deepEqual([meanwhile.busy, row(meanwhile, "cline").added], ["gemini", false], "told the act that runs; nothing else done");
+  go();
+  assert.equal(lastAgents(await signingIn).busy, null);
+  const servers = lastServers(await hear({ type: "agentServers", act: "remove", id: "abc" }));
+  assert.equal(servers.said, "Talpy Den didn't take that request.");
+});
+
 test("your own command: one word per item, no shell; set on this computer alone, checked first, the setting's others kept", async () => {
   const { hear, fake } = pageOf();
   fake.values.set("agentCommands", { kimi: ["/opt/kimi/kimi", "acp"] });

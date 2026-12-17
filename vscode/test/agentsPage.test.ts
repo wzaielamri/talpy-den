@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, installButtons, installDialog, keptNote, machines, registryLine, serverLines, trustDialog,
+  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, registryLine, serverLines, trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -70,6 +70,16 @@ test("your own command, a word a line: the program first, never an option", () =
   assert.equal(commandWords("--acp\ngemini").problem, "The first line is the program, not an option.");
   assert.equal(commandWords("\ngemini").problem, "Put the program on the first line.");
   assert.deepEqual(commandWords("gemini\na b; rm -rf ~").argv, ["gemini", "a b; rm -rf ~"], "a word as it is: no shell");
+  assert.equal(commandWords(["gemini", ...Array(64).fill("x")].join("\n")).problem, "A command has 64 lines at most.");
+  assert.equal(commandWords(`gemini\n${"x".repeat(4097)}`).problem, "A line has 4096 characters at most.");
+  assert.equal(commandWords("gemini\na\0b").problem, "A line can't hold a NUL character.");
+});
+
+test("a dialog's button asks for the machine shown", () => {
+  const generic = { ...GOOSE, found: "/opt/tools/bin/goose", ask: true, ready: true };
+  assert.deepEqual(dialogAsk("trust", generic, "lab"), { type: "agentsPage", act: "trust", host: "lab", agent: "goose" });
+  assert.deepEqual(dialogAsk("install", GEMINI, "lab"), { type: "agentsPage", act: "allow", host: "lab", agent: "gemini" });
+  assert.deepEqual(dialogAsk("install", { ...GEMINI, runner: { ...GEMINI.runner!, allowed: true } }, null), { type: "agentsPage", act: "revoke", host: null, agent: "gemini" });
 });
 
 test("model servers: a key said as the keyring said it, never the key; models listed; entries written by hand kept", () => {

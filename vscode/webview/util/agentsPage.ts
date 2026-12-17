@@ -111,6 +111,13 @@ export function installDialog(r: AgentRow): InstallDialog | null {
   };
 }
 
+// What a dialog's button asks, for the machine shown (host): Install command…'s yes to the npx or uvx launch, or its
+// taking back (one for every machine, told for the one shown); Allow…'s yes to the command found there
+export function dialogAsk(kind: "install" | "trust", r: AgentRow, host: string | null): AgentsAsk {
+  return kind === "trust" ? { type: "agentsPage", act: "trust", host, agent: r.id }
+    : { type: "agentsPage", act: r.runner?.allowed ? "revoke" : "allow", host, agent: r.id };
+}
+
 // The Allow… dialog, for a command found that may be another program (a name other programs use too, or a folder
 // agents aren't installed in)
 export function trustDialog(r: AgentRow): { title: string; text: string; command: string; button: string } {
@@ -123,14 +130,18 @@ export function trustDialog(r: AgentRow): { title: string; text: string; command
 }
 
 // Your own command, as the Command… dialog's box has it: one word a line, the program first. The words (trailing empty
-// lines dropped), or why they aren't a command
+// lines dropped), or why they aren't a command (the core's own limits: agentsPage.ts argvOf)
+export const COMMAND_WORDS_MAX = 64;
+export const COMMAND_WORD_MAX = 4096;
 export function commandWords(text: string): { argv: string[]; problem: string } {
   const lines = text.replace(/\r/g, "").split("\n");
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   if (!lines.length) return { argv: [], problem: "" };
   if (!lines[0].trim()) return { argv: lines, problem: "Put the program on the first line." };
   if (lines[0].startsWith("-")) return { argv: lines, problem: "The first line is the program, not an option." };
-  if (lines.length > 64) return { argv: lines, problem: "A command has 64 words at most." };
+  if (lines.length > COMMAND_WORDS_MAX) return { argv: lines, problem: `A command has ${COMMAND_WORDS_MAX} lines at most.` };
+  if (lines.some((w) => w.length > COMMAND_WORD_MAX)) return { argv: lines, problem: `A line has ${COMMAND_WORD_MAX} characters at most.` };
+  if (lines.some((w) => w.includes("\0"))) return { argv: lines, problem: "A line can't hold a NUL character." };
   return { argv: lines, problem: "" };
 }
 export const COMMAND_NOTE = "The program and each of its arguments, one a line, run as they are, without a shell. Talpy Den starts the " +

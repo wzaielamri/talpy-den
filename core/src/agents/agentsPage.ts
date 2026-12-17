@@ -16,7 +16,8 @@
 //   (keyring.ts) and never leaves the core: the page is told "stored", or what the keyring said (NO_KEY_FOUND, never
 //   that none is stored). Entries of the setting that aren't servers (written by hand) are kept as they are.
 // Every message from the page is checked first (agentsAsk, serversAsk): ids, hosts, sizes, argv; one that isn't one
-// does nothing.
+// does nothing but say so (the page's buttons, off while it waits, come on again), as an act asked while another runs
+// on that machine is answered with the one running.
 
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../agents";
@@ -49,6 +50,7 @@ const SERVER_ID = /^[0-9a-f]{64}$/;
 const ICON = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/;
 const ICON_MAX = 64 * 1024;
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
+const REFUSED = "Talpy Den didn't take that request.";
 
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
@@ -151,27 +153,36 @@ export class AgentsPage {
 
   constructor(private readonly p: AgentsPagePorts) {}
 
-  /** A page's message for the section, answered to that page (tell); any other does nothing */
+  /** A page's message for the section, answered to that page (tell); one of the section's the core doesn't take is
+   * answered with REFUSED (for a machine shown); any other does nothing */
   async hear(m: unknown, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const a = agentsAsk(m);
     if (a) return this.agentsPage(a, tell);
     const s = serversAsk(m);
     if (s) return this.serversPage(s, tell);
+    const r = m && typeof m === "object" ? (m as Record<string, unknown>) : {};
+    if (r.type === "agentServers") return tell(this.serversTold(REFUSED));
+    const host = r.host === null ? null : typeof r.host === "string" ? r.host : undefined;
+    if (r.type === "agentsPage" && host !== undefined && (host === null || this.on().some((o) => o.host === host))) tell(this.agentsTold(host, REFUSED));
   }
 
   // ---------------------------------------------------------------- the agents
 
+  // The section's agents on host as it tells them, with what an act came to (said)
+  private agentsTold(host: string | null, said?: string): AgentsTold {
+    const machine = host ?? "";
+    const problem = this.problems.get(machine);
+    return {
+      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), listSet: settingsOf(this.p.host).agents() !== null,
+      checking: this.searching.has(machine),
+      busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
+      ...(said ? { said } : {}), ...(problem ? { problem } : {}),
+    };
+  }
+
   private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold) => void): Promise<void> {
     const machine = ask.host ?? "";
-    const answer = (said?: string): AgentsTold => {
-      const problem = this.problems.get(machine);
-      return {
-        type: "agentsPage", host: ask.host, on: this.on(), agents: this.rowsOn(machine), listSet: settingsOf(this.p.host).agents() !== null,
-        checking: this.searching.has(machine),
-        busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
-        ...(said ? { said } : {}), ...(problem ? { problem } : {}),
-      };
-    };
+    const answer = (said?: string) => this.agentsTold(ask.host, said);
     if (ask.host !== null && !this.on().some((o) => o.host === ask.host)) {
       return tell({ ...answer(), agents: [], checking: false, problem: `${hostLabel(ask.host)} isn't one of the hosts shown now.` });
     }
@@ -186,7 +197,7 @@ export class AgentsPage {
       return tell(answer());
     }
     const act = ask as Exclude<AgentsAsk, { act: "load" | "refresh" }>;
-    if (this.acting.has(machine)) return; // (one act at a time on a machine: the page's buttons are off meanwhile)
+    if (this.acting.has(machine)) return tell(answer()); // (one act at a time on a machine: told the one running)
     this.acting.set(machine, act.agent);
     let said = "";
     try {
@@ -369,18 +380,23 @@ export class AgentsPage {
 
   // ---------------------------------------------------------------- the model servers
 
-  private async serversPage(ask: ServersAsk, tell: (told: ServersTold) => void): Promise<void> {
-    const answer = (said?: string): ServersTold => ({
+  // The model servers as the section tells them, with what an edit came to (said)
+  private serversTold(said?: string): ServersTold {
+    return {
       type: "agentServers", servers: this.servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
       checking: !!this.reading, busy: this.editing, kept: this.kept, ...(said ? { said } : {}),
-    });
+    };
+  }
+
+  private async serversPage(ask: ServersAsk, tell: (told: ServersTold) => void): Promise<void> {
+    const answer = (said?: string) => this.serversTold(said);
     if (ask.act === "load" || ask.act === "refresh") {
       const reading = this.read();
       tell(answer());
       await reading;
       return tell(answer());
     }
-    if (this.editing) return;
+    if (this.editing) return tell(answer()); // (one edit at a time: told the one running)
     this.editing = true;
     let said = "";
     try {

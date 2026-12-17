@@ -20,7 +20,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, installDialog,
+  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, dialogAsk, installDialog,
   KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, OFFERED_TAG, ON_LABEL, REFRESH, registryLine, serverLines,
   SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog, WORKING,
 } from "../util/agentsPage";
@@ -150,7 +150,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
       {more ? others.map(row) : null}
       {now ? <div class="setting-item-said agents-registry">{registryLine(now.registry)}</div> : null}
       <ServersPart told={servers} post={post} fileBroken={fileBroken} />
-      {open ? <AgentDialog open={open} onClose={() => setOpen(null)} onAsk={(m) => ask(m, open.agent.id)} /> : null}
+      {open ? <AgentDialog open={open} host={host} onClose={() => setOpen(null)} onAsk={(m) => ask(m, open.agent.id)} /> : null}
     </section>
   );
 }
@@ -184,8 +184,9 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
 }
 
 // The section's dialog over the page, VS Code's modal look: its words, the command in a code box (its hidden
-// characters as escapes, its lines wrapped), its buttons; Escape or Cancel closes it, asking nothing
-function AgentDialog({ open, onClose, onAsk }: { open: NonNullable<Open>; onClose(): void; onAsk(m: WebviewMessage): void }) {
+// characters as escapes, its lines wrapped), its buttons, each asking for the machine shown (host); Escape or Cancel
+// closes it, asking nothing
+function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; host: string | null; onClose(): void; onAsk(m: WebviewMessage): void }) {
   const r = open.agent;
   const first = useRef<HTMLButtonElement | HTMLTextAreaElement | null>(null);
   const [text, setText] = useState(open.kind === "command" ? commandText(r) : "");
@@ -198,12 +199,12 @@ function AgentDialog({ open, onClose, onAsk }: { open: NonNullable<Open>; onClos
     const d = installDialog(r)!;
     title = d.title;
     body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
-    buttons = [{ label: d.button, primary: true, go: () => onAsk({ type: "agentsPage", act: d.allowed ? "revoke" : "allow", host: null, agent: r.id }) }];
+    buttons = [{ label: d.button, primary: true, go: () => onAsk(dialogAsk("install", r, host)) }];
   } else if (open.kind === "trust") {
     const d = trustDialog(r);
     title = d.title;
     body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
-    buttons = [{ label: d.button, primary: true, go: () => onAsk({ type: "agentsPage", act: "trust", host: null, agent: r.id }) }];
+    buttons = [{ label: d.button, primary: true, go: () => onAsk(dialogAsk("trust", r, host)) }];
   } else {
     title = `Command for ${r.name}`;
     body = (
