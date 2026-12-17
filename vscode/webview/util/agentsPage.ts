@@ -25,10 +25,10 @@ export const LOCAL_TITLE = "Local servers";
 export function agentsTitle(host: string | null): string {
   return host ? `Agents on ${hostLabel(host)}` : "Agents on this computer";
 }
-// (set: how talpyDen.agents is set, as the core tells it; added: how many agents New chat offers)
-export function agentsNote(set: AgentsTold["agentsSet"], added: number): string {
+// (set: how talpyDen.agents is set, as the core tells it; added: how many agents New chat offers, null till it's told)
+export function agentsNote(set: AgentsTold["agentsSet"], added: number | null): string {
   const what = "The coding agents New chat can start a chat with.";
-  if (!added) return `${what} No agents are added, so New chat offers only Claude.`;
+  if (added === 0) return `${what} No agents are added, so New chat offers only Claude.`;
   if (set === "only") return `${what} New chat offers only the agents added here, each on the machines where it can start.`;
   if (set === "changed") return `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`;
   return `${what} New chat offers the featured agents, each on the machines where it can start. Add another to offer it too.`;

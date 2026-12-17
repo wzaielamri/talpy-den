@@ -70,6 +70,8 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
   const now = told[host ?? ""];
   const on = machines(told, host);
   const rows = now?.agents ?? [];
+  // (talpyDen.agents is the same on every machine: its last word, while this one's is to come)
+  const offers = now ?? Object.values(told).at(-1);
   const busy = !!now?.busy || acting !== null;
   const load = (h: string | null, act: "load" | "refresh" = "load") => post({ type: "agentsPage", act, host: h });
 
@@ -130,7 +132,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
         <div class="setting-item-title">
           <span class="setting-item-label">{agentsTitle(host)}</span>
         </div>
-        <div class="setting-item-description" id="agents-on-description">{agentsNote(now?.agentsSet ?? "default", rows.filter((r) => r.added).length)}</div>
+        <div class="setting-item-description" id="agents-on-description">{agentsNote(offers?.agentsSet ?? "default", offers ? offers.agents.filter((r) => r.added).length : null)}</div>
         <div class="setting-item-value agents-on-value">
           {on.length > 1 ? (
             <select class="setting-select" value={host ?? ""} aria-label={ON_LABEL} aria-describedby="agents-on-description"
@@ -139,7 +141,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
             </select>
           ) : null}
           <button type="button" class="btn secondary setting-item-action" disabled={!!now?.checking || busy} onClick={() => load(host, "refresh")}>{REFRESH}</button>
-          {now && now.agentsSet !== "default" ? (
+          {offers && offers.agentsSet !== "default" ? (
             <button type="button" class="btn secondary setting-item-action" disabled={busy || fileBroken} title={RESET.tip}
               onClick={() => {
                 setActing(RESETTING);
