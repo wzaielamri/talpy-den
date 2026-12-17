@@ -237,8 +237,8 @@ test("an agent's keys go to remote.py by name, after its command; remote.py wait
 
 // Copilot CLI's chats VS Code started (vscode.metadata.json in its store there), opened while VS Code's agent host
 // runs there (an entry whose pid runs): asked first, as on this computer; when that can't be told there (no VS Code
-// entries at all, or the host doesn't answer): asked too
-test("a Copilot CLI chat on a host VS Code started: asked first while VS Code runs there, or when that can't be told", async () => {
+// entries at all): asked too; a host that doesn't answer: not opened, saying so (its agent couldn't start there)
+test("a Copilot CLI chat on a host VS Code started: asked first while VS Code runs there, or when that can't be told; a host that doesn't answer says so", async () => {
   const { h, s } = hostOn("");
   const store = join(s.home, ".copilot", "session-state");
   for (const id of ["vs-1", "vs-2"]) {
@@ -272,12 +272,13 @@ test("a Copilot CLI chat on a host VS Code started: asked first while VS Code ru
   assert.equal((await h.open(LAB, COPILOT, "vs-2", "/srv/app", launchOf(w), { ask: ask(false) })).ok, true);
   assert.equal(asked.length, 3);
   assert.ok(h.chat(chatKeyOf(LAB, COPILOT, "vs-2")));
-  // a host that doesn't answer: can't tell, asked so
+  // a host that doesn't answer: not asked, not opened, why said
   const { h: h2, s: s2 } = hostOn("unreachable");
-  assert.equal((await h2.open(LAB, COPILOT, "vs-9", "/srv/app", launchOf(w), { ask: ask(false) })).ok, false);
-  assert.deepEqual(asked.at(-1), VS_CODE_UNSURE);
-  assert.equal(asked.length, 4);
+  assert.deepEqual(await h2.open(LAB, COPILOT, "vs-9", "/srv/app", launchOf(w), { ask: ask(true) }),
+    { ok: false, message: "Can't reach lab: ssh: connect to host x port 22: Connection timed out", replayed: false });
+  assert.equal(asked.length, 3);
   assert.deepEqual(s2.calls().map(([host]) => host), ["lab"]);
+  assert.equal(h2.chat(chatKeyOf(LAB, COPILOT, "vs-9")), undefined);
 });
 
 test("the sign-in terminal's line on a host finds agents as a start there does: remote.py's AGENT_PATH, the same", () => {

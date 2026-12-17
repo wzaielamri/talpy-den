@@ -1217,11 +1217,16 @@ export class AcpHost implements Disposable {
   // The chat opened with its agent (started first, if it isn't running): loaded, else resumed. A new one that can't be
   // leaves the list; one that was there stops, saying why. A Copilot CLI chat VS Code started, while VS Code runs
   // (vscodeCopilot.ts; on a host or in a container, remote.py's look there, and one it can't tell there: VS_CODE_UNSURE):
-  // asked first (how.ask), before its agent starts; no, or no way to ask: not opened. Refused for a sign-in on a host or in a container: once more with its
-  // own keys there (keysLeftOut)
+  // asked first (how.ask), before its agent starts; no, or no way to ask: not opened. A host or container that couldn't
+  // be asked: not opened, with why (its agent couldn't start there either). Refused for a sign-in on a host or in a
+  // container: once more with its own keys there (keysLeftOut)
   private async reopen(chat: Chat, fresh: boolean, how: OpenHow, again = false): Promise<OpenResult> {
     const name = nameOf(chat.agent);
     const vsCode = !again && !chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI ? await this.vsCodeHas(chat) : false;
+    if (typeof vsCode === "string") {
+      if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false };
+      return this.notOpened(chat, fresh, vsCode);
+    }
     if (vsCode !== false) {
       const yes = !!how.ask && (await how.ask(vsCode === null ? VS_CODE_UNSURE : VS_CODE_QUESTION).catch(() => false)) === true;
       if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
@@ -1309,11 +1314,13 @@ export class AcpHost implements Disposable {
   // Whether VS Code has this Copilot CLI chat open (it started it, and its agent host runs): here, as vscodeCopilot.ts
   // reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
   // vscode.metadata.json is there and each agent host's pid runs). null: it can't be told there (VS Code started it,
-  // and no agent host of VS Code's says whether it runs; or the machine didn't answer)
-  private async vsCodeHas(chat: Chat): Promise<boolean | null> {
+  // and no agent host of VS Code's says whether it runs; or remote.py gave no answer); a string: why the machine
+  // couldn't be asked (it isn't answering, a container that's stopped), remote.py's words
+  private async vsCodeHas(chat: Chat): Promise<boolean | null | string> {
     if (chat.machine.kind === "here") return startedInOpenVsCode(chat.sessionId, this.deps.env);
     if (!sessionFolderOk(chat.sessionId)) return false;
     const r = objectOf(await this.deps.backendJson(["remote.py", "--copilot-vscode", chat.machine.ident, chat.sessionId], COPILOT_CHECK_MS).catch(() => null));
+    if (r?.ok === false && typeof r.message === "string" && r.message) return r.message; // (it couldn't be asked: why)
     return typeof r?.open === "boolean" ? r.open : null;
   }
 
