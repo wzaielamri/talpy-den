@@ -54,6 +54,7 @@
 
 ### Fixed
 
+- The Recap opens a chat it shows with no account, on this computer's own account; it didn't open before.
 - Talpy Chat's Alt+Y, Alt+A and Alt+N answer only the prompt shown when you press them, once: the next prompt the
   chat asks isn't answered by the same key press, and one Alt+Y on Claude's questions doesn't send the answers twice.
 - Programs Talpy Den starts by name never come from the working folder: with an empty or relative entry in PATH (a
