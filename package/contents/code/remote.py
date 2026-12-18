@@ -1014,7 +1014,8 @@ def agent_which(ident, names, ended=(), copy=None):
 
 
 # Your own OpenCode's version there (agent_version), asked as a model server's chat starts with it: its path (a file
-# found there), a file's stamp there (stat -c's time, size and inode), how long it may take, what's read of its answer
+# found there), a file's stamp there (stat -L -c's time, size and inode: of the program a link there points to), how
+# long it may take, what's read of its answer
 AGENT_FILE = re.compile(r"/[^\0\r\n]{0,4095}")
 AGENT_STAMP = re.compile(r"[0-9:]{1,80}")
 AGENT_VERSION_TIMEOUT = 5
@@ -1023,11 +1024,13 @@ AGENT_SAID_MAX = 200
 
 def version_script(path, stamp=None, copy=None):
     """agent_version's sh, on AGENT_PATH's PATH (as the agent's start's):
-    the file at path stamped (stat -c, where there's one that takes it; else
-    "") and said (AGENT_MARK stamp STAMP); unless that's stamp (AGENT_MARK
-    same: asked before as it is), a runnable file is asked `PATH --version`
-    in the home folder, with a project's OpenCode config off (as a model
-    server's agent runs it), its input closed, at most AGENT_VERSION_TIMEOUT s
+    the file at path stamped (stat -L -c, where there's one that takes it:
+    the program a link points to; else "") and said (AGENT_MARK stamp
+    STAMP); unless that's stamp (AGENT_MARK same: asked before as it is), a
+    runnable file is asked `PATH --version` in the home folder, with a
+    project's OpenCode config off (as a model server's agent runs it), with
+    colour off (NO_COLOR, FORCE_COLOR unset: a coloured line isn't a
+    version), its input closed, at most AGENT_VERSION_TIMEOUT s
     where `timeout` is there and takes it so (an older BusyBox's wants -t), and the first line it prints said (AGENT_MARK
     said LINE, at most AGENT_SAID_MAX characters). copy (NAME, VERSION): Talpy
     Den's copy of it there said too (which_script's). A path or a stamp that
@@ -1039,10 +1042,10 @@ def version_script(path, stamp=None, copy=None):
         copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] || p=; '
                   'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
     return (AGENT_PATH + 'td_p=' + shlex.quote(path) + '; td_s=; [ -f "$td_p" ] && [ -x "$td_p" ] && '
-            'td_s=$(stat -c %Y:%s:%i "$td_p" 2>/dev/null </dev/null); printf "%s stamp %s\\n" ' + AGENT_MARK + ' "$td_s"; '
+            'td_s=$(stat -L -c %Y:%s:%i "$td_p" 2>/dev/null </dev/null); printf "%s stamp %s\\n" ' + AGENT_MARK + ' "$td_s"; '
             'if [ -n "$td_s" ] && [ "$td_s" = ' + shlex.quote(stamp or "") + ' ]; then printf "%s same\\n" ' + AGENT_MARK + '; '
             'elif [ -f "$td_p" ] && [ -x "$td_p" ]; then td_to=; command -v timeout >/dev/null 2>&1 && timeout '
-            + str(AGENT_VERSION_TIMEOUT) + ' sh -c : </dev/null >/dev/null 2>&1 && td_to="timeout ' + str(AGENT_VERSION_TIMEOUT) + '"; td_v=$(cd 2>/dev/null; OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 '
+            + str(AGENT_VERSION_TIMEOUT) + ' sh -c : </dev/null >/dev/null 2>&1 && td_to="timeout ' + str(AGENT_VERSION_TIMEOUT) + '"; td_v=$(cd 2>/dev/null; unset FORCE_COLOR; NO_COLOR=1 OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_PROJECT_CONFIG=1 '
             '$td_to "$td_p" --version </dev/null 2>/dev/null | head -n 1 | cut -c 1-' + str(AGENT_SAID_MAX) + '); '
             'printf "%s said %s\\n" ' + AGENT_MARK + ' "$td_v"; fi' + copied)
 

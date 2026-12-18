@@ -1046,6 +1046,8 @@ class AgentVersionTests(AgentTests):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("#!/bin/sh\n"
                         f'echo "$PWD|${{OPENCODE_CONFIG_PROJECT_DISABLE-}}|${{OPENCODE_DISABLE_PROJECT_CONFIG-}}|$*" >> {shlex.quote(str(self.asked))}\n'
+                        # (as OpenCode's own: coloured where FORCE_COLOR says so, unless NO_COLOR)
+                        'if [ -n "${FORCE_COLOR-}" ] && [ -z "${NO_COLOR-}" ]; then printf \'\\033[1m\'; fi\n'
                         f"printf '%s' {shlex.quote(prints)}\n{then}")
         path.chmod(0o755)
         return path
@@ -1058,8 +1060,10 @@ class AgentVersionTests(AgentTests):
         return self.run_main("--agent-version", ident, str(path), *more, "--copy", "opencode", "2.5.1")
 
     def test_its_version_said(self):
-        own = self.own("opencode 2.5.1\n")
-        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode 2.5.1", "copy": None})
+        # (OpenCode 2.5.1's own words, colour off whatever the login's FORCE_COLOR says)
+        os.environ["FAKE_REMOTE_ENV"] = "FORCE_COLOR=1"
+        own = self.own("opencode v2.5.1\n")
+        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode v2.5.1", "copy": None})
         # (in the home folder, never a project's, with a project's OpenCode config off; asked nothing else)
         self.assertEqual(self.asked.read_text(), f"{self.fake_home}|1|1|--version\n")
         self.assertEqual([host for host, _command in self.calls()], ["lab"])  # (one sh there)
@@ -1077,6 +1081,25 @@ class AgentVersionTests(AgentTests):
         out = self.ask(own, "--stamp", stamp)
         self.assertEqual((out["said"], out["stamp"] != stamp, "same" in out), ("2.6.10", True, False))
         self.assertEqual(len(self.asked.read_text().splitlines()), 2)
+
+    def test_a_link_follows_its_program(self):
+        # (npm's, bun's and Homebrew's opencode is a link: the stamp is the program's behind it, so a program put in its
+        # place, the link as it was, is asked again)
+        program = self.fake_home / "lib/opencode-ai/bin/opencode"
+        program.parent.mkdir(parents=True)
+        program.write_text("#!/bin/sh\necho opencode v2.6.3\n")
+        program.chmod(0o755)
+        link = self.fake_home / self.OWN / "opencode"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(program)
+        first = self.ask(link)
+        self.assertEqual((first["said"], first["stamp"]), ("opencode v2.6.3", self.stamp(program)))
+        swapped = program.with_name("opencode.new")
+        swapped.write_text("#!/bin/sh\necho 1.1.1\n")
+        swapped.chmod(0o755)
+        swapped.replace(program)
+        again = self.ask(link, "--stamp", first["stamp"])
+        self.assertEqual((again.get("said"), "same" in again, again["stamp"] == self.stamp(program)), ("1.1.1", False, True))
 
     def test_odd_answers(self):
         # (nothing, a failure, more lines than one, a line too long, a carriage return or a mark of its own: the first
