@@ -1810,20 +1810,21 @@ export class Dashboard implements Disposable {
     const added = Object.keys(choices).some((id) => id !== "*" && choices[id]);
     const file = recordsPath(process.env);
     if (!host && !added && !this.acpRecords && !fs.existsSync(file)) return out;
-    const { agentMarksOn, addedAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
+    const { agentMarksOn, addedAgents, nameServerGroups } = require("./agents/acp/status") as typeof import("./agents/acp/status");
     const records = this.records(file);
     const chats = host?.chats() ?? [];
-    // (a model server's agent's groups named as this window's settings name its server now: from the start, before
-    // any New chat)
+    // (a model server's agent's groups named as this window's settings name its server now, from the start, before
+    // any New chat: on its own groups alone, so a window sharing the core that names it otherwise keeps its own; the
+    // core's names (a chat's window, a notification) filled from it where they have none yet)
     const server = (agent: string) => agent.startsWith("acp:server-");
-    if (records.all().some((r) => server(r.agent)) || chats.some((c) => server(c.agent))) {
-      (require("./agents/info") as typeof import("./agents/info")).nameServerAgents(this.settings.modelServers());
-    }
+    const servers = records.all().some((r) => server(r.agent)) || chats.some((c) => server(c.agent)) ? this.settings.modelServers() : null;
+    if (servers) (require("./agents/info") as typeof import("./agents/info")).nameServerAgents(servers, true);
     const enabled = addedAgents(choices);
     const recentMax = 2 * this.settings.recentChats(); // (a page more, as Claude's: the status's --recent)
     let hidden = 0;
     for (const m of machines) {
       const groups = this.acpGroupsOn(m, chats, records.all(), now, { enabled: m ? [] : enabled, recentMax });
+      if (servers) nameServerGroups(groups, servers);
       // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
       hidden += agentMarksOn(groups, m, this.status);
       if (groups.length) out.set(m, groups);

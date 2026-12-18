@@ -9,9 +9,20 @@ import { registryAgent } from "./acp/registry";
 const SERVER = "server-";
 const serverNames = new Map<string, string>();
 
-/** The model servers' names, for their agents' (each "<name> (OpenCode)") */
-export function nameServerAgents(servers: readonly { id: string; name: string }[]): void {
-  for (const s of servers) serverNames.set(s.id, s.name);
+/** The model servers' names, for their agents' (each "<name> (OpenCode)"); unknown: only those not named yet (a
+ * window's list as it draws: another window's names stay) */
+export function nameServerAgents(servers: readonly { id: string; name: string }[], unknown = false): void {
+  for (const s of servers) if (!unknown || !serverNames.has(s.id)) serverNames.set(s.id, s.name);
+}
+
+/** A model server's agent's name as servers (one window's list) name its server: "<name> (OpenCode)"; null for another
+ * agent, or a server they don't list */
+export function serverAgentNameIn(id: AgentId, servers: readonly { id: string; name: string }[]): string | null {
+  if (!isAcp(id)) return null;
+  const registryId = registryIdOf(id);
+  if (!registryId.startsWith(SERVER)) return null;
+  const s = servers.find((x) => x.id === registryId.slice(SERVER.length));
+  return s ? `${s.name} (OpenCode)` : null;
 }
 
 /** Claude Code: CLAUDE_CODE (icon null: the UI draws Talpy's). An ACP agent: the registry's name and icon, or its

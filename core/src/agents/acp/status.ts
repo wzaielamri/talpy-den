@@ -15,7 +15,7 @@ import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../ag
 import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls } from "../../shared/model";
 import { linkLine } from "../../shared/pane";
 import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
-import { agentInfo } from "../info";
+import { agentInfo, serverAgentNameIn } from "../info";
 import type { AcpAsk, AcpChatView } from "./host";
 import { chatIdOf, chatKeyOf, profileDirOf, toolKey } from "./ids";
 import { machineKey, machineOf } from "./machine";
@@ -275,6 +275,22 @@ export function agentMarksOn(groups: Group[], host: string, status: Pick<Status,
     g.sessions = shown;
   }
   return gone;
+}
+
+/** A window's own names on its model servers' agents' groups (servers: its talpyDen.modelServers), in place: each
+ * group's, its rows' and its recent chats' (agentInfo's names are the core's, which windows sharing it may name
+ * otherwise). Other groups, and a server it doesn't list, as they were */
+export function nameServerGroups(groups: Group[], servers: readonly { id: string; name: string }[]): void {
+  for (const g of groups) {
+    const name = g.agent ? serverAgentNameIn(g.agent, servers) : null;
+    if (!name) continue;
+    g.agentName = g.name = g.title = name;
+    for (const s of g.sessions) {
+      s.agentName = name;
+      s.profile = name;
+    }
+    for (const r of [...g.recent, ...(g.starred ?? [])]) r.profile = name;
+  }
 }
 
 // Featured agents first, in FEATURED's order, then by name

@@ -15,6 +15,7 @@ import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { HERE, machineKey, machineOf, type Machine } from "../src/agents/acp/machine";
 import { recordsPath } from "../src/agents/acp/records";
+import { agentInfo } from "../src/agents/info";
 import type { Launch } from "../src/agents/acp/registry";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { WorkerPool } from "../src/agents/claudeCode/worker";
@@ -1217,6 +1218,27 @@ test("a recorded chat with a model server's agent: its group named after the ser
     fake.set("agents", {});
     const group = dash.state().status!.groups.find((g) => g.agent === agent);
     assert.equal(group?.name, "Lab models (OpenCode)");
+    // (another window sharing the core, that names the server otherwise: each window's rows its own names, whichever
+    // drew last; the core's own (a chat's window, a notification) not changed by a window drawing)
+    const core = agentInfo(agent as AcpAgentId).name;
+    const two = setup();
+    const other = new Dashboard(two.fake, two.editor, {} as Backend, two.notifier);
+    (other as unknown as { status: Status }).status = statusOf(NOW, []);
+    try {
+      other.useAgents(() => undefined);
+      two.fake.set("modelServers", [{ name: "GPU box", url }]);
+      two.fake.set("agents", {});
+      const named = (d: Dashboard) => {
+        const g = d.state().status!.groups.find((x) => x.agent === agent)!;
+        return [g.name, g.agentName, g.title, ...g.recent.map((r) => r.profile)];
+      };
+      assert.deepEqual(named(other), ["GPU box (OpenCode)", "GPU box (OpenCode)", "GPU box (OpenCode)", "GPU box (OpenCode)"]);
+      assert.deepEqual(named(dash), ["Lab models (OpenCode)", "Lab models (OpenCode)", "Lab models (OpenCode)", "Lab models (OpenCode)"]);
+      assert.equal(named(other)[0], "GPU box (OpenCode)");
+      assert.equal(agentInfo(agent as AcpAgentId).name, core);
+    } finally {
+      other.dispose();
+    }
   } finally {
     fs.rmSync(file, { force: true });
     dash.dispose();
