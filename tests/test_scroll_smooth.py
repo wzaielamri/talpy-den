@@ -143,8 +143,10 @@ view.installEventFilter(frames)
 
 
 def snapshot(tag):
+    root.setProperty("asked", root.property("asked") + 1)   # (where its motion is going, worked out now: goingTo)
     return {"tag": tag, "at": len(root.property("ys").toVariant() if hasattr(root.property("ys"), "toVariant") else root.property("ys")),
-            "moving": root.property("idle") is False, "quiet": root.property("quiet"), "y": root.property("listY")}
+            "moving": root.property("idle") is False, "quiet": root.property("quiet"), "y": root.property("listY"),
+            "going": root.property("going")}
 
 
 def tick():
@@ -319,6 +321,12 @@ Item {
     property var boxes: []
     readonly property real inner: boxes.length ? boxes[0].contentItem.contentY : -1
     property QtObject wheel: %s
+    // (where its motion would end were its frames to stop now, whole px: wheel.mjs finish() on a copy of it, the list
+    // as it is; worked out each time `asked` changes)
+    property int asked: 0
+    property real going: NaN
+    onAskedChanged: going = wheel === null ? list.contentY
+                                           : Wheel.finish(JSON.parse(JSON.stringify(wheel.motion)), wheel.top(), wheel.bottom())
     onStartYChanged: list.contentY = startY
     onOnChanged: if (on) { ys = [list.contentY]; ts = [Date.now()] }
     PlasmaComponents3.ScrollView {
@@ -671,7 +679,6 @@ GONE = [RUNS[0],
         {"label": "spin, hidden", "events": [[i * 50, "none", 120, 0] for i in range(6) if i * 50 < 180]
                                             + [[180, "hide", 0, 0]] + [[i * 50, "none", 120, 0] for i in range(6) if i * 50 > 180]
                                             + [[800, "show", 0, 0]]},
-        {"label": "glide", "events": touchpad(125, 200, 300)},
         {"label": "glide, hidden", "events": touchpad(125, 200, 300) + [[360, "hide", 0, 0], [1000, "show", 0, 0]]},
         {"label": "notch, minimized", "events": [[0, "none", 120, 0], [40, "stall", 0, 0], [700, "resume", 0, 0]]}]
 
@@ -686,7 +693,11 @@ class AMotionItsWindowStopsDrawingTests(Retried, unittest.TestCase):
     def test_it_ends_where_it_was_going_and_nothing_stays_on(self):
         def check(runs):
             start = {r["label"]: r.get("start", 6000 + k) for k, r in enumerate(GONE)}
-            glide = start["glide"] - runs["glide"]["y"]   # (up: contentY goes down)
+            # (a glide's way is the pace it learnt from the fingers' moves, as their frames came: another run's, timed
+            # on its own, can learn another, so the glide hidden ends where its own motion was going as it was hidden)
+            hid = next(m for m in runs["glide, hidden"]["marks"] if m["tag"] == "hide")
+            self.assertTrue(hid["moving"] and hid["going"] < hid["y"], f"gliding up as it was hidden: {hid}")
+            glide = start["glide, hidden"] - hid["going"]
             for label, went, back in (("notch, hidden", 60, "show"), ("spin, hidden", 4 * 60, "show"),
                                       ("glide, hidden", glide, "show"), ("notch, minimized", 60, "resume")):
                 r = runs[label]
@@ -694,7 +705,7 @@ class AMotionItsWindowStopsDrawingTests(Retried, unittest.TestCase):
                 # (by the time it's shown again: ended where it was going, nothing on)
                 self.assertFalse(mark["moving"], f"{label}: {mark}")
                 self.assertTrue(mark["quiet"], f"{label}: {mark}")
-                self.assertLessEqual(abs(start[label] - mark["y"] - went), 2 if label.startswith("glide") else 0, f"{label}: {mark}")
+                self.assertEqual(start[label] - mark["y"], went, f"{label}: {mark}")
                 self.assertEqual(mark["y"], round(mark["y"]), label)
                 # (shown again: nothing moves)
                 after = r["ys"][mark["at"]:]
