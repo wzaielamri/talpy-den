@@ -1301,7 +1301,7 @@ class FindClaudeTests(unittest.TestCase):
 
     def test_absolute_folders_read_a_tilde_as_the_core_does(self):
         # (the same entries give what the core's absolutePath gives, searchPath.ts: path.join's plain path, a
-        # trailing slash kept)
+        # trailing slash kept; where none of an entry's folders is absolute, "" here and the core's FALLBACK_PATH there)
         cases = {"~/tools": "/h/tools", "~": "/h", "~/": "/h/", "~//tools": "/h/tools", "~///tools": "/h/tools",
                  "~/./tools": "/h/tools", "~/../etc": "/etc", "~/tools/": "/h/tools/", "~/tools//bin": "/h/tools/bin",
                  "~/a:~/b:~": "/h/a:/h/b:/h", "~nobody/x": "", "~+/x": "", "a/~/b": "", "/a/~/b": "/a/~/b",

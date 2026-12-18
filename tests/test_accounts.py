@@ -89,6 +89,7 @@ class Home(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, env)
         self.env.start()
         os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        os.environ.pop("TALPY_DEN_USER_PATH", None)   # (the runner's, if it has one: the PATH above is the one looked in)
         self.opened = []
         self.patches = [
             mock.patch.object(jump, "open_terminal", lambda cwd, cmd: self.opened.append((cwd, cmd)) or True),
