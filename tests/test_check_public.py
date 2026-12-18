@@ -28,30 +28,30 @@ def labels(line, notes=True):
 
 class PlanningLabelTests(unittest.TestCase):
     def test_a_decisions_number(self):
-        self.assertEqual(labels("# an override of its own (R48)"), ["R48"])  # check-public: ok
-        self.assertEqual(labels("on your own PATH (R51, R52), as you'd type it"), ["R51", "R52"])  # check-public: ok
-        self.assertEqual(labels("R51/R52: the one the core passes"), ["R51", "R52"])  # check-public: ok
-        self.assertEqual(labels("R100: a later one"), ["R100"])  # check-public: ok
+        self.assertEqual(labels("# a note (R10)"), ["R10"])  # check-public: ok
+        self.assertEqual(labels("a cup of tea (R10, R20), then a walk"), ["R10", "R20"])  # check-public: ok
+        self.assertEqual(labels("R10/R20: the blue one"), ["R10", "R20"])  # check-public: ok
+        self.assertEqual(labels("R200: later"), ["R200"])  # check-public: ok
         # (not one: a single digit, four, or a part of a word)
-        for line in ("R2 and R1234", "TR48 and R48x", "an R-48 cable", "x86 R8"):
+        for line in ("R2 and R1234", "TR10 and R10x", "an R-10 cable", "x86 R8"):
             self.assertEqual(labels(line), [], line)
 
     def test_a_checklists_part(self):
-        self.assertEqual(labels("its own (checklist area 2)"), ["checklist area"])  # check-public: ok
-        self.assertEqual(labels("Checklist area 9: verified"), ["Checklist area"])  # check-public: ok
+        self.assertEqual(labels("a quiet garden (checklist area 9)"), ["checklist area"])  # check-public: ok
+        self.assertEqual(labels("Checklist area 7: the shed"), ["Checklist area"])  # check-public: ok
         self.assertEqual(labels("a checklist, an area"), [])
 
     def test_encoded_text_isnt_words(self):
         # (a lockfile's integrity hash, a key's armored line: base64, where a label's letters come by chance)
         integrity = '"integrity": "sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q=="'
-        armored = "mQINBGd3x/Q12+R48/Ruling+abcdefghijklmnopqrstuvwxyz0123456789"  # check-public: ok
+        armored = "mQINBGd3x/Q12+R10/Ruling+abcdefghijklmnopqrstuvwxyz0123456789"  # check-public: ok
         self.assertEqual((labels(integrity), labels(armored)), ([], []))
         # (a short run of those characters is still words)
-        self.assertEqual(labels("see a/R48/b"), ["R48"])  # check-public: ok
+        self.assertEqual(labels("see a/R10/b"), ["R10"])  # check-public: ok
 
     def test_only_where_notes_are_read(self):
         # (the history and a built package's files keep what they hold)
-        self.assertEqual(labels("(R48, checklist area 2)", notes=False), [])  # check-public: ok
+        self.assertEqual(labels("(R10, checklist area 9)", notes=False), [])  # check-public: ok
 
 
 if __name__ == "__main__":
