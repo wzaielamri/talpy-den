@@ -1118,7 +1118,8 @@ export function usageLevel(pct: number): "high" | "medium" | "low" {
 // Characters that break a line, or reorder, hide or blank out text: control characters, the soft hyphen, the
 // combining grapheme joiner, the Arabic letter mark, the Mongolian vowel separator, zero widths and direction marks,
 // the line and paragraph separators, embeddings and overrides, word joiners and isolates, the Hangul fillers, the
-// byte order mark, tags. (One list for every check of an agent's or a command's text: showControls, auth.ts.)
+// byte order mark, tags. (One list for every check of an agent's or a command's text: showControls, auth.ts.) Global:
+// for replace and search only, never test or exec, whose lastIndex it would keep between calls
 export const UNSEEN_CHARS =
   /[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufeff\uffa0\u{e0000}-\u{e007f}]/gu;
 

@@ -86,7 +86,8 @@ export class AgentSignIns {
       }
       const restart = (): void => void acp.signIn(machine, id, a);
       restart();
-      if (!this.p.app()) this.whenClosed(terminal, restart); // (the app's desktop terminal's end isn't seen)
+      // (the app's desktop terminal's end isn't seen; a window gone as it opened waits for none)
+      if (!this.p.app() && !this.p.disposed()) this.whenClosed(terminal, restart);
       return { ok: true, message: "" };
     }
     const r = await acp.signIn(machine, id, a, a.kind === "agent" ? (l) => this.signInLink(name, l) : undefined);
@@ -102,7 +103,8 @@ export class AgentSignIns {
 
   // A link an agent asks to open as it signs in (its device code's page, the code in its message): shown (its
   // message's lines as lines, any other control character escaped, as the link's), opened with your Open. Whether it
-  // opened: not, once this window's session ended (dispose), whatever the window does with its prompt
+  // opened: not, once this window's session ended (dispose) or the sign-in did (l.over: done, timed out), whatever the
+  // window does with its prompt
   private async signInLink(name: string, l: SignInLink): Promise<boolean> {
     if (this.p.disposed()) return false;
     const open = "Open";
@@ -112,7 +114,8 @@ export class AgentSignIns {
     const ended = new Promise<undefined>((done) => (gone = () => done(undefined)));
     this.linksShown.add(gone);
     try {
-      const asked = await Promise.race([this.p.host.message("info", `${name} asks you to open a page to sign in.`, { modal: true, detail }, open), ended]);
+      const over = l.over?.then(() => undefined, () => undefined) ?? ended;
+      const asked = await Promise.race([this.p.host.message("info", `${name} asks you to open a page to sign in.`, { modal: true, detail }, open), ended, over]);
       return asked === open && !this.p.disposed() && (await this.p.host.openExternal(l.url));
     } finally {
       this.linksShown.delete(gone);

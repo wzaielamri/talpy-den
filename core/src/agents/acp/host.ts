@@ -231,7 +231,8 @@ type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolea
 /** A question for you before a chat opens, in the window that opens it (a modal message: go, or Cancel) */
 export interface SharedQuestion { text: string; detail: string; go: string }
 /** How a chat opens (open, and a send that opens it again): ask, the window's way to ask you first; with none, what
- * needs your answer doesn't open; client, the window's, which a message why it didn't is worded for (opencode.ts forClient) */
+ * needs your answer doesn't open; client, the window's, which a message why it didn't is worded for (opencode.ts
+ * forClient) */
 export interface OpenHow { ask?: (q: SharedQuestion) => Promise<boolean>; client?: ClientKind }
 
 interface Proc {
@@ -774,8 +775,8 @@ export class AcpHost implements Disposable {
       });
       try {
         if (!(await Promise.race([p.agent.request(acp.methods.agent.authenticate, params).then(() => true), late]))) {
-          // (a chat at work on it, or a start or list under way on it, keeps it: its lock goes, so a retry authenticates
-          // again there; else it ends)
+          // (a chat at work on it, or a start or list under way on it, keeps it: its lock goes, so a retry
+          // authenticates again there; else it ends)
           if (!this.atWorkOn(proc) && proc.users <= 1) this.endNow(proc);
           return { ok: false, message: `Signing in to ${name} timed out.` };
         }
@@ -1402,9 +1403,9 @@ export class AcpHost implements Disposable {
   // The chat opened with its agent (started first, if it isn't running): loaded, else resumed. A new one that can't be
   // leaves the list; one that was there stops, saying why. A Copilot CLI chat VS Code started, while VS Code runs
   // (vscodeCopilot.ts; on a host or in a container, remote.py's look there, and one it can't tell there:
-  // VS_CODE_UNSURE): asked first (how.ask), before its agent starts; no, or no way to ask: not opened. A host or container that couldn't
-  // be asked: not opened, with why (its agent couldn't start there either). Refused for a sign-in on a host or in a
-  // container: once more with its own keys there (keysLeftOut)
+  // VS_CODE_UNSURE): asked first (how.ask), before its agent starts; no, or no way to ask: not opened. A host or
+  // container that couldn't be asked: not opened, with why (its agent couldn't start there either). Refused for a
+  // sign-in on a host or in a container: once more with its own keys there (keysLeftOut)
   private async reopen(chat: Chat, fresh: boolean, how: OpenHow, again = false): Promise<OpenResult> {
     const name = nameOf(chat.agent);
     const vsCode = !again && !chat.bothWrite && registryIdOf(chat.agent) === COPILOT_CLI ? await this.vsCodeHas(chat) : false;
@@ -1515,7 +1516,8 @@ export class AcpHost implements Disposable {
   // reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
   // vscode.metadata.json is there and each agent host's pid runs). null: it can't be told there (VS Code started it,
   // and no agent host of VS Code's says whether it runs; or remote.py gave no answer: one that got there and said
-  // nothing in time); a string: why nothing gets there (ssh couldn't connect, a container that's stopped), remote.py's words
+  // nothing in time); a string: why nothing gets there (ssh couldn't connect, a container that's stopped), remote.py's
+  // words
   private async vsCodeHas(chat: Chat): Promise<boolean | null | string> {
     if (chat.machine.kind === "here") return startedInOpenVsCode(chat.sessionId, this.deps.env);
     if (!sessionFolderOk(chat.sessionId)) return false;
@@ -1693,7 +1695,7 @@ export class AcpHost implements Disposable {
     const message = cut(typeof request.message === "string" ? request.message : "", LINE_CHARS);
     const link = watch.link;
     return Promise.resolve()
-      .then(() => Promise.race([link({ message, url }), watch.over ?? false]))
+      .then(() => Promise.race([link({ message, url, ...(watch.over ? { over: watch.over } : {}) }), watch.over ?? false]))
       .then(
         (opened): acp.CreateElicitationResponse => ({ action: opened ? "accept" : "decline" }),
         (): acp.CreateElicitationResponse => ({ action: "decline" }),
@@ -1903,9 +1905,9 @@ function optionsOf(list: unknown): AcpAskOption[] {
 
 function listedOf(v: unknown): { sessionId: string; cwd: string; title: string | null; updatedAt: number | null } | null {
   const s = objectOf(v);
-  // (an id longer than one, or a path longer than a path, never names a chat Talpy Den can open; nor a folder that isn't
-  // a full path, or has characters that break a line, or reorder, hide or blank out text: the folder shown is what you
-  // go by to pick the chat)
+  // (an id longer than one, or a path longer than a path, never names a chat Talpy Den can open; nor a folder that
+  // isn't a full path, or has characters that break a line, or reorder, hide or blank out text: the folder shown is
+  // what you go by to pick the chat)
   if (!isId(s?.sessionId) || !s.sessionId || typeof s.cwd !== "string" || s.cwd.length > LINE_CHARS || !s.cwd.startsWith("/")
       || s.cwd.search(UNSEEN_CHARS) >= 0) return null;
   const at = typeof s.updatedAt === "string" ? Date.parse(s.updatedAt) : NaN;

@@ -14,7 +14,7 @@ import { after, test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
 import { Actions } from "../src/actions";
 import { acpId } from "../src/agents";
-import { authActions, type AuthAction } from "../src/agents/acp/auth";
+import { authActions, type AuthAction, type SignInLink } from "../src/agents/acp/auth";
 import { ID_CHARS } from "../src/agents/acp/chat";
 import { AcpHost, type HostDeps, type HostEvent } from "../src/agents/acp/host";
 import { AGENT_PATH, HERE, type Machine } from "../src/agents/acp/machine";
@@ -267,10 +267,11 @@ test("a link the agent asks to open as it signs in (no chat of its own): shown b
   const { h } = hostOf();
   const launch = launchOf(w);
   await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch });
-  const asked: unknown[] = [];
+  const asked: SignInLink[] = [];
   const s = await h.signIn(HERE, GEMINI, { kind: "agent", methodId: "oauth", label: "" }, async (l) => (asked.push(l), true));
   assert.deepEqual(s, { ok: true, message: "" });
-  assert.deepEqual(asked, [{ message: "Enter the code ABCD-1234", url }]);
+  assert.deepEqual(asked.map(({ message, url }) => ({ message, url })), [{ message: "Enter the code ABCD-1234", url }]);
+  assert.equal(await asked[0].over, false, "(its sign-in over: the prompt with it)");
   assert.deepEqual(recordOf(w.record).answered, [{ action: "accept" }]);
   assert.equal((await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch })).ok, true);
 
@@ -518,11 +519,11 @@ function actionsOf(o: { ways?: Record<string, AuthAction[]>; answer?: { ok: bool
   const backend = { codeDir: "/opt/talpy/code" } as unknown as Backend;
   const actions = new Actions(fake, terminals, new FakeEditor(), backend, dash, {} as AccountSwitch);
   const signIns: { machine: Machine; agent: string; a: AuthAction; link: boolean }[] = [];
-  let links: ((l: { message: string; url: string }) => Promise<boolean>) | undefined;
+  let links: ((l: SignInLink) => Promise<boolean>) | undefined;
   let made = 0;
   const acp = {
     signInActions: (m: Machine) => o.ways?.[m.kind === "here" ? "" : m.ident] ?? [],
-    signIn: async (machine: Machine, agent: string, a: AuthAction, link?: (l: { message: string; url: string }) => Promise<boolean>) => {
+    signIn: async (machine: Machine, agent: string, a: AuthAction, link?: (l: SignInLink) => Promise<boolean>) => {
       signIns.push({ machine, agent, a, link: !!link });
       links = link;
       return o.answer ?? { ok: true, message: "" };
@@ -594,6 +595,16 @@ test("a terminal's sign-in: one listener for the terminals' ends, let go of with
   assert.equal(listening, 0, "let go of with the window's session");
   t.terminals.close(t.terminals.handles[2]);
   assert.equal(t.signIns.length, 5, "(two each, the last one's end not waited for)");
+  // (the window gone as its terminal opened: none made then)
+  const late = actionsOf({ ways: { "": [TERMINAL] } });
+  late.fake.answer.message = () => "Run";
+  let lateListening = 0;
+  const lateReal = late.terminals.onDidClose;
+  Object.defineProperty(late.terminals, "onDidClose", { value: (cb: (h: unknown) => void) => (lateListening++, lateReal(cb as never)) });
+  const run = late.terminals.run.bind(late.terminals);
+  Object.defineProperty(late.terminals, "run", { value: async (...a: Parameters<typeof run>) => (late.actions.dispose(), run(...a)) });
+  await late.actions.agentSignIn(GEMINI, "tty");
+  assert.equal(lateListening, 0);
 
   const app = actionsOf({ ways: { "": [TERMINAL] }, client: "app" });
   app.fake.answer.message = () => "Run";
@@ -660,6 +671,18 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
   assert.equal(await t.link()!({ message: "Go to the page\r\nand enter \x1b[8mABCD", url: "https://example.com/\u202edevice" }), false, "not opened");
   assert.equal(t.fake.recorded.external.length, 1);
   assert.equal(t.fake.recorded.messages[1].options?.detail, "Go to the page\nand enter \\x1b[8mABCD\n\nOpens example.com\nhttps://example.com/\\u202edevice", "its lines as lines, other controls escaped");
+
+  // the sign-in ends (it timed out) while the link is shown: declined, and an Open after it opens nothing
+  let press!: (v: string | undefined) => void;
+  t.fake.message = (() => new Promise<string | undefined>((done) => (press = done))) as typeof t.fake.message;
+  let end!: () => void;
+  const stale = t.link()!({ message: "Enter the code", url: "https://example.com/late", over: new Promise<void>((done) => (end = done)) });
+  await sleep(10);
+  end();
+  assert.equal(await stale, false);
+  press("Open");
+  await sleep(10);
+  assert.equal(t.fake.recorded.external.length, 1);
 
   // the window's session ends while the link is shown: declined
   t.fake.message = (() => new Promise(() => undefined)) as typeof t.fake.message;

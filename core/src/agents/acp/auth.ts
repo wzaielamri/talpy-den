@@ -35,10 +35,12 @@ export interface AuthState {
   label: string | null;
 }
 
-// A link an agent asks to open as it signs in (an elicitation of no chat: its device code's page), its message with it
+// A link an agent asks to open as it signs in (an elicitation of no chat: its device code's page), its message with it;
+// over, once that sign-in ended (done, timed out): an Open after it opens nothing
 export interface SignInLink {
   message: string;
   url: string;
+  over?: Promise<unknown>;
 }
 
 export const UNKNOWN_AUTH: Readonly<AuthState> = Object.freeze({ signedIn: null, label: null });
