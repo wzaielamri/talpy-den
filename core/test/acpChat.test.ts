@@ -6,6 +6,7 @@ import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
+  ABOUT_CHARS,
   addNote,
   applyUpdate,
   COMMANDS_CHARS,
@@ -17,6 +18,7 @@ import {
   MAX_ENTRIES,
   MAX_LIST,
   MAX_TEXT,
+  NAME_CHARS,
   newChatState,
   OPTIONS_CHARS,
   STEP_DIFF_CHARS,
@@ -448,13 +450,14 @@ test("bounds: names, paths, kinds and lists are cut too", () => {
   );
   assert.equal(s.plan.length, MAX_LIST);
   assert.equal(s.plan[0].content.length, LINE_CHARS);
-  // (the commands' words together within COMMANDS_CHARS: as many whole ones as fit)
-  assert.equal(s.commands.length, Math.floor(COMMANDS_CHARS / (3 * LINE_CHARS)));
-  assert.deepEqual([s.commands[0].name.length, s.commands[0].description.length, s.commands[0].hint!.length], [LINE_CHARS, LINE_CHARS, LINE_CHARS]);
+  // (a name at NAME_CHARS, a description and a hint at ABOUT_CHARS; the commands' words together within COMMANDS_CHARS:
+  // as many whole ones as fit)
+  assert.equal(s.commands.length, Math.floor(COMMANDS_CHARS / (NAME_CHARS + 2 * ABOUT_CHARS)));
+  assert.deepEqual([s.commands[0].name.length, s.commands[0].description.length, s.commands[0].hint!.length], [NAME_CHARS, ABOUT_CHARS, ABOUT_CHARS]);
   const o = s.config[0];
-  // (the options' words together within OPTIONS_CHARS: as many choices as fit after the option's own)
-  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [LINE_CHARS, KIND_CHARS, Math.floor((OPTIONS_CHARS - 5 - LINE_CHARS - KIND_CHARS) / (2 * LINE_CHARS + 3))]);
-  assert.deepEqual([o.options![0].value, o.options![0].name.length, o.options![0].description!.length], ["m0", LINE_CHARS, LINE_CHARS]);
+  // (the options' words together within OPTIONS_CHARS: here every choice fits)
+  assert.deepEqual([o.name.length, o.category!.length, o.options!.length], [NAME_CHARS, KIND_CHARS, MAX_LIST]);
+  assert.deepEqual([o.options![0].value, o.options![0].name.length, o.options![0].description!.length], ["m0", NAME_CHARS, ABOUT_CHARS]);
   const t = s.tools.get("t")!;
   assert.equal(t.kind.length, KIND_CHARS);
   assert.equal(t.locations.length, MAX_LIST);
@@ -513,25 +516,57 @@ test("config options of the wrong shape are left out: an id, a value or a choice
   assert.deepEqual([configOptionsOf(undefined), configOptionsOf(null), configOptionsOf({ id: "x" })], [[], [], []]);
 });
 
+// An agent's words for its settings, their choices and its / commands are drawn on the chat's bar and in the / list as
+// a row's are: hidden characters written as escapes (a right-to-left override can't reorder the bar), spaces run
+// together, a name cut at 60 characters and a description or hint at 200; ids and values as they came (they go back to
+// the agent)
+test("an agent's setting names, choices and / commands are cleaned as a row's words; ids and values kept as they came", () => {
+  const rlo = "\u202e";
+  const options = configOptionsOf([
+    { type: "select", id: `model${rlo}`, name: `Mo${rlo}del  name`, currentValue: `big${rlo}`,
+      options: [{ value: `big${rlo}`, name: `Big${rlo}`.padEnd(300, "g"), description: "d".repeat(500) }] },
+    { type: "boolean", id: "web", name: "W".repeat(4000), currentValue: true },
+    { type: "boolean", id: "blank", name: "\u200b", currentValue: false },
+  ]);
+  assert.deepEqual(options[0], {
+    id: `model${rlo}`, name: "Mo\\u202edel name", type: "select", value: `big${rlo}`,
+    options: [{ value: `big${rlo}`, name: `Big\\u202e${"g".repeat(50)}…`, description: `${"d".repeat(199)}…` }],
+  });
+  assert.equal(options[1].name, `${"W".repeat(59)}…`);
+  assert.equal(options[2].name, "\\u200b", "a name of nothing to see: its escapes");
+  const s = apply(fresh(), { sessionUpdate: "available_commands_update", availableCommands: [
+    { name: `re${rlo}view`, description: `Reviews${rlo}`.padEnd(400, "."), input: { hint: "h".repeat(300) } },
+    { name: "c".repeat(100), description: "" },
+  ] });
+  assert.deepEqual(s.commands, [
+    { name: "re\\u202eview", description: `Reviews\\u202e${".".repeat(186)}…`, hint: `${"h".repeat(199)}…` },
+    { name: `${"c".repeat(59)}…`, description: "" },
+  ]);
+});
+
 // The config options are sent again with every change of them, and the commands with the chat: each list's words are
 // bounded together, past MAX_LIST's count. A select over the budget keeps its value's choice, so its value still reads
 test("bounds: the config options within OPTIONS_CHARS together, a select keeping its value's choice; the commands within COMMANDS_CHARS", () => {
   const name = "n".repeat(1000);
+  const long = (i: number) => String(i).padEnd(1000, "v"); // (an id or a value: kept whole, so it counts in full)
   const many = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+  const filler = (n: number) => many(n, (i) => ({ type: "select", id: long(i), name, currentValue: long(i), options: [{ value: long(i), name }] }));
   const options = configOptionsOf([
-    { type: "select", id: "model", name: "Model", currentValue: "m199", options: many(200, (i) => ({ value: `m${i}`, name, description: name })) },
-    ...many(150, (i) => ({ type: "select", id: `o${i}`, name, currentValue: "a", options: [{ value: "a", name }] })),
+    ...filler(115),
+    { type: "select", id: "model", name: "Model", currentValue: long(199), options: many(200, (i) => ({ value: long(i), name, description: name })) },
   ]);
   const size = (o: ReturnType<typeof configOptionsOf>[number]) =>
     o.id.length + o.name.length + (o.category?.length ?? 0) + (o.options ?? []).reduce((n, c) => n + c.value.length + c.name.length + (c.description?.length ?? 0), 0);
-  const model = options[0];
-  assert.equal(model.options!.at(-1)!.value, "m199", "its value's choice kept");
-  assert.ok(model.options!.length < 200 && options.length === 1, "no room left for more");
+  const model = options.at(-1)!;
+  assert.equal(model.id, "model");
+  assert.ok(model.options!.some((c) => c.value === long(199)), "its value's choice kept");
+  assert.ok(model.options!.length > 1 && model.options!.length < 200, "others while they fit");
   assert.ok(options.reduce((n, o) => n + size(o), 0) <= OPTIONS_CHARS);
-  const fewer = configOptionsOf(many(150, (i) => ({ type: "select", id: `o${i}`, name, currentValue: "a", options: [{ value: "a", name }] })));
+  const fewer = configOptionsOf(filler(150));
   assert.ok(fewer.length < 150 && fewer.reduce((n, o) => n + size(o), 0) <= OPTIONS_CHARS);
-  const s = apply(fresh(), { sessionUpdate: "available_commands_update", availableCommands: many(150, (i) => ({ name: `c${i}`, description: name })) as acp.AvailableCommand[] });
-  assert.ok(s.commands.length < 150 && s.commands.reduce((n, c) => n + c.name.length + c.description.length, 0) <= COMMANDS_CHARS);
+  const s = apply(fresh(), { sessionUpdate: "available_commands_update",
+    availableCommands: many(MAX_LIST, (i) => ({ name: `c${i}${name}`, description: name, input: { hint: name } })) as acp.AvailableCommand[] });
+  assert.ok(s.commands.length < MAX_LIST && s.commands.reduce((n, c) => n + c.name.length + c.description.length + (c.hint?.length ?? 0), 0) <= COMMANDS_CHARS);
 });
 
 test("bounds: a step's changes keep to STEP_DIFF_CHARS together; past it, only their paths", () => {

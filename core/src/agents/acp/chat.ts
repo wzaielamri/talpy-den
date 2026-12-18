@@ -25,7 +25,8 @@
 //   session_message, session_message_chunk, compaction_summary_chunk), leave the state as it was.
 
 import type * as acp from "@agentclientprotocol/sdk";
-import type { ChatConfigOption } from "../../shared/pane";
+import { shortLine, showControls } from "../../shared/model";
+import { type ChatConfigOption, OPTION_NAME_CHARS } from "../../shared/pane";
 
 export type { ChatConfigOption };
 
@@ -98,6 +99,10 @@ export const STEP_DIFF_CHARS = 4 * MAX_TEXT; // of all of a step's changes' side
 // is left out, with what it names (an id goes back to the agent as it came: a cut one would name nothing)
 export const ID_CHARS = 1024;
 export const OPTIONS_CHARS = 4 * MAX_TEXT; // of the config options' ids, values, names and descriptions together
+// Of a setting's, a choice's or a / command's name, and of a description or a hint, drawn on the chat's bar and in the /
+// list as a row's words are (shownLine)
+export const NAME_CHARS = OPTION_NAME_CHARS;
+export const ABOUT_CHARS = 200;
 export const COMMANDS_CHARS = MAX_TEXT; // of the commands' names, descriptions and hints together
 const INPUT_FIELD = 4096; // of a field of a raw input whose JSON doesn't fit in MAX_TEXT
 const EARLIER_ID = "acp-earlier";
@@ -218,8 +223,8 @@ export function addNote(s: AcpChatState, text: string, error: boolean, now: numb
  * and set_config_option, which the SDK doesn't check) as the chat keeps them, read defensively. An option is kept
  * only when its id is one (a string, ID_CHARS at most) and its value fits its type: a boolean's a boolean; a select's
  * value, and each of its choices' values, strings (one of them another type: not kept), a choice whose value is longer
- * than an id left out. A select's groups are flattened to their choices; names and descriptions cut; ids and values
- * as they came (they go back to the agent). All of them together within OPTIONS_CHARS: an option is kept, with its
+ * than an id left out. A select's groups are flattened to their choices; names and descriptions as a row's words
+ * (shownLine: NAME_CHARS, ABOUT_CHARS); ids and values as they came (they go back to the agent). All of them together within OPTIONS_CHARS: an option is kept, with its
  * value's choice, while it fits (past it, none more), and a select's other choices while they do */
 export function configOptionsOf(list: unknown): ChatConfigOption[] {
   const out: ChatConfigOption[] = [];
@@ -227,7 +232,7 @@ export function configOptionsOf(list: unknown): ChatConfigOption[] {
   for (const item of Array.isArray(list) ? list.slice(0, MAX_LIST) : []) {
     const o = objectOf(item);
     if (!o || !isId(o.id) || typeof o.name !== "string") continue;
-    const name = cut(o.name, LINE_CHARS);
+    const name = shownLine(o.name, NAME_CHARS) || shownLine(o.id, NAME_CHARS);
     const category = typeof o.category === "string" && o.category ? cut(o.category, KIND_CHARS) : "";
     const size = o.id.length + name.length + category.length;
     if (size > left) break;
@@ -245,8 +250,9 @@ export function configOptionsOf(list: unknown): ChatConfigOption[] {
       }).slice(0, MAX_LIST);
       if (!choices.every((c: unknown) => typeof objectOf(c)?.value === "string")) continue;
       const all = (choices as Record<string, any>[]).filter((c) => isId(c.value)).map((c) => {
-        const choice = { value: c.value as string, name: cut(typeof c.name === "string" ? c.name : c.value, LINE_CHARS) };
-        return typeof c.description === "string" && c.description ? { ...choice, description: cut(c.description, LINE_CHARS) } : choice;
+        const choice = { value: c.value as string, name: (typeof c.name === "string" && shownLine(c.name, NAME_CHARS)) || shownLine(c.value, NAME_CHARS) };
+        const description = typeof c.description === "string" ? shownLine(c.description, ABOUT_CHARS) : "";
+        return description ? { ...choice, description } : choice;
       });
       // (its value's choice first: with the option's own words, it must fit; then the others, while they do)
       const own = all.find((c) => c.value === value);
@@ -271,14 +277,14 @@ function choiceChars(c: { value: string; name: string; description?: string }): 
   return c.value.length + c.name.length + (c.description?.length ?? 0);
 }
 
-// The agent's / commands as the chat keeps them: names, descriptions and hints cut, MAX_LIST of them, together within
-// COMMANDS_CHARS (past it, no more)
+// The agent's / commands as the chat keeps them: names, descriptions and hints as a row's words (shownLine: NAME_CHARS,
+// ABOUT_CHARS), MAX_LIST of them, together within COMMANDS_CHARS (past it, no more)
 function commandsOf(list: readonly acp.AvailableCommand[]): AcpChatState["commands"] {
   const out: AcpChatState["commands"] = [];
   let left = COMMANDS_CHARS;
   for (const c of list.slice(0, MAX_LIST)) {
-    const command = { name: cut(c.name, LINE_CHARS), description: cut(c.description, LINE_CHARS) };
-    const hint = c.input?.hint ? cut(c.input.hint, LINE_CHARS) : "";
+    const command = { name: shownLine(c.name, NAME_CHARS), description: shownLine(c.description, ABOUT_CHARS) };
+    const hint = c.input?.hint ? shownLine(c.input.hint, ABOUT_CHARS) : "";
     const kept = hint ? { ...command, hint } : command;
     const size = command.name.length + command.description.length + hint.length;
     if (size > left) break;
@@ -286,6 +292,13 @@ function commandsOf(list: readonly acp.AvailableCommand[]): AcpChatState["comman
     out.push(kept);
   }
   return out;
+}
+
+/** An agent's name or description as one line of a row (status.ts rowText's): its hidden characters written as escapes
+ * (showControls: a right-to-left override can't reorder what's drawn after it), spaces run together, cut at max with
+ * "…"; anything but a string: "" */
+function shownLine(text: unknown, max: number): string {
+  return typeof text === "string" ? shortLine(showControls(text), max) : "";
 }
 
 /** Whether v is an id of the agent's Talpy Den takes: a string of at most ID_CHARS */

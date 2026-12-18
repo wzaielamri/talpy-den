@@ -3,7 +3,7 @@
 // waits for a permission, and its review (what it changed, Undo, Commit,
 // Mark reviewed). Shared by the extension and the tab's page.
 
-import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel, showControls } from "./model";
+import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel, shortLine, showControls } from "./model";
 import { answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
          type Review, type Session, type SessionState, type Status } from "./types";
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
@@ -1984,6 +1984,15 @@ export function agentStopOf(chat: Pick<PaneChat, "state" | "atWork"> | null | un
 export function agentStopTitle(name: string, waiting = false): string {
   return waiting ? `Stop ${name}'s turn: what it asks is cancelled, and the chat takes your next message.`
     : `Stop what ${name} is doing now: the chat stays and takes your next message.`;
+}
+
+// Of another agent's setting's, choice's or / command's name as its chat shows it (agents/acp/chat.ts cleans them so)
+export const OPTION_NAME_CHARS = 60;
+
+// A setting's value its choices don't name, shown as a choice's name is: its hidden characters as escapes, one line of
+// OPTION_NAME_CHARS at most (the value itself goes back to the agent as it came)
+export function optionValueText(value: string): string {
+  return shortLine(showControls(value), OPTION_NAME_CHARS);
 }
 
 // Another agent's chat settings as its pickers: a list for each "select" with choices, model first, then mode, then

@@ -27,7 +27,7 @@ import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
-import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, picksAnswered, picksSaid,
+import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, optionValueText, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
@@ -758,7 +758,7 @@ function AgentOptions({ options, who, picked, onPick }: {
         return (
           <select key={o.id} class="pane-option" aria-label={o.name} title={`${o.name}\n${who}'s own setting, for this chat`} value={value}
             onChange={(e) => onPick(o, (e.currentTarget as HTMLSelectElement).value)}>
-            {choices.some((c) => c.value === value) ? null : <option value={value}>{value}</option>}
+            {choices.some((c) => c.value === value) ? null : <option value={value}>{optionValueText(value)}</option>}
             {choices.map((c) => <option key={c.value} value={c.value} title={c.description || undefined}>{c.name}</option>)}
           </select>
         );
