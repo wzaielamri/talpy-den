@@ -379,6 +379,71 @@ test("one that SIGTERM doesn't end is killed as the core exits (process.exit, or
   }
 });
 
+// The fake started by a sh that waits for it: the agent is a child of the process started (npx, OpenCode's own server)
+function wrapped(w: Written): ProcessSpec {
+  return { machine: HERE, agentId: "fake", argv: ["/bin/sh", "-c", '"$0" "$1"; exit $?', process.execPath, FAKE], env: { FAKE_ACP_SCENARIO: w.file } };
+}
+
+test("an agent here leads a process group of its own: its end reaches what it started too (SIGTERM, then SIGKILL after KILL_AFTER_MS), and so does the core's exit", async () => {
+  const w = scenario({ ignoreTerm: true, turns: [[]] });
+  const p = await start(wrapped(w), handlers(), deps([]));
+  const fake = recordOf(w.record).pid;
+  assert.notEqual(fake, (p as any).child.pid, "a child of the sh started");
+  const exit = exitOf(p);
+  const t0 = Date.now();
+  p.dispose();
+  assert.equal(await exit, "ended");
+  while (alive(fake) && Date.now() - t0 < KILL_AFTER_MS + 2000) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(alive(fake), false, "the sh's child ended too");
+  assert.ok(Date.now() - t0 >= KILL_AFTER_MS - 50, "SIGKILL after KILL_AFTER_MS: it ignores SIGTERM");
+  await allEnded(1000);
+  // (the core's exit: the whole group)
+  for (const how of ["exit", "throw"]) {
+    const v = scenario({ ignoreTerm: true, turns: [[]] });
+    const core = spawn(process.execPath, [join(__dirname, "core-exits.js"), FAKE, v.file, how, "wrapped"], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    core.stdout.on("data", (d) => (out += d));
+    await once(core, "exit");
+    assert.equal(out, "started\n", how);
+    const pid = recordOf(v.record).pid;
+    const t1 = Date.now();
+    while (alive(pid) && Date.now() - t1 < 1000) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(alive(pid), false, `${how}: the sh's child still runs ${Date.now() - t1} ms after the core exited`);
+  }
+});
+
+test("what an agent here started in the background ends with it", async () => {
+  const w = scenario({ turns: [[]] });
+  const marker = join(root, `sleep-${made}`);
+  const p = await start({ ...wrapped(w), argv: ["/bin/sh", "-c", 'sleep 600 & echo $! >"$2"; "$0" "$1"; exit $?', process.execPath, FAKE, marker] }, handlers(), deps([]));
+  const sleeper = Number(readFileSync(marker, "utf8"));
+  assert.ok(alive(sleeper));
+  const exit = exitOf(p);
+  p.dispose();
+  await exit;
+  const t0 = Date.now();
+  while (alive(sleeper) && Date.now() - t0 < 2000) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(alive(sleeper), false);
+});
+
+test("an agent on a host or in a container is its ssh or engine alone: what that started beside it (a shared connection's master) is never signaled with it", async () => {
+  const bin = join(root, "bin-master");
+  mkdirSync(bin, { recursive: true });
+  const w = scenario({ turns: [[]] });
+  const marker = join(root, `master-${made}`);
+  const ssh = join(bin, "ssh");
+  writeFileSync(ssh, `#!/bin/sh\nsleep 600 & echo $! >${shellQuote(marker)}\nFAKE_ACP_SCENARIO=${shellQuote(w.file)} exec ${shellQuote(process.execPath)} ${shellQuote(FAKE)}\n`);
+  chmodSync(ssh, 0o755);
+  const p = await start({ machine: machineOf("lab"), agentId: "fake", argv: ["some-agent"], env: {} }, handlers(), deps([], undefined, async () => ({ argv: [ssh, "lab"] })));
+  const master = Number(readFileSync(marker, "utf8"));
+  const exit = exitOf(p);
+  p.dispose();
+  assert.equal(await exit, "ended");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(alive(master), "left as it was");
+  process.kill(master, "SIGKILL");
+});
+
 test("allEnded: done once the agents it was told of have ended, or after its time", async () => {
   for (const p of processes.splice(0)) p.dispose(); // (other tests' agents, left running)
   await allEnded(KILL_AFTER_MS + 1000);

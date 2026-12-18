@@ -116,13 +116,22 @@ const PROFILE_VARS_MAX = 16;
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** What a line has besides argv and its overrides: profileVars, an agent's own keys there by name (a host's and a
- * container's: remote.py's --agent-line reads them from ~/.profile there, never on a command line); secretEnv, keys of
- * Talpy Den's own (a model server's), for this computer's agents alone */
+ * container's: remote.py's --agent-line reads them from ~/.profile there, never on a command line); secretEnv, a key
+ * of Talpy Den's own (a model server's): here in the agent's environment, there on the line's input; config, a file
+ * the agent reads there (OpenCode's config for a model server: the line writes it in ~/.cache/talpy-den, from its
+ * input; here its caller writes it) */
 export interface LineMore {
   profileVars?: readonly string[];
   secretEnv?: Readonly<Record<string, string>>;
   ended?: readonly string[]; // (the tokens of processes there to end first: left.ts LeftThere's)
+  config?: { name: string; text: string };
 }
+
+// A key's variable remote.py --stdin-env takes (its AGENT_STDIN_ENV), and a config file's name in ~/.cache/talpy-den
+// (its AGENT_CONFIG_PATH's)
+const KEY_NAME = /^[A-Z_][A-Z0-9_]*$/;
+const CONFIG_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const NOT_FOR_STDIN: readonly string[] = ["SSH_AUTH_SOCK", "DISPLAY", "XAUTHORITY"]; // (remote.py's AGENT_UNSET)
 
 /** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command
  * named by its path with its folder first on PATH). Here: argv itself, in this process's env (sessionEnv) with the
@@ -130,16 +139,18 @@ export interface LineMore {
  * nvm is found). On a host or in a container the overrides go into the command there (`env K=V …`, remote.py's
  * --agent-line runs it on the PATH an agent is found on there, with profileVars from the login there), which is in
  * ssh's (or the engine's) argv here and sh's there, so in `ps` on both: they're for settings that aren't secret
- * (OLLAMA_HOST). A secret, such as a model server's key, never goes this way: a line there with secretEnv is refused
- * (until a key can go on the agent's stdin). A line there has a token (remote.py's: its record there), and ends the
- * processes of more.ended there before its agent starts. */
+ * (OLLAMA_HOST). A secret, such as a model server's key, never goes this way: a line there with secretEnv (one key at
+ * most) names its variable (--stdin-env), and input is what goes on the line's input first: the key's line, then the
+ * config's (more.config: --config-file, its text one line of base64), which remote.py's sh reads before anything else
+ * does, the key set in the agent's environment alone. A line there has a token (remote.py's: its record there), and
+ * ends the processes of more.ended there before its agent starts. */
 export async function runLine(
   m: Machine,
   argv: string[],
   env: Record<string, string>,
   deps: MachineDeps,
   more: LineMore = {},
-): Promise<{ file: string; args: string[]; env: NodeJS.ProcessEnv; token?: string }> {
+): Promise<{ file: string; args: string[]; env: NodeJS.ProcessEnv; token?: string; input?: string }> {
   if (!argv.length) throw new Error("No command to run.");
   if (m.kind === "here") {
     const dir = nodeDir(argv);
@@ -149,11 +160,16 @@ export async function runLine(
     const all: NodeJS.ProcessEnv = { ...sessionEnv(deps.env), ...(PATH ? { PATH } : {}), ...env, ...more.secretEnv };
     return { file: argv[0], args: argv.slice(1), env: { ...all, PATH: absolutePath(all.PATH, all.HOME) } };
   }
-  if (Object.keys(more.secretEnv ?? {}).length) throw new Error(`Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)}.`);
+  const secret = Object.entries(more.secretEnv ?? {});
+  const cant = `Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)}.`;
+  if (secret.length > 1 || secret.some(([k, v]) => !KEY_NAME.test(k) || NOT_FOR_STDIN.includes(k) || /[\0\r\n]/.test(v))) throw new Error(cant);
+  if (more.config && !CONFIG_NAME.test(more.config.name)) throw new Error(`Talpy Den can't pass the agent its settings on ${hostLabel(m.ident)}.`);
   const vars = [...new Set(more.profileVars ?? [])].filter((n) => VAR_NAME.test(n)).slice(0, PROFILE_VARS_MAX);
   const ended = [...new Set(more.ended ?? [])].filter((t) => TOKEN.test(t)).slice(-ENDED_MAX);
+  const input = [...secret.map(([, v]) => v), ...(more.config ? [Buffer.from(more.config.text, "utf8").toString("base64")] : [])];
   const r = (await deps.backendJson(
-    ["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars, ...(ended.length ? ["--end", ...ended] : [])],
+    ["remote.py", "--agent-line", m.ident, commandLine(argv, env), ...vars, ...(ended.length ? ["--end", ...ended] : []),
+     ...(secret.length ? ["--stdin-env", secret[0][0]] : []), ...(more.config ? ["--config-file", `~/.cache/talpy-den/${more.config.name}`] : [])],
     AGENT_LINE_MS,
   )) as Answer;
   const line: unknown = r?.argv;
@@ -161,7 +177,10 @@ export async function runLine(
     throw new Error(answerError(r, m.ident));
   }
   const token = typeof r?.token === "string" && TOKEN.test(r.token) ? r.token : undefined;
-  return { file: line[0], args: line.slice(1), env: { ...sessionEnv(deps.env), PATH: absolutePath(deps.env.PATH, deps.env.HOME) }, ...(token ? { token } : {}) };
+  const out = { file: line[0], args: line.slice(1), env: { ...sessionEnv(deps.env), PATH: absolutePath(deps.env.PATH, deps.env.HOME) }, ...(token ? { token } : {}) };
+  // (the key: not enumerable, so a line logged or inspected whole never shows it)
+  if (input.length) Object.defineProperty(out, "input", { value: input.map((l) => l + "\n").join(""), enumerable: false });
+  return out as typeof out & { input?: string };
 }
 
 // What an agent's process gets of env (the session's, as the core has it): all of it, as any program you run does (an

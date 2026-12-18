@@ -4,7 +4,7 @@
 // saying so, and the next message starts the agent there again and loads the chat before it goes (one that went
 // without a word left the agent running there: that line ends it first, a core restarted between too, as the file
 // every core shares says so); a line there that can't start says why, one that keeps no record there is logged; an
-// agent's own keys come from the login's ~/.profile there, by name; a key of Talpy Den's never goes there; a Copilot
+// agent's own keys come from the login's ~/.profile there, by name; a key of Talpy Den's goes on the line's input alone; a Copilot
 // CLI chat VS Code may have open there is asked about first; and a sign-in terminal there finds the agent as a start
 // does.
 
@@ -532,22 +532,22 @@ test("an agent's own keys on a host come from the login's ~/.profile there, by n
   assert.deepEqual(await h2.signIn(LAB, GEMINI, ways[0]), { ok: true, message: "Set GEMINI_API_KEY in ~/.profile on lab, then start a chat again." });
 });
 
-test("a key of Talpy Den's never goes to an agent on a host or in a container; here it's in the agent's environment, never its command", async () => {
-  const asked: unknown[] = [];
+test("a key of Talpy Den's goes to an agent on a host or in a container on its line's input alone, never remote.py's argv; here it's in the agent's environment, never its command", async () => {
+  const asked: string[][] = [];
   const d: MachineDeps = { env: { PATH: "/usr/bin", HOME: root }, backendJson: async (argv) => (asked.push(argv), { argv: ["ssh", "lab", "x"] }) };
-  for (const m of [LAB, machineOf("docker:web"), machineOf("podman:box@lab")])
-    await assert.rejects(runLine(m, ["gemini", "--acp"], {}, d, { secretEnv: { MODEL_KEY: "sk-secret" } }), (e: Error) => {
-      assert.match(e.message, /^Talpy Den can't pass a key to an agent on (lab|web|box on lab)\.$/);
-      assert.ok(!e.message.includes("sk-secret"));
-      return true;
-    });
-  assert.deepEqual(asked, [], "remote.py never asked");
+  for (const m of [LAB, machineOf("docker:web"), machineOf("podman:box@lab")]) {
+    const line = await runLine(m, ["gemini", "--acp"], {}, d, { secretEnv: { MODEL_KEY: "sk-secret" } });
+    assert.equal(line.input, "sk-secret\n");
+    assert.deepEqual(asked.at(-1)!.slice(-2), ["--stdin-env", "MODEL_KEY"]);
+  }
+  assert.ok(!JSON.stringify(asked).includes("sk-secret"));
   const here = await runLine({ kind: "here" }, ["gemini", "--acp"], { OLLAMA_HOST: "http://127.0.0.1:11434" }, d, { secretEnv: { MODEL_KEY: "sk-secret" } });
   assert.equal(here.env.MODEL_KEY, "sk-secret");
   assert.deepEqual([here.file, here.args], ["gemini", ["--acp"]]);
   // (no key: as before)
-  await runLine(LAB, ["gemini", "--acp"], {}, d, { secretEnv: {} });
-  assert.equal(asked.length, 1);
+  const none = await runLine(LAB, ["gemini", "--acp"], {}, d, { secretEnv: {} });
+  assert.equal(none.input, undefined);
+  assert.deepEqual(asked.at(-1), ["remote.py", "--agent-line", "lab", "gemini --acp"]);
 });
 
 test("an agent's keys go to remote.py by name, after its command; remote.py waits AGENT_LINE_MS", async () => {

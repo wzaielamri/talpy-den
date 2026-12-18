@@ -15,6 +15,14 @@
 //   (deps.signal): "ended".
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind. One
 //   still running as the core exits gets SIGKILL then (leftAtExit.ts), the timer gone with the core.
+// - Here it leads a process group of its own (spawned detached: a package runner's npx, or OpenCode, runs the agent as
+//   a child of its own), and each of those signals goes to the whole group; what it left in its group as it exited
+//   gets SIGTERM then, and SIGKILL KILL_AFTER_MS on. On a host or in a container it's the local ssh or engine's
+//   process alone: the line there ends what runs there (remote.py's watcher), and an ssh's shared connection, which
+//   it may have started, is never ended with it.
+// - A key of Talpy Den's (a model server's: secretEnv) is in its environment here; on a host or in a container it
+//   goes on the line's input, before anything else, with a config file for it (spec.config), and the line there sets
+//   it in the agent's environment alone (machine.ts runLine).
 // - On a host or in a container its line has a token (left.ts LeftThere, a folder every core shares): written before
 //   it starts; one whose end there wasn't seen (its ssh, or engine, exited 255 or by a signal: the connection went,
 //   maybe without a word, or it was ended here) is lost, and the next start there, this core's or another's, ends it
@@ -35,7 +43,7 @@ import { basename, delimiter, isAbsolute, join } from "node:path";
 import { Readable, Transform, Writable, type TransformCallback } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Disposable } from "../../events";
-import { killAtExit } from "../../platform/linux/leftAtExit";
+import { killAtExit, type AtExit } from "../../platform/linux/leftAtExit";
 import { underPdeathsig } from "../../platform/linux/pdeathsig";
 import { onPath } from "../../platform/linux/searchPath";
 import { BUILD } from "../../protocol/version";
@@ -59,7 +67,8 @@ export interface ProcessSpec {
   env: Record<string, string>;
   firstRun?: boolean; // (a package runner's first launch: it may download the agent first)
   profileVars?: readonly string[]; // (on a host or in a container: its own keys, by name, from ~/.profile there)
-  secretEnv?: Readonly<Record<string, string>>; // (keys of Talpy Den's own: this computer's agents alone)
+  secretEnv?: Readonly<Record<string, string>>; // (a key of Talpy Den's own: here its environment's, there the line's input's)
+  config?: { name: string; text: string }; // (on a host or in a container: a file the agent reads, the line writes there)
 }
 
 export const INIT_TIMEOUT_MS = 20000,
@@ -147,7 +156,7 @@ export class AcpProcess implements Disposable {
     const ended = there !== null ? deps.left?.of(there) ?? [] : [];
     let line: Awaited<ReturnType<typeof runLine>>;
     try {
-      line = await runLine(spec.machine, spec.argv, spec.env, deps, { profileVars: spec.profileVars, secretEnv: spec.secretEnv, ended });
+      line = await runLine(spec.machine, spec.argv, spec.env, deps, { profileVars: spec.profileVars, secretEnv: spec.secretEnv, ended, ...(spec.config ? { config: spec.config } : {}) });
     } catch (error) {
       throw failed("lost", error instanceof Error ? error.message : String(error));
     }
@@ -165,11 +174,13 @@ export class AcpProcess implements Disposable {
   }
 
   private readonly child: ChildProcess;
+  private readonly group: boolean; // (it leads a process group of its own: here)
+  private atExit: AtExit = { release: () => undefined };
   private spawnError?: string; // (why it couldn't start, when it couldn't: a message)
 
   private constructor(
     readonly spec: ProcessSpec,
-    line: { file: string; args: string[]; env: NodeJS.ProcessEnv; token?: string },
+    line: { file: string; args: string[]; env: NodeJS.ProcessEnv; token?: string; input?: string },
     handlers: ClientHandlers,
     private readonly log: (m: string) => void,
     private readonly who: string,
@@ -179,10 +190,12 @@ export class AcpProcess implements Disposable {
     const there = spec.machine.kind === "remote" && left && line.token ? { ident: spec.machine.ident, token: line.token } : null;
     if (there) left!.begin(there.ident, there.token); // (before it starts: a core that crashes still leaves it written)
     const [file, ...args] = underPdeathsig([line.file, ...line.args], line.env.PATH ?? "");
-    const child = (this.child = spawn(file, args, { cwd: workingFolder(line.env), env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: false }));
-    killAtExit(child); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
+    const group = (this.group = spec.machine.kind === "here");
+    const child = (this.child = spawn(file, args, { cwd: workingFolder(line.env), env: line.env, stdio: ["pipe", "pipe", "pipe"], detached: group }));
+    this.atExit = killAtExit(child, group); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
+    if (line.input) child.stdin!.write(line.input); // (the line's own, before any message: a key and a config there)
     // It couldn't start (no status, and "close" follows: cantRun said it could, but it went meanwhile), or a signal
     // couldn't be sent
     child.on("error", (error: NodeJS.ErrnoException) => {
@@ -197,6 +210,7 @@ export class AcpProcess implements Disposable {
       child.on("exit", (code, signal) => {
         this.status = { code, signal };
         clearTimeout(this.killer);
+        if (group) this.endGroup();
         // (its end there not seen: the next start there ends it first; else it ended there)
         if (there) {
           if (code === null || code === 255) left!.lost(there.ident, there.token);
@@ -208,7 +222,8 @@ export class AcpProcess implements Disposable {
       child.on("close", () => {
         if (there && !this.status) left!.done(there.ident, there.token); // (it never started: no exit)
         clearTimeout(this.grace);
-        clearTimeout(this.killer);
+        if (!group) clearTimeout(this.killer); // (a group's: till what it left ended)
+        if (!this.status) this.atExit.release();
         if (!this.filter.writableEnded && !this.filter.destroyed) this.filter.end();
         done();
       });
@@ -362,13 +377,48 @@ export class AcpProcess implements Disposable {
     return code === 0 ? "ended" : ssh && code === 255 ? "lost" : "crashed";
   }
 
-  // Requests in flight reject; stdin closed, SIGTERM, SIGKILL after KILL_AFTER_MS (nothing, once it's gone)
+  // Requests in flight reject; stdin closed, SIGTERM, SIGKILL after KILL_AFTER_MS (nothing, once it's gone), to its
+  // whole group here
   private stop(): void {
     this.connection.close(new Error("The agent ended."));
     if (this.status || this.child.pid === undefined || this.killer) return;
     this.child.stdin!.end();
-    this.child.kill("SIGTERM");
-    this.killer = setTimeout(() => this.child.kill("SIGKILL"), KILL_AFTER_MS);
+    this.signal("SIGTERM");
+    this.killer = setTimeout(() => this.signal("SIGKILL"), KILL_AFTER_MS);
+  }
+
+  private signal(signal: NodeJS.Signals): void {
+    if (!this.group) {
+      this.child.kill(signal);
+      return;
+    }
+    try {
+      process.kill(-this.child.pid!, signal);
+    } catch {
+      // (none of the group runs any more)
+    }
+  }
+
+  // It exited, leading its group: what it left there gets SIGTERM, then SIGKILL KILL_AFTER_MS on; the group no longer
+  // kept for the core's exit once none of it runs (a group id is never given to another process while one of the
+  // group runs)
+  private endGroup(): void {
+    if (!groupRuns(this.child.pid!)) return this.atExit.release();
+    this.signal("SIGTERM");
+    this.killer = setTimeout(() => {
+      this.signal("SIGKILL");
+      this.atExit.release();
+    }, KILL_AFTER_MS);
+  }
+}
+
+// Whether any process of the group pgid runs
+function groupRuns(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
