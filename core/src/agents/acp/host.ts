@@ -59,7 +59,7 @@ import { askFirst } from "./find";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
-import { LEFT_FILE, LeftThere } from "./left";
+import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
@@ -1185,7 +1185,7 @@ export class AcpHost implements Disposable {
   }
 
   private left(): LeftThere {
-    return (this.leftFile ??= new LeftThere(join(this.deps.stateDir, LEFT_FILE), this.deps.log));
+    return (this.leftFile ??= new LeftThere(join(this.deps.stateDir, LEFT_DIR), this.deps.log));
   }
 
   // (env: a new chat's overrides; one in the list keeps its own)

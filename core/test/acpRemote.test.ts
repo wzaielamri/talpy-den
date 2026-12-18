@@ -10,14 +10,15 @@
 
 import * as assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, VS_CODE_UNSURE, type SharedQuestion } from "../src/agents/acp/host";
-import { ENTRIES_PER_MACHINE, KEPT_DAYS, LEFT_FILE, LeftThere, linesOf, ownerHere, startOf } from "../src/agents/acp/left";
+import { computerId, ENTRIES_MAX, ENTRIES_PER_MACHINE, ENTRY_MAX, KEPT_DAYS, LEFT_DIR, LeftThere, machineHash, ownerHere, startOf } from "../src/agents/acp/left";
 import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import type { Launch } from "../src/agents/acp/registry";
 import { chatKeyOf } from "../src/agents/acp/ids";
@@ -214,67 +215,136 @@ test("an agent's line there that says why it can't start: the start fails with t
   assert.deepEqual(recordOf(w.record).pids, [], "its agent never started");
 });
 
-test("the processes there whose end wasn't seen, in a file every core shares (0600, its folder 0700): written before each line starts; lost ones ended by any core's next start there, and those of a core that no longer runs; never another running core's in flight", () => {
-  const dir = join(root, "left-state");
-  const file = join(dir, LEFT_FILE);
-  const left = new LeftThere(file);
+test("the processes there whose end wasn't seen, a file each in a folder every core shares (0700, each 0600): written before each line starts; lost ones ended by any core's next start there, and those of a core that no longer runs; never another running core's in flight", () => {
+  const dir = join(root, "left-state", LEFT_DIR);
+  const left = new LeftThere(dir);
   const t = (n: number) => n.toString(16).padStart(32, "0");
-  const linesThere = () => linesOf(JSON.parse(readFileSync(file, "utf8")));
+  const fileOf = (machine: string, token: string) => join(dir, `${machineHash(machine)}-${token}`);
+  const linesThere = (machine = "lab") => new LeftThere(dir).lines(machine);
+  const keysOf = (machine: string, token: string) => Object.keys(JSON.parse(readFileSync(fileOf(machine, token), "utf8"))).sort();
   // this core's: in flight while its process here runs; lost, or gone without a word, ended next
   left.begin("lab", t(1));
-  assert.deepEqual([statSync(dir).mode & 0o777, statSync(file).mode & 0o777], [0o700, 0o600]);
+  assert.deepEqual([statSync(dir).mode & 0o777, statSync(fileOf("lab", t(1))).mode & 0o777], [0o700, 0o600]);
   assert.deepEqual(linesThere().map((l) => [l.machine, l.token, l.owner, !!l.lost]), [["lab", t(1), ownerHere(), false]]);
+  assert.deepEqual(keysOf("lab", t(1)), ["at", "machine", "owner"], "no key, no more");
   assert.deepEqual(left.of("lab"), [], "its process runs");
   left.lost("lab", t(1));
-  assert.deepEqual(new LeftThere(file).of("lab"), [t(1)], "lost: read again by another (a core restarted)");
+  assert.deepEqual(keysOf("lab", t(1)), ["at", "lost", "machine", "owner"]);
+  assert.deepEqual(new LeftThere(dir).of("lab"), [t(1)], "lost: read again by another (a core restarted)");
   assert.deepEqual(left.of("docker:web"), []);
   left.ended("lab", [t(1)]);
-  assert.deepEqual([left.of("lab"), linesThere()], [[], []]);
+  assert.deepEqual([left.of("lab"), readdirSync(dir)], [[], []]);
   left.begin("lab", t(2));
   left.done("lab", t(2));
-  assert.deepEqual(linesThere(), [], "its end seen there");
+  assert.deepEqual(readdirSync(dir), [], "its end seen there");
   // another core's: one that runs (a process of yours here), one that ended (a crash), one of another computer's
   const other = spawn("sleep", ["30"]);
   const gone = spawn("sleep", ["30"]);
+  const at = Date.now() - 1000;
+  const put = (l: { machine: string; token: string; owner: object; at: number; lost?: true }) => {
+    writeFileSync(fileOf(l.machine, l.token), JSON.stringify({ machine: l.machine, owner: l.owner, at: l.at, ...(l.lost ? { lost: true } : {}) }), { mode: 0o600 });
+    utimesSync(fileOf(l.machine, l.token), new Date(l.at), new Date(l.at));
+  };
   try {
     const owner = (pid: number) => ({ ...ownerHere(), pid, start: startOf(pid)! });
     const runs = owner(other.pid!);
     const crashed = owner(gone.pid!);
     gone.kill("SIGKILL");
     execFileSync("sh", ["-c", `while [ -e /proc/${gone.pid}/stat ] && ! grep -q '^[^)]*) Z' /proc/${gone.pid}/stat 2>/dev/null; do :; done`]);
-    const at = Date.now() - 1000;
-    const put = (lines: object[]) => writeFileSync(file, JSON.stringify({ left: lines }));
-    put([
-      { machine: "lab", token: t(3), owner: runs, at },
-      { machine: "lab", token: t(4), owner: runs, at: at + 1, lost: true },
-      { machine: "lab", token: t(5), owner: crashed, at: at + 2 },
-      { machine: "lab", token: t(6), owner: { ...runs, host: "another-computer", pid: 1 }, at: at + 3 },
-      { machine: "lab", token: t(7), owner: { ...runs, boot: "a-boot-before" }, at: at + 4 },
-      { machine: "lab", token: t(8), owner: ownerHere(), at: at + 5 }, // (this core's, its process here gone)
-      { machine: "lab", token: t(9), owner: runs, at: Date.now() - (KEPT_DAYS + 1) * 24 * 3600 * 1000, lost: true },
-      { machine: "lab", token: "not a token", owner: runs, at },
-    ]);
-    assert.deepEqual(new LeftThere(file).of("lab"), [t(4), t(5), t(7), t(8)]);
+    put({ machine: "lab", token: t(3), owner: runs, at });
+    put({ machine: "lab", token: t(4), owner: runs, at: at + 1, lost: true });
+    put({ machine: "lab", token: t(5), owner: crashed, at: at + 2 });
+    put({ machine: "lab", token: t(6), owner: { ...runs, computer: "f".repeat(32), pid: 1 }, at: at + 3 });
+    put({ machine: "lab", token: t(7), owner: { ...runs, boot: "a-boot-before" }, at: at + 4 });
+    put({ machine: "lab", token: t(8), owner: ownerHere(), at: at + 5 }); // (this core's, its process here gone)
+    put({ machine: "lab", token: t(9), owner: runs, at: Date.now() - (KEPT_DAYS + 1) * 24 * 3600 * 1000, lost: true });
+    // files that aren't one: each skipped, the others still count
+    writeFileSync(join(dir, "notes"), "not a token's");
+    writeFileSync(fileOf("lab", t(10)), "not JSON");
+    writeFileSync(fileOf("lab", t(11)), JSON.stringify({ machine: "lab", owner: runs, at, lost: true, pad: "x".repeat(ENTRY_MAX) }));
+    writeFileSync(join(root, "left-elsewhere"), JSON.stringify({ machine: "lab", owner: runs, at, lost: true }));
+    symlinkSync(join(root, "left-elsewhere"), fileOf("lab", t(12)));
+    mkdirSync(fileOf("lab", t(13)));
+    writeFileSync(fileOf("lab", t(14)), JSON.stringify({ machine: "web", owner: runs, at, lost: true })); // (another machine's, by its name)
+    assert.deepEqual(new LeftThere(dir).of("lab"), [t(4), t(5), t(7), t(8)]);
     assert.equal(left.of("lab").includes(t(3)), false, "another core's line that runs: never ended");
-    assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).left[0]).sort(), ["at", "machine", "owner", "token"]);
+    assert.equal(left.of("lab").includes(t(6)), false, "another computer's: it may run");
   } finally {
     other.kill("SIGKILL");
     gone.kill("SIGKILL");
   }
-  // the newest ENDED_MAX a start ends; ENTRIES_PER_MACHINE kept
-  writeFileSync(file, "");
-  const many = new LeftThere(file);
+  // the newest ENDED_MAX a start ends; ENTRIES_PER_MACHINE kept a machine, its oldest removed, none of another's
+  rmSync(dir, { recursive: true, force: true });
+  const many = new LeftThere(dir);
+  many.lost("lab", t(1));
   for (let n = 10; n < 10 + ENTRIES_PER_MACHINE + 3; n++) many.lost("box", t(n));
-  assert.equal(linesThere().length, ENTRIES_PER_MACHINE);
-  assert.deepEqual(new LeftThere(file).of("box"), Array.from({ length: ENDED_MAX }, (_, i) => t(10 + ENTRIES_PER_MACHINE + 3 - ENDED_MAX + i)));
-  // a file that isn't one holds none, and a write replaces it
-  writeFileSync(file, "not JSON");
-  assert.deepEqual(new LeftThere(file).of("box"), []);
-  new LeftThere(file).lost("box", t(99));
-  assert.deepEqual(new LeftThere(file).of("box"), [t(99)]);
+  assert.equal(linesThere("box").length, ENTRIES_PER_MACHINE);
+  assert.equal(existsSync(fileOf("box", t(12))), false, "the oldest removed");
+  assert.deepEqual(new LeftThere(dir).of("box"), Array.from({ length: ENDED_MAX }, (_, i) => t(10 + ENTRIES_PER_MACHINE + 3 - ENDED_MAX + i)));
+  assert.deepEqual(new LeftThere(dir).of("lab"), [t(1)]);
+  // a temp file of a writer that ended (it crashed between its write and its rename) goes with a core's first write;
+  // one of a writer that runs stays
+  const temp = (pid: number) => join(dir, `.${machineHash("box")}-${t(5)}.${pid}.${"0".repeat(12)}.tmp`);
+  writeFileSync(temp(2 ** 22 + 1), "{}");
+  writeFileSync(temp(process.ppid), "{}");
+  new LeftThere(dir).lost("box", t(96));
+  assert.deepEqual([existsSync(temp(2 ** 22 + 1)), existsSync(temp(process.ppid))], [false, true]);
+  rmSync(temp(process.ppid));
+  // one past KEPT_DAYS goes with the next write
+  const days = Date.now() - (KEPT_DAYS + 1) * 24 * 3600 * 1000;
+  put({ machine: "web", token: t(98), owner: ownerHere(), at: days, lost: true });
+  many.lost("web", t(97));
+  assert.deepEqual([existsSync(fileOf("web", t(98))), new LeftThere(dir).of("web")], [false, [t(97)]]);
+  // ENTRIES_MAX in all: a write removes the oldest past it, whatever their machine
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { mode: 0o700 });
+  const old = Date.now() - 3600 * 1000;
+  put({ machine: "lab", token: t(1), owner: ownerHere(), at: old - 1, lost: true });
+  for (let n = 0; n < ENTRIES_MAX - 1; n++) put({ machine: `m-${n % 31}`, token: t(1000 + n), owner: ownerHere(), at: old + n, lost: true });
+  assert.deepEqual(new LeftThere(dir).of("lab"), [t(1)], "at the cap: all kept");
+  many.lost("box", t(99));
+  assert.equal(readdirSync(dir).length, ENTRIES_MAX);
+  assert.deepEqual(new LeftThere(dir).of("box"), [t(99)]);
+  assert.deepEqual(new LeftThere(dir).of("lab"), [], "the oldest removed");
+  assert.equal(new LeftThere(dir).lines("m-0").length, (ENTRIES_MAX - 1) / 31, "another machine's all kept");
 });
 
-test("an agent a connection left on a host is ended by the next start there after a restart of the core: the file says so", async () => {
+// Two cores whose lines to one host end at once (a shared connection went): each core's mark is its own file, so
+// neither undoes the other's
+test("the processes there whose end wasn't seen: two cores marking theirs lost at the same instant undo none of each other's", async () => {
+  const dir = join(root, "left-two", LEFT_DIR);
+  const run = (who: string) => new Promise<[string, string][]>((done, fail) => {
+    const p = spawn(process.execPath, [join(__dirname, "left-writer.js"), dir, who, "40", "3"], { stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    p.stdout.on("data", (d: Buffer) => (out += d));
+    p.on("exit", (code) => (code === 0 ? done(JSON.parse(out)) : fail(new Error(`left-writer ${who}: ${code}`))));
+  });
+  const written = (await Promise.all([run("a"), run("b"), run("a"), run("b")])).flat();
+  assert.equal(written.length, 160); // (each machine's under ENTRIES_PER_MACHINE)
+  const there = new LeftThere(dir);
+  const undone = written.filter(([machine, token]) => !there.lines(machine).some((l) => l.token === token && l.lost));
+  assert.deepEqual(undone, [], "every mark kept");
+  assert.equal(readdirSync(dir).length, 160, "no temp file left");
+});
+
+test("a core's computer: a hash of /etc/machine-id, else of D-Bus's, else of its name", () => {
+  const dir = join(root, "machine-ids");
+  mkdirSync(dir);
+  const id = (n: number) => n.toString(16).padStart(32, "0");
+  const file = (name: string, text: string) => (writeFileSync(join(dir, name), text), join(dir, name));
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 32);
+  const etc = file("etc", `${id(1)}\n`);
+  const dbus = file("dbus", id(2));
+  const missing = join(dir, "missing");
+  assert.equal(computerId([etc, dbus]), hash(`talpy-den machine ${id(1)}`));
+  assert.equal(computerId([missing, dbus]), hash(`talpy-den machine ${id(2)}`));
+  assert.equal(computerId([file("empty", ""), dbus]), hash(`talpy-den machine ${id(2)}`));
+  assert.equal(computerId([missing, file("odd", "not an id")]), hash(`talpy-den name ${hostname()}`));
+  assert.notEqual(computerId([etc]), computerId([dbus]), "two computers of one name differ");
+  assert.equal(ownerHere().computer, computerId());
+});
+
+test("an agent a connection left on a host is ended by the next start there after a restart of the core: the state folder says so", async () => {
   const { h, s } = hostOn();
   const w = scenario({ sessionId: "lab-again", ignoreTerm: true, loadSession: true, history: [{ you: "Hi" }, { say: "Hi." }], turns: [[{ say: "Hi." }]] });
   const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
@@ -283,7 +353,8 @@ test("an agent a connection left on a host is ended by the next start there afte
   const [first] = recordOf(w.record).pids;
   const token = /td_t=([0-9a-f]{32});/.exec(s.calls()[0][1])![1];
   const stateDir = join(root, `state-${places}`);
-  assert.deepEqual(linesOf(JSON.parse(readFileSync(join(stateDir, LEFT_FILE), "utf8"))).map((l) => [l.machine, l.token, !!l.lost]), [["lab", token, false]], "written before it started");
+  const linesThere = () => new LeftThere(join(stateDir, LEFT_DIR)).lines("lab");
+  assert.deepEqual(linesThere().map((l) => [l.machine, l.token, !!l.lost]), [["lab", token, false]], "written before it started");
   process.kill(s.pid(), "SIGUSR2");
   await until(() => h.chat(r.key)!.process === "gone");
   h.dispose();
@@ -299,7 +370,7 @@ test("an agent a connection left on a host is ended by the next start there afte
   assert.ok(!running(first), "ended there before the new one started");
   assert.deepEqual(recordOf(w.record).pids.filter(running), [second]);
   assert.match(s.calls()[1][1], new RegExp(`for td_e in ${token};`));
-  assert.deepEqual(linesOf(JSON.parse(readFileSync(join(stateDir, LEFT_FILE), "utf8"))).map((l) => l.token).includes(token), false, "forgotten once ended");
+  assert.equal(linesThere().some((l) => l.token === token), false, "forgotten once ended");
 });
 
 test("an agent on a host where no folder is only yours: it starts, and the log says no record of it is kept there", async () => {

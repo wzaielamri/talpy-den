@@ -70,12 +70,12 @@ if (tests) {
     entryPoints: readdirSync("test").filter((f) => f.endsWith(".test.ts")).map((f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") })),
     outdir: "out/test",
   });
-  // The fake coding agent the ACP tests run (node out/test/fake-acp-agent.js), and a core that exits right as it ends
-  // one (out/test/core-exits.js)
+  // The fake coding agent the ACP tests run (node out/test/fake-acp-agent.js), a core that exits right as it ends
+  // one (out/test/core-exits.js), and one that writes down agents left while another does (out/test/left-writer.js)
   await esbuild.build({
     ...common,
     define: buildDefine("test"),
-    entryPoints: { "fake-acp-agent": "test/support/fakeAcpAgent.ts", "core-exits": "test/support/coreExits.ts" },
+    entryPoints: { "fake-acp-agent": "test/support/fakeAcpAgent.ts", "core-exits": "test/support/coreExits.ts", "left-writer": "test/support/leftWriter.ts" },
     outdir: "out/test",
   });
   await buildCore("out/test", "test");

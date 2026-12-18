@@ -15,7 +15,7 @@
 //   (deps.signal): "ended".
 // - A start that fails ends the process first (SIGTERM, SIGKILL after KILL_AFTER_MS): nothing is left behind. One
 //   still running as the core exits gets SIGKILL then (leftAtExit.ts), the timer gone with the core.
-// - On a host or in a container its line has a token (left.ts LeftThere, a file every core shares): written before
+// - On a host or in a container its line has a token (left.ts LeftThere, a folder every core shares): written before
 //   it starts; one whose end there wasn't seen (its ssh, or engine, exited 255 or by a signal: the connection went,
 //   maybe without a word, or it was ended here) is lost, and the next start there, this core's or another's, ends it
 //   first; one that ended with the remote's own status goes, and a start that worked forgets those it ended. A line

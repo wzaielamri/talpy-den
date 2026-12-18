@@ -1,11 +1,14 @@
 // The agent processes on hosts and in containers whose end there the core hasn't seen (by their lines' tokens,
-// remote.py's: each names its record there), so the next start there ends them first (remote.py's --end): a
-// connection that went without a word may leave one running there, with its keys, as sshd there hasn't noticed.
-// - One file in Talpy Den's state folder, $XDG_STATE_HOME/talpy-den/agents-left.json (0600, its folder made 0700; each
-//   write a temp file renamed over it, the file read again first: updateObjectFile), shared by every core that runs
-//   agents (the app's service, a VS Code window's own), so a host let go of, a core restarted, or one that crashed
-//   forgets none. It holds machines, tokens and owners (a core's pid and start time, its boot, pid namespace and
-//   computer's name), never a key: a token is no secret (it shows in ps here and there).
+// remote.py's: each names its record there), so the next start there ends them first (remote.py's --end), and New
+// Chat…'s search there asks their watchers to (--agent-which's --end): a connection that went without a word may leave
+// one running there, with its keys, as sshd there hasn't noticed.
+// - One small file a token, in a folder of Talpy Den's state folder, $XDG_STATE_HOME/talpy-den/agents-left (made
+//   0700; each file 0600), shared by every core that runs agents (the app's service, a VS Code window's own), so a
+//   host let go of, a core restarted, or one that crashed forgets none. A file is named by its machine (a hash of its
+//   ident) and its token, and is only ever written whole (a temp file renamed over it) or removed: no core rewrites
+//   another's, so two cores writing at once lose nothing. It holds the machine, the core whose line it is (its pid and
+//   start time, its boot, its pid namespace, and its computer: a hash of /etc/machine-id, else of D-Bus's, else of its
+//   name) and when; never a key: a token is no secret (it shows in ps here and there).
 // - A line's token is written before its line starts (begin), as this core's and in flight; it's lost once its ssh
 //   (or engine) exits 255 or by a signal (its end there wasn't seen), and goes once it exits with the remote's own
 //   status (done), or once a start that named it worked (ended).
@@ -13,29 +16,33 @@
 //   crashed or was killed); this core's own in flight whose process here is gone. Never one in flight of another
 //   core that runs: that core's line may still work. A core it can't tell about (another computer's, another pid
 //   namespace's) runs, as far as this one knows.
-// - Kept: ENTRIES_PER_MACHINE a machine (the newest), MACHINES_MAX machines, KEPT_DAYS days (by then sshd there has
-//   ended what a connection that went left). A file larger than LEFT_FILE_MAX, or that isn't one, holds none (a write
-//   replaces it); one that can't be written: the lost ones are kept here, in memory, its cause logged once.
+// - Kept: the newest ENTRIES_PER_MACHINE files a machine and ENTRIES_MAX in all (by when each was written; a write
+//   removes those past them), none older than KEPT_DAYS (by then sshd there has ended what a connection that went
+//   left). A file that isn't one (larger than ENTRY_MAX, not a plain file, not JSON) is skipped: the others still count.
+//   One that can't be written: the lost ones are kept here, in memory, its cause logged once.
 
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { hostname } from "node:os";
-import { readObjectFile, updateObjectFile } from "../../app/stateFile";
+import { join } from "node:path";
 import { ENDED_MAX, TOKEN } from "./machine";
 
-export const LEFT_FILE = "agents-left.json";
-export const LEFT_FILE_MAX = 256 * 1024;
+export const LEFT_DIR = "agents-left";
+export const ENTRY_MAX = 4096; // bytes, a file's
 export const ENTRIES_PER_MACHINE = 64;
-export const MACHINES_MAX = 64;
+export const ENTRIES_MAX = 1024;
 export const KEPT_DAYS = 7;
 const KEPT_MS = KEPT_DAYS * 24 * 3600 * 1000;
 const MACHINE_MAX = 1024; // a machine's ident, its longest
+const NAME = /^([0-9a-f]{16})-([0-9a-f]{32})$/; // (a file's: its machine's hash, its token)
+const TEMP = /^\.[0-9a-f]{16}-[0-9a-f]{32}\.(\d+)\.[0-9a-f]{12}\.tmp$/;
 
 export interface Owner {
   pid: number;
   start: string; // its start time (/proc/PID/stat's 22nd field), "" where it can't be known
   boot: string; // /proc/sys/kernel/random/boot_id
   ns: string; // its pid namespace (/proc/PID/ns/pid's link)
-  host: string; // the computer's name
+  computer: string; // computerId()
 }
 
 export interface LeftLine {
@@ -64,6 +71,13 @@ export function startOf(pid: number | "self"): string | null {
   return stat && fields[0] !== "Z" && fields[0] !== "X" && /^\d+$/.test(fields[19] ?? "") ? fields[19] : null;
 }
 
+/** This computer, as a core's owner names it: a hash of its machine id (/etc/machine-id, else D-Bus's), else of its
+ * name (the id itself isn't kept) */
+export function computerId(files = ["/etc/machine-id", "/var/lib/dbus/machine-id"]): string {
+  const id = files.map(readText).find((t) => /^[0-9a-f]{32}$/.test(t));
+  return createHash("sha256").update(id ? `talpy-den machine ${id}` : `talpy-den name ${hostname()}`).digest("hex").slice(0, 32);
+}
+
 let me: Owner | undefined;
 /** This core's own */
 export function ownerHere(): Owner {
@@ -74,16 +88,16 @@ export function ownerHere(): Owner {
   } catch {
     /* (not Linux: can't be told) */
   }
-  return (me = { pid: process.pid, start: startOf("self") ?? "", boot: readText("/proc/sys/kernel/random/boot_id"), ns, host: hostname() });
+  return (me = { pid: process.pid, start: startOf("self") ?? "", boot: readText("/proc/sys/kernel/random/boot_id"), ns, computer: computerId() });
 }
 
-const sameOwner = (a: Owner, b: Owner): boolean => a.pid === b.pid && a.start === b.start && a.boot === b.boot && a.ns === b.ns && a.host === b.host;
+const sameOwner = (a: Owner, b: Owner): boolean => a.pid === b.pid && a.start === b.start && a.boot === b.boot && a.ns === b.ns && a.computer === b.computer;
 
 /** Whether the core o may run: false only when it's known not to (this computer, and it was before its last boot, or
  * no process of its pid and start time runs) */
 export function mayRun(o: Owner): boolean {
   const here = ownerHere();
-  if (o.host !== here.host) return true;
+  if (o.computer !== here.computer) return true;
   if (o.boot && here.boot && o.boot !== here.boot) return false;
   if (o.ns !== here.ns) return true;
   const start = startOf(o.pid);
@@ -100,56 +114,64 @@ export function mayRun(o: Owner): boolean {
 const isOwner = (v: unknown): v is Owner => {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;
-  return Number.isSafeInteger(o.pid) && (o.pid as number) > 0 && [o.start, o.boot, o.ns, o.host].every((s) => typeof s === "string" && s.length <= 256);
+  return Number.isSafeInteger(o.pid) && (o.pid as number) > 0 && [o.start, o.boot, o.ns, o.computer].every((s) => typeof s === "string" && s.length <= 256);
 };
 
-/** The lines a file's object holds (anything else in it isn't one): the newest ENTRIES_PER_MACHINE a machine, of the
- * newest MACHINES_MAX machines, none older than KEPT_DAYS; oldest first */
-export function linesOf(values: Record<string, unknown>, now = Date.now()): LeftLine[] {
-  const list = Array.isArray(values.left) ? values.left : [];
-  const seen = new Set<string>();
-  const lines: LeftLine[] = [];
-  for (const v of list) {
-    if (!v || typeof v !== "object") continue;
-    const { machine, token, owner, at, lost } = v as Record<string, unknown>;
-    if (typeof machine !== "string" || !machine || machine.length > MACHINE_MAX || typeof token !== "string" || !TOKEN.test(token)
-        || !isOwner(owner) || typeof at !== "number" || !Number.isFinite(at) || now - at > KEPT_MS || seen.has(token)) continue;
-    seen.add(token);
-    const { pid, start, boot, ns, host } = owner;
-    lines.push({ machine, token, owner: { pid, start, boot, ns, host }, at, ...(lost === true ? { lost: true as const } : {}) });
+/** A machine's files' prefix: a hash of its ident */
+export const machineHash = (machine: string): string => createHash("sha256").update(machine).digest("hex").slice(0, 16);
+
+/** A file's text as a line of token's (null: it isn't one, or it's older than KEPT_DAYS) */
+export function lineOf(token: string, text: string, now = Date.now()): LeftLine | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
   }
-  lines.sort((a, b) => a.at - b.at);
-  const perMachine = new Map<string, LeftLine[]>();
-  for (const l of lines) perMachine.set(l.machine, [...(perMachine.get(l.machine) ?? []), l]);
-  const machines = [...perMachine.entries()].sort((a, b) => b[1].at(-1)!.at - a[1].at(-1)!.at).slice(0, MACHINES_MAX);
-  return machines.flatMap(([, ls]) => ls.slice(-ENTRIES_PER_MACHINE)).sort((a, b) => a.at - b.at);
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const { machine, owner, at, lost } = v as Record<string, unknown>;
+  if (typeof machine !== "string" || !machine || machine.length > MACHINE_MAX || !TOKEN.test(token) || !isOwner(owner)
+      || typeof at !== "number" || !Number.isFinite(at) || now - at > KEPT_MS) return null;
+  const { pid, start, boot, ns, computer } = owner;
+  return { machine, token, owner: { pid, start, boot, ns, computer }, at, ...(lost === true ? { lost: true as const } : {}) };
 }
 
 export class LeftThere {
-  private readonly kept = new Map<string, Map<string, number>>(); // (lost ones, by machine: token -> at, for a file that can't be written)
+  private readonly kept = new Map<string, Map<string, number>>(); // (lost ones, by machine: token -> at, for a folder that can't be written)
   private logged = false;
+  private swept = false;
 
-  /** file: none, in memory only (tests) */
-  constructor(private readonly file?: string, private readonly log: (m: string) => void = () => undefined, private readonly now: () => number = Date.now) {}
+  /** dir: the folder (LEFT_DIR in the state folder); none, in memory only (tests) */
+  constructor(private readonly dir?: string, private readonly log: (m: string) => void = () => undefined, private readonly now: () => number = Date.now) {}
 
   /** The tokens to end on ident, oldest first, the newest ENDED_MAX: those lost (any core's), those in flight whose
    * core no longer runs, and this core's own in flight whose process here is gone */
   of(ident: string): string[] {
     const here = ownerHere();
     const ends = new Map<string, number>(this.kept.get(ident) ?? []);
-    for (const l of this.read()) {
-      if (l.machine !== ident) continue;
+    for (const l of this.lines(ident)) {
       const own = sameOwner(l.owner, here);
       if (l.lost || (own ? !running.has(l.token) : !mayRun(l.owner))) ends.set(l.token, Math.min(l.at, ends.get(l.token) ?? l.at));
     }
     return [...ends.entries()].sort((a, b) => a[1] - b[1]).map(([t]) => t).slice(-ENDED_MAX);
   }
 
+  /** The lines on ident the folder holds (its newest ENTRIES_PER_MACHINE files), oldest first */
+  lines(ident: string): LeftLine[] {
+    if (!this.dir) return [];
+    const out: LeftLine[] = [];
+    for (const { name, token } of this.newest(machineHash(ident)).slice(-ENTRIES_PER_MACHINE)) {
+      const l = this.readLine(name, token);
+      if (l && l.machine === ident) out.push(l);
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
+
   /** A line there is about to start: its token, this core's, in flight */
   begin(ident: string, token: string): void {
     if (!TOKEN.test(token)) return;
     running.add(token);
-    this.change((ls) => [...ls.filter((l) => l.token !== token), { machine: ident, token, owner: ownerHere(), at: this.now() }]);
+    this.write({ machine: ident, token, owner: ownerHere(), at: this.now() });
   }
 
   /** Its end there wasn't seen (its ssh, or engine, exited 255 or by a signal) */
@@ -160,8 +182,8 @@ export class LeftThere {
     mine.delete(token);
     mine.set(token, this.now());
     this.kept.set(ident, new Map([...mine].slice(-ENDED_MAX)));
-    const owner = this.read().find((l) => l.token === token)?.owner ?? ownerHere();
-    this.change((ls) => [...ls.filter((l) => l.token !== token), { machine: ident, token, owner, at: this.now(), lost: true }]);
+    const owner = this.dir ? this.readLine(`${machineHash(ident)}-${token}`, token)?.owner ?? ownerHere() : ownerHere();
+    this.write({ machine: ident, token, owner, at: this.now(), lost: true });
   }
 
   /** Its end there was seen (the line's own status), or it never started */
@@ -179,40 +201,110 @@ export class LeftThere {
     const mine = this.kept.get(ident);
     for (const t of tokens) mine?.delete(t);
     if (mine && !mine.size) this.kept.delete(ident);
-    if (this.read().some((l) => tokens.includes(l.token))) this.change((ls) => ls.filter((l) => !tokens.includes(l.token)));
+    if (!this.dir) return;
+    for (const t of tokens) {
+      if (!TOKEN.test(t)) continue;
+      try {
+        fs.unlinkSync(join(this.dir, `${machineHash(ident)}-${t}`));
+      } catch {
+        /* (not there: another core's start ended it first) */
+      }
+    }
   }
 
-  private read(): LeftLine[] {
-    if (!this.file) return [];
+  // The files whose names are of prefix (all: ""), oldest first, by when each was written
+  private newest(prefix: string): { name: string; token: string; at: number }[] {
+    let names: string[];
     try {
-      if (fs.statSync(this.file).size > LEFT_FILE_MAX) return [];
+      names = fs.readdirSync(this.dir!);
     } catch {
       return [];
     }
-    const r = readObjectFile(this.file);
-    return r.problem === null ? linesOf(r.values, this.now()) : [];
+    const out: { name: string; token: string; at: number }[] = [];
+    for (const name of names) {
+      const m = NAME.exec(name);
+      if (!m || (prefix && m[1] !== prefix)) continue;
+      try {
+        out.push({ name, token: m[2], at: fs.lstatSync(join(this.dir!, name)).mtimeMs });
+      } catch {
+        /* (gone meanwhile) */
+      }
+    }
+    return out.sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : 1));
   }
 
-  private change(apply: (lines: LeftLine[]) => LeftLine[]): void {
-    if (!this.file) return;
+  // A file as a line: a plain file (never through a link, never a pipe's wait) of at most ENTRY_MAX bytes
+  private readLine(name: string, token: string): LeftLine | null {
+    let fd: number | undefined;
     try {
-      updateObjectFile(this.file, (current) => {
-        const large = (() => {
-          try {
-            return fs.statSync(this.file!).size > LEFT_FILE_MAX;
-          } catch {
-            return false;
-          }
-        })();
-        return { left: linesOf({ left: apply(large ? [] : linesOf(current, this.now())) }, this.now()) };
-      }, () => undefined);
+      fd = fs.openSync(join(this.dir!, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const s = fs.fstatSync(fd);
+      if (!s.isFile() || s.size > ENTRY_MAX) return null;
+      return lineOf(token, fs.readFileSync(fd, "utf8"), this.now());
+    } catch {
+      return null;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+  }
+
+  // A line's file written whole: a temp file of its own (0600) renamed over it; then those past the caps removed
+  private write(l: LeftLine): void {
+    if (!this.dir) return;
+    const name = `${machineHash(l.machine)}-${l.token}`;
+    const temp = join(this.dir, `.${name}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+    try {
+      fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      this.sweep();
+      fs.writeFileSync(temp, JSON.stringify({ machine: l.machine, owner: l.owner, at: l.at, ...(l.lost ? { lost: true } : {}) }) + "\n", { mode: 0o600, flag: "wx" });
+      fs.renameSync(temp, join(this.dir, name));
       this.logged = false;
     } catch (error) {
+      try { fs.rmSync(temp, { force: true }); } catch { /* (nothing more to do) */ }
       if (this.logged) return;
       this.logged = true;
       const code = (error as NodeJS.ErrnoException).code;
       // (no path: the log is the agents' host's)
       this.log(`agents: the record of agents left on hosts and in containers can't be written${code && /^[A-Z0-9_]{1,32}$/.test(code) ? ` (${code})` : ""}; those this core lost are kept in its memory`);
+      return;
+    }
+    this.trim(machineHash(l.machine));
+  }
+
+  // Those past the caps, the oldest: a machine's past ENTRIES_PER_MACHINE, all past ENTRIES_MAX, and any older than
+  // KEPT_DAYS
+  private trim(prefix: string): void {
+    const old = this.now() - KEPT_MS;
+    const all = this.newest("");
+    const mine = all.filter((f) => f.name.startsWith(prefix + "-"));
+    const gone = new Set([
+      ...all.filter((f) => f.at < old).map((f) => f.name),
+      ...mine.slice(0, Math.max(0, mine.length - ENTRIES_PER_MACHINE)).map((f) => f.name),
+      ...all.slice(0, Math.max(0, all.length - ENTRIES_MAX)).map((f) => f.name),
+    ]);
+    for (const name of gone) {
+      try {
+        fs.unlinkSync(join(this.dir!, name));
+      } catch {
+        /* (another core's trim took it) */
+      }
+    }
+  }
+
+  // The temp files a writer that has ended left (it crashed between its write and its rename), once
+  private sweep(): void {
+    if (this.swept) return;
+    this.swept = true;
+    for (const name of fs.readdirSync(this.dir!)) {
+      const m = TEMP.exec(name);
+      if (!m || Number(m[1]) === process.pid) continue;
+      let alive = true;
+      try {
+        process.kill(Number(m[1]), 0);
+      } catch (error) {
+        alive = (error as NodeJS.ErrnoException).code === "EPERM";
+      }
+      if (!alive) try { fs.rmSync(join(this.dir!, name), { force: true }); } catch { /* (another sweep took it) */ }
     }
   }
 }
