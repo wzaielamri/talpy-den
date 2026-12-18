@@ -27,7 +27,7 @@ import { type Fetch, readAtMost } from "../../http";
 export type LocalKind = "ollama" | "lmstudio" | "llamacpp";
 
 export interface ModelServer {
-  id: string; // 12 hex of sha256(url)
+  id: string; // sha256(url), 64 hex
   name: string;
   url: string; // …/v1 (or the path you gave), no trailing slash
   local?: LocalKind;

@@ -311,12 +311,12 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 - **How it downloads:** one HTTPS GET.
   - Redirects are followed only to `github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com` (where GitHub serves release files), at most 5 times, never to another port or address with a user name in it.
   - The download is capped at 512 MiB and 30 minutes in all, and stops after 60 seconds without data.
-- **Where it goes first:** `$XDG_CACHE_HOME/talpy-den/downloads/` (0700, the file 0600).
-  - Its sha256 is checked against the snapshot's. One that doesn't match is deleted, and Talpy Den says "The download didn't match its checksum."
+- **Where it goes first:** `$XDG_CACHE_HOME/talpy-den/downloads/` (0700, the file 0600), under a name of its own, so installs that run at the same time don't share a file.
+  - Its sha256 is checked against the snapshot's, from the same open file that is then unpacked or sent. One that doesn't match is deleted, and Talpy Den says "The download didn't match its checksum."
   - The download is removed once it's unpacked, or as soon as anything fails.
 - **Where it's unpacked:** `~/.local/share/talpy-den/agents/opencode/<version>/` (folders 0700).
   - Only regular files and folders with relative paths are taken. Links, devices, FIFOs, absolute paths and `..` are refused, and so are more than 1,000 entries or more than 2 GiB unpacked.
-  - On a host or in a container, the archive is checked on this computer first. It is then sent on the input of Talpy Den's helper there (`remote.py --agent-install`), which unpacks it with `tar` into a new folder and moves that into place. Each folder on the way must be yours and not a link.
+  - On a host or in a container, the archive is checked on this computer first. It is then sent on the input of Talpy Den's helper there (`remote.py --agent-install`), which unpacks it with `tar` into a new folder and moves that into place. Each folder on the way must be yours and not a link. If that takes more than 10 minutes, the connection is ended.
 - **What's logged:** only that OpenCode was installed, and on which machine.
 
 ## Keys of servers no longer listed

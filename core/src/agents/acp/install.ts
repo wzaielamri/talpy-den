@@ -6,10 +6,11 @@
 //   /lib/ld-musl-* is there).
 // - The download (downloadWith): one GET of the archive's address, https only; a redirect followed only to GitHub's
 //   own hosts for release files (REDIRECT_HOSTS), HOPS at most; ARCHIVE_MAX bytes at most; DOWNLOAD_MS in all and
-//   STALL_MS without a byte at most. Into $XDG_CACHE_HOME/talpy-den/downloads (0700), a file made new (0600), removed
-//   once it's unpacked, or as soon as anything fails.
+//   STALL_MS without a byte at most. Into $XDG_CACHE_HOME/talpy-den/downloads (0700), a file made new (0600) under a
+//   name of its own (another install at the same time has another), removed once it's unpacked, or as soon as anything
+//   fails.
 // - Its sha256 checked against the snapshot's: one that doesn't match is removed ("The download didn't match its
-//   checksum."), never unpacked.
+//   checksum."), never unpacked. It's opened once: what's checked, unpacked or sent is read from that one handle.
 // - Its members checked as it's unpacked (TarReader): plain files and folders only (no link, device, FIFO or other
 //   kind), each a relative path without "..", ENTRIES_MAX of them, UNPACKED_MAX bytes in all; an opencode file at its
 //   top. Here they're written into a new folder beside the copy's (0700, files 0600, or 0700 where they run), which
@@ -20,9 +21,9 @@
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename, rm, type FileHandle } from "node:fs/promises";
+import type { Readable } from "node:stream";
 import { machine as osMachine } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
@@ -33,6 +34,7 @@ import { hostLabel } from "../../shared/model";
 import { xdgDir } from "../../settings";
 import { COPY_DIR, copyPath, forgetFound, OPENCODE_VERSION } from "./find";
 import { AGENT_MARK, homeOf, type Machine, type MachineDeps } from "./machine";
+import { KILL_AFTER_MS } from "./process";
 import { registryAgent, type Distribution } from "./registry";
 
 export type Platform = "linux-x86_64" | "linux-aarch64" | "linux-x86_64-musl" | "linux-aarch64-musl";
@@ -68,6 +70,8 @@ export interface InstallDeps extends MachineDeps {
   log(m: string): void;
   binary?: Distribution["binary"]; // (OpenCode's archives: the registry snapshot's, unless a test's own)
   platformHere?(): Promise<Platform | null>; // (this computer's: localPlatform, unless a test's own)
+  installMs?: number; // (INSTALL_MS; a test's shorter)
+  killAfterMs?: number; // (KILL_AFTER_MS; a test's shorter)
 }
 
 /** OpenCode installed on m as Talpy Den's copy (the registry's version): its path there, or why not */
@@ -78,27 +82,37 @@ export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ 
   const entry = platform ? (deps.binary ?? registryAgent("opencode")?.distribution.binary)?.[platform] : undefined;
   if (!platform || !entry?.sha256 || !OPENCODE_VERSION) return { ok: false, message: `OpenCode has no build Talpy Den can install on ${where}.` };
   const downloads = join(xdgDir(deps.env, "XDG_CACHE_HOME", ".cache"), "talpy-den", "downloads");
-  const file = join(downloads, `opencode-${OPENCODE_VERSION}-${platform}.tar.gz`);
+  // (a name of its own: another install at the same time, from another window or for another machine, has another)
+  const file = join(downloads, `opencode-${OPENCODE_VERSION}-${platform}-${randomBytes(6).toString("hex")}.tar.gz`);
+  let archive: FileHandle | undefined;
   try {
     await ownFolder(downloads);
-    await rm(file, { force: true });
     try {
       await deps.download(entry.archive, file);
     } catch (error) {
       return { ok: false, message: error instanceof DownloadError ? `OpenCode couldn't be downloaded. ${error.message}`
         : `OpenCode couldn't be downloaded: ${error instanceof Error ? error.message : String(error)}` };
     }
-    if ((await sha256Of(file)) !== entry.sha256.toLowerCase()) return { ok: false, message: MISMATCH };
-    const path = m.kind === "here" ? await unpackHere(file, homeOf(deps.env)) : await unpackThere(m.ident, file, deps);
+    // (opened once, not a link: what's checked is what's unpacked or sent, whatever happens to the name meanwhile)
+    archive = await open(file, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    if (!(await archive.stat()).isFile()) throw new Error("The download isn't a file.");
+    const opened = archive;
+    const read = () => opened.createReadStream({ start: 0, autoClose: false, emitClose: false });
+    if ((await sha256Of(read())) !== entry.sha256.toLowerCase()) return { ok: false, message: MISMATCH };
+    const path = m.kind === "here" ? await unpackHere(read, homeOf(deps.env)) : await unpackThere(m.ident, read, deps);
     forgetFound(m);
     deps.log(`OpenCode ${OPENCODE_VERSION} installed on ${m.kind === "here" ? "this computer" : m.ident}`);
     return { ok: true, path };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   } finally {
+    await archive?.close().catch(() => undefined);
     await rm(file, { force: true }).catch(() => undefined);
   }
 }
+
+// The archive read from its start, from the one handle it was opened with
+type ArchiveRead = () => Readable;
 
 // This computer's platform: its machine, and musl where Node's C library isn't glibc and a /lib/ld-musl-* is there
 async function localPlatform(): Promise<Platform | null> {
@@ -124,15 +138,15 @@ async function ownFolder(dir: string): Promise<void> {
   await chmod(dir, 0o700);
 }
 
-async function sha256Of(file: string): Promise<string> {
+async function sha256Of(from: Readable): Promise<string> {
   const hash = createHash("sha256");
-  await pipeline(createReadStream(file), hash);
+  await pipeline(from, hash);
   return hash.digest("hex");
 }
 
 // Here: the archive unpacked into a new folder beside the version's (each folder on the way yours, not a link), which
 // then takes its place
-async function unpackHere(file: string, home: string): Promise<string> {
+async function unpackHere(read: ArchiveRead, home: string): Promise<string> {
   let dir = home;
   for (const part of COPY_DIR) {
     dir = join(dir, part);
@@ -147,12 +161,19 @@ async function unpackHere(file: string, home: string): Promise<string> {
   const temp = join(dir, `.install-${process.pid}-${randomBytes(6).toString("hex")}`);
   await mkdir(temp, { mode: 0o700 });
   try {
-    const found = await unpack(file, temp);
+    const found = await unpack(read(), temp);
     if (!found.has("opencode")) throw new Error("The archive has no opencode in it.");
     await chmod(join(temp, "opencode"), 0o700); // (it runs, whatever mode the archive gave it: as remote.py's chmod there)
     const version = join(dir, OPENCODE_VERSION);
     await rm(version, { recursive: true, force: true });
-    await rename(temp, version);
+    try {
+      await rename(temp, version);
+    } catch (error) {
+      // (another install of this version took its place first: its copy is the same, this one goes)
+      const code = (error as NodeJS.ErrnoException).code;
+      if ((code !== "ENOTEMPTY" && code !== "EEXIST") || !(await lstat(join(version, "opencode")).then((s) => s.isFile(), () => false))) throw error;
+      await rm(temp, { recursive: true, force: true });
+    }
     return copyPath(home);
   } catch (error) {
     await rm(temp, { recursive: true, force: true });
@@ -161,10 +182,10 @@ async function unpackHere(file: string, home: string): Promise<string> {
 }
 
 // The archive's members checked, and written under dir (to: null, only checked): the regular files' names
-async function unpack(file: string, to: string | null): Promise<Set<string>> {
+async function unpack(from: Readable, to: string | null): Promise<Set<string>> {
   const reader = new TarReader(to);
   try {
-    await pipeline(createReadStream(file), createGunzip(), reader);
+    await pipeline(from, createGunzip(), reader);
   } catch (error) {
     // (a read or gunzip error ends the pipeline at once, a write of the reader's still under way: it stops at its next
     // step, and its file is closed once it has, before the folder it writes in is removed)
@@ -176,8 +197,8 @@ async function unpack(file: string, to: string | null): Promise<Set<string>> {
 }
 
 // There: the archive checked here, then unpacked there by remote.py --agent-install's line, on its input
-async function unpackThere(ident: string, file: string, deps: InstallDeps): Promise<string> {
-  const found = await unpack(file, null);
+async function unpackThere(ident: string, read: ArchiveRead, deps: InstallDeps): Promise<string> {
+  const found = await unpack(read(), null);
   if (!found.has("opencode")) throw new Error("The archive has no opencode in it.");
   const r = (await deps.backendJson(["remote.py", "--agent-install", ident, OPENCODE_VERSION], PLATFORM_MS)) as Record<string, unknown> | null;
   const argv = r?.argv;
@@ -188,12 +209,18 @@ async function unpackThere(ident: string, file: string, deps: InstallDeps): Prom
   const out = await new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
     const child = spawn(argv[0], argv.slice(1), { env: { ...deps.env, PATH: absolutePath(deps.env.PATH, deps.env.HOME) }, stdio: ["pipe", "pipe", "ignore"] });
     let stdout = "";
-    const timer = setTimeout(() => child.kill("SIGTERM"), INSTALL_MS);
+    // (past its time: asked to end, then made to after KILL_AFTER_MS, as an agent's process is)
+    let kill: NodeJS.Timeout | undefined;
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      kill = setTimeout(() => child.kill("SIGKILL"), deps.killAfterMs ?? KILL_AFTER_MS);
+    }, deps.installMs ?? INSTALL_MS);
+    const done = () => (clearTimeout(timer), clearTimeout(kill));
     child.stdout!.setEncoding("utf8").on("data", (d: string) => void (stdout.length < 64 * 1024 && (stdout += d)));
-    child.on("error", (e) => (clearTimeout(timer), reject(e)));
-    child.on("close", (code) => (clearTimeout(timer), resolve({ code, stdout })));
+    child.on("error", (e) => (done(), reject(e)));
+    child.on("close", (code) => (done(), resolve({ code, stdout })));
     child.stdin!.on("error", () => undefined);
-    createReadStream(file).on("error", () => child.stdin!.destroy()).pipe(child.stdin!);
+    read().on("error", () => child.stdin!.destroy()).pipe(child.stdin!);
   });
   const lines = out.stdout.split("\n").filter((l) => l.startsWith(AGENT_MARK + " "));
   const last = lines.at(-1)?.slice(AGENT_MARK.length + 1) ?? "";

@@ -139,6 +139,25 @@ test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its
   assert.equal(statSync(copyPath(plain.home)).mode & 0o777, 0o700);
 });
 
+test("two installs at once (two windows, or this computer and a host): each its own download, both installed, nothing left of either", async () => {
+  const served = archive();
+  const d = depsOf("together", served);
+  const names: string[] = [];
+  // (written in two halves, a pause between: the other's start comes while it's written)
+  d.download = async (_url, to) => {
+    names.push(to);
+    writeFileSync(to, served.subarray(0, served.length >> 1), { flag: "wx", mode: 0o600 });
+    await new Promise((done) => setTimeout(done, 30));
+    writeFileSync(to, served.subarray(served.length >> 1), { flag: "a" });
+  };
+  const both = await Promise.all([installOpenCode(HERE, d), installOpenCode(HERE, d)]);
+  assert.deepEqual(both, [{ ok: true, path: copyPath(d.home) }, { ok: true, path: copyPath(d.home) }]);
+  assert.equal(new Set(names).size, 2);
+  assert.deepEqual(readdirSync(d.downloads), []);
+  assert.equal(readFileSync(copyPath(d.home), "utf8"), OPENCODE);
+  assert.deepEqual(readdirSync(join(copyPath(d.home), "..", "..")), [OPENCODE_VERSION]);
+});
+
 test("a platform OpenCode has no build for, or a folder that isn't yours alone: not installed, saying why", async () => {
   const d = depsOf("riscv", archive());
   d.platformHere = async () => null;
@@ -296,4 +315,9 @@ test("on a host: its platform asked there, the archive checked here and unpacked
   assert.equal(refused.ok, false);
   assert.match(refused.ok ? "" : refused.message, /link/);
   assert.equal(s.calls().length, calls + 1, "its platform alone");
+  // (a line there that doesn't end past its time, SIGTERM or not: made to, the install not installed)
+  const stuck = [process.execPath, "-e", "process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000)"];
+  const late = await installOpenCode(lab, { ...d, installMs: 100, killAfterMs: 100,
+    backendJson: async (argv, ms) => (argv[1] === "--agent-install" ? { argv: stuck } : helpers.helperJson(argv, ms)) });
+  assert.deepEqual(late, { ok: false, message: "OpenCode couldn't be installed on lab." });
 });
