@@ -661,7 +661,7 @@ test("a message whose send was refused for a yes goes back to its caller, never 
   writeFileSync(go, "");
   await until(() => stateOf(h, key) === "stopped");
   writeFileSync(w.file, JSON.stringify({ record: w.record, loadSession: true, turns: [[{ say: "one" }], [{ say: "two" }]] }));
-  consent.revoke("gemini");
+  writeFileSync(join(stateDir, CONSENT_FILE), JSON.stringify({ yes: [] }));   // (the yes taken back)
   assert.deepEqual(await h.send(key, "x"), { ok: false, queued: false, message: "Allow LD_PRELOAD for this agent first" });
   consent.allow("gemini", version, "custom", ["LD_PRELOAD"]);
   assert.equal((await h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(w))).ok, true);
@@ -1415,7 +1415,7 @@ test("Consent: a package runner's launch needs your yes for its agent, version a
   assert.equal(c.allowed("gemini", "1.0.0", "npx", ["NODE_OPTIONS"]), true);
   assert.equal(c.allowed("gemini", "1.0.0", "npx", []), true);
   assert.equal(new Consent(file).allowed("gemini", "1.0.0", "npx", []), true, "another core reads it");
-  c.revoke("gemini");
+  c.revokeLaunch("gemini", "npx");
   assert.equal(c.allowed("gemini", "1.0.0", "npx", []), false);
   // (a file that isn't one holds no yes, and a yes writes over it)
   writeFileSync(file, "not json");
@@ -1428,7 +1428,7 @@ test("Consent: a package runner's launch needs your yes for its agent, version a
 });
 
 // A found command asked about first (find.ts askFirst): your yes is to that agent at that path, kept with the others
-// (whatever the version), taken back with them
+// (whatever the version); its npx yes taken back leaves it
 test("Consent: a found command's yes is for its agent at its path", () => {
   const file = join(root, "consent-path", "agent-consent.json");
   const c = new Consent(file);
@@ -1445,8 +1445,6 @@ test("Consent: a found command's yes is for its agent at its path", () => {
     [["agent", "env", "kind", "path", "version"], ["agent", "env", "kind", "version"]], "an agent, a path, and nothing else of the command");
   c.revokeLaunch("goose", "npx");
   assert.deepEqual([c.allowed("goose", "1.0.0", "npx", []), c.commandAllowed("goose", "/usr/bin/goose")], [false, true], "the npx yes alone");
-  c.revoke("goose");
-  assert.equal(c.commandAllowed("goose", "/usr/bin/goose"), false);
 });
 
 // A found command whose name other programs use too, or found outside the agents' folders, starts only after your yes

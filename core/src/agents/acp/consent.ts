@@ -73,11 +73,6 @@ export class Consent {
     });
   }
 
-  /** Every yes to the agent taken back. Throws when the file can't be written */
-  revoke(agentId: string): void {
-    this.change((yeses) => yeses.filter((y) => y.agent !== agentId));
-  }
-
   /** Your yes to the agent's launch of this kind (npx, uvx) taken back, at any version: its other yeses (a command
    * found, environment overrides of its other launches) kept. Throws when the file can't be written */
   revokeLaunch(agentId: string, kind: "npx" | "uvx"): void {
