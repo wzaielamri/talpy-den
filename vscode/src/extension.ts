@@ -86,7 +86,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // core/src/agents/agentHost.ts) when it first uses one, ended with that session (startOwnSession): the window
   // closing, or joining the core (its own session ends then, and its agents with it: none run where no window shows them)
   const makeAgents = (): AcpHost => agentHostOf({ codeDir, python: () => settings.python(), log: (m) => log.info(m), openExternal: (url) => host.openExternal(url),
-    servers: () => settings.modelServers() });
+    servers: () => settings.modelServers(), runsIn: "vscode" });
   // The window's session: the core's when its socket is there, else its own (what Open Settings shows: Talpy
   // Den's own). Until it's there, what the dashboard's pages say waits for it
   const ports = { terminals, editor, chats: surfaces, pages: viewHost, window };

@@ -445,8 +445,13 @@ test("a terminal's sign-in, or a variable set on a host: the agent's idle proces
   await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch });
   assert.equal(recordOf(w.record).pids.length, 2, "a new process");
   const [, second] = recordOf(w.record).pids;
-  // a variable here: Talpy Den's own environment, which its agents' get as it starts (so ending them does nothing)
-  assert.deepEqual(await h.signIn(HERE, GEMINI, ways[2]), { ok: true, message: "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den." });
+  // a variable here: Talpy Den's own environment, which its agents' get as it starts (so ending them does nothing): the
+  // core's restart (the core service's: the app's leaves it running; a VS Code window's own: VS Code's)
+  const see = " (see Agents → A variable for an agent).";
+  assert.deepEqual(await h.signIn(HERE, GEMINI, ways[2]), { ok: true, message: `Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den's core${see}` });
+  const own = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: join(root, "state-own-window"), log: () => undefined, runsIn: "vscode" });
+  assert.deepEqual(await own.signIn(HERE, GEMINI, ways[2]), { ok: true, message: `Set GEMINI_API_KEY in VS Code's environment, then restart VS Code${see}` });
+  own.dispose();
   await sleep(200);
   assert.ok(alive(second), "kept");
   assert.deepEqual(await h.signIn(LAB, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY", "B_KEY"] }),
@@ -672,7 +677,7 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
 });
 
 test("a variable to set: said; a way the agent doesn't offer, or no agents' host: refused", async () => {
-  const said = "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den.";
+  const said = "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den's core (see Agents → A variable for an agent).";
   const t = actionsOf({ ways: { "": [{ kind: "env", methodId: "key", label: "API key", vars: ["GEMINI_API_KEY"] }] }, answer: { ok: true, message: said } });
   assert.equal((await t.actions.agentSignIn(GEMINI, "key")).ok, true);
   assert.deepEqual(t.infos, [said]);

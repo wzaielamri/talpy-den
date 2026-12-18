@@ -216,6 +216,7 @@ export type HostDeps = MachineDeps & {
   idleMs?: number; // (AGENT_IDLE_MS; a test's shorter)
   signInTimeoutMs?: number; // (SIGN_IN_TIMEOUT_MS; a test's shorter)
   sessionTimeoutMs?: number; // (SESSION_TIMEOUT_MS; a test's shorter)
+  runsIn?: "vscode"; // (a VS Code window's own core, whose agents get VS Code's environment; none: Talpy Den's core service)
   stopTimeoutMs?: number; // (STOP_TIMEOUT_MS; a test's shorter)
   servers?: ServerRunDeps; // (your model servers, their keys and model lists: a server's agent's start; none: it can't. Its
   // servers(): those of every window, for a start no window's list came with: an open, a list, a sign-in)
@@ -735,7 +736,7 @@ export class AcpHost implements Disposable {
     if (this.disposed) return { ok: false, message: GONE };
     const name = nameOf(agent);
     if (a.kind === "env") {
-      if (machine.kind === "here") return { ok: true, message: `Set ${wordList(a.vars)} in Talpy Den's environment, then restart Talpy Den.` };
+      if (machine.kind === "here") return { ok: true, message: envStep(wordList(a.vars), this.deps.runsIn) };
       this.restart(machine, agent);
       return { ok: true, message: `Set ${wordList(a.vars)} in ~/.profile on ${hostLabel(machine.ident)}, then start a chat again.` };
     }
@@ -1726,6 +1727,15 @@ export class AcpHost implements Disposable {
     this.changed(chat);
     this.idleCheck(chat.proc);
   }
+}
+
+// What to do for an agent here to read a variable (names): set it where the core that starts it gets its environment,
+// then restart that core (a VS Code window's own: VS Code; else Talpy Den's core service, which the app's restart
+// leaves running)
+function envStep(names: string, runsIn: HostDeps["runsIn"]): string {
+  const see = " (see Agents → A variable for an agent)";
+  return runsIn === "vscode" ? `Set ${names} in VS Code's environment, then restart VS Code${see}.`
+    : `Set ${names} in Talpy Den's environment, then restart Talpy Den's core${see}.`;
 }
 
 /** What an agent's initialize answer offers, read defensively */
