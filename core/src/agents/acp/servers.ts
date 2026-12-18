@@ -64,8 +64,10 @@ const ENDPOINT = /\/(?:models|chat\/completions)$/; // (an endpoint pasted with 
 // (by Unicode's general category: the control characters Cc (C0, DEL, C1); the format characters Cf, which show
 // nothing or change how the text around them shows: zero-width ones, direction marks, embeddings, overrides and
 // isolates, the soft hyphen, the word joiner and invisible operators, the byte order mark, interlinear annotation
-// marks, tag characters; and the line and paragraph separators Zl and Zp)
-const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+// marks, tag characters; and the line and paragraph separators Zl and Zp), and the letters and marks that show as
+// nothing: the Hangul fillers, the Braille blank, variation selectors (Mongolian ones too), the combining grapheme
+// joiner)
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034f\u115f\u1160\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
 const BRACES = /[{}]/;
 
 export function serverId(url: string): string {
@@ -241,7 +243,7 @@ function failureMessage(name: string, failure: unknown, keyed: boolean): string 
     const status = failure.status;
     if (status === 401 || status === 403) return keyed ? `${name} refused the key (${status}).` : `${name} needs a key (${status}).`;
     if (status >= 300 && status < 400) {
-      return failure.tooMany ? `${name} redirects too many times (${status}). Enter the address it ends at.`
+      return failure.tooMany ? `${name} redirects too many times (${status}). Check its address, or enter the one its redirects lead to.`
         : `${name} redirects to another address (${status}). Enter the address it redirects to.`;
     }
     if (status === 404) return `${name} has no model list at this address (404).`;

@@ -134,7 +134,10 @@ test("listModels: an address that isn't as checkUrl keeps it gets nothing, the k
 
 test("listModels: a model id with an invisible or direction-changing character is left out", async () => {
   const marks = ["\u202a", "\u202e", "\u2066", "\u2069", "\u200b", "\u200f", "\u2028", "\u2029", "\ufeff", "\u061c", "\u2060", "\u2064",
-    "\u206a", "\u00ad", "\u180e", "\ufff9", "\u{e0001}", "\u{e0041}", "\u{e007f}"];
+    "\u206a", "\u00ad", "\u180e", "\ufff9", "\u{e0001}", "\u{e0041}", "\u{e007f}",
+    // (blank or invisible letters and marks: Hangul fillers, the Braille blank, variation selectors, the combining
+    // grapheme joiner, Mongolian variation selectors)
+    "\u115f", "\u1160", "\u3164", "\uffa0", "\u2800", "\ufe0f", "\u{e0100}", "\u034f", "\u180b"];
   const { fetchJson } = stub(() => ({ data: [...marks.map((m) => ({ id: `qwen${m}3` })), { id: "qwen3" }, { id: "llama-3.2:3b" }, { id: "org/Model_v2.5" }] }));
   assert.deepEqual(await listModels(LAB, KEY, fetchJson), { ok: true, models: ["qwen3", "llama-3.2:3b", "org/Model_v2.5"] });
 });
@@ -167,7 +170,7 @@ test("listModels: a refusal says the server's name and the HTTP status, never th
   assert.match(await said(new HttpStatus(404)), /^Lab .*\(404\)\.$/);
   assert.match(await said(new HttpStatus(500)), /^Lab .*\(500\)\.$/);
   assert.equal(await said(new HttpStatus(302)), "Lab redirects to another address (302). Enter the address it redirects to.");
-  assert.equal(await said(new HttpStatus(307, true)), "Lab redirects too many times (307). Enter the address it ends at.");
+  assert.equal(await said(new HttpStatus(307, true)), "Lab redirects too many times (307). Check its address, or enter the one its redirects lead to.");
   assert.match(await said(new Error(`fetch failed: Bearer ${KEY} echo`)), /^Lab /);
   assert.match(await said(Object.assign(new Error(`echo ${KEY}`), { name: "TimeoutError" })), /^Lab .*in time/);
   assert.match(await said({ error: `echo ${KEY}` }), /^Lab /, "an answer with no model list");
@@ -312,7 +315,7 @@ test("fetchJsonWith: a redirect to the same address's host follows, 3 at most; a
     assert.deepEqual(s.hits.map((h) => h.url), ["/hop/0", "/hop/1", "/hop/2", "/hop/3"], "three followed, the 4th refused");
     s.hits.length = 0;
     const loop: ModelServer = { id: serverId(`${s.url}/loop`), name: "Loop", url: `${s.url}/loop` };
-    assert.deepEqual(await listModels(loop, KEY, fetchJson), { ok: false, message: "Loop redirects too many times (302). Enter the address it ends at." });
+    assert.deepEqual(await listModels(loop, KEY, fetchJson), { ok: false, message: "Loop redirects too many times (302). Check its address, or enter the one its redirects lead to." });
     assert.equal(s.hits.length, 4, "the first ask and three followed");
   } finally {
     await s.close();

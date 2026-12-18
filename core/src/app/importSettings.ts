@@ -192,13 +192,13 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
     // (a list of objects comes over with the items the app takes (schema.ts itemsTaken), the others left out, said by
     // count; with none taken, it's skipped as a value the app doesn't take is, never brought over as the default)
     const taken = itemsTaken(spec, value);
-    const none = !!taken?.dropped && taken.items.length === 0;
+    const noneTaken = !!taken?.dropped && taken.items.length === 0;
     if (taken?.dropped) {
-      log(`import: VS Code's ${key}: ${taken.dropped} item${taken.dropped === 1 ? "" : "s"} it doesn't take left out${none ? ", none left; skipped" : ""}`);
+      log(`import: VS Code's ${key}: ${taken.dropped} item${taken.dropped === 1 ? "" : "s"} it doesn't take left out${noneTaken ? ", none left; skipped" : ""}`);
     }
     const kept = taken ? taken.items : value;
-    if (none || problemWith(spec, kept) !== null) {
-      if (!none) log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`);
+    if (noneTaken || problemWith(spec, kept) !== null) {
+      if (!noneTaken) log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`);
       r.refused = r.refused || r.plasma === undefined;
       continue;
     }
