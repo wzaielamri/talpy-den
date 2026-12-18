@@ -18,7 +18,8 @@
 //   status, as is a 4th within the origin (too many). A failure says the server's name and the HTTP status alone,
 //   never the key or what the server answered (an answer may echo the key). A model id is the server's own words:
 //   one with the key in it, a control character, an invisible or direction-changing one (it could show as another id
-//   in a picker), or over ID_MAX characters is left out.
+//   in a picker), or over ID_MAX characters is left out; so is one with { or }, which OpenCode reads as a placeholder
+//   in its config file ({env:…}, {file:…}: opencode.ts), and how many of those there were is said (left).
 
 import { createHash } from "node:crypto";
 import { type Fetch, readAtMost } from "../../http";
@@ -32,7 +33,7 @@ export interface ModelServer {
   local?: LocalKind;
 }
 
-export type ModelList = { ok: true; models: string[] } | { ok: false; message: string };
+export type ModelList = { ok: true; models: string[]; left?: number } | { ok: false; message: string };
 
 /** A fetch that gives an answer's JSON: a 2xx's, parsed; another status throws HttpStatus; a timeout throws an error
  * named TimeoutError */
@@ -65,6 +66,7 @@ const ENDPOINT = /\/(?:models|chat\/completions)$/; // (an endpoint pasted with 
 // isolates, the soft hyphen, the word joiner and invisible operators, the byte order mark, interlinear annotation
 // marks, tag characters; and the line and paragraph separators Zl and Zp)
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const BRACES = /[{}]/;
 
 export function serverId(url: string): string {
   return createHash("sha256").update(url).digest("hex");
@@ -169,15 +171,15 @@ export function listModels(s: ModelServer, key: string | null, fetchJson: FetchJ
 
 /** The local servers that answer at the addresses given (each on this computer: one elsewhere is never asked), each
  * with its models, 1500 ms each, all at once */
-export async function findLocalServers(urls: Readonly<Record<LocalKind, string>>, fetchJson: FetchJson): Promise<(ModelServer & { models: string[] })[]> {
+export async function findLocalServers(urls: Readonly<Record<LocalKind, string>>, fetchJson: FetchJson): Promise<(ModelServer & { models: string[]; left?: number })[]> {
   const found = await Promise.all(LOCAL_KINDS.map(async (local) => {
     const checked = checkUrl(urls[local] ?? "");
     if (!checked.ok || !isLoopback(new URL(checked.url).hostname)) return null;
     const s: ModelServer = { id: serverId(checked.url), name: LOCAL_NAMES[local], url: checked.url, local };
     const r = await modelList(s, null, fetchJson, LOCAL_MS);
-    return r.ok ? { ...s, models: r.models } : null;
+    return r.ok ? { ...s, models: r.models, ...(r.left ? { left: r.left } : {}) } : null;
   }));
-  return found.filter((s): s is ModelServer & { models: string[] } => s !== null);
+  return found.filter((s): s is ModelServer & { models: string[]; left?: number } => s !== null);
 }
 
 async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJson, timeoutMs: number): Promise<ModelList> {
@@ -190,7 +192,7 @@ async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJso
   let failure: unknown = null;
   try {
     const models = idsOf(await fetchJson(`${s.url}/models`, { headers, timeoutMs }), "data", "id", key);
-    if (models) return { ok: true, models };
+    if (models) return models;
   } catch (e) {
     failure = e;
   }
@@ -199,7 +201,7 @@ async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJso
   if (s.local === "ollama" && answered) {
     try {
       const models = idsOf(await fetchJson(`${s.url.replace(/\/v1$/, "")}/api/tags`, { headers, timeoutMs }), "models", "name", key);
-      if (models) return { ok: true, models };
+      if (models) return models;
     } catch {
       // (the /v1/models failure is the one said)
     }
@@ -209,13 +211,15 @@ async function modelList(s: ModelServer, key: string | null, fetchJson: FetchJso
 
 // The ids in answer[list][].field (each text, once, in the server's order), or null: no such list. The server's own
 // words: one with the key in it (a server that echoes what it's sent), an UNSAFE character, or over ID_MAX characters
-// is left out
-function idsOf(answer: unknown, list: string, field: string, key: string | null): string[] | null {
+// is left out; one with { or } too, counted (left: none, when there's none)
+function idsOf(answer: unknown, list: string, field: string, key: string | null): { ok: true; models: string[]; left?: number } | null {
   const items = answer && typeof answer === "object" ? (answer as Record<string, unknown>)[list] : undefined;
   if (!Array.isArray(items)) return null;
-  const ids = items.map((m) => (m && typeof m === "object" ? (m as Record<string, unknown>)[field] : undefined))
-    .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= ID_MAX && !UNSAFE.test(id) && !(key && id.includes(key)));
-  return [...new Set(ids)];
+  const ids = [...new Set(items.map((m) => (m && typeof m === "object" ? (m as Record<string, unknown>)[field] : undefined))
+    .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= ID_MAX && !UNSAFE.test(id) && !(key && id.includes(key))))];
+  const models = ids.filter((id) => !BRACES.test(id));
+  const left = ids.length - models.length;
+  return { ok: true, models, ...(left ? { left } : {}) };
 }
 
 // Why the list didn't come, in the server's name and the HTTP status alone (failure: null when it answered with no list)

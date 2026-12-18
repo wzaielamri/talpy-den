@@ -101,6 +101,11 @@ test("model servers: a key said as the keyring said it, never the key; models li
   assert.deepEqual(serverLines(s, false), { title: "Work", url: "https://models.example.com/v1", key: "Key: stored in the keyring", models: "2 models: a, b", problem: "" });
   const locked = { ...s, key: "No key found in the keyring (it may be locked).", models: null, problem: "Work answered HTTP 401." };
   assert.deepEqual([serverLines(locked, false).key, serverLines(locked, false).problem], ["No key found in the keyring (it may be locked).", "Work answered HTTP 401."]);
+  // (models with { or } in their names: not offered, and said)
+  assert.equal(serverLines({ ...s, left: 1 }, false).models, "2 models: a, b. 1 more isn't offered because its name contains { or }.");
+  assert.equal(serverLines({ ...s, models: ["a"], left: 3 }, false).models, "1 model: a. 3 more aren't offered because their names contain { or }.");
+  assert.equal(serverLines({ ...s, models: [], left: 2 }, false).models, "2 models listed, none offered because their names contain { or }.");
+  assert.equal(serverLines({ ...s, models: [], left: 1 }, false).models, "1 model listed, none offered because its name contains { or }.");
   assert.equal(keptNote(0), "");
   assert.equal(keptNote(2), "2 entries in talpyDen.modelServers aren't model servers. They're kept as they are.");
   assert.equal(keptNote(1), "1 entry in talpyDen.modelServers isn't a model server. It's kept as it is.");

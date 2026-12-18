@@ -528,7 +528,7 @@ export class AgentsPage {
       this.kept = Array.isArray(raw) ? Math.max(0, raw.length - mine.length) : 0;
       // (each as it was, while it's asked)
       const was = new Map(this.servers.map((x) => [x.id, x]));
-      this.servers = mine.map((s) => this.shown(s, was.get(s.id)?.key ?? "", was.get(s.id)?.models ?? null, was.get(s.id)?.problem ?? ""));
+      this.servers = mine.map((s) => this.shown(s, was.get(s.id)?.key ?? "", was.get(s.id)?.models ?? null, was.get(s.id)?.problem ?? "", was.get(s.id)?.left));
       const keyring = this.p.keyring();
       const fetchJson = this.p.fetchJson();
       this.keyringThere = await keyring.available().catch(() => false);
@@ -549,13 +549,13 @@ export class AgentsPage {
       }
       const servers = await Promise.all(mine.map(async (s, i) => {
         const list = await listModels(s, keys[i].key, fetchJson);
-        return this.shown(s, keys[i].said, list.ok ? list.models : null, list.ok ? "" : list.message);
+        return this.shown(s, keys[i].said, list.ok ? list.models : null, list.ok ? "" : list.message, list.ok ? list.left : undefined);
       }));
       // (the keyring's list after the lookups: a locked keyring is unlocked by then, or can't be told)
       this.orphans = this.keyringThere ? (await this.orphanIds(keyring).catch(() => [])).length : 0;
       const local = await locals;
       this.servers = servers;
-      this.local = local.map((s) => this.shown(s, "none", s.models, ""));
+      this.local = local.map((s) => this.shown(s, "none", s.models, "", s.left));
     })().finally(() => {
       if (this.reading === reading) this.reading = undefined;
     });
@@ -563,10 +563,10 @@ export class AgentsPage {
     return reading;
   }
 
-  private shown(s: ModelServer, key: string, models: string[] | null, problem: string): ServerRow {
+  private shown(s: ModelServer, key: string, models: string[] | null, problem: string, left?: number): ServerRow {
     return {
       id: s.local ? "" : s.id, name: shortLine(s.name, NAME_MAX) || s.url, url: showControls(s.url), ...(s.local ? { local: s.local } : {}),
-      key, models: models?.map((m) => shortLine(m, 256)) ?? null, problem: shortLine(problem, 300),
+      key, models: models?.map((m) => shortLine(m, 256)) ?? null, problem: shortLine(problem, 300), ...(models && left ? { left } : {}),
     };
   }
 

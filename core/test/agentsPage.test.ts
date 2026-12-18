@@ -284,6 +284,11 @@ test("model servers: a key kept in the keyring alone, never told or written; its
   assert.deepEqual(fetched.filter((f) => f.url === `${url}/models`).map((f) => f.auth), [true]);
   const everything = JSON.stringify([told, [...fake.values], fake.recorded]);
   assert.ok(!everything.includes(KEY), "the key in no message, setting or record");
+  // (models whose names have { or }, which OpenCode would read as settings: not listed, how many said)
+  const odd = pageOf({ keyring: k.keyring, models: { [url]: ["m-large", "{file:~/.ssh/id_rsa}", "{env:HOME}"] } });
+  odd.fake.values.set("modelServers", [{ name: "Work models", url }]);
+  const o = lastServers(await odd.hear({ type: "agentServers", act: "load" })).servers[0];
+  assert.deepEqual([o.models, o.left], [["m-large"], 2]);
 });
 
 test("model servers: a key the keyring didn't give says so (it may be locked), never that none is stored; a failing keyring says why", async () => {
@@ -431,15 +436,16 @@ test("model servers: no key counted when whose keys they are can't be told; a se
   const none = pageOf({ keyring: spyKeyring({ listed: null }).keyring });
   const s = lastServers(await none.hear({ type: "agentServers", act: "sweep" }));
   assert.deepEqual([s.said, none.fake.recorded.messages.length], [undefined, 0]);
-  // Remove: the server's OpenCode settings file here (stateDir/agents/opencode-<id>.json) goes too
+  // Remove: the server's OpenCode settings files here (stateDir/agents/opencode-<id>-<tag>.json) go too; another's stay
   const k = keysOf();
   const p = pageOf({ keyring: k.keyring });
   p.fake.values.set("modelServers", [{ name: "A", url: a }, { name: "B", url: b }]);
-  const file = path.join(p.stateDir, "agents", `opencode-${serverId(a)}.json`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, "{}");
+  const fileOf = (url: string, tag: string) => path.join(p.stateDir, "agents", `opencode-${serverId(url)}-${tag}.json`);
+  const files = [fileOf(a, "0".repeat(24)), fileOf(a, "f".repeat(24)), fileOf(b, "0".repeat(24))];
+  fs.mkdirSync(path.dirname(files[0]), { recursive: true });
+  for (const file of files) fs.writeFileSync(file, "{}");
   await p.hear({ type: "agentServers", act: "remove", id: serverId(a) });
-  assert.deepEqual([fs.existsSync(file), [...k.held.keys()]], [false, [serverId(b)]]);
+  assert.deepEqual([files.map((f) => fs.existsSync(f)), [...k.held.keys()]], [[false, false, true], [serverId(b)]]);
   assert.ok(k.asked.includes("list"), "the keys looked at again once it's removed");
 });
 

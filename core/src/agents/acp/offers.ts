@@ -20,7 +20,7 @@ import { SIGN_IN_FIRST } from "../../shared/newChat";
 import { agentInfo } from "../info";
 import { findAgents, foundKept, launchOf, openCodeIn, runnersKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
-import { configPathOn, gooseOllamaEnv, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
+import { gooseOllamaEnv, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
 import { chosenAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 import type { ModelServer } from "./servers";
 
@@ -220,7 +220,7 @@ export class AgentSearch {
       : o.signIn ? `Sign in to ${name} ${where} first.`
       : answer === undefined ? `${name} can't start ${where} yet: ${label} hasn't answered.`
       : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
-      : k.server ? `OpenCode isn't installed ${where}. Install it in Settings → Agents.`
+      : k.server ? `OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`
       : `${name} isn't installed ${where}.`;
   }
 
@@ -295,7 +295,7 @@ export class AgentSearch {
       const at = openCodeIn(this.answers.get(machine) ?? []);
       if (!at) return { launch: null };
       const opencode = launch("own", [at.path, ...(ownCommand(k.a)?.args ?? ["acp"])], {});
-      return { launch: serverLaunch(k.server, opencode, configPathOn(machineOf(machine), this.deps.stateDir ?? "", k.server.id)) };
+      return { launch: serverLaunch(opencode) };
     }
     if (k.ollama) {
       // (this computer's alone: its Ollama)

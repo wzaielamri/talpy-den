@@ -8,39 +8,54 @@ How Talpy Den runs your own model servers as coding agents, installs OpenCode fo
 - **New chat** offers each server as *<name> (OpenCode)* on every machine where OpenCode is installed. It uses your own `opencode` if it finds one, otherwise Talpy Den's copy (see below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
-  2. It writes OpenCode a settings file of its own, with no key in it:
-     - On this computer: `$XDG_STATE_HOME/talpy-den/agents/opencode-<id>.json` (0600, in a folder only you can read).
-     - On an SSH host or in a container: `~/.cache/talpy-den/opencode-<id>.json`. Talpy Den's helper there writes it from its input (0600). It refuses a `~/.cache/talpy-den` that is a link or isn't yours alone.
-  3. It starts `opencode acp` with `OPENCODE_CONFIG` set to that file. The key goes in `TALPY_DEN_MODEL_KEY`, in the agent's own environment only. For a host or a container, the key travels on the input of the ssh (or `exec`) line, never on a command line. The helper there exports it for the agent's process alone.
+  2. It writes OpenCode a settings file for this start, with no key in it. Its name ends in a tag made at random for the start:
+     - On this computer: `$XDG_STATE_HOME/talpy-den/agents/opencode-<id>-<tag>.json` (0600, in a folder only you can read).
+     - On an SSH host or in a container: `~/.cache/talpy-den/opencode-<id>-<tag>.json`. Talpy Den's helper there writes it from its input (0600). It refuses a `~/.cache/talpy-den` that is a link or isn't yours alone.
+  3. It starts `opencode acp` with `OPENCODE_CONFIG` set to that file, and with a project's own OpenCode config turned off (see below). The key goes in `TALPY_DEN_KEY_<TAG>`, a variable named for this start alone, in the agent's own environment only. For a host or a container, the key travels on the input of the ssh (or `exec`) line, never on a command line. The helper there exports it for the agent's process alone.
   4. Once the chat starts, it sets the chat's model to the server's first model through OpenCode's `model` option.
+  5. When the agent ends, its settings file is removed: here by Talpy Den, on a host or in a container by Talpy Den's helper there (from `~/.cache/talpy-den` only while that's still a folder of yours, not a link).
 
 The settings file looks like this:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
+  "enabled_providers": ["talpy-<id>"],
   "provider": {
     "talpy-<id>": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "<name>",
-      "options": { "baseURL": "<address>", "apiKey": "{env:TALPY_DEN_MODEL_KEY}" },
+      "options": { "baseURL": "<address>", "apiKey": "{env:TALPY_DEN_KEY_<TAG>}" },
       "models": { "<model>": { "name": "<model>" } }
     }
   },
-  "model": "talpy-<id>/<model>"
+  "model": "talpy-<id>/<model>",
+  "small_model": "talpy-<id>/<model>"
 }
 ```
 
+- `enabled_providers` keeps OpenCode to your server alone, and `small_model` has it title chats with the server's model too, so a chat never falls back to another provider (and another key) of your global OpenCode config.
+- OpenCode fills in `{env:…}` and `{file:…}` anywhere in this file before it reads it, and has no way to escape them. So every `{` and `}` Talpy Den writes in a name, an address or a model is written as JSON's `\u007b` and `\u007d`, which OpenCode reads back as `{` and `}` and never fills in. The only one it fills in is the key's variable.
+- A model whose name contains `{` or `}` isn't offered at all, since OpenCode could read it as a placeholder for a file or a variable. Settings → Agents says how many of a server's models that leaves out.
+
+### A project's own OpenCode config
+
+A project's own OpenCode config (its `opencode.json`, its `.opencode` folder and the plugins in it) applies in your own OpenCode, not in your model servers' chats. Those run with `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_CONFIG_PROJECT_DISABLE=1`, so a folder you open, such as a repository you cloned, can't point your server's provider elsewhere, add a provider that uses the key, or load a plugin that reads it.
+
+- OpenCode 2.5.1 reads `OPENCODE_CONFIG_PROJECT_DISABLE`, then `OPENCODE_DISABLE_PROJECT_CONFIG` when the first isn't set (`packages/cli/src/server-process.ts`). Talpy Den sets both, so neither can turn it back on from your own environment.
+- With it off, OpenCode looks for no project folder (`packages/core/src/config/discovery.ts`): no project `opencode.json`, `.opencode`, `.agents` or `.claude` folder is read. Its plugins come only from the config folders it found (`packages/core/src/config/plugin/source.ts`), so a project's plugins aren't loaded either.
+- A project's instructions, such as its `AGENTS.md`, aren't config: OpenCode still reads them.
+
 ### How OpenCode finds that file
 
-These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode, tag `v2.5.1`, MIT). OpenCode itself was not downloaded or run to check them.
+These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode, tag `v2.5.1`, MIT).
 
 - **Where the variable is read.** OpenCode reads `OPENCODE_CONFIG` (beside `OPENCODE_CONFIG_CONTENT`) when it starts: `packages/cli/src/server-process.ts`, lines 132–133.
 - **How the path is resolved.** It is resolved with `path.resolve` (`packages/core/src/config/discovery.ts`, line 160). A `~` is not expanded, so on this computer Talpy Den passes a full path. On a host, the helper's command line expands `$HOME`.
 - **Where it ranks.** `packages/core/src/config.ts` loads settings in this order: managed policies, then the global config (`~/.config/opencode`), then `OPENCODE_CONFIG`, then the project's own `opencode.json`. `OPENCODE_CONFIG_CONTENT` and managed settings come above all of them.
-  - A project's `opencode.json` can therefore set another model or provider over Talpy Den's file. This is why Talpy Den also sets the chat's model over ACP once the chat starts.
+  - A project's `opencode.json` would therefore rank above Talpy Den's file. Server chats turn project config off (above), and Talpy Den also sets the chat's model over ACP once the chat starts.
   - Talpy Den never writes into a project folder or into `~/.config/opencode`.
-- **How the key is filled in.** `{env:NAME}` in a value is replaced by that environment variable (`packages/core/src/config/variable.ts`).
+- **How the key is filled in.** In the file's text, before it's read as JSON, each `{env:NAME}` is replaced by that environment variable and each `{file:PATH}` by that file's text (`packages/core/src/config/variable.ts`: the patterns `\{env:([^}]+)\}` and `\{file:[^}]+\}`, a leading `~/` from the home folder). The values it reads are then used as they are: OpenCode's provider code (`packages/core/src/provider.ts`, `aisdk.ts`) fills nothing in.
 - **What `opencode acp` starts.** It runs `opencode serve --stdio --port 0` with the same environment (`packages/cli/src/commands/handlers/acp.ts`, `services/standalone.ts`). That is OpenCode's own server, on a loopback port of its own with a random password. The key is in that process's environment too, and in the environment of the tools OpenCode runs.
 - **What the docs say.** OpenCode's v1 documentation says the same: "Custom config (`OPENCODE_CONFIG` env var) … loaded between global and project configs" (`services/site/src/docs/v1/content/config.mdx`). The current page at opencode.ai/docs/config doesn't mention the variable.
 
@@ -71,7 +86,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
   - A settings file Talpy Den can't read looks like one with no servers.
   - VS Code's settings may list a server whose key is kept here.
 - **When nothing is counted:** while the keyring is locked, when `talpyDen.modelServers` has entries that aren't servers, or when VS Code's settings can't be read.
-- **Removing a server** deletes its key and its OpenCode settings file on this computer. A settings file on a host or in a container stays in its `~/.cache/talpy-den`. It holds the server's address and model names, never its key.
+- **Removing a server** deletes its key and its OpenCode settings files on this computer. A settings file on a host or in a container is removed when its agent ends.
 
 ## Goose with a local Ollama
 
@@ -79,4 +94,4 @@ When Goose is found on this computer and Ollama answers at its address (`talpyDe
 
 ## Agent processes
 
-An agent on this computer runs in a process group of its own. Stop, Quit and the end of Talpy Den's core signal the whole group, so a program the agent started (such as one npx or uvx runs) ends with it.
+An agent on this computer runs in a process group of its own. Stop, Quit and the end of Talpy Den's core signal the whole group, so a program the agent started in that group (such as one npx or uvx runs) ends with it. A program that leaves the group isn't reached this way. An agent on a host or in a container ends when its line's input ends, and what it started there ends as that agent ends it.

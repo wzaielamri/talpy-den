@@ -23,8 +23,7 @@ import type { Launch, RegistryAgent } from "./registry";
 import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
 import type { LeftThere } from "./left";
-import { configPathOn, serverIdOf, serverLaunch } from "./opencode";
-import { stateDirOf } from "./recordsPath";
+import { serverIdOf, serverLaunch } from "./opencode";
 
 export interface Found {
   agentId: string;
@@ -232,15 +231,14 @@ export function launchOf(a: RegistryAgent, found: Found | undefined, custom: str
 }
 
 /** How the agent starts on m as a new chat with it would start it now (launchOf): its own command found there (a
- * search kept as findAgents keeps it); a model server's agent, OpenCode there (openCodeIn) with its config's path;
- * null when it isn't installed there, or the machine can't be asked */
+ * search kept as findAgents keeps it); a model server's agent, OpenCode there (openCodeIn, serverLaunch's); null when
+ * it isn't installed there, or the machine can't be asked */
 export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDeps): Promise<Launch | null> {
   const server = serverIdOf(agent);
   const opencode = registryAgent("opencode");
   if (server && opencode) {
     const at = openCodeIn(await findAgents(m, [opencode], deps).catch(() => [] as Found[]));
-    return at && serverLaunch({ id: server, name: "", url: "" }, launch("own", [at.path, ...(ownCommand(opencode)?.args ?? ["acp"])], {}),
-      configPathOn(m, stateDirOf(deps.env), server));
+    return at && serverLaunch(launch("own", [at.path, ...(ownCommand(opencode)?.args ?? ["acp"])], {}));
   }
   const a = registryAgent(registryIdOf(agent));
   if (!a) return null;

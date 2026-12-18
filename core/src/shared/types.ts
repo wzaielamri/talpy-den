@@ -1526,9 +1526,10 @@ export interface OpenCodeThere { own: string; copy: string; installing: boolean;
 // A model server as the Agents section lists it: yours (talpyDen.modelServers: its id, the sha256 of its address) or
 // a local one found (local: which; no id). key: "stored" once the keyring gave one, "none" for a local one, else what
 // the keyring said (NO_KEY_FOUND, or why it couldn't be read); models: its model ids (null: not asked, or the list
-// failed: problem says why)
+// failed: problem says why); left: how many more it listed that aren't offered (their names have { or })
 export interface ServerRow {
   id: string; name: string; url: string; local?: "ollama" | "lmstudio" | "llamacpp"; key: string; models: string[] | null; problem: string;
+  left?: number;
 }
 
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best

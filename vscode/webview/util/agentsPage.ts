@@ -200,14 +200,22 @@ export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't 
 export const KEY_PLACEHOLDER = "API key (optional)";
 export const KEY_KEEP = "Leave empty to keep the current key";
 
-// A server's lines: its name; its address; its key as the keyring said (never the key); its models, or why not
+// A server's lines: its name; its address; its key as the keyring said (never the key); its models, or why not, and
+// how many more it lists that aren't offered (their names have { or }, which OpenCode would read as a placeholder)
 export function serverLines(s: ServerRow, checking: boolean): { title: string; url: string; key: string; models: string; problem: string } {
   const n = s.models?.length ?? 0;
+  const left = s.left ?? 0;
+  const why = left === 1 ? "its name contains { or }" : "their names contain { or }";
+  const listed = n ? `${n} ${n === 1 ? "model" : "models"}: ${s.models!.slice(0, 8).join(", ")}${n > 8 ? ", …" : ""}` : "";
   return {
     title: s.name,
     url: s.url,
     key: s.local ? "" : s.key === "stored" ? "Key: stored in the keyring" : s.key,
-    models: s.models ? (n ? `${n} ${n === 1 ? "model" : "models"}: ${s.models.slice(0, 8).join(", ")}${n > 8 ? ", …" : ""}` : "No models listed")
+    models: s.models
+      ? n && left ? `${listed}. ${left} more ${left === 1 ? "isn't" : "aren't"} offered because ${why}.`
+        : n ? listed
+        : left ? `${left} ${left === 1 ? "model" : "models"} listed, none offered because ${why}.`
+        : "No models listed"
       : checking ? CHECKING : "",
     problem: s.models ? "" : s.problem,
   };

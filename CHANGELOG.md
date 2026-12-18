@@ -14,6 +14,8 @@
 - **Settings → Agents:** add, sign in to and manage coding agents on each machine.
 - **Settings → Agents:** add your own model servers (OpenAI-compatible, online or on this computer); their keys are kept in your desktop keyring.
 - **Your model servers run as coding agents through OpenCode,** here and on SSH hosts; Talpy Den offers to install OpenCode when it's missing.
+- **A model server's chat ignores a project's own OpenCode config and plugins,** so a folder you open can't send the server's key elsewhere.
+- **Settings → Agents says how many of a server's models aren't offered** because their names contain `{` or `}`, which OpenCode reads as placeholders.
 - **New chat offers Goose with each model of your local Ollama** (*Goose · qwen2.5-coder (Ollama)*).
 - **Settings → Agents counts keys of model servers no longer listed** and deletes them from the desktop keyring once you confirm.
 - **Stop, Quit and Talpy Den's exit end an agent on this computer with the programs it started in its process group,** such as the one npx or uvx runs.

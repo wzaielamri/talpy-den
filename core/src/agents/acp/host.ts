@@ -44,6 +44,7 @@
 //   message or anything the agent printed.
 
 import { createHash, randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { registryIdOf, type AcpAgentId } from "../../agents";
@@ -61,7 +62,7 @@ import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
-import { consentIdOf, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
+import { consentIdOf, removeRunConfig, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
@@ -228,6 +229,7 @@ interface Proc {
   readonly watches: Set<AskWatch>; // (the host's requests under way on it an ask of no chat may be for)
   retired?: boolean; // (its agent's sign-in changed: it ends once nothing at work uses it, shown or not)
   model?: string; // (a model server's agent: the model its chats start on, as its session's model option names it)
+  configPath?: string; // (a model server's agent here: its start's config file, removed as it ends)
 }
 
 // A request of the host's under way on a process that an ask of no chat (scoped to a request) may be for: a sign-in's
@@ -822,6 +824,11 @@ export class AcpHost implements Disposable {
       clearTimeout(proc.idleTimer);
       proc.abort.abort();
       proc.process?.dispose();
+      try {
+        this.dropConfig(proc, true);
+      } catch {
+        // (left in the state folder: no key in it)
+      }
     }
     this.procs.clear();
     this.retired.clear();
@@ -905,18 +912,24 @@ export class AcpHost implements Disposable {
         authStatus: (n) => this.authSaid(made, n),
       };
       const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes, ...(profileVars.length ? { profileVars } : {}) };
-      // (a model server's agent: its key, its config and its model first)
+      // (a model server's agent: its key, its config and its model first; the key not enumerable on what it starts
+      // with, so a spec logged or inspected whole never shows it)
       const server = serverIdOf(agent);
       made.ready = (server ? this.serverRunOf(machine, server) : Promise.resolve(null)).then((run) => {
-        if (run) made.model = run.model;
+        if (run) {
+          made.model = run.model;
+          made.configPath = run.configPath;
+        }
         if (made.abort.signal.aborted) throw new Error("The agent's start was canceled.");
-        const more = run ? { secretEnv: run.secretEnv, ...(run.config ? { config: run.config } : {}) } : {};
-        return AcpProcess.start({ ...spec, ...more }, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left() });
+        const start = run ? { ...spec, env: { ...spec.env, ...run.env }, ...(run.config ? { config: run.config } : {}) } : spec;
+        if (run) Object.defineProperty(start, "secretEnv", { value: run.secretEnv, enumerable: false });
+        return AcpProcess.start(start, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left() });
       }).then(
         (p) => {
           made.process = p;
           if (this.disposed) {
             p.dispose();
+            this.dropConfig(made);
             throw new Error("The agent's start was canceled.");
           }
           made.offers = offersOf(p.init);
@@ -930,6 +943,7 @@ export class AcpHost implements Disposable {
         (error) => {
           made.status = "gone";
           this.forget(made);
+          this.dropConfig(made);
           throw error;
         },
       );
@@ -946,6 +960,17 @@ export class AcpHost implements Disposable {
     if (!this.deps.servers) return Promise.reject(new ServerRunError("Model servers aren't available here."));
     nameServerAgents(this.deps.servers.servers());
     return serverRun(machine, serverId, this.deps.stateDir, this.deps.servers);
+  }
+
+  // A model server's agent's config here removed, as its process ended or didn't start (sync: as the host ends, before
+  // the core does)
+  private dropConfig(proc: Proc, sync = false): void {
+    const path = proc.configPath;
+    if (!path) return;
+    proc.configPath = undefined;
+    if (sync) {
+      if (path.startsWith(join(this.deps.stateDir, "agents") + "/")) rmSync(path, { force: true });
+    } else void removeRunConfig(this.deps.stateDir, path).catch(() => undefined);
   }
 
   // A model server's agent's new chat on the model its process started for (its session's model option, unless the
@@ -1081,6 +1106,7 @@ export class AcpHost implements Disposable {
     clearTimeout(proc.idleTimer);
     proc.idleTimer = undefined;
     this.forget(proc);
+    this.dropConfig(proc);
     if (this.disposed) return;
     const said = stoppedWhyOf(why, proc.machine);
     for (const chat of [...this.chatList.values()]) {

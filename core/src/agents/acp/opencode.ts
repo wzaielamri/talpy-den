@@ -1,21 +1,28 @@
 // Your model servers as coding agents, through OpenCode (opencode.ai, MIT): one agent per server, "<name> (OpenCode)",
 // its AgentId acp:server-<the server's id>. OpenCode is your own when it's installed (find.ts: the agent OpenCode
 // found), else Talpy Den's copy (install.ts: Install OpenCode, after your yes).
-// - OpenCode reads a config file Talpy Den writes for the server (serverConfig: its address, its models, the one to
-//   start on), named by OPENCODE_CONFIG. OpenCode 2.5.1 loads that file above your global config and below a
-//   project's own (opencode.json, .opencode/): a project that picks a model of its own would pick it here too, so a
-//   chat's model is also set as its session's model option once the chat starts (host.ts).
-// - The key is never in the file: its apiKey is {env:TALPY_DEN_MODEL_KEY}, which OpenCode fills in from its own
-//   environment. Here the key is in the agent's environment alone (process.ts: never its command); on a host or in a
-//   container it goes on the agent line's input, before anything else, and remote.py's sh sets it in the agent's
-//   environment alone (machine.ts runLine).
-// - Here the file is in Talpy Den's state folder (agents/opencode-<id>.json, 0600, its folder 0700), written anew at
-//   each start of the agent's process; there remote.py's line writes it at ~/.cache/talpy-den/opencode-<id>.json
-//   from the line's input, after the key's line.
+// - OpenCode reads a config file Talpy Den writes for the server at each start of its process (serverConfig: its
+//   address, its models, the one to start on, no other provider), named by OPENCODE_CONFIG. OpenCode 2.5.1 loads that
+//   file above your global config. A project's own config (opencode.json, .opencode/ and its plugins) would rank
+//   above it: a server's agent runs with it turned off (NO_PROJECT_CONFIG), and a chat's model is also set as its
+//   session's model option once the chat starts (host.ts).
+// - OpenCode fills in {env:…} and {file:…} anywhere in that file's text before it reads it as JSON, and has no escape of
+//   its own: each { and } in a string Talpy Den writes there is JSON's \u007b and \u007d (configText), which it reads
+//   back as { and } and never fills in. The one it fills in is the key's {env:…}. A model id with { or } isn't offered
+//   at all (servers.ts).
+// - The key is never in the file: its apiKey is {env:<a variable named anew at each start>}, which OpenCode fills in
+//   from its own environment. Here the key is in the agent's environment alone (process.ts: never its command); on a
+//   host or in a container it goes on the agent line's input, before anything else, and remote.py's sh sets it in the
+//   agent's environment alone (machine.ts runLine).
+// - The file is named anew at each start too: here in Talpy Den's state folder (agents/opencode-<id>-<tag>.json, 0600,
+//   its folder 0700), removed as its process ends (host.ts); there remote.py's line writes it at
+//   ~/.cache/talpy-den/opencode-<id>-<tag>.json from the line's input, after the key's line, and removes it as the
+//   agent ends.
 // - Goose with a local Ollama (gooseOllamaEnv): Goose's own command, told the provider, the model and Ollama's address
 //   by its environment (none of them a secret).
 
-import { chmod, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../../agents";
 import { tempOf } from "../../app/stateFile";
@@ -25,12 +32,17 @@ import { launch, type Launch } from "./registry";
 import { listModels, type FetchJson, type ModelServer } from "./servers";
 
 export const SERVER_AGENT_PREFIX = "acp:server-";
-export const KEY_ENV = "TALPY_DEN_MODEL_KEY";
+// (the key's variable: this, then the start's tag in capitals)
+export const KEY_ENV_PREFIX = "TALPY_DEN_KEY_";
 export const CONFIG_ENV = "OPENCODE_CONFIG";
 export const OPENCODE_SCHEMA = "https://opencode.ai/config.json";
+// A project's own OpenCode config turned off: OpenCode 2.5.1 (packages/cli/src/server-process.ts) reads
+// OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG, so both are set (one of yours can't turn it on)
+export const NO_PROJECT_CONFIG: Readonly<Record<string, string>> = Object.freeze({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });
 // (on a host or in a container: the folder remote.py writes the file in, from the home folder there)
 export const CONFIG_DIR_THERE = "~/.cache/talpy-den/";
 const SERVER_ID = /^[0-9a-f]{64}$/; // (servers.ts serverId)
+const TAG = /^[0-9a-f]{24}$/;
 
 /** A server's agent: acp:server-<id> */
 export function serverAgentId(serverId: string): AcpAgentId {
@@ -59,46 +71,81 @@ export function providerOf(s: Pick<ModelServer, "id">): string {
   return `talpy-${s.id}`;
 }
 
-/** The config file's name (here in the state folder's agents/, there in ~/.cache/talpy-den) */
-export function configName(serverId: string): string {
-  return `opencode-${serverId}.json`;
+/** A start's config file's name (here in the state folder's agents/, there in ~/.cache/talpy-den): its server's id,
+ * then the start's tag */
+export function configName(serverId: string, tag: string): string {
+  return `opencode-${serverId}-${tag}.json`;
 }
 
-/** Where the agent reads its config on m: here in Talpy Den's state folder, there under ~/.cache/talpy-den */
-export function configPathOn(m: Machine, stateDir: string, serverId: string): string {
-  return m.kind === "here" ? join(stateDir, "agents", configName(serverId)) : CONFIG_DIR_THERE + configName(serverId);
+/** Where the agent reads a config file of that name on m: here in Talpy Den's state folder, there under
+ * ~/.cache/talpy-den */
+export function configPathOn(m: Machine, stateDir: string, name: string): string {
+  return m.kind === "here" ? join(stateDir, "agents", name) : CONFIG_DIR_THERE + name;
 }
 
-/** OpenCode's config for the server (JSON text): one provider, the server (OpenAI-compatible: @ai-sdk/openai-compatible,
- * its address, its key from KEY_ENV), its models, and model the one a chat starts on. No key in it */
-export function serverConfig(s: ModelServer, models: string[], model: string): string {
+/** OpenCode's config for the server (JSON text, configText's): one provider, the server (OpenAI-compatible:
+ * @ai-sdk/openai-compatible, its address, its key from the variable keyVar), the only one enabled; its models; model
+ * the one a chat starts on, and the one OpenCode titles chats with. No key in it */
+export function serverConfig(s: ModelServer, models: string[], model: string, keyVar: string): string {
+  if (!/^[A-Z_][A-Z0-9_]*$/.test(keyVar)) throw new Error("not a variable's name");
   const provider = providerOf(s);
   const all = [...new Set([...models, ...(model ? [model] : [])])];
-  return JSON.stringify({
+  return configText({
     $schema: OPENCODE_SCHEMA,
+    enabled_providers: [provider],
     provider: {
       [provider]: {
         npm: "@ai-sdk/openai-compatible",
         name: s.name,
-        options: { baseURL: s.url, apiKey: `{env:${KEY_ENV}}` },
+        options: { baseURL: s.url, apiKey: new KeyRef(keyVar) },
         models: Object.fromEntries(all.map((m) => [m, { name: m }])),
       },
     },
-    ...(model ? { model: `${provider}/${model}` } : {}),
-  }, null, 2) + "\n";
+    ...(model ? { model: `${provider}/${model}`, small_model: `${provider}/${model}` } : {}),
+  });
 }
 
-/** The server's agent's launch: OpenCode's (its argv as it is), its config named by OPENCODE_CONFIG */
-export function serverLaunch(_s: ModelServer, opencode: Launch, configPath: string): Launch {
-  return launch(opencode.kind, [...opencode.argv], { ...opencode.env, [CONFIG_ENV]: configPath });
+// The key's place in a config: {env:<its variable>}, the one thing in it OpenCode fills in
+class KeyRef {
+  constructor(readonly name: string) {}
+}
+
+/** JSON text (two spaces' indent, as JSON.stringify's) with each { and } in a string (a name or a value) written as
+ * \u007b and \u007d: OpenCode 2.5.1 (packages/core/src/config/variable.ts) fills in /\{env:([^}]+)\}/ and
+ * /\{file:[^}]+\}/ in a config file's text before its JSON parser reads it, which reads those escapes back as { and }.
+ * A KeyRef is written as "{env:<its name>}", as it is */
+export function configText(value: unknown): string {
+  return jsonOf(value, "") + "\n";
+}
+
+function jsonOf(v: unknown, indent: string): string {
+  if (v instanceof KeyRef) return JSON.stringify(`{env:${v.name}}`);
+  if (typeof v === "string") return JSON.stringify(v).replace(/[{}]/g, (c) => (c === "{" ? "\\u007b" : "\\u007d"));
+  if (typeof v === "number" || typeof v === "boolean" || v === null) return JSON.stringify(v);
+  const inner = indent + "  ";
+  if (Array.isArray(v)) return v.length ? `[\n${v.map((x) => inner + jsonOf(x, inner)).join(",\n")}\n${indent}]` : "[]";
+  if (typeof v === "object") {
+    const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined);
+    return entries.length ? `{\n${entries.map(([k, x]) => `${inner}${jsonOf(k, inner)}: ${jsonOf(x, inner)}`).join(",\n")}\n${indent}}` : "{}";
+  }
+  throw new Error("not a JSON value");
+}
+
+/** The server's agent's launch: OpenCode's (its argv as it is), a project's own OpenCode config turned off
+ * (NO_PROJECT_CONFIG). Its config file (OPENCODE_CONFIG) is named at each start (serverRun) */
+export function serverLaunch(opencode: Launch): Launch {
+  return launch(opencode.kind, [...opencode.argv], { ...opencode.env, ...NO_PROJECT_CONFIG });
 }
 
 /** How a server's agent's process starts on m, besides its launch: its key (secretEnv: here its environment's, there
- * the line's input), its config (there: the line writes it; here written now), and the model its chats start on
- * (the session's model option, as OpenCode names it: provider/model) */
+ * the line's input; not enumerable), its config file (env: OPENCODE_CONFIG naming it; there config, which the line
+ * writes; here configPath, written now, to remove as the process ends), and the model its chats start on (the
+ * session's model option, as OpenCode names it: provider/model) */
 export interface ServerRun {
   secretEnv: Record<string, string>;
+  env: Record<string, string>;
   config?: { name: string; text: string };
+  configPath?: string;
   model: string;
 }
 
@@ -115,38 +162,45 @@ export interface ServerRunDeps {
 
 /** Ready to start the server's agent on m: the server (your settings'), its key from the keyring (none: it starts
  * without one), its models (asked of the server now: OpenCode lists only those its config names), its config (here
- * written in stateDir). A server that isn't in your settings, a keyring that can't be read, a model list that didn't
- * come: rejects, saying so */
+ * written in stateDir), under a name and with a key variable of this start's own. A server that isn't in your
+ * settings, a keyring that can't be read, a model list that didn't come: rejects, saying so */
 export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps): Promise<ServerRun> {
   const s = deps.servers().find((x) => x.id === serverId);
-  if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in Settings → Agents.");
+  if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
   let key: string | null;
   try {
     key = await deps.keyring().lookup(s.id);
   } catch (error) {
     throw new ServerRunError(error instanceof Error ? error.message : "The desktop keyring couldn't be read.");
   }
-  if (key !== null && /[\0\r\n]/.test(key)) throw new ServerRunError(`The key kept for ${s.name} isn't one line of text. Enter it again in Settings → Agents.`);
+  if (key !== null && /[\0\r\n]/.test(key)) throw new ServerRunError(`The key kept for ${s.name} isn't one line of text. Enter it again in the app's Settings → Agents.`);
   const list = await listModels(s, key, deps.fetchJson());
   if (!list.ok) throw new ServerRunError(list.message);
-  if (!list.models.length) throw new ServerRunError(`${s.name} lists no models.`);
+  if (!list.models.length) {
+    throw new ServerRunError(list.left ? `${s.name} lists only models with { or } in their names, which Talpy Den doesn't offer.` : `${s.name} lists no models.`);
+  }
   const model = list.models[0];
-  const text = serverConfig(s, list.models, model);
-  const secretEnv: Record<string, string> = key ? { [KEY_ENV]: key } : {};
-  const run: ServerRun = { secretEnv, model: `${providerOf(s)}/${model}` };
+  const tag = randomBytes(12).toString("hex");
+  const keyVar = KEY_ENV_PREFIX + tag.toUpperCase();
+  const name = configName(s.id, tag);
+  const text = serverConfig(s, list.models, model, keyVar);
+  const secretEnv: Record<string, string> = key ? { [keyVar]: key } : {};
+  const path = configPathOn(m, stateDir, name);
+  const run: ServerRun = { secretEnv, env: { [CONFIG_ENV]: path }, model: `${providerOf(s)}/${model}` };
   if (m.kind === "here") {
-    await writeConfig(configPathOn(HERE, stateDir, s.id), text).catch((error: unknown) => {
+    await writeConfig(path, text).catch((error: unknown) => {
       throw new ServerRunError(`Talpy Den couldn't write OpenCode's settings for ${s.name}: ${error instanceof Error ? error.message : String(error)}`);
     });
+    run.configPath = path;
   }
-  else run.config = { name: configName(s.id), text };
+  else run.config = { name, text };
   // (the key: not enumerable, so a run logged or inspected whole never shows it)
   Object.defineProperty(run, "secretEnv", { value: secretEnv, enumerable: false });
   return run;
 }
 
-// The config written anew: a temp file beside it (0600, made new), renamed over it, in a folder of yours that isn't
-// a link (0700)
+// The config written: a temp file beside it (0600, made new), renamed to its name, in a folder of yours that isn't a
+// link (0700)
 async function writeConfig(file: string, text: string): Promise<void> {
   const dir = join(file, "..");
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -163,9 +217,20 @@ async function writeConfig(file: string, text: string): Promise<void> {
   }
 }
 
-/** The server's config here removed (the server is gone) */
+/** A start's config here removed (its process ended): only a file of that name in the state folder's agents/ */
+export async function removeRunConfig(stateDir: string, path: string): Promise<void> {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const m = /^opencode-([0-9a-f]{64})-([0-9a-f]{24})\.json$/.exec(name);
+  if (m && path === configPathOn(HERE, stateDir, name)) await rm(path, { force: true });
+}
+
+/** The server's configs here removed (the server is gone): each start's */
 export async function removeConfig(stateDir: string, serverId: string): Promise<void> {
-  if (SERVER_ID.test(serverId)) await rm(configPathOn(HERE, stateDir, serverId), { force: true });
+  if (!SERVER_ID.test(serverId)) return;
+  const dir = join(stateDir, "agents");
+  const names = await readdir(dir).catch(() => [] as string[]);
+  await Promise.all(names.filter((n) => n.startsWith(`opencode-${serverId}-`) && n.endsWith(".json") && TAG.test(n.slice(74, -5)))
+    .map((n) => rm(join(dir, n), { force: true })));
 }
 
 /** Goose on a local Ollama: its provider, the model, and Ollama's address (its root: no /v1), nothing else */
