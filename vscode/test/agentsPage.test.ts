@@ -123,7 +123,7 @@ test("model servers: OpenCode on the machine shown, which one its chats use and 
   const copy = "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode";
   // (yours before a chat's start read its version; once read, which one is used, and why)
   assert.deepEqual(openCodeLine({ ...none, own, copy }, null, true),
-    { text: "Your OpenCode on this computer. Its version is checked when a chat starts.", path: own }, "also while it's checked again");
+    { text: "Your OpenCode is installed on this computer. Its version is checked when a chat starts.", path: own }, "also while it's checked again");
   const usable = { version: "2.6.3", usable: true, why: "" };
   assert.deepEqual(openCodeLine({ ...none, own, copy, checked: usable }, null, false), { text: "Uses your OpenCode 2.6.3 on this computer.", path: own });
   assert.deepEqual(openCodeLine({ ...none, own, checked: usable }, "lab", false), { text: "Uses your OpenCode 2.6.3 on lab.", path: own });

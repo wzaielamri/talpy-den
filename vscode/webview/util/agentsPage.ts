@@ -197,7 +197,7 @@ export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, 
   const where = host ? hostWhere(host) : "on this computer";
   const checked = o?.own ? o.checked : undefined;
   if (o?.own && checked?.usable) return { text: `Uses your OpenCode ${checked.version} ${where}.`, path: o.own };
-  if (o?.own && !checked) return { text: `Your OpenCode ${where}. Its version is checked when a chat starts.`, path: o.own };
+  if (o?.own && !checked) return { text: `Your OpenCode is installed ${where}. Its version is checked when a chat starts.`, path: o.own };
   if (o?.copy) return { text: checked ? `Uses Talpy Den's copy ${where}: ${checked.why}.` : `Uses Talpy Den's copy ${where}.`, path: o.copy };
   if (checked) {
     return { text: checked.version ? `Your OpenCode ${checked.version} ${where} can't run your model servers' chats: they need ${OPENCODE_FLOOR} or ` +
