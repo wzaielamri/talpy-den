@@ -175,6 +175,13 @@ class SigningTests(unittest.TestCase):
                 self.assertIn("name: signed", found[store])  # (the very .vsix SHA256SUMS lists)
                 self.assertNotIn("secrets.", found[store])  # (a token of the run, traded: no stored key)
 
+    def test_the_public_check_reads_every_file_the_app_ships(self):
+        # (the app's dist/ as the rpm and deb take it: every bundle file beside main.js by a glob, so one the build
+        # adds there is read too; the core's files and the pages' folders whole)
+        line = next(line for line in (ROOT / ".github/workflows/release.yml").read_text().splitlines()
+                    if "check_public.py dist" in line)
+        self.assertEqual(line.split("check_public.py ")[1].split(), ["dist/*.js", "dist/core", "dist/ui"])
+
 
 class SharedVersionTests(unittest.TestCase):
     def test_app_version_is_the_shared_version(self):
