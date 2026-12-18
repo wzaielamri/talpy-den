@@ -5,7 +5,7 @@
 
 import { hostLabel, hostWhere } from "../../../core/src/shared/model";
 import { runNote } from "../../../core/src/shared/newChat";
-import { OPENCODE_BEFORE, OPENCODE_FLOOR, type AccountsOn, type AgentRow, type HostMessage, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
+import { OPENCODE_BEFORE, OPENCODE_FLOOR, type AccountsOn, type AgentRow, type HostMessage, type LocalAddresses, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
@@ -21,6 +21,11 @@ export const REFRESH = "Refresh";
 export const MORE_AGENTS = "More agents";
 export const SERVERS_TITLE = "Model servers";
 export const LOCAL_TITLE = "Local servers";
+
+// The local servers' addresses as you edit them: null (nothing to save, no Save) once they're as saved again
+export function localEdited(edited: LocalAddresses, saved: LocalAddresses | undefined): LocalAddresses | null {
+  return saved && edited.ollama === saved.ollama && edited.lmstudio === saved.lmstudio && edited.llamacpp === saved.llamacpp ? null : edited;
+}
 
 // A machine's word as the section shows it (stale: its word from before you picked it, till its answer to the pick
 // comes): that one as being checked, without what an act came to, what was running or why a search failed then

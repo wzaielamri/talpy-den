@@ -721,6 +721,11 @@ test("the settings page: an edit above the section clicked stays where it is", s
     await accounts.click();
     await frames();
     assert.equal(await marked(), "Accounts");
+    // (the address as it was again: nothing to save, so no Save, and no edit left over for the tests after it)
+    await ollama.click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Backspace");
+    assert.ok(await until(async () => (await page.locator('.setting-item[data-key="agents.localModels"] button', { hasText: "Save" }).count()) === 0, 5000), "no Save");
   } finally {
     // (closed whatever came, so the tests after it find the dashboard; the address isn't saved)
     if ((await pageShows()).settings) await back().click();

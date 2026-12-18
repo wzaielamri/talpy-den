@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
   agentButtons, agentLines, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
-  canInstallOpenCode, openCodeNote, registryLine, serverLines, toldShown, trustDialog, type AgentsTold,
+  canInstallOpenCode, openCodeNote, registryLine, serverLines, localEdited, toldShown, trustDialog, type AgentsTold,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -181,4 +181,13 @@ test("a machine picked again: its last word as being checked, without what an ac
   assert.equal(toldShown(answer, was), answer, "its answer: as told");
   assert.equal(toldShown(undefined, undefined), undefined);
   assert.equal(toldShown(was, undefined), was, "none from before: as told");
+});
+
+// The local servers' addresses: an edit to save shows Save; typed back as they're saved, nothing to save, no Save
+test("the local servers' addresses: Save while they differ from what's saved, none once they're as saved again", () => {
+  const saved = { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" };
+  const typed = { ...saved, ollama: "http://127.0.0.1:114340" };
+  assert.equal(localEdited(typed, saved), typed);
+  assert.equal(localEdited({ ...saved }, saved), null);
+  assert.deepEqual(localEdited({ ...saved }, undefined), saved, "nothing told yet: kept to save");
 });
