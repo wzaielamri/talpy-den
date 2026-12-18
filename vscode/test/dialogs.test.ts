@@ -92,7 +92,7 @@ test("nextActive skips headings and wraps round", () => {
 test("iconText keeps a known codicon and drops an unknown one", () => {
   const known = (name: string) => name in CODICONS;
   assert.deepEqual(iconText("$(check) Use it", known), { icon: "check", text: "Use it" });
-  assert.deepEqual(iconText("$(sparkle) Start with a task…", known), { text: "Start with a task…" });
+  assert.deepEqual(iconText("$(sparkle) Start with a Task…", known), { text: "Start with a Task…" });
   assert.deepEqual(iconText("$(folder-opened) ~/src", known), { icon: "folder-opened", text: "~/src" });
   assert.deepEqual(iconText("$(sync~spin) Reading", () => true), { icon: "sync", text: "Reading" });
   assert.deepEqual(iconText("Plain $(warning) text", known), { text: "Plain text" }, "one past the start: dropped");

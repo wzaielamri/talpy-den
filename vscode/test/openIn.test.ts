@@ -255,7 +255,7 @@ test("New Chat… lists the folder this window has open first, also one no chat 
     assert.ok(!labels.some((l) => l.includes("/srv/x")), "a Remote-SSH folder isn't this computer's");
     assert.equal(helpers.length, 0, "nothing asked before it's picked");
 
-    // picked in Talpy Chat: whether Claude trusts it is asked first, as for Choose folder…
+    // picked in Talpy Chat: whether Claude trusts it is asked first, as for Choose a Folder…
     chosen = mine;
     answer = "Trust It, Open in Talpy Chat";
     await actions.newChat("work");

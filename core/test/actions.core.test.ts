@@ -290,7 +290,7 @@ test("an SSH host's login is watched only once its terminal opened", async () =>
     [1, [], ["Couldn't open a terminal: No terminal found to run it in"]]);
 });
 
-// New Chat…'s Choose folder…: a Remote-SSH window's dialog browses the host it's connected to, starting in
+// New Chat…'s Choose a Folder…: a Remote-SSH window's dialog browses the host it's connected to, starting in
 // the host's home folder, and the chat starts in the folder picked there; this computer's starts in its home
 test("a new chat's folder dialog on a Remote-SSH window asks the remote file system", async () => {
   const { fake, terminals, actions } = setup({ currentHost: "lab" });
@@ -790,7 +790,7 @@ test("with no folder known, the dialog offers Home and Choose a Folder… (Type 
   answers.push((form) => answer(form, { place: "terminal", folder: { kind: "home" } }));
   await app.actions.newChat("w");
   assert.deepEqual(app.helpers.at(-1), ["jump.py", ["--new-chat", ".claude-work", "--cwd", os.homedir(), "--model", "opus", "--effort", "xhigh"]]);
-  // a folder chosen for Talpy Chat: whether Claude trusts it is asked first, as for the quick pick's Choose folder…
+  // a folder chosen for Talpy Chat: whether Claude trusts it is asked first, as for the quick pick's Choose a Folder…
   const trusting = setup({ client: "app", answers: [{ path: "/srv/new", short: "/srv/new", trusted: true }] });
   trusting.fake.answer.newChat = (form) => answer(form, { place: "talpy", folder: { kind: "chosen", path: "/srv/new" } });
   await trusting.actions.newChat("w");
@@ -1543,7 +1543,7 @@ test("VS Code's New Chat… asks the agent first once there's one, then where, b
   const where1 = await pickList(tasked.fake, 1);
   where1.accept(where1.items[0]);
   const where2 = await pickList(tasked.fake, 2);
-  assert.equal(where2.items.some((i) => i.label.includes("Start with a task")), false, "asked once");
+  assert.equal(where2.items.some((i) => i.label.includes("Start with a Task")), false, "asked once");
   where2.accept(labelled(where2, "$(folder-opened) Choose a Folder…"));
   await withTask;
   assert.deepEqual(tasked.fake.recorded.inputs.map((i) => [i.title, i.prompt]), [["New chat with Gemini CLI", "What should Gemini CLI do? The chat starts with it."]]);
@@ -1971,7 +1971,7 @@ test("VS Code's New chat: claude not installed where the account is: Install… 
   vscode.fake.recorded.picks.length = 0;
   await vscode.actions.newChat();
   const steps = vscode.fake.recorded.picks.map((p) => p.items[0]?.label);
-  assert.deepEqual(steps, ["$(terminal) Install…", "$(sparkle) Start with a task…"], "Claude's steps, once found");
+  assert.deepEqual(steps, ["$(terminal) Install…", "$(sparkle) Start with a Task…"], "Claude's steps, once found");
   assert.equal(vscode.terminals.runs.length, 1);
 });
 
@@ -1985,7 +1985,7 @@ test("VS Code's New chat: an agent offered and none can start: Claude's first pi
   const agents = await pickList(vscode.fake, 0);
   const claudes = vscode.fake.recorded.picks[0].items;
   assert.deepEqual([claudes[0].label, claudes.at(-2), claudes.at(-1)?.label, claudes.at(-1)?.description],
-                   ["$(sparkle) Start with a task…", { label: "", separator: true }, "$(code) Set up another agent…", "Gemini CLI and goose"],
+                   ["$(sparkle) Start with a Task…", { label: "", separator: true }, "$(code) Set up another agent…", "Gemini CLI and goose"],
                    "Claude's own items as they were, then the one item, apart, in their case");
   assert.deepEqual(described(agents), [["Gemini CLI", ""], ["goose", ""]]);
   agents.accept(labelled(agents, "Gemini CLI"));

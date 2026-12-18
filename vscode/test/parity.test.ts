@@ -491,12 +491,12 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   await rec.quiet();
   rec.record("New Chat cancelled");
 
-  // New Chat again, in a terminal, a folder picked (Choose folder…, then the made-up home in the folder dialog):
+  // New Chat again, in a terminal, a folder picked (Choose a Folder…, then the made-up home in the folder dialog):
   // its terminal opens, shown, the chat's command in it (the pick list as the window shows it: its rows' labels,
   // an "In a terminal" line over that section's)
   stub.answers.set("showQuickPick", (items: { label: string; kind?: number }[]) => {
     const terminalsAt = items.findIndex((i) => i.label === "In a terminal");
-    return items.slice(terminalsAt + 1).find((i) => i.label === "$(folder-opened) Choose folder…");
+    return items.slice(terminalsAt + 1).find((i) => i.label === "$(folder-opened) Choose a Folder…");
   });
   stub.answers.set("showOpenDialog", () => [vscode.Uri.file(environment.home)]);
   try {

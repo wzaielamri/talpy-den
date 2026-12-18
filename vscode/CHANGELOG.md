@@ -56,6 +56,8 @@
 
 - Talpy Chat's Show more and Show less point where they go: ⌄ to show more of a long text, a question's options or a
   plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
+- New Chat… words Claude's choices as the agents' and the app's: Start with a Task…, Home (~), Choose a Folder… and
+  Type a Folder….
 
 ### Fixed
 

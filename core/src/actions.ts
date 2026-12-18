@@ -1381,7 +1381,7 @@ export class Actions {
   // A new chat on an account, in one of its folders (or one you pick), in a
   // Talpy Chat tab (in the background: its tab opens on it, and your first
   // message there starts it; listed first), in a terminal, or in the Claude
-  // Code chat tab. "Start with a task…" asks what
+  // Code chat tab. "Start with a Task…" asks what
   // Claude should do first: the chat starts with it (in a terminal at once,
   // in a chat tab typed in for you to send), and can run in the background
   // then (claude --bg: no window, listed right away; only in folders Claude
@@ -1540,7 +1540,7 @@ export class Actions {
       folders = [folders.find((f) => f.path === first.path) ?? first, ...folders.filter((f) => f.path !== first.path)];
     }
     const label = (f: Project) =>
-      `$(${f.short === "~" ? "home" : "folder"}) ${f.short === "~" ? "Home folder (~)" : f.short}`
+      `$(${f.short === "~" ? "home" : "folder"}) ${f.short === "~" ? "Home (~)" : f.short}`
       + (plan && f.path === plan.cwd ? "  (the plan's)" : open.includes(f.path) ? "  (open here)" : "");
     // (check: one whose trust isn't known, this computer's: asked when it's picked; a host's isn't offered where it's needed)
     const check = (f: Project) => (unknown.has(f.path) ? { choose: "check" as const } : {});
@@ -1557,7 +1557,7 @@ export class Actions {
     const { group, host, cli, folders, label, check, canTrust, canBrowse } = o;
     const items: NewChatItem[] = [];
     if (cli && !hasTask)
-      items.push({ label: "$(sparkle) Start with a task…", description: "say what Claude should do: it starts right away, also in the background", start: "task" });
+      items.push({ label: "$(sparkle) Start with a Task…", description: "say what Claude should do: it starts right away, also in the background", start: "task" });
     if (cli)
       items.push({
         label: `$(settings-gear) ${chatOptionsText(this.settings.newChatModel(), this.settings.newChatEffort(), this.settings.newChatMode())}`,
@@ -1574,7 +1574,7 @@ export class Actions {
           ? { label: label(f), description: `in a terminal: Claude ${f.trusted === false ? "doesn't trust it" : "may not trust it"} yet`, start: "terminal", folder: f }
           : { label: label(f), description: hasTask ? "in the background, Talpy Chat open on it" : "your first message there starts it, in the background",
               start: "talpy", folder: f, ...check(f) });
-      if (!host) items.push({ label: "$(folder-opened) Choose folder…", start: "talpy", choose: "dialog" });
+      if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", start: "talpy", choose: "dialog" });
       else if (!folders.some((f) => f.path))
         items.push({ label: "$(info) No project folder there yet", description: "start a chat in one in a terminal once" });
     } else {
@@ -1587,13 +1587,13 @@ export class Actions {
     if (cli) {
       items.push({ label: "In a terminal", separator: true });
       for (const f of folders) items.push({ label: label(f), start: "terminal", folder: f });
-      items.push(canBrowse ? { label: "$(folder-opened) Choose folder…", start: "terminal", choose: "dialog" } : { label: "$(edit) Type a folder…", start: "terminal", choose: "type" });
+      items.push(canBrowse ? { label: "$(folder-opened) Choose a Folder…", start: "terminal", choose: "dialog" } : { label: "$(edit) Type a Folder…", start: "terminal", choose: "type" });
     }
     if (cli && hasTask) {
       items.push({ label: "In the background", separator: true });
       const trusted = folders.filter(canTrust);
       for (const f of trusted) items.push({ label: label(f), description: "no window: listed right away", start: "background", folder: f, ...check(f) });
-      if (!host) items.push({ label: "$(folder-opened) Choose folder…", description: "one Claude trusts already", start: "background", choose: "dialog" });
+      if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", start: "background", choose: "dialog" });
       if (!trusted.length && host) items.push({ label: "$(info) No folder Claude trusts there yet", description: "start a chat in one in a terminal once" });
       if (trusted.length || !host) items.push({ label: "$(clock) Later, at a time you pick…", description: "a day and a time, then the folder", start: "schedule" });
       // The account is at a usage limit: the task can wait until it resets
@@ -1602,7 +1602,7 @@ export class Actions {
         const at = clockText(reset.at);
         items.push({ label: `After the limit resets (in ${duration(reset.at - Date.now())}, at ${at})`, separator: true });
         for (const f of trusted) items.push({ label: label(f), description: "waits for the limit, then starts in the background", start: "queue", folder: f, ...check(f) });
-        if (!host) items.push({ label: "$(folder-opened) Choose folder…", description: "one Claude trusts already", start: "queue", choose: "dialog" });
+        if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", start: "queue", choose: "dialog" });
       }
     }
     if (!cli) items.push({ label: "In a terminal", separator: true }, { label: "$(warning) No claude command", description: host ? hostWhere(host) : "on this computer" });
@@ -1805,7 +1805,7 @@ export class Actions {
 
   // The dialog's answer as the quick pick's item for it (with the folder VS Code's Claude Code chat tab opens in), as
   // newChatItems offers it: in Talpy Chat where Claude trusts the folder (else in a terminal), a folder chosen in the
-  // folder dialog checked as the quick pick's Choose folder… is, one typed for a host in a terminal; with no window,
+  // folder dialog checked as the quick pick's Choose a Folder… is, one typed for a host in a terminal; with no window,
   // only in a folder Claude trusts. Else why not
   private dialogPick(o: NewChatOffer, a: NewChatAnswer, hasTask: boolean): { pick: NewChatItem; vscodeFolder?: string } | string {
     const host = o.host;
@@ -1904,7 +1904,7 @@ export class Actions {
         const trusted = folders.filter(canTrust);
         type Where = PickItem & { folder?: Project; choose?: boolean };
         const where = await this.host.pick<Where>(
-          [...trusted.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose folder…", description: "one Claude trusts already", choose: true }])],
+          [...trusted.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", choose: true }])],
           { title: `Start it ${day.day === 0 ? "today" : day.day === 1 ? "tomorrow" : `on ${day.label}`} at ${clock.trim()}, in…`, placeHolder: "the folder it starts in (one Claude trusts already)" },
         );
         if (!where) return;
@@ -2396,7 +2396,7 @@ export class Actions {
     if (!chosen) {
       type Where = PickItem & { folder?: Project; choose?: boolean };
       const where = await this.host.pick<Where>(
-        [...folders.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose folder…", choose: true }])],
+        [...folders.map((f) => ({ label: label(f), folder: f })), ...(host ? [] : [{ label: "$(folder-opened) Choose a Folder…", choose: true }])],
         { title: `A Claude Code chat tab in VS Code, on ${host ? `${group.title} ${hostWhere(host)}` : group.title}, in…`, placeHolder: "The folder VS Code opens it in" },
       );
       if (!where) return;
