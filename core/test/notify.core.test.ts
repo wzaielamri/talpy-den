@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { Worker } from "node:worker_threads";
-import { AwayWatch } from "../src/away";
+import { AwayTracker, AwayWatch } from "../src/away";
 import { REPLY_ACTION } from "../src/host";
 import { Notifier, poseOf } from "../src/notify";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
@@ -385,24 +385,31 @@ test("a window's own agents: notified there though another window leads; Claude'
   for (const w of [one, two, three]) w.notifier.dispose();
 });
 
-// Another agent's chat finished while you're away: told at once, by the window that tells of it, never held for an
-// away digest, which the window that leads as you come back shows (another, maybe, that doesn't list it). Leading or
-// not; Claude's finished chats are held as before
-test("an agent's finished chat isn't held for the away digest, in the leading window too; Claude's are", async () => {
+// Another agent's chat finished while you're away, where its window leads: held for the away digest, as Claude's (that
+// window lists it: its digest has it, AwayTracker.note); where another leads, told at once (the test above)
+test("an agent's finished chat is held for the away digest where its window leads, as Claude's; in the digest then", async () => {
   const [one] = windowsOfOneProcess("s1");
   const sounds: string[] = [];
   (one.notifier as unknown as { backend: unknown }).backend = { sound: (file: string) => sounds.push(file) };
   one.fake.setFocused(true);
   one.notifier.ownAgents = true;
   const s = demoState(Date.now()).status!.groups[0].sessions[0];
-  const agent = { ...s, key: "acp:gemini/c1", name: "fix it", entrypoint: "acp" } as Session;
+  const agent = { ...s, key: "acp:gemini/c1", name: "fix it", entrypoint: "acp", reason: "" } as Session;
   one.notifier.handle({ notices: [{ key: s.key, kind: "done", title: `${s.name} finished`, body: "", session: s },
                                   { key: agent.key, kind: "done", title: "fix it finished", body: "", session: agent }],
                         petEvents: [], sound: "done", finished: [] }, { holdDone: true });
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(one.fake.recorded.messages.map((m) => m.text), ["fix it finished — "], "the agent's told at once, Claude's held");
-  assert.equal(sounds.length, 1, "with its sound");
+  assert.deepEqual([one.fake.recorded.messages, sounds.length], [[], 0], "both held");
   one.notifier.dispose();
+  // (in the digest of the window that held it; not where it was told at once)
+  const NOW = Date.now();
+  const finished = [{ id: "acp:gemini/c1", at: NOW, session: agent }];
+  for (const [agents, lines] of [[true, ["Finished: fix it"]], [false, []]] as const) {
+    const tracker = new AwayTracker();
+    tracker.leave(NOW - 3_600_000);
+    tracker.note({ finished } as never, [], NOW, agents);
+    assert.deepEqual(tracker.back(NOW, NOW - 3_600_000, [], 0)?.lines ?? [], lines);
+  }
 });
 
 // The core's agents' chats (its host, shared by its windows) while the lead is a window of another process (VS Code's

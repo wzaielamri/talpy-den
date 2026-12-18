@@ -1072,7 +1072,9 @@ export class Dashboard implements Disposable {
     try {
       this.petEvents([...changes.petEvents, ...resets]);
       const now = Date.now();
-      this.away.tracker.note(changes, resets, now);
+      // (another agent's finished chats in the digest where this window leads, as it holds them: Notifier.handle)
+      const agents = !this.demo && changes.finished.some((f) => f.session.entrypoint === "acp") && this.notifier.isLeader();
+      this.away.tracker.note(changes, resets, now, agents);
       this.noteUnseen(changes);
       if (!this.demo) {
         this.notifier.handle(changes, { holdDone: this.holdingBack(now) });

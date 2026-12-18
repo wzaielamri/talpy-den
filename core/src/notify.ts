@@ -442,15 +442,18 @@ export class Notifier implements Disposable {
     }
   }
 
-  // holdDone: you're away; Claude's finished (and stopped) chats wait for the digest (away.ts). Another agent's chats
-  // are told at once, never held: the away digest shows as a notification from the window that leads as you come back,
-  // which may not list them (a window's own agents; the core's, with VS Code's window on its own core leading). The
-  // leading window tells of Claude's chats; another agent's, the window that lists them (tellsAgents), else the leader
+  // holdDone: you're away; finished (and stopped) chats wait for the digest (away.ts): Claude's, and another agent's
+  // where this window leads (it lists them: its digest has them, Dashboard.react). Elsewhere another agent's are told
+  // at once: the window that leads may not list them (a window's own agents; the core's, with VS Code's window on its
+  // own core leading). The leading window tells of Claude's chats; another agent's, the window that lists them
+  // (tellsAgents), else the leader
   handle(changes: Changes, opts: { holdDone?: boolean } = {}): void {
     const agent = (n: Notice) => n.session.entrypoint === "acp";
-    const held = opts.holdDone ? changes.notices.filter((n) => agent(n) || n.kind === "waiting" || n.kind === "overlap") : changes.notices;
+    let leading: boolean | undefined;
+    const leadsNow = () => (leading ??= this.isLeader()); // (asked once, only where something may be told, as before)
+    const held = opts.holdDone ? changes.notices.filter((n) => (agent(n) && !leadsNow()) || n.kind === "waiting" || n.kind === "overlap") : changes.notices;
     if (!held.length) return;
-    const leads = this.isLeader();
+    const leads = leadsNow();
     const notices = leads ? held : held.some(agent) && this.tellsAgents() ? held.filter(agent) : [];
     if (!notices.length) return;
     for (const n of notices) {

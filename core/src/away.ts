@@ -97,12 +97,13 @@ export class AwayTracker {
     this.resets = [];
   }
 
-  note(changes: Pick<Changes, "finished">, resets: PetEvent[], now: number): void {
+  // (agents: another agent's chats are held for the digest too, where the window leads: notify.ts handle; elsewhere
+  // they're told at once, never again here)
+  note(changes: Pick<Changes, "finished">, resets: PetEvent[], now: number, agents = false): void {
     if (this.sinceMs === null) return;
     for (const f of changes.finished) {
       if (f.quiet) continue; // (Notify me off: not in the digest)
-      // (another agent's: told at once, never held for a digest, notify.ts handle: not told again here)
-      if (f.session.entrypoint === "acp") continue;
+      if (f.session.entrypoint === "acp" && !agents) continue;
       const kind =
         f.stop || (f.session.reason === "failed" ? "failed" : f.session.reason === "stopped" ? "stopped" : "finished");
       this.happened.push({ at: f.at, id: f.id, kind, name: f.session.name });
