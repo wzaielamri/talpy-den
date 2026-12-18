@@ -1607,7 +1607,7 @@
                 "lmstudio": "http://127.0.0.1:1234",
                 "llamacpp": "http://127.0.0.1:8080"
               },
-              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents.",
+              "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents, and New chat asks Ollama there for its models when it finds goose on this computer.",
               "order": 4
             }
         }
