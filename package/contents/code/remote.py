@@ -1064,7 +1064,7 @@ def agent_platform(ident):
     return {"ok": False, "error": message, "message": message}
 
 
-AGENT_INSTALL_TOOLS = ("mkdir", "rm", "mv", "chmod", "tar")
+AGENT_INSTALL_TOOLS = ("mkdir", "rm", "mv", "chmod", "tar", "gzip")  # (tar -z runs gzip)
 
 
 def install_script(name, version, label="the host"):
@@ -1230,10 +1230,11 @@ def agent_ending(ended, label):
 
 
 # The watcher of an agent's line there: its own sh (exec'd without the keys), given the token, the records' folder,
-# sleep, and the agent's and the cat's pids and start times. It writes the record (a new file, 0600: never through a
-# link), then looks each second: once the cat is gone the agent gets SIGTERM a second on, once TOKEN.end is there at
-# once, and SIGKILL AGENT_KILL_AFTER s after that; once the agent is gone it ends the cat and removes the record. A
-# sleep that fails ends it there, its record kept (a later line can end the agent)
+# sleep, the agent's and the cat's pids and start times, and the agent's config file (agent_input's: none, "").
+# It writes the record (a new file, 0600: never through a link), then looks each second: once the cat is gone the
+# agent gets SIGTERM a second on, once TOKEN.end is there at once, and SIGKILL AGENT_KILL_AFTER s after that; once the
+# agent is gone it ends the cat, removes the record, and the config file, from its folder while that's still yours
+# and not a link. A sleep that fails ends it there, its record and the config kept (a later line can end the agent)
 AGENT_WATCHER = (
     'td_t=$1; td_d=$2; td_sl=$3; td_a=$4; td_as=$5; td_w=$6; td_ws=$7; ' + AGENT_IDENTITY +
     'td_r=; if [ -n "$td_d" ]; then td_r=$td_d/$td_t; umask 077; td_id $$; '
@@ -1243,7 +1244,8 @@ AGENT_WATCHER = (
     + str(2 + AGENT_KILL_AFTER) + ') kill -KILL "$td_a";; esac; '
     'elif ! td_up "$td_w" "$td_ws"; then td_n=1; '
     'elif [ -n "$td_r" ] && [ -f "$td_r.end" ]; then td_n=2; kill -TERM "$td_a"; fi; '
-    '"$td_sl" 1 || exit 0; done; td_up "$td_w" "$td_ws" && kill "$td_w"; [ -z "$td_r" ] || rm -f "$td_r" "$td_r.end"')
+    '"$td_sl" 1 || exit 0; done; td_up "$td_w" "$td_ws" && kill "$td_w"; [ -z "$td_r" ] || rm -f "$td_r" "$td_r.end"; '
+    'td_c=${8-}; td_cd=${td_c%/*}; [ -z "$td_c" ] || { [ -d "$td_cd" ] && [ ! -h "$td_cd" ] && [ -O "$td_cd" ] && rm -f "$td_c"; }')
 
 
 # A key of Talpy Den's own for the agent (a model server's): its variable's name (--stdin-env NAME); the key comes as
@@ -1324,7 +1326,8 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_
     - A key of Talpy Den's (stdin_env: its variable's name) and a file the
       agent reads (config: its path there), read from the session's input
       before the cat starts (agent_input): the key is the agent's alone, set
-      in its environment as it's exec'd. The agent's sh is a subshell of
+      in its environment as it's exec'd; the file is removed as the agent
+      ends (the watcher), or as the line fails before it starts. The agent's sh is a subshell of
       this one (its pid asked of a sh it starts), so the key, a variable
       never exported till then, reaches no process but the agent: not the
       cat, nor the watcher, nor any command's argv.
@@ -1347,10 +1350,12 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_
            'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS
            + (agent_ending(ended, label) if ended else "") + read)
     give = 'export ' + stdin_env + '="$td_key"; unset td_key; ' if stdin_env else ""
-    inner = ('td_t=' + token + '; td_a=$(exec sh -c \'echo $PPID\' </dev/null); read -r td_w || exit 1; '
+    cf = ' "$td_cf"' if config else ''
+    inner = ('td_t=' + token + '; td_a=$(exec sh -c \'echo $PPID\' </dev/null); read -r td_w || '
+             + ('{ rm -f "$td_cf"; exit 1; }; ' if config else 'exit 1; ') +
              'td_id "$td_a"; td_as=$td_s; td_id "$td_w"; td_ws=$td_s; '
              '( ' + drop + 'exec sh -c ' + shlex.quote(AGENT_WATCHER) + ' td-watch "$td_t" "$td_d" "$td_sl" '
-             '"$td_a" "$td_as" "$td_w" "$td_ws" ) </dev/null >/dev/null 2>&1 & ' + give + 'exec ' + command)
+             '"$td_a" "$td_as" "$td_w" "$td_ws"' + cf + ' ) </dev/null >/dev/null 2>&1 & ' + give + 'exec ' + command)
     # (the command ends its line: whatever it ends with, the subshell's ) comes after)
     return out + ('{ ' + drop + "sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | ( " + inner + '\n)')
 

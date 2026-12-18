@@ -542,6 +542,39 @@ class AgentEndTests(AgentTests):
         self.assertEqual(config.read_text(), self.CONFIG)
         self.assertEqual((stat_mode(config), stat_mode(config.parent)), (0o600, 0o700))
         self.assertEqual([f for f in config.parent.rglob("*") if f.is_file() and b"sk-fake" in f.read_bytes()], [])
+        # once the agent ends (its input did), its config goes with it: the watcher's last step
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(20), 0)
+        end = time.monotonic() + 15
+        while config.exists():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+
+    def test_a_config_is_never_removed_through_a_link(self):
+        # (its folder made a link while the agent ran: the file it points to stays)
+        self.installed(self.fake_home, "bin", "pid").write_text('#!/bin/sh\necho $$\nexec cat\n')
+        runtime = Path(self.tmp.name) / "config-runtime"  # (the records elsewhere: the folder below is the config's alone)
+        runtime.mkdir(mode=0o700)
+        os.environ["FAKE_REMOTE_ENV"] = f"XDG_RUNTIME_DIR={runtime}"
+        self.addCleanup(os.environ.pop, "FAKE_REMOTE_ENV", None)
+        ssh, token = self.with_key()
+        ssh.stdout.readline()
+        record = runtime / "talpy-den/agents" / token
+        end = time.monotonic() + 10
+        while not (record.exists() and len(record.read_text().split()) == 4):
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        folder = self.fake_home / ".cache/talpy-den"
+        moved = self.fake_home / ".cache/moved"
+        folder.rename(moved)
+        folder.symlink_to(moved)
+        ssh.stdin.close()
+        self.assertEqual(ssh.wait(20), 0)
+        end = time.monotonic() + 15
+        while record.exists():  # (the watcher's done)
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        self.assertEqual((moved / "opencode-1a.json").read_text(), self.CONFIG)
 
     def test_a_config_file_is_never_written_through_a_link(self):
         # (a link at its name goes, a new file in its place; the file it pointed to stays as it was)
@@ -972,14 +1005,16 @@ class AgentCopyTests(AgentTests):
                          "on lab: ~/.local/share/talpy-den/agents/opencode there isn't a folder only you can change.\n"))
         self.assertEqual(list(elsewhere.iterdir()), [])
 
-    def test_without_tar_there(self):
-        self.have("gzip", "mv")
-        with contextlib.suppress(FileNotFoundError):
-            (self.tools / "tar").unlink()
-        out = self.run_main("--agent-install", "lab", "2.5.1")
-        r = subprocess.run(out["argv"], input=self.archive(), capture_output=True, timeout=30)
-        self.assertEqual((r.returncode, r.stdout.decode()), (1, remote.AGENT_MARK + " The command tar wasn't found on "
-                         "lab. Talpy Den needs it there to install opencode.\n"))
+    def test_without_tar_or_gzip_there(self):
+        # (tar -z runs gzip: without it, the same clear line, not tar's own)
+        for missing, there in (("tar", ("gzip", "mv")), ("gzip", ("tar", "mv"))):
+            self.have(*there)
+            with contextlib.suppress(FileNotFoundError):
+                (self.tools / missing).unlink()
+            out = self.run_main("--agent-install", "lab", "2.5.1")
+            r = subprocess.run(out["argv"], input=self.archive(), capture_output=True, timeout=30)
+            self.assertEqual((r.returncode, r.stdout.decode()), (1, remote.AGENT_MARK + f" The command {missing} wasn't found on "
+                             "lab. Talpy Den needs it there to install opencode.\n"), missing)
 
     def test_in_a_container(self):
         self.engine("docker")
