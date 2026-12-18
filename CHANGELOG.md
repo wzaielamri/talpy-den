@@ -25,7 +25,7 @@
 - **Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy Chat.** A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
 - **Agents run on SSH hosts and in containers too.**
 - **A host or container that isn't answering keeps its agents' chats listed,** and says so on them.
-- **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running, they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open, with your notification sounds and Talpy's poses.
+- **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running (with the core service on), they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open, with your notification sounds and Talpy's poses.
 - **A failed agent turn says the agent's error** in its notification and on its chat's row, not its last reply.
 - **An agent without an icon of its own shows a plain agent icon** on the dashboard, in New chat, in Settings → Agents and in its chat's title bar.
 - **Third-party notices cover the agents' packages:** the app's and, new, the VS Code extension's `THIRD-PARTY-NOTICES.txt` list each bundled package (the ACP SDK, zod and jsdiff among them) with its licence and its NOTICE file, and where and when the agent registry's snapshot was taken.

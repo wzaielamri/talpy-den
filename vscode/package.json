@@ -1530,7 +1530,7 @@
                 "type": "boolean"
               },
               "default": {},
-              "markdownDescription": "Which coding agents New chat offers besides Claude, by registry id: `true` adds one, `false` removes one (`\"cline\": true`, `\"goose\": false`). The featured agents are offered unless set to `false`, any other agent only when set to `true`, and `\"*\": false` offers only those set to `true`. Each is offered on the machines where it can start. The app's Settings → Agents changes it.",
+              "markdownDescription": "Which coding agents New chat offers besides Claude, by registry id: `true` adds one, `false` removes one (`\"cline\": true`, `\"goose\": false`). The featured agents are offered unless set to `false`, any other agent only when set to `true`, and `\"*\": false` offers only those set to `true`. Each is offered on the machines where it can start. In the app, its Settings → Agents changes it.",
               "order": 1
             },
             "talpyDen.agentCommands": {

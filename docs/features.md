@@ -61,7 +61,7 @@
 
 **Beyond this computer**
 
-- **Other coding agents** (the app and VS Code): Gemini CLI, Codex, OpenCode, goose, GitHub Copilot and the others in the ACP registry show their chats on the dashboard, here, on SSH hosts and in containers. **New chat** starts one with any agent installed there, Talpy Chat follows and answers it, and your own model servers run as agents through OpenCode. See [Other coding agents](agents.md).
+- **Other coding agents** (the app and VS Code): Gemini CLI, Codex, OpenCode, goose, GitHub Copilot and the others in the ACP registry show their chats on the dashboard, here, on SSH hosts and in containers. **New chat** starts one with any agent it offers (the featured ones and those you add) that can start there, Talpy Chat follows and answers it, and your own model servers run as agents through OpenCode. See [Other coding agents](agents.md).
 - **SSH hosts:** pick hosts from your `~/.ssh/config`, and their Claude accounts, current chats, usage and recent chats join the dashboard. Nothing is installed on the host; a chat you start or reopen there in Talpy Chat puts one file there, Talpy Den's permission hook, named only by those chats.
 - **Containers:** Docker, Podman and nerdctl containers, on this computer and on the SSH hosts shown, are in the same picker: pick one and its chats join the dashboard like a host's. Nothing is installed in it; Talpy Chat there puts its permission hook in your home there, as on a host.
 - **Hide This Computer** (the app and VS Code): while SSH hosts or containers are shown, leave this computer out and keep the dashboard on them. A chat running here still shows, alone under the *This computer* heading, and still notifies and counts.
