@@ -100,6 +100,9 @@ const stuckBottom = () => {
 };
 // How far a section's heading is under that line (0: right under it)
 const headingAt = (section: HTMLElement) => section.getBoundingClientRect().top - stuckBottom();
+// The page's width, that line, which a resize moves (across the narrow page's width, the sections' list becomes the
+// strip under the header, or the column again), and the settings' height: what changes with no scroll of yours
+const layoutNow = () => `${innerWidth} ${stuckBottom()} ${document.querySelector(".settings-list")?.getBoundingClientRect().height ?? 0}`;
 
 // post: to the app's host (a setting's value); postCore: to the window's session (a row the core fills in: settingRow)
 export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMessage) => void; postCore: (m: WebviewMessage) => void; onBack: () => void }) {
@@ -318,17 +321,18 @@ function useNarrow(el: { current: HTMLElement | null }): boolean {
 // tabs under the header, wrapping, the one at the top marked as the dashboard's tabs mark theirs (styles.css). The
 // section at the top is the one of the first row in view under the header (VS Code's), or the one clicked while the
 // page is where the click put it: kept there while the settings change height around it (a section's answer coming,
-// such as the Agents section's rows above Accounts, or the section itself getting shorter at the page's end), till the
-// page is scrolled or you change something above it; followed only while the page shows, a frame at most per scroll
-// or change of height, never on a timer, and only the list draws again. One stop for Tab, the highlighted section (or
+// such as the Agents section's rows above Accounts, or the section itself getting shorter at the page's end) and as
+// the page is resized (made narrow, its list the strip under the header, or wide again), till the page is scrolled or
+// you change something above it; followed only while the page shows, a frame at most per scroll, resize or change of
+// height, never on a timer, and only the list draws again. One stop for Tab, the highlighted section (or
 // the last one the keyboard was on); ↑ ↓ (← →) Home End move through it and show each, as VS Code's shows the one its
 // focus moves to; Enter or Space shows one and puts the keyboard on its first setting
 function SettingsToc(p: { sections: { title: string; count: number }[]; searching: boolean; active: boolean }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [keyAt, setKeyAt] = useState<string | null>(null); // (the entry the keyboard was on)
   // (the section clicked: where the click put its heading under the line that stays at the top, 0 at it, more for one
-  // that can't scroll that far up; and the page's scroll as it was last kept there)
-  const pinned = useRef<{ title: string; top: number; at: number } | null>(null);
+  // that can't scroll that far up; and the page's scroll and layout as it was last kept there)
+  const pinned = useRef<{ title: string; top: number; at: number; layout: string } | null>(null);
   const nav = useRef<HTMLElement>(null);
   const titles = p.sections.map((s) => s.title);
   const stop = keyAt !== null && titles.includes(keyAt) ? keyAt : current !== null && titles.includes(current) ? current : titles[0];
@@ -345,6 +349,15 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
       // (where the click put it: not scrolled since; or its heading where the click put it, Chromium having moved the page
       // to keep what's in view in place as something changed height; or moved up to the page's end, the settings now
       // shorter than its scroll was, before the heading could be put back: the page laid out before the frame)
+      // The page resized since (made narrow or wide, which moves the line, and the page with it), or the settings changed
+      // height (a section's answer drawn this frame, before the observer below hears of it): its heading put back where
+      // the click put it, as far as the page scrolls, still marked
+      const layout = layoutNow();
+      if (pin && section?.getClientRects().length && layout !== pin.layout) {
+        pageScrollBy(headingAt(section) - pin.at);
+        pinned.current = { ...pin, top: pageScrollTop(), layout };
+        return setCurrent(pin.title);
+      }
       const top = pageScrollTop();
       if (pin && section && (Math.abs(top - pin.top) <= 1 || Math.abs(headingAt(section) - pin.at) <= 1 || (top < pin.top && pageAtEnd()))) {
         pinned.current = { ...pin, top };
@@ -359,9 +372,10 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
       if (!frame) frame = requestAnimationFrame(sync);
     };
     const off = onPageScroll(later);
-    // (the page made narrow or wide: the strip's height moves the line)
+    // (the page made narrow or wide: the strip's height moves the line; the window's own resize, the page's width)
     const sized = new ResizeObserver(later);
     sized.observe(el);
+    addEventListener("resize", later);
     // (the settings grown or shrunk while a section clicked is shown: its heading put back where the click put it, where
     // something added above it in view, or under it, would have moved it, as far as the page scrolls)
     const list = document.querySelector(".settings-list");
@@ -370,7 +384,7 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
       const section = pin && sectionEl(pin.title);
       if (!pin || !section?.getClientRects().length) return;
       pageScrollBy(headingAt(section) - pin.at);
-      pinned.current = { ...pin, top: pageScrollTop() };
+      pinned.current = { ...pin, top: pageScrollTop(), layout: layoutNow() };
     });
     if (list) changed.observe(list);
     // (your own input in the settings above the section clicked, a click, a key or the keyboard moved there: it's held
@@ -388,6 +402,7 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
     return () => {
       off();
       sized.disconnect();
+      removeEventListener("resize", later);
       changed.disconnect();
       for (const type of INPUT) list?.removeEventListener(type, own, true);
       if (frame) cancelAnimationFrame(frame);
@@ -400,7 +415,7 @@ function SettingsToc(p: { sections: { title: string; count: number }[]; searchin
     const el = sectionEl(title);
     if (!el) return;
     pageScrollBy(headingAt(el));
-    pinned.current = { title, top: pageScrollTop(), at: headingAt(el) };
+    pinned.current = { title, top: pageScrollTop(), at: headingAt(el), layout: layoutNow() };
     setCurrent(title);
     if (focus) el.querySelector<HTMLElement>(".setting-item :is(input, select, textarea)")?.focus({ preventScroll: true });
   };

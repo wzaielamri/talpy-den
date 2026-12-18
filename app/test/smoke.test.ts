@@ -589,8 +589,27 @@ test("the settings page's last section clicked stays shown and marked while a se
     assert.ok(await until(async () => (await scrollTop()) === before, 5000));
     await frames();
     assert.equal(await marked(), "Accounts", "and gone again");
+    // made narrow (the sections' list the strip under the header, which moves the line under it) and wide again: its
+    // heading put back under that line where the click put it, still marked
+    const under = () => page.evaluate(() => {
+      const toc = document.querySelector<HTMLElement>(".settings-toc")!;
+      const strip = toc.offsetWidth >= toc.parentElement!.clientWidth - 1;
+      const line = Math.max(document.querySelector(".settings-header")!.getBoundingClientRect().bottom, strip ? toc.getBoundingClientRect().bottom : 0);
+      return document.querySelector('.settings-group[data-section="Accounts"]')!.getBoundingClientRect().top - line;
+    });
+    const at = await under();
+    await size(600, 780);
+    assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth > 200), 5000), "narrow");
+    await frames();
+    assert.equal(await marked(), "Accounts", "made narrow");
+    assert.ok(Math.abs((await under()) - at) <= 1, `under the strip where the click put it: ${at}, now ${await under()}`);
+    await size(1000, 780);
+    assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide again");
+    await frames();
+    assert.equal(await marked(), "Accounts", "wide again");
+    assert.ok(Math.abs((await under()) - at) <= 1, `where the click put it: ${at}, now ${await under()}`);
     // scrolled up: the section at the top marked
-    await pageScrollTo(before - 300);
+    await pageScrollTo((await scrollTop()) - 300);
     assert.ok(await until(async () => (await marked()) === "Agents", 5000), "scrolled");
   } finally {
     // (closed whatever came, so the tests after it find the dashboard)
