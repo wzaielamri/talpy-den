@@ -120,6 +120,7 @@ export class Dashboard implements Disposable {
   private acpTimer?: NodeJS.Timeout; // (a chat that changes as it works: made again after ACP_PACE_MS)
   private acpSoon = false; // (made again at once, at the next turn of the loop)
   private acpRecords?: ChatRecords; // (the chats Talpy Den started: read once the file is there)
+  private serverNames = new Map<string, string>(); // (this window's model servers' names as it last drew them: id -> name)
   // "machine|agent" -> what the agent listed of its chats there (its newest, newestListed), as its recent chats
   private acpListed = new Map<string, { machine: string; agent: AcpAgentId; at: number; listed: ListedChat[]; chats: RecentChat[] }>();
   // How an agent starts on a machine, to ask it for its list or open one of its chats: as the agents' host last
@@ -1815,10 +1816,17 @@ export class Dashboard implements Disposable {
     const chats = host?.chats() ?? [];
     // (a model server's agent's groups named as this window's settings name its server now, from the start, before
     // any New chat: on its own groups alone, so a window sharing the core that names it otherwise keeps its own; the
-    // core's names (a chat's window, a notification) filled from it where they have none yet)
+    // core's names (a chat's window, a notification) filled from it where they have none yet, and set from it for a
+    // server this window has renamed since it last drew)
     const server = (agent: string) => agent.startsWith("acp:server-");
     const servers = records.all().some((r) => server(r.agent)) || chats.some((c) => server(c.agent)) ? this.settings.modelServers() : null;
-    if (servers) (require("./agents/info") as typeof import("./agents/info")).nameServerAgents(servers, true);
+    if (servers) {
+      const { nameServerAgents } = require("./agents/info") as typeof import("./agents/info");
+      nameServerAgents(servers, true);
+      const renamed = servers.filter((s) => this.serverNames.has(s.id) && this.serverNames.get(s.id) !== s.name);
+      if (renamed.length) nameServerAgents(renamed);
+      this.serverNames = new Map(servers.map((s) => [s.id, s.name]));
+    }
     const enabled = addedAgents(choices);
     const recentMax = 2 * this.settings.recentChats(); // (a page more, as Claude's: the status's --recent)
     let hidden = 0;

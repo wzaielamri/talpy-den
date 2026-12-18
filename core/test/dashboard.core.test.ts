@@ -1236,6 +1236,13 @@ test("a recorded chat with a model server's agent: its group named after the ser
       assert.deepEqual(named(dash), ["Lab models (OpenCode)", "Lab models (OpenCode)", "Lab models (OpenCode)", "Lab models (OpenCode)"]);
       assert.equal(named(other)[0], "GPU box (OpenCode)");
       assert.equal(agentInfo(agent as AcpAgentId).name, core);
+      // (a server renamed in a window: the core's name too, at that window's next look, for a chat's window and its
+      // notifications; another window that names it otherwise doesn't change it back)
+      fake.set("modelServers", [{ name: "Lab models 2", url }]);
+      assert.equal(named(dash)[0], "Lab models 2 (OpenCode)");
+      assert.equal(agentInfo(agent as AcpAgentId).name, "Lab models 2 (OpenCode)");
+      assert.equal(named(other)[0], "GPU box (OpenCode)");
+      assert.equal(agentInfo(agent as AcpAgentId).name, "Lab models 2 (OpenCode)");
     } finally {
       other.dispose();
     }
