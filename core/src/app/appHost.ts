@@ -43,7 +43,7 @@ import { homedir } from "node:os";
 import { Emitter, type Disposable, type Event } from "../events";
 import {
   type ChooseOptions, type HostServices, type InputOptions, type MessageLevel, type MessageOptions, type NewChatForms, type NoticeAnswer, type NoticeRequest, type PickItem,
-  type PickOptions, type QuickPick, type QuickPickOptions, REPLY_ACTION, type SaveOptions, type WindowFolder,
+  type PickOptions, type QuickPick, type QuickPickOptions, type SaveOptions, type WindowFolder,
 } from "../host";
 import { isKde } from "../platform/linux/desktop";
 import type { LockState } from "../platform/linux/lock";
@@ -338,7 +338,8 @@ export class AppHost implements HostServices, Disposable {
       this.notifications.close(n.key);
       return picked(await inWindow.message(n.level, n.text, options, ...items));
     }
-    const instead = n.reply ? n.actions.indexOf(REPLY_ACTION) : -1;
+    // (Talpy Den's own Reply…, as the request marks it: never an action told by its title)
+    const instead = n.reply && Number.isInteger(n.reply.instead) && n.reply.instead >= 0 && n.reply.instead < n.actions.length ? n.reply.instead : -1;
     const shown = {}; // (this notification, as the latest of its key)
     if (n.agent && n.kind === "waiting") this.agentsWaiting.set(n.key, shown);
     else this.agentsWaiting.delete(n.key);
@@ -346,7 +347,7 @@ export class AppHost implements HostServices, Disposable {
       ...noticeText(n.text, n.title || undefined), actions: n.actions, expireMs: expiryOf(n.level, n.actions), key: n.key,
       ...(n.open === undefined ? {} : { open: n.open }),
       ...(n.icon ? { icon: n.icon } : {}),
-      ...(n.reply ? { reply: { ...n.reply, ...(instead >= 0 ? { instead } : {}) } } : {}),
+      ...(n.reply ? { reply: { placeholder: n.reply.placeholder, submit: n.reply.submit, ...(instead >= 0 ? { instead } : {}) } } : {}),
     });
     if (this.agentsWaiting.get(n.key) === shown) this.agentsWaiting.delete(n.key); // (answered, closed, replaced)
     if (answer === "unshown") return picked(await this.quiet.message(n.level, n.text, options, ...items));

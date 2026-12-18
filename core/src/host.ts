@@ -31,7 +31,7 @@ export interface NoticeRequest {
   key: string; kind: NoticeKind; level: MessageLevel; title: string; text: string; actions: string[];
   icon: string | null;
   open?: number;
-  reply?: { placeholder: string; submit: string };
+  reply?: { placeholder: string; submit: string; instead: number }; // (instead: the index of Talpy Den's own Reply… it stands in for)
   agent?: true;
 }
 // The action clicked (its index in actions), the text typed in the reply field, or null (closed, replaced, withdrawn)

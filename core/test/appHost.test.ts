@@ -157,7 +157,7 @@ test("a focused page gets the toast; no focused window, the desktop with key, ic
   try {
     const request = {
       key: "/fix-auth", kind: "done" as const, level: "info" as const, title: "fix-auth finished", text: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"], open: 1,
-      icon: "/opt/talpy-den/resources/core/pets/notify-trophy.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
+      icon: "/opt/talpy-den/resources/core/pets/notify-trophy.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 },
     };
     shell.focus(shell.chat);
     const inWindow = host.notice(request);
@@ -181,6 +181,11 @@ test("a focused page gets the toast; no focused window, the desktop with key, ic
       "no title: Talpy Den's; no pose, no reply field");
     notices.answer = () => 7; // (an action it doesn't have: none)
     assert.equal(await host.notice(request), null);
+    // (the field in place of the action the request marks, never one told by its title: an agent's "Reply…" stays)
+    notices.answer = () => null;
+    await host.notice({ ...request, actions: ["Reply…", "Reply…", "Open"], open: 2, reply: { ...request.reply, instead: 1 } });
+    await host.notice({ ...request, reply: { ...request.reply, instead: 5 } });
+    assert.deepEqual(notices.shown.slice(-2).map((n) => n.reply?.instead), [1, undefined]);
     host.withdraw("/fix-auth");
     assert.deepEqual(notices.closed, ["/fix-auth", "/fix-auth"]);
     // no notification server: the dashboard's toast, its button the answer

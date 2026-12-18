@@ -70,7 +70,9 @@ function pidAlive(pid: number): boolean {
 }
 
 // (an action of an item's: open, Talpy Den's own Open; a string action is the Notifier's own words, Open its own)
-export type Shower = <A extends string | { title: string; open?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
+// (an object's open: the action that opens the chat; reply: Talpy Den's own Reply…, which a reply field stands in for
+// where the host has one: never told by its title, which an agent's or Claude's choice may have too)
+export type Shower = <A extends string | { title: string; open?: true; reply?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
 
 // Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
 // one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
@@ -499,11 +501,13 @@ export class Notifier implements Disposable {
         : asks ? ["Allow once", ...(p!.always ? [alwaysButton] : []), "Deny", "Deny with a note…", "Open"]
         // (another agent's chat too: Talpy Chat sends it through the agents' host)
         : this.panes && (n.kind === "done" || (n.kind === "waiting" && !p)) ? [REPLY_ACTION, "Open"] : ["Open"];
+      const items = buttons.map((title) => ({ title, ...(title === "Open" ? { open: true as const } : {}), ...(title === REPLY_ACTION ? { reply: true as const } : {}) }));
       // (what Always allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
       const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
-      void show(noLinks(text + always), ...buttons).then(async (choice) => {
+      void show(noLinks(text + always), ...items).then(async (item) => {
         const panes = this.panes;
+        const choice = item?.title;
         if (choice === "Open") {
           if (panes && (cut || this.settings.clickOpensPane())) panes.open(chat, "chat");
           else this.open(chat);
@@ -512,7 +516,7 @@ export class Notifier implements Disposable {
         } else if (panes && choice === "Deny with a note…") {
           const note = await this.host.input({ title: `Deny ${n.session.name}`, prompt: `What should ${whoOf(n.session)} do instead? (optional)`, ignoreFocusOut: true });
           if (note !== undefined) this.told(chat, await panes.answer(chat, "deny", shown, note.trim()));
-        } else if (panes && choice === REPLY_ACTION) {
+        } else if (panes && item?.reply) {
           const reply = await this.host.input({ title: `Reply to ${n.session.name}`, prompt: "Sent the way the chat takes it", ignoreFocusOut: true });
           if (reply?.trim()) this.notSent(chat, reply, await panes.reply(chat, reply));
         }
@@ -628,14 +632,15 @@ export class Notifier implements Disposable {
     return async (text, ...actions) => {
       const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
       const open = actions.findIndex((a) => (typeof a === "string" ? a === "Open" : a.open === true));
-      const replies = !!chat && !!n.session && titles.includes(REPLY_ACTION);
+      const instead = actions.findIndex((a) => typeof a !== "string" && a.reply === true);
+      const replies = !!chat && !!n.session && instead >= 0;
       const shown = {}; // (this notification, as the latest of its key)
       if (n.kind === "waiting") this.waitingShown.set(n.key, shown);
       else this.waitingShown.delete(n.key);
       const answer = await this.host.notice!({
         key: n.key, kind: n.kind, level, title: title ?? "", text, actions: titles, icon: this.poseIcon(n.kind, n.session),
         ...(open >= 0 ? { open } : {}),
-        ...(replies ? { reply: { placeholder: `Reply to ${n.session!.name}…`, submit: "Send" } } : {}),
+        ...(replies ? { reply: { placeholder: `Reply to ${n.session!.name}…`, submit: "Send", instead } } : {}),
         ...(n.session?.entrypoint === "acp" ? { agent: true as const } : {}),
       });
       if (this.waitingShown.get(n.key) === shown) this.waitingShown.delete(n.key);

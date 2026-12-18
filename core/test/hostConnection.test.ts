@@ -258,7 +258,7 @@ test("notice and withdraw cross the connection for the app's window only", async
   assert.ok(app.host.notice && app.host.withdraw);
   const request = {
     key: "/fix-auth", kind: "waiting" as const, level: "warning" as const, title: "fix-auth needs your input", text: "fix-auth needs your input — Asks you",
-    actions: ["Reply…", "Open"], icon: "/opt/talpy-den/resources/core/pets/notify-oncall.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
+    actions: ["Reply…", "Open"], icon: "/opt/talpy-den/resources/core/pets/notify-oncall.svg", reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 },
   };
   app.fake.answer.notice = () => ({ reply: "go on" });
   assert.deepEqual(await app.host.notice(request), { reply: "go on" });

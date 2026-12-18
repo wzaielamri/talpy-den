@@ -897,7 +897,7 @@ test("an inline reply is sent to the chat once", async () => {
     assert.deepEqual([fake.recorded.inputs, fake.recorded.messages], [[], []], "no box asked, no toast");
     assert.deepEqual(fake.notices, [{
       key: "k1", kind: "done", level: "info", title: "fix-auth finished", text: "fix-auth finished — Took 2m", actions: ["Reply…", "Open"], open: 1,
-      icon: path.join(pets, "notify-trophy.svg"), reply: { placeholder: "Reply to fix-auth…", submit: "Send" },
+      icon: path.join(pets, "notify-trophy.svg"), reply: { placeholder: "Reply to fix-auth…", submit: "Send", instead: 0 },
     }]);
     // nothing typed: nothing sent; a permission prompt's buttons have no Reply…: no reply field
     fake.answer.notice = () => ({ reply: "  " });
@@ -908,6 +908,13 @@ test("an inline reply is sent to the chat once", async () => {
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(replies.length, 1);
     assert.deepEqual([fake.notices[2].actions, fake.notices[2].reply], [["Allow once", "Deny", "Deny with a note…", "Open"], undefined]);
+    // a question's choice called "Reply…" is a choice: no reply field in its place
+    const q = { question: "Reply or wait?", header: "", multiSelect: false, options: [{ label: "Reply…", description: "" }, { label: "Wait", description: "" }] };
+    const asked = chatOf({ state: "waiting", name: "fix-pr",
+                           permission: { tool: "AskUserQuestion", line: q.question, command: "", file: "", diff: [], always: "", questions: [q], request: "r2", answer: "hook" } });
+    notifier.handle(noticed({ key: "k4", kind: "waiting", title: "fix-pr asks you", body: "", session: asked }));
+    assert.ok(await waitFor(() => fake.notices.length === 4));
+    assert.deepEqual([fake.notices[3].actions, fake.notices[3].reply], [["Reply…", "Wait", "Other…", "Open"], undefined]);
   } finally {
     notifier.dispose();
   }
