@@ -152,6 +152,36 @@ test("a record holds the listed fields only, its title cut to TITLE_MAX characte
   assert.equal(new ChatRecords(file).bySessionId("", GEMINI, "ses_1")!.title, "t".repeat(TITLE_MAX));
 });
 
+// How a chat's agent started, kept so it opens again so: a launch's kind, words and overrides (never a model server's:
+// its agent's id names the server); one that isn't one, or past the cap, left out, the record kept
+test("a record keeps how its chat's agent started; a launch that isn't one is left out, the record kept", () => {
+  const file = tempFile();
+  const records = new ChatRecords(file);
+  const ollama = { kind: "own" as const, argv: ["/home/u/.local/bin/goose", "acp"], env: { GOOSE_PROVIDER: "ollama", GOOSE_MODEL: "qwen3", OLLAMA_HOST: "http://127.0.0.1:11434" } };
+  records.put(rec("ses_1", 1000, { launch: ollama }));
+  records.put(rec("ses_2", 2000, { launch: { kind: "npx", argv: ["npx", "-y", "pkg@1"], env: {} } }));
+  records.put(rec("ses_3", 3000, { agent: acpId("server-" + "a".repeat(64)), launch: ollama }));
+  for (const [n, odd] of [[4, { kind: "sh", argv: ["x"], env: {} }], [5, { kind: "own", argv: [], env: {} }], [6, { kind: "own", argv: ["x"], env: { "A=B": "1" } }],
+                          [7, { kind: "own", argv: ["x", 1], env: {} }], [8, { kind: "own", argv: ["x".repeat(5000)], env: {} }], [9, "own"]] as const) {
+    records.put(rec(`ses_${n}`, 4000 + n, { launch: odd as unknown as ChatRecord["launch"] }));
+  }
+  const again = new ChatRecords(file);
+  assert.deepEqual(again.bySessionId("", GEMINI, "ses_1")!.launch, ollama);
+  assert.deepEqual(again.launchOf("", GEMINI, "ses_1"), ollama);
+  assert.equal(again.bySessionId("", acpId("server-" + "a".repeat(64)), "ses_3")!.launch, undefined, "a model server's: none");
+  for (let n = 4; n <= 9; n++) {
+    assert.ok(again.bySessionId("", GEMINI, `ses_${n}`), `ses_${n} kept`);
+    assert.equal(again.bySessionId("", GEMINI, `ses_${n}`)!.launch, undefined, `ses_${n}'s launch left out`);
+  }
+  // (with no chat: the agent's newest chat's that has one)
+  assert.deepEqual(again.launchOf("", GEMINI), { kind: "npx", argv: ["npx", "-y", "pkg@1"], env: {} });
+  assert.equal(again.launchOf("lab", GEMINI), undefined);
+  // (a copy)
+  again.launchOf("", GEMINI, "ses_1")!.argv.push("--more");
+  again.all()[0].launch?.argv.push("--more");
+  assert.deepEqual(again.launchOf("", GEMINI, "ses_1"), ollama);
+});
+
 test("a record that isn't one isn't kept", () => {
   const file = tempFile();
   const lines: string[] = [];

@@ -1307,9 +1307,10 @@ test("a chat's settings and mode go to the agent; closing it closes its session 
   assert.deepEqual(got.find((m) => m.method === "session/set_config_option")?.params, { sessionId: c.state.sessionId, configId: "model", value: "deep" });
   assert.deepEqual(got.find((m) => m.method === "session/set_mode")?.params, { sessionId: c.state.sessionId, modeId: "code" });
 
-  // (the chat is in Talpy Den's record of the chats it started, with nothing said in it)
+  // (the chat is in Talpy Den's record of the chats it started, with nothing said in it; and how it started)
   const records = JSON.parse(readFileSync(join(stateDir, RECORDS_FILE), "utf8"));
   assert.deepEqual(records.map((r: Record<string, unknown>) => [r.machine, r.agent, r.sessionId, r.chatId, r.cwd]), [["", GEMINI, c.state.sessionId, c.chatId, root]]);
+  assert.deepEqual(records[0].launch, { kind: "custom", argv: [process.execPath, FAKE], env: { FAKE_ACP_SCENARIO: w.file } });
 
   await h.close(key);
   assert.equal(h.chat(key), undefined);
@@ -1444,18 +1445,25 @@ test("nothing an agent said, nor its stderr, reaches the log", async () => {
   for (const word of ["REPLY-WORDS", "TITLE-WORDS", "PROMPT-WORDS", "SECRET", root]) assert.ok(!all.includes(word), `${word} in:\n${all}`);
 });
 
-test("a chat opened again keeps its environment's overrides: its process is the one a start with them gets", async () => {
+test("a chat opened again keeps its launch and its environment's overrides: its process is the one a start with them gets", async () => {
   const w = scenario({ loadSession: true, recordEnv: ["TD_TEST_OVERRIDE"], turns: [[]] });
-  const { h } = hostOf();
+  const other = scenario({ loadSession: true, turns: [[]] });
+  const { h, stateDir } = hostOf();
   const key = await started(h, w, { env: { TD_TEST_OVERRIDE: "1" } });
   const [pid] = recordOf(w.record).pids;
   process.kill(pid, "SIGKILL");
   await until(() => chatOf(h, key).process === "gone");
-  const r = await h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(w));
+  // (the agent's other launch, as a caller has it: the chat in the list opens with its own)
+  const r = await h.open(HERE, GEMINI, chatOf(h, key).state.sessionId, root, launchOf(other));
   assert.equal(r.ok, true, r.message);
   assert.deepEqual(recordOf(w.record).envs, [{ TD_TEST_OVERRIDE: "1" }, { TD_TEST_OVERRIDE: "1" }]);
+  assert.deepEqual(recordOf(other.record).pids, [], "never the other launch");
   await started(h, w, { env: { TD_TEST_OVERRIDE: "1" } });
   assert.equal(recordOf(w.record).pids.length, 2, "the same process");
+  // (its record: its launch with the chat's own overrides, which a core started again opens it with)
+  const records = JSON.parse(readFileSync(join(stateDir, RECORDS_FILE), "utf8"));
+  assert.deepEqual(records.find((x: { sessionId: string }) => x.sessionId === chatOf(h, key).state.sessionId).launch,
+    { kind: "custom", argv: [process.execPath, FAKE], env: { FAKE_ACP_SCENARIO: w.file, TD_TEST_OVERRIDE: "1" } });
 });
 
 // (never the core's own: VS Code's is wherever it was started, a cloned repo maybe; nor a chat's: one process serves its

@@ -5,11 +5,13 @@
 // loads none of it)
 
 import * as fs from "node:fs";
-import type { AcpAgentId } from "../../agents";
+import { dirname, join } from "node:path";
+import { registryIdOf, type AcpAgentId } from "../../agents";
 import { helperEnv, type Backend } from "../claudeCode/backend";
 import type { Settings } from "../../settings";
 import { countStates, hostLabel, overallState, type RecentMore } from "../../shared/model";
 import type { Group, HostState, RecentChat, Status } from "../../shared/types";
+import { Consent, CONSENT_FILE } from "./consent";
 import type { AcpChatView, AcpHost, HostEvent } from "./host";
 import { chatIdOf } from "./ids";
 import { machineOf } from "./machine";
@@ -30,7 +32,7 @@ export interface AgentRowsPorts {
   backend: Backend;
   status(): Status | null;
   peek(): AcpHost | undefined;
-  launch(machine: string, agent: AcpAgentId): Promise<Launch | null>;
+  launch(machine: string, agent: AcpAgentId, sessionId?: string): Promise<Launch | null>;
   disposed(): boolean;
   update(): void;
 }
@@ -178,12 +180,22 @@ export class AgentRows {
     return !!this.recordsIfThere()?.all().some((r) => r.machine === machine && r.agent === agent);
   }
 
-  // How an agent starts on a machine: as the agents' host last started it there, else as a new chat with it would
-  // start (find.ts launchThere)
-  async launchOf(machine: string, agent: AcpAgentId): Promise<Launch | null> {
-    const last = this.p.peek()?.lastLaunch(machineOf(machine), agent);
+  // How an agent starts on a machine to open its chat (sessionId) or list its chats: as that chat started (its
+  // record's launch; with no chat, the agent's newest chat's there), while that's there; for a chat with no launch
+  // recorded, as the agents' host last started the agent there; else as a new chat with it would start (find.ts
+  // launchThere: your own command, its own command found, an npx or uvx launch your yes covers)
+  async launchOf(machine: string, agent: AcpAgentId, sessionId?: string): Promise<Launch | null> {
+    const m = machineOf(machine);
+    const recorded = this.recordsIfThere()?.launchOf(machine, agent, sessionId);
+    const last = recorded ? undefined : this.p.peek()?.lastLaunch(m, agent);
     if (last) return last;
-    return launchThere(machineOf(machine), agent, { env: helperEnv(process.env), backendJson: (argv, ms) => this.p.backend.helperJson(argv, ms) });
+    const env = helperEnv(process.env);
+    const custom = machine ? undefined : this.p.settings.agentCommands()[registryIdOf(agent)];
+    const consent = new Consent(join(dirname(recordsPath(process.env)), CONSENT_FILE));
+    return launchThere(m, agent, { env, backendJson: (argv, ms) => this.p.backend.helperJson(argv, ms) }, {
+      ...(recorded ? { recorded } : {}), ...(custom?.length ? { custom } : {}),
+      allowed: (a, l) => consent.allowed(a.id, a.version, l.kind, Object.keys(l.env)),
+    });
   }
 
   // An agent's chat on a machine by Talpy Den's id of it (ids.ts chatIdOf), as Talpy Den knows it: its record, else the

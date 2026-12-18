@@ -117,9 +117,10 @@ export class Dashboard implements Disposable {
   // The agents' rows (agents/acp/rows.ts: their records, their own lists of their chats), made as the first agent's
   // chat or record is there to show: its code is the agents', loaded then
   private agentRows?: AgentRows;
-  // How an agent starts on a machine, to ask it for its list or open one of its chats: as the agents' host last
-  // started it there, else as a new chat with it would start (agents/acp/find.ts launchThere). A test's own
-  agentLaunch: (machine: string, agent: AcpAgentId) => Promise<Launch | null> = (machine, agent) => this.rows().launchOf(machine, agent);
+  // How an agent starts on a machine, to ask it for its list or open one of its chats (sessionId): as that chat
+  // started (its record's), else as the agents' host last started it there, else as a new chat with it would start
+  // (agents/acp/rows.ts launchOf). A test's own
+  agentLaunch: (machine: string, agent: AcpAgentId, sessionId?: string) => Promise<Launch | null> = (machine, agent, sessionId) => this.rows().launchOf(machine, agent, sessionId);
   private disposables: Disposable[] = [];
   private disposed = false;
   platform: string = process.platform; // (the computer's: "win32" runs no check; a test's own)

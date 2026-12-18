@@ -16,7 +16,8 @@
 - New chat can start a chat with another coding agent, here or on a host: the featured ones and any you've added, each
   where it's installed.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
-  Chat. A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
+  Chat, with the agent started as that chat's was: your own command, npx, or Goose's Ollama model. A Copilot CLI chat
+  started in VS Code asks first while VS Code is open, since both would write to it.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 - No Claude Code account needed for an agent's chat: New chat offers the agents found; with none anywhere, it says why.
 - A missing agent can be set up from New Chat…: the Agent step lists it under Not installed when an agent can start or

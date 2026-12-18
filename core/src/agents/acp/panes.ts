@@ -63,9 +63,9 @@ export class AgentOpens {
     return { opening };
   }
 
-  // (open's: how its agent starts there, as it last did, else as a new chat with it would)
+  // (open's: how its agent starts there, as the chat started, else as a new chat with it would)
   private async openAgentChat(host: AcpHost, c: AgentChat): Promise<Opened> {
-    const launch = await this.p.dash.agentLaunch(c.machine, c.agent);
+    const launch = await this.p.dash.agentLaunch(c.machine, c.agent, c.sessionId);
     if (!launch) return { ok: false, message: `${agentInfo(c.agent).name} isn't installed ${c.machine ? hostWhere(c.machine) : "on this computer"}.` };
     const r = await host.open(machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.p.ask(q) });
     return { ok: r.ok, message: r.message, ...(r.final ? { final: true } : {}) };

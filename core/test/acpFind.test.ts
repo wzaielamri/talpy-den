@@ -235,16 +235,83 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
   }
 });
 
-// How an agent starts to open one of its chats or list them: as New chat would start it, its own command found there;
-// one not installed there, or a host that can't be asked: none (no package runner's launch for it)
-test("how an agent starts to reopen its chats: its command found there, else none", async () => {
+// How an agent starts to open one of its chats or list them, with no launch of the chat's recorded: as New chat would
+// start it (your own command here, its own command found there, an npx or uvx launch your yes covers once that runner
+// is found); none of them: none
+test("how an agent starts to reopen its chats with none recorded: New chat's order", async () => {
   const home = join(tmp, "home");
   const bin = put(join(tmp, "a"), "gemini");
+  const yes = { allowed: () => true };
   assert.deepEqual(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "a"), HOME: home })), launchOf(gemini, { agentId: "gemini", bin: "gemini", path: bin }, undefined));
   forgetFound();
+  // (your own command first, though it's installed; here alone)
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "a"), HOME: home }), { custom: ["my-gemini", "--acp"] }),
+    launchOf(gemini, undefined, ["my-gemini", "--acp"]));
+  forgetFound();
   assert.equal(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "none"), HOME: home })), null, "not installed");
+  forgetFound();
+  // (its npx launch, once npx is found and your yes covers it)
+  const npx = packageLaunches(gemini)[0];
+  put(join(tmp, "runners"), "npx");
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "runners"), HOME: home }), yes), npx);
+  forgetFound();
+  assert.equal(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "runners"), HOME: home }), { allowed: () => false }), null, "no yes");
+  forgetFound();
+  assert.equal(await launchThere(HERE, "acp:gemini", deps({ PATH: join(tmp, "none"), HOME: home }), yes), null, "no npx");
   assert.equal(await launchThere(lab, "acp:gemini", deps({ HOME: home }, () => ({ ok: false, message: "unreachable" }))), null, "a host that can't be asked");
+  assert.deepEqual(await launchThere(lab, "acp:gemini", deps({ HOME: home }, () => ({ found: { gemini: null, npx: "/usr/bin/npx" } })), yes), npx, "npx there");
   assert.equal(await launchThere(HERE, "acp:no-such-agent", deps({ HOME: home })), null);
+});
+
+// A chat opens again as it started (its record's launch), while that's there: your own command, though the agent's
+// own is installed; its own command at its path, with its overrides (Goose on a local Ollama model); an npx launch, the
+// registry's now. Gone (moved, removed): its own command where a search finds it now, its words and overrides kept;
+// else New chat's order. An npx launch your yes no longer covers: the agent installed now, else that launch (its start
+// says what to allow)
+test("a chat reopens with the launch it started with, while that's there", async () => {
+  const home = join(tmp, "home");
+  const a = join(tmp, "a"), b = join(tmp, "b");
+  const geminiBin = put(a, "gemini");
+  const mine = put(join(tmp, "mine"), "my-gemini");
+  const env = (PATH: string) => deps({ PATH, HOME: home });
+  const custom = { kind: "custom" as const, argv: ["my-gemini", "--acp"], env: {} };
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(`${a}:${join(tmp, "mine")}`), { recorded: custom }),
+    { kind: "custom", argv: ["my-gemini", "--acp"], env: {}, needsYes: false, shown: "my-gemini --acp" }, "your command, the agent's installed too");
+  forgetFound();
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(a), { recorded: { ...custom, argv: [mine, "--acp"] } }),
+    { kind: "custom", argv: [mine, "--acp"], env: {}, needsYes: false, shown: `${mine} --acp` }, "by its path");
+  forgetFound();
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(a), { recorded: custom }),
+    launchOf(gemini, { agentId: "gemini", bin: "gemini", path: geminiBin }, undefined), "your command gone: the agent's own");
+  forgetFound();
+  const gooseBin = put(b, "goose");
+  const ollama = { GOOSE_PROVIDER: "ollama", GOOSE_MODEL: "qwen3", OLLAMA_HOST: OLLAMA };
+  const goosed = { kind: "own" as const, argv: [gooseBin, "acp"], env: ollama };
+  const asStarted = await launchThere(HERE, "acp:goose", env(a), { recorded: goosed });
+  assert.deepEqual([asStarted?.kind, asStarted?.argv, asStarted?.env], ["own", [gooseBin, "acp"], ollama], "its path, its model");
+  forgetFound();
+  const moved = put(join(tmp, "c"), "goose");
+  const there = await launchThere(HERE, "acp:goose", env(join(tmp, "c")), { recorded: { ...goosed, argv: [join(tmp, "gone", "goose"), "acp"] } });
+  assert.deepEqual([there?.kind, there?.argv, there?.env], ["own", [moved, "acp"], ollama], "moved: where it is now, its model kept");
+  forgetFound();
+  assert.equal(await launchThere(HERE, "acp:goose", env(join(tmp, "none")), { recorded: { ...goosed, argv: [join(tmp, "gone", "goose"), "acp"] } }), null, "removed");
+  forgetFound();
+  const remote = await launchThere(lab, "acp:goose", deps({ HOME: home }, () => ({ found: { goose: "/opt/goose/bin/goose" } })), { recorded: goosed });
+  assert.deepEqual(remote?.argv, ["/opt/goose/bin/goose", "acp"], "there: where its search finds it");
+  // (an npx launch: the registry's, once npx is found; your yes asked)
+  forgetFound();
+  const npx = packageLaunches(gemini)[0];
+  const runners = join(tmp, "runners");
+  put(runners, "npx");
+  const npxed = { kind: "npx" as const, argv: ["npx", "-y", "@google/gemini-cli@0.0.1", "--acp"], env: {} };
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(`${runners}:${a}`), { recorded: npxed, allowed: () => true }), npx, "the agent's installed too");
+  forgetFound();
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(`${runners}:${a}`), { recorded: npxed, allowed: () => false }),
+    launchOf(gemini, { agentId: "gemini", bin: "gemini", path: geminiBin }, undefined), "no yes any more: installed");
+  forgetFound();
+  assert.deepEqual(await launchThere(HERE, "acp:gemini", env(runners), { recorded: npxed, allowed: () => false }), npx, "no yes any more, nothing else: its start says so");
+  forgetFound();
+  assert.equal(await launchThere(HERE, "acp:gemini", env(join(tmp, "none")), { recorded: npxed, allowed: () => true }), null, "npx gone");
 });
 
 test("an empty or unset PATH finds nothing and doesn't throw", async () => {

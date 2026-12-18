@@ -1380,6 +1380,30 @@ test("an agent's chat by its route-safe id: its record's session, else the one i
   }
 });
 
+// An agent's chat opened again starts its agent as the chat started (its record's launch: your own command, though the
+// agent is installed too), while that's there; one with none recorded, as New chat would (your own command first)
+test("an agent's chat opens again with the launch it started with; one with none, as New chat would start it", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const file = recordsPath(process.env);
+  const bin = path.join(home, "mine", "my-gemini");
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, "#!/bin/sh\n", { mode: 0o755 });
+  const record = (sessionId: string, more: object) => ({ machine: "", agent: GEMINI, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: null,
+                                                         startedAt: NOW - HOUR, lastAt: NOW - MIN, ...more });
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([record("s1", { launch: { kind: "custom", argv: [bin, "--acp"], env: { TD_X: "1" } } }), record("s2", {})]));
+    fake.values.set("agentCommands", { gemini: [bin, "--other"] });
+    assert.deepEqual(await dash.agentLaunch("", GEMINI, "s1"), { kind: "custom", argv: [bin, "--acp"], env: { TD_X: "1" }, needsYes: false, shown: `env TD_X=1 ${bin} --acp` });
+    assert.deepEqual((await dash.agentLaunch("", GEMINI, "s2"))?.argv, [bin, "--other"], "none recorded: your own command");
+  } finally {
+    fake.values.delete("agentCommands");
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
 // "Show N more" on an agent's group: its recent chats past those the dashboard lists, from its records (and what the
 // agent listed), never Claude's check
 test("more recent chats of an agent's group: from Talpy Den's records, no check run", async () => {

@@ -23,6 +23,7 @@ import type { Launch, RegistryAgent } from "./registry";
 import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
 import type { LeftThere } from "./left";
+import type { RecordedLaunch } from "./records";
 import type { OwnOpenCode } from "../../shared/types";
 import { serverIdOf, serverLaunch } from "./opencode";
 
@@ -309,10 +310,24 @@ export function launchOf(a: RegistryAgent, found: Found | undefined, custom: str
   return packageLaunches(a)[0] ?? null;
 }
 
-/** How the agent starts on m as a new chat with it would start it now (launchOf): its own command found there (a
- * search kept as findAgents keeps it); a model server's agent, OpenCode there (openCodeIn, serverLaunch's); null when
- * it isn't installed there, or the machine can't be asked */
-export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDeps): Promise<Launch | null> {
+// What opening an agent's chat, or listing its chats, knows besides the machine: how that chat started (its record's
+// launch), your own command for the agent (talpyDen.agentCommands: this computer's alone), and whether your yes
+// covers a package runner's launch (consent.ts)
+export interface LaunchHow {
+  recorded?: RecordedLaunch;
+  custom?: readonly string[];
+  allowed?(a: RegistryAgent, l: Launch): boolean;
+}
+
+/** How the agent starts on m to open one of its chats, or list them. As that chat started (recorded), while that's
+ * there: your own command, its file found as a start finds it (here); the agent's own command at its path here, else
+ * where a search finds it now, with the words and overrides it had; a package runner's (the registry's launch of that
+ * kind now), once that runner is found there. Else as a new chat would start it (offers.ts launchOn's order): your own
+ * command (here); its own command found there; its npx or uvx launch your yes covers, once that runner is found there;
+ * else the chat's package launch your yes no longer covers (its start says what to allow). A model server's agent:
+ * OpenCode there (openCodeIn, serverLaunch's). null when none can start there, or the machine can't be asked. Your
+ * yes is checked again as the agent starts (host.ts refusal) */
+export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDeps, how: LaunchHow = {}): Promise<Launch | null> {
   const server = serverIdOf(agent);
   const opencode = registryAgent("opencode");
   if (server && opencode) {
@@ -321,6 +336,31 @@ export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDe
   }
   const a = registryAgent(registryIdOf(agent));
   if (!a) return null;
-  const found = (await findAgents(m, [a], deps).catch(() => [] as Found[])).find((f) => f.agentId === a.id);
-  return found ? launchOf(a, found, undefined) : null;
+  // (one search there, its runners too: kept as findAgents keeps it)
+  let searched: Promise<Found | undefined> | undefined;
+  const found = () => (searched ??= findAgents(m, [a], deps).then((all) => all.find((f) => f.agentId === a.id), () => undefined));
+  const runner = async (kind: string) => (await found(), !!runnersKept(m)?.has(kind));
+  const allowed = (l: Launch) => !how.allowed || how.allowed(a, l);
+  const rec = how.recorded;
+  let unallowed: Launch | undefined;
+  if (rec?.kind === "custom" && m.kind === "here") {
+    const bin = rec.argv[0];
+    if (bin.includes("/") ? await runnable(bin) : !!(await searchHere([bin], deps.env)).get(bin)) return launch("custom", [...rec.argv], rec.env);
+  } else if (rec?.kind === "own") {
+    if (m.kind === "here" && isAbsolute(rec.argv[0]) && (await runnable(rec.argv[0]))) return launch("own", [...rec.argv], rec.env);
+    const own = await found();
+    if (own) return launch("own", [own.path, ...rec.argv.slice(1)], rec.env);
+  } else if (rec && (rec.kind === "npx" || rec.kind === "uvx")) {
+    const pkg = packageLaunches(a).find((l) => l.kind === rec.kind);
+    if (pkg && (await runner(pkg.kind))) {
+      const l = launch(pkg.kind, pkg.argv, { ...rec.env, ...pkg.env });
+      if (allowed(l)) return l;
+      unallowed = l;
+    }
+  }
+  if (m.kind === "here" && how.custom?.length) return launch("custom", [...how.custom], {});
+  const own = await found();
+  if (own) return launchOf(a, own, undefined);
+  const runners = runnersKept(m);
+  return packageLaunches(a).find((l) => runners?.has(l.kind) && !!how.allowed?.(a, l)) ?? unallowed ?? null;
 }

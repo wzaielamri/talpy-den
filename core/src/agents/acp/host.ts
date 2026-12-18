@@ -440,7 +440,8 @@ export class AcpHost implements Disposable {
     return false;
   }
 
-  /** How the agent last started on the machine (a chat's start or open, its list), in this host; none yet */
+  /** How the agent last started on the machine (a chat's start or open, its list), in this host; none yet. A chat
+   * opens again as it started (its record's launch): this is for one with none */
   lastLaunch(machine: Machine, agent: AcpAgentId): Launch | undefined {
     return this.there.get(thereKey(machine, agent))?.launch;
   }
@@ -1246,9 +1247,12 @@ export class AcpHost implements Disposable {
     }
     chat.recordedAt = now;
     chat.unrecorded = false;
+    // (how it started, so it opens again so: its launch with the chat's own overrides; a model server's chat, by its
+    // agent's id alone)
+    const launch = serverIdOf(chat.agent) ? undefined : { kind: chat.launch.kind, argv: chat.launch.argv, env: { ...chat.launch.env, ...chat.env } };
     this.records().put({
       machine: machineKey(chat.machine), agent: chat.agent, sessionId: chat.sessionId, chatId: chat.chatId, cwd: chat.state.cwd,
-      title: chat.state.title, startedAt: chat.startedAt, lastAt: chat.state.lastAt,
+      title: chat.state.title, startedAt: chat.startedAt, lastAt: chat.state.lastAt, ...(launch ? { launch } : {}),
     });
   }
 
@@ -1260,7 +1264,7 @@ export class AcpHost implements Disposable {
     return (this.leftFile ??= new LeftThere(join(this.deps.stateDir, LEFT_DIR), this.deps.log));
   }
 
-  // (env: a new chat's overrides; one in the list keeps its own)
+  // (launch, env: a new chat's; one in the list keeps its own)
   private openChat(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch, env: Record<string, string>,
                    how: OpenHow): Promise<OpenResult> {
     if (this.disposed) return Promise.resolve({ ok: false, message: GONE, replayed: false });
@@ -1268,11 +1272,11 @@ export class AcpHost implements Disposable {
     const was = this.chatList.get(key);
     if (was?.opening) return was.opening;
     if (was?.proc?.status === "running") return Promise.resolve({ ok: true, key, message: "", replayed: was.replayed });
-    const refused = this.refusal(machine, agent, launch, was?.env ?? env);
+    // (one in the list starts as it did: its own launch, never the caller's, which is the agent's)
+    const refused = this.refusal(machine, agent, was?.launch ?? launch, was?.env ?? env);
     if (refused) return Promise.resolve({ ok: false, message: refused, replayed: false });
     const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env,
       this.records().bySessionId(machineKey(machine), agent, sessionId)?.startedAt ?? this.now());
-    chat.launch = launch;
     chat.state.state = "starting";
     if (!was) this.chatList.set(key, chat);
     this.changed(chat);

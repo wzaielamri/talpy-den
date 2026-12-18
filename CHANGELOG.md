@@ -22,7 +22,7 @@
 - **Settings → Agents counts keys of model servers no longer listed** and deletes them from the desktop keyring once you confirm.
 - **Stop, Quit and Talpy Den's exit end an agent on this computer with the programs it started in its process group,** such as the one npx or uvx runs.
 - **New chat shows the command an agent starts with** on each machine, and starts an agent with your own command (`talpyDen.agentCommands`) or through npx or uvx once you've allowed it. A command found by a name other programs use too, or outside the folders agents are installed in, is asked about once before it starts.
-- **Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy Chat.** A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
+- **Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy Chat,** with the agent started as that chat's was: your own command, npx, or Goose's Ollama model. A Copilot CLI chat started in VS Code asks first while VS Code is open, since both would write to it.
 - **Agents run on SSH hosts and in containers too.**
 - **A host or container that isn't answering keeps its agents' chats listed,** and says so on them.
 - **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running (with the core service on), they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open, with your notification sounds and Talpy's poses.

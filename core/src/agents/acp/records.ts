@@ -1,6 +1,7 @@
 // The chats Talpy Den started with a coding agent: which agent on which machine, the agent's session id and Talpy
-// Den's chat id for it, its folder and title, and when it started and was last used; never what was said in it. A
-// chat is listed and opened again from here when its agent can't list its own. One file in Talpy Den's state folder,
+// Den's chat id for it, its folder and title, when it started and was last used, and how its agent started (launch:
+// so it opens again as it started); never what was said in it. A chat is listed and opened again from here when its
+// agent can't list its own. One file in Talpy Den's state folder,
 // $XDG_STATE_HOME/talpy-den/agent-chats.json (recordsPath), 0600: a JSON array of these records, newest first, one a
 // line.
 
@@ -9,6 +10,7 @@ import * as path from "node:path";
 import { isAcp, type AcpAgentId } from "../../agents";
 import { sweepTemps, tempOf } from "../../app/stateFile";
 import { chatIdOf } from "./ids";
+import type { Launch } from "./registry";
 
 export { RECORDS_FILE, recordsPath } from "./recordsPath";
 export const RECORDS_PER_AGENT = 200; // newest lastAt kept per (machine, agent)
@@ -20,6 +22,13 @@ export const RECORDS_FILE_MAX = 2 * 1024 * 1024;
 export const TITLE_MAX = 200;
 // The longest machine, agent id, session id or folder a record holds (a path's longest): a longer one isn't a record
 const TEXT_MAX = 4096;
+// A launch's most words and variables, and its most characters in all (as JSON): a larger one isn't kept (the record
+// is, without it)
+const LAUNCH_WORDS = 64, LAUNCH_VARS = 32, LAUNCH_MAX = 4096;
+const LAUNCH_KINDS: readonly string[] = ["own", "npx", "uvx", "custom"];
+const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// (a model server's agent: its id names the server, and nothing else of its start is recorded)
+const SERVER_AGENT = "acp:server-";
 // How often all() and the lookups look at the file (a stat) for another core's write, at most
 const CHECK_MS = 2000;
 // How often a write finds that another core wrote the file meanwhile and makes its change again on that, before it
@@ -35,6 +44,16 @@ export interface ChatRecord {
   title: string | null;
   startedAt: number; // ms since the epoch
   lastAt: number;
+  launch?: RecordedLaunch;
+}
+
+// How a chat's agent started: the launch's kind, its command's words and the environment overrides it started with
+// (settings such as Goose's Ollama provider, model and address; never a key: a model server's chat has no launch here,
+// its agent's id names the server, and its key is read from the keyring at each start)
+export interface RecordedLaunch {
+  kind: Launch["kind"];
+  argv: string[];
+  env: Record<string, string>;
 }
 
 const isText = (v: unknown, min: number): v is string => typeof v === "string" && v.length >= min && v.length <= TEXT_MAX;
@@ -46,14 +65,27 @@ function cut(title: string): string {
   return title.slice(0, high >= 0xd800 && high <= 0xdbff ? TITLE_MAX - 1 : TITLE_MAX);
 }
 
-/** v as a record of the listed fields only, its title cut; null when it isn't one */
+/** v as a launch of the listed fields only; null when it isn't one, or is larger than LAUNCH_MAX */
+export function recordedLaunchOf(v: unknown): RecordedLaunch | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const { kind, argv, env } = v as Record<string, unknown>;
+  if (typeof kind !== "string" || !LAUNCH_KINDS.includes(kind) || !Array.isArray(argv) || !argv.length || argv.length > LAUNCH_WORDS
+      || !argv.every((w) => typeof w === "string") || !argv[0] || !env || typeof env !== "object" || Array.isArray(env)) return null;
+  const vars = Object.entries(env as Record<string, unknown>);
+  if (vars.length > LAUNCH_VARS || !vars.every(([k, x]) => VAR_NAME.test(k) && typeof x === "string")) return null;
+  const launch: RecordedLaunch = { kind: kind as Launch["kind"], argv: [...(argv as string[])], env: Object.fromEntries(vars) as Record<string, string> };
+  return JSON.stringify(launch).length <= LAUNCH_MAX ? launch : null;
+}
+
+/** v as a record of the listed fields only, its title cut (a launch that isn't one left out); null when it isn't one */
 function recordOf(v: unknown): ChatRecord | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const { machine, agent, sessionId, chatId, cwd, title, startedAt, lastAt } = v as Record<string, unknown>;
   if (!isText(machine, 0) || !isText(agent, 5) || !isAcp(agent as AcpAgentId) || !isText(sessionId, 1)
       || chatId !== chatIdOf(sessionId) || !isText(cwd, 1) || !(title === null || typeof title === "string")
       || !isTime(startedAt) || !isTime(lastAt)) return null;
-  return { machine, agent: agent as AcpAgentId, sessionId, chatId, cwd, title: title === null ? null : cut(title), startedAt, lastAt };
+  const launch = agent.startsWith(SERVER_AGENT) ? null : recordedLaunchOf((v as Record<string, unknown>).launch);
+  return { machine, agent: agent as AcpAgentId, sessionId, chatId, cwd, title: title === null ? null : cut(title), startedAt, lastAt, ...(launch ? { launch } : {}) };
 }
 
 const keyOf = (machine: string, agent: string, sessionId: string): string => JSON.stringify([machine, agent, sessionId]);
@@ -171,6 +203,9 @@ function writeTemp(temp: string, text: string): string {
   }
 }
 
+// (a record a caller can change: its launch's words and variables its own too)
+const copyOf = (r: ChatRecord): ChatRecord => (r.launch ? { ...r, launch: { ...r.launch, argv: [...r.launch.argv], env: { ...r.launch.env } } } : { ...r });
+
 const same = (a: ChatRecord[], b: ChatRecord[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export interface RecordsOptions {
@@ -206,7 +241,7 @@ export class ChatRecords {
 
   all(): ChatRecord[] {
     this.fresh();
-    return this.records.map((r) => ({ ...r }));
+    return this.records.map(copyOf);
   }
 
   /** Records r (in place of the chat's record, if it has one) */
@@ -223,13 +258,22 @@ export class ChatRecords {
   bySessionId(machine: string, agent: AcpAgentId, sessionId: string): ChatRecord | undefined {
     this.fresh();
     const r = this.bySession.get(keyOf(machine, agent, sessionId));
-    return r && { ...r };
+    return r && copyOf(r);
   }
 
   byChatId(machine: string, agent: AcpAgentId, chatId: string): ChatRecord | undefined {
     this.fresh();
     const r = this.byChat.get(keyOf(machine, agent, chatId));
-    return r && { ...r };
+    return r && copyOf(r);
+  }
+
+  /** How a chat's agent started (its record's launch); with no session id, how the agent's newest chat there with a
+   * launch recorded started. None: no such record */
+  launchOf(machine: string, agent: AcpAgentId, sessionId?: string): RecordedLaunch | undefined {
+    this.fresh();
+    const r = sessionId !== undefined ? this.bySession.get(keyOf(machine, agent, sessionId))
+      : this.records.find((x) => x.machine === machine && x.agent === agent && x.launch);
+    return r?.launch && copyOf(r).launch;
   }
 
   private change(key: string, record: ChatRecord | null): void {
