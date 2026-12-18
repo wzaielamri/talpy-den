@@ -2070,13 +2070,18 @@ export function linkParts(link: string): { before: string; host: string; rest: s
   while (end < link.length && !"/?#".includes(link[end])) end++;
   return { before: link.slice(0, at + 3), host: link.slice(at + 3, end), rest: link.slice(end) };
 }
-// The choice a key picks: Enter and Alt+Y the first allow_once, Alt+A the first allow_always, Esc and Alt+N the first
-// reject_once; none when it has no such choice
 // An agent's choice's tooltip: its own words; a reject one's takes a note; an always-allow one's says what it grants, as
 // its label (the agent's: "Yes", "OK, proceed") may not ("Yes: from now on, without asking")
 export function askChoiceTip(c: Pick<AskChoice, "label" | "kind" | "no">): string {
   return c.no ? `${c.label}, with a note` : c.kind === "allow_always" ? `${c.label}: from now on, without asking` : c.label;
 }
+// A required field of your own words in an agent's form that may go empty, as its form takes it (forms.ts): one whose
+// schema asks for no characters (minLength). Claude's questions have none
+export function emptyAnswerOk(q: Pick<Question, "other" | "options" | "required" | "minLength">): boolean {
+  return q.other === true && q.options.length === 0 && q.required === true && !q.minLength;
+}
+// The choice a key picks: Enter and Alt+Y the first allow_once, Alt+A the first allow_always, Esc and Alt+N the first
+// reject_once; none when it has no such choice
 export function askChoiceFor(choices: readonly AskChoice[], key: "enter" | "allow" | "always" | "escape" | "deny"): AskChoice | null {
   const kind = key === "always" ? "allow_always" : key === "escape" || key === "deny" ? "reject_once" : "allow_once";
   return choices.find((c) => c.kind === kind) ?? null;

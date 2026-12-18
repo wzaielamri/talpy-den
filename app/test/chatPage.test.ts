@@ -694,6 +694,8 @@ describe("another coding agent's chat", () => {
     assert.equal((await page.locator(".pane-info").innerText()).trim(), "\"Which branch should the fix go on?\" takes at most 40 characters.");
     assert.equal(await page.locator(".ask-own").first().inputValue(), long);
     assert.equal(await page.locator(".ask-buttons button", { hasText: "Send answers" }).isEnabled(), true);
+    // (a required field its schema lets go empty, no minLength: emptied, it goes empty, as the core takes it)
+    assert.deepEqual((await formSend("", 3))["Which branch should the fix go on?"], [""]);
   });
 
   test("its form: its own words for it under the title, drawn as text; Claude's questions have none", skip, async () => {

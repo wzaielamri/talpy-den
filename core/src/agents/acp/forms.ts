@@ -69,6 +69,7 @@ export function formOf(schema: unknown): Form | null {
       choices.length ? (choices.find((c) => c.value === p.default)?.label ?? null)
       : typeof p.default === "string" ? shortLine(p.default, LINE_CHARS)
       : null;
+    const minLength = lengthOf(p.minLength);
     fields.push({
       key,
       question: {
@@ -79,9 +80,11 @@ export function formOf(schema: unknown): Form | null {
         other: !choices.length,
         preset,
         required: required.has(key),
+        // (the page lets a required field of your own words go empty only where none is asked for)
+        ...(!choices.length && minLength ? { minLength } : {}),
       },
       choices,
-      minLength: lengthOf(p.minLength),
+      minLength,
       maxLength: lengthOf(p.maxLength),
       format: typeof p.format === "string" ? p.format : null,
     });

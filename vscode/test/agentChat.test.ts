@@ -187,6 +187,9 @@ test("a link ask in the chat: its whole address under Opens, the host set off; a
 
 test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {
   const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
+  // (a required field of your own words goes empty where its form takes that, as the core does: forms.ts)
+  assert.match(box, /const complete = questions\.every\(\(q, i\) => q\.required === false \|\| emptyAnswerOk\(q\) \|\|/);
+  assert.match(box, /else if \(emptyAnswerOk\(q\)\) values\.push\(""\);/);
   assert.doesNotMatch(box, /new RegExp|RegExp\(|\.pattern\b|formWrong/);
   const shared = readFileSync(join(__dirname, "..", "..", "..", "core", "src", "shared", "pane.ts"), "utf8");
   assert.doesNotMatch(shared, /formWrong|patternCheap/);

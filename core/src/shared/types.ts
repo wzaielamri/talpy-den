@@ -449,11 +449,13 @@ export interface Question {
   multiSelect: boolean;
   options: { label: string; description: string }[];
   // An agent's form's (agents/acp/forms.ts FormQuestion); Claude's have none: other, words of your own (a field
-  // without choices); preset, its default; required, it must be answered (a field's pattern isn't here: the agent
-  // checks its own, Talpy Den never runs an agent's regular expression)
+  // without choices); preset, its default; required, it must be answered; minLength, the characters a required field
+  // of your own words needs at least (its schema's; none: its answer may be empty, as the agent's form takes it). A
+  // field's pattern isn't here: the agent checks its own, Talpy Den never runs an agent's regular expression
   other?: boolean;
   preset?: string | null;
   required?: boolean;
+  minLength?: number;
 }
 
 // Answers to Claude's questions: {question: [the labels chosen, or what you typed]}

@@ -5,6 +5,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import { formOf, MAX_QUESTIONS } from "../src/agents/acp/forms";
+import { emptyAnswerOk } from "../src/shared/pane";
 
 const form = (properties: Record<string, unknown>, required?: string[]) => {
   const f = formOf({ type: "object", properties, ...(required ? { required } : {}) });
@@ -123,6 +124,10 @@ test("a required field's empty words go, unless its minLength asks for some", ()
   assert.deepEqual(f.content({ Note: [""], Code: ["x"], Extra: [""] }), { content: { note: "", code: "x" } });
   assert.deepEqual(f.content({ Note: [""], Code: [""] }), { message: '"Code" needs at least 1 character.' });
   assert.deepEqual(f.content({ Code: ["x"] }), { message: 'Answer "Note" first.' });
+  // (the page is told the characters one needs, so it lets the others go empty: AskBox, emptyAnswerOk)
+  assert.deepEqual(f.questions.map((q) => q.minLength), [undefined, 1, undefined]);
+  assert.deepEqual(f.questions.map(emptyAnswerOk), [true, false, false]);
+  assert.equal(form({ pick: { type: "string", title: "Pick", enum: ["a", "b"], minLength: 1 } }, ["pick"]).questions[0].minLength, undefined, "a field of choices: none");
 });
 
 // A field's pattern is the agent's to check: it never goes with its question (no agent's regular expression runs in

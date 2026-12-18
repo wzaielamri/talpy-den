@@ -7,7 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, emptyAnswerOk, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
@@ -339,14 +339,16 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     const was = stateOf(i);
     setChosen({ ...chosen, [i]: { labels: questions[i].multiSelect || !text.trim() ? was.labels : [], text } });
   };
-  // (each field's answer its own, one named "__proto__" too: answersFrom)
+  // (each field's answer its own, one named "__proto__" too: answersFrom; a required field of your own words left empty
+  // goes as "" where its form takes that: emptyAnswerOk)
   const answers = (): Answers => answersFrom(questions.flatMap((q, i): [string, string[]][] => {
     const s = stateOf(i);
     const values = q.options.map((o) => o.label).filter((l) => s.labels.includes(l));
     if (s.text.trim()) values.push(s.text.trim());
+    else if (emptyAnswerOk(q)) values.push("");
     return values.length ? [[q.question, values]] : [];
   }));
-  const complete = questions.every((q, i) => q.required === false || stateOf(i).labels.length > 0 || stateOf(i).text.trim() !== "");
+  const complete = questions.every((q, i) => q.required === false || emptyAnswerOk(q) || stateOf(i).labels.length > 0 || stateOf(i).text.trim() !== "");
   // (as typed: an agent's form checks its own words, and says why if they don't fit; the words stay to change)
   const send = () => onSend(answers());
   useEffect(() => {
