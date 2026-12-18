@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
-import { askFirst, COPY_ID, copyPath, findAgents, forgetFound, GENERIC_NAMES, launchOf, launchThere, openCodeIn, OPENCODE_VERSION, runnersKept } from "../src/agents/acp/find";
+import { askFirst, COPY_ID, copyPath, findAgents, forgetFound, foundKept, GENERIC_NAMES, launchOf, launchThere, lookAgain, openCodeIn, OPENCODE_VERSION, runnersKept } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
 
 const gemini = registryAgent("gemini")!;
@@ -376,6 +376,21 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   await assert.rejects(findAgents(lab, [gemini], failing), /Can't reach lab/);
   await assert.rejects(findAgents(lab, [gemini], failing), /Can't reach lab/);
   assert.equal(failing.calls.length, 2);
+});
+
+test("one agent looked for again while a search on that host is under way: the search's answer kept when it comes, with that agent's in it", async () => {
+  let release: (v: unknown) => void = () => undefined;
+  const held = new Promise((resolve) => (release = resolve));
+  const d = deps({}, (argv) => (argv.includes("gemini") ? held : { found: { goose: "/usr/bin/goose" } }));
+  const searching = findAgents(lab, [gemini, goose], d);
+  assert.deepEqual(await lookAgain(lab, goose, d), [{ agentId: "goose", bin: "goose", path: "/usr/bin/goose" }]);
+  release({ found: { gemini: "/home/u/.local/bin/gemini", goose: null } });
+  await searching;
+  await new Promise((done) => setImmediate(done));
+  const both = [{ agentId: "gemini", bin: "gemini", path: "/home/u/.local/bin/gemini" }, { agentId: "goose", bin: "goose", path: "/usr/bin/goose" }];
+  assert.deepEqual(foundKept(lab, [gemini, goose]), both);
+  assert.deepEqual(await findAgents(lab, [gemini, goose], d), both);
+  assert.equal(d.calls.length, 2, "nothing searched again");
 });
 
 // A host where agents a connection left may run (left.ts): searched again for those the answer kept didn't ask about,
