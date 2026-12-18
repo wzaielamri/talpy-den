@@ -20,7 +20,9 @@ import { Backend } from "../src/agents/claudeCode/backend";
 import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, VS_CODE_UNSURE, type SharedQuestion } from "../src/agents/acp/host";
 import { computerId, ENTRIES_MAX, ENTRIES_PER_MACHINE, ENTRY_MAX, KEPT_DAYS, LEFT_DIR, LeftThere, machineHash, ownerHere, startOf } from "../src/agents/acp/left";
 import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
-import type { Launch } from "../src/agents/acp/registry";
+import { AgentSearch } from "../src/agents/acp/offers";
+import { registryAgent, type Launch } from "../src/agents/acp/registry";
+import { findAgents } from "../src/agents/acp/find";
 import { chatKeyOf } from "../src/agents/acp/ids";
 import { acpGroups } from "../src/agents/acp/status";
 import { shellQuote } from "../src/shared/model";
@@ -371,6 +373,43 @@ test("an agent a connection left on a host is ended by the next start there afte
   assert.deepEqual(recordOf(w.record).pids.filter(running), [second]);
   assert.match(s.calls()[1][1], new RegExp(`for td_e in ${token};`));
   assert.equal(linesThere().some((l) => l.token === token), false, "forgotten once ended");
+});
+
+test("an agent a connection that went without a word left on a host is ended by New Chat…'s search there, before any message: its watcher asked to; the next start names it again", async () => {
+  const { h, s } = hostOn();
+  // (it ignores SIGTERM and its input's end: its watcher's SIGKILL ends it)
+  const w = scenario({ sessionId: "lab-search", ignoreTerm: true, loadSession: true, history: [{ you: "Hi" }, { say: "Hi." }], turns: [[{ say: "Hi." }]] });
+  const r = await h.start({ machine: LAB, agent: GEMINI, cwd: "/srv/app", launch: launchOf(w), text: "Hi" });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  await until(() => replies(h, r.key).includes("Hi."));
+  const [first] = recordOf(w.record).pids;
+  const token = /td_t=([0-9a-f]{32});/.exec(s.calls()[0][1])![1];
+  const ssh = s.pid(); // (its line's: a search's ssh is the last then)
+  const helpers = new Backend(CODE, () => "python3", s.env);
+  const left = new LeftThere(join(root, `state-${places}`, LEFT_DIR));
+  const deps = { env: s.env, backendJson: (argv: string[], ms: number) => helpers.helperJson(argv, ms), left };
+  // a search while it runs: nothing to end, the answer kept
+  await findAgents(LAB, [registryAgent("gemini")!], deps);
+  assert.equal(s.calls().length, 2);
+  assert.doesNotMatch(s.calls()[1][1], /\.end/);
+  process.kill(ssh, "SIGUSR2");
+  await until(() => h.chat(r.key)!.process === "gone");
+  assert.ok(running(first), "nothing there noticed: it runs on");
+  // New Chat… opened: lab searched again, its watcher asked to end it
+  const search = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
+  await until(() => !search.busy);
+  assert.equal(s.calls().length, 3, "searched again, though kept");
+  assert.match(s.calls()[2][1], new RegExp(`for td_e in ${token};`));
+  await until(() => !running(first), 10000);
+  assert.equal(recordOf(w.record).pids.length, 1, "before any message");
+  assert.deepEqual(left.of("lab"), [token], "kept till a start that names it works");
+  // the next message: its start names it again (it ended: nothing to wait for), then forgets it
+  const sent = await h.send(r.key, "Again");
+  assert.equal(sent.ok, true, sent.message);
+  await until(() => recordOf(w.record).pids.length === 2);
+  assert.match(s.calls()[3][1], new RegExp(`for td_e in ${token};`));
+  await until(() => left.of("lab").length === 0);
+  assert.deepEqual(recordOf(w.record).pids.filter(running), [recordOf(w.record).pids[1]]);
 });
 
 test("an agent on a host where no folder is only yours: it starts, and the log says no record of it is kept there", async () => {

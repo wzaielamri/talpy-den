@@ -248,6 +248,28 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   assert.equal(failing.calls.length, 2);
 });
 
+// A host where agents a connection left may run (left.ts): searched again each time, the search asking their watchers
+// there to end them; kept again once none is left
+test("agents on a host where a connection left agents: searched again each time, with their tokens after --end", async () => {
+  const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", npx: null } }));
+  const t = (n: number) => n.toString(16).padStart(32, "0");
+  let left: string[] = [];
+  const withLeft = { ...d, left: { of: (ident: string) => (ident === "lab" ? left : []) } };
+  forgetFound();
+  await findAgents(lab, [gemini], withLeft);
+  await findAgents(lab, [gemini], withLeft);
+  assert.deepEqual(d.calls.map(([argv]) => argv), [["remote.py", "--agent-which", "lab", "gemini", "npx"]], "none left: kept");
+  left = [t(1), t(2)];
+  await findAgents(lab, [gemini], withLeft);
+  await findAgents(lab, [gemini], withLeft);
+  assert.deepEqual(d.calls.slice(1).map(([argv]) => argv), [1, 2].map(() => ["remote.py", "--agent-which", "lab", "gemini", "npx", "--end", t(1), t(2)]));
+  left = [];
+  await findAgents(lab, [gemini], withLeft);
+  assert.equal(d.calls.length, 3, "none left: the last answer kept");
+  await findAgents(machineOf("docker:web@lab"), [gemini], withLeft);
+  assert.deepEqual(d.calls.at(-1)![0], ["remote.py", "--agent-which", "docker:web@lab", "gemini", "npx"], "another machine's: none");
+});
+
 // The package runners the agents asked about can start with (npx, uvx) are looked for in the same search, as their own
 // commands are: what was found of them is kept with it
 test("npx and uvx are looked for with the agents that can start with them; what was found is kept", async () => {

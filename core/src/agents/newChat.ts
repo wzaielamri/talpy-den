@@ -96,7 +96,16 @@ export class AgentChats {
       find: this.p.find(),
       custom: (id) => (Object.hasOwn(custom, id) ? custom[id] : undefined),
       allowed: (a, launch) => consent.allowed(a.id, a.version, launch.kind, Object.keys(launch.env)),
+      left: this.left(),
     });
+  }
+
+  // The agents a connection left on hosts and in containers (left.ts), in Talpy Den's state folder: a search there
+  // asks them to end
+  private left(): import("./acp/left").LeftThere {
+    const { LeftThere, LEFT_DIR } = require("./acp/left") as typeof import("./acp/left");
+    const { join } = require("node:path") as typeof import("node:path");
+    return new LeftThere(join(this.p.stateDir(), LEFT_DIR));
   }
 
   // Your yeses to agent commands (consent.ts), in Talpy Den's state folder

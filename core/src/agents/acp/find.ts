@@ -2,7 +2,10 @@
 // (registry.ts ownCommand) found: here on PATH, looked up without a shell, then in the folders agents and Node get
 // installed in (machine.ts AGENT_DIRS: installers', nvm's, …); on a host or in a container by remote.py
 // --agent-which (one sh there, on the same). The package runners the agents can start with (npx, uvx) are looked for
-// in the same search (runnersKept). An answer is kept 10 minutes per machine; the Agents page's Refresh forgets it.
+// in the same search (runnersKept). An answer is kept 10 minutes per machine; the Agents page's Refresh forgets it. A
+// host or a container where agents a connection left may run (left.ts: tokens whose end there wasn't seen) is searched
+// again each time, its search asking their watchers there to end them (--agent-which's --end: no wait; the next start
+// there names them again).
 // A command found by a name other programs use too (GENERIC_NAMES), or outside the agents' folders, may be another
 // program: its first start is asked about (askFirst; consent.ts keeps the yes per agent and path).
 
@@ -14,6 +17,7 @@ import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
 import type { Launch, RegistryAgent } from "./registry";
 import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
+import type { LeftThere } from "./left";
 
 export interface Found {
   agentId: string;
@@ -45,14 +49,15 @@ const answered = new Map<string, { bins: ReadonlySet<string>; paths: ReadonlyMap
 /** The agents of `agents` installed on m (kept 10 minutes per machine, and used for any of the commands searched
  * then: the Agents page's list, then a start of one, is one search; two asking at once share it). A host or a
  * container that can't be asked rejects, with remote.py's message, and isn't kept. */
-export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps): Promise<Found[]> {
+export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps & { left?: Pick<LeftThere, "of"> }): Promise<Found[]> {
   const wanted = commandsOf(agents);
   const bins = [...new Set([...wanted.map((w) => w.bin), ...runnersOf(agents)])].sort();
   const key = machineKey(m);
   const was = kept.get(key);
-  let entry = was && Date.now() - was.at < KEPT_MS && bins.every((b) => was.bins.has(b)) ? was : undefined;
+  const ends = m.kind === "remote" ? deps.left?.of(m.ident) ?? [] : [];
+  let entry = !ends.length && was && Date.now() - was.at < KEPT_MS && bins.every((b) => was.bins.has(b)) ? was : undefined;
   if (!entry) {
-    const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps);
+    const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps, ends);
     const mine = { at: Date.now(), bins: new Set(bins), found };
     kept.set(key, mine);
     found.then((paths) => {
@@ -148,10 +153,10 @@ async function runnable(path: string): Promise<boolean> {
   }
 }
 
-async function searchThere(ident: string, bins: string[], deps: MachineDeps): Promise<Map<string, string>> {
+async function searchThere(ident: string, bins: string[], deps: MachineDeps, ends: readonly string[] = []): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!bins.length) return out;
-  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...bins], WHICH_MS)) as Record<string, unknown> | null;
+  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...bins, ...(ends.length ? ["--end", ...ends] : [])], WHICH_MS)) as Record<string, unknown> | null;
   const found = r?.found;
   if (!found || typeof found !== "object" || Array.isArray(found)) throw new Error(answerError(r, ident));
   for (const bin of bins) {
