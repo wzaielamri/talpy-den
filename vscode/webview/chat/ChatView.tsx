@@ -27,7 +27,7 @@ import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
 import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
-import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxWith, chatAgentOf, optionPickers, optionValueText, picksAnswered, picksSaid,
+import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, optionPickers, optionValueText, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
@@ -881,6 +881,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // second Enter doesn't send it twice (the ref: two keys before a redraw)
   const [sending, setSending] = useState(false);
   const sendingNow = useRef(false);
+  const keptTillSent = useRef(""); // (the box's words as they went, for a message the box keeps till then)
   const holdsSends = useRef(0); // (a copy or takeover on its way, its id: shown as yours, and none other goes meanwhile)
   const [unqueueAsk, setUnqueueAsk] = useState(""); // (Cancel on your message for when this turn ends: asked first, as the view's queued line)
   const answeredWith = useRef(""); // (your reply that answers what a background chat asks: out of the box once it has)
@@ -1766,9 +1767,11 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           }
           return;
         }
+        const sent = keptTillSent.current;
         if (m.kind === "send" || m.kind === "later") {
           sendingNow.current = false;
           setSending(false);
+          keptTillSent.current = "";
         }
         if (m.kind === "send" && m.ask) {
           setAskHow(m.ask);
@@ -1787,7 +1790,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.kind === "options" && typeof m.id === "number")   // (another agent's answer to a pick of its settings)
           setOptionsPicked((picks) => picksAnswered(picks, m.id!, m.ok, saidOptions.current));
         if ((m.kind === "send" || m.kind === "later") && m.ok) {
-          setText("");
+          setText((t) => boxAfterSend(t, sent));   // (what went leaves the box; what you typed meanwhile, as it said Sending…, stays)
           setAskHow(false);
         }
         if (m.kind === "commit" && m.ok) {
@@ -2079,6 +2082,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       sendingNow.current = true;
       setSending(true);
       if (given !== undefined) setText(given);   // (kept in the box till it went, as typed words are)
+      keptTillSent.current = typed;
       post({ type: "send", text: typed, how, afterTurn });
       return;
     }

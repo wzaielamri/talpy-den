@@ -2099,6 +2099,12 @@ export function keyTooSoon(key: string, at: number, shownAt: number): boolean {
 export function boxWith(back: string, box: string): string {
   return back + (box.trim() ? "\n" + box : "");
 }
+// The box once a message it kept till it went has gone (sent: the box's words as they went): they leave it; words typed
+// after them meanwhile stay, and a box changed meanwhile, or one with no message known, stays as it is
+export function boxAfterSend(box: string, sent: string): string {
+  if (!sent || !box.startsWith(sent)) return box;
+  return box.slice(sent.length).replace(/^\s+/, "");
+}
 // The prompt an ask box is for (AskBox askKey): a Deny note begun for one prompt goes when the chat asks the next
 export function askKeyOf(ask: Pick<PermissionAsk, "request" | "line">): string {
   return ask.request ?? ask.line;

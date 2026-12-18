@@ -24,6 +24,7 @@ import { demoState } from "../../core/src/shared/demo";
 import { ago, chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
+import { boxAfterSend } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
@@ -3378,4 +3379,19 @@ test("a chat that asks you something opens with the cursor out of its box: typin
   } finally {
     panel.dispose();
   }
+});
+
+// A message the box keeps till it went (a copy for VS Code's Claude panel or a terminal, one for when the turn ends):
+// once it went, its words leave the box; what was typed after them while it said Sending… stays
+test("a message kept in the box till it went: its words leave then; words typed meanwhile stay", () => {
+  assert.equal(boxAfterSend("Then update the changelog", "Then update the changelog"), "");
+  assert.equal(boxAfterSend("Then update the changelog and the docs", "Then update the changelog"), "and the docs");
+  assert.equal(boxAfterSend("Then update the changelog\nAnd the docs", "Then update the changelog"), "And the docs");
+  assert.equal(boxAfterSend("And the docs", "Then update the changelog"), "And the docs", "typed over: kept as it is");
+  assert.equal(boxAfterSend("Then update", "Then update the changelog"), "Then update", "cut meanwhile: kept as it is");
+  assert.equal(boxAfterSend("Words", ""), "Words", "no message known: kept");
+  const view = readFileSync(join(__dirname, "..", "..", "webview", "chat", "ChatView.tsx"), "utf8");
+  assert.match(view, /keptTillSent\.current = typed;\n\s*post\(\{ type: "send", text: typed, how, afterTurn \}\);/);
+  assert.match(view, /setText\(\(t\) => boxAfterSend\(t, sent\)\);/);
+  assert.doesNotMatch(view, /\(m\.kind === "send" \|\| m\.kind === "later"\) && m\.ok\) \{\n\s*setText\(""\)/);
 });

@@ -1444,9 +1444,15 @@ describe("a chat open in VS Code's Claude panel", () => {
     await box().press("Enter");
     assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
     assert.deepEqual((await posted("send")).map((m) => [m.how, m.afterTurn]), [["enter", false]]);
-    // (the first one out: the box empty again, its words copied; the next message in it, then its button takes it)
+    // (words typed after it as it says Sending…: they stay once it went, its own words leave)
+    const sendingShown = () => page.locator(".pane-buttons .btn", { hasText: "Sending…" }).count();
+    assert.equal(await sendingShown(), 1);
+    await box().press("End");
+    await page.keyboard.type(" and the docs");
+    assert.ok(await until(async () => (await sendingShown()) === 0, 3000));
+    assert.equal(await box().inputValue(), "and the docs", "what you typed meanwhile is still in the box");
+    // (the first one out: the box has only what came after it; the next message in it, then its button takes it)
     const later = page.locator(".pane-buttons .btn", { hasText: "Send when this turn ends" });
-    assert.ok(await until(async () => (await box().inputValue()) === "" && (await page.locator(".pane-buttons .btn", { hasText: "Sending…" }).count()) === 0, 3000));
     await box().fill("Then update the changelog");
     assert.ok(await until(async () => !(await later.isDisabled()), 3000));
     await later.click();

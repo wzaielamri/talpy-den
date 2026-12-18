@@ -77,6 +77,8 @@
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.
   Taking a snooze back or marking a chat as done tells nothing, as before.
+- Talpy Chat keeps what you type while a message says Sending…: a message copied for a chat's Claude Code panel or
+  terminal, or one for when the turn ends, took everything typed after it out of the box once it went.
 
 ## 1.32.0
 
