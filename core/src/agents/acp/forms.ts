@@ -94,7 +94,9 @@ export function formOf(schema: unknown): Form | null {
       for (const f of fields) {
         const { question } = f.question;
         const given = ownAnswer(answers, question)?.[0];
-        if (typeof given !== "string" || !given) {
+        // (a required field's words may be none, as its schema has it: its minLength says how many it needs, wordsWrong)
+        const none = given === "" && f.question.required && !f.choices.length;
+        if (typeof given !== "string" || (!given && !none)) {
           if (f.question.required) return { message: `Answer "${question}" first.` };
           continue;
         }
@@ -106,7 +108,7 @@ export function formOf(schema: unknown): Form | null {
         }
         const wrong = wordsWrong(f, given);
         if (wrong) return { message: wrong };
-        made.push([f.key, given]);
+        made.push([f.key, f.format === "date-time" ? (dateTime(given) ?? given) : given]);
       }
       return { content: Object.fromEntries(made) };
     },
@@ -142,22 +144,43 @@ function choicesOf(p: Record<string, any>): Choice[] | null {
 function wordsWrong(f: Field, words: string): string | null {
   const { question } = f.question;
   const length = [...words].length;
-  if (f.minLength !== null && length < f.minLength) return `"${question}" needs at least ${f.minLength} characters.`;
-  if (f.maxLength !== null && length > f.maxLength) return `"${question}" takes at most ${f.maxLength} characters.`;
+  if (f.minLength !== null && length < f.minLength) return `"${question}" needs at least ${characters(f.minLength)}.`;
+  if (f.maxLength !== null && length > f.maxLength) return `"${question}" takes at most ${characters(f.maxLength)}.`;
   switch (f.format) {
     case "email":
       return /^[^\s@]+@[^\s@]+$/.test(words) ? null : `"${question}" needs an email address.`;
     case "uri":
       return webAddress(words) ? null : `"${question}" needs a web address.`;
     case "date":
-      return /^\d{4}-\d{2}-\d{2}$/.test(words) && Number.isFinite(Date.parse(words)) ? null : `"${question}" needs a date (YYYY-MM-DD).`;
+      return fullDate(words) ? null : `"${question}" needs a date (YYYY-MM-DD).`;
     case "date-time":
-      return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(words) && Number.isFinite(Date.parse(words))
-        ? null
-        : `"${question}" needs a date and time (YYYY-MM-DDTHH:MM, with its time zone).`;
+      return dateTime(words) ? null : `"${question}" needs a date and time (YYYY-MM-DDTHH:MM, with its time zone).`;
     default:
       return null;
   }
+}
+
+function characters(n: number): string {
+  return n === 1 ? "1 character" : `${n} characters`;
+}
+
+// A date as JSON Schema's format means it (RFC 3339's full-date): a day its month has, February's 29th in a leap year
+function fullDate(words: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(words);
+  if (!m) return false;
+  const [y, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+  return month >= 1 && month <= 12 && day >= 1 && day <= days;
+}
+
+// A date and time as JSON Schema's format means it (RFC 3339's date-time: T and Z in either case, a leap second's :60),
+// as it goes to the agent: its seconds added where you left them out (HH:MM); null: not one
+function dateTime(words: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:[Zz]|[+-](\d{2}):(\d{2}))$/.exec(words);
+  if (!m || !fullDate(m[1]) || Number(m[2]) > 23 || Number(m[3]) > 59 || Number(m[4] ?? 0) > 60) return null;
+  if (m[5] !== undefined && (Number(m[5]) > 23 || Number(m[6]) > 59)) return null;
+  return m[4] === undefined ? `${words.slice(0, 16)}:00${words.slice(16)}` : words;
 }
 
 function webAddress(words: string): boolean {

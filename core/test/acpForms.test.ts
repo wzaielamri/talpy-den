@@ -106,7 +106,23 @@ test("words of a format: an email address, a web address, a date, a date and tim
   assert.deepEqual(f.content({ at: ["tomorrow"] }), { message: '"at" needs a date and time (YYYY-MM-DDTHH:MM, with its time zone).' });
   assert.deepEqual(f.content({ email: ["a@example.com"], site: ["https://example.com/x"], day: ["2026-12-15"], at: ["2026-12-15T10:30:00Z"] }), {
     content: { email: "a@example.com", site: "https://example.com/x", day: "2026-12-15", at: "2026-12-15T10:30:00Z" },
-  });
+  });  // (RFC 3339's: a day its month has, T and Z in either case, a leap second; its seconds added where you left them out)
+  for (const day of ["2026-02-29", "2026-02-30", "2026-04-31", "2026-00-10"]) assert.deepEqual(f.content({ day: [day] }), { message: '"day" needs a date (YYYY-MM-DD).' }, day);
+  assert.deepEqual(f.content({ day: ["2024-02-29"] }), { content: { day: "2024-02-29" } });
+  for (const at of ["2026-02-30T10:00:00Z", "2026-12-15T24:00:00Z", "2026-12-15T10:61:00Z", "2026-12-15T10:30:00+25:00"]) {
+    assert.deepEqual(f.content({ at: [at] }), { message: '"at" needs a date and time (YYYY-MM-DDTHH:MM, with its time zone).' }, at);
+  }
+  for (const at of ["2026-12-15t10:30:00z", "2016-12-31T23:59:60Z", "2026-12-15T10:30:00.5+05:30"]) assert.deepEqual(f.content({ at: [at] }), { content: { at } }, at);
+  assert.deepEqual(f.content({ at: ["2026-12-15T10:30Z"] }), { content: { at: "2026-12-15T10:30:00Z" } });
+});
+
+// A required field of words of your own may be empty, as its schema allows unless its minLength says otherwise; one that
+// isn't required, left empty, is left out (the agent's own default)
+test("a required field's empty words go, unless its minLength asks for some", () => {
+  const f = form({ note: { type: "string", title: "Note" }, code: { type: "string", title: "Code", minLength: 1 }, extra: { type: "string", title: "Extra" } }, ["note", "code"]);
+  assert.deepEqual(f.content({ Note: [""], Code: ["x"], Extra: [""] }), { content: { note: "", code: "x" } });
+  assert.deepEqual(f.content({ Note: [""], Code: [""] }), { message: '"Code" needs at least 1 character.' });
+  assert.deepEqual(f.content({ Code: ["x"] }), { message: 'Answer "Note" first.' });
 });
 
 // A field's pattern is the agent's to check: it never goes with its question (no agent's regular expression runs in
