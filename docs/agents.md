@@ -1,11 +1,237 @@
-# Agents: your model servers and OpenCode
+# Other coding agents
 
-How Talpy Den runs your own model servers as coding agents, installs OpenCode for them, and handles their keys.
+Besides Claude Code, Talpy Den works with coding agents that speak the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi and the others in the ACP registry. Their chats show on the dashboard beside Claude's, with their pets and notifications, and open in Talpy Chat. You can start them on this computer, on an SSH host or in a container. Your own OpenAI-compatible model servers run as agents too, through OpenCode.
+
+This works in the app and in VS Code. The Plasma widget and the GNOME extension show Claude Code's chats only.
+
+## Getting an agent
+
+Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Install OpenCode](#install-opencode)).
+
+**The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
+
+**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. New chat offers these wherever they're installed. The registry's other agents are under **More agents** in Settings → Agents: **Add** one there to have New chat offer it, and **Remove** takes an agent off New chat. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id, `false` removes one, and `"*": false` offers only the agents set to `true`.
+
+### How an agent starts
+
+Talpy Den starts an agent on a machine with the first of these that it finds there:
+
+1. **Your own command** for it (**Command…** in Settings → Agents, or `talpyDen.agentCommands`): the program and its arguments, run without a shell, on this computer only.
+2. **The agent's own command**, such as `gemini --acp`, found on PATH or in the folders agents and Node.js are usually installed in under your home folder: `~/.local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.opencode/bin`, `~/.volta/bin`, fnm's default (`~/.local/share/fnm/aliases/default/bin`) and nvm's versions (`~/.nvm/versions/node/*/bin`, newest first). Talpy Den looks in those folders because its core may run as a service, which doesn't read your `~/.bashrc`. On an SSH host or in a container, the same search runs there, with the PATH your `~/.profile` sets there.
+3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Install command…** on the agent's row in Settings → Agents shows the command, and **Run it with npx when I start a chat** (or uvx) allows it. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
+
+Some starts are asked about first, once, and your answer is kept:
+
+- A command found by a name other programs use too (`goose`, for example), or found outside the folders above, may be another program. New chat asks before its first start, and Settings → Agents has **Allow…** for it.
+- A start that sets a variable that changes how programs start (`PATH`, `LD_*`, `NODE_OPTIONS`, `PYTHON*` or a proxy variable), from the agent's registry entry or for the chat.
+- A Copilot CLI chat that VS Code started (see [GitHub Copilot](#github-copilot)).
+
+Two registry agents start only from your own command, because another program or another agent answers to their command: Google Antigravity (`antigravity-acp`) and Kimi CLI (Legacy) (`kimi`, whose `kimi acp` is Kimi Code's command too).
+
+What New chat found on a machine is kept for 10 minutes. **Refresh** in Settings → Agents looks again.
+
+### Settings → Agents (the app)
+
+The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign in…**, **Install command…**, **Install page** (opens the agent's install page in your browser) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
+
+VS Code has the same settings under **Talpy Den → Agents** in its Settings editor ([In VS Code](vscode.md#agents)), kept apart from the app's. A model server's key is added in the app's Settings → Agents.
+
+## Signing in
+
+Each agent keeps its own login, as it does in a terminal. Talpy Den never stores an agent's login.
+
+When an agent refuses to start a chat until you sign in, New chat says so (*Sign in first*), with a **Sign In…** button. Settings → Agents has **Sign in…** on the agent's row, and says *Signed in* or *Not signed in* where the agent tells (only Codex of the featured agents does). An agent offers its own ways to sign in, and Talpy Den shows them by the agent's own names:
+
+- **The agent signs in by itself**, usually in your browser. On this computer, Talpy Den asks the agent to sign in with the way you pick and waits up to 5 minutes. A link the agent asks to open meanwhile (a device code's page, say) is shown to you first.
+- **In a terminal:** Talpy Den runs the agent's sign-in command (the agent's own command with the arguments it names, such as `opencode acp --login`) in a terminal on that machine. The next chat starts the agent again, so it reads the new login.
+- **With a variable:** the agent reads a key from its environment, and Talpy Den says which one: *Set `NAME` in Talpy Den's environment, then restart Talpy Den.* Keys are never kept in Talpy Den's settings. See [A variable for an agent](#a-variable-for-an-agent).
+
+**On an SSH host or in a container**, a browser would open there, not here. So **Sign In…** there is one terminal on that machine (*Sign in on lab in a terminal*) that runs the agent's own command without its ACP arguments, so its own sign-in can ask you there. For an agent whose command is an ACP adapter (Codex, Mistral Vibe, pi ACP), or your own command, that terminal is a login shell, where you sign in by hand. A sign-in in a terminal works there as here. A variable an agent names in its sign-in is read from your `~/.profile` there: *Set `NAME` in ~/.profile on lab, then start a chat again.*
+
+### A variable for an agent
+
+Some agents read a key from their environment, whether or not their sign-in names it: Gemini CLI's *Gemini API key* reads `GEMINI_API_KEY`, Codex's *API Key* reads `CODEX_API_KEY` or `OPENAI_API_KEY`, and Qwen Code reads `OPENAI_API_KEY`. Talpy Den never keeps such a key in its settings: set it in the environment the agent starts in. The examples below use `GEMINI_API_KEY`; use the name your agent reads.
+
+On this computer, an agent gets the environment of the Talpy Den core that starts it, without Talpy Den's, VS Code's and Electron's own variables. Which environment that is depends on where the core runs:
+
+- **The app**, and VS Code with `./install.sh --core`: the core is a systemd user service, so agents get your systemd user environment, not your shell's or your desktop's. To add a variable for this login session:
+
+  ```bash
+  systemctl --user set-environment GEMINI_API_KEY=your-key
+  systemctl --user restart talpy-den-core.service
+  ```
+
+  To keep it across logins, put the line `GEMINI_API_KEY=your-key` in a file of its own in `~/.config/environment.d/` (for example `talpy-den.conf`, readable only by you: `chmod 600`). Your user's systemd reads that folder when it starts, usually at your next login.
+
+  Restarting the core ends the agent chats it runs; reopen them from Recent chats afterwards. Quitting and starting the app again doesn't restart the core.
+- **The app with its core service off** runs the core in its own process, with the app's environment: start the app from a shell where the variable is set.
+- **A VS Code window that runs the core itself** (without `./install.sh --core`): agents get VS Code's environment. Quit VS Code and start it again from a shell where the variable is set.
+
+On an SSH host or in a container, an agent gets the environment that ssh (or the container's `exec`) gives a command there, with the PATH your `~/.profile` sets there. A variable an agent names in its sign-in is read from `~/.profile` there too (`export NAME=…`), up to 16 of them, and passed to that agent alone. Other variables, such as `GEMINI_API_KEY` for Gemini CLI, come only from the environment ssh gives a command there.
+
+## Chats with an agent
+
+**New chat** offers each agent where it can start: pick the agent, the machine and the folder. The chat opens in Talpy Chat, which shows its replies, steps, changes and plans, its `/` commands, its context left, and its permission prompts with the agent's own choices, answered from the chat, its row or a notification. Pictures can be sent where the agent takes them. Talpy Chat's settings line has a list for each of the agent's settings (model, mode and reasoning effort first) and a switch for each on/off setting, by the agent's own names, and the chat's row names its model when the agent has a model setting.
+
+**Recent chats** of an agent are the chats Talpy Den started with it and, where the agent lists its chats (`session/list`), the newest 50 of the ones it keeps, also those you started in its own terminal. Talpy Den asks an agent for its list (500 chats at most) at most once a minute, and only on a machine where that agent runs, or where Talpy Den started a chat with it before (then it starts the agent to ask).
+
+**Reopening a chat** asks the agent to load it, which replays its history in Talpy Chat. An agent that can't load chats but can resume them continues the chat without replaying it, and says its earlier messages are in the agent's own history. One that can do neither says *This agent can't reopen chats.*
+
+**Stop** ends the agent's current turn; the chat stays and takes your next message. A permission prompt open at that moment is cancelled.
+
+**A message you send while the agent works** waits for its turn to end. When the turn is stopped or fails, or the agent ends, a waiting message goes back into the reply box, as you wrote it: it never goes to the agent unasked. An agent that ends mid-turn says so in the chat (*The agent ended.*, *The agent crashed.* or *The connection to lab was lost.*), and nothing starts again until you send.
+
+**The limits of a chat:** Talpy Chat keeps the newest 2,000 messages and steps of each chat, and cuts any one text at 64 KB (*… (cut)*).
+
+### Agent processes
+
+- **One process per agent and machine** (and per model server, or other variables it starts with), shared by its chats there. It runs in your home folder. A chat tells the agent its own folder.
+- **When it ends:** 5 minutes after its last chat went idle, unless a Talpy Chat window shows one of its chats.
+- **Its own process group:** an agent on this computer runs in a process group of its own. Stop, Quit and the end of Talpy Den's core signal the whole group, so a program the agent started in that group (such as one npx or uvx runs) ends with it. A program that leaves the group isn't reached this way. An agent on a host or in a container ends when its line's input ends, and what it started there ends as that agent ends it.
+- **Starting:** an agent has 20 seconds to answer, or 2 minutes when it starts through npx or uvx, which may download it first. Text it prints before its first ACP message (an npx notice, a banner) is skipped, up to 200 lines or 256 KB; past that, or with no ACP message in time, Talpy Den says *This command doesn't speak ACP.*
+- **What's logged:** the agent's id, the machine, that it started and how it ended (*ended*, *crashed*, *not ACP*, *timeout*, *lost*, *connection broke*), and counts. Never its error output, a prompt, a reply or an account name.
+
+### Quitting the app
+
+When agent chats are working or waiting for you, quitting the app asks first (*2 agent chats are working. Stop them, or keep them running in the background?*). **Keep Running** (the default) leaves them to Talpy Den's core, which still tells you on the desktop when one asks for permission (answered from the notification) or finishes. **Stop and Quit** stops them, and **Cancel** keeps the app open.
+
+When you quit the app while a VS Code window stays connected to the core, the notification of an agent chat waiting for you closes with the app, and the VS Code window doesn't show it again. The chat's row in that window still shows what it waits for.
+
+## On SSH hosts and in containers
+
+An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs without your SSH agent or X display.
+
+- **While it runs**, Talpy Den's helper there keeps a small record of it: `$XDG_RUNTIME_DIR/talpy-den/agents/<token>`, else `~/.cache/talpy-den/agents/<token>`, in folders only you can read. It holds the process ids and start times of the agent and of the helper that watches it, nothing else, and is removed when the agent ends.
+- **When the line ends** (Stop, Quit, the agent idle, a closed connection), that watcher ends the agent there: SIGTERM, then SIGKILL 3 seconds later.
+- **A connection that's lost without a word** (a laptop that sleeps, a network that goes) can leave the agent running there until the host notices. Talpy Den remembers such lines, and the next chat it starts there, or New chat's search there, ends them first. Talpy Den's ssh line sends a keepalive every 15 seconds, so it notices a dead connection itself.
+
+On your own hosts, have the SSH server notice a dead connection too, so it ends the agent sooner. In `/etc/ssh/sshd_config`, or a file in `/etc/ssh/sshd_config.d/`:
+
+```text
+ClientAliveInterval 30
+ClientAliveCountMax 3
+```
+
+Then reload the SSH server (`sudo systemctl reload sshd`; the unit is `ssh` on Debian and Ubuntu). It then ends a session whose client hasn't answered for about 90 seconds. Without it, the server may only notice a connection that went without a reset much later.
+
+## What Talpy Den relies on
+
+Talpy Den speaks ACP version 1 (with the ACP TypeScript SDK 2.15.0) and reads only the protocol's stable parts. An agent of another protocol version doesn't start (*This agent uses an ACP version Talpy Den doesn't support.*).
+
+- **What it offers an agent:** sign-in in a terminal, forms and links the agent asks you to fill in or open, and on/off settings. It never offers file system or terminal access: an agent reads and writes files and runs commands itself, as in its own terminal, and asks you through its permission prompts. It names itself `talpy-den` (*Talpy Den*) and passes no MCP servers.
+- **What it reads from the agent's `initialize` answer:** the protocol version; whether it can load chats (`loadSession`), resume, list and close them (`sessionCapabilities`); whether it takes pictures (`promptCapabilities.image`); its ways to sign in (`authMethods`); whether it tells its sign-in state (`auth.status`); and its name and version.
+- **What it calls:** `session/new`, `session/load` or `session/resume`, `session/list` (with no folder), `session/prompt`, `session/cancel`, `session/close` where offered, `session/set_mode` and `session/set_config_option`, and `authenticate`.
+- **What it shows of a chat:** its messages, thoughts, steps and their changes, plans, `/` commands, modes and settings, title, context used, notices and compactions.
+- **Settings:** session modes, and config options of the `select` and `boolean` kinds. The option of category `model` names the chat's model on its row; `model` and `thought_level` back Talpy Chat's model and effort pickers. The unstable `models` field isn't read, so an agent that offers its models only there has no model list in Talpy Chat.
+
+## Featured agents
+
+What each section says comes from the agent's source (or, for GitHub Copilot, its documentation and changelog) at the version in Talpy Den's registry snapshot, as linked. *Last checked* names the version of the agent last tried with Talpy Den by hand (— for none yet). Agents change quickly: a newer version may differ.
+
+### Gemini CLI
+
+- **Command:** `gemini --acp`. Registry: `gemini` 0.73.0, Apache-2.0, through npx (`@google/gemini-cli@0.73.0 --acp`).
+- **Chats:** loads chats; can't list or resume them; closes them. Takes pictures. Recent chats show only the chats Talpy Den started.
+- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (`GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
+- **Settings in Talpy Chat:** its modes, *Default*, *Auto Edit*, *YOLO*, and *Plan* where its plan mode is on. Gemini CLI offers its models only in the unstable `models` field, so Talpy Chat has no model list for it.
+- **Source:** [google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli) `v0.73.0`, `packages/cli/src/acp/`.
+
+Last checked: —
+
+### Codex
+
+- **Command:** `codex-acp`, Codex's ACP adapter. Registry: `codex-acp` 2.15.0, Apache-2.0, through npx (`@agentclientprotocol/codex-acp@2.15.0`). The package brings Codex with it (`CODEX_PATH` points it at another).
+- **Chats:** loads, lists, resumes and closes chats. Takes pictures. Tells its sign-in state (*Signed in* in Settings → Agents).
+- **Sign-in:** *ChatGPT* (your browser; not offered when `NO_BROWSER` is set), *ChatGPT (device code)* (a page and a code to type there, shown as a link), and *API Key* (`CODEX_API_KEY`, else `OPENAI_API_KEY`, in Talpy Den's environment). Its *Custom model gateway* isn't offered to Talpy Den.
+- **Settings in Talpy Chat:** *Model* (category `model`), its reasoning effort (`thought_level`), *Mode* (an approval and sandbox preset), its collaboration mode (Default or Plan), and Fast switches where the model has them.
+- **Good to know:** a chat stays on the model provider it was started with; resuming it on another provider fails.
+- **Source:** [agentclientprotocol/codex-acp](https://github.com/agentclientprotocol/codex-acp) `v2.15.0`, `src/`.
+
+Last checked: —
+
+### OpenCode
+
+- **Command:** `opencode acp`. Registry: `opencode` 2.5.1, MIT, as a build to download (install it yourself; Talpy Den's own copy is for your model servers only).
+- **Chats:** loads, lists, resumes and closes chats. Takes pictures. Lists the chats of every folder.
+- **Sign-in:** *Login with opencode*, in a terminal: `opencode acp --login`, which runs OpenCode's own `auth login`.
+- **Settings in Talpy Chat:** model, reasoning effort and mode.
+- **Good to know:** your model servers run through OpenCode with a configuration of their own, apart from your own OpenCode chats (see [Your model servers as coding agents](#your-model-servers-as-coding-agents)).
+- **Source:** [anomalyco/opencode](https://github.com/anomalyco/opencode) `v2.5.1`, `packages/cli/src/acp/`.
+
+Last checked: —
+
+### goose
+
+- **Command:** `goose acp`. Registry: `goose` 1.63.0, Apache-2.0, as a build to download (install it yourself).
+- **Chats:** loads, lists and closes chats; can't resume them. Takes pictures.
+- **Sign-in:** its one way, *Configure Provider*, asks you to run `goose configure` in a terminal; goose's answer to Talpy Den's Sign In… changes nothing. Run `goose configure` yourself (on a host, in a terminal there).
+- **Settings in Talpy Chat:** its provider, mode, model and thinking effort.
+- **Good to know:** `goose` is a name other programs use too, so its first start is asked about. New chat also offers goose with each model of your local Ollama (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
+- **Source:** [block/goose](https://github.com/block/goose) `v1.63.0`, `crates/goose/src/acp/`.
+
+Last checked: —
+
+### GitHub Copilot
+
+- **Command:** `copilot --acp`. Registry: `github-copilot-cli` 1.0.125, proprietary, through npx (`@github/copilot@1.0.125 --acp`). GitHub says Copilot CLI's ACP support is in public preview.
+- **Chats:** loads and lists chats, and closes them. Whether it resumes chats and takes pictures isn't documented.
+- **Sign-in:** Copilot CLI's own login (`copilot login`), which Copilot asks Talpy Den to run in a terminal. It also reads a token from `COPILOT_GITHUB_TOKEN` (before `GH_TOKEN`), and runs without a GitHub login with your own model provider (`COPILOT_PROVIDER_*` or `COPILOT_PROVIDERS_CONFIG`).
+- **Settings in Talpy Chat:** its modes (agent and plan) and its settings: model, reasoning effort, custom agent, allow-all and context size.
+- **Good to know:**
+  - Options such as `--effort`, `--available-tools` and `--excluded-tools` apply to every chat of a Copilot process; add them with your own command (**Command…**, or `talpyDen.agentCommands`).
+  - Its commands that open a picker or a full-screen view (`/diff`, `/resume`, `/theme`, `/settings`, `/login`, `/help`, `/tasks`, `/undo`) don't work over ACP.
+  - VS Code's Copilot keeps its chats in Copilot CLI's store too, and runs them while VS Code is open. Opening such a chat here while VS Code is open asks first (*This chat was started in VS Code, and VS Code is open.*, with **Open Here Anyway**), since both would write to it. Where Talpy Den can't tell, it says so (*Talpy Den can't tell whether VS Code has this chat open.*).
+- **Source:** GitHub's [Copilot CLI ACP server](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) documentation, and [github/copilot-cli](https://github.com/github/copilot-cli)'s `changelog.md` at `v1.0.125`.
+
+Last checked: —
+
+### Qwen Code
+
+- **Command:** `qwen --acp --experimental-skills`. Registry: `qwen-code` 0.30.0, Apache-2.0, through npx (`@qwen-code/qwen-code@0.30.0 --acp --experimental-skills`).
+- **Chats:** loads, lists and resumes chats; doesn't close them. Takes pictures.
+- **Sign-in:** its one way, *Use OpenAI API key*, needs `OPENAI_API_KEY` in Talpy Den's environment.
+- **Settings in Talpy Chat:** mode, model, and reasoning effort where the model has it.
+- **Good to know:** Qwen Code lists the chats of the folder it runs in. Talpy Den runs agents in your home folder, so Recent chats show Qwen Code's own chats of your home folder, beside every chat Talpy Den started with it.
+- **Source:** [QwenLM/qwen-code](https://github.com/QwenLM/qwen-code) `v0.30.0`, `packages/cli/src/acp-integration/`.
+
+Last checked: —
+
+### Mistral Vibe
+
+- **Command:** `vibe-acp`. Registry: `mistral-vibe` 3.2.1, Apache-2.0, as a build to download (install it yourself; there's no musl build).
+- **Chats:** loads, lists and closes chats; can't resume them. Takes pictures.
+- **Sign-in:** *Sign in through Mistral AI Studio* (your browser), where its provider allows it. To sign in another way or register an API key, run `vibe-acp --setup` in a terminal; on a host, Sign In…'s login shell is the place for it.
+- **Settings in Talpy Chat:** mode, model and reasoning effort.
+- **Source:** [mistralai/mistral-vibe](https://github.com/mistralai/mistral-vibe) `v3.2.1`, `vibe/acp/`.
+
+Last checked: —
+
+### Kimi Code
+
+- **Command:** `kimi acp`. Registry: `kimi-code` 2.10.0, MIT, through npx (`@moonshot-ai/kimi-code@2.10.0 acp`).
+- **Chats:** loads, lists, resumes and closes chats. Takes pictures.
+- **Sign-in:** *Login with Kimi account*, in a terminal: `kimi acp --login`.
+- **Settings in Talpy Chat:** model, reasoning effort and mode.
+- **Good to know:** the registry's Kimi CLI (Legacy) has the same command, so Talpy Den starts that one only from your own command.
+- **Source:** [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code) at `@moonshot-ai/kimi-code@2.10.0`, `packages/acp-server/src/`.
+
+Last checked: —
+
+### pi ACP
+
+- **Command:** `pi-acp`, an ACP adapter for the pi coding agent. Registry: `pi-acp` 0.0.36, MIT, through npx (`pi-acp@0.0.36`). It needs pi 0.99.0 or later on PATH (`npm install -g @earendil-works/pi-coding-agent`) and Node.js 22 or later.
+- **Chats:** loads, lists and closes chats; can't resume them. Takes pictures. pi keeps its chats in `~/.pi/agent/sessions`.
+- **Sign-in:** *Launch pi in the terminal*: `pi-acp --terminal-login`, where you set up pi's keys or log in.
+- **Settings in Talpy Chat:** model and reasoning effort.
+- **Source:** [svkozak/pi-acp](https://github.com/svkozak/pi-acp) `v0.0.36`, `src/acp/`.
+
+Last checked: —
 
 ## Your model servers as coding agents
 
 - **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page.
-- **New chat** offers each server as *<name> (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
+- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents, when you click **Refresh models**, after you add, change or remove a server, and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) when the model servers come into view.
+- **New chat** offers each server as *`<name>` (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
   2. It writes OpenCode a settings file for this start, with no key in it. Its name ends in a tag made at random for the start:
@@ -101,8 +327,4 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 
 ## Goose with a local Ollama
 
-When Goose is found on this computer and Ollama answers at its address (`talpyDen.localModels`), New chat offers Goose with each Ollama model, up to 20: *Goose · <model> (Ollama)*. Goose then starts with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.
-
-## Agent processes
-
-An agent on this computer runs in a process group of its own. Stop, Quit and the end of Talpy Den's core signal the whole group, so a program the agent started in that group (such as one npx or uvx runs) ends with it. A program that leaves the group isn't reached this way. An agent on a host or in a container ends when its line's input ends, and what it started there ends as that agent ends it.
+When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, New chat offers goose with each of its models, up to 20: *Goose · `<model>` (Ollama)*. Such a chat starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.

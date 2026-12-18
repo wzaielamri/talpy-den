@@ -13,6 +13,11 @@ of your plan is left, and Talpy, a pet who acts it all out.
   effort), answer its permission prompts and questions, stop it, ask it side
   questions, search and bookmark it, see what it did since you last looked, and review or undo
   what it changed.
+- **Other coding agents too**: Gemini CLI, Codex, OpenCode, goose, GitHub
+  Copilot and the others in the ACP registry, each installed and signed in
+  on its own. New chat starts their chats here, on an SSH host or in a
+  container, and Talpy Chat follows and answers them
+  ([Other coding agents](https://github.com/wzaielamri/talpy-den/blob/main/docs/agents.md)).
 - **Notifications** when a chat needs you or finishes, and one key
   (Ctrl+Alt+Shift+C) for the chat that needs you.
 - **Start chats** in a terminal, a Claude Code panel or the background, with

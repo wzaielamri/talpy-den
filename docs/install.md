@@ -6,6 +6,8 @@
 
 **Tested on:** Fedora 45 with KDE Plasma 6 and with GNOME 51, Ubuntu 26.04 LTS and Ubuntu 24.04 LTS (GNOME), each from a fresh install: install, first start, tray or launcher, chats, upgrade and removal.
 
+**Other coding agents** (Gemini CLI, Codex, OpenCode, goose, GitHub Copilot and the others the app and VS Code can run) are separate installs: install each one as its own documentation says, on each machine where you want it, and sign in to it there. Talpy Den finds an agent on PATH and in the usual install folders, and can start one published on npm or PyPI through `npx` or `uvx` once you allow it. An agent's chats need no Claude Code account. [Other coding agents](agents.md) has the details.
+
 **The Plasma widget** and `./install.sh` need:
 
 - **KDE Plasma 6** (6.0 or newer). Plasma 5 isn't supported: Kubuntu 24.04 LTS, for example, ships Plasma 5.27.
@@ -232,5 +234,7 @@ Then remove the package: `sudo dnf remove talpy-den` (Fedora), or `sudo apt remo
 ```bash
 rm -rf ~/.config/talpy-den ~/.local/state/talpy-den ~/.cache/talpy-den ~/.local/share/talpy-den
 ```
+
+**Other coding agents:** the agents you installed, with their own logins and chats, stay as they are. Your model servers' keys stay in your desktop keyring: remove the servers in Settings → Agents first, or delete all of Talpy Den's keys with `secret-tool clear service talpy-den` (with the keyring unlocked). On an SSH host or in a container, Talpy Den's copy of OpenCode is in `~/.local/share/talpy-den/agents` there.
 
 Apart from what you change through it (the chats and plans you share, the chats, plans and memories you delete, the plans you move into a project's folder (with, if you leave it checked, that folder named in the project's `.claude/settings.local.json`), the accounts you add, permissions you allow or revoke, the files a chat's review undoes or commits, and the permission and live hooks you turn on), Talpy Den never changes Claude Code's own files, so nothing else is left behind. Accounts you added stay (they're Claude's folders now), and so do their `~/.local/bin/claude-NAME` commands: remove those on the Accounts page first if you like. Shared chats stay shared: use **Keep only on …** first if you want them back as normal chats (see [Sharing chats](sharing.md)).

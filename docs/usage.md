@@ -95,7 +95,7 @@ Select words in a message for **Reply to this**: they go in the reply box as a q
 
 ## Settings
 
-Right-click Talpy Den's icon → **Configure Talpy Den…**, or the gear at the end of the popup's top row. The settings come in pages, the same categories in the same order as VS Code's and GNOME's settings: *General*, *Chats*, *Notifications*, *Usage & limits*, *Talpy*, *Recap*, *Hosts* and *Advanced*, then *Accounts* (below) and Plasma's own *Keyboard Shortcuts*.
+Right-click Talpy Den's icon → **Configure Talpy Den…**, or the gear at the end of the popup's top row. The settings come in pages, the same categories in the same order as GNOME's and VS Code's settings (VS Code adds *Agents*, for other coding agents, before *Advanced*): *General*, *Chats*, *Notifications*, *Usage & limits*, *Talpy*, *Recap*, *Hosts* and *Advanced*, then *Accounts* (below) and Plasma's own *Keyboard Shortcuts*.
 
 ### General
 

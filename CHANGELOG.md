@@ -34,6 +34,7 @@
 - **A snooze far ahead no longer keeps the dashboard busy:** one ending more than 24.8 days away (the computer's clock set back while it held) redrew the dashboard every millisecond.
 - **A snoozed chat's permission prompt is told again when the snooze ends,** quietly, with no sound; it wasn't before. Taking a snooze back or marking a chat as done tells nothing, as before.
 - **The settings page's sections list keeps the section you clicked marked when that section gets shorter:** with Accounts clicked, removing an account marked the section above it instead.
+- **Docs:** [Other coding agents](docs/agents.md) gives each featured agent's command, sign-in and settings, how to give an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost (`ClientAliveInterval`); [Privacy](docs/privacy.md#other-coding-agents) lists what Talpy Den keeps and asks for them.
 
 ## 1.32.0 (2026-12-14)
 

@@ -43,6 +43,9 @@
 - An agent on this computer that's stopped ends with the programs it started in its process group, such as the one npx or
   uvx runs.
 - A host or container that isn't answering keeps its agents' chats listed, and says so on them.
+- Docs: Other coding agents (docs/agents.md) gives each featured agent's command, sign-in and settings, how to give
+  an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost
+  (`ClientAliveInterval`).
 
 ### Fixed
 
