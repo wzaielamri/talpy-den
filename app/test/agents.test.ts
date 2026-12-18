@@ -6,7 +6,8 @@
 // (session/load). Started again with those Recent chats open: the agent asked for its list with no click. In the chat
 // area and started again: its tile says the chat is closed, and its Reopen opens it. Then with no core service (the app
 // runs the core itself): Settings → Agents, a model server's key and its Remove Key, the section's dialog and the
-// keyboard, an agent's chat started there, and Quit's question.
+// keyboard, an agent's chat started there, and Quit's question; on a desktop with no tray, closing the last window asks
+// it too while an agent chat waits, and quits at once with none.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -305,14 +306,15 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
 // Still with no core service: New chat starts Gemini CLI in the app's own core. Quit while that chat waits for you asks
 // Stop and Quit or Cancel, never Keep Running (the chat ends with the app): Cancel keeps it, Stop and Quit stops it and
 // the app quits
-step("8. with no core service: New chat starts an agent there; Quit asks without Keep Running", async () => {
+// New chat with Gemini CLI, a task, in the home folder: its window, once the chat waits for you (its permission prompt)
+async function chatWaiting(task: string): Promise<void> {
   const starts = got("session/new").length;
   void app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.session.run({ call: "newChat" })).catch(() => undefined);
   const agent = dash.locator('[data-menu="agent"]');
   await agent.waitFor({ timeout: 60000 });
   await agent.click();
   await dash.locator(".nc-menu-row", { hasText: "Gemini CLI" }).click();
-  await dash.locator(".nc-task").fill("Again, with no core service");
+  await dash.locator(".nc-task").fill(task);
   await dash.locator(".nc-pick", { hasText: "Home (~)" }).click();
   const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 60000 });
   await dash.locator(".nc-start").click();
@@ -320,8 +322,12 @@ step("8. with no core service: New chat starts an agent there; Quit asks without
   await chat.locator(".pane-claude", { hasText: "Looking at the flaky test." }).waitFor({ timeout: 60000 });
   assert.equal(got("session/new").length, starts + 1);
   assert.ok(!world!.core.journal.slice(journalSeen).some((l) => /Window #\d+ came/.test(l)), "no window came to the core service");
-  // it waits for you (its permission prompt): Quit asks, with no Keep Running
   await chat.locator('.ask-choices button[data-option="yes"]').waitFor({ timeout: 60000 });
+}
+
+step("8. with no core service: New chat starts an agent there; Quit asks without Keep Running", async () => {
+  // it waits for you (its permission prompt): Quit asks, with no Keep Running
+  await chatWaiting("Again, with no core service");
   // (the command menu's Quit Talpy Den; its question in the dashboard, no other window focused)
   await app.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
@@ -345,4 +351,40 @@ step("8. with no core service: New chat starts an agent there; Quit asks without
   await box.getByRole("button", { name: "Stop and Quit" }).click().catch(() => undefined); // (the page goes with the app)
   await ended;
   assert.ok(await until(() => got("session/cancel").length === 2, 10000), "stopped as the app quit");
+});
+
+// Still with no core service, on a desktop with no tray: closing the app's last window quits it, as Quit does. While an
+// agent chat waits for you, it asks first, in the dashboard made again for the question (Stop and Quit or Cancel); with
+// none at work, it quits at once, asking nothing
+step("9. with no core service and no tray: closing the last window asks first while an agent chat waits; with none, quits at once", async () => {
+  app = await world!.launch();
+  dash = await app.firstWindow();
+  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  await chatWaiting("Once more, with no tray");
+  // the dashboard closed (for real: no tray), then the chat's window, the last
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.close());
+  assert.ok(await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 1), 30000), "only the chat's window left");
+  const back = app.waitForEvent("window", { predicate: (p) => !p.url().endsWith("/chat.html"), timeout: 60000 });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  dash = await back;
+  const box = dash.locator(".dialog-box[role=alertdialog]");
+  await box.waitFor({ timeout: 30000 });
+  assert.equal(await box.locator(".dialog-message").innerText(), "1 agent chat is waiting for you. Stop it and quit?");
+  assert.deepEqual(await box.locator(".dialog-buttons button").allInnerTexts(), ["Cancel", "Stop and Quit"]); // (VS Code's order on Linux)
+  const cancels = got("session/cancel").length;
+  const ended = new Promise<void>((done) => app.process().once("exit", () => done()));
+  await box.getByRole("button", { name: "Stop and Quit" }).click().catch(() => undefined); // (the page goes with the app)
+  await ended;
+  assert.ok(await until(() => got("session/cancel").length === cancels + 1, 10000), "stopped as the app quit");
+  // none at work: the last window closed, the app gone at once, no window made for a question
+  app = await world!.launch();
+  dash = await app.firstWindow();
+  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  let made = 0;
+  let quit = false;
+  app.on("window", () => void made++);
+  app.process().once("exit", () => void (quit = true));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  assert.ok(await until(() => quit, 30000), "the app quit");
+  assert.equal(made, 0, "nothing asked");
 });
