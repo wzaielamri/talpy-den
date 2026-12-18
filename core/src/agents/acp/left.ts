@@ -17,9 +17,11 @@
 //   core that runs: that core's line may still work. A core it can't tell about (another computer's, another pid
 //   namespace's) runs, as far as this one knows.
 // - Kept: the newest ENTRIES_PER_MACHINE files a machine and ENTRIES_MAX in all (by when each was written; a write
-//   removes those past them), none older than KEPT_DAYS (by then sshd there has ended what a connection that went
-//   left). A file that isn't one (larger than ENTRY_MAX, not a plain file, not JSON) is skipped: the others still count.
-//   One that can't be written: the lost ones are kept here, in memory, its cause logged once.
+//   removes the oldest past them), but for one in flight whose core may run (its own lost or done writes it next: one
+//   removed then could undo its lost), so past them by as many lines as run then; past twice either, the oldest go
+//   whatever they are. None older than KEPT_DAYS (by then sshd there has ended what a connection that went left). A
+//   file that isn't one (larger than ENTRY_MAX, not a plain file, not JSON) is skipped: the others still count. One
+//   that can't be written: the lost ones are kept here, in memory, its cause logged once.
 
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
@@ -156,11 +158,11 @@ export class LeftThere {
     return [...ends.entries()].sort((a, b) => a[1] - b[1]).map(([t]) => t).slice(-ENDED_MAX);
   }
 
-  /** The lines on ident the folder holds (its newest ENTRIES_PER_MACHINE files), oldest first */
+  /** The lines on ident the folder holds (its newest files, twice ENTRIES_PER_MACHINE at most), oldest first */
   lines(ident: string): LeftLine[] {
     if (!this.dir) return [];
     const out: LeftLine[] = [];
-    for (const { name, token } of this.newest(machineHash(ident)).slice(-ENTRIES_PER_MACHINE)) {
+    for (const { name, token } of this.newest(machineHash(ident)).slice(-2 * ENTRIES_PER_MACHINE)) {
       const l = this.readLine(name, token);
       if (l && l.machine === ident) out.push(l);
     }
@@ -271,17 +273,15 @@ export class LeftThere {
     this.trim(machineHash(l.machine));
   }
 
-  // Those past the caps, the oldest: a machine's past ENTRIES_PER_MACHINE, all past ENTRIES_MAX, and any older than
-  // KEPT_DAYS
+  // Those past the caps, the oldest: any older than KEPT_DAYS, a machine's past ENTRIES_PER_MACHINE, all past
+  // ENTRIES_MAX (cut)
   private trim(prefix: string): void {
     const old = this.now() - KEPT_MS;
-    const all = this.newest("");
-    const mine = all.filter((f) => f.name.startsWith(prefix + "-"));
-    const gone = new Set([
-      ...all.filter((f) => f.at < old).map((f) => f.name),
-      ...mine.slice(0, Math.max(0, mine.length - ENTRIES_PER_MACHINE)).map((f) => f.name),
-      ...all.slice(0, Math.max(0, all.length - ENTRIES_MAX)).map((f) => f.name),
-    ]);
+    const files = this.newest("");
+    const gone = new Set(files.filter((f) => f.at < old).map((f) => f.name));
+    const all = files.filter((f) => !gone.has(f.name));
+    this.cut(all.filter((f) => f.name.startsWith(prefix + "-")), ENTRIES_PER_MACHINE, gone);
+    this.cut(all.filter((f) => !gone.has(f.name)), ENTRIES_MAX, gone);
     for (const name of gone) {
       try {
         fs.unlinkSync(join(this.dir!, name));
@@ -289,6 +289,19 @@ export class LeftThere {
         /* (another core's trim took it) */
       }
     }
+  }
+
+  // Of files (oldest first), the oldest past max into gone, but for one in flight whose core may run (this core's own
+  // while its process here runs): its own lost or done writes it next (one removed meanwhile could undo its lost), so
+  // it stays, past max (by as many lines as run then); past twice max, the oldest of those too
+  private cut(files: { name: string; token: string }[], max: number, gone: Set<string>): void {
+    const kept: string[] = [];
+    for (const f of files.slice(0, Math.max(0, files.length - max))) {
+      const l = this.readLine(f.name, f.token);
+      if (l && !l.lost && (sameOwner(l.owner, ownerHere()) ? running.has(l.token) : mayRun(l.owner))) kept.push(f.name);
+      else gone.add(f.name);
+    }
+    for (const name of kept.slice(0, Math.max(0, kept.length - max))) gone.add(name);
   }
 
   // The temp files a writer that has ended left (it crashed between its write and its rename), once

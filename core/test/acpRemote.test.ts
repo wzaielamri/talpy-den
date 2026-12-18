@@ -309,6 +309,31 @@ test("the processes there whose end wasn't seen, a file each in a folder every c
   assert.deepEqual(new LeftThere(dir).of("box"), [t(99)]);
   assert.deepEqual(new LeftThere(dir).of("lab"), [], "the oldest removed");
   assert.equal(new LeftThere(dir).lines("m-0").length, (ENTRIES_MAX - 1) / 31, "another machine's all kept");
+  // the caps never remove a line in flight whose core may run (its lost, written next, could be undone): another
+  // core's that runs, this core's whose process runs; past the cap by as many; past twice the cap, the oldest of
+  // those too
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { mode: 0o700 });
+  const live = spawn("sleep", ["30"]);
+  try {
+    const runs = { ...ownerHere(), pid: live.pid!, start: startOf(live.pid!)! };
+    const dead = { ...ownerHere(), pid: 2 ** 22 + 1, start: "1" };
+    put({ machine: "box", token: t(500), owner: runs, at: old });
+    many.begin("box", t(501));
+    utimesSync(fileOf("box", t(501)), new Date(old + 1), new Date(old + 1));
+    put({ machine: "box", token: t(502), owner: dead, at: old + 2 });
+    for (let n = 3; n < ENTRIES_PER_MACHINE; n++) put({ machine: "box", token: t(500 + n), owner: dead, at: old + n, lost: true });
+    for (let n = 0; n < 3; n++) many.lost("box", t(600 + n));
+    assert.deepEqual([t(500), t(501), t(502), t(503)].map((x) => existsSync(fileOf("box", x))), [true, true, false, true]);
+    assert.equal(new LeftThere(dir).lines("box").length, ENTRIES_PER_MACHINE + 2, "past the cap by the two that run");
+    many.done("box", t(501));
+    for (let n = 0; n < 2 * ENTRIES_PER_MACHINE + 2; n++) put({ machine: "web", token: t(800 + n), owner: runs, at: old + n });
+    many.lost("web", t(799));
+    assert.equal(new LeftThere(dir).lines("web").length, 2 * ENTRIES_PER_MACHINE, "past twice the cap: the oldest go");
+    assert.deepEqual([t(800), t(802), t(803), t(799)].map((x) => existsSync(fileOf("web", x))), [false, false, true, true]);
+  } finally {
+    live.kill("SIGKILL");
+  }
 });
 
 // Two cores whose lines to one host end at once (a shared connection went): each core's mark is its own file, so
