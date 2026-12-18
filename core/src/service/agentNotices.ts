@@ -112,7 +112,8 @@ export class AgentNotices implements Disposable {
     clearTimeout(this.moment);
     clearTimeout(this.holdTimer);
     this.held = undefined;
-    // (the notifications end next: each close on its own way, a gdbus their end doesn't cut off, as every close here is)
+    // (the notifications end next: each close on its own way, a gdbus their end doesn't cut off, as every close
+    // here is)
     for (const key of this.waiting) this.notices.close(key, true);
     this.waiting.clear();
     this.notices.dispose();
@@ -142,8 +143,8 @@ export class AgentNotices implements Disposable {
       // (taking over: learnt without the chats that wait, so they're told now, as a chat that begins to wait is)
       if (takeOver) this.tracker.track("acp:" + m, groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => s.state !== "waiting") })), now, m || undefined, options);
       const changes = this.tracker.track("acp:" + m, groups, now, m || undefined, options);
-      // (the tracker's sound, as a window that leads plays it, none for a snooze's end; at most the most urgent of those
-      // shown now: none for one held for the moment's end)
+      // (the tracker's sound, as a window that leads plays it, none for a snooze's end; at most the most urgent of
+      // those shown now: none for one held for the moment's end)
       const told = changes.notices.filter((n) => this.show(n));
       const lesser = (notices: Notice[]) => SOUNDS[Math.min(SOUNDS.indexOf(changes.sound), SOUNDS.indexOf(soundOf(notices)))];
       const its = lesser(told);

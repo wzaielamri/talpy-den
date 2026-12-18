@@ -36,9 +36,9 @@ test("each of the .vsix's bundles stays within its budget", { timeout: 120000 },
   }
 });
 
-// The .vsix as a whole, as `npm run package` packs it (esbuild.mjs --production --stage lays its files out in a folder of
-// the test's own, vsce packs them there with the script's own options), within its budget: its size measured when the
-// other coding agents came, plus 10 %. For comparison, 1.32.0's was 1,241,089 bytes
+// The .vsix as a whole, as `npm run package` packs it (esbuild.mjs --production --stage lays its files out in a folder
+// of the test's own, vsce packs them there with the script's own options), within its budget: its size measured when
+// the other coding agents came, plus 10 %. For comparison, 1.32.0's was 1,241,089 bytes
 const VSIX_BUDGET = 1_567_000; // (1,424,882)
 
 test("the .vsix stays within its budget", { timeout: 180000 }, (t) => {

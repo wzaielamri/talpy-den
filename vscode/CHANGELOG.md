@@ -15,7 +15,7 @@
   where it's installed. No Claude Code account is needed: New chat offers the agents found, and with none anywhere, it
   says why.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
-  Chat, with the agent started as that chat's was: your own command, npx, or Goose's Ollama model. A Copilot CLI chat
+  Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat
   started in VS Code asks first while VS Code is open, since both would write to it.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 - A missing agent can be set up from New Chat…: the Agent step lists it under Not installed when an agent can start or
@@ -29,12 +29,12 @@
   (`talpyDen.agentCommands`) or through npx or uvx once you've allowed it. A command found by a name other programs use
   too, or outside the folders agents are installed in, is asked about once before it starts. While machines are still
   checked, the Agent step says which.
-- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts (one whose
-  address is on this computer, here only). Their keys come from your desktop keyring. A server's chat runs OpenCode
-  with a project's own config and plugins turned off; OpenCode sends the key only to the server's address, and the
-  commands the agent runs can see the key. Your own OpenCode runs these chats at version 2.5.1 or later, before 3.0;
-  otherwise Talpy Den's copy does. Your OpenCode's version is checked again at the next start once it changes.
-- New chat offers Goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
+- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here, on SSH hosts and in
+  containers (one whose address is on this computer, here only), with their keys from your desktop keyring; a server's
+  chat runs OpenCode with a project's own config and plugins turned off, and OpenCode sends the key only to the server's
+  address, though the commands the agent runs can see it. Your own OpenCode runs these chats at version 2.5.1 or later,
+  before 3.0 (its version checked again at the next start once it changes); otherwise Talpy Den's copy does.
+- New chat offers goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification), finishes, or fails with the agent's error, with your notification sounds and Talpy's poses.
 - An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,
@@ -68,11 +68,11 @@
 - Long lines in a reply no longer hold Talpy Chat up: a line of tens of thousands of characters (a heading or a
   table's rule padded with spaces, a run of `[`) took up to half a second each time the chat was drawn. A line over
   20,000 characters now shows as plain text.
-- Hidden characters in code are shown: a right-to-left override, an isolate or a zero-width space in a command Claude
-  asks to run or what it asks with, a diff, a file's lines, a reply's code block or inline code, a step's arguments, a
-  file Claude asks to change or a tool's output is drawn as its escape, such as `\u202e`, so a line can't read
-  differently from what it does. A reply, a file, a diff or a step marks the first 200, those that reorder text first,
-  and says how many more it has. Copied text keeps them all, and a tool's output leaves out its colour codes.
+- Hidden characters in code are shown: a right-to-left override, an isolate or a zero-width space is drawn as its
+  escape, such as `\u202e`, in a command Claude asks to run and what it asks with, a diff, a file's lines and a file it
+  asks to change, a reply's code, a step's arguments and a tool's output, so a line can't read differently from what it
+  does (a reply, file, diff or step marks the first 200, those that reorder text first, and says how many more). Copied
+  text keeps them all; a tool's output leaves out its colour codes.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.
