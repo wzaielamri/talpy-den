@@ -1345,6 +1345,10 @@ test("a chat's first message and settings with its start; nothing made or read b
   assert.ok(got.indexOf("session/set_config_option") < got.indexOf("session/prompt"), got.join(" "));
   assert.equal(chatOf(h, key).state.config[0].value, "deep");
   assert.equal(statSync(join(stateDir, RECORDS_FILE)).mode & 0o777, 0o600);
+  // (a first message that isn't sent: the chat started all the same, saying why, for the caller to keep it)
+  const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: " " });
+  assert.deepEqual(r.ok && [r.unsent, yours(h, r.key)], ["Write a message first.", []]);
+  assert.equal((await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: "go" }) as { unsent?: string }).unsent, undefined);
 });
 
 test("pictures go to an agent that takes them; one that doesn't is told so", async () => {

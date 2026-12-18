@@ -919,13 +919,14 @@ const API_KEY: AuthAction = { kind: "env", methodId: "key", label: "Use an API k
 // The agents' host as New chat uses it (the actions' agents(), and the one only read once it's made), with what it
 // was asked: the chats it started (each answered with its key, "s1" its session), the sign-ins it ran; made: it's
 // made already; signedOut: the "machine|agent"s whose agent said it isn't signed in; ways: the ways to sign in it
-// offers; refuse: a start's answer (none: started). This computer has Gemini CLI on PATH
-const agentsOf = (actions: Actions, o: { made?: boolean; signedOut?: string[]; ways?: AuthAction[]; refuse?: { ok: false; message: string; signIn?: AuthAction[] } } = {}) => {
+// offers; refuse: a start's answer (none: started); unsent: why a start's first message wasn't sent. This computer has
+// Gemini CLI on PATH
+const agentsOf = (actions: Actions, o: { made?: boolean; signedOut?: string[]; ways?: AuthAction[]; refuse?: { ok: false; message: string; signIn?: AuthAction[] }; unsent?: string } = {}) => {
   const started: StartChat[] = [];
   const signIns: string[][] = [];
   let made = o.made ? 1 : 0;
   const acp = {
-    start: async (s: StartChat) => (started.push(s), o.refuse ?? { ok: true, key: chatKeyOf(s.machine, s.agent, "s1") }),
+    start: async (s: StartChat) => (started.push(s), o.refuse ?? { ok: true, key: chatKeyOf(s.machine, s.agent, "s1"), ...(o.unsent ? { unsent: o.unsent } : {}) }),
     chat: (key: string) => {
       const s = started.at(-1)!;
       return { key, machine: s.machine, agent: s.agent, chatId: "s1", state: newChatState("s1", s.cwd, 0), asks: [], queued: [], process: "running", offers: null };
@@ -1282,6 +1283,21 @@ test("Start with an agent: its host starts the chat there, in the folder picked,
   await app.actions.newChat();
   assert.deepEqual([acp.started.length, asked.length], [4, 2]);
   assert.equal(acp.made(), 4, "made as each starts");
+});
+
+test("Start with an agent whose first message isn't sent: the chat opens, the task kept for the next New Chat…, saying why", async () => {
+  const app = setup({ client: "app", groups: [withFolders()] });
+  app.fake.values.set("agents", { "*": false, gemini: true });
+  agentsOf(app.actions, { unsent: "Gemini CLI didn't answer." });
+  const forms: NewChatForm[] = [];
+  const answers: ((form: NewChatForm) => NewChatAnswer)[] = [];
+  app.fake.answer.newChat = onceLooked((form) => (forms.push(form), answers.shift()?.(form)));
+  answers.push((form) => answer(form, { agent: "acp:gemini", account: entryOf(form, "acp:gemini", ""), task: "Fix the flaky test", folder: { kind: "listed", index: 1 } }));
+  await app.actions.newChat();
+  assert.deepEqual(openedChats(app.opened), [["open", "acp||acp:gemini|s1", "acp:gemini", undefined, "chat"]]);
+  assert.deepEqual(app.errors, ["Your message wasn't sent. Gemini CLI didn't answer. It's kept in New Chat…."]);
+  await app.actions.newChat();
+  assert.equal(forms[1].task, "Fix the flaky test");
 });
 
 // The app and a VS Code window may share one core (one agents' host), each with its own talpyDen.modelServers: a model

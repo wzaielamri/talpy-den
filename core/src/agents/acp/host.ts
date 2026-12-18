@@ -202,6 +202,9 @@ export interface StartChat {
   servers?: readonly ModelServer[]; // (a model server's agent: the servers of the window that starts it, as its settings list them now)
 }
 
+// A start's answer: the chat's key (unsent: why its first message wasn't sent nor queued), or why it didn't start
+export type Started = { ok: true; key: string; unsent?: string } | { ok: false; message: string; signIn?: AuthAction[] };
+
 export type HostDeps = MachineDeps & {
   stateDir: string; // Talpy Den's state folder: the chats' record and the yeses to commands
   log(m: string): void;
@@ -361,14 +364,14 @@ export class AcpHost implements Disposable {
    * environment override, needs your yes first (Consent: the message says what to allow); an agent that wants a
    * sign-in says so, with the ways to (signIn); on a host or in a container, once its process there started again
    * with its own keys from ~/.profile there, when it hadn't (keysLeftOut) */
-  async start(o: StartChat): Promise<{ ok: true; key: string } | { ok: false; message: string; signIn?: AuthAction[] }> {
+  async start(o: StartChat): Promise<Started> {
     const r = await this.startOnce(o, false);
     if (r !== AGAIN) return r;
     const again = await this.startOnce(o, true);
     return again === AGAIN ? { ok: false, message: GONE } : again; // (never: once only)
   }
 
-  private async startOnce(o: StartChat, again: boolean): Promise<{ ok: true; key: string } | { ok: false; message: string; signIn?: AuthAction[] } | typeof AGAIN> {
+  private async startOnce(o: StartChat, again: boolean): Promise<Started | typeof AGAIN> {
     if (this.disposed) return { ok: false, message: GONE };
     const env = { ...o.env };
     const refused = this.refusal(o.machine, o.agent, o.launch, env);
@@ -428,8 +431,9 @@ export class AcpHost implements Disposable {
       this.changed(chat);
       for (const [id, value] of Object.entries(o.config ?? {})) await this.setConfig(chat.key, id, value);
       await this.serverModel(chat, proc, o.config);
-      if (o.text) await this.send(chat.key, o.text);
-      return { ok: true, key: chat.key };
+      // (its first message not sent nor queued: the chat started, the caller keeps the text and says why)
+      const sent = o.text ? await this.send(chat.key, o.text) : null;
+      return { ok: true, key: chat.key, ...(sent && !sent.ok ? { unsent: sent.message } : {}) };
     } finally {
       this.pending--;
       this.unclaim(proc);
