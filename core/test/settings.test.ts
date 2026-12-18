@@ -108,6 +108,8 @@ test("agents, agentCommands and localModels: what's set, checked; else their def
   assert.deepEqual(settings.localModels(), { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
   fake.set("agents", { gemini: false, cline: true, "*": false, goose: "yes", kimi: 1, "-rf": true, "a/b": true, " qwen-code ": false });
   assert.deepEqual(settings.agents(), { gemini: false, cline: true, "*": false }, "true or false by an id, or \"*\"; nothing else");
+  fake.set("agents", { gemini: false, "*": true });
+  assert.deepEqual(settings.agents(), { gemini: false }, "\"*\" takes only false");
   for (const v of [["gemini"], "gemini", null]) {
     fake.set("agents", v);
     assert.deepEqual(settings.agents(), {}, `${JSON.stringify(v)}: as not set`);

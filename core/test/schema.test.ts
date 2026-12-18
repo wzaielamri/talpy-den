@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "../src/app/plasmaKeys";
-import { defaultFor, descriptionFor, problemWith, SETTINGS, specIn, specOf, type SettingClient } from "../src/app/schema";
+import { defaultFor, descriptionFor, entriesTaken, problemWith, SETTINGS, specIn, specOf, type SettingClient } from "../src/app/schema";
 import { SettingsFile } from "../src/app/settingsFile";
 import { DIG_BEST_KEY, RUN_BEST_KEY } from "../src/dashboardPages";
 import type { ClientKind } from "../src/protocol/hello";
@@ -193,6 +193,10 @@ test("agents, agentCommands and localModels: their types and defaults, in the sc
   const agents = specOf("agents")!;
   assert.equal(problemWith(agents, { gemini: false, cline: true, "*": false }), null);
   assert.equal(problemWith(agents, {}), null, "nothing set: the featured agents");
+  // ("*" takes only false: true, which would offer nothing more, is said and left out, in the app and in VS Code alike)
+  assert.equal(problemWith(agents, { gemini: true, "*": true }), 'agents: "*" takes only false');
+  assert.deepEqual(entriesTaken(agents, { gemini: true, "*": true }), { entries: { gemini: true }, dropped: 1 });
+  assert.deepEqual(section.properties["talpyDen.agents"].properties["*"].enum, [false]);
   for (const wrong of [["gemini"], { gemini: "yes" }, { gemini: 1 }, null, "gemini"])
     assert.equal(problemWith(agents, wrong), "agents must be an object of true or false values", JSON.stringify(wrong));
   const commands = specOf("agentCommands")!;

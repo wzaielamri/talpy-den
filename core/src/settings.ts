@@ -87,12 +87,13 @@ export class Settings {
     return serversOf(this.values.get<unknown>("modelServers", []));
   }
   // Which coding agents New chat offers: true or false by registry id (as an agent's id takes them: AGENT_KEY), and
-  // "*" for every agent not set (registry.ts agentOffered); read entry by entry, one that isn't true or false left out
+  // "*": false for only those set true (registry.ts agentOffered); read entry by entry, one that isn't true or false
+  // left out, and "*" unless it's false
   agents(): Record<string, boolean> {
     const v = this.values.get<unknown>("agents", {});
     const out: Record<string, boolean> = {};
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
-    for (const [k, on] of Object.entries(v)) if ((k === "*" || AGENT_KEY.test(k)) && typeof on === "boolean") out[k] = on;
+    for (const [k, on] of Object.entries(v)) if (k === "*" ? on === false : AGENT_KEY.test(k) && typeof on === "boolean") out[k] = on;
     return out;
   }
   // Your own commands for coding agents, by registry id: an argv each (its program a word, never an option), run with no

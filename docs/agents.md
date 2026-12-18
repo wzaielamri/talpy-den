@@ -12,7 +12,7 @@ Each agent is a program of its own: install it as its documentation says, and si
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
 
-**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. New chat offers these wherever they're installed. The registry's other agents are under **More agents** in Settings → Agents: **Add** one there to have New chat offer it, and **Remove** takes an agent off New chat. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id, `false` removes one, and `"*": false` offers only the agents set to `true`.
+**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. New chat offers these wherever they're installed. The registry's other agents are under **More agents** in Settings → Agents: **Add** one there to have New chat offer it, and **Remove** takes an agent off New chat. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id, `false` removes one, and `"*": false` offers only the agents set to `true` (`"*"` takes only `false`).
 
 ### How an agent starts
 
