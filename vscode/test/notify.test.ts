@@ -18,6 +18,11 @@ function ownCache(): string {
   return dir;
 }
 
+// (VS Code's message: its buttons' titles, and the item picked by its title, as VS Code gives back the item itself)
+type Button = string | { title: string };
+const titleOf = (b: Button): string => (typeof b === "string" ? b : b.title);
+const picked = (buttons: Button[], title: string): Button | undefined => buttons.find((b) => titleOf(b) === title);
+
 // A permission prompt's notification: its buttons in Claude's own order
 // (Yes, Yes and don't ask again, No), as in its row and its tab
 test("a permission prompt's notification lists Allow once, Always allow, Deny, Deny with a note…", async () => {
@@ -29,7 +34,7 @@ test("a permission prompt's notification lists Allow once, Always allow, Deny, D
   const messages: string[] = [];
   let pick = "";
   let note: string | undefined = "";
-  window.showWarningMessage = async (m: string, _o: unknown, ...buttons: string[]) => (messages.push(m), shown.push(buttons), pick);
+  window.showWarningMessage = async (m: string, _o: unknown, ...buttons: Button[]) => (messages.push(m), shown.push(buttons.map(titleOf)), picked(buttons, pick));
   window.showInputBox = async () => note;
   const answers: [string, string][] = [];
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
@@ -228,7 +233,8 @@ test("a notification's buttons answer the prompt it shows; when the chat asks so
   const window = vscode.window as unknown as Record<string, unknown>;
   const shown: [string, string[]][] = [];
   let pick = "Allow once";
-  window.showWarningMessage = async (m: string, _o: unknown, ...buttons: string[]) => (shown.push([m, buttons]), m.startsWith("Talpy Den:") ? "Open" : pick);
+  window.showWarningMessage = async (m: string, _o: unknown, ...buttons: Button[]) =>
+    (shown.push([m, buttons.map(titleOf)]), picked(buttons, m.startsWith("Talpy Den:") ? "Open" : pick));
   window.showInputBox = async () => "";
   const answers: unknown[] = [];
   const opened: unknown[] = [];
@@ -267,7 +273,8 @@ test("an overlap or limit reset notice has Open only; a reply that isn't sent sa
   const window = vscode.window as unknown as Record<string, unknown>;
   const shown: [string, string[]][] = [];
   let pick = "";
-  window.showWarningMessage = async (m: string, _o: unknown, ...buttons: string[]) => (shown.push([m, buttons]), m.startsWith("Talpy Den:") ? "Open" : pick);
+  window.showWarningMessage = async (m: string, _o: unknown, ...buttons: Button[]) =>
+    (shown.push([m, buttons.map(titleOf)]), picked(buttons, m.startsWith("Talpy Den:") ? "Open" : pick));
   window.showInformationMessage = window.showWarningMessage;
   window.showInputBox = async () => "run the tests";
   const drafts: string[] = [];
