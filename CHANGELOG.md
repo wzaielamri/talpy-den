@@ -7,6 +7,7 @@
 - **Talpy Chat sends to another agent's chat:** your messages and pictures (one sent while it works waits for its turn, and Cancel puts it back in the box), its own `/` commands, Stop and your answers to what it asks; a notification's **Reply…** sends there too.
 - **Talpy Chat works with other agents:** their replies, steps, diffs, plans, / commands, model and mode pickers, and their permission prompts with their own choices.
 - **A key answers only the prompt shown, once:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press, and one Alt+Y on Claude's questions could send the answers twice.
+- **A notification's reply field takes the place of Talpy Den's own Reply… only:** on KDE, a choice of Claude's question named *Reply…* became the reply field.
 - **The Recap opens a chat of every account:** a chat of an account whose folder's name has a space or another unusual character in it (*Claude Work*) didn't open from the Recap.
 - **New chat can start a chat with another coding agent**, here or on a host: the featured ones and any you've added, each where it's installed.
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
