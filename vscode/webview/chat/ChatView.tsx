@@ -744,7 +744,8 @@ function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>
 
 // Another agent's own settings for this chat (its configOptions; the ⚙ line a new chat's has, in the same place): a list
 // for each of its choices, its model first, then its mode, how hard it thinks, then the others, by its own names; a
-// switch for each of its yes/no ones. A pick goes to the agent at once (setOption), shown picked till it answers it
+// switch for each of its yes/no ones. Each says what it sets only in its tooltip and to a screen reader ("Mode: Plan"):
+// the line stays short. A pick goes to the agent at once (setOption), shown picked till it answers it
 function AgentOptions({ options, who, picked, onPick }: {
   options: ChatConfigOption[]; who: string; picked: OptionPicks; onPick: (o: ChatConfigOption, value: string | boolean) => void;
 }) {
@@ -755,20 +756,25 @@ function AgentOptions({ options, who, picked, onPick }: {
       {selects.map((o) => {
         const value = String(picked[o.id]?.value ?? o.value);
         const choices = o.options ?? [];
+        const said = `${o.name}: ${choices.find((c) => c.value === value)?.name ?? optionValueText(value)}`;
         return (
-          <select key={o.id} class="pane-option" aria-label={o.name} title={`${o.name}\n${who}'s own setting, for this chat`} value={value}
+          <select key={o.id} class="pane-option" aria-label={said} title={`${said}\n${who}'s own setting, for this chat`} value={value}
             onChange={(e) => onPick(o, (e.currentTarget as HTMLSelectElement).value)}>
             {choices.some((c) => c.value === value) ? null : <option value={value}>{optionValueText(value)}</option>}
             {choices.map((c) => <option key={c.value} value={c.value} title={c.description || undefined}>{c.name}</option>)}
           </select>
         );
       })}
-      {toggles.map((o) => (
-        <label key={o.id} class="pane-option-switch" title={`${o.name}\n${who}'s own setting, for this chat`}>
-          <input type="checkbox" checked={(picked[o.id]?.value ?? o.value) === true} onChange={(e) => onPick(o, (e.currentTarget as HTMLInputElement).checked)} />
-          {o.name}
-        </label>
-      ))}
+      {toggles.map((o) => {
+        const on = (picked[o.id]?.value ?? o.value) === true;
+        const said = `${o.name}: ${on ? "On" : "Off"}`;
+        return (
+          <label key={o.id} class="pane-option-switch" title={`${said}\n${who}'s own setting, for this chat`}>
+            <input type="checkbox" aria-label={said} checked={on} onChange={(e) => onPick(o, (e.currentTarget as HTMLInputElement).checked)} />
+            {o.name}
+          </label>
+        );
+      })}
     </div>
   );
 }

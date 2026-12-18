@@ -588,10 +588,12 @@ describe("another coding agent's chat", () => {
     await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
     assert.equal(await page.locator(".pane-folder .tag").first().innerText(), "Gemini CLI");
     assert.match(await page.locator(".chat-bar-agent").first().getAttribute("src") ?? "", /^data:image\/svg\+xml;base64,/);
-    // (its model and its mode, in that order, and its switch; none of Claude's lists)
+    // (its model and its mode, in that order, and its switch, each named with its value; none of Claude's lists)
     assert.deepEqual(await page.locator("select.pane-option").evaluateAll((all) => all.map((e) => (e as HTMLSelectElement).getAttribute("aria-label"))),
-                     ["Model", "Approval mode"]);
+                     ["Model: Gemini 3 Pro", "Approval mode: Ask first"]);
     assert.equal(await page.locator(".pane-option-switch input[type=checkbox]").count(), 1);
+    assert.equal(await page.locator(".pane-option-switch input[type=checkbox]").getAttribute("aria-label"), "Sandbox: On");
+    assert.match(await page.locator("select.pane-option").first().getAttribute("title") ?? "", /^Model: Gemini 3 Pro\n/);
     const shown = await page.locator("select.pane-option option").evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText));
     assert.ok(!shown.some((t) => /Opus|Sonnet|Manual/.test(t)), shown.join(", "));
     // (its four choices in its order, its Nos asking a note first; Enter, outside the box, its first allow_once, once the
