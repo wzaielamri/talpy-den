@@ -212,7 +212,7 @@ export function serverLines(s: ServerRow, checking: boolean): { title: string; u
     url: s.url,
     key: s.local ? "" : s.key === "stored" ? "Key: stored in the keyring" : s.key,
     models: s.models
-      ? n && left ? `${listed}. ${left} more ${left === 1 ? "isn't" : "aren't"} offered because ${why}.`
+      ? n && left ? `${listed}${n > 8 ? "" : "."} ${left} more ${left === 1 ? "isn't" : "aren't"} offered because ${why}.`
         : n ? listed
         : left ? `${left} ${left === 1 ? "model" : "models"} listed, none offered because ${why}.`
         : "No models listed"

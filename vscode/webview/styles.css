@@ -9104,8 +9104,9 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .agents-icon {
   user-select: text;
 }
 
-/* (a path wraps where the line ends, not at a hyphen in a folder's name) */
-.agents-where.code {
+/* (OpenCode's path wraps where the line ends, not at a hyphen in a folder's name; a command's line still wraps at its
+   spaces) */
+.agents-where.agents-path {
   word-break: break-all;
 }
 

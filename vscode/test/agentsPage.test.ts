@@ -104,6 +104,8 @@ test("model servers: a key said as the keyring said it, never the key; models li
   // (models with { or } in their names: not offered, and said)
   assert.equal(serverLines({ ...s, left: 1 }, false).models, "2 models: a, b. 1 more isn't offered because its name contains { or }.");
   assert.equal(serverLines({ ...s, models: ["a"], left: 3 }, false).models, "1 model: a. 3 more aren't offered because their names contain { or }.");
+  const many = "abcdefghij".split("");
+  assert.equal(serverLines({ ...s, models: many, left: 1 }, false).models, "10 models: a, b, c, d, e, f, g, h, … 1 more isn't offered because its name contains { or }.");
   assert.equal(serverLines({ ...s, models: [], left: 2 }, false).models, "2 models listed, none offered because their names contain { or }.");
   assert.equal(serverLines({ ...s, models: [], left: 1 }, false).models, "1 model listed, none offered because its name contains { or }.");
   assert.equal(keptNote(0), "");

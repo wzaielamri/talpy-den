@@ -448,7 +448,7 @@ function OpenCodeItem({ shown, post }: { shown: OpenCodeShown; post: (m: Webview
       </div>
       <div class="setting-item-description">{openCodeNote(shown.several)}</div>
       <div class="agents-where">{line.text}</div>
-      {line.path ? <div class="agents-where code" title={line.path}>{withEscapes(line.path)}</div> : null}
+      {line.path ? <div class="agents-where code agents-path" title={line.path}>{withEscapes(line.path)}</div> : null}
       {canInstall ? (
         <div class="setting-item-actions">
           <button type="button" class="btn secondary setting-item-action" disabled={installing || shown.checking} title={INSTALL_OPENCODE.tip}
