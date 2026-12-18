@@ -424,6 +424,17 @@ test("model servers: keys of servers no longer listed, counted as the section lo
   assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "They belong to model servers that are no longer listed in Talpy Den's settings or VS Code's. This can't be undone.");
   assert.deepEqual([...k.held.keys()], [serverId(a), serverId(c)]);
   assert.ok(!JSON.stringify([fake.recorded, [...fake.values]]).includes(KEY), "no key anywhere");
+  // (a Flatpak VS Code's settings: read as well)
+  const f = "https://f.example.org/v1";
+  k.held.set(serverId(f), KEY);
+  const flatpak = path.join(root, ".var", "app", "com.visualstudio.code", "config", "Code", "User");
+  fs.mkdirSync(flatpak, { recursive: true });
+  try {
+    fs.writeFileSync(path.join(flatpak, "settings.json"), `{ "talpyDen.modelServers": [{ "name": "F", "url": "${f}" }] }\n`);
+    assert.equal(lastServers(await hear({ type: "agentServers", act: "load" })).orphans, 0);
+  } finally {
+    fs.rmSync(path.join(root, ".var"), { recursive: true, force: true });
+  }
 });
 
 test("model servers: no key counted when whose keys they are can't be told; a server removed takes its OpenCode settings file with it", async () => {

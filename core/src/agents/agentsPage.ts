@@ -32,7 +32,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../agents";
-import { stripJsonc, vscodeFiles } from "../app/importSettings";
+import { stripJsonc } from "../app/importSettings";
 import { problemWith, specOf } from "../app/schema";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
@@ -46,6 +46,7 @@ import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
 import { removeConfig } from "./acp/opencode";
+import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { agentOffered, FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
@@ -715,11 +716,11 @@ export class AgentsPage {
   }
 }
 
-// The servers' ids VS Code's user settings list (talpyDen.modelServers, in each edition's settings.json: importSettings
-// reads the same files), or null when one of those is there and can't be read
+// The servers' ids VS Code's user settings list (talpyDen.modelServers, in each edition's settings.json, its Flatpak's
+// too: vscodeCopilot.ts vsCodeDataFolders), or null when one of those is there and can't be read
 async function vscodeServers(env: Readonly<NodeJS.ProcessEnv>): Promise<string[] | null> {
   const ids: string[] = [];
-  for (const file of vscodeFiles(env)) {
+  for (const file of vsCodeDataFolders(env).map((d) => join(d, "User", "settings.json"))) {
     const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : null));
     if (text === null) return null;
     if (!text) continue;
