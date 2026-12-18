@@ -49,7 +49,7 @@ import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter, type Disposable, type Event } from "../../events";
-import { hostLabel, shortLine, wordList } from "../../shared/model";
+import { hostLabel, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
 import type { Answers } from "../../shared/types";
 import { agentInfo, nameServerAgents } from "../info";
@@ -1890,8 +1890,11 @@ function optionsOf(list: unknown): AcpAskOption[] {
 
 function listedOf(v: unknown): { sessionId: string; cwd: string; title: string | null; updatedAt: number | null } | null {
   const s = objectOf(v);
-  // (an id longer than one, or a path longer than a path, never names a chat Talpy Den can open)
-  if (!isId(s?.sessionId) || !s.sessionId || typeof s.cwd !== "string" || s.cwd.length > LINE_CHARS) return null;
+  // (an id longer than one, or a path longer than a path, never names a chat Talpy Den can open; nor a folder that isn't
+  // a full path, or has characters that break a line, or reorder, hide or blank out text: the folder shown is what you
+  // go by to pick the chat)
+  if (!isId(s?.sessionId) || !s.sessionId || typeof s.cwd !== "string" || s.cwd.length > LINE_CHARS || !s.cwd.startsWith("/")
+      || s.cwd.search(UNSEEN_CHARS) >= 0) return null;
   const at = typeof s.updatedAt === "string" ? Date.parse(s.updatedAt) : NaN;
   return { sessionId: s.sessionId, cwd: s.cwd, title: typeof s.title === "string" && s.title ? cut(s.title, LINE_CHARS) : null, updatedAt: Number.isFinite(at) ? at : null };
 }

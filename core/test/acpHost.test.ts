@@ -1213,8 +1213,9 @@ test("a link with a user name or password: declined; one opened as the URL parse
   await until(() => recordOf(w.record).answered.length === 3);
 });
 
-test("the chats an agent lists; none when it doesn't offer a list", async () => {
-  const list = [{ sessionId: "a1", cwd: "/work", title: "Fix the build", updatedAt: "2026-12-01T10:00:00Z" }, { sessionId: "a2", cwd: "/work" }];
+test("the chats an agent lists; none when it doesn't offer a list; one whose folder isn't a full path, or hides or reorders text, left out", async () => {
+  const odd = ["work", "", "/work/\u202eexe.txt", "/wo\u200brk", "/work\nnext", "/work\u0085"].map((cwd, i) => ({ sessionId: `o${i}`, cwd }));
+  const list = [{ sessionId: "a1", cwd: "/work", title: "Fix the build", updatedAt: "2026-12-01T10:00:00Z" }, ...odd, { sessionId: "a2", cwd: "/work" }];
   const w = scenario({ list, turns: [[]] });
   const { h } = hostOf();
   assert.deepEqual(await h.listSessions(HERE, GEMINI, launchOf(w), "/work"), [
