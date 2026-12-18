@@ -1658,6 +1658,7 @@ test("a Stop the agent doesn't answer ends the turn here after its time; its lat
   // (a next message: a turn of its own, which the stopped turn's late end doesn't end)
   await h.send(key, "again");
   await until(() => prompts(w).length === 2 && stateOf(h, key) === "working");
+  assert.equal(h.busy(), true, "its next turn at work");
   writeFileSync(go, "");
   await sleep(300); // (the stopped turn's late answer comes meanwhile)
   assert.equal(stateOf(h, key), "working");

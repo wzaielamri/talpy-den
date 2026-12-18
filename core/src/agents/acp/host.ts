@@ -310,7 +310,7 @@ interface Chat {
   turns: number; // the session/prompts sent (a Stop is for the turn it was asked in)
   stopping: boolean; // its turn was asked to stop (session/cancel): it ends stopped, whatever the agent answers
   stopTimer?: ReturnType<typeof setTimeout>; // (a Stop's deadline: the turn ends here, stopped, after STOP_TIMEOUT_MS)
-  unanswered?: true; // (a Stop it didn't answer in time: busy() leaves it out till the agent ends a turn of its again)
+  unanswered?: true; // (a Stop it didn't answer in time: busy() leaves it out till its next turn starts)
   askedTooMuch?: true; // (more than ASKS_MAX asks open at once: logged)
   // its last ask of no turn answered: what's queued goes in a moment, once the answer is written (goOnSoon's)
   goingOn: ReturnType<typeof setImmediate> | null;
@@ -846,7 +846,7 @@ export class AcpHost implements Disposable {
   }
 
   /** A chat working, waiting or starting, or with a queued message on its way (toGo: not one handed back); a start
-   * under way. Not a chat whose agent didn't answer a Stop (till it ends a turn of its again) */
+   * under way. Not a chat whose agent didn't answer a Stop (till its next turn starts) */
   busy(): boolean {
     if (this.pending > 0) return true;
     for (const c of this.chatList.values()) if (!c.unanswered && (c.prompting || toGo(c) || AT_WORK.has(c.state.state))) return true;
@@ -1063,7 +1063,7 @@ export class AcpHost implements Disposable {
 
   // A Stop the agent doesn't answer (the turn not ended STOP_TIMEOUT_MS on): the turn ends here, stopped, its asks
   // answered cancelled and what was queued handed back (it doesn't go to an agent that didn't answer); its answer, when
-  // it comes, is ignored (turns), and busy() leaves the chat out till the agent ends a turn of its again
+  // it comes, is ignored (turns), and busy() leaves the chat out till its next turn starts
   private stopDeadline(chat: Chat, turn: number): void {
     if (chat.stopTimer) return;
     chat.stopTimer = setTimeout(() => {
@@ -1258,6 +1258,7 @@ export class AcpHost implements Disposable {
     chat.prompting = true;
     chat.turns++;
     chat.stopping = false;
+    delete chat.unanswered; // (a turn of its own: at work, whatever the stopped one's late end)
     turnStarted(chat.state, text, this.now());
     this.changed(chat);
     this.idleCheck(proc);
@@ -1315,7 +1316,6 @@ export class AcpHost implements Disposable {
     chat.prompting = false;
     clearTimeout(chat.stopTimer);
     chat.stopTimer = undefined;
-    delete chat.unanswered;
     // (you stopped it: whatever the agent says, its own error too (an aborted call); a lost connection failed)
     const stopped = chat.stopping;
     if (stopped && (stop !== "error" || (own && proc.status === "running"))) stop = "cancelled";
