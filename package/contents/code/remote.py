@@ -11,7 +11,9 @@
     python3 -I remote.py --attach CONTAINER COMMAND (in a terminal) COMMAND in the container, in this terminal
     python3 -I remote.py --attach-agent CONTAINER COMMAND   the same for an agent's sign-in: an ssh to its host
                                                     forwards no SSH agent and no X11
-    python3 -I remote.py --agent-which HOST BIN...  where each command BIN (a coding agent's) is on HOST
+    python3 -I remote.py --agent-which HOST BIN... [--end TOKEN...]   where each command BIN (a coding agent's) is
+                                                    on HOST; the watchers of the TOKENs' agents there asked to
+                                                    end them (no wait)
     python3 -I remote.py --agent-line HOST COMMAND [VAR...] [--end TOKEN...]   the command line here that runs
                                                     COMMAND on HOST, its stdin and stdout piped (a coding agent,
                                                     speaking ACP on them), with the VARs (its own keys) as
@@ -952,20 +954,19 @@ AGENT_PATH = (AGENT_CLEAN + 'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null;
               '[ -n "$td_login" ] && PATH=$td_login; ' + AGENT_MORE_PATH)
 
 
-def agent_which(ident, names):
+def agent_which(ident, names, ended=()):
     """Where each of names (an agent's command) is on the SSH host or in the
     container ident: {"found": {name: its path there, or None}}. One sh
     there looks them all up (command -v), on AGENT_PATH's PATH. One in a
     folder of fnm's for that one shell (~/.profile's `eval "$(fnm env)"`:
     fnm_multishells/<id>/bin, under $XDG_RUNTIME_DIR, gone once the
     connection ends) is fnm's default version's, which stays; not there,
-    it isn't found."""
+    it isn't found. Then the same sh asks the watchers of the agents of
+    the tokens ended (the core's lines of before there whose end it
+    didn't see) to end them (agent_marks: no wait; the next start there
+    names them again, and ends what still runs)."""
+    command = which_script(names, ended)
     p = place(ident)
-    command = (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
-               'p=$(command -v "$n"); '
-               'case "$p" in */fnm_multishells/*/bin/"$n") p="$HOME"/' + FNM_DEFAULT + '/"$n";; esac; '
-               '[ -f "$p" ] && [ -x "$p" ] || p=; '
-               'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done')
     try:
         r = run_on(ident, command, stdin="")
     except subprocess.TimeoutExpired:
@@ -984,6 +985,21 @@ def agent_which(ident, names):
         message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
         return {"ok": False, "error": message, "message": message}
     return {"found": found}
+
+
+def which_script(names, ended=()):
+    """agent_which's sh: names looked up, then the watchers of ended asked to
+    end their agents. A token that isn't one, or more than AGENT_ENDED_MAX:
+    ValueError."""
+    ended = list(dict.fromkeys(ended))
+    if any(not AGENT_TOKEN.fullmatch(t) for t in ended) or len(ended) > AGENT_ENDED_MAX:
+        raise ValueError("not an agent's token")
+    return (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
+            'p=$(command -v "$n"); '
+            'case "$p" in */fnm_multishells/*/bin/"$n") p="$HOME"/' + FNM_DEFAULT + '/"$n";; esac; '
+            '[ -f "$p" ] && [ -x "$p" ] || p=; '
+            'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done'
+            + ('; ' + AGENT_FOLDER + agent_marks(ended) if ended else ''))
 
 
 def agent_names(names):
@@ -1048,8 +1064,9 @@ AGENT_FOLDER = (
     '[ -e "$td_p" ] || [ -h "$td_p" ] || (umask 077; mkdir "$td_p") 2>/dev/null; td_ok "$td_p" || return 1; done; '
     'chmod 700 "$td_p" 2>/dev/null && td_d=$td_p; }; '
     'case ${XDG_RUNTIME_DIR-} in /?*) td_ok "$XDG_RUNTIME_DIR" && td_mk "$XDG_RUNTIME_DIR" talpy-den agents;; esac; '
-    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .cache talpy-den agents;; esac; '
-    '[ -n "$td_d" ] || printf \'%s no-records\\n\' ' + AGENT_NOTE + '; ')
+    '[ -n "$td_d" ] || case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" .cache talpy-den agents;; esac; ')
+# (an agent's line's: when there's none, it says so first)
+AGENT_NO_RECORDS = '[ -n "$td_d" ] || printf \'%s no-records\\n\' ' + AGENT_NOTE + '; '
 
 
 def agent_token():
@@ -1057,25 +1074,33 @@ def agent_token():
     return secrets.token_hex(16)
 
 
-def agent_ending(ended, label):
-    """sh that ends the agents of the tokens ended there (in the outer sh, before the agent's line starts): each
-    one's TOKEN.end made beside its record (never through a link), then one wait for them all (AGENT_END_WAIT s at
-    most) till none runs: one whose watcher is gone it ends itself (SIGTERM, SIGKILL AGENT_KILL_AFTER s on), that very
-    process only. Then their records go. One still running then, or a sleep that fails, fails the start with a line
-    for the core, the records kept (the core keeps the tokens)."""
-    busy = shlex.quote(AGENT_MARK + f" An agent Talpy Den started on {label} before is still ending. "
-                                    "Try again in a moment.")
-    slept = shlex.quote(AGENT_MARK + f" The command sleep failed on {label} while an agent Talpy Den started there "
-                                     "before was ending. Try again in a moment.")
+def agent_marks(ended):
+    """sh that asks the watchers of the agents of the tokens ended there to end them (after AGENT_FOLDER, which
+    sets td_d): each one's record read (a plain file, never a link; its four fields pids, and start times or "-",
+    else it goes) and its TOKEN.end made beside it (never through a link; one there stays). No wait, no signal: each
+    watcher ends its own agent within a second or so. td_all: those marked, TOKEN:WPID:WSTART:APID:ASTART each."""
     return (
-        # (a record's four fields: pids, and start times or "-")
         'td_n() { case $1 in ""|0*|*[!0-9]*) return 1;; esac; }; td_v() { [ "$1" = - ] || td_n "$1"; }; td_all=; '
         '[ -z "$td_d" ] || for td_e in ' + " ".join(ended) + '; do td_f=$td_d/$td_e; '
         '[ -f "$td_f" ] && [ ! -h "$td_f" ] || continue; td_wp=; td_ws=; td_ap=; td_as=; '
         'read -r td_wp td_ws td_ap td_as <"$td_f"; '
         'if td_n "$td_wp" && td_v "$td_ws" && td_n "$td_ap" && td_v "$td_as"; then '
         '[ -h "$td_f.end" ] || [ -f "$td_f.end" ] || (set -C; umask 077; : >"$td_f.end") 2>/dev/null; '
-        'td_all="$td_all $td_e:$td_wp:$td_ws:$td_ap:$td_as"; else rm -f "$td_f" "$td_f.end"; fi; done; '
+        'td_all="$td_all $td_e:$td_wp:$td_ws:$td_ap:$td_as"; else rm -f "$td_f" "$td_f.end"; fi; done; ')
+
+
+def agent_ending(ended, label):
+    """sh that ends the agents of the tokens ended there (in the outer sh, before the agent's line starts): their
+    watchers asked first (agent_marks), then one wait for them all (AGENT_END_WAIT s at most) till none runs: one
+    whose watcher is gone it ends itself (SIGTERM, SIGKILL AGENT_KILL_AFTER s on), that very process only. Then their
+    records go. One still running then, or a sleep that fails, fails the start with a line for the core, the records
+    kept (the core keeps the tokens)."""
+    busy = shlex.quote(AGENT_MARK + f" An agent Talpy Den started on {label} before is still ending. "
+                                    "Try again in a moment.")
+    slept = shlex.quote(AGENT_MARK + f" The command sleep failed on {label} while an agent Talpy Den started there "
+                                     "before was ending. Try again in a moment.")
+    return (
+        agent_marks(ended) +
         'td_k=0; while [ -n "$td_all" ]; do td_m=; for td_x in $td_all; do '
         'td_x=${td_x#*:}; td_wp=${td_x%%:*}; td_x=${td_x#*:}; td_ws=${td_x%%:*}; td_x=${td_x#*:}; '
         'td_ap=${td_x%%:*}; td_as=${td_x#*:}; '
@@ -1147,7 +1172,8 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host"):
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to run an agent.")
     out = ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
            'for td_c in ' + " ".join(AGENT_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
-           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + (agent_ending(ended, label) if ended else ""))
+           'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS
+           + (agent_ending(ended, label) if ended else ""))
     inner = ('td_t=' + token + '; td_d=$1; td_sl=$2; td_a=$$; read -r td_w || exit 1; ' + AGENT_IDENTITY +
              'td_id "$td_a"; td_as=$td_s; td_id "$td_w"; td_ws=$td_s; '
              '( ' + drop + 'exec sh -c ' + shlex.quote(AGENT_WATCHER) + ' td-watch "$td_t" "$td_d" "$td_sl" '
@@ -2261,11 +2287,14 @@ def main(argv=None):
         elif action == "--attach-agent" and len(args) == 2:  # (an agent's sign-in in a terminal: the core's)
             sys.exit(attach(*args, forwarding=False))
         elif action == "--agent-which" and len(args) >= 2:
-            odd = [n for n in args[1:] if not AGENT_COMMAND.fullmatch(n)]
-            if odd:
-                sys.stderr.write(f"not a command name: {odd[0]!r}\n")
+            rest = args[1:]
+            cut = rest.index("--end") if "--end" in rest else len(rest)
+            names, ended = rest[:cut], rest[cut + 1:]
+            odd = [n for n in names if not AGENT_COMMAND.fullmatch(n)] + [t for t in ended if not AGENT_TOKEN.fullmatch(t)]
+            if odd or not names or len(ended) > AGENT_ENDED_MAX:
+                sys.stderr.write(f"not a command name or an agent's token: {odd[0]!r}\n" if odd else "no command, or too many tokens\n")
                 sys.exit(2)
-            out = agent_which(args[0], args[1:])
+            out = agent_which(args[0], names, ended)
         elif action == "--agent-line" and len(args) >= 2:
             rest = args[2:]
             cut = rest.index("--end") if "--end" in rest else len(rest)

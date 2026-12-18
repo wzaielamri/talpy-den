@@ -531,6 +531,43 @@ class AgentEndTests(AgentTests):
         self.assertTrue(record.exists())
         self.assertIsNone(other.poll())
 
+    def test_a_search_there_asks_their_watchers_to_end_them(self):
+        # (New Chat…'s look-up there carries the tokens: their .end made, no wait, no signal of its own; each watcher
+        # ends its agent; the next start naming them again finds nothing left and starts at once)
+        self.mode("drop")
+        os.environ["FAKE_SSH_PIDFILE"] = str(Path(self.tmp.name) / "ssh.pid")
+        holder = Path(os.environ["FAKE_SSH_PIDFILE"] + ".holder")
+        self.addCleanup(lambda: holder.exists() and running(int(holder.read_text())) and os.kill(int(holder.read_text()), signal.SIGKILL))
+        ssh, agent, token = self.stubborn()
+        ssh.send_signal(signal.SIGUSR2)
+        self.assertEqual(ssh.wait(10), 255)
+        record = self.agents / token
+        watcher = int(record.read_text().split()[0])
+        self.mode("")
+        self.installed(self.fake_home, ".local/bin", "gemini")
+        t = time.monotonic()
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", token, remote.agent_token()),
+                         {"found": {"gemini": str(self.fake_home / ".local/bin/gemini")}})
+        self.assertLess(time.monotonic() - t, 2)  # (no wait)
+        self.assertTrue((self.agents / (token + ".end")).is_file())
+        self.gone(agent, within=10)  # (it ignores SIGTERM: its watcher's SIGKILL)
+        self.gone(watcher, within=5)
+        self.assertFalse(record.exists())
+        self.installed(self.fake_home, "bin", "echoer")
+        t = time.monotonic()
+        ssh2, _ = self.started("bin/echoer", "--end", token)
+        ssh2.stdin.write(b"ping\n")
+        ssh2.stdin.flush()
+        self.assertEqual(ssh2.stdout.readline(), b"ping\n")
+        self.assertLess(time.monotonic() - t, 3)
+        ssh2.stdin.close()
+        self.assertEqual(ssh2.wait(10), 0)
+        for odd in (["$(id)"], ["A" * 32], [remote.agent_token() for _ in range(remote.AGENT_ENDED_MAX + 1)]):
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                remote.main(["--agent-which", "lab", "gemini", "--end", *odd])
+            self.assertEqual(stop.exception.code, 2)
+
     def test_several_of_before_end_together(self):
         # (one connection that went without a word takes each of its agents' lines: all of them end in one wait,
         # within the time a start allows for that, not one after another)
