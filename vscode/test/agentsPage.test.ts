@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
   agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, offeredTag, openCodeLine, orphanNote,
-  registryLine, serverLines, trustDialog,
+  openCodeNote, registryLine, serverLines, trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -116,6 +116,8 @@ test("model servers: OpenCode on the machine shown, yours first, else Talpy Den'
     { text: "Your OpenCode on this computer", path: "/home/u/.opencode/bin/opencode" }, "yours first, also while it's checked again");
   assert.deepEqual(openCodeLine({ ...none, copy: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" }, "lab", false),
     { text: "Talpy Den's copy on lab", path: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" });
+  assert.equal(openCodeNote(false), "Your model servers' chats run through OpenCode: your own where it's installed, otherwise the copy Talpy Den installs.");
+  assert.match(openCodeNote(true), / For the selected machine\.$/);
   assert.equal(orphanNote(0), "");
   assert.equal(orphanNote(1), "1 key in the desktop keyring belongs to a model server that's no longer listed.");
   assert.equal(orphanNote(3), "3 keys in the desktop keyring belong to model servers that are no longer listed.");

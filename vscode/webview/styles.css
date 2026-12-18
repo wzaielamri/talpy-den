@@ -9104,6 +9104,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .agents-icon {
   user-select: text;
 }
 
+/* (a path wraps where the line ends, not at a hyphen in a folder's name) */
+.agents-where.code {
+  word-break: break-all;
+}
+
 .agents-where {
   margin-top: 4px;
   color: var(--vscode-descriptionForeground, var(--td-muted));

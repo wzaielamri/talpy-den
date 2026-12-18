@@ -184,8 +184,8 @@ export function orphanNote(n: number): string {
 export const OPENCODE_TITLE = "OpenCode";
 // (several: there are hosts or containers to pick from, under Agents)
 export function openCodeNote(several: boolean): string {
-  return "Your model servers' chats run through OpenCode: your own where it's installed, else a copy Talpy Den installs." +
-    (several ? " Shown for the machine picked above." : "");
+  return "Your model servers' chats run through OpenCode: your own where it's installed, otherwise the copy Talpy Den installs." +
+    (several ? " For the selected machine." : "");
 }
 export const INSTALL_OPENCODE = { text: "Install OpenCode…", tip: "Asks first, then downloads OpenCode from its release on GitHub and checks it against its checksum." };
 export const INSTALLING = "Installing OpenCode…";
