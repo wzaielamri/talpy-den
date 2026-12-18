@@ -186,20 +186,23 @@ const BEFORE = OPENCODE_BEFORE.replace(/\.0$/, ""); // ("3.0")
 // (several: there are hosts or containers to pick from, under Agents)
 export function openCodeNote(several: boolean): string {
   return `Your model servers' chats run through OpenCode: your own where it's installed and version ${OPENCODE_FLOOR} or later (before ` +
-    `${BEFORE}), otherwise the copy Talpy Den installs.` + (several ? " For the selected machine." : "");
+    `${BEFORE}), otherwise the copy Talpy Den installs${several ? ", on the machine selected above" : ""}.`;
 }
 export const INSTALL_OPENCODE = { text: "Install OpenCode…", tip: "Asks first, then downloads OpenCode from its release on GitHub and checks it against its checksum." };
 export const INSTALLING = "Installing OpenCode…";
-// Which one your model servers' chats use there, and why, and its path ("" for none): your own, once a chat's start
-// there read its version and it may run them, or before any did (it's read then); else Talpy Den's copy, saying why
-// your own isn't used; neither, saying why your own can't be (o.checked's words) or that it isn't installed
+// Which one your model servers' chats use there, and why, and its path ("" for none), a sentence each: your own, once a
+// chat's start there read its version and it may run them, or before any did (it's checked then); else Talpy Den's
+// copy, saying why your own isn't used; neither, saying why your own can't be or that it isn't installed
 export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, checking: boolean): { text: string; path: string } {
   const where = host ? hostWhere(host) : "on this computer";
   const checked = o?.own ? o.checked : undefined;
-  if (o?.own && checked?.usable) return { text: `Uses your OpenCode ${checked.version} ${where}`, path: o.own };
-  if (o?.own && !checked) return { text: `Your OpenCode ${where}: its version is read when a chat starts`, path: o.own };
-  if (o?.copy) return { text: checked ? `Uses Talpy Den's copy ${where}: ${checked.why}.` : `Uses Talpy Den's copy ${where}`, path: o.copy };
-  if (checked) return { text: `No OpenCode ${where} your model servers' chats can use: ${checked.why}.`, path: o!.own };
+  if (o?.own && checked?.usable) return { text: `Uses your OpenCode ${checked.version} ${where}.`, path: o.own };
+  if (o?.own && !checked) return { text: `Your OpenCode ${where}. Its version is checked when a chat starts.`, path: o.own };
+  if (o?.copy) return { text: checked ? `Uses Talpy Den's copy ${where}: ${checked.why}.` : `Uses Talpy Den's copy ${where}.`, path: o.copy };
+  if (checked) {
+    return { text: checked.version ? `Your OpenCode ${checked.version} ${where} can't run your model servers' chats: they need ${OPENCODE_FLOOR} or ` +
+      `later, before ${BEFORE}.` : `Your OpenCode ${where} can't run your model servers' chats: it didn't report a version.`, path: o!.own };
+  }
   return { text: !o || checking ? CHECKING : `Not installed ${where}.`, path: "" };
 }
 
