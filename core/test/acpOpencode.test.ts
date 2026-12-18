@@ -327,6 +327,30 @@ test("a server's chat here: its config written in the state folder (0600, its fo
   await until(() => !holding(KEY).environ.length);
 });
 
+test("a server's key stored, cleared or removed: its agent's process retired, a new chat with it gets a process of its own", async () => {
+  const state = join(root, "state-retire");
+  const h = new AcpHost({ env: { ...process.env, HOME: root }, backendJson: async () => null, stateDir: state, log: () => undefined, servers: serversDeps() });
+  hosts.push(h);
+  const w = scenario({ recordEnv: "all", turns: [[]] });
+  const agent = serverAgentId(SERVER.id);
+  const start = async () => {
+    const r = await h.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(w)) });
+    assert.ok(r.ok, r.ok ? "" : r.message);
+    return r.key;
+  };
+  await start();
+  await start();
+  assert.equal(new Set(recordOf(w.record).pids).size, 1, "two chats on one process");
+  h.retireServer("b".repeat(64));
+  await start();
+  assert.equal(new Set(recordOf(w.record).pids).size, 1, "another server's retired: still the one process");
+  h.retireServer(SERVER.id);
+  await start();
+  assert.equal(new Set(recordOf(w.record).pids).size, 2);
+  h.dispose();
+  await until(() => !holding(KEY).environ.length);
+});
+
 // A folder you open may be a repository someone else wrote: its own OpenCode config (opencode.json, .opencode/ and its
 // plugins) would rank above Talpy Den's in OpenCode 2.5.1 and could point the server's provider elsewhere, add one of
 // its own with the key's variable, or read the environment. A server's chat runs with project config off, so OpenCode

@@ -62,7 +62,7 @@ import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
-import { consentIdOf, removeRunConfig, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
+import { consentIdOf, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
@@ -1122,16 +1122,27 @@ export class AcpHost implements Disposable {
   // once, for most). What they said of its sign-in goes with them
   private restart(machine: Machine, agent: AcpAgentId): void {
     const m = machineKey(machine);
-    for (const proc of [...this.procs.values()]) {
-      if (machineKey(proc.machine) !== m || proc.agent !== agent) continue;
-      proc.retired = true;
-      this.procs.delete(proc.key);
-      this.retired.add(proc);
-      clearTimeout(proc.idleTimer);
-      proc.idleTimer = undefined;
-      this.idleCheck(proc);
-    }
+    for (const proc of [...this.procs.values()]) if (machineKey(proc.machine) === m && proc.agent === agent) this.retire(proc);
     this.setAuth(machine, agent, UNKNOWN_AUTH);
+  }
+
+  /** A model server's agent's processes retired on every machine (its key was stored, cleared or removed, its address
+   * changed, or it was removed): each holds the key and the settings it started with, so it ends once nothing at work
+   * uses it (at once, for most; a chat shown keeps none), and the next chat with it gets a new one, which reads them as
+   * they are then */
+  retireServer(serverId: string): void {
+    const agent = serverAgentId(serverId);
+    for (const proc of [...this.procs.values()]) if (proc.agent === agent) this.retire(proc);
+  }
+
+  // A process out of procs (the next start gets a new one), ending once nothing at work uses it
+  private retire(proc: Proc): void {
+    proc.retired = true;
+    this.procs.delete(proc.key);
+    this.retired.add(proc);
+    clearTimeout(proc.idleTimer);
+    proc.idleTimer = undefined;
+    this.idleCheck(proc);
   }
 
   // Whether the agent refused a request for a sign-in on a host or in a container whose process there didn't start with

@@ -601,6 +601,8 @@ export class AgentsPage {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
+      // (its agent's processes hold its key: they end once nothing at work uses them)
+      this.p.agentsIfMade()?.retireServer(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
       return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
     }
@@ -636,6 +638,9 @@ export class AgentsPage {
       if (moved) await this.writeServers((items) => items.map((item) => (itemId(item) === id ? { name: was.name, url: was.url } : item))).catch(() => undefined);
       throw e;
     }
+    // (a key stored or cleared, or the address changed: its agent's processes, which hold the key and address they
+    // started with, end once nothing at work uses them, and a new chat starts one with them as they are now)
+    if (ask.key !== null || moved) this.p.agentsIfMade()?.retireServer(was.id);
     if (ask.key === "" || (moved && key)) {
       // (its old key: taken out, by Remove Key, or once it's kept at the new address)
       try {
@@ -680,6 +685,7 @@ export class AgentsPage {
       } catch (e) {
         return `${e instanceof Error ? e.message : String(e)} Keys of servers no longer listed are still in the keyring.`;
       }
+      this.p.agentsIfMade()?.retireServer(id);
     }
     return "";
   }
