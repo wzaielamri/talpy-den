@@ -185,7 +185,7 @@ export function needsSignIn(form: NewChatForm, s: NewChatState): boolean {
 
 // A newer form (other agents found meanwhile): what's picked stays, unless it can't be picked and the form names an
 // entry that can start (no Claude account: the first agent found); one not installed there, with its ways in, stays
-// (found meanwhile: it starts there)
+// (found meanwhile: it starts there, in its machine's newest folder where none was picked)
 export function followForm(form: NewChatForm, s: NewChatState, was?: NewChatForm): NewChatState {
   // (Claude's accounts told again, another list: the one picked stays picked where it is now)
   const before = was && was.accounts !== form.accounts ? was.accounts[s.account] : undefined;
@@ -195,7 +195,11 @@ export function followForm(form: NewChatForm, s: NewChatState, was?: NewChatForm
   }
   const now = form.agents[s.agent];
   const to = form.agent !== undefined ? form.agents[form.agent] : undefined;
-  return to && startable(to) && !(now && (s.agent > 0 ? pickable(now) : startable(now))) ? withAgent(form, s, form.agent!) : s;
+  const next = to && startable(to) && !(now && (s.agent > 0 ? pickable(now) : startable(now))) ? withAgent(form, s, form.agent!) : s;
+  // (no folder picked, where its machine's folders weren't known: one not installed there has none; found there now,
+  // or run with npx, its newest)
+  const a = accountOf(form, next);
+  return next.folder.kind === "none" && a.folders.length ? { ...next, folder: defaultFolder(a) } : next;
 }
 
 // The ways in of what's picked, where it isn't installed (an agent on its machine, Claude on its account, Claude with

@@ -254,7 +254,7 @@ const missing: NewChatAgent[] = [
   claudeAgent(),
   { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: true, signIn: false, why: "", account: agentHere },
   { agent: "acp:gemini", name: "Gemini CLI", icon: ICON, machine: "", ready: false, signIn: false, why: "Not installed on this computer",
-    account: { ...agentHere, blocked: GEMINI_SETUP.text, setup: GEMINI_SETUP } },
+    account: { ...agentHere, folders: [], home: null, other: "type", homeDir: "", blocked: GEMINI_SETUP.text, setup: GEMINI_SETUP } }, // (as the core sends it: no folders)
   { agent: "acp:goose", name: "goose", icon: null, machine: "lab", ready: false, signIn: false, why: "lab didn't answer", account: { ...agentLab, blocked: "lab didn't answer" } },
 ];
 
@@ -285,6 +285,23 @@ test("a missing agent with its ways in: picked from Not installed, its ways show
   shown.told({ type: "dialog", dialog: { kind: "newChat", id: 7, form: f } });
   shown.newChatSetup(shown.newChat!, ask!);
   assert.deepEqual(posted, [{ type: "dialogSetup", id: 7, setup: { agent: 2, account: -1, act: "runner" } }]);
+});
+
+// Picked while it isn't installed, it has no folder (the core sends none); found there, or allowed to run with npx, its
+// newer form has the machine's folders: the newest is picked, and Start can go
+test("a missing agent found, or run with npx, while it's picked: its newest folder is picked and Start can go", () => {
+  const g = withAgent(form({ agents: missing }), initialState(form({ agents: missing })), 2);
+  assert.deepEqual(g.folder, { kind: "none" }, "nothing to pick a folder in yet");
+  const found = form({ agents: missing.map((e, i) => (i === 2 ? { ...e, ready: true, why: "", command: "/usr/bin/gemini", account: agentHere } : e)) });
+  const npx = form({ agents: missing.map((e, i) => (i === 2 ? { ...e, ready: true, why: "", command: "npx -y @google/gemini-cli@0.73.0 --acp", account: agentHere } : e)) });
+  for (const now of [found, npx]) {
+    const s = followForm(now, g, form({ agents: missing }));
+    assert.deepEqual([s.agent, s.folder, folderLabel(agentHere, s)?.text, startProblem(now, s)], [2, { kind: "listed", index: 0 }, "~/app", ""]);
+  }
+  const bare = form({ agents: missing.map((e, i) => (i === 2 ? { ...e, ready: true, why: "", account: { ...agentHere, folders: [] } } : e)) });
+  assert.deepEqual(followForm(bare, g).folder, { kind: "none" }, "no folder known there either: still none");
+  const picked = { ...g, folder: { kind: "home" as const } };
+  assert.deepEqual(followForm(found, picked).folder, { kind: "home" }, "one picked: it stays");
 });
 
 test("Claude where claude isn't installed: with no account, its own entry's ways; on an account, that account's", () => {

@@ -1754,6 +1754,7 @@ test("New chat: a missing agent picked offers Install…, Run with npx and Check
   assert.deepEqual([e.account?.folders, e.account?.home], [[], null], "not installed there: no folders sent");
   assert.equal(here.consent().allowed("gemini", registryAgent("gemini")!.version, "npx", []), true, "the yes the Agents page keeps");
   assert.deepEqual([forms[1].agents[1].ready, forms[1].agents[1].account?.setup, forms[1].agents[1].command], [true, undefined, "npx -y @google/gemini-cli@0.73.0 --acp"]);
+  assert.ok(forms[1].agents[1].account!.folders.length > 0, "allowed: its folders, the newest of which the page picks");
   assert.deepEqual(acp.started.map((s) => [s.agent, s.launch.kind]), [["acp:gemini", "npx"]]);
   assert.deepEqual([app.terminals.runs, app.errors, app.fake.recorded.messages], [[], [], []]);
 });
@@ -1791,6 +1792,8 @@ test("New chat: Install… opens a terminal with the maker's command; no npx, no
   assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ npm install -g @google\/gemini-cli; \}\)$/);
   assert.deepEqual(app.fake.recorded.external, [registryAgent("cursor")!.website]);
   assert.equal(entryOf(found!, "acp:gemini", ""), entryOf(first!, "acp:gemini", ""), "in its place: the dialog keeps it picked");
+  assert.deepEqual([first!.agents[entryOf(first!, "acp:gemini", "")].account!.folders, found!.agents[entryOf(found!, "acp:gemini", "")].account!.folders.length > 0],
+    [[], true], "found: its folders, the newest of which the page picks");
   assert.deepEqual(acp.started.map((s) => [s.agent, s.launch.kind, s.launch.argv[0]]), [["acp:gemini", "own", path.join(here.home, ".local", "bin", "gemini")]]);
   assert.equal(here.consent().allowed("gemini", registryAgent("gemini")!.version, "npx", []), false);
 });
@@ -1824,6 +1827,31 @@ test("New chat: claude not installed here and no account: Claude's entry offers 
   assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}\)$/);
   assert.deepEqual(app.refreshed, [""], "this computer's check");
   assert.match(checked?.setup?.looked ?? "", /^Not found: Talpy Den looked for claude on PATH, in ~\/\.local\/bin/);
+});
+
+// The same with the other agents' code not loaded: the dialog with Claude alone, its ways in all the same (never
+// NO_ACCOUNT's "run claude once" where there's no claude to run)
+test("New chat with no account, no claude and the agents' code not loaded: Claude Code isn't installed, with Install… and Check Again", async () => {
+  const app = setup({ client: "app", groups: [], cli: false });
+  app.actions.agentChatsCode = () => {
+    throw new Error("Cannot find module './agents/newChat'");
+  };
+  let claude: NewChatForm["agents"][number] | undefined;
+  let checked: NewChatForm["agents"][number] | undefined;
+  app.fake.answer.newChat = async (form, later) => {
+    claude = form.agents[0];
+    later!.setup!({ agent: 0, account: -1, act: "install" });
+    await until(() => app.terminals.runs.length === 1);
+    later!.setup!({ agent: 0, account: -1, act: "check" });
+    await until(() => !!later!.last.agents[0].setup?.looked);
+    checked = later!.last.agents[0];
+    return undefined;
+  };
+  await app.actions.newChat();
+  const text = "Claude Code isn't installed on this computer.";
+  assert.deepEqual([app.errors, app.fake.recorded.newChats.length, claude?.why, claude?.setup], [[AGENTS_FAILED], 1, text, { text, install: "command" }]);
+  assert.deepEqual(app.terminals.runs.map((r) => [r.key, r.opts?.agent]), [["agent-install||claude-code", "Claude Code"]]);
+  assert.match(checked?.setup?.looked ?? "", /^Not found: Talpy Den looked for claude on PATH/);
 });
 
 test("New chat: claude not installed where an account is: the account says so with Install…, Start still held back; installed: as it was", async () => {
@@ -1882,7 +1910,7 @@ test("VS Code's New chat: claude not installed where the account is: Install… 
   assert.equal(vscode.terminals.runs.length, 1);
 });
 
-test("VS Code's New chat: an agent offered and none can start: Claude's first pick ends with Set Up Another Agent…, which lists them with their ways in", async () => {
+test("VS Code's New chat: an agent offered and none can start: Claude's first pick ends with Set up another agent…, set apart, which lists them with their ways in", async () => {
   const vscode = setup({ groups: [withFolders()] });
   vscode.fake.values.set("agents", { "*": false, gemini: true, goose: true });
   agentsOf(vscode.actions);
@@ -1891,18 +1919,27 @@ test("VS Code's New chat: an agent offered and none can start: Claude's first pi
   const asking = vscode.actions.newChat();
   const agents = await pickList(vscode.fake, 0);
   const claudes = vscode.fake.recorded.picks[0].items;
-  assert.deepEqual([claudes[0].label, claudes.at(-1)?.label, claudes.at(-1)?.description], ["$(sparkle) Start with a task…", "Set Up Another Agent…", "Gemini CLI and goose"],
-                   "Claude's own items as they were, then the one item");
+  assert.deepEqual([claudes[0].label, claudes.at(-2), claudes.at(-1)?.label, claudes.at(-1)?.description],
+                   ["$(sparkle) Start with a task…", { label: "", separator: true }, "$(code) Set up another agent…", "Gemini CLI and goose"],
+                   "Claude's own items as they were, then the one item, apart, in their case");
   assert.deepEqual(described(agents), [["Gemini CLI", ""], ["goose", ""]]);
   agents.accept(labelled(agents, "Gemini CLI"));
   const where = await pickList(vscode.fake, 1);
   assert.deepEqual(described(where).slice(2).map(([l]) => l), ["$(terminal) Install…", "$(play) Run with npx", "$(refresh) Check Again"]);
+  assert.deepEqual(where.activeItems.map((i) => i.label), ["$(terminal) Install…"], "it opens on its first way in, not the line saying why");
   where.hide();
   await asking;
   assert.deepEqual([vscode.terminals.runs.length, vscode.errors], [0, []]);
+  // claude not installed where the account is: Claude Code's Install… and Check Again, then the item in their Title Case
+  const bare = setup({ groups: [withFolders()], cli: false });
+  bare.fake.values.set("agents", { "*": false, gemini: true });
+  agentsOf(bare.actions);
+  bareHere(bare.actions, false);
+  await bare.actions.newChat();
+  assert.deepEqual(bare.fake.recorded.picks[0].items.map((i) => i.label), ["$(terminal) Install…", "$(refresh) Check Again", "", "$(code) Set Up Another Agent…"]);
 });
 
-test("VS Code's New chat: no Set Up Another Agent… where an agent can start (the Agent step has them) or none is offered", async () => {
+test("VS Code's New chat: no Set up another agent… where an agent can start (the Agent step has them) or none is offered", async () => {
   const one = setup({ groups: [withFolders()] });
   one.fake.values.set("agents", { "*": false, gemini: true, goose: true });
   agentsOf(one.actions);
@@ -1914,13 +1951,13 @@ test("VS Code's New chat: no Set Up Another Agent… where an agent can start (t
   assert.deepEqual(described(agents), [["Claude", ""], ["Gemini CLI", ""], ["Not installed", ""], ["goose", ""]]);
   agents.accept(labelled(agents, "Claude"));
   await asking;
-  assert.ok(!one.fake.recorded.picks[0].items.some((i) => i.label === "Set Up Another Agent…"));
+  assert.ok(!one.fake.recorded.picks[0].items.some((i) => i.label.includes("another agent")));
 
   const none = setup({ groups: [withFolders()] });
   none.fake.values.set("agents", { "*": false });
   agentsOf(none.actions);
   await none.actions.newChat();
-  assert.ok(!none.fake.recorded.picks[0].items.some((i) => i.label === "Set Up Another Agent…"));
+  assert.ok(!none.fake.recorded.picks[0].items.some((i) => i.label.includes("another agent") || i.separator && !i.label));
   assert.equal(none.fake.recorded.quickPicks.length, 0);
 });
 
@@ -2021,6 +2058,7 @@ test("VS Code's New chat: a missing agent under Not installed; picked, each mach
   await until(() => !!labelled(where, "$(sparkle) Start with a Task…"));
   assert.deepEqual([described(where).slice(0, 2), vscode.fake.recorded.quickPicks.length],
     [[["$(sparkle) Start with a Task…", "say what it should do: it starts right away"], ["This computer", ""]], 2], "the same list, its folders now");
+  assert.deepEqual(where.activeItems.map((i) => i.label), ["$(sparkle) Start with a Task…"], "its ways in gone: the first that does something");
   where.hide();
   await asking;
   assert.deepEqual([acp.started.length, vscode.terminals.runs.length], [0, 0]);

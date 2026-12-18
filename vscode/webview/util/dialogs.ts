@@ -25,6 +25,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   "circle-slash": "deny",
   "clear-all": "clearAll",
   clock: "clock",
+  code: "code", // (another coding agent: its plain icon, as the dashboard and Settings → Agents show one)
   "collapse-all": "collapseAll",
   "comment-discussion": "chat",
   "device-desktop": "desktop", // (This computer: the dashboard's own icon for it, icons.mjs computer)

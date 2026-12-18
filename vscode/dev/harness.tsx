@@ -321,7 +321,7 @@ if (params.get("dialog") === "1")
   }, 300);
 
 // ?dialog=setup: VS Code's New Chat… where an agent is offered and none can start (core agents/newChat.ts first), as
-// the dialog layer draws a pick list: Claude's first pick, Set Up Another Agent… last (&step=2: the agents it lists;
+// the dialog layer draws a pick list: Claude's first pick, Set up another agent… last, apart (&step=2: the agents it lists;
 // &step=3: one's ways in on this computer). The words are the core's, as its tests pin them; it stays open when the
 // window loses the focus, for pictures of a window that isn't shown
 if (params.get("dialog") === "setup")
@@ -341,10 +341,13 @@ if (params.get("dialog") === "setup")
         { label: "$(folder-opened) Choose folder…" },
         { label: "In a terminal", separator: true },
         { label: "$(folder) ~/projects/webapp" },
-        { label: "Set Up Another Agent…", description: "Gemini CLI, Codex and 2 more" },
+        { label: "", separator: true },
+        { label: "$(code) Set up another agent…", description: "Gemini CLI, Codex and 2 more" },
       ];
     const placeHolder = step === "2" ? "Set up which agent?" : step === "3" ? "New chat with Gemini CLI in…" : "New chat on work · Max in…";
-    send({ type: "dialog", dialog: { kind: "pick", id: 1, many: false, live: false, version: 1, placeHolder, matchOnDescription: true, ignoreFocusOut: true, items } });
+    // (the ways in open on Install…, the line saying why passed over, as the core sets its list's cursor)
+    send({ type: "dialog", dialog: { kind: "pick", id: 1, many: false, live: false, version: 1, placeHolder, matchOnDescription: true, ignoreFocusOut: true,
+      ...(step === "3" ? { active: [2] } : {}), items } });
   }, 300);
 
 // ?dialog=find: Find a Chat's list as the core gives it (actions' findChat) for "parser": a machine's

@@ -7,7 +7,8 @@
 // those two up front), where it opens (Talpy Chat, Terminal, Claude Code: only those the account offers; another
 // agent's: Talpy Chat), and the model, effort and mode it starts with, for this chat alone (Claude's). Start, or its ▾:
 // a task with no window, now, after the usage limit resets or later (Claude's). An agent that asks you to sign in
-// there: why, and its Sign In…. The core sent every choice and the words about what happens where; util/newChat.ts
+// there: why, and its Sign In…; one not installed there (or Claude where claude isn't): its ways in, and no folder
+// until it can start. The core sent every choice and the words about what happens where; util/newChat.ts
 // keeps what's picked, and the answer goes back once (DialogLayer: Shown).
 // Keys: the layer hands it every key while it shows (none reaches the page): Enter in the task starts (Shift+Enter: a
 // new line), Escape cancels (a menu open: closes it), Tab goes round task → folder → open in → the chips → Start →
@@ -334,44 +335,49 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         {claudeless && a.setup ? <div class="nc-control"><SetupWays setup={a.setup} onAct={setUp} /></div> : null}
 
         <div class="nc-fields" style={claudeless ? { display: "none" } : undefined}>
-          <span class="nc-label" id={id("folder-label")}>{WORDS.folder}</span>
-          <div class="nc-control">
-            {typing ? (
-              <span class="nc-wrap nc-typed-row">
-                <input ref={typedBox} class={"nc-typed" + (typedWrong ? " problem" : "")} type="text" value={st.typed} placeholder={WORDS.typedHint}
-                  spellcheck={false} autocomplete="off" aria-labelledby={id("folder-label")} aria-invalid={typedWrong}
-                  onInput={(e) => {
-                    const text = (e.currentTarget as HTMLInputElement).value;
-                    set({ typed: text, folder: { kind: "typed", text } });
-                  }} />
-                {a.folders.length || a.home ? (
-                  <button type="button" class="nc-icon-button" title={WORDS.folder} aria-label={WORDS.folder} {...menuButton("folder")}>
-                    <Icon name={I.unfolded} class="turned" />
-                  </button>
-                ) : null}
-                {menuFor("folder", WORDS.folder)}
-              </span>
-            ) : none ? (
-              <span class="nc-wrap nc-none">
-                {a.other === "choose" ? (
-                  <button type="button" class="nc-pick nc-prominent" onClick={chooseFolder}><Icon name={I.chooseFolder} />{WORDS.chooseFolder}</button>
+          {/* (not installed there, its ways shown: no folder to pick until it can start) */}
+          {a.setup ? null : (
+            <>
+              <span class="nc-label" id={id("folder-label")}>{WORDS.folder}</span>
+              <div class="nc-control">
+                {typing ? (
+                  <span class="nc-wrap nc-typed-row">
+                    <input ref={typedBox} class={"nc-typed" + (typedWrong ? " problem" : "")} type="text" value={st.typed} placeholder={WORDS.typedHint}
+                      spellcheck={false} autocomplete="off" aria-labelledby={id("folder-label")} aria-invalid={typedWrong}
+                      onInput={(e) => {
+                        const text = (e.currentTarget as HTMLInputElement).value;
+                        set({ typed: text, folder: { kind: "typed", text } });
+                      }} />
+                    {a.folders.length || a.home ? (
+                      <button type="button" class="nc-icon-button" title={WORDS.folder} aria-label={WORDS.folder} {...menuButton("folder")}>
+                        <Icon name={I.unfolded} class="turned" />
+                      </button>
+                    ) : null}
+                    {menuFor("folder", WORDS.folder)}
+                  </span>
+                ) : none ? (
+                  <span class="nc-wrap nc-none">
+                    {a.other === "choose" ? (
+                      <button type="button" class="nc-pick nc-prominent" onClick={chooseFolder}><Icon name={I.chooseFolder} />{WORDS.chooseFolder}</button>
+                    ) : (
+                      <button type="button" class="nc-pick nc-prominent" onClick={typeFolder}><Icon name={I.edit} />{WORDS.typeFolder}</button>
+                    )}
+                    {a.home ? <button type="button" class="nc-pick" onClick={() => set({ folder: { kind: "home" } })}><Icon name={I.home} />{WORDS.home}</button> : null}
+                  </span>
                 ) : (
-                  <button type="button" class="nc-pick nc-prominent" onClick={typeFolder}><Icon name={I.edit} />{WORDS.typeFolder}</button>
+                  <span class="nc-wrap nc-grow">
+                    <button type="button" class="nc-pick nc-select" aria-labelledby={`${id("folder-label")} ${id("folder-value")}`} {...menuButton("folder")}>
+                      <Icon name={shownFolder?.home ? I.home : I.folder} />
+                      <span class="nc-text" id={id("folder-value")} title={folderPicked(a, st)?.path || undefined}>{shownFolder?.text ?? ""}</span>
+                      <Icon name={I.unfolded} class="turned nc-chevron" />
+                    </button>
+                    {menuFor("folder", WORDS.folder)}
+                  </span>
                 )}
-                {a.home ? <button type="button" class="nc-pick" onClick={() => set({ folder: { kind: "home" } })}><Icon name={I.home} />{WORDS.home}</button> : null}
-              </span>
-            ) : (
-              <span class="nc-wrap nc-grow">
-                <button type="button" class="nc-pick nc-select" aria-labelledby={`${id("folder-label")} ${id("folder-value")}`} {...menuButton("folder")}>
-                  <Icon name={shownFolder?.home ? I.home : I.folder} />
-                  <span class="nc-text" id={id("folder-value")} title={folderPicked(a, st)?.path || undefined}>{shownFolder?.text ?? ""}</span>
-                  <Icon name={I.unfolded} class="turned nc-chevron" />
-                </button>
-                {menuFor("folder", WORDS.folder)}
-              </span>
-            )}
-            {typedWrong ? <div class="nc-note problem">{WORDS.typedProblem}</div> : null}
-          </div>
+                {typedWrong ? <div class="nc-note problem">{WORDS.typedProblem}</div> : null}
+              </div>
+            </>
+          )}
 
           <span class="nc-label" id={id("place-label")}>{WORDS.openIn}</span>
           <div class="nc-control">

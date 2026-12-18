@@ -316,38 +316,3 @@ test("another agent: the Agent menu (one found nowhere greyed, why), its machine
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
 });
-
-// An agent not installed here: listed under Not installed (it can be picked); picked, it says so in plain words (not
-// as a problem) with its ways in, Start held back; each way asks the core (dialogSetup), and the window's focus back
-// asks a Check Again of its own; npx not found there: no Run with npx; no command confirmed: Install Page; Claude
-// where claude isn't installed: Install… and Check Again, never npx
-test("a missing agent: its ways in, in plain words; each asks the core; the focus back checks again", skip, async () => {
-  await load("agents=1");
-  await page.locator('[data-menu="agent"]').click();
-  assert.deepEqual([await page.locator(".nc-menu-heading").allTextContents(), await page.locator(".nc-menu-row", { hasText: "Codex" }).getAttribute("class")],
-    [["Not installed"], "nc-menu-row"]);
-  await page.locator(".nc-menu-row", { hasText: "Codex" }).click();
-  const ways = () => page.locator(".nc-ways .nc-pick").allTextContents();
-  assert.deepEqual([await ways(), await page.locator(".nc-note.problem").count(), await page.locator(".nc-start").isDisabled()], [["Install…", "Run with npx", "Check Again"], 0, true]);
-  assert.deepEqual(await page.locator(".nc-control .nc-hint").allTextContents(),
-    ["Codex isn't installed on this computer.", "Starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."]);
-  for (const way of ["Install…", "Run with npx", "Check Again"]) await page.locator(".nc-ways .nc-pick", { hasText: way }).click();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  const asked = async () => (await seen()).posts.filter((m) => m.type === "dialogSetup").map((m) => (m as unknown as { setup: unknown }).setup);
-  assert.deepEqual(await asked(), [{ agent: 6, account: -1, act: "install" }, { agent: 6, account: -1, act: "runner" }, { agent: 6, account: -1, act: "check" },
-    { agent: 6, account: -1, act: "check", auto: true }]);
-  await load("agents=1&agent=6&npx=0&looked=1");
-  assert.deepEqual([await ways(), await page.locator(".nc-control .nc-hint").nth(1).textContent()],
-    [["Install…", "Check Again"], "Not found: Talpy Den looked for codex-acp on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, ~/.opencode/bin, ~/.volta/bin and the Node folders of fnm and nvm."]);
-  await load("agents=1&agent=7");
-  assert.deepEqual(await ways(), ["Install Page", "Check Again"]);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await load("agents=1");
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  assert.deepEqual(await asked(), [], "Claude here, installed: nothing checked as the focus comes back");
-  await load("claude=0&cli=0");
-  assert.deepEqual([await ways(), await page.locator(".nc-control .nc-hint").first().textContent(), await page.locator(".nc-why").count()],
-    [["Install…", "Check Again"], "Claude Code isn't installed on this computer.", 0]);
-  await page.locator(".nc-ways .nc-pick", { hasText: "Install…" }).click();
-  assert.deepEqual(await asked(), [{ agent: 0, account: -1, act: "install" }]);
-});

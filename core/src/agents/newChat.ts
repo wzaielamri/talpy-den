@@ -79,9 +79,10 @@ export interface ClaudeWays {
 
 // The other agents' code (acp/offers.ts), loaded as New Chat… first looks for them
 let offers: typeof import("./acp/offers") | undefined;
-// VS Code's New Chat… where an agent is offered and none can start: one last item in Claude's first pick, which lists
-// those agents with their ways in (run)
-export interface SetUpOther { label: string; description: string; run(): Promise<void> }
+// VS Code's New Chat… where an agent is offered and none can start: one last item in Claude's first pick (its label in
+// that list's own case: Set up another agent…, or Set Up Another Agent… among Title Case actions), which lists those
+// agents with their ways in (run); description: a few of them by name
+export interface SetUpOther { description: string; run(): Promise<void> }
 // Claude with no account, where claude isn't installed on this computer: its row's words, and its ways in (pick)
 export interface ClaudeMissing { text: string; pick(): Promise<void> }
 
@@ -163,7 +164,7 @@ export class AgentChats {
     try {
       await search.heard("", this.p.lookMs());
       if (this.p.disposed()) return null;
-      // (none can start: Claude's steps, as they were; with an agent offered, Set Up Another Agent… after them)
+      // (none can start: Claude's steps, as they were; with an agent offered, Set up another agent… after them)
       if (claude && !search.offers().some((o) => !!o.launch)) return this.setUpOther(search) ?? "claude";
       if (!claude && !noClaude && search.nothingToPick) return this.nothing(search);
       const picked = await this.pickAgent(search, claude, noClaude);
@@ -192,14 +193,14 @@ export class AgentChats {
     }
   }
 
-  // Set Up Another Agent…: the agents offered that aren't installed (a few named), listed with their ways in when it's
+  // Set up another agent…: the agents offered that aren't installed (a few named), listed with their ways in when it's
   // picked (a search of its own: what this one found is kept); none: undefined
   private setUpOther(search: AgentSearch): SetUpOther | undefined {
     const names = [...new Set(search.offers().filter((o) => !!o.setup).map((o) => o.name))];
     if (!names.length) return undefined;
     const few = names.length <= 3 ? names : [...names.slice(0, 2), `${names.length - 2} more`];
     const description = few.length > 1 ? `${few.slice(0, -1).join(", ")} and ${few.at(-1)}` : few[0];
-    return { label: "Set Up Another Agent…", description, run: () => this.others() };
+    return { description, run: () => this.others() };
   }
 
   private async others(): Promise<void> {
@@ -297,7 +298,7 @@ export class AgentChats {
     const pick = await this.livePick(search, {
       title: task ? `“${task.length > 60 ? task.slice(0, 59) + "…" : task}” with ${name}` : undefined,
       placeHolder: task ? "Start it in…" : `New chat with ${name} in…`,
-    }, items, same, over, (i) => !!i.go && !inPlace(i));
+    }, items, same, over, (i) => !!i.go && !inPlace(i), { leave: (i) => !i.go, aim: (i) => !!i.go }); // (on a row that does something)
     if (pick === "over") return this.whyNot(search, agent);
     const o = pick?.offer;
     if (pick?.go === "task") {

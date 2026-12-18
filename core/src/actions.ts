@@ -73,8 +73,8 @@ import {
   talpyPlace,
 } from "./shared/model";
 import {
-  AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, setupAskOf, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer,
-  type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer, type NewChatSetup, type NewChatSetupAsk,
+  AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, NO_CLAUDE, setupAskOf, TALPY_CHAT_ONLY, typedTask, type NewChatAccount,
+  type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer, type NewChatSetup, type NewChatSetupAsk,
 } from "./shared/newChat";
 import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
@@ -112,6 +112,12 @@ const CLAUDE_LOOKED = "it isn't on PATH, in ~/.local/bin, npm's or nvm's folders
 function claudeLooked(host?: string): string {
   return `Not found${host ? ` ${hostWhere(host)}` : ""}: Talpy Den looked for claude on PATH, in ~/.local/bin, npm's and nvm's folders, ` +
     "on the login shell's PATH and in VS Code's Claude Code extension.";
+}
+
+// Set up another agent… at the end of one of New Chat…'s picks: a plain separator, then the item, its label in that
+// list's own case, the agents' icon; mark: what tells it apart when it's picked
+function setUpOtherItems(other: SetUpOther, label: string, mark: { other: true } | { act: "other" }): (PickItem & { other?: true; act?: "other" })[] {
+  return [{ label: "", separator: true }, { label: `$(code) ${label}`, description: other.description, ...mark }];
 }
 
 // Whether two of Claude's accounts are one (its id on its machine)
@@ -1373,7 +1379,8 @@ export class Actions {
     if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
     const agent = plan || here !== undefined ? null : groupAgent(groupId);
     if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
-    // (other: Set Up Another Agent…, the last item of Claude's first pick, where an agent is offered and none can start)
+    // (other: Set up another agent…, the last item of Claude's first pick, set apart, where an agent is offered and none
+    // can start)
     let other: SetUpOther | undefined;
     if (groupId === undefined && !plan && task === undefined && !first && here === undefined) {
       const was = this.dash.state();
@@ -1386,7 +1393,7 @@ export class Actions {
       if (went === null) return;
       if (went !== "claude") other = went;
     }
-    const otherItem = () => (other ? [{ label: other.label, description: other.description, other: true as const }] : []);
+    const otherItem = () => (other ? setUpOtherItems(other, "Set up another agent…", { other: true as const }) : []);
     const state = this.dash.state();
     const groups = claudeGroups(allGroups(state.status, state.hosts)); // (another agent's chats: not an account to start one on)
     let group = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
@@ -1451,13 +1458,14 @@ export class Actions {
   // New Chat…'s pick where Claude Code's claude isn't found on a machine (host: an SSH host or a container; none: this
   // computer) and there's no Claude Code panel here: its ways in, as the app's dialog has them: Install… (its maker's
   // installer, in a terminal there) or Check Again (that machine's check, as the dashboard runs it): found, then() goes
-  // on (Claude's steps again); still not, it says where it looked. other: Set Up Another Agent…, its last item
+  // on (Claude's steps again); still not, it says where it looked. other: Set Up Another Agent…, its last item (Title
+  // Case, as its other actions)
   private async claudeMissing(host: string | undefined, then: () => Promise<void>, other?: SetUpOther): Promise<void> {
     const text = `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`;
     const pick = await this.host.pick<PickItem & { act?: "install" | "check" | "other" }>([
       { label: "$(terminal) Install…", description: "opens a terminal with its maker's install command: it runs when you press Enter", act: "install" },
       { label: "$(refresh) Check Again", act: "check" },
-      ...(other ? [{ label: other.label, description: other.description, act: "other" as const }] : []),
+      ...(other ? setUpOtherItems(other, "Set Up Another Agent…", { act: "other" as const }) : []),
     ], { title: text, placeHolder: "Install it, or check again once it's installed" });
     if (pick?.act === "other") return other!.run();
     if (pick?.act === "install") {
@@ -1591,7 +1599,8 @@ export class Actions {
     const fromGroup = plan ? null : groupAgent(groupId);
     const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog offers Claude alone)
     if (fromGroup && !agents) return; // (an agent's +: that agent's why alone, said)
-    if (!groups.length && (plan || !agents)) return this.fail(NO_ACCOUNT); // (nothing it could start: 1.32.0's why)
+    // (nothing it could start: 1.32.0's why; claude not installed here, its ways in, in the dialog with Claude alone)
+    if (!groups.length && (plan || !agents) && cliInstalled(state.status)) return this.fail(NO_ACCOUNT);
     const search = agents?.search(fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined); // (started now: while Claude's offers are read)
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     // (claude not installed where an account is, or on this computer with none: its ways in)
@@ -1620,12 +1629,18 @@ export class Actions {
       made = await this.dialogAccounts(plan, given, first, checks);
       base = { ...base, accounts: made.accounts, account: at(made.groups) };
       if (others) others.rebase(base, made.groups.length > 0, ways());
-      else alone?.tell({ ...base, agents: [claudeAgent()] });
+      else alone?.tell({ ...base, agents: [claudeAlone()] });
     });
+    // (Claude in the dialog with it alone: with no account, where claude isn't installed here, its ways in; found, why
+    // it can't start yet)
+    const claudeAlone = (): NewChatAgent => {
+      const setup = made.groups.length ? undefined : this.claudeless(checks);
+      return made.groups.length ? claudeAgent() : claudeAgent(setup?.text ?? NO_CLAUDE, setup);
+    };
     const ways = (): ClaudeWays => ({ setup: this.claudeless(checks), act: (ask) => void act(ask) });
     others = agents && search && (await agents.dialog(search, groups.length > 0, base, fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined, ways()));
     if (search && !others) return search.stop(); // (nothing can start: said)
-    if (!others) alone = new ClaudeForms({ ...base, agents: [claudeAgent()] }, (ask) => void act(ask));
+    if (!others) alone = new ClaudeForms({ ...base, agents: [claudeAlone()] }, (ask) => void act(ask));
     const form: NewChatForm = (others ?? alone)!.last;
     let raw: unknown;
     try {

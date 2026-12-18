@@ -193,7 +193,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
       {r.description ? <div class="setting-item-description">{r.description}</div> : null}
       <div class={"agents-where" + (r.found || r.command ? " code" : "")} title={lines.where}>{withEscapes(lines.where)}</div>
       {lines.note ? <div class="setting-item-description">{lines.note}</div> : null}
-      {lines.signIn ? <div class="setting-item-description agents-sign-in">{lines.signIn}</div> : null}
+      {lines.signIn ? <div class="setting-item-description">{lines.signIn}</div> : null}
       <div class="setting-item-actions">
         {agentButtons(r, p.host, p.busy).map((b) => (
           <button key={b.id} type="button" class="btn secondary setting-item-action" disabled={!b.enabled || (p.fileBroken && WRITES.includes(b.id))} title={b.tip}

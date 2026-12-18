@@ -63,7 +63,9 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   const icon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNOCAxbDIgNWg1bC00IDMgMiA2LTUtNC01IDQgMi02LTQtM2g1eiIvPjwvc3ZnPg==";
   const missing = (name: string, setup: Omit<NewChatSetup, "text">): NewChatAccount => {
     const text = `${name} isn't installed on this computer.`;
-    return { ...agentHere, blocked: text, setup: { text, ...setup, ...(params.get("looked") === "1" ? { looked: LOOKED } : {}) } };
+    // (as the core sends one not installed there: no folders, as it can't start there yet)
+    return { ...agentHere, folders: [], home: null, other: "type", homeDir: "", blocked: text,
+             setup: { text, ...setup, ...(params.get("looked") === "1" ? { looked: LOOKED } : {}) } };
   };
   const codexRun = params.get("npx") === "0" ? {} : { runner: "npx" as const, runNote: "Starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." };
   const claudeEntry = claude ? claudeAgent() : noCli ? claudeAgent(claudeSetup.text, claudeSetup) : claudeAgent(NO_CLAUDE);
@@ -106,5 +108,5 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
 const LOOKED = "Not found: Talpy Den looked for codex-acp on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, ~/.opencode/bin, ~/.volta/bin " +
   "and the Node folders of fnm and nvm.";
 
-// The folder Choose a folder… picks (the app's folder dialog's, made up)
+// The folder Choose a Folder… picks (the app's folder dialog's, made up)
 export const CHOSEN_FOLDER = "/home/alice/projects/new-thing";
