@@ -150,6 +150,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly pages = new Map<DialogTarget, { page: Page; closing: Disposable }>();
   private readonly here: Dialogs; // (the window you look at, else the dashboard, brought up)
   private readonly quiet: Dialogs; // (the dashboard, not brought up)
+  private readonly shownInWindow = new Map<string, (() => void)[]>(); // (a chat's notices shown in a window, by key: each one's close)
   private readonly notifications: Notices;
   private readonly agentsWaiting = new Map<string, object>(); // (another agent's waiting notification open on the desktop, by key: its latest)
   private readonly focusChanged = new Emitter<boolean>();
@@ -336,7 +337,17 @@ export class AppHost implements HostServices, Disposable {
     const inWindow = this.focusedPage() ? this.here : this.shell.focused ? this.quiet : undefined;
     if (inWindow) {
       this.notifications.close(n.key);
-      return picked(await inWindow.message(n.level, n.text, options, ...items));
+      let close: (() => void) | undefined;
+      try {
+        return picked(await inWindow.closable(n.level, n.text, options, items, (c) => {
+          close = c;
+          this.shownInWindow.set(n.key, [...(this.shownInWindow.get(n.key) ?? []), c]);
+        }));
+      } finally {
+        const left = (this.shownInWindow.get(n.key) ?? []).filter((c) => c !== close);
+        if (left.length) this.shownInWindow.set(n.key, left);
+        else this.shownInWindow.delete(n.key);
+      }
     }
     // (Talpy Den's own Reply…, as the request marks it: never an action told by its title)
     const instead = n.reply && Number.isInteger(n.reply.instead) && n.reply.instead >= 0 && n.reply.instead < n.actions.length ? n.reply.instead : -1;
@@ -356,11 +367,13 @@ export class AppHost implements HostServices, Disposable {
     return index === null ? null : { action: index };
   }
 
-  // The desktop's notification of key closed, if it's open (its chat no longer waits)
+  // The notification of key closed, the desktop's and those in a window, if they're open (its chat no longer waits)
   withdraw(key: string): void {
     if (this.disposed) return;
     this.agentsWaiting.delete(key);
     this.notifications.close(key);
+    for (const close of this.shownInWindow.get(key) ?? []) close();
+    this.shownInWindow.delete(key);
   }
 
   pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {

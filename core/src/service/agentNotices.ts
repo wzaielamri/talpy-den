@@ -2,7 +2,7 @@
 // Running, the last VS Code window closed with an agent at work): the core's agents' host stays while one works
 // (core.ts keepAgents), and this tells of it as a window's notifier would (notify.ts), through the desktop's
 // notification server (platform/linux/notifications.ts), in the same words: a chat that asks for your permission
-// (the agent's own choices as buttons: allowed once, denied once, always allowed; answered through the agents' host;
+// (the agent's own choices as buttons, in its order; answered through the agents' host;
 // withdrawn once it no longer waits), one that finished, failed or was stopped. A chat that waits as it starts is taken
 // over from the window that told of it: told again here, once, where its buttons answer (the window's own is gone with
 // it: a toast with VS Code's window; the app's notification, closed as the app quits, AppHost). Only TAKEOVER_MS on,
@@ -204,10 +204,10 @@ export class AgentNotices implements Disposable {
   private show(n: Notice): boolean {
     const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
     const p = n.kind === "waiting" ? n.session.permission : null;
-    const first = (kind: string) => p?.options?.find((o) => o.kind === kind);
-    // (a form, a link: only a window can show them; sessionOf's "question")
+    // (a form, a link: only a window can show them; sessionOf's "question". Its choices in its order, as its row and a
+    // window's notice have them, but a No takes no note here: no window to type it in)
     const choices = p?.answer === "acp" && p.request && !questionsOf(p).length && n.session.reason !== "question"
-      ? [first("allow_once"), first("reject_once"), askHead(p).cut ? undefined : first("allow_always")].filter((o) => o !== undefined)
+      ? (p.options ?? []).filter((o) => !(o.kind === "allow_always" && askHead(p).cut))
       : [];
     const key = n.key;
     if (n.kind !== "waiting") {
@@ -217,7 +217,7 @@ export class AgentNotices implements Disposable {
       this.heldSounds.delete(key);
     } else if (this.held) return (this.held.set(key, n), false);
     else this.waiting.add(key);
-    const once = first("allow_once")?.label;
+    const once = p?.options?.find((o) => o.kind === "allow_once")?.label;
     const actions = choices.map((o) => (o.kind === "allow_always" ? alwaysTitle(o.label, once) : o.label));
     void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions, expireMs: TOAST_MS[level], key, icon: this.icon(n) })
       .then((answer) => {

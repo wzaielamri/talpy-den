@@ -971,7 +971,7 @@ test("the notification's own Open is marked, never an option called Open", async
     ));
     assert.ok(await waitFor(() => fake.notices.length === 3));
     assert.deepEqual(fake.notices.map((n) => [n.actions, n.open]), [
-      [["Open", "Deny", "Open"], 2],
+      [["Open", "Deny…", "Open"], 2],
       [["Open", "Draft", "Other…", "Open"], 3],
       [["Reply…", "Open"], 1],
     ]);

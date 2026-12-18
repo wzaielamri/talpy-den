@@ -9,31 +9,36 @@ import { askHead } from "../../transitions";
 import type { AcpHost } from "./host";
 
 // What an agent's ask asks of the window's notifier: the agents' host once a window used an agent; its chat opened;
-// an answer that didn't go said (told); your own words to a question, and a form's answers one after the other
+// an answer that didn't go said (told); your own words to a question, and a form's answers one after the other; a No
+// with your note (asked for, optional), as its chat's Reject… sends it
 export interface AgentAskPorts {
   agents(): AcpHost | undefined;
   openChat(chat: ChatRef): void;
   told(chat: ChatRef, answer: { ok: boolean; message: string }): void;
   ownWords(s: Session, q: Question): Promise<Answers | null>;
   pickAnswers(s: Session, questions: Question[], form: boolean): Promise<Answers | null>;
+  noWithNote(chat: ChatRef, s: Session, p: PermissionAsk, option: { id: string; label: string }): Promise<void>;
 }
 
-// Another coding agent's ask (answer "acp"): its own choices as buttons, by its names for them: its first to allow it
-// once, its first to deny it once and its first to always allow it (none for a command the notification can't show
-// whole: askHead), then Open; a form's questions as agentQuestions asks them. A click answers that ask (by its id)
-// through the agents' host; one answered meanwhile (in its chat, another window) is said to be
+// Another coding agent's ask (answer "acp"): its own choices as buttons, as its row and its chat show them: in its
+// order, by its names, a No (a reject kind) with "…" as it asks for your note (noWithNote), an always-allow one with
+// " (always)" where its name doesn't say so (none for a command the notification can't show whole: askHead), then
+// Open; a form's questions as agentQuestions asks them. A click answers that ask (by its id) through the agents' host;
+// one answered meanwhile (in its chat, another window) is said to be
 export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
   if (questionsOf(p).length) return agentQuestions(o, text, show, chat, s, p);
-  const first = (kind: string) => p.options?.find((x) => x.kind === kind);
-  const choices = [first("allow_once"), first("reject_once"), askHead(p).cut ? undefined : first("allow_always")]
-    .filter((x) => x !== undefined);
-  const once = first("allow_once")?.label;
-  const items: { title: string; option: string | null; open?: true }[] = [
-    ...choices.map((x) => ({ title: x.kind === "allow_always" ? alwaysTitle(x.label, once) : x.label, option: x.id })), { title: "Open", option: null, open: true },
+  const cut = askHead(p).cut;
+  const choices = (p.options ?? []).filter((x) => !(cut && x.kind === "allow_always"));
+  const once = p.options?.find((x) => x.kind === "allow_once")?.label;
+  const items: { title: string; option: string | null; no?: true; label?: string; open?: true }[] = [
+    ...choices.map((x) => x.kind.startsWith("reject") ? { title: `${x.label}…`, option: x.id, no: true as const, label: x.label }
+      : { title: x.kind === "allow_always" ? alwaysTitle(x.label, once) : x.label, option: x.id }),
+    { title: "Open", option: null, open: true },
   ];
-  void show(text, ...items).then((item) => {
+  void show(text, ...items).then(async (item) => {
     if (!item) return;
     if (item.option === null) o.openChat(chat);
+    else if (item.no) await o.noWithNote(chat, s, p, { id: item.option, label: item.label ?? item.title });
     else o.told(chat, answerAgent(o, p, item.option));
   });
 }

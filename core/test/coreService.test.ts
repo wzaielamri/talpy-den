@@ -571,7 +571,7 @@ test("a window comes while the core tells of an agent's chat that waits: that wi
   assert.deepEqual([handed, closed], [[undefined, [key]], [key]]);
   const told = () => w2.fake.recorded.messages.filter((m) => m.text.startsWith("PROMPT-WORDS asks for a permission"));
   assert.ok(await until(() => told().length === 1), "the window tells it");
-  assert.deepEqual(told()[0].actions.slice(0, 2), ["Allow", "Deny"]);
+  assert.deepEqual(told()[0].actions.slice(0, 2), ["Allow", "Deny…"]);
   await windowOn(c.socket);
   assert.deepEqual(handed.at(-1), undefined, "once");
   await agents.cancel(r.key);

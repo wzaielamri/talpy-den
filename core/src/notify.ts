@@ -28,7 +28,7 @@ import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
 import { agentNameOf } from "./shared/model";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
-import { answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
+import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
 
 export function chatRef(s: Session, host?: string): ChatRef {
@@ -468,6 +468,7 @@ export class Notifier implements Disposable {
         agentAsk({
           agents: () => this.agents?.(), openChat: (c) => this.openChat(c), told: (c, answer) => this.told(c, answer),
           ownWords: (session, q) => this.ownWords(session, q), pickAnswers: (session, qs, form) => this.pickAnswers(session, qs, form),
+          noWithNote: (c, session, ask, option) => this.noWithNote(c, session, ask, option),
         }, text, show, chat, n.session, p);
         continue;
       }
@@ -575,6 +576,18 @@ export class Notifier implements Disposable {
     void this.host.message("warning", noLinks(`Talpy Den: couldn't send your message to ${chat.name}: ${answer.message}`), { open: 0 }, "Open").then((choice) => {
       if (choice === "Open") this.panes?.draft(chat, text);
     });
+  }
+
+  // Another agent's No from its notification (Reject…): your note asked for (optional; the box closed: nothing
+  // answered), then its choice, and the note as your next message, as its chat's Reject… sends them (no Talpy Chat
+  // here: the choice through the agents' host alone)
+  private async noWithNote(chat: ChatRef, s: Session, p: PermissionAsk, option: { id: string; label: string }): Promise<void> {
+    const note = await this.host.input({ title: `${option.label} ${s.name}`, prompt: `What should ${whoOf(s)} do instead? (optional)`, ignoreFocusOut: true });
+    if (note === undefined) return;
+    const answers = { [ACP_OPTION]: [option.id] };
+    if (this.panes) return this.told(chat, await this.panes.answer(chat, "pick", shownAsk(p), note.trim(), answers));
+    const host = this.agents?.();
+    this.told(chat, host && p.request ? host.answer(p.request, option.id) : { ok: false, message: "This chat isn't open any more." });
   }
 
   // A question answered in your own words (null: you closed the box); an agent's form's: its default in the box

@@ -200,6 +200,38 @@ test("a focused page gets the toast; no focused window, the desktop with key, ic
   }
 });
 
+// A waiting chat's notice shown in a window (the one you look at, or the dashboard while a window of the app has the
+// focus) is withdrawn with the desktop's once its chat no longer waits: answered in its chat, its row or elsewhere, its
+// buttons gone with it. Another chat's stays
+test("withdrawn: a waiting chat's notice in a window closes too, the desktop's of its key closed; another chat's stays", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    const ask = (key: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks — rm -rf build/`,
+                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null, agent: true });
+    shell.focus(shell.chat);
+    const first = ask("gemini/a");
+    const other = ask("gemini/b");
+    shell.focus("no page");
+    const quiet = ask("gemini/a");
+    await turns();
+    const [a, b] = shell.chat.dialogs("message");
+    const onDashboard = shell.dashboard.last("message");
+    host.withdraw("gemini/a");
+    const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
+    assert.deepEqual(await within(first), null, "answered as dismissed");
+    assert.deepEqual(await within(quiet), null);
+    assert.ok(shell.chat.posts.some((m) => m.type === "dialogClose" && m.id === a.id), "the window told to close it");
+    assert.ok(shell.dashboard.posts.some((m) => m.type === "dialogClose" && m.id === onDashboard.id));
+    assert.ok(!shell.chat.posts.some((m) => m.type === "dialogClose" && m.id === b.id), "another chat's stays");
+    assert.deepEqual(notices.closed.filter((k) => k === "gemini/a").length, 3, "the desktop's closed as each showed, and as it's withdrawn");
+    shell.chat.say({ type: "dialogAnswer", id: b.id, index: 0 });
+    assert.deepEqual(await other, { action: 0 });
+    host.withdraw("gemini/b"); // (answered already: nothing left to close)
+  } finally {
+    dispose();
+  }
+});
+
 // Another agent's chat's waiting notification still open on the desktop as the app quits: closed then, by a close that
 // outlives the app (its buttons would answer nothing; the core tells of that chat itself from then on,
 // service/agentNotices.ts). Claude's chat's, and an agent's one answered or withdrawn, are left as they are

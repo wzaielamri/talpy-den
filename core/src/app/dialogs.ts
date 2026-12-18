@@ -87,14 +87,28 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
     return false;
   }
 
-  async message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {
+  message<A extends string | { title: string }>(level: MessageLevel, text: string, options?: MessageOptions, ...actions: A[]): Promise<A | undefined> {
+    return this.messageOf(level, text, options, actions);
+  }
+
+  /** A message that closes, answered as dismissed, once the close it's given as it shows (shown) is called: a chat's
+   * notice in a window, withdrawn when its chat no longer waits */
+  closable<A extends string | { title: string }>(level: MessageLevel, text: string, options: MessageOptions | undefined, actions: A[],
+                                                 shown: (close: () => void) => void): Promise<A | undefined> {
+    return this.messageOf(level, text, options, actions, shown);
+  }
+
+  private async messageOf<A extends string | { title: string }>(level: MessageLevel, text: string, options: MessageOptions | undefined, actions: A[],
+                                                                shown?: (close: () => void) => void): Promise<A | undefined> {
     const modal = options?.modal === true;
     const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
     // (a modal one's close affordance, VS Code's MessageItem.isCloseAffordance: its button in Cancel's place, and
     // dismissed, Escape say, that's the answer, as VS Code gives it)
     const close = modal ? actions.findIndex((a) => typeof a === "object" && (a as { isCloseAffordance?: unknown }).isCloseAffordance === true) : -1;
-    const index = await this.ask<unknown>(modal, (id) => ({ kind: "message", id, level, text, ...defined({ detail: options?.detail }), modal, actions: titles,
-      ...(close >= 0 ? { close } : {}) }),
+    const index = await this.ask<unknown>(modal, (id) => {
+      shown?.(() => this.open.get(id)?.());
+      return { kind: "message", id, level, text, ...defined({ detail: options?.detail }), modal, actions: titles, ...(close >= 0 ? { close } : {}) };
+    },
       (m, done) => {
         if (m.type === "dialogAnswer") done(m.index);
       });

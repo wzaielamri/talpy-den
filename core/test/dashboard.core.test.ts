@@ -1167,11 +1167,23 @@ test("an agent's chat that begins to wait: it needs you, once; one notification 
     const told = fake.recorded.messages.filter((m) => m.level === "warning");
     assert.equal(told.length, 1);
     assert.equal(told[0].text, "api asks for a permission — npm test · /work/api");
-    assert.deepEqual(told[0].actions, ["Allow", "Reject", "Always allow", "Open"], "its first allow once, deny once and always allow, by its names");
+    assert.deepEqual(told[0].actions, ["Always allow", "Never…", "Allow", "Reject…", "Open"], "its choices as its row has them: its order, its names, a No asks for a note");
     assert.deepEqual(agents.answered, [["ask-1", "once", undefined]], "Allow: the agent's option, through its host");
     agents.fire({ type: "changed", chatKey: chat.key });
     await settle();
     assert.equal(fake.recorded.messages.filter((m) => m.level === "warning").length, 1, "the same ask: told once");
+
+    // (a No: your note asked for first; the box closed, nothing answered)
+    const asked: string[] = [];
+    fake.answer.message = () => "Reject…";
+    fake.answer.input = (o) => (asked.push(`${o?.title} | ${o?.prompt}`), asked.length === 1 ? undefined : "Use make");
+    for (const id of ["ask-2", "ask-3"]) {
+      chat.asks = [{ ...agentAsk(chat.key), id }];
+      agents.fire({ type: "ask", ask: chat.asks[0] });
+      await settle();
+    }
+    assert.deepEqual(asked, ["Reject api | What should Gemini CLI do instead? (optional)", "Reject api | What should Gemini CLI do instead? (optional)"]);
+    assert.deepEqual(agents.answered.slice(1), [["ask-3", "no", undefined]], "the first box closed: not answered");
   } finally {
     dash.dispose();
     notifier.dispose();
