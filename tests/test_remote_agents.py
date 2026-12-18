@@ -533,7 +533,8 @@ class AgentEndTests(AgentTests):
 
     def test_a_search_there_asks_their_watchers_to_end_them(self):
         # (New Chat…'s look-up there carries the tokens: their .end made, no wait, no signal of its own; each watcher
-        # ends its agent; the next start naming them again finds nothing left and starts at once)
+        # ends its agent; one with no record there said gone; the next look-up says it of that agent's; the next
+        # start naming them again finds nothing left and starts at once)
         self.mode("drop")
         os.environ["FAKE_SSH_PIDFILE"] = str(Path(self.tmp.name) / "ssh.pid")
         holder = Path(os.environ["FAKE_SSH_PIDFILE"] + ".holder")
@@ -546,13 +547,16 @@ class AgentEndTests(AgentTests):
         self.mode("")
         self.installed(self.fake_home, ".local/bin", "gemini")
         t = time.monotonic()
-        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", token, remote.agent_token()),
-                         {"found": {"gemini": str(self.fake_home / ".local/bin/gemini")}})
+        never = remote.agent_token()  # (a line that never reached there: no record)
+        found = {"gemini": str(self.fake_home / ".local/bin/gemini")}
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", token, never), {"found": found, "gone": [never]})
         self.assertLess(time.monotonic() - t, 2)  # (no wait)
         self.assertTrue((self.agents / (token + ".end")).is_file())
         self.gone(agent, within=10)  # (it ignores SIGTERM: its watcher's SIGKILL)
         self.gone(watcher, within=5)
         self.assertFalse(record.exists())
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", token), {"found": found, "gone": [token]})
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini"), {"found": found})
         self.installed(self.fake_home, "bin", "echoer")
         t = time.monotonic()
         ssh2, _ = self.started("bin/echoer", "--end", token)
@@ -567,6 +571,26 @@ class AgentEndTests(AgentTests):
                     contextlib.redirect_stdout(io.StringIO()):
                 remote.main(["--agent-which", "lab", "gemini", "--end", *odd])
             self.assertEqual(stop.exception.code, 2)
+
+    def test_a_search_there_says_gone_only_what_a_folder_only_yours_shows_gone(self):
+        # (no folder there that's yours alone: nothing said gone, the core keeps them all; one: only a token with
+        # nothing at all at its record's name)
+        elsewhere = Path(self.tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (self.fake_home / ".cache").symlink_to(elsewhere)
+        tokens = [remote.agent_token() for _ in range(4)]
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], [])
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        (self.fake_home / ".cache").unlink()
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], tokens)
+        (self.agents / tokens[1]).symlink_to(elsewhere / "nothing")
+        (self.agents / tokens[2]).mkdir()
+        (self.agents / tokens[3]).write_text(f"{2 ** 22 + 1} 1 {2 ** 22 + 2} 1\n")
+        self.assertEqual(self.run_main("--agent-which", "lab", "gemini", "--end", *tokens)["gone"], tokens[:1])
+        (self.agents / tokens[2]).rmdir()
+        for name in [tokens[1], tokens[3], tokens[3] + ".end"]:
+            (self.agents / name).unlink()
+        self.assertEqual(list(self.agents.iterdir()), [])
 
     def test_several_of_before_end_together(self):
         # (one connection that went without a word takes each of its agents' lines: all of them end in one wait,

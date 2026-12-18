@@ -964,7 +964,10 @@ def agent_which(ident, names, ended=()):
     it isn't found. Then the same sh asks the watchers of the agents of
     the tokens ended (the core's lines of before there whose end it
     didn't see) to end them (agent_marks: no wait; the next start there
-    names them again, and ends what still runs)."""
+    names them again, and ends what still runs). With ended, "gone" too:
+    those of them whose record isn't in a folder there that's yours alone
+    (their agent ended, or never started: the core forgets them, as a
+    start that named them would)."""
     command = which_script(names, ended)
     p = place(ident)
     try:
@@ -975,22 +978,24 @@ def agent_which(ident, names, ended=()):
     except OSError as exc:
         message = cant_run(p, exc)
         return {"ok": False, "error": message, "message": message}
-    found, answered = dict.fromkeys(names), False
+    found, answered, gone = dict.fromkeys(names), False, []
     for line in r.stdout.splitlines():
         mark, _, rest = line.partition(" ")
         name, _, path = rest.partition(" ")
         if mark == AGENT_MARK and name in found:
             found[name], answered = (path if path.startswith("/") else None), True
+        elif mark == AGENT_NOTE and name == "gone" and path in ended and path not in gone:
+            gone.append(path)
     if not answered:
         message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
         return {"ok": False, "error": message, "message": message}
-    return {"found": found}
+    return dict({"found": found}, **({"gone": gone} if ended else {}))
 
 
 def which_script(names, ended=()):
     """agent_which's sh: names looked up, then the watchers of ended asked to
-    end their agents. A token that isn't one, or more than AGENT_ENDED_MAX:
-    ValueError."""
+    end their agents, those whose record isn't there said (agent_marks). A
+    token that isn't one, or more than AGENT_ENDED_MAX: ValueError."""
     ended = list(dict.fromkeys(ended))
     if any(not AGENT_TOKEN.fullmatch(t) for t in ended) or len(ended) > AGENT_ENDED_MAX:
         raise ValueError("not an agent's token")
@@ -999,7 +1004,7 @@ def which_script(names, ended=()):
             'case "$p" in */fnm_multishells/*/bin/"$n") p="$HOME"/' + FNM_DEFAULT + '/"$n";; esac; '
             '[ -f "$p" ] && [ -x "$p" ] || p=; '
             'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done'
-            + ('; ' + AGENT_FOLDER + agent_marks(ended) if ended else ''))
+            + ('; ' + AGENT_FOLDER + agent_marks(ended, say_gone=True) if ended else ''))
 
 
 def agent_names(names):
@@ -1074,14 +1079,19 @@ def agent_token():
     return secrets.token_hex(16)
 
 
-def agent_marks(ended):
+def agent_marks(ended, say_gone=False):
     """sh that asks the watchers of the agents of the tokens ended there to end them (after AGENT_FOLDER, which
     sets td_d): each one's record read (a plain file, never a link; its four fields pids, and start times or "-",
     else it goes) and its TOKEN.end made beside it (never through a link; one there stays). No wait, no signal: each
-    watcher ends its own agent within a second or so. td_all: those marked, TOKEN:WPID:WSTART:APID:ASTART each."""
+    watcher ends its own agent within a second or so. td_all: those marked, TOKEN:WPID:WSTART:APID:ASTART each.
+    say_gone (a search's): each one with nothing at all at its record's name in that folder (one that's yours
+    alone, checked: none, none said) said, AGENT_NOTE gone TOKEN: its agent ended there, or never started (its
+    watcher removes the record once it ended; a line that never reached there made none)."""
+    gone = ('if [ ! -e "$td_f" ] && [ ! -h "$td_f" ]; then printf \'%s gone %s\\n\' ' + AGENT_NOTE
+            + ' "$td_e"; continue; fi; ') if say_gone else ''
     return (
         'td_n() { case $1 in ""|0*|*[!0-9]*) return 1;; esac; }; td_v() { [ "$1" = - ] || td_n "$1"; }; td_all=; '
-        '[ -z "$td_d" ] || for td_e in ' + " ".join(ended) + '; do td_f=$td_d/$td_e; '
+        '[ -z "$td_d" ] || for td_e in ' + " ".join(ended) + '; do td_f=$td_d/$td_e; ' + gone +
         '[ -f "$td_f" ] && [ ! -h "$td_f" ] || continue; td_wp=; td_ws=; td_ap=; td_as=; '
         'read -r td_wp td_ws td_ap td_as <"$td_f"; '
         'if td_n "$td_wp" && td_v "$td_ws" && td_n "$td_ap" && td_v "$td_as"; then '
