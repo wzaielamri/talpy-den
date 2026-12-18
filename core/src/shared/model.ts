@@ -1891,16 +1891,21 @@ export const NOT_RUNNING_WHERE = { tag: "Talpy Chat", title: `Open in Talpy Chat
 
 // The chats Talpy Chat has open on host (an SSH host or a container; none: this computer) that no row of groups (its
 // machine's accounts) lists, each with the account that lists it: the one whose Recent or ★ Starred chats have it,
-// else the one of its profile (none: an account not shown, it isn't listed)
+// else the one of its profile (none: an account not shown, it isn't listed). A chat is known by its chatIdKey, and
+// looked for in the groups of its own kind (Claude's accounts, or its agent's): a claude-acp chat, which has the id of
+// the Claude chat it is, is never that Claude chat, nor the other way round
 function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Group[], host: string | undefined): { o: OpenChat; g: Group; line: RecentChat | undefined }[] {
   const out: { o: OpenChat; g: Group; line: RecentChat | undefined }[] = [];
-  const lineIn = (g: Group, id: string) => (g.recent ?? []).find((c) => c.sessionId === id) ?? (g.starred ?? []).find((c) => c.sessionId === id);
+  const lineIn = (g: Group, key: string) => [...(g.recent ?? []), ...(g.starred ?? [])].find((c) => chatIdKey(c.profileDir, c.sessionId) === key);
   for (const o of open ?? []) {
-    if ((o.host || "") !== (host || "") || out.some((x) => x.o.chatId === o.chatId)) continue;
-    const id = o.chatId;
-    if (groups.some((g) => (g.sessions ?? []).some((s) => s.chatId === id || s.sessionId === id || s.movedFrom?.id === id))) continue;
-    const g = groups.find((x) => !!lineIn(x, id)) ?? groups.find((x) => x.chatProfile === o.profileDir || (x.profileKeys ?? []).includes(o.profileDir));
-    if (g) out.push({ o, g, line: lineIn(g, id) });
+    const key = chatIdKey(o.profileDir, o.chatId);
+    if ((o.host || "") !== (host || "") || out.some((x) => chatIdKey(x.o.profileDir, x.o.chatId) === key)) continue;
+    const agent = isAcp(o.profileDir as AgentId);
+    const mine = groups.filter((g) => (agent ? g.agent === o.profileDir : !isAcp(g.agent)));
+    const same = (s: Session, id: string | null | undefined) => !!id && chatIdKey(s.profileDir, id) === key;
+    if (mine.some((g) => (g.sessions ?? []).some((s) => same(s, s.chatId) || same(s, s.sessionId) || same(s, s.movedFrom?.id)))) continue;
+    const g = mine.find((x) => !!lineIn(x, key)) ?? mine.find((x) => x.chatProfile === o.profileDir || (x.profileKeys ?? []).includes(o.profileDir));
+    if (g) out.push({ o, g, line: lineIn(g, key) });
   }
   return out;
 }
@@ -1920,19 +1925,19 @@ export function openRows(open: readonly OpenChat[] | undefined, groups: readonly
   }));
 }
 
-// The ids of host's chats Talpy Chat has open that a row of their own lists (openRows), to leave out of Recent chats
-// and ★ Starred chats: each chat listed once
+// The chats of host's that Talpy Chat has open and a row of their own lists (openRows), by their chatIdKey, to leave
+// out of Recent chats and ★ Starred chats: each chat listed once
 export function openListed(open: readonly OpenChat[] | undefined, groups: readonly Group[], host: string | undefined): Set<string> {
-  return new Set(openUnlisted(open, groups, host).map((x) => x.o.chatId));
+  return new Set(openUnlisted(open, groups, host).map((x) => chatIdKey(x.o.profileDir, x.o.chatId)));
 }
 
 // An account's Recent chats, what a bigger check listed of them (more) and its ★ Starred chats, without the ones listed
-// above (openListed); its count one less for each it had. gone: how many of its Recent lines (its own and more's) it
-// left out, what a bigger check is asked for more by
+// above (openListed, by chatIdKey); its count one less for each it had. gone: how many of its Recent lines (its own and
+// more's) it left out, what a bigger check is asked for more by
 export function withoutListed(group: Pick<Group, "recent" | "recentCount" | "starred">, more: RecentMore | null | undefined, listed: ReadonlySet<string>):
     { group: Pick<Group, "recent" | "recentCount" | "starred">; more: RecentMore | null | undefined; gone: number } {
   if (!listed.size) return { group, more, gone: 0 };
-  const keep = (c: RecentChat) => !listed.has(c.sessionId);
+  const keep = (c: RecentChat) => !listed.has(chatIdKey(c.profileDir, c.sessionId));
   const recent = group.recent ?? [];
   const extra = more ? more.recent.filter((c) => !recent.some((r) => r.sessionId === c.sessionId)) : [];
   const gone = [...recent, ...extra].filter((c) => !keep(c)).length;

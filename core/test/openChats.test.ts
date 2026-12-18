@@ -82,6 +82,28 @@ test("a chat Talpy Chat has open that Claude doesn't run is a row of its account
   assert.equal(withoutListed(work, more, new Set()).group, work, "nothing open: as it was");
 });
 
+// A claude-acp chat has the id of the Claude chat it is, and Claude's Recent chats list that id too: each open one is
+// its own kind's row, by its profile and id, in its own group (Claude's accounts, or its agent's), never the other's
+test("a claude-acp chat open in Talpy Chat is its agent's row, never the Claude chat of its id; and the other way round", () => {
+  const claude = account("work", { recent: [line("twin"), line("other")] });
+  const acpLine = (id: string): RecentChat => line(id, { key: `acp||acp:claude-acp|${id}/recent`, profileDir: "acp:claude-acp", profile: "" });
+  const agent = { ...account("acp:claude-acp"), agent: "acp:claude-acp", chatProfile: "acp:claude-acp", profileKeys: ["acp:claude-acp"], recent: [acpLine("twin")] } as Group;
+  const groups = [claude, agent];
+  const acpOpen = opened("twin", { key: "acp||acp:claude-acp|twin/open", profileDir: "acp:claude-acp" });
+  assert.deepEqual(openRows([acpOpen], groups, claude, undefined), [], "not the Claude chat's row");
+  assert.deepEqual(openRows([acpOpen], groups, agent, undefined).map((s) => [s.chatId, s.profileDir, s.key]), [["twin", "acp:claude-acp", "acp||acp:claude-acp|twin/recent"]]);
+  const listed = openListed([acpOpen], groups, undefined);
+  assert.deepEqual(withoutListed(claude, null, listed).group.recent.map((c) => c.sessionId), ["twin", "other"], "Claude's line stays");
+  assert.deepEqual(withoutListed(agent, null, listed).group.recent.map((c) => c.sessionId), [], "the agent's goes: its row lists it");
+  // (the Claude chat open: Claude's row, though its twin runs)
+  const running = { ...agent, sessions: [row("twin", { profileDir: "acp:claude-acp", key: "acp||acp:claude-acp|twin" })], recent: [] } as Group;
+  const claudeOpen = opened("twin");
+  assert.deepEqual(openRows([claudeOpen], [claude, running], claude, undefined).map((s) => [s.chatId, s.profileDir]), [["twin", ".claude-work"]]);
+  assert.deepEqual(openRows([claudeOpen], [claude, running], running, undefined), []);
+  // (both open: one row each)
+  assert.equal(openRows([acpOpen, claudeOpen], groups, claude, undefined).length + openRows([acpOpen, claudeOpen], groups, agent, undefined).length, 2);
+});
+
 test("a Not running row says so, can be hidden and deleted, and reopens where its Recent line would", () => {
   const work = account("work", { recent: [line("old")] });
   const state = { ...demoState(NOW), status: { ...demoState(NOW).status!, groups: [work] }, hosts: [] } as ViewState;
