@@ -17,9 +17,10 @@
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { NewChatPlace, NewChatWhen } from "../../../core/src/shared/newChat";
+import { isAcp } from "../../../core/src/agents";
 import { CODICONS } from "../util/dialogs";
 import type { NewChatOpen, Shown } from "../util/dialogState";
-import { I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
+import { AGENT_ICON, I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
   accountOf, agentChoices, agentOf, answerFor, chipText, folderLabel, folderPicked, followForm, initialState, laterChoices, machineChoices, menuStep, needsSignIn,
   type NewChatState, placeHint, placeShown, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
@@ -27,9 +28,11 @@ import {
 
 type MenuId = "agent" | "account" | "folder" | "model" | "effort" | "mode" | "later";
 // A menu's row: heading, the line over it (the account menu's machines); checked: the one picked; problem: why it
-// can't be picked now (shown in its place); picture: an agent's icon (null: none, its place kept)
+// can't be picked now (shown in its place); picture: an agent's icon (null: none, its place kept; agent: another
+// agent's, which has the generic one then)
 interface MenuRow {
-  key: string; label: string; detail?: string; icon?: IconName; picture?: string | null; checked?: boolean; problem?: string; heading?: string; pick: () => void;
+  key: string; label: string; detail?: string; icon?: IconName; picture?: string | null; agent?: boolean; checked?: boolean; problem?: string; heading?: string;
+  pick: () => void;
 }
 
 const TICK = CODICONS.check;
@@ -120,7 +123,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     switch (which) {
       case "agent":
         return choices.map((c) => ({
-          key: c.choice, label: c.name, picture: c.icon, detail: c.why || undefined, problem: c.problem || undefined, checked: c.checked,
+          key: c.choice, label: c.name, picture: c.icon, agent: isAcp(c.agent), detail: c.why || undefined, problem: c.problem || undefined, checked: c.checked,
           pick: () => setSt((x) => withAgent(form, x, c.index)),
         }));
       case "account": {
@@ -281,7 +284,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
           {choices.length > 1 && !form.fixed ? (
             <span class="nc-wrap">
               <button type="button" class="nc-account nc-ghost" title={WORDS.agent} aria-label={`${WORDS.agent}: ${agent?.name ?? choices[0].name}`} {...menuButton("agent")}>
-                {agent ? <AgentIcon src={agent.icon} /> : null}
+                {agent ? <AgentIcon src={agent.icon} agent /> : null}
                 <span class="nc-text">{agent?.name ?? choices[0].name}</span>
                 <Icon name={I.unfolded} class="turned nc-chevron" />
               </button>
@@ -408,10 +411,12 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
 }
 
 // An agent's icon, plain (its own drawing in one colour: light on a dark theme, styles.css), only ever an image of a
-// data: URL of an SVG; none (or not one): nothing, or (slot) its place kept, so a menu's names line up
-function AgentIcon({ src, class: cls, slot }: { src: string | null; class?: string; slot?: boolean }) {
+// data: URL of an SVG; another agent (agent) with none, the generic one (AGENT_ICON); Claude's (none): nothing, or
+// (slot) its place kept, so a menu's names line up
+function AgentIcon({ src, class: cls, slot, agent }: { src: string | null; class?: string; slot?: boolean; agent?: boolean }) {
   if (src?.startsWith("data:image/svg+xml;base64,"))
     return <img class={"icon nc-agent-icon" + (cls ? " " + cls : "")} src={src} width={16} height={16} alt="" aria-hidden="true" />;
+  if (agent) return <Icon name={AGENT_ICON} class={"nc-agent-icon" + (cls ? " " + cls : "")} />;
   return slot ? <span class={"icon" + (cls ? " " + cls : "")} aria-hidden="true" /> : null;
 }
 
@@ -451,7 +456,7 @@ function Menu({ id, label, rows, active, onPick, onHover, up }: {
         class={"nc-menu-row" + (i === active ? " active" : "") + (r.problem ? " disabled" : "")}
         onMouseMove={() => i !== active && !r.problem && onHover(i)} onClick={() => onPick(r)}>
         <span class="nc-menu-tick">{r.checked ? <Icon name={TICK} /> : null}</span>
-        {r.icon ? <Icon name={r.icon} class="nc-menu-icon" /> : r.picture !== undefined ? <AgentIcon src={r.picture} class="nc-menu-icon" slot /> : null}
+        {r.icon ? <Icon name={r.icon} class="nc-menu-icon" /> : r.picture !== undefined ? <AgentIcon src={r.picture} class="nc-menu-icon" slot agent={r.agent} /> : null}
         <span class="nc-menu-lines">
           <span class="nc-menu-label">{r.label}</span>
           {r.detail ? <span class="nc-menu-detail">{r.detail}</span> : null}

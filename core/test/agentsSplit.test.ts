@@ -45,6 +45,33 @@ test("two files: the agents' code loaded at its first use, never at the first fi
   assert.equal(entry.serverRowName({ id: "s1", name: "Work models" }), "Work models (OpenCode)");
 });
 
+// (the fixture's agents' code: test/support/split/both/agent/, as well as the core's)
+test("the agents' code that require()s a module of the first file's gets every name of it, not only those it imports", async () => {
+  const { buildSplit, isAgentCode } = await split();
+  const outdir = path.join(temp, "both");
+  const isAgent = (file: string) => isAgentCode(file) || file.split(path.sep).join("/").includes("/test/support/split/both/agent/");
+  await buildSplit(await esbuild(), SERVICE, { entry: "test/support/split/both/entry.ts", outdir, name: "both", isAgent });
+  const entry = require(path.join(outdir, "both.js")) as typeof import("./support/split/both/entry");
+  assert.equal(entry.first(), 1);
+  assert.deepEqual(entry.lazy(), [1, 2]);
+});
+
+// A core still running as a newer install puts its files in place: its first file finds the newer second file, which
+// refuses it (a throw, as a file that can't be loaded: New Chat… says "Other coding agents couldn't be loaded here.")
+test("the second file of another build refuses to load", async () => {
+  const { buildSplit, agentsFileOf } = await split();
+  const built = async (build: string) => {
+    const outdir = path.join(temp, `build-${build}`);
+    await buildSplit(await esbuild(), { ...SERVICE, define: { TALPY_DEN_BUILD: JSON.stringify(build) } }, { entry: "test/support/split/entry.ts", outdir, name: "entry" });
+    return outdir;
+  };
+  const [older, newer] = [await built("older"), await built("newer")];
+  fs.copyFileSync(path.join(newer, agentsFileOf("entry")), path.join(older, agentsFileOf("entry")));
+  const entry = require(path.join(older, "entry.js")) as typeof import("./support/split/entry");
+  assert.equal(entry.claudeName(), "Claude", "Claude Code's code goes on");
+  assert.throws(() => entry.agentName("gemini"), /entry-agents\.js is of another build \(newer\) than entry\.js \(older\)/);
+});
+
 test("a static import of the agents' code from the first file's stops the build, naming it", async () => {
   const { buildSplit } = await split();
   await assert.rejects(buildSplit(await esbuild(), { ...SERVICE, logLevel: "silent" }, { entry: "test/support/split/leak.ts", outdir: path.join(temp, "leak"), name: "leak" }),
@@ -52,9 +79,10 @@ test("a static import of the agents' code from the first file's stops the build,
 });
 
 // The budgets: 1.32.0's service bundle was 792,600 bytes, one file; each limit here is its file's size as measured with
-// the agents' code split off, plus 10 %
-const MAIN_LIMIT = 1_008_000; // (916,386)
-const AGENTS_LIMIT = 875_000; // (795,602)
+// the agents' code split off, plus 3 % for talpy-den-core.js (every start with Claude Code alone loads it), plus 10 %
+// for the agents' file
+const MAIN_LIMIT = 904_000; // (877,800)
+const AGENTS_LIMIT = 906_000; // (823,767)
 
 test("the core's service: talpy-den-core.js has none of the agents' code, and each file stays within its budget", async () => {
   const { buildSplit } = await split();
@@ -66,6 +94,10 @@ test("the core's service: talpy-den-core.js has none of the agents' code, and ea
   for (const want of ["node_modules/@agentclientprotocol/sdk/", "node_modules/zod/", "node_modules/diff/", "core/src/agents/acp/registry.json", "core/src/agents/acp/host.ts"]) {
     assert.ok(inputs(agents).some((f) => f.includes(want)), `talpy-den-core-agents.js has ${want}`);
   }
+  // (its modules run as it loads, as one file's do: none wrapped in a function run later, which esbuild makes of a module
+  // a require() reaches and of all it imports, and which reads each of them twice)
+  const first = fs.readFileSync(path.join(outdir, "talpy-den-core.js"), "utf8");
+  assert.deepEqual(first.match(/\bvar init_[\w$]+ = __esm\b/g) ?? [], [], "modules of talpy-den-core.js wrapped to run later");
   const size = (name: string) => fs.statSync(path.join(outdir, name)).size;
   assert.ok(size("talpy-den-core.js") <= MAIN_LIMIT, `talpy-den-core.js: ${size("talpy-den-core.js")} bytes, over ${MAIN_LIMIT}`);
   assert.ok(size("talpy-den-core-agents.js") <= AGENTS_LIMIT, `talpy-den-core-agents.js: ${size("talpy-den-core-agents.js")} bytes, over ${AGENTS_LIMIT}`);

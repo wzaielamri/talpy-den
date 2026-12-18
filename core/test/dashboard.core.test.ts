@@ -1641,7 +1641,7 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
   const { fake, editor, notifier } = setup();
   fake.values.set("sshHosts", ["lab"]);
   const dash = new Dashboard(fake, editor, {} as Backend, notifier);
-  const priv = dash as unknown as { status: Status; acpListed: Map<string, unknown>; syncHosts(): void };
+  const priv = dash as unknown as { status: Status; agentRows: { listed: Map<string, unknown> }; syncHosts(): void };
   priv.status = statusOf(NOW, []);
   const agents = new StubAgents();
   const listSessions = agents.listSessions.bind(agents);
@@ -1652,13 +1652,13 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
   try {
     dash.useAgents(() => agents as unknown as AcpHost);
     await dash.listAgentChats("", GEMINI, { launch });
-    assert.deepEqual([...priv.acpListed.keys()], [], "nothing kept");
+    assert.deepEqual([...priv.agentRows.listed.keys()], [], "nothing kept");
     fails = false;
     await dash.listAgentChats("", GEMINI, { launch });
     await dash.listAgentChats("lab", GEMINI, { launch });
-    assert.deepEqual([...priv.acpListed.keys()], ["|acp:gemini", "lab|acp:gemini"]);
+    assert.deepEqual([...priv.agentRows.listed.keys()], ["|acp:gemini", "lab|acp:gemini"]);
     // asked again once its list is old, and that fails: the list it gave last stays, asked again next time
-    const kept = priv.acpListed.get("|acp:gemini") as { at: number; listed: { sessionId: string }[] };
+    const kept = priv.agentRows.listed.get("|acp:gemini") as { at: number; listed: { sessionId: string }[] };
     kept.at -= HOUR;
     const recentNow = () => dash.state().status?.groups.find((g) => g.id === "acp:gemini@")?.recent?.map((r) => r.name);
     assert.deepEqual(recentNow(), ["An older chat"]);
@@ -1666,7 +1666,7 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
     const asks = agents.listed.length;
     await dash.listAgentChats("", GEMINI, { launch });
     assert.equal(agents.listed.length, asks + 1, "asked");
-    assert.equal(priv.acpListed.get("|acp:gemini"), kept, "its last list kept");
+    assert.equal(priv.agentRows.listed.get("|acp:gemini"), kept, "its last list kept");
     assert.deepEqual(kept.listed.map((l) => l.sessionId), ["old-1"]);
     assert.deepEqual(recentNow(), ["An older chat"], "its recent chats as they were");
     await dash.listAgentChats("", GEMINI, { launch });
@@ -1674,7 +1674,7 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
     fails = false;
     fake.values.set("sshHosts", []);
     priv.syncHosts();
-    assert.deepEqual([...priv.acpListed.keys()], ["|acp:gemini"]);
+    assert.deepEqual([...priv.agentRows.listed.keys()], ["|acp:gemini"]);
   } finally {
     dash.dispose();
   }

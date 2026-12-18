@@ -102,7 +102,6 @@ function execStart(service: string): string[] {
 }
 
 const read = (file: string) => fs.readFileSync(file, "utf8");
-
 const sharedVersion = () => JSON.parse(read(path.join(ROOT, "package", "metadata.json"))).KPlugin.Version as string;
 
 test("the core's service runs the app's Electron as Node on the app's core", () => {

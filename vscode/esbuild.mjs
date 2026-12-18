@@ -13,7 +13,9 @@
 // where they are, never in vendor/, which isn't committed. --vendor only
 // copies; --watch copies again when one of them changes. The extension's build writes THIRD-PARTY-NOTICES.txt
 // beside package.json (the .vsix ships it); --notices FILE writes only that, to FILE; --sizes FILE only the sizes of
-// the files it would write, in bytes by path, as JSON (with --production, the .vsix's: test/budgets.test.ts).
+// the files it would write, in bytes by path, as JSON (with --production, the .vsix's: test/budgets.test.ts); --stage
+// DIR the .vsix's files in DIR, as `npm run package` packs them (with --production), for `vsce package` there. Those
+// three write nothing else: they don't copy into vendor/, they read it as the last build left it.
 //
 // The extension and the tests are of this build (core/src/protocol/version.ts's BUILD, which the hello with
 // Talpy Den's core compares): buildId("..") (core/build/buildId.mjs), never "dev". The tests build also bundles
@@ -21,7 +23,7 @@
 // the same build, with the Python backend beside it in out/test/code (as core/esbuild.mjs does): coreClient.test.ts
 // connects to it.
 import * as esbuild from "esbuild";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSplit } from "../core/build/agentsSplit.mjs";
@@ -51,6 +53,14 @@ const sizesAt = process.argv.indexOf("--sizes");
 const sizesTo = sizesAt >= 0 ? process.argv[sizesAt + 1] : undefined;
 if (sizesAt >= 0 && !path.isAbsolute(sizesTo ?? "")) {
   console.error("vscode/esbuild.mjs: --sizes takes an absolute path");
+  process.exit(1);
+}
+// (--stage DIR: the .vsix's files in DIR, an absolute path: the bundles in DIR/dist, the notices, and what the .vsix
+// takes from here, its package.json with no prepublish script: they're built)
+const stageAt = process.argv.indexOf("--stage");
+const stageTo = stageAt >= 0 ? process.argv[stageAt + 1] : undefined;
+if (stageAt >= 0 && !path.isAbsolute(stageTo ?? "")) {
+  console.error("vscode/esbuild.mjs: --stage takes an absolute path");
   process.exit(1);
 }
 const outdirAt = process.argv.indexOf("--outdir");
@@ -231,7 +241,12 @@ function notices(results, file) {
   writeNotices(file, results.flatMap((r) => (r.main ? [r.main, r.agents] : [r.metafile])).map((metafile) => ({ metafile, cwd: process.cwd() })), NOTICES_INTRO);
 }
 
-vendor();
+if (noticesTo || sizesTo || stageTo) {
+  if (!existsSync("vendor")) {
+    console.error("vscode/esbuild.mjs: --notices, --sizes and --stage read vendor/ as a build left it: build first (node esbuild.mjs --vendor)");
+    process.exit(1);
+  }
+} else vendor();
 if (onlyVendor) {
   // copied, nothing to build
 } else if (noticesTo || sizesTo) {
@@ -243,6 +258,16 @@ if (onlyVendor) {
     const outputs = results.flatMap((r) => (r.main ? [r.main, r.agents] : [r.metafile])).flatMap((m) => Object.entries(m.outputs));
     writeFileSync(sizesTo, JSON.stringify(Object.fromEntries(outputs.map(([file, o]) => [file, o.bytes]))) + "\n");
   }
+} else if (stageTo) {
+  const dist = path.join(stageTo, "dist");
+  const results = await Promise.all(builds.map(({ split, ...options }) =>
+    build({ ...options, metafile: true, logLevel: "warning", ...(split ? { split: { ...split, outdir: dist } } : { outdir: dist }) })));
+  notices(results, path.join(stageTo, "THIRD-PARTY-NOTICES.txt"));
+  const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+  delete pkg.scripts["vscode:prepublish"];
+  writeFileSync(path.join(stageTo, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+  for (const name of [".vscodeignore", "README.md", "CHANGELOG.md", "LICENSE"]) copyFileSync(name, path.join(stageTo, name));
+  for (const name of ["media", "vendor"]) cpSync(name, path.join(stageTo, name), { recursive: true });
 } else if (watch) {
   let again;
   for (const [from] of VENDOR) watchFolder(from, () => { clearTimeout(again); again = setTimeout(vendor, 100); });

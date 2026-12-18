@@ -310,6 +310,35 @@ test("a snooze ending in 40 days: the core checks again in 24.8 days, not every 
 
 // A chat snoozed while it waits (its mark, as the last window had it): not told while the snooze holds; told once it
 // ends, as a window's notifier tells it then, though nothing changed in the chat
+// A chat that begins to wait within the moment the window left: shown as the moment ends, with its sound (no window
+// played one); the one that waited as the window left, taken over, with none
+test("a chat that begins to wait within the moment: its sound as it's shown; none for the one taken over", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const events = new Emitter<HostEvent>();
+  const views = [chatOf("old", "waiting", {}), chatOf("new", "working")];
+  const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const shown: Notice[] = [];
+  const played: string[] = [];
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const sounds = { waiting: "waiting.oga", done: "done.oga", failed: "failed.oga", volume: 70 };
+  const told = new AgentNotices(host, notices, { ...SETTINGS, sounds }, Date.now, TAKEOVER_MS, { play: (file) => void played.push(file), pets: "/nonexistent" });
+  views[1] = { ...chatOf("new", "waiting", {}), asks: [{ ...chatOf("new", "waiting", {}).asks[0], id: "ask-new-2" }] };
+  events.fire({ type: "changed", chatKey: "new" });
+  assert.deepEqual([shown.length, played], [0, []], "held for the moment");
+  t.mock.timers.tick(TAKEOVER_MS);
+  assert.deepEqual(shown.map((n) => n.summary).sort(), ["new asks for a permission", "old asks for a permission"]);
+  assert.deepEqual(played, ["waiting.oga"], "once, for the new one");
+  told.dispose();
+  // only the one taken over: none
+  const again: string[] = [];
+  const views2 = [chatOf("old", "waiting", {})];
+  const told2 = new AgentNotices({ ...host, chats: () => views2 } as unknown as AcpHost, notices, { ...SETTINGS, sounds }, Date.now, TAKEOVER_MS,
+                                 { play: (file) => void again.push(file), pets: "/nonexistent" });
+  t.mock.timers.tick(TAKEOVER_MS);
+  assert.deepEqual(again, []);
+  told2.dispose();
+});
+
 // (quietly, as a window tells it: no sound, nothing changed in the chat)
 test("a chat snoozed as the window closed: told once its snooze ends, with no sound", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

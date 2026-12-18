@@ -416,6 +416,11 @@ export function WindowGlyph({ name }: { name: WindowGlyphName }) {
 // asked for: tests/test_icons.py)
 export const I = vscode as Readonly<Record<Meaning, IconName>>;
 
+// Another coding agent's icon where it has none of its own (the registry's icons aren't shipped; your own command's
+// agent, a model server's): one plain line icon, VS Code's code, wherever an agent's icon is drawn. Not a meaning of
+// icons.mjs: the widgets list no other agents
+export const AGENT_ICON: IconName = "code";
+
 // The icons colored where the color says something (icons.mjs TONES: cancel
 // and delete red, done and allow green, a star yellow…); undefined: plain
 export const T = TONES as Readonly<Partial<Record<Meaning, Tone>>>;

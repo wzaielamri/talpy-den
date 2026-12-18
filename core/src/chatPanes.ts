@@ -19,12 +19,13 @@ import { tildeFolder } from "./folders";
 import { AgentRead } from "./agentRead";
 import { AGENT_ID } from "./agentRun";
 import { queueGoOn, runChatAct, type ChatActDeps } from "./chatActs";
-import { ChatDrivers, NOTHING_TO_STOP, type ChatDriver, type Picture } from "./chatDriver";
+import { ChatDrivers, NOTHING_TO_STOP, type ChatDriver } from "./chatDriver";
 import { ChatFinder } from "./chatFind";
 import { ChatRead } from "./chatRead";
 import type { ChatReader, ReadPlace } from "./chatReader";
 import { isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost, SharedQuestion } from "./agents/acp/host";
+import type { AgentChat, AgentOpens } from "./agents/acp/panes";
 import { agentInfo } from "./agents/info";
 import type { Backend } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
@@ -39,9 +40,9 @@ import { isComparison } from "./comparisons";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { ago, chatRefOf, doingText, findPaneRow, hostLabel, hostWhere, liveOf, modeSwitch, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, picturesIn, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -77,9 +78,9 @@ function acpDriver(): typeof import("./agents/acp/driver") {
   return require("./agents/acp/driver") as typeof import("./agents/acp/driver");
 }
 
-// ... and its chats' ids and machines, as the first one opens
-function acpIds(): typeof import("./agents/acp/ids") & typeof import("./agents/acp/machine") {
-  return { ...(require("./agents/acp/ids") as typeof import("./agents/acp/ids")), ...(require("./agents/acp/machine") as typeof import("./agents/acp/machine")) };
+// ... and Talpy Chat's part for them (their opens, sends and answers), as the first one opens or is driven
+function acpPanes(): typeof import("./agents/acp/panes") {
+  return require("./agents/acp/panes") as typeof import("./agents/acp/panes");
 }
 
 // Another coding agent's chat (its profile is the agent's id: agents/acp/ids.ts)
@@ -87,18 +88,6 @@ function isAgentChat(chat: Pick<ChatRef, "profileDir">): boolean {
   return isAcp(chat.profileDir as AgentId);
 }
 
-// Another agent's chat as the agents' host has it, or would once it's open: its key there, its machine (as the
-// dashboard names it: "" this computer), agent, session id and folder (agentChatOf)
-interface AgentChat { key: string; machine: string; agent: AcpAgentId; sessionId: string; cwd: string }
-
-// Another agent's messages waiting for its turn's end, as Talpy Chat's line shows Claude's (PaneChat.queued): the
-// oldest, and how many more; none, none
-function agentQueued(texts: string[], key: string): PaneChat["queued"] {
-  if (!texts.length) return null;
-  const first = oneLine(texts[0]);
-  return { id: `${key}#${texts.length}`, prompt: texts.length > 1 ? `${first} (and ${texts.length - 1} more)` : first, error: "", back: true,
-           ...(texts.length > 1 ? { count: texts.length } : {}) };
-}
 
 // A command's name, as the box has it ("/config"; "!": a shell command), for what's said of it
 function commandNameOf(text: string): string {
@@ -126,15 +115,11 @@ const REMOTE_CLAUDE_ONLY = claudeOnly("Remote Control");
 const MOVE_CLAUDE_ONLY = claudeOnly("Move to a Claude Code panel");
 const START_HERE_CLAUDE_ONLY = "Start a chat with another agent from New Chat.";
 const NOT_A_CHOICE = "That isn't one of this prompt's choices."; // (a pick: another agent's own choices; agents/acp/driver.ts)
-const NOTE_QUEUED = "Answered. Your note goes when the agent's turn ends.";
 const SETTING_CLAUDE = "A Claude Code chat's model and effort are set with /model and /effort.";
 // (what was queued, handed back to the box: a Stop, a failed turn, the agent's end)
 const HANDED_BACK = (n: number) => (n > 1 ? "Your queued messages weren't sent. They're back in the box." : "Your queued message wasn't sent. It's back in the box.");
 // (your pictures in a message to another agent: read from Talpy Den's pictures folder, at most this big each: jump.py's
 // IMAGE_MAX)
-const PICTURE_MAX = 20 * 2 ** 20;
-const PICTURES_MAX = 40 * 2 ** 20; // (all of them in one message)
-const PICTURE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 
 // A change side by side (talpyDen.diffSideBySide), where the page is wide enough
 function sideBySide(host: HostServices): boolean {
@@ -203,8 +188,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // driven (driverOf); none for a Claude chat, whose messages, Stop and answers go as pane.py takes them
   private readonly drivers = new ChatDrivers();
   private agentsDriven = false;
-  // Another agent's chats being opened again (agentOpen), by their key in the agents' host: what came of each
-  private readonly agentOpens = new Map<string, Promise<{ ok: boolean; message: string; final?: boolean }>>();
+  // Another agent's chats being opened again (agentOpen: agents/acp/panes.ts), made as the first one is
+  private agentOpens?: AgentOpens;
   private answers = 0; // (answers given: each one's id, for its tab)
   private newChats = 0;
   // (sendHeld's, waiting for their moment: each one's chat, text and how, should the session be cut off first)
@@ -283,21 +268,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return this.drivers.of(chat);
   }
 
-  // Another agent's chat as Talpy Den knows it (AgentChat): by its row's key (an agent's names its session id), else the
-  // host's chat of its id, else the one of that id the dashboard knows (its record, the agent's own list: a Recap's or a
-  // kept tile's id is route-safe, agents/acp/ids.ts chatIdOf, not always its session id). None: not one Talpy Den knows
+  // Another agent's chat as Talpy Den knows it (AgentOpens.chatOf). None: not one Talpy Den knows
   private agentChatOf(chat: Pick<ChatRef, "key" | "host" | "profileDir" | "cwd"> & { chatId: string }, host: AcpHost | undefined): AgentChat | null {
-    const { chatIdOf, chatKeyOf, machineKey, machineOf } = acpIds();
-    const agent = chat.profileDir as AcpAgentId, machine = chat.host ?? "", id = chat.chatId;
-    const prefix = chatKeyOf(machineOf(machine), agent, "");
-    if (chat.key.startsWith(prefix)) {
-      const sessionId = chat.key.slice(prefix.length);
-      if (sessionId && chatIdOf(sessionId) === id) return { key: chat.key, machine, agent, sessionId, cwd: chat.cwd ?? "" };
-    }
-    const open = host?.chats().find((c) => c.agent === agent && c.chatId === id && machineKey(c.machine) === machine);
-    if (open) return { key: open.key, machine, agent, sessionId: open.state.sessionId, cwd: open.state.cwd };
-    const known = this.dash.agentChatOf(machine, agent, id);
-    return known ? { key: chatKeyOf(machineOf(machine), agent, known.sessionId), machine, agent, sessionId: known.sessionId, cwd: known.cwd || (chat.cwd ?? "") } : null;
+    return this.opens().chatOf(chat, host);
+  }
+
+  // Another agent's chats' opens (agents/acp/panes.ts), made now if they aren't yet
+  private opens(): AgentOpens {
+    return (this.agentOpens ??= new (acpPanes().AgentOpens)({ dash: this.dash, ask: (q) => this.askFirst(q) }));
   }
 
   // Another agent's chat you opened (its row in Recent chats, Find a Chat, the Recap, a notification) that the agents'
@@ -309,8 +287,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const host = this.agents?.();
     const known = host ? this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host) : null;
     if (!host || !known) return null;
-    const going = this.agentOpens.get(known.key);
-    const opening = going ?? (host.chat(known.key) ? undefined : this.openingOf(host, known));
+    const { going, opening } = this.opens().open(host, known);
     // (a read made before Talpy Den knew the chat's session, by the key of its route-safe id (no record of it, its
     // agent's list not here yet): made again for its panes, so they read the chat, being opened here or open already
     // (another window opened it); told of this window's open first, so its page goes on saying it's opening)
@@ -329,14 +306,6 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return opening ?? null;
   }
 
-  // (agentOpen's: its open, kept by its key while it goes)
-  private openingOf(host: AcpHost, known: AgentChat): Promise<{ ok: boolean; message: string; final?: boolean }> {
-    const opening = this.openAgentChat(host, known).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
-    this.agentOpens.set(known.key, opening);
-    void opening.then(() => this.agentOpens.get(known.key) === opening && this.agentOpens.delete(known.key));
-    return opening;
-  }
-
   // Reopen on another agent's chat its page says is closed (a kept tile's, a window's restored): opened as Recent chats
   // opens it (agentOpen; its page says what came of it). None: under way, or open already; else why it can't be
   reopenAgentChat(chat: ChatRef): { ok: boolean; message: string } | null {
@@ -345,14 +314,6 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (!this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host)) return { ok: false, message: "Talpy Den has no record of this chat." };
     this.agentOpen(chat);
     return null;
-  }
-
-  // (agentOpen's: how its agent starts there, as it last did, else as a new chat with it would)
-  private async openAgentChat(host: AcpHost, c: AgentChat): Promise<{ ok: boolean; message: string; final?: boolean }> {
-    const launch = await this.dash.agentLaunch(c.machine, c.agent);
-    if (!launch) return { ok: false, message: `${agentInfo(c.agent).name} isn't installed ${c.machine ? hostWhere(c.machine) : "on this computer"}.` };
-    const r = await host.open(acpIds().machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.askFirst(q) });
-    return { ok: r.ok, message: r.message, ...(r.final ? { final: true } : {}) };
   }
 
   // A question the agents' host asks before it opens a chat (a Copilot CLI chat VS Code started, while VS Code runs):
@@ -647,25 +608,14 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     return answer;
   }
 
-  // Another agent's answer, through its driver (by the ask shown: its id); one that didn't go is said on the dashboard's
-  // line, as Claude's. A No with a note (Deny, a reject choice of its own, a form declined): the note goes as your next
-  // message (the agent has no place for it in its answer), after its turn if it works on; one that doesn't go is said
-  // (warn: the answer went, the note didn't), and back in a box: the page's that answered (it does that), else its
-  // Talpy Chat's, opened for it where none is (a notification's No, a row's), as Claude's reply that didn't go
-  private async driverAnswer(driver: ChatDriver, chat: ChatRef, decision: Decision, shown: AskShown | null, note: string,
-                             answers: Answers | undefined, fromPage: boolean): Promise<{ ok: boolean; message: string; changed?: boolean; warn?: boolean }> {
-    const { rejected, ...r } = await driver.answer(chat, decision, shown, answers);
-    if (!r.ok) {
-      this.dash.setActionError(`Couldn't answer ${chat.name || "the chat"}: ${r.message}`);
-      return r;
-    }
-    if (!rejected || !note.trim()) return r;
-    const sent = await this.send(chat, note, "auto", false);
-    if (sent.ok) return sent.went ? r : { ...r, message: NOTE_QUEUED };
-    this.dash.setActionError(`Couldn't send your note to ${chat.name || "the chat"}: ${sent.message}`);
-    const message = `Answered, but your note wasn't sent: ${sent.message.replace(/\.$/, "")}. It's back in the box.`;
-    if (!fromPage) this.draftBack(chat, note.trim(), message);
-    return { ...r, message, warn: true };
+  // Another agent's answer, through its driver (agents/acp/panes.ts answerThrough): a note with a No goes as your next
+  // message; one that doesn't go back in a box (fromPage: the page's that answered, it does that)
+  private driverAnswer(driver: ChatDriver, chat: ChatRef, decision: Decision, shown: AskShown | null, note: string,
+                       answers: Answers | undefined, fromPage: boolean): Promise<{ ok: boolean; message: string; changed?: boolean; warn?: boolean }> {
+    return acpPanes().answerThrough(driver, chat, decision, shown, note, answers, fromPage, {
+      error: (message) => this.dash.setActionError(message), send: (c, text) => this.send(c, text, "auto", false),
+      draftBack: (c, text, message) => this.draftBack(c, text, message),
+    });
   }
 
   // Your words back in the chat's Talpy Chat, before what's typed there, with why: the one open, else opened for them
@@ -878,32 +828,9 @@ export class ChatPanes implements Disposable, ChatPanesPort {
              ...(tell ? { tell } : {}), ...(copiedTo ? { copiedTo } : {}) };
   }
 
-  // Your message to another agent's chat, through its driver: your pictures in it ([Image: path], as the box puts them:
-  // picturesIn) go with it, read from Talpy Den's pictures folder, "[Image #1]" where each was; a path elsewhere stays
-  // as it is. Each is looked at before any is read: an agent that takes none, one gone, one too big, all of them too
-  // big together, refused first. What you wrote goes with it as its draft (the box gets it back should it not go)
-  private async driverSend(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow): Promise<SendResult> {
-    const dir = picturesDir(this.host.environment.variables) + path.sep;
-    const files = picturesIn(text).map((p) => ({ token: `[Image: ${p}]`, file: path.resolve(p), mime: PICTURE_MIME[path.extname(p).toLowerCase()] }))
-      .filter((x) => !!x.mime && x.file.startsWith(dir));
-    if (files.length && !driver.takesPictures(chat)) return { ok: false, message: `${driver.name(chat)} doesn't take pictures.` };
-    let total = 0;
-    for (const x of files) {
-      const st = await fs.promises.stat(x.file).catch(() => null);
-      if (!st?.isFile()) return { ok: false, message: `That picture isn't there any more: ${path.basename(x.file)}` };
-      if (st.size > PICTURE_MAX) return { ok: false, message: `That picture is too big (over ${PICTURE_MAX / 2 ** 20} MB).` };
-      total += st.size;
-      if (total > PICTURES_MAX) return { ok: false, message: `Those pictures are too big together (over ${PICTURES_MAX / 2 ** 20} MB).` };
-    }
-    const pictures: Picture[] = [];
-    let said = text;
-    for (const x of files) {
-      const data = await fs.promises.readFile(x.file).catch(() => null);
-      if (!data) return { ok: false, message: `That picture isn't there any more: ${path.basename(x.file)}` };
-      pictures.push({ mime: x.mime, data: data.toString("base64") });
-      said = said.split(x.token).join(`[Image #${pictures.length}]`);
-    }
-    return driver.send(chat, said, pictures, { how, draft: text });
+  // Your message to another agent's chat, through its driver, with your pictures in it (agents/acp/panes.ts sendThrough)
+  private driverSend(driver: ChatDriver, chat: ChatRef, text: string, how: SendHow): Promise<SendResult> {
+    return acpPanes().sendThrough(driver, chat, text, how, picturesDir(this.host.environment.variables));
   }
 
   // Your message to a chat as pane.py --send sends it (session and movedTo: its row now, findPaneRow's)
@@ -1491,7 +1418,7 @@ class Pane implements Disposable, ReadPlace {
       reviewPending: item ? reviewPending(item, state.status, this.host || undefined) : false,
       reviewed: item ? reviewSeen(item, state.status, this.host || undefined) : true,
       review: session?.review ?? recent?.review ?? null,
-      queued: driver ? agentQueued(driver.queued(this.chat), this.chatKey)
+      queued: driver ? acpPanes().agentQueued(driver.queued(this.chat), this.chatKey)
         : queued ? { id: queued.id, prompt: queued.prompt, error: queued.error, refused: queued.refused ?? "", retryAt: queuedRetryAt(queued, Date.now()) } : null,
       canMove: !!session && this.owner.ext.actions.canMoveToClaudeCode(this.chat),
       where: starting ? "background" : this.fresh ? "new" : chatWhere(session, this.terminalHere),

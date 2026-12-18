@@ -13,9 +13,7 @@ import * as os from "node:os";
 import type { AccountSwitch } from "./accountSwitch";
 import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
 import { isAcp, type AcpAgentId, type AgentId } from "./agents";
-import type { SignInLink } from "./agents/acp/auth";
 import type { AcpHost } from "./agents/acp/host";
-import type { Machine } from "./agents/acp/machine";
 import type { SearchDeps } from "./agents/acp/offers";
 import { stateDirOf } from "./agents/acp/recordsPath";
 import { helperEnv, type Answer, type Backend, type FindAnswer } from "./agents/claudeCode/backend";
@@ -24,7 +22,6 @@ import type { AgentChats } from "./agents/newChat";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
-import type { Disposable } from "./events";
 import type { HostServices, PickButton, PickItem } from "./host";
 import { folderOf, tildeFolder, typedFolder, windowFolders } from "./folders";
 import { chatRef, noLinks } from "./notify";
@@ -70,17 +67,15 @@ import {
   reopensInClaudeCode,
   shareAccounts,
   shellQuote,
-  showControls,
   talpyChatHere,
   talpyChatOff,
   talpyPlace,
-  wordList,
 } from "./shared/model";
 import {
   AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer,
   type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
-import { effortWords, linkLine, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
+import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place, terminalLine } from "./terminal";
 
@@ -2082,17 +2077,8 @@ export class Actions {
   // ---------------------------------------------------------------- coding agents
 
   // Signing in to a coding agent (agent: its id) on a machine (host: an SSH host or a container; none: this computer),
-  // one of the ways its process there offered (AcpHost.signInActions, by methodId: what runs is the core's, never a
-  // page's). The agents' host is asked for only here (made at that call).
-  // - agent: the agent signs in itself (its browser opens); a link it asks to open meanwhile is shown first, to open.
-  // - terminal: its command in Talpy Den's terminal for the machine (a host's or a container's as a chat's, closing
-  //   once the command ended well, as a host's login does), after your yes to the command (shown with its control
-  //   characters escaped) and the variables it sets ("… change how programs start" for those that do). The agent's
-  //   processes there are retired as it opens and again as it closes (AcpHost.signIn), so its next start reads the
-  //   new sign-in (the app's desktop terminal's end isn't seen: as it opens does).
-  // - env: what to set (Talpy Den doesn't keep it).
-  // A failure may hold the agent's words: said, never logged. Done in every case: a link shown meanwhile is declined
-  // as this window's session ends (dispose), and the host's sign-in has a time limit.
+  // one of the ways its process there offered, by methodId (agents/acp/signIn.ts, its code loaded with the agents'
+  // host's). The agents' host is asked for only here (made at that call)
   async agentSignIn(agent: string, methodId: string, host?: string): Promise<ActResult> {
     const id = agent as AgentId;
     if (this.demoOnly() || !isAcp(id)) return NOT_DONE;
@@ -2101,108 +2087,26 @@ export class Actions {
       this.fail(AGENTS_GONE);
       return { ok: false, message: AGENTS_GONE };
     }
-    // (loaded with the host: the registry's names; which variables change how programs start)
-    const { agentInfo } = require("./agents/info") as typeof import("./agents/info");
-    const { RISKY_ENV } = require("./agents/acp/consent") as typeof import("./agents/acp/consent");
-    const name = agentInfo(id).name;
-    const machine: Machine = host ? { kind: "remote", ident: host } : { kind: "here" };
-    const a = acp.signInActions(machine, id).find((x) => x.methodId === methodId);
-    if (!a) {
-      const message = `${name} doesn't offer that sign-in any more.`;
-      this.fail(message);
-      return { ok: false, message };
+    if (!this.signIns) {
+      const { AgentSignIns } = require("./agents/acp/signIn") as typeof import("./agents/acp/signIn");
+      this.signIns = new AgentSignIns({
+        host: this.host, dash: this.dash, place: (h) => this.place(h), terminals: this.terminals,
+        sshLine: (place, command) => terminalLine(place, command, this.settings.python(), this.backend.codeDir, this.host.environment.variables, false),
+        app: () => this.app, disposed: () => this.disposed,
+        fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
+      });
     }
-    if (a.kind === "terminal") {
-      const names = Object.keys(a.env);
-      const risky = names.filter((k) => RISKY_ENV.test(k));
-      const sets = names.length
-        ? `\n\nIt sets ${wordList(names)}.${risky.length ? ` ${wordList(risky)} ${risky.length === 1 ? "changes" : "change"} how programs start.` : ""}`
-        : "";
-      const run = "Run";
-      const asked = await this.host.message("warning", `Sign in to ${name} in a terminal${host ? ` on ${hostLabel(host)}` : ""}?`,
-        { modal: true, detail: `It runs:\n${showControls(a.shown)}${sets}` }, run);
-      if (asked !== run || this.disposed) return NOT_DONE;
-      const place = this.place(host);
-      // (closes once its command ended well; stays when it didn't, with what it said: the line here for a host's or a
-      // container's, the command there on the PATH an agent's start finds it on there, AGENT_PATH, which drops an SSH
-      // agent's socket and an X display first, its ssh forwarding neither: the command may be a package's. The
-      // window's own host's or container's terminal runs it there, in a subshell: the terminal's shell keeps its own)
-      const { AGENT_PATH } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
-      const line = place.kind === "ssh" ? terminalLine(place, AGENT_PATH + a.shown, this.settings.python(), this.backend.codeDir, this.host.environment.variables, false)
-        : place.kind === "windowHost" ? `(${AGENT_PATH}${a.shown})` : a.shown;
-      let terminal: TerminalHandle;
-      try {
-        terminal = await this.terminals.run(`agent-sign-in|${host ?? ""}|${id}|${a.methodId}`, "sign in", `${line} && exit`,
-          place.kind === "ssh" ? { kind: "local" } : place, { private: true, agent: name });
-      } catch (e) {
-        const message = `Couldn't open a terminal: ${e instanceof Error ? e.message : String(e)}`;
-        this.fail(message);
-        return { ok: false, message };
-      }
-      const restart = (): void => void acp.signIn(machine, id, a);
-      restart();
-      if (!this.app) this.whenClosed(terminal, restart); // (the app's desktop terminal's end isn't seen)
-      return DONE;
-    }
-    const r = await acp.signIn(machine, id, a, a.kind === "agent" ? (l) => this.signInLink(name, l) : undefined);
-    if (this.disposed) return r; // (the window's gone)
-    if (!r.ok) this.failSaying(r.message, `Signing in to ${name} didn't work.`);
-    else if (a.kind === "agent") this.dash.setActionInfo(`Signed in to ${name}.`);
-    else {
-      this.dash.setActionInfo(r.message);
-      if (!this.dash.isVisible()) void this.host.message("info", noLinks(r.message));
-    }
-    return r;
+    return this.signIns.run(acp, id, methodId, host);
   }
-
-  // A link an agent asks to open as it signs in (its device code's page, the code in its message): shown (its
-  // message's lines as lines, any other control character escaped, as the link's), opened with your Open. Whether it
-  // opened: not, once this window's session ended (dispose), whatever the window does with its prompt
-  private async signInLink(name: string, l: SignInLink): Promise<boolean> {
-    if (this.disposed) return false;
-    const open = "Open";
-    const message = l.message.split(/\r\n?|\n/).map(showControls).join("\n");
-    const detail = [message, `${linkLine(l.url)}\n${showControls(l.url)}`].filter(Boolean).join("\n\n"); // (its host on its own first)
-    let gone!: () => void;
-    const ended = new Promise<undefined>((done) => (gone = () => done(undefined)));
-    this.linksShown.add(gone);
-    try {
-      const asked = await Promise.race([this.host.message("info", `${name} asks you to open a page to sign in.`, { modal: true, detail }, open), ended]);
-      return asked === open && !this.disposed && (await this.host.openExternal(l.url));
-    } finally {
-      this.linksShown.delete(gone);
-    }
-  }
-
-  // done once terminal closes (by you, or as its command ended); one listener for them all, made with the first and
-  // let go of with the last
-  private closing?: Disposable;
-  private readonly onClosed = new Map<TerminalHandle, () => void>();
-  private whenClosed(terminal: TerminalHandle, done: () => void): void {
-    this.onClosed.set(terminal, done);
-    this.closing ??= this.terminals.onDidClose((closed) => {
-      const then = this.onClosed.get(closed);
-      if (!then) return;
-      this.onClosed.delete(closed);
-      if (!this.onClosed.size) {
-        this.closing?.dispose();
-        this.closing = undefined;
-      }
-      then();
-    });
-  }
+  private signIns?: import("./agents/acp/signIn").AgentSignIns;
 
   private disposed = false;
-  private readonly linksShown = new Set<() => void>(); // (a sign-in's link prompts shown: each declined at dispose)
 
   /** This window's session ended: a sign-in's link prompt still shown is declined, terminals' ends aren't waited for */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const gone of [...this.linksShown]) gone();
-    this.closing?.dispose();
-    this.closing = undefined;
-    this.onClosed.clear();
+    this.signIns?.dispose();
   }
 
   // With Talpy Chat picked in Open in: a chat that isn't running, or a background one no terminal shows

@@ -13,7 +13,7 @@
 // while that holds, as the window's notifier has them (holds.ts; a snooze that ends tells it then). A form's questions
 // and a link to open need a window: told with no buttons. Its sounds and pictures are the window's too (Notify sound:
 // each change's most urgent sound, as the window's tracker has it, played once: none for a snooze's end, nor for one
-// taken over, whose window played it; Show pet: Talpy in its kind's pose, notify.ts poseOf), through desktop (the
+// taken over, whose window played it; one that began to wait within the moment, as it's shown; Show pet: Talpy in its kind's pose, notify.ts poseOf), through desktop (the
 // core's: each sound played as a window's backend plays it, the pictures beside the core's code; none: neither). A
 // window coming ends it (its notifier tells from then on): what it showed stays on the desktop, but a waiting one's
 // buttons would answer nothing then, so those are closed. Every close here goes through a gdbus of its own: the
@@ -28,6 +28,8 @@ import type { AcpHost } from "../agents/acp/host";
 import { machineKey } from "../agents/acp/machine";
 import type { Disposable } from "../events";
 import { applyHolds } from "../holds";
+import { Backend, helperEnv } from "../agents/claudeCode/backend";
+import { gnomeSoundTheme } from "../platform/linux/desktop";
 import type { NoticePose } from "../host";
 import { noLinks, poseOf, soundOf } from "../notify";
 import { DesktopNotifications, type Notices } from "../platform/linux/notifications";
@@ -52,6 +54,19 @@ export function desktopNotices(log: (m: string) => void): Notices {
 }
 const NONE_CLEARED: ReadonlySet<string> = new Set();
 
+// The core's notices of its agents' chats with no window (service/core.ts noticeAgents): on the desktop's notifications
+// (notices: a test's own), its sounds played (play: a test's own) as a window's backend plays them, with that window's
+// Python (settings.python), in the core's environment, as agentHost.ts runs the backend's helpers; Talpy's pictures in
+// the bundle's pets/ (codeDir: the bundle's code/)
+export function coreNotices(host: AcpHost, o: { notices?: Notices; play?: NoticeDesktop["play"]; log(m: string): void; codeDir: string;
+                                                settings: AgentNoticeSettings & { python: string } }): AgentNotices {
+  const play = o.play ?? ((sound: string, volume: number) => {
+    const env = helperEnv(process.env);
+    void gnomeSoundTheme(env).then((theme) => new Backend(o.codeDir, () => o.settings.python, env).sound(sound, volume, theme));
+  });
+  return new AgentNotices(host, o.notices ?? desktopNotices(o.log), o.settings, Date.now, TAKEOVER_MS, { play, pets: path.join(o.codeDir, "..", "pets") });
+}
+
 export const TAKEOVER_MS = 2000; // (the moment a window that reloads is back within)
 const SOUNDS: readonly SoundKind[] = ["", "done", "failed", "waiting"]; // (the least urgent first: transitions.ts's)
 
@@ -61,6 +76,7 @@ export class AgentNotices implements Disposable {
   private readonly waiting = new Set<string>(); // (the waiting notifications shown, by key, while their chat waits)
   // (those told within the first moment, by key: shown as it ends if their chat still waits; none from then on)
   private held: Map<string, Notice> | undefined = new Map();
+  private readonly heldSounds = new Map<string, SoundKind>(); // (those held that no window told: their sound, by key)
   private readonly moment: ReturnType<typeof setTimeout> | undefined;
   private holdTimer: ReturnType<typeof setTimeout> | undefined; // (the next snooze's end: its chat is told then)
   private waitingNow = new Set<string>(); // (the chats that wait, by a notice's key, as last checked)
@@ -121,8 +137,11 @@ export class AgentNotices implements Disposable {
       // (the tracker's sound, as a window that leads plays it, none for a snooze's end; at most the most urgent of those
       // shown now: none for one held for the moment's end)
       const told = changes.notices.filter((n) => this.show(n));
-      const its = SOUNDS[Math.min(SOUNDS.indexOf(changes.sound), SOUNDS.indexOf(soundOf(told)))];
+      const lesser = (notices: Notice[]) => SOUNDS[Math.min(SOUNDS.indexOf(changes.sound), SOUNDS.indexOf(soundOf(notices)))];
+      const its = lesser(told);
       if (SOUNDS.indexOf(its) > SOUNDS.indexOf(sound)) sound = its;
+      // (one that began to wait since the window left, held: its sound as it's shown)
+      if (!takeOver) for (const n of changes.notices) if (!told.includes(n)) this.heldSounds.set(n.key, lesser([n]));
     }
     this.play(sound);
     clearTimeout(this.holdTimer);
@@ -138,12 +157,20 @@ export class AgentNotices implements Disposable {
     }
   }
 
-  // The moment's end: what it held shown, those whose chat still waits
+  // The moment's end: what it held shown, those whose chat still waits; the most urgent sound of those no window told
   private release(): void {
     const held = this.held;
     this.held = undefined;
     if (!held || this.disposed) return;
-    for (const [key, n] of held) if (this.waitingNow.has(key)) this.show(n);
+    let sound: SoundKind = "";
+    for (const [key, n] of held) {
+      if (!this.waitingNow.has(key)) continue;
+      this.show(n);
+      const its = this.heldSounds.get(key) ?? "";
+      if (SOUNDS.indexOf(its) > SOUNDS.indexOf(sound)) sound = its;
+    }
+    this.heldSounds.clear();
+    this.play(sound);
   }
 
   // A kind's sound, at the window's volume: none with Notify sound off, or no sound for that kind
@@ -178,6 +205,7 @@ export class AgentNotices implements Disposable {
       // (its chat doesn't wait now: this one, in the wait's place, isn't withdrawn as the wait's would be)
       this.waiting.delete(key);
       this.held?.delete(key);
+      this.heldSounds.delete(key);
     } else if (this.held) return (this.held.set(key, n), false);
     else this.waiting.add(key);
     void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions: choices.map((o) => o.label), expireMs: TOAST_MS[level], key, icon: this.icon(n) })

@@ -30,12 +30,9 @@
 
 import { randomUUID } from "node:crypto";
 import type * as net from "node:net";
-import * as path from "node:path";
 import { type AcpHost, agentHostOf } from "../agents/agentHost";
-import { Backend, helperEnv } from "../agents/claudeCode/backend";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import { type Disposable, Emitter } from "../events";
-import { gnomeSoundTheme } from "../platform/linux/desktop";
 import { allEnded } from "../platform/linux/leftAtExit";
 import { type LockState, LockWatch } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
@@ -299,16 +296,9 @@ export class CoreService implements Disposable {
     }
     this.agentsWatch?.dispose();
     this.agentsWatch = undefined;
-    const { AgentNotices: Told, desktopNotices, TAKEOVER_MS } = require("./agentNotices") as typeof import("./agentNotices");
-    const notices = this.options.notices?.() ?? desktopNotices(this.options.log);
+    const { coreNotices } = require("./agentNotices") as typeof import("./agentNotices");
     const settings = this.noticeSettings ?? { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30, python: "python3" };
-    const { codeDir } = this.options;
-    // (with that window's Python, in the core's environment, as agentHost.ts runs the backend's helpers)
-    const play = this.options.sound ?? ((sound: string, volume: number) => {
-      const env = helperEnv(process.env);
-      void gnomeSoundTheme(env).then((theme) => new Backend(codeDir, () => settings.python, env).sound(sound, volume, theme));
-    });
-    this.agentNotices = new Told(agents, notices, settings, Date.now, TAKEOVER_MS, { play, pets: path.join(codeDir, "..", "pets") });
+    this.agentNotices = coreNotices(agents, { notices: this.options.notices?.(), play: this.options.sound, log: this.options.log, codeDir: this.options.codeDir, settings });
   }
 
   // What the windows of a kind of client keep, shared by them (made with the first of them)

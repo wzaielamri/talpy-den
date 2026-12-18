@@ -26,7 +26,7 @@ import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
-import { agentNameOf, shortLine } from "./shared/model";
+import { agentNameOf } from "./shared/model";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
 import { answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
@@ -70,7 +70,7 @@ function pidAlive(pid: number): boolean {
 }
 
 // (an action of an item's: open, Talpy Den's own Open; a string action is the Notifier's own words, Open its own)
-type Shower = <A extends string | { title: string; open?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
+export type Shower = <A extends string | { title: string; open?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
 
 // Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
 // one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
@@ -459,7 +459,11 @@ export class Notifier implements Disposable {
       const show = this.noticeShower(n, chat, level, noLinks(n.title));
       const p = n.kind === "waiting" ? n.session.permission : null;
       if (p?.answer === "acp") {
-        this.agentAsk(text, show, chat, n.session, p);
+        const { agentAsk } = require("./agents/acp/askNotice") as typeof import("./agents/acp/askNotice");
+        agentAsk({
+          agents: () => this.agents?.(), openChat: (c) => this.openChat(c), told: (c, answer) => this.told(c, answer),
+          ownWords: (session, q) => this.ownWords(session, q), pickAnswers: (session, qs, form) => this.pickAnswers(session, qs, form),
+        }, text, show, chat, n.session, p);
         continue;
       }
       const asks = !!p && (p.answer === "hook" || p.answer === "keys") && !!this.panes;
@@ -544,50 +548,6 @@ export class Notifier implements Disposable {
         else this.open(chat);
       } else this.told(chat, await panes.answer(chat, "answer", shown, "", answer));
     });
-  }
-
-  // Another coding agent's ask (answer "acp"): its own choices as buttons, by its names for them: its first to allow it
-  // once, its first to deny it once and its first to always allow it (none for a command the notification can't show
-  // whole: askHead), then Open; a form's questions as agentQuestions asks them. A click answers that ask (by its id)
-  // through the agents' host; one answered meanwhile (in its chat, another window) is said to be
-  private agentAsk(text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
-    if (questionsOf(p).length) return this.agentQuestions(text, show, chat, s, p);
-    const first = (kind: string) => p.options?.find((o) => o.kind === kind);
-    const choices = [first("allow_once"), first("reject_once"), askHead(p).cut ? undefined : first("allow_always")]
-      .filter((o) => o !== undefined);
-    const items: { title: string; option: string | null; open?: true }[] = [...choices.map((o) => ({ title: o.label, option: o.id })), { title: "Open", option: null, open: true }];
-    void show(text, ...items).then((item) => {
-      if (!item) return;
-      if (item.option === null) this.openChat(chat);
-      else this.told(chat, this.answerAgent(p, item.option));
-    });
-  }
-
-  // An agent's form: one question with a few choices, a button for each (Other… only where it takes words of your own);
-  // one of words alone, Answer…: a box, its default in it; else Answer… asks them one after the other. Its answers go
-  // to the agents' host, accepted; Open shows the chat
-  private agentQuestions(text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
-    const questions = questionsOf(p);
-    const one = questions.length === 1 && !questions[0].multiSelect && questions[0].options.length <= 4 ? questions[0] : null;
-    const items: { title: string; open?: true; run: () => Promise<Answers | null | "open"> }[] = [
-      // (a button's words on one line and short, the agent's own label its answer)
-      ...(one ? one.options.map((o, i) => ({ title: shortLine(o.label, 40) || `Choice ${i + 1}`, run: async () => ({ [one.question]: [o.label] }) })) : []),
-      ...(one?.other ? [{ title: one.options.length ? "Other…" : "Answer…", run: () => this.ownWords(s, one) }] : []),
-      ...(one ? [] : [{ title: "Answer…", run: () => this.pickAnswers(s, questions, true) }]),
-      { title: "Open", open: true as const, run: async () => "open" as const },
-    ];
-    void show(text, ...items).then(async (item) => {
-      const answer = item ? await item.run() : null;
-      if (answer === "open") this.openChat(chat);
-      else if (answer) this.told(chat, this.answerAgent(p, "accept", answer));
-    });
-  }
-
-  // An agent's ask answered through the agents' host (by its id: p.request); none there: the chat isn't open any more
-  private answerAgent(p: PermissionAsk, option: string, answers?: Answers): { ok: boolean; message: string } {
-    const host = this.agents?.();
-    if (!host || !p.request) return { ok: false, message: "This chat isn't open any more." };
-    return host.answer(p.request, option, answers);
   }
 
   // An answer from a notification that didn't go through (the chat asks

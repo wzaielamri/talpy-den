@@ -66,6 +66,7 @@ export function Frame(p: {
   const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
   const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";
+  const agent = chatAgentOf(chat);
   const noMaximize = !!p.alone && !maximized;
   // (VS Code's ActionBar to the keys: one Tab stop, ← → round, Home End, a press taking no focus; the view's tools too,
   // those the bar's width shows: util/actionBar.ts)
@@ -109,7 +110,7 @@ export function Frame(p: {
         }}
         onDblClick={(e) => onFrame(e) && p.onExpand()}>
         <BarTitle name={name} state={said} short={chat?.stateShort} tone={tone} host={chat?.host || undefined} trouble={chat?.watchTrouble || ""} legacy="area-frame"
-          icon={chatAgentOf(chat).icon} />
+          icon={agent.icon} agent={agent.acp} />
         <div class="area-frame-actions chat-bar-actions" role="toolbar" aria-label={name} ref={bar.ref} {...bar.props}>
           {p.lead}
           <span class={BAR_TOOLS} ref={tools} />

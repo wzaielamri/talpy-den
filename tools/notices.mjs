@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REGISTRY_FILE = join(ROOT, "core", "src", "agents", "acp", "registry.json");
-// (tools/acp-registry.mjs's REGISTRY: where the snapshot is taken from; the registry's own repository and licence)
+// (tools/acp-registry.mjs's REGISTRY: where the snapshot is taken from, core/test/acpRegistry.test.ts keeps the two
+// equal; the registry's own repository)
 const REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const REGISTRY_REPOSITORY = "https://github.com/agentclientprotocol/registry";
 const RULE = "-".repeat(72);

@@ -44,7 +44,9 @@ const SECRET = "the reply held a moment, word for word";
 // A core of the test's own: its socket in a private folder, its backend the stubs (chat: the row the status
 // lists; pane.py notes each call, a line of JSON each, and answers --send "sent in the background", or hangs a
 // while once told to), its journal kept. Stopped (and its server closed) when the test is done
-async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs?: number, notices?: () => Notices, start?: CoreOptions["start"]) {
+// (more: CoreOptions of the test's own, over these: sound undefined, the core's own way of playing them)
+async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs?: number, notices?: () => Notices, start?: CoreOptions["start"],
+                      more: Partial<CoreOptions> = {}) {
   const dir = fs.mkdtempSync(path.join(environment.root, "core-service-"));
   const run = path.join(dir, "run");
   fs.mkdirSync(path.join(run, "talpy-den"), { recursive: true, mode: 0o700 });
@@ -82,7 +84,7 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs
   const locked = new Emitter<boolean>();
   const played: [string, number][] = []; // (the sounds of the core's own notifications)
   const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event }, idleGraceMs, notices, start,
-                                 sound: (sound, volume) => void played.push([sound, volume]) });
+                                 sound: (sound, volume) => void played.push([sound, volume]), ...more });
   const socket = path.join(run, "talpy-den", "core.sock");
   const server = net.createServer((s) => core.accept(s));
   server.listen(socket);
@@ -442,6 +444,43 @@ test("no window: a chat with Notify me off in the last window isn't told by the 
 
 // The last window leaves with no agent at work: nothing to tell of, so the core starts nothing for it (no desktop
 // notifications made)
+// Its sounds as a window's backend plays them (Backend.sound: notify_sound.py with the sound and the volume, the
+// window's Python; GNOME's theme when there's one): here a notify_sound.py of the test's own that notes what it was
+// given, and plays nothing
+test("no window: the core's sound for an agent's chat goes through the backend's notify_sound.py, with the window's sound and volume", { timeout: 60000 }, async (t) => {
+  const notices: Notices = { show: async () => null, close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => notices, undefined, { sound: undefined });
+  const heard = path.join(c.dir, "sound.json");
+  fs.writeFileSync(path.join(c.dir, "code", "notify_sound.py"),
+    `import json, sys\nwith open(${JSON.stringify(heard)}, "w") as f:\n    json.dump(sys.argv[1:], f)\nprint(json.dumps({"ok": True}))\n`);
+  const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0, soundDone: "done.oga", soundVolume: 40 });
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  const go = path.join(c.dir, "go");
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ untilFile: go }, { say: "Done." }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  void agents.send(r.key, "PROMPT-WORDS");
+  assert.ok(await until(() => agents.chat(r.key)?.state.state === "working"), "at work");
+  w.close();
+  assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
+  fs.writeFileSync(go, "");
+  assert.ok(await until(() => fs.existsSync(heard), 20000), "notify_sound.py ran");
+  const argv = JSON.parse(fs.readFileSync(heard, "utf8")) as string[];
+  assert.deepEqual(argv.slice(0, 3), ["done.oga", "--volume", "40"], argv.join(" "));
+  assert.ok(argv.length === 3 || (argv.length === 5 && argv[3] === "--theme"), "(GNOME's theme, on GNOME)");
+  assert.deepEqual(c.played, [], "not the test's own player");
+});
+
 test("no window, no agent at work: the core starts nothing to tell of its agents' chats", { timeout: 60000 }, async (t) => {
   let made = 0;
   const notices: Notices = { show: async () => null, close: () => undefined, inlineReply: async () => false, dispose: () => undefined };

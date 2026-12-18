@@ -7,12 +7,17 @@
 //
 // The second file is a function of the first file's modules: its code imports theirs (shared/model.ts, settings.ts …)
 // through it, so both files share one instance of each (one Map of names, one class for instanceof), not copies.
-// What only the agents' code imports is in the second file alone.
+// What only the agents' code imports is in the second file alone. It takes the first file's build too (its
+// TALPY_DEN_BUILD), and refuses another's with a throw, as a file that can't be loaded: a core still running as a newer
+// install puts its files in place never runs the newer second file with its own older modules.
 //
 // Three esbuild passes: the first file as it will be, to learn its modules and which agents' modules it requires; the
 // second file, its imports of the first file's modules turned into lookups of the function's argument; the first
-// file again, with the loader that hands those modules over. core/esbuild.mjs, app/esbuild.mjs and vscode/esbuild.mjs
-// build with it; core/test/agentsSplit.test.ts checks what goes into each file.
+// file again, with the loader that hands those modules over. What it hands over (the link) is imported after the
+// entry's own code, never require()d: a require() of an ES module makes esbuild wrap it, and every module it imports,
+// in a function run as it's first needed, which the first file's modules would then all be, read twice as it loads.
+// core/esbuild.mjs, app/esbuild.mjs and vscode/esbuild.mjs build with it; core/test/agentsSplit.test.ts checks what
+// goes into each file.
 
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,13 +51,13 @@ async function resolved(build, args) {
 
 // The first file: an agents' module it requires is a lookup in what the loader got from the second file; shared:
 // the modules it hands the second file, each with the names it uses of it or ALL (none in the first pass)
-function cut(refs, shared, agentsFile) {
+function cut(refs, shared, agentsFile, isAgent, buildText) {
   return {
     name: "agents-split-cut",
     setup(build) {
       build.onResolve({ filter: /.*/ }, async (args) => {
         const file = await resolved(build, args);
-        if (!file || !isAgentCode(file)) return undefined;
+        if (!file || !isAgent(file)) return undefined;
         if (args.kind !== "require-call") {
           return { errors: [{ text: `${keyOf(args.importer)} imports the coding agents' code (${keyOf(file)}) as it loads: require() it where it's first used` }] };
         }
@@ -62,10 +67,13 @@ function cut(refs, shared, agentsFile) {
       build.onLoad({ filter: /.*/, namespace: "agents-split-ref" }, (args) => ({
         contents: `module.exports = require("agents-split:loader")[${JSON.stringify(args.path)}];`, loader: "js", resolveDir: SRC,
       }));
-      build.onResolve({ filter: /^agents-split:(loader|link)$/ }, (args) => ({ path: args.path, namespace: "agents-split" }));
+      build.onResolve({ filter: /^agents-split:(loader|link|linked)$/ }, (args) => ({ path: args.path, namespace: "agents-split" }));
+      // (linked: what the link hands over, set as the first file has loaded)
+      build.onLoad({ filter: /^agents-split:linked$/, namespace: "agents-split" }, () => ({ contents: "module.exports = {};\n", loader: "js" }));
       build.onLoad({ filter: /^agents-split:loader$/, namespace: "agents-split" }, () => ({
-        contents: `const { modules } = require("agents-split:link");\n`
-          + `module.exports = require(require("node:path").join(__dirname, ${JSON.stringify(agentsFile)}))(modules).modules;\n`,
+        contents: `const { modules } = require("agents-split:linked");\n`
+          + `if (!modules) throw new Error(${JSON.stringify(`${agentsFile} was asked for before the first file had loaded`)});\n`
+          + `module.exports = require(require("node:path").join(__dirname, ${JSON.stringify(agentsFile)}))(modules, ${buildText}).modules;\n`,
         loader: "js", resolveDir: SRC,
       }));
       build.onLoad({ filter: /^agents-split:link$/, namespace: "agents-split" }, () => {
@@ -83,7 +91,7 @@ function cut(refs, shared, agentsFile) {
         });
         return {
           contents: lines.map((l) => l.head).join("")
-            + `export const modules = {${files.map((f, i) => `${JSON.stringify(keyOf(f))}: ${lines[i].value}`).join(", ")}};\n`,
+            + `require("agents-split:linked").modules = {${files.map((f, i) => `${JSON.stringify(keyOf(f))}: ${lines[i].value}`).join(", ")}};\n`,
           loader: "js", resolveDir: SRC,
         };
       });
@@ -95,16 +103,18 @@ function cut(refs, shared, agentsFile) {
 const ALL = "*";
 
 // The second file: an import of a module the first file has is a lookup in the function's argument (shared: those
-// modules); anything else is bundled. external: the lookups are left as imports of the module's key instead, for an
-// ES module build whose imports say which names the second file uses of each (namesUsed)
-function link(main, shared, external = false) {
+// modules; required: those of them a require() reaches, which may read any of its names); anything else is bundled.
+// external: the lookups are left as imports of the module's key instead, for an ES module build whose imports say
+// which names the second file uses of each (namesUsed)
+function link(main, shared, isAgent, external = false, required = new Set()) {
   return {
     name: "agents-split-link",
     setup(build) {
       build.onResolve({ filter: /.*/ }, async (args) => {
         const file = await resolved(build, args);
-        if (!file || isAgentCode(file) || !main.has(file)) return undefined;
+        if (!file || isAgent(file) || !main.has(file)) return undefined;
         shared.add(file);
+        if (args.kind === "require-call") required.add(file);
         return external ? { path: keyOf(file), external: true } : { path: keyOf(file), namespace: "agents-split-shared" };
       });
       build.onLoad({ filter: /.*/, namespace: "agents-split-shared" }, (args) => ({
@@ -115,7 +125,7 @@ function link(main, shared, external = false) {
 }
 
 // The names an ES module bundle (minified) imports of each external, by key: its imports' names, ALL for a namespace,
-// a default with a namespace, or a require()
+// a default with a namespace (a require() of one: link's required)
 function namesUsed(code) {
   const used = new Map();
   const add = (key, names) => {
@@ -129,8 +139,6 @@ function namesUsed(code) {
     if (/^[\w$]+\s*(,|$)/.test(clause)) add(key, ["default"]);
     if (named) add(key, named[1].split(",").map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean));
   }
-  // (esbuild's __require too)
-  for (const m of code.matchAll(/require\("([^"]+)"\)/g)) add(m[1], ALL);
   return used;
 }
 
@@ -142,15 +150,17 @@ const inputsOf = (metafile, absWorkingDir) => new Set(Object.keys(metafile.input
  * esbuild's options (CommonJS; its own plugins kept); their metafiles, { main, agents }, each an input of the other's
  * at most as a lookup
  */
-export async function buildSplit(esbuild, options, { entry, outdir, name }) {
+export async function buildSplit(esbuild, options, { entry, outdir, name, isAgent = isAgentCode }) {
   const agentsFile = agentsFileOf(name);
   const cwd = options.absWorkingDir ?? process.cwd();
+  // (the build's id, as a JS string's text: its TALPY_DEN_BUILD, else version.ts's "dev")
+  const buildText = JSON.stringify(String(JSON.parse(options.define?.TALPY_DEN_BUILD ?? '"dev"')));
   const plugins = options.plugins ?? [];
   const base = { ...options, bundle: true, format: "cjs", metafile: true, outdir: undefined, outfile: undefined, entryPoints: undefined };
   // 1: the first file's modules, and the agents' modules it requires
   const refs = new Set();
   const quiet = { logLevel: options.logLevel === "info" ? "warning" : options.logLevel };
-  const first = await esbuild.build({ ...base, ...quiet, write: false, outfile: join(outdir, `${name}.js`), entryPoints: [entry], plugins: [...plugins, cut(refs, new Map(), agentsFile)] });
+  const first = await esbuild.build({ ...base, ...quiet, write: false, outfile: join(outdir, `${name}.js`), entryPoints: [entry], plugins: [...plugins, cut(refs, new Map(), agentsFile, isAgent, buildText)] });
   const main = inputsOf(first.metafile, cwd);
   // 2: the second file, a function of the first file's modules, after an ES module build of it that says which names
   // of each module it uses
@@ -161,22 +171,30 @@ export async function buildSplit(esbuild, options, { entry, outdir, name }) {
     resolveDir: SRC, sourcefile: "agents-split-entry.js", loader: "js",
   };
   const esm = await esbuild.build({
-    ...base, ...quiet, format: "esm", minify: true, write: false, stdin, outfile: join(outdir, agentsFile), plugins: [...plugins, link(main, new Set(), true)],
+    ...base, ...quiet, format: "esm", minify: true, write: false, stdin, outfile: join(outdir, agentsFile), plugins: [...plugins, link(main, new Set(), isAgent, true)],
   });
   const used = namesUsed(esm.outputFiles.find((f) => f.path.endsWith(".js")).text);
   const shared = new Set();
+  const required = new Set();
   const agents = await esbuild.build({
     ...base,
     stdin,
     outfile: join(outdir, agentsFile),
-    banner: { js: "module.exports = function (__talpyDenCore) {\nconst module = { exports: {} };" },
+    banner: {
+      js: "module.exports = function (__talpyDenCore, __talpyDenBuild) {\n"
+        + `if (__talpyDenBuild !== ${buildText}) throw new Error(${JSON.stringify(`${agentsFile} is of another build (${JSON.parse(buildText)}) than ${name}.js (`)} + __talpyDenBuild + ")");\n`
+        + "const module = { exports: {} };",
+    },
     footer: { js: "return module.exports;\n};" },
-    plugins: [...plugins, link(main, shared)],
+    plugins: [...plugins, link(main, shared, isAgent, false, required)],
   });
-  const names = new Map([...shared].map((f) => [f, used.get(keyOf(f)) ?? ALL]));
-  // 3: the first file, handing over the modules the second one uses
-  const built = await esbuild.build({ ...base, outfile: join(outdir, `${name}.js`), entryPoints: [entry], plugins: [...plugins, cut(new Set(), names, agentsFile)] });
-  const leaked = [...inputsOf(built.metafile, cwd)].filter(isAgentCode);
+  const names = new Map([...shared].map((f) => [f, required.has(f) ? ALL : used.get(keyOf(f)) ?? ALL]));
+  // 3: the first file, handing over the modules the second one uses: the entry, its exports, then the link
+  const linked = {
+    contents: `export * from ${JSON.stringify(resolve(cwd, entry))};\nimport "agents-split:link";\n`, resolveDir: cwd, sourcefile: "agents-split-first.js", loader: "js",
+  };
+  const built = await esbuild.build({ ...base, outfile: join(outdir, `${name}.js`), stdin: linked, plugins: [...plugins, cut(new Set(), names, agentsFile, isAgent, buildText)] });
+  const leaked = [...inputsOf(built.metafile, cwd)].filter(isAgent);
   if (leaked.length) throw new Error(`${name}.js has the coding agents' code: ${leaked.map(keyOf).join(", ")}`);
   return { main: built.metafile, agents: agents.metafile };
 }

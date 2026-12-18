@@ -24,7 +24,7 @@ import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { serverId } from "../src/agents/acp/servers";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
 import { acpGroups } from "../src/agents/acp/status";
-import { agentsBusyOf, stopAgentsOf } from "../src/session";
+import { agentsBusyOf, stopAgentsOf } from "../src/agents/acp/atWork";
 import { shellQuote } from "../src/shared/model";
 import { type Notice, TransitionTracker } from "../src/transitions";
 import type { FakeScenario } from "./support/fakeAcpAgent";

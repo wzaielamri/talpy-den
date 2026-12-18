@@ -42,11 +42,13 @@ import { Consent, CONSENT_FILE } from "./acp/consent";
 import { askFirst, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
-import { NO_KEY_FOUND, type Keyring } from "./acp/keyring";
+import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { removeConfig } from "./acp/opencode";
 import { agentOffered, FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
-import { checkUrl, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
+import { stateDirOf } from "./acp/recordsPath";
+import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
+import { helperEnv } from "./claudeCode/backend";
 
 export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
@@ -165,6 +167,13 @@ export function installPageOf(a: RegistryAgent): string | null {
     }
   }
   return null;
+}
+
+// The section as a window's session makes it (session.ts, as the page first asks): the agents' environment and
+// state folder, the desktop keyring and the model servers' fetch this process's
+export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "log">): AgentsPage {
+  const env = helperEnv(process.env);
+  return new AgentsPage({ ...o, env: () => env, stateDir: () => stateDirOf(env), keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith() });
 }
 
 export class AgentsPage {

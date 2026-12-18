@@ -26,6 +26,7 @@
 - **A host or container that isn't answering keeps its agents' chats listed,** and says so on them.
 - **Quitting while agent chats work asks whether to stop them or keep them running.** Kept running, they say on the desktop when one asks for permission (answered from the notification) or finishes, with no window open, with your notification sounds and Talpy's poses.
 - **A failed agent turn says the agent's error** in its notification and on its chat's row, not its last reply.
+- **An agent without an icon of its own shows a plain agent icon** on the dashboard, in New chat, in Settings → Agents and in its chat's title bar.
 - **Third-party notices cover the agents' packages:** the app's and, new, the VS Code extension's `THIRD-PARTY-NOTICES.txt` list each bundled package (the ACP SDK, zod and jsdiff among them) with its licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - **Programs Talpy Den starts by name never come from the working folder:** with an empty or relative entry in PATH (a trailing `:`), a `python3`, `git` or `claude` that Talpy Den itself started could be one in the folder VS Code was started in, not the installed one.
 - **Long lines in a reply no longer hold Talpy Chat up:** a line of tens of thousands of characters (a heading or a table's rule padded with spaces, a run of `[`) took up to half a second each time the chat was drawn. A line over 20,000 characters now shows as plain text.

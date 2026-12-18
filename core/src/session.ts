@@ -13,8 +13,8 @@ import { type AccountShown, AccountSwitch } from "./accountSwitch";
 import { Actions } from "./actions";
 import { isAcp } from "./agents";
 import { USAGE_PAGE } from "./app/commands"; // (Open Usage Page on claude.ai's address)
-import { Backend, helperEnv } from "./agents/claudeCode/backend";
-import type { AcpChatView, AcpHost } from "./agents/acp/host";
+import { Backend } from "./agents/claudeCode/backend";
+import type { AcpHost } from "./agents/acp/host";
 import type { AgentsPage } from "./agents/agentsPage";
 import type { WorkerPool } from "./agents/claudeCode/worker";
 import { ChatPanes } from "./chatPanes";
@@ -108,31 +108,9 @@ export interface Session extends Disposable {
   agentsBusy(): Promise<AgentsBusy>;
 }
 
-// The chats at work of the agents' host (none: not made, or ended), counted, and each one stopped (AcpHost.cancel: a
-// waiting one's asks answered cancelled, then the turn's stop; one whose message is about to go, as it opens, handed
-// back to Talpy Chat's box, so no turn starts; the host and the other chats left as they are). One about to start a turn
-// counts as working: Quit asks then, not after a turn it didn't say of has begun
-function atWork(host: Pick<AcpHost, "chats"> | undefined): { working: string[]; waiting: string[] } {
-  const working: string[] = [];
-  const waiting: string[] = [];
-  for (const c of host?.chats() ?? []) {
-    const as = atWorkAs(c);
-    if (as === "working") working.push(c.key);
-    else if (as === "waiting") waiting.push(c.key);
-  }
-  return { working, waiting };
-}
-// (a chat of the agents' host, for Quit: working on a turn, or about to start one (toGo); waiting for you; else none)
-function atWorkAs(c: AcpChatView): "working" | "waiting" | null {
-  return c.state.state === "working" ? "working" : c.state.state === "waiting" ? "waiting" : c.toGo ? "working" : null;
-}
-export function agentsBusyOf(host: Pick<AcpHost, "chats"> | undefined): AgentsBusy {
-  const { working, waiting } = atWork(host);
-  return { working: working.length, waiting: waiting.length };
-}
-export async function stopAgentsOf(host: Pick<AcpHost, "chats" | "cancel"> | undefined): Promise<void> {
-  const { working, waiting } = atWork(host);
-  await Promise.all([...working, ...waiting].map((key) => host!.cancel(key).catch(() => undefined)));
+// The agents' chats at work, for Quit (agents/acp/atWork.ts), loaded once the agents' host is made
+function atWorkCode(): typeof import("./agents/acp/atWork") {
+  return require("./agents/acp/atWork") as typeof import("./agents/acp/atWork");
 }
 
 // How a window's session ends. "window closed": its window closed (the other end closed the connection or reset it
@@ -230,16 +208,11 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   let agentsPage: AgentsPage | undefined;
   const agentsPageOf = (): AgentsPage => {
     if (agentsPage) return agentsPage;
-    const { AgentsPage: Page } = require("./agents/agentsPage") as typeof import("./agents/agentsPage");
-    const { secretToolKeyring } = require("./agents/acp/keyring") as typeof import("./agents/acp/keyring");
-    const { fetchJsonWith } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
-    const { stateDirOf } = require("./agents/acp/recordsPath") as typeof import("./agents/acp/recordsPath");
-    const env = helperEnv(process.env);
-    return (agentsPage = new Page({
-      host, state: () => dash.state(), backendJson: (argv, ms) => backend.helperJson(argv, ms), env: () => env, stateDir: () => stateDirOf(env),
+    const { agentsPageOf: pageOf } = require("./agents/agentsPage") as typeof import("./agents/agentsPage");
+    return (agentsPage = pageOf({
+      host, state: () => dash.state(), backendJson: (argv, ms) => backend.helperJson(argv, ms),
       agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
       signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
-      keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith(),
       log: (m) => (options.journal ? options.journal(m) : host.log.info(m)),
     }));
   };
@@ -281,43 +254,21 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
     const next = windowView(state, unseen, accountShown, settings, projectPlans(), host.workspaceFolders(), dash.currentHost);
     // (an agent's chat at work: the app's Quit asks the core about them first; none, no question and no request)
     const agents = options.agentsIfMade?.();
-    hearAtWork(agents);
-    const busy = agentsBusyOf(agents);
-    if (busy.working + busy.waiting > 0) next.agentsAtWork = true;
+    if (agents || atWorkWatch) atWorkOf().hear(agents);
+    const busy = agents && atWorkCode().agentsBusyOf(agents);
+    if (busy && busy.working + busy.waiting > 0) next.agentsAtWork = true;
     const json = JSON.stringify(next);
     if (json === windowShown) return;
     windowShown = json;
     window.show(next);
   };
-  // Quit's check (the view's agentsAtWork) as the agents' host tells each chat's change: a chat that begins or ends being
-  // at work though no row the dashboard shows changes (a message queued as the chat opens: toGo) shows the window
-  // again, once the host is done with the change (one show for a burst). Each change reads its own chat alone. Heard
-  // once the host is made; a window that never used an agent has none: nothing heard, and Quit asks nothing
-  let atWorkHeard: { host: AcpHost; listener: Disposable } | undefined;
-  let atWorkSoon = false;
-  function hearAtWork(agents: AcpHost | undefined): void {
-    if (agents === atWorkHeard?.host) return;
-    atWorkHeard?.listener.dispose();
-    atWorkHeard = undefined;
-    if (!agents) return;
-    const keys = new Set(agents.chats().flatMap((c) => (atWorkAs(c) ? [c.key] : [])));
-    const listener = agents.events((e) => {
-      if (e.type !== "changed") return;
-      const was = keys.size > 0;
-      const c = agents.chat(e.chatKey);
-      if (c && atWorkAs(c)) keys.add(e.chatKey);
-      else keys.delete(e.chatKey);
-      if (was === keys.size > 0 || atWorkSoon) return;
-      atWorkSoon = true;
-      setImmediate(() => {
-        atWorkSoon = false;
-        if (atWorkHeard?.host === agents) showWindow();
-      });
-    });
-    atWorkHeard = { host: agents, listener };
-  }
-  held.push({ dispose: () => (atWorkHeard?.listener.dispose(), (atWorkHeard = undefined)) });
-  if (options.onAgentsMade) held.push(options.onAgentsMade((made) => hearAtWork(made)));
+  // Quit's check (the view's agentsAtWork) as the agents' host tells each chat's change (agents/acp/atWork.ts
+  // AtWorkWatch): the window shown again. Heard once the host is made; a window that never used an agent has none:
+  // nothing heard, and Quit asks nothing
+  let atWorkWatch: import("./agents/acp/atWork").AtWorkWatch | undefined;
+  const atWorkOf = () => (atWorkWatch ??= new (atWorkCode().AtWorkWatch)(() => showWindow()));
+  held.push({ dispose: () => atWorkWatch?.dispose() });
+  if (options.onAgentsMade) held.push(options.onAgentsMade((made) => atWorkOf().hear(made)));
   // each chat's tab: its conversation, a reply box, what it asks, its review (the side questions panel's pick
   // and whether it's open kept in the host's state)
   const panes = new ChatPanes(host, backend, dash, surfaces, actions, terminals, editor);
@@ -487,11 +438,15 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
           await host.openExternal(USAGE_PAGE);
           return;
         case "stopAgents":
-          return stopAgentsOf(options.agentsIfMade?.()); // (none made: nothing to stop, and none made for it)
+        {
+          const agents = options.agentsIfMade?.(); // (none made: nothing to stop, and none made for it)
+          return agents && atWorkCode().stopAgentsOf(agents);
+        }
       }
     },
     async agentsBusy(): Promise<AgentsBusy> {
-      return agentsBusyOf(disposed ? undefined : options.agentsIfMade?.());
+      const agents = disposed ? undefined : options.agentsIfMade?.();
+      return agents ? atWorkCode().agentsBusyOf(agents) : { working: 0, waiting: 0 };
     },
     agentNoticeMarks: () => (disposed ? null : dash.agentNoticeMarks()),
     dispose(end: SessionEnd = "window closed"): Promise<void> {

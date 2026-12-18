@@ -29,6 +29,8 @@
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification) or finishes, with your notification sounds and Talpy's poses.
 - A failed agent turn says the agent's error in its notification and on its chat's row, not its last reply.
+- An agent without an icon of its own shows a plain agent icon on the dashboard, in New chat and in its chat's title
+  bar.
 - The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
   licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - Agents run on SSH hosts and in containers too.

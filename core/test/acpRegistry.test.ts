@@ -60,3 +60,12 @@ test("the tool's featured list is the core's", () => {
   const src = readFileSync(join(__dirname, "../../../tools/acp-registry.mjs"), "utf8");
   assert.deepEqual(JSON.parse(/const FEATURED = (\[[^\]]*\])/.exec(src)![1]), [...FEATURED]);
 });
+
+// (the third-party notices say where the snapshot is from: where the tool takes it)
+test("the notices name the registry's address the tool takes the snapshot from", () => {
+  const tool = readFileSync(join(__dirname, "../../../tools/acp-registry.mjs"), "utf8");
+  const notices = readFileSync(join(__dirname, "../../../tools/notices.mjs"), "utf8");
+  const url = /^const REGISTRY = ("[^"]+");$/m.exec(tool)?.[1];
+  assert.ok(url?.startsWith('"https://'), "the tool's REGISTRY");
+  assert.equal(/^const REGISTRY_URL = ("[^"]+");$/m.exec(notices)?.[1], url);
+});

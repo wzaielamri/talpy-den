@@ -8240,11 +8240,11 @@ button.pane-side-from:hover {
 }
 
 /* An agent's icon (New chat's, Settings → Agents'): its own drawing in one colour (black, as an image draws it), made
-   light on a dark theme; plain, as the icons beside it */
-body.vscode-dark .nc-agent-icon,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .nc-agent-icon,
-body.vscode-dark .agents-icon,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) .agents-icon {
+   light on a dark theme; plain, as the icons beside it (the generic one, a line icon, has the text's colour already) */
+body.vscode-dark img.nc-agent-icon,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) img.nc-agent-icon,
+body.vscode-dark img.agents-icon,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agents-icon {
   filter: invert(1);
 }
 

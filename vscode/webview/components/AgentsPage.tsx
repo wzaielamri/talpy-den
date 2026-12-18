@@ -33,7 +33,7 @@ import {
   WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
-import { I, Icon } from "../util/icons";
+import { AGENT_ICON, I, Icon } from "../util/icons";
 import { createStore, useStore } from "../util/store";
 import { Tag } from "./Tag";
 
@@ -186,7 +186,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
   return (
     <div class={"setting-item agents-agent" + (r.added ? " added" : "")} data-agent={r.id}>
       <div class="setting-item-title agents-agent-title" id={`${id}-title`}>
-        {icon ? <img class="agents-icon" src={icon} alt="" /> : <span class="agents-icon" aria-hidden="true" />}
+        {icon ? <img class="agents-icon" src={icon} alt="" /> : <Icon name={AGENT_ICON} class="agents-icon" />}
         <span class="setting-item-label">{lines.title}</span>
         {tag ? <Tag text={tag.text} title={tag.tip} /> : null}
         <span class="agents-about">{lines.about}</span>
