@@ -8340,6 +8340,14 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   line-height: 18px;
 }
 
+/* (the widest label's words, unseen and taking no height: every form's labels' column as wide) */
+.nc-label-room {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .nc-control {
   display: flex;
   flex-direction: column;
@@ -8598,7 +8606,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   z-index: 1;
   width: max-content;
   min-width: max(100%, 180px);
-  max-width: min(420px, calc(100vw - 24px));
+  max-width: min(420px, calc(100vw - 32px));
   max-height: min(300px, 50vh);
   box-sizing: border-box;
   padding: 4px;

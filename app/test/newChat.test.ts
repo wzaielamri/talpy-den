@@ -186,6 +186,26 @@ test("at 380 px it and its menus stay in the window", skip, async () => {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
 });
 
+// Whatever is picked, the same rows in the same order (one not installed there: its Folder row too, its ways in on a
+// row of their own under Open in) and the controls at one place; narrow, the machine menu stays in the window
+test("the same rows for every agent, the controls at one place; narrow, the machine menu stays in the window", skip, async () => {
+  const rows = () => page.locator(".nc-fields > .nc-label").evaluateAll((ls) => ls.map((l) => [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("")));
+  const at = () => page.locator(".nc-fields > .nc-control").first().evaluate((c) => Math.round(c.getBoundingClientRect().left));
+  await load("agents=1");
+  const claude = await at();
+  assert.deepEqual(await rows(), ["Folder", "Open in", "Starts with"]);
+  await load("agents=1&agent=1");
+  assert.deepEqual([await rows(), await at()], [["Folder", "Open in"], claude]);
+  await load("agents=1&agent=6");
+  assert.deepEqual([await rows(), await at(), await page.locator(".nc-select .nc-text").textContent(), await page.locator(".nc-setup .nc-ways").count()],
+    [["Folder", "Open in", ""], claude, "~/projects/webapp", 1]);
+  await load("agents=1&agent=1", 380, 700);
+  await page.locator('[data-menu="account"]').click();
+  const box = (await page.locator(".nc-menu").boundingBox())!;
+  assert.ok(box.x >= 0 && box.x + box.width <= 380, JSON.stringify(box));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "nothing wider than the window");
+});
+
 // An agent not installed here: listed under Not installed (it can be picked); picked, it says so in plain words (not
 // as a problem) with its ways in, Start held back; each way asks the core (dialogSetup), and the window's focus back
 // asks a Check Again of its own; npx not found there: no Run with npx; no command confirmed: Install Page; Claude

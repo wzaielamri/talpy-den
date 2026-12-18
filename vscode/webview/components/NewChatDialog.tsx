@@ -335,51 +335,48 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         {claudeless && a.setup ? <div class="nc-control"><SetupWays setup={a.setup} onAct={setUp} /></div> : null}
 
         <div class="nc-fields" style={claudeless ? { display: "none" } : undefined}>
-          {/* (not installed there, its ways shown: no folder to pick until it can start) */}
-          {a.setup ? null : (
-            <>
-              <span class="nc-label" id={id("folder-label")}>{WORDS.folder}</span>
-              <div class="nc-control">
-                {typing ? (
-                  <span class="nc-wrap nc-typed-row">
-                    <input ref={typedBox} class={"nc-typed" + (typedWrong ? " problem" : "")} type="text" value={st.typed} placeholder={WORDS.typedHint}
-                      spellcheck={false} autocomplete="off" aria-labelledby={id("folder-label")} aria-invalid={typedWrong}
-                      onInput={(e) => {
-                        const text = (e.currentTarget as HTMLInputElement).value;
-                        set({ typed: text, folder: { kind: "typed", text } });
-                      }} />
-                    {a.folders.length || a.home ? (
-                      <button type="button" class="nc-icon-button" title={WORDS.folder} aria-label={WORDS.folder} {...menuButton("folder")}>
-                        <Icon name={I.unfolded} class="turned" />
-                      </button>
-                    ) : null}
-                    {menuFor("folder", WORDS.folder)}
-                  </span>
-                ) : none ? (
-                  <span class="nc-wrap nc-none">
-                    {a.other === "choose" ? (
-                      <button type="button" class="nc-pick nc-prominent" onClick={chooseFolder}><Icon name={I.chooseFolder} />{WORDS.chooseFolder}</button>
-                    ) : (
-                      <button type="button" class="nc-pick nc-prominent" onClick={typeFolder}><Icon name={I.edit} />{WORDS.typeFolder}</button>
-                    )}
-                    {a.home ? <button type="button" class="nc-pick" onClick={() => set({ folder: { kind: "home" } })}><Icon name={I.home} />{WORDS.home}</button> : null}
-                  </span>
+          {/* (the same rows in the same order whatever is picked: the folder, where it opens, then, for one not installed
+              there, its ways in; the labels' column as wide as its widest label, shown or not) */}
+          <Label id={id("folder-label")}>{WORDS.folder}</Label>
+          <div class="nc-control">
+            {typing ? (
+              <span class="nc-wrap nc-typed-row">
+                <input ref={typedBox} class={"nc-typed" + (typedWrong ? " problem" : "")} type="text" value={st.typed} placeholder={WORDS.typedHint}
+                  spellcheck={false} autocomplete="off" aria-labelledby={id("folder-label")} aria-invalid={typedWrong}
+                  onInput={(e) => {
+                    const text = (e.currentTarget as HTMLInputElement).value;
+                    set({ typed: text, folder: { kind: "typed", text } });
+                  }} />
+                {a.folders.length || a.home ? (
+                  <button type="button" class="nc-icon-button" title={WORDS.folder} aria-label={WORDS.folder} {...menuButton("folder")}>
+                    <Icon name={I.unfolded} class="turned" />
+                  </button>
+                ) : null}
+                {menuFor("folder", WORDS.folder)}
+              </span>
+            ) : none ? (
+              <span class="nc-wrap nc-none">
+                {a.other === "choose" ? (
+                  <button type="button" class="nc-pick nc-prominent" onClick={chooseFolder}><Icon name={I.chooseFolder} />{WORDS.chooseFolder}</button>
                 ) : (
-                  <span class="nc-wrap nc-grow">
-                    <button type="button" class="nc-pick nc-select" aria-labelledby={`${id("folder-label")} ${id("folder-value")}`} {...menuButton("folder")}>
-                      <Icon name={shownFolder?.home ? I.home : I.folder} />
-                      <span class="nc-text" id={id("folder-value")} title={folderPicked(a, st)?.path || undefined}>{shownFolder?.text ?? ""}</span>
-                      <Icon name={I.unfolded} class="turned nc-chevron" />
-                    </button>
-                    {menuFor("folder", WORDS.folder)}
-                  </span>
+                  <button type="button" class="nc-pick nc-prominent" onClick={typeFolder}><Icon name={I.edit} />{WORDS.typeFolder}</button>
                 )}
-                {typedWrong ? <div class="nc-note problem">{WORDS.typedProblem}</div> : null}
-              </div>
-            </>
-          )}
+                {a.home ? <button type="button" class="nc-pick" onClick={() => set({ folder: { kind: "home" } })}><Icon name={I.home} />{WORDS.home}</button> : null}
+              </span>
+            ) : (
+              <span class="nc-wrap nc-grow">
+                <button type="button" class="nc-pick nc-select" aria-labelledby={`${id("folder-label")} ${id("folder-value")}`} {...menuButton("folder")}>
+                  <Icon name={shownFolder?.home ? I.home : I.folder} />
+                  <span class="nc-text" id={id("folder-value")} title={folderPicked(a, st)?.path || undefined}>{shownFolder?.text ?? ""}</span>
+                  <Icon name={I.unfolded} class="turned nc-chevron" />
+                </button>
+                {menuFor("folder", WORDS.folder)}
+              </span>
+            )}
+            {typedWrong ? <div class="nc-note problem">{WORDS.typedProblem}</div> : null}
+          </div>
 
-          <span class="nc-label" id={id("place-label")}>{WORDS.openIn}</span>
+          <Label id={id("place-label")}>{WORDS.openIn}</Label>
           <div class="nc-control">
             {a.places.length ? (
               <div class="nc-seg" role="radiogroup" aria-labelledby={id("place-label")}>
@@ -392,16 +389,22 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
                 ))}
               </div>
             ) : null}
-            {a.setup ? (claudeless ? null : <SetupWays setup={a.setup} onAct={setUp} />)
-              : a.blocked ? <div class="nc-note problem">{a.blocked}</div> : placeLine ? <div class="nc-hint">{placeLine}</div> : null}
+            {a.setup ? null : a.blocked ? <div class="nc-note problem">{a.blocked}</div> : placeLine ? <div class="nc-hint">{placeLine}</div> : null}
             {needsSignIn(form, st) ? <button type="button" class="nc-pick" onClick={signIn}>{WORDS.signIn}</button> : null}
             {note ? <div class="nc-note"><Icon name={I.terminal} />{note}</div> : null}
             {a.setup ? null : a.off.map((line, i) => <div class="nc-hint" key={line} title={a.cliHint && i === a.off.length - 1 ? a.cliHint : undefined}>{line}</div>)}
           </div>
 
+          {a.setup && !claudeless ? (
+            <>
+              <Label />
+              <div class="nc-control nc-setup"><SetupWays setup={a.setup} onAct={setUp} /></div>
+            </>
+          ) : null}
+
           {place !== "panel" && !a.blocked && !agent ? (
             <>
-              <span class="nc-label">{WORDS.startsWith}</span>
+              <Label>{WORDS.startsWith}</Label>
               <div class="nc-control nc-chips">
                 {chips.map(([which, label]) => (
                   <span class="nc-wrap" key={which}>
@@ -436,6 +439,17 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         </div>
       </div>
     </div>
+  );
+}
+
+// A row's label in the fields' first column, as wide as the widest label any form has (Claude's Starts with): the
+// controls start at one place whatever is picked. (That label's words, unseen, under its own: the room it needs)
+function Label({ id, children }: { id?: string; children?: string }) {
+  return (
+    <span class="nc-label" id={id}>
+      {children}
+      <span class="nc-label-room" aria-hidden="true">{WORDS.startsWith}</span>
+    </span>
   );
 }
 
@@ -482,15 +496,24 @@ function Menu({ id, label, rows, active, onPick, onHover, up }: {
   const list = useRef<HTMLDivElement>(null);
   const [flip, setFlip] = useState(!!up);
   // (over its button when there's no room under it and there is over it; moved left as far as it must to stay in the
-  // window; the active row in sight)
+  // window, its scroll bar left clear, again whenever its size changes: a machine's line that comes in later, say, so
+  // the window never scrolls sideways; the active row in sight)
   useLayoutEffect(() => {
     const el = list.current;
-    if (!el) return;
+    if (!el) return undefined;
     const r = el.getBoundingClientRect();
     const buttonTop = r.top - (el.parentElement?.offsetHeight ?? 0);
     if (!up && r.bottom > window.innerHeight - 8 && buttonTop - r.height > 8) setFlip(true);
-    const over = r.right - (window.innerWidth - 8);
-    if (over > 0) el.style.transform = `translateX(${-Math.min(over, Math.max(0, r.left - 8))}px)`;
+    const inside = () => {
+      el.style.transform = "";
+      const now = el.getBoundingClientRect();
+      const over = now.right - (document.documentElement.clientWidth - 8);
+      if (over > 0) el.style.transform = `translateX(${-Math.min(over, Math.max(0, now.left - 8))}px)`;
+    };
+    inside();
+    const sized = new ResizeObserver(inside);
+    sized.observe(el);
+    return () => sized.disconnect();
   }, []);
   useLayoutEffect(() => {
     list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" });

@@ -478,8 +478,8 @@ export class AgentChats {
   // An agent on a machine as the dialog's account list offers it in Claude's place: the machine (its label), its folders
   // (folders), Talpy Chat alone, now alone; why it isn't ready, as an account says why no chat can start there
   entryOf(o: AgentOffer): NewChatAgent {
-    // (one not installed there can't start: its machine's folders aren't sent)
-    const { folders, open, homeDir, canBrowse } = o.setup ? { folders: [], open: [], homeDir: "", canBrowse: false } : this.folders(o.machine);
+    // (one not installed there too: its Folder row shows where it will start once it's found, as for the others)
+    const { folders, open, homeDir, canBrowse } = this.folders(o.machine);
     const label = o.machine ? hostLabel(o.machine) : "This computer";
     const shown = (path: string, short: string, note = ""): NewChatFolder => ({ path, short, talpy: "", background: false, ...(note ? { note } : {}) });
     const account: NewChatAccount = {

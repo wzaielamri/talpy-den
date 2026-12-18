@@ -1816,7 +1816,7 @@ test("New chat: a missing agent picked offers Install…, Run with npx and Check
   assert.deepEqual([e.agent, e.ready, e.why, e.account?.blocked, e.account?.setup], ["acp:gemini", false, "Not installed on this computer", text, {
     text, install: "command", runner: "npx", runNote: "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.",
   }]);
-  assert.deepEqual([e.account?.folders, e.account?.home], [[], null], "not installed there: no folders sent");
+  assert.deepEqual([e.account?.folders.map((f) => f.short), e.account?.home?.short], [["~/app", "~/notes"], "~"], "not installed there: its machine's folders all the same");
   assert.equal(here.consent().allowed("gemini", registryAgent("gemini")!.version, "npx", []), true, "the yes the Agents page keeps");
   assert.deepEqual([forms[1].agents[1].ready, forms[1].agents[1].account?.setup, forms[1].agents[1].command], [true, undefined, "npx -y @google/gemini-cli@0.73.0 --acp"]);
   assert.ok(forms[1].agents[1].account!.folders.length > 0, "allowed: its folders, the newest of which the page picks");
@@ -1857,8 +1857,8 @@ test("New chat: Install… opens a terminal with the maker's command; no npx, no
   assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ npm install -g @google\/gemini-cli; \}\)$/);
   assert.deepEqual(app.fake.recorded.external, [registryAgent("cursor")!.website]);
   assert.equal(entryOf(found!, "acp:gemini", ""), entryOf(first!, "acp:gemini", ""), "in its place: the dialog keeps it picked");
-  assert.deepEqual([first!.agents[entryOf(first!, "acp:gemini", "")].account!.folders, found!.agents[entryOf(found!, "acp:gemini", "")].account!.folders.length > 0],
-    [[], true], "found: its folders, the newest of which the page picks");
+  assert.deepEqual([first!.agents[entryOf(first!, "acp:gemini", "")].account!.folders.length > 0, found!.agents[entryOf(found!, "acp:gemini", "")].account!.folders.length > 0],
+    [true, true], "its folders, missing or found: the newest of which the page picks");
   assert.deepEqual(acp.started.map((s) => [s.agent, s.launch.kind, s.launch.argv[0]]), [["acp:gemini", "own", path.join(here.home, ".local", "bin", "gemini")]]);
   assert.equal(here.consent().allowed("gemini", registryAgent("gemini")!.version, "npx", []), false);
 });
