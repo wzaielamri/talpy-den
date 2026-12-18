@@ -284,6 +284,30 @@ test("the processes there whose end wasn't seen, a file each in a folder every c
   assert.equal(existsSync(fileOf("box", t(12))), false, "the oldest removed");
   assert.deepEqual(new LeftThere(dir).of("box"), Array.from({ length: ENDED_MAX }, (_, i) => t(10 + ENTRIES_PER_MACHINE + 3 - ENDED_MAX + i)));
   assert.deepEqual(new LeftThere(dir).of("lab"), [t(1)]);
+  // a fresh lost written over the oldest by another core after this one's trim listed it: kept, not removed with the
+  // file it replaced
+  const fresh = JSON.stringify({ machine: "box", owner: ownerHere(), at: Date.now(), lost: true }) + "\n";
+  const oldest = fileOf("box", t(13));
+  const nodeFs = require("node:fs") as typeof import("node:fs");
+  const open = nodeFs.openSync;
+  let replaced = false;
+  const hook = (file: unknown, ...rest: unknown[]) => {
+    if (file === oldest && !replaced) {
+      replaced = true;
+      writeFileSync(`${oldest}.new`, fresh);
+      nodeFs.renameSync(`${oldest}.new`, oldest);
+    }
+    return (open as (...a: unknown[]) => number)(file, ...rest);
+  };
+  nodeFs.openSync = hook as typeof nodeFs.openSync;
+  try {
+    many.lost("box", t(95));
+  } finally {
+    nodeFs.openSync = open;
+  }
+  assert.equal(replaced, true, "(the trim read it)");
+  assert.equal(readFileSync(oldest, "utf8"), fresh);
+  rmSync(oldest);
   // a temp file of a writer that ended (it crashed between its write and its rename) goes with a core's first write;
   // one of a writer that runs stays
   const temp = (pid: number) => join(dir, `.${machineHash("box")}-${t(5)}.${pid}.${"0".repeat(12)}.tmp`);

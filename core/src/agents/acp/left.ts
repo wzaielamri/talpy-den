@@ -215,20 +215,21 @@ export class LeftThere {
     }
   }
 
-  // The files whose names are of prefix (all: ""), oldest first, by when each was written
-  private newest(prefix: string): { name: string; token: string; at: number }[] {
+  // The files whose names are of prefix (all: ""), oldest first, by when each was written (ino: which file it was then)
+  private newest(prefix: string): { name: string; token: string; at: number; ino: number }[] {
     let names: string[];
     try {
       names = fs.readdirSync(this.dir!);
     } catch {
       return [];
     }
-    const out: { name: string; token: string; at: number }[] = [];
+    const out: { name: string; token: string; at: number; ino: number }[] = [];
     for (const name of names) {
       const m = NAME.exec(name);
       if (!m || (prefix && m[1] !== prefix)) continue;
       try {
-        out.push({ name, token: m[2], at: fs.lstatSync(join(this.dir!, name)).mtimeMs });
+        const s = fs.lstatSync(join(this.dir!, name));
+        out.push({ name, token: m[2], at: s.mtimeMs, ino: s.ino });
       } catch {
         /* (gone meanwhile) */
       }
@@ -275,7 +276,8 @@ export class LeftThere {
   }
 
   // Those past the caps, the oldest: any older than KEPT_DAYS, a machine's past ENTRIES_PER_MACHINE, all past
-  // ENTRIES_MAX (cut)
+  // ENTRIES_MAX (cut). Each only while it's still the file it was when listed: one another core wrote over it since (a
+  // fresh lost, say) is that core's to keep
   private trim(prefix: string): void {
     const old = this.now() - KEPT_MS;
     const files = this.newest("");
@@ -283,9 +285,12 @@ export class LeftThere {
     const all = files.filter((f) => !gone.has(f.name));
     this.cut(all.filter((f) => f.name.startsWith(prefix + "-")), ENTRIES_PER_MACHINE, gone);
     this.cut(all.filter((f) => !gone.has(f.name)), ENTRIES_MAX, gone);
+    const listed = new Map(files.map((f) => [f.name, f]));
     for (const name of gone) {
       try {
-        fs.unlinkSync(join(this.dir!, name));
+        const file = join(this.dir!, name);
+        const now = fs.lstatSync(file);
+        if (now.ino === listed.get(name)?.ino && now.mtimeMs === listed.get(name)?.at) fs.unlinkSync(file);
       } catch {
         /* (another core's trim took it) */
       }
