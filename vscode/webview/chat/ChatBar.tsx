@@ -51,7 +51,7 @@ export function BarTitle(p: { name: string; state: string; short?: string; tone:
   const icon = "chat-bar-icon" + (tile ? " area-frame-icon" : "");
   return (
     <>
-      {p.icon ? <img class={"icon chat-bar-agent " + icon} src={p.icon} width={16} height={16} alt="" aria-hidden="true" />
+      {p.icon ? <img class={"icon agent-img chat-bar-agent " + icon} src={p.icon} width={16} height={16} alt="" aria-hidden="true" />
         : p.agent ? <Icon name={AGENT_ICON} class={"chat-bar-agent " + icon} /> : <TalpyChatLogo class={icon} />}
       {p.heading ? <h2 class={name} title={p.name}>{p.name}</h2> : <span class={name} title={p.name}>{p.name}</span>}
       {p.state ? (

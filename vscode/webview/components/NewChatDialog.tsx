@@ -444,7 +444,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
 // (slot) its place kept, so a menu's names line up
 function AgentIcon({ src, class: cls, slot, agent }: { src: string | null; class?: string; slot?: boolean; agent?: boolean }) {
   if (src?.startsWith("data:image/svg+xml;base64,"))
-    return <img class={"icon nc-agent-icon" + (cls ? " " + cls : "")} src={src} width={16} height={16} alt="" aria-hidden="true" />;
+    return <img class={"icon agent-img nc-agent-icon" + (cls ? " " + cls : "")} src={src} width={16} height={16} alt="" aria-hidden="true" />;
   if (agent) return <Icon name={AGENT_ICON} class={"nc-agent-icon" + (cls ? " " + cls : "")} />;
   return slot ? <span class={"icon" + (cls ? " " + cls : "")} aria-hidden="true" /> : null;
 }

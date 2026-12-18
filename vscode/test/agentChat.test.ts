@@ -206,3 +206,16 @@ test("the page draws no HTML from a string: no innerHTML nor dangerouslySetInner
   assert.ok(files.length > 50);
   for (const f of files) assert.doesNotMatch(readFileSync(f, "utf8"), /dangerouslySetInnerHTML|\.innerHTML\s*=|outerHTML\s*=|insertAdjacentHTML/, f);
 });
+
+// An agent's own icon may be drawn dark on clear: every place that shows one gives it the class the dark themes turn light
+test("an agent's icon: each one on the page carries agent-img, and the dark themes draw that class light", () => {
+  const web = join(__dirname, "..", "..", "webview");
+  for (const f of ["chat/ChatBar.tsx", "components/GroupSection.tsx", "components/NewChatDialog.tsx", "components/AgentsPage.tsx"]) {
+    const text = readFileSync(join(web, f), "utf8");
+    const imgs = text.match(/<img class=[^>]*>/g) ?? [];
+    assert.ok(imgs.length > 0, f);
+    for (const img of imgs) assert.match(img, /class=\{?["`][^"`]*\bagent-img\b/, `${f}: ${img}`);
+  }
+  const css = readFileSync(join(web, "styles.css"), "utf8");
+  assert.match(css, /body\.vscode-dark img\.agent-img,\s*body\.vscode-high-contrast:not\(\.vscode-high-contrast-light\) img\.agent-img \{\s*filter: invert\(1\);\s*\}/);
+});

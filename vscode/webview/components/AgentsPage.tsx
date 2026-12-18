@@ -197,7 +197,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
   return (
     <div class={"setting-item agents-agent" + (r.added ? " added" : "")} data-agent={r.id} tabIndex={-1}>
       <div class="setting-item-title agents-agent-title" id={`${id}-title`}>
-        {icon ? <img class="agents-icon" src={icon} alt="" /> : <Icon name={AGENT_ICON} class="agents-icon" />}
+        {icon ? <img class="agent-img agents-icon" src={icon} alt="" /> : <Icon name={AGENT_ICON} class="agents-icon" />}
         <span class="setting-item-label">{lines.title}</span>
         {tag ? <Tag text={tag.text} title={tag.tip} /> : null}
         <span class="agents-about">{lines.about}</span>
