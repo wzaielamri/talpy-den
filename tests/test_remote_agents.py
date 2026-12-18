@@ -1029,6 +1029,110 @@ class AgentCopyTests(AgentTests):
         self.assertFalse(self.run_main("--agent-install", "docker:web", "2.5.1")["ok"])
 
 
+class AgentVersionTests(AgentTests):
+    """Your own OpenCode's version there, asked as a model server's chat starts with it (--agent-version): its file's
+    stamp, the first line its --version prints (asked in the home folder, a project's config off), not asked again
+    while the file is as the stamp says; Talpy Den's copy there said too."""
+    OWN = ".opencode/bin"
+    COPY = AgentCopyTests.COPY
+
+    def setUp(self):
+        super().setUp()
+        self.have("stat", "head", "cut", "timeout")
+        self.asked = self.fake_home / "asked.log"
+
+    def own(self, prints="2.5.1", then=""):
+        path = self.fake_home / self.OWN / "opencode"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n"
+                        f'echo "$PWD|${{OPENCODE_CONFIG_PROJECT_DISABLE-}}|${{OPENCODE_DISABLE_PROJECT_CONFIG-}}|$*" >> {shlex.quote(str(self.asked))}\n'
+                        f"printf '%s' {shlex.quote(prints)}\n{then}")
+        path.chmod(0o755)
+        return path
+
+    def stamp(self, path):
+        s = path.stat()
+        return f"{int(s.st_mtime)}:{s.st_size}:{s.st_ino}"
+
+    def ask(self, path, *more, ident="lab"):
+        return self.run_main("--agent-version", ident, str(path), *more, "--copy", "opencode", "2.5.1")
+
+    def test_its_version_said(self):
+        own = self.own("opencode 2.5.1\n")
+        self.assertEqual(self.ask(own), {"stamp": self.stamp(own), "said": "opencode 2.5.1", "copy": None})
+        # (in the home folder, never a project's, with a project's OpenCode config off; asked nothing else)
+        self.assertEqual(self.asked.read_text(), f"{self.fake_home}|1|1|--version\n")
+        self.assertEqual([host for host, _command in self.calls()], ["lab"])  # (one sh there)
+        # (Talpy Den's copy there said beside it)
+        copy = self.installed(self.fake_home, str(Path(self.COPY).parent), "opencode")
+        self.assertEqual(self.ask(own)["copy"], str(copy))
+
+    def test_not_asked_again_while_the_file_is_the_same(self):
+        own = self.own()
+        stamp = self.ask(own)["stamp"]
+        self.assertEqual(self.ask(own, "--stamp", stamp), {"stamp": stamp, "same": True, "copy": None})
+        self.assertEqual(len(self.asked.read_text().splitlines()), 1)
+        # (a file changed since, an update: asked again)
+        own = self.own("2.6.10")
+        out = self.ask(own, "--stamp", stamp)
+        self.assertEqual((out["said"], out["stamp"] != stamp, "same" in out), ("2.6.10", True, False))
+        self.assertEqual(len(self.asked.read_text().splitlines()), 2)
+
+    def test_odd_answers(self):
+        # (nothing, a failure, more lines than one, a line too long, a carriage return or a mark of its own: the first
+        # line as printed, cut at AGENT_SAID_MAX, never a line of the answer's own)
+        mark = remote.AGENT_MARK
+        for prints, then, said in (("", "", ""), ("", "exit 3\n", ""), ("2.5.1\n3.0.0\n", "", "2.5.1"),
+                                   ("9" * 300, "", "9" * remote.AGENT_SAID_MAX), (f"2.5.1\r{mark} same", "", f"2.5.1\r{mark} same"),
+                                   (f"{mark} stamp 1", "", f"{mark} stamp 1"), ("Error: unknown option\n", "exit 1\n", "Error: unknown option")):
+            own = self.own(prints, then)
+            out = self.ask(own, "--stamp", "1:2:3")
+            self.assertEqual(out, {"stamp": self.stamp(own), "said": said, "copy": None}, prints)
+
+    def test_one_that_doesnt_answer(self):
+        own = self.own("", "exec sleep 30\n")
+        start = time.monotonic()
+        with mock.patch.object(remote, "AGENT_VERSION_TIMEOUT", 1):
+            out = self.ask(own)
+        self.assertEqual(out["said"], "")
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_a_file_that_isnt_there_or_cant_run(self):
+        own = self.fake_home / self.OWN / "opencode"
+        self.assertEqual(self.ask(own), {"stamp": "", "copy": None})
+        own = self.own()
+        own.chmod(0o644)
+        self.assertEqual(self.ask(own), {"stamp": "", "copy": None})
+        self.assertFalse(self.asked.exists())
+
+    def test_odd_arguments_refused(self):
+        for odd in (["lab", "opencode"], ["lab", "/x\n/y"], ["lab", "/x", "--stamp", "$(id)"], ["lab", "/x", "--stamp"],
+                    ["lab", "/x", "--copy", "gemini", "1.0.0"], ["lab", "/x", "--copy", "opencode", "../x"], ["lab", "/x", "y"]):
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                remote.main(["--agent-version", *odd])
+            self.assertEqual(stop.exception.code, 2, odd)
+        for path, stamp in (("opencode", None), ("/x\n/y", None), ("/x", "$(id)"), ("/x", "")):
+            with self.assertRaises(ValueError):
+                remote.version_script(path, stamp)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_host_it_cant_reach(self):
+        self.mode("unreachable")
+        out = self.ask("/x/opencode")
+        self.assertFalse(out["ok"])
+        self.assertIn("Can't reach lab", out["message"])
+
+    def test_in_a_container(self):
+        self.engine("docker")
+        self.put({"web": self.container("web")})
+        own = self.homes / "web" / self.OWN / "opencode"
+        own.parent.mkdir(parents=True)
+        own.write_text("#!/bin/sh\necho 2.5.1\n")
+        own.chmod(0o755)
+        self.assertEqual(self.ask(own, ident="docker:web"), {"stamp": self.stamp(own), "said": "2.5.1", "copy": None})
+
+
 class CopilotTests(AgentTests):
     """Whether VS Code may have a Copilot CLI chat of a host open (the core asks you first when it may)."""
 
