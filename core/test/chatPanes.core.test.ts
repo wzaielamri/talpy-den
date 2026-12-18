@@ -2136,7 +2136,9 @@ test("a Copilot CLI chat VS Code started, opened while VS Code runs: a dialog as
     fake.answer.message = () => undefined; // (Cancel)
     panes.open(chat);
     surfaces.opened[0].say({ type: "ready" });
-    await until(() => conversation() !== undefined, 15000);
+    // (its page is told the chat is starting as soon as the host lists it, before the dialog's answer: the answer
+    // waited for)
+    await until(() => conversation()?.ok === false, 15000);
     assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text, m.options, m.actions]), [[
       "warning", "This chat was started in VS Code, and VS Code is open.",
       { modal: true, detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code." },

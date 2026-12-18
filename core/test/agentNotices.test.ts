@@ -325,8 +325,6 @@ test("a snooze ending in 40 days: the core checks again in 24.8 days, not every 
   }
 });
 
-// A chat snoozed while it waits (its mark, as the last window had it): not told while the snooze holds; told once it
-// ends, as a window's notifier tells it then, though nothing changed in the chat
 // A chat that begins to wait within the moment the window left: shown as the moment ends, with its sound (no window
 // played one); the one that waited as the window left, taken over, with none
 test("a chat that begins to wait within the moment: its sound as it's shown; none for the one taken over", (t) => {
@@ -356,7 +354,9 @@ test("a chat that begins to wait within the moment: its sound as it's shown; non
   told2.dispose();
 });
 
-// (quietly, as a window tells it: no sound, nothing changed in the chat)
+// A chat snoozed while it waits (its mark, as the last window had it): not told while the snooze holds; told once it
+// ends, as a window's notifier tells it then, though nothing changed in the chat (quietly, as a window tells it: no
+// sound)
 test("a chat snoozed as the window closed: told once its snooze ends, with no sound", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let clock = 1_800_000_000_000;

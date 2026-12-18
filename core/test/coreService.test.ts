@@ -444,8 +444,6 @@ test("no window: a chat with Notify me off in the last window isn't told by the 
   await agents.cancel(r.key);
 });
 
-// The last window leaves with no agent at work: nothing to tell of, so the core starts nothing for it (no desktop
-// notifications made)
 // Its sounds as a window's backend plays them (Backend.sound: notify_sound.py with the sound and the volume, the
 // window's Python; GNOME's theme when there's one): here a notify_sound.py of the test's own that notes what it was
 // given, and plays nothing
@@ -454,7 +452,9 @@ test("no window: the core's sound for an agent's chat goes through the backend's
   const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => notices, undefined, { sound: undefined });
   const heard = path.join(c.dir, "sound.json");
   fs.writeFileSync(path.join(c.dir, "code", "notify_sound.py"),
-    `import json, sys\nwith open(${JSON.stringify(heard)}, "w") as f:\n    json.dump(sys.argv[1:], f)\nprint(json.dumps({"ok": True}))\n`);
+    // (written beside it, then renamed: the file the test waits for is there whole or not at all)
+    `import json, os, sys\nwith open(${JSON.stringify(heard + ".part")}, "w") as f:\n    json.dump(sys.argv[1:], f)\n`
+    + `os.replace(${JSON.stringify(heard + ".part")}, ${JSON.stringify(heard)})\nprint(json.dumps({"ok": True}))\n`);
   const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0, soundDone: "done.oga", soundVolume: 40 });
   const agents = c.core.agentsOf()!;
   const scenario = path.join(c.dir, "agent.json");
@@ -483,6 +483,8 @@ test("no window: the core's sound for an agent's chat goes through the backend's
   assert.deepEqual(c.played, [], "not the test's own player");
 });
 
+// The last window leaves with no agent at work: nothing to tell of, so the core starts nothing for it (no desktop
+// notifications made)
 test("no window, no agent at work: the core starts nothing to tell of its agents' chats", { timeout: 60000 }, async (t) => {
   let made = 0;
   const notices: Notices = { show: async () => null, close: () => undefined, inlineReply: async () => false, dispose: () => undefined };

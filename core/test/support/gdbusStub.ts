@@ -47,7 +47,8 @@ export function stubGdbus(): Stub {
     "  *) exit 1 ;;",
     "esac",
   ].join("\n") + "\n", { mode: 0o755 });
-  const calls = () => fs.readFileSync(argv, "utf8").split("\n").filter(Boolean).map((line) => line.split("\x1f").slice(0, -1));
+  // (whole lines only: a run writes its line a word at a time, and a line read while it's written would be cut short)
+  const calls = () => fs.readFileSync(argv, "utf8").split("\n").slice(0, -1).filter(Boolean).map((line) => line.split("\x1f").slice(0, -1));
   return { bin, signals, calls, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } };
 }
 
