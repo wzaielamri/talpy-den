@@ -1515,11 +1515,11 @@ test("VS Code's New Chat… asks the agent first once there's one, then where, b
     ["This computer", "", true],
     ["$(folder) ~/app", "", false],
     ["$(folder) ~/notes", "", false],
-    ["$(folder-opened) Choose Folder…", "", false],
+    ["$(folder-opened) Choose a Folder…", "", false],
     [`$(terminal) ${GEMINI_BIN}`, "starts with this command", false],
     ["lab", "", true],
     ["Gemini CLI isn't installed on lab.", "", false],
-    ["$(terminal) Install…", "opens a terminal with its maker's install command: it runs when you press Enter", false],
+    ["$(terminal) Install…", "Opens a terminal with its maker's install command, which runs when you press Enter.", false],
     ["$(refresh) Check Again", "", false],
   ]]);
   where.accept(labelled(where, `$(terminal) ${GEMINI_BIN}`));
@@ -1544,7 +1544,7 @@ test("VS Code's New Chat… asks the agent first once there's one, then where, b
   where1.accept(where1.items[0]);
   const where2 = await pickList(tasked.fake, 2);
   assert.equal(where2.items.some((i) => i.label.includes("Start with a task")), false, "asked once");
-  where2.accept(labelled(where2, "$(folder-opened) Choose Folder…"));
+  where2.accept(labelled(where2, "$(folder-opened) Choose a Folder…"));
   await withTask;
   assert.deepEqual(tasked.fake.recorded.inputs.map((i) => [i.title, i.prompt]), [["New chat with Gemini CLI", "What should Gemini CLI do? The chat starts with it."]]);
   assert.deepEqual(t.started.map((s) => [s.cwd, s.text]), [["/srv/new", "Fix the flaky test"]]);
@@ -1594,7 +1594,7 @@ test("VS Code's quick pick: none that can start, no Agent step; Sign In… where
   const where = await pickList(both.fake, 1);
   assert.deepEqual(where.items.map((i) => i.label), [
     "$(sparkle) Start with a Task…", "This computer", "$(sign-in) Sign In to Gemini CLI…", `$(terminal) ${GEMINI_BIN}`,
-    "lab", "$(home) Home folder (~)", "$(edit) Type a Folder…", "$(terminal) /opt/gemini/bin/gemini",
+    "lab", "$(home) Home (~)", "$(edit) Type a Folder…", "$(terminal) /opt/gemini/bin/gemini",
   ]);
   where.accept(labelled(where, "$(sign-in) Sign In to Gemini CLI…"));
   await picking;
@@ -1749,9 +1749,9 @@ test("an agent's group's +: New chat with that agent there, its machine checked 
   hosts.go();
   const where = await pickList(group.fake, 0);
   assert.deepEqual(where.items.map((i) => i.label),
-    ["$(sparkle) Start with a Task…", "lab", "$(home) Home folder (~)", "$(edit) Type a Folder…", "$(terminal) /opt/gemini/bin/gemini"]);
+    ["$(sparkle) Start with a Task…", "lab", "$(home) Home (~)", "$(edit) Type a Folder…", "$(terminal) /opt/gemini/bin/gemini"]);
   assert.deepEqual(group.fake.recorded.progress, []);
-  where.accept(labelled(where, "$(home) Home folder (~)"));
+  where.accept(labelled(where, "$(home) Home (~)"));
   await asking;
   assert.deepEqual(g.started.map((s) => [s.machine, s.cwd]), [[{ kind: "remote", ident: "lab" }, "/home/me"]]);
   // the app's dialog opens on it there
@@ -1954,7 +1954,7 @@ test("VS Code's New chat: claude not installed where the account is: Install… 
   await vscode.actions.newChat();
   const ways = vscode.fake.recorded.picks[0];
   assert.deepEqual([ways.options?.title, ways.items.map((i) => [i.label, i.description ?? ""])], ["Claude Code isn't installed on this computer.", [
-    ["$(terminal) Install…", "opens a terminal with its maker's install command: it runs when you press Enter"],
+    ["$(terminal) Install…", "Opens a terminal with its maker's install command, which runs when you press Enter."],
     ["$(refresh) Check Again", ""],
   ]]);
   assert.deepEqual(vscode.terminals.runs.map((r) => [r.key, r.place, r.opts?.agent]), [["agent-install||claude-code", { kind: "local" }, "Claude Code"]]);
@@ -2115,7 +2115,7 @@ test("VS Code's New chat: a missing agent under Not installed; picked, each mach
   assert.deepEqual(described(where), [
     ["This computer", ""],
     ["Gemini CLI isn't installed on this computer.", ""],
-    ["$(terminal) Install…", "opens a terminal with its maker's install command: it runs when you press Enter"],
+    ["$(terminal) Install…", "Opens a terminal with its maker's install command, which runs when you press Enter."],
     ["$(play) Run with npx", "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."],
     ["$(refresh) Check Again", ""],
   ]);

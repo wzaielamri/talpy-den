@@ -344,8 +344,8 @@ export class AgentChats {
     const { folders, open, homeDir, canBrowse } = this.folders(o.machine);
     return [
       ...folders.map((f) => ({ label: `$(folder) ${f.short}${open.includes(f.path) ? "  (open here)" : ""}`, go: "start" as const, offer: o, folder: f.path })),
-      ...(o.machine && homeDir ? [{ label: "$(home) Home folder (~)", go: "start" as const, offer: o, folder: homeDir }] : []),
-      canBrowse ? { label: "$(folder-opened) Choose Folder…", go: "start" as const, offer: o, choose: "dialog" as const }
+      ...(o.machine && homeDir ? [{ label: "$(home) Home (~)", go: "start" as const, offer: o, folder: homeDir }] : []),
+      canBrowse ? { label: "$(folder-opened) Choose a Folder…", go: "start" as const, offer: o, choose: "dialog" as const }
                 : { label: "$(edit) Type a Folder…", go: "start" as const, offer: o, choose: "type" as const },
     ];
   }
@@ -358,7 +358,7 @@ export class AgentChats {
     const page = ways.page ? new URL(ways.page).host : "";
     return [
       { label: s.text, offer: o },
-      ...(s.install === "command" ? [{ label: "$(terminal) Install…", description: "opens a terminal with its maker's install command: it runs when you press Enter", go: "install" as const, offer: o }]
+      ...(s.install === "command" ? [{ label: "$(terminal) Install…", description: "Opens a terminal with its maker's install command, which runs when you press Enter.", go: "install" as const, offer: o }]
         : s.install === "page" ? [{ label: "$(link-external) Install Page", description: page, go: "page" as const, offer: o }] : []),
       ...(s.runner ? [{ label: `$(play) Run with ${s.runner}`, description: s.runNote ?? "", go: "runner" as const, offer: o }] : []),
       s.checking ? { label: "$(sync~spin) Checking…", offer: o }

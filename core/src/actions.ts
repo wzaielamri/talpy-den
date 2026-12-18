@@ -1489,7 +1489,7 @@ export class Actions {
   private async claudeMissing(host: string | undefined, then: () => Promise<void>, other?: SetUpOther): Promise<void> {
     const text = `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`;
     const pick = await this.host.pick<PickItem & { act?: "install" | "check" | "other" }>([
-      { label: "$(terminal) Install…", description: "opens a terminal with its maker's install command: it runs when you press Enter", act: "install" },
+      { label: "$(terminal) Install…", description: "Opens a terminal with its maker's install command, which runs when you press Enter.", act: "install" },
       { label: "$(refresh) Check Again", act: "check" },
       ...(other ? setUpOtherItems(other, "Set Up Another Agent…", { act: "other" as const }) : []),
     ], { title: text, placeHolder: "Install it, or check again once it's installed" });
