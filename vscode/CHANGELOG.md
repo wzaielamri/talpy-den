@@ -4,22 +4,20 @@
 
 ### New
 
-- Other coding agents (Gemini CLI, Codex, OpenCode, Goose, Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi) show on the
-  dashboard with their chats, on this computer, SSH hosts and containers.
-- Talpy Chat shows another agent's chat: its messages, steps and changes, what it asks, its context left, and its
-  Review tab.
-- Talpy Chat sends to another agent's chat: your messages and pictures (one sent while it works waits for its turn,
-  and Cancel puts it back in the box), its own `/` commands, Stop and your answers to what it asks; a notification's
-  Reply… sends there too.
-- Talpy Chat works with other agents: their replies, steps, diffs, plans, / commands, model and mode pickers, and their
-  permission prompts with their own choices.
+- Other coding agents (Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi ACP
+  and the rest of the ACP registry) show on the dashboard with their chats, on this computer, SSH hosts and
+  containers.
+- Talpy Chat works with other agents' chats: their replies, steps, diffs and plans, their permission prompts with
+  their own choices and what else they ask, their context left, model and mode pickers, / commands and Review tab. It
+  sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in
+  the box), Stop and your answers; a notification's Reply… sends there too.
 - New chat can start a chat with another coding agent, here or on a host: the featured ones and any you've added, each
-  where it's installed.
+  where it's installed. No Claude Code account is needed: New chat offers the agents found, and with none anywhere, it
+  says why.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
   Chat, with the agent started as that chat's was: your own command, npx, or Goose's Ollama model. A Copilot CLI chat
   started in VS Code asks first while VS Code is open, since both would write to it.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
-- No Claude Code account needed for an agent's chat: New chat offers the agents found; with none anywhere, it says why.
 - A missing agent can be set up from New Chat…: the Agent step lists it under Not installed when an agent can start or
   there's no Claude account; otherwise Claude's first list ends with Set up another agent…. Install… opens a terminal
   on that machine with its maker's install command, run when you press Enter; or Install Page, Run with npx and Check
@@ -31,23 +29,21 @@
   (`talpyDen.agentCommands`) or through npx or uvx once you've allowed it. A command found by a name other programs use
   too, or outside the folders agents are installed in, is asked about once before it starts. While machines are still
   checked, the Agent step says which.
+- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts (one whose
+  address is on this computer, here only). Their keys come from your desktop keyring. A server's chat runs OpenCode
+  with a project's own config and plugins turned off; OpenCode sends the key only to the server's address, and the
+  commands the agent runs can see the key. Your own OpenCode runs these chats at version 2.5.1 or later, before 3.0;
+  otherwise Talpy Den's copy does. Your OpenCode's version is checked again at the next start once it changes.
+- New chat offers Goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
-  notification) or finishes, with your notification sounds and Talpy's poses.
-- A failed agent turn says the agent's error in its notification and on its chat's row, not its last reply.
+  notification), finishes, or fails with the agent's error, with your notification sounds and Talpy's poses.
+- An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,
+  when it's idle or Talpy Den's core ends.
+- A host or container that isn't answering keeps its agents' chats listed, and says so on them.
 - An agent without an icon of its own shows a plain agent icon on the dashboard, in New chat and in its chat's title
   bar.
 - The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
   licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
-- Agents run on SSH hosts and in containers too.
-- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts (one whose
-  address is on this computer, here only). Their keys come from your desktop keyring. A server's chat runs OpenCode with a project's own config and plugins turned off;
-  OpenCode sends the key only to the server's address, and the commands the agent runs can see the key. Your own
-  OpenCode runs these chats at version 2.5.1 or later, before 3.0; otherwise Talpy Den's copy does. Its version is
-  checked again at the next start once it changes.
-- New chat offers Goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
-- An agent on this computer that's stopped ends with the programs it started in its process group, such as the one npx or
-  uvx runs.
-- A host or container that isn't answering keeps its agents' chats listed, and says so on them.
 - Docs: Other coding agents (docs/agents.md) gives each featured agent's command, sign-in and settings, how to give
   an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost
   (`ClientAliveInterval`).
@@ -61,7 +57,9 @@
 
 ### Fixed
 
-- The Recap opens a chat it shows with no account, on this computer's own account; it didn't open before.
+- The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
+  character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
+  computer's own.
 - Talpy Chat's Alt+Y, Alt+A and Alt+N answer only the prompt shown when you press them, once: the next prompt the
   chat asks isn't answered by the same key press, and one Alt+Y on Claude's questions doesn't send the answers twice.
 - Programs Talpy Den starts by name never come from the working folder: with an empty or relative entry in PATH (a
