@@ -11,14 +11,21 @@
     python3 -I remote.py --attach CONTAINER COMMAND (in a terminal) COMMAND in the container, in this terminal
     python3 -I remote.py --attach-agent CONTAINER COMMAND   the same for an agent's sign-in: an ssh to its host
                                                     forwards no SSH agent and no X11
-    python3 -I remote.py --agent-which HOST BIN... [--end TOKEN...]   where each command BIN (a coding agent's) is
-                                                    on HOST; the watchers of the TOKENs' agents there asked to
-                                                    end them (no wait)
-    python3 -I remote.py --agent-line HOST COMMAND [VAR...] [--end TOKEN...]   the command line here that runs
+    python3 -I remote.py --agent-which HOST BIN... [--end TOKEN...] [--copy NAME VERSION]   where each command BIN
+                                                    (a coding agent's) is on HOST; the watchers of the TOKENs'
+                                                    agents there asked to end them (no wait); Talpy Den's own
+                                                    copy of NAME at VERSION there
+    python3 -I remote.py --agent-line HOST COMMAND [VAR...] [--end TOKEN...] [--stdin-env NAME] [--config-file PATH]
+                                                    the command line here that runs
                                                     COMMAND on HOST, its stdin and stdout piped (a coding agent,
                                                     speaking ACP on them), with the VARs (its own keys) as
                                                     ~/.profile sets them there, and its token; the agents of the
-                                                    TOKENs (lines of before whose end wasn't seen) ended there first
+                                                    TOKENs (lines of before whose end wasn't seen) ended there first;
+                                                    NAME (a key) and the file PATH (~/.cache/talpy-den/…) from the
+                                                    first lines of its input
+    python3 -I remote.py --agent-platform HOST      HOST's machine (uname -m) and C library (musl or glibc)
+    python3 -I remote.py --agent-install HOST VERSION   the command line here that unpacks OpenCode's archive
+                                                    (on its stdin, tar.gz) into Talpy Den's copy at VERSION there
     python3 -I remote.py --copilot-vscode HOST SESSION_ID   whether VS Code may have that Copilot CLI chat of
                                                     HOST open
     python3 -I remote.py --status HOST [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens]
@@ -954,7 +961,13 @@ AGENT_PATH = (AGENT_CLEAN + 'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null;
               '[ -n "$td_login" ] && PATH=$td_login; ' + AGENT_MORE_PATH)
 
 
-def agent_which(ident, names, ended=()):
+# Talpy Den's own copy of an agent there (Install OpenCode): ~/.local/share/talpy-den/agents/NAME/VERSION/NAME
+AGENT_COPY_DIR = (".local", "share", "talpy-den", "agents")
+AGENT_VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,63}")
+AGENT_INSTALLED = ("opencode",)  # (the agents Talpy Den installs a copy of)
+
+
+def agent_which(ident, names, ended=(), copy=None):
     """Where each of names (an agent's command) is on the SSH host or in the
     container ident: {"found": {name: its path there, or None}}. One sh
     there looks them all up (command -v), on AGENT_PATH's PATH. One in a
@@ -967,8 +980,10 @@ def agent_which(ident, names, ended=()):
     names them again, and ends what still runs). With ended, "gone" too:
     those of them whose record isn't in a folder there that's yours alone
     (their agent ended, or never started: the core forgets them, as a
-    start that named them would)."""
-    command = which_script(names, ended)
+    start that named them would). With copy (NAME, VERSION): "copy", the
+    path of Talpy Den's own copy of it there (a runnable file, not a
+    link), or None."""
+    command = which_script(names, ended, copy)
     p = place(ident)
     try:
         r = run_on(ident, command, stdin="")
@@ -978,7 +993,7 @@ def agent_which(ident, names, ended=()):
     except OSError as exc:
         message = cant_run(p, exc)
         return {"ok": False, "error": message, "message": message}
-    found, answered, gone = dict.fromkeys(names), False, []
+    found, answered, gone, copied = dict.fromkeys(names), False, [], None
     for line in r.stdout.splitlines():
         mark, _, rest = line.partition(" ")
         name, _, path = rest.partition(" ")
@@ -986,25 +1001,117 @@ def agent_which(ident, names, ended=()):
             found[name], answered = (path if path.startswith("/") else None), True
         elif mark == AGENT_NOTE and name == "gone" and path in ended and path not in gone:
             gone.append(path)
+        elif mark == AGENT_NOTE and name == "copy" and copy and path.startswith("/"):
+            copied = path
     if not answered:
         message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
         return {"ok": False, "error": message, "message": message}
-    return dict({"found": found}, **({"gone": gone} if ended else {}))
+    return dict({"found": found}, **({"gone": gone} if ended else {}), **({"copy": copied} if copy else {}))
 
 
-def which_script(names, ended=()):
+def copy_path(name, version):
+    """Talpy Den's own copy of an agent there, from the home folder:
+    .local/share/talpy-den/agents/NAME/VERSION/NAME (for sh, after "$HOME"/).
+    A name it doesn't install, or a version that isn't one: ValueError."""
+    if name not in AGENT_INSTALLED or not AGENT_VERSION.fullmatch(version or ""):
+        raise ValueError("not an agent Talpy Den installs, or not a version")
+    return "/".join(AGENT_COPY_DIR + (name, version, name))
+
+
+def which_script(names, ended=(), copy=None):
     """agent_which's sh: names looked up, then the watchers of ended asked to
-    end their agents, those whose record isn't there said (agent_marks). A
-    token that isn't one, or more than AGENT_ENDED_MAX: ValueError."""
+    end their agents, those whose record isn't there said (agent_marks);
+    copy (NAME, VERSION): Talpy Den's copy of it there said (AGENT_NOTE copy
+    PATH, "" when there's none). A token that isn't one, or more than
+    AGENT_ENDED_MAX, a copy that isn't one (copy_path): ValueError."""
     ended = list(dict.fromkeys(ended))
     if any(not AGENT_TOKEN.fullmatch(t) for t in ended) or len(ended) > AGENT_ENDED_MAX:
         raise ValueError("not an agent's token")
+    copied = ""
+    if copy:
+        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] || p=; '
+                  'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
     return (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
             'p=$(command -v "$n"); '
             'case "$p" in */fnm_multishells/*/bin/"$n") p="$HOME"/' + FNM_DEFAULT + '/"$n";; esac; '
             '[ -f "$p" ] && [ -x "$p" ] || p=; '
-            'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done'
+            'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done' + copied
             + ('; ' + AGENT_FOLDER + agent_marks(ended, say_gone=True) if ended else ''))
+
+
+def agent_platform(ident):
+    """The SSH host's or the container's machine and C library, for an
+    agent's archive: {"machine": uname -m's, "musl": whether its C library
+    is musl (ldd --version says so, or, with no GNU libc's ldd, a
+    /lib/ld-musl-* is there)}."""
+    p = place(ident)
+    command = ('m=$(uname -m 2>/dev/null); l=$(ldd --version 2>&1 </dev/null); c=glibc; case $l in '
+               '*musl*) c=musl;; *GNU*|*GLIBC*|*glibc*) ;; *) for f in /lib/ld-musl-*; do [ -e "$f" ] && c=musl; done;; '
+               'esac; printf "%s platform %s %s\\n" ' + AGENT_MARK + ' "$m" "$c"')
+    try:
+        r = run_on(ident, command, stdin="")
+    except subprocess.TimeoutExpired:
+        message = f"{p.label} didn't answer within {RUN_TIMEOUT} s"
+        return {"ok": False, "error": message, "message": message}
+    except OSError as exc:
+        message = cant_run(p, exc)
+        return {"ok": False, "error": message, "message": message}
+    for line in r.stdout.splitlines():
+        words = line.split(" ")
+        if len(words) == 4 and words[:2] == [AGENT_MARK, "platform"] and re.fullmatch(r"[A-Za-z0-9_]{1,32}", words[2]):
+            return {"machine": words[2], "musl": words[3] == "musl"}
+    message = outcome(ident, r)[1] if r.returncode else f"{p.label} gave no answer"
+    return {"ok": False, "error": message, "message": message}
+
+
+AGENT_INSTALL_TOOLS = ("mkdir", "rm", "mv", "chmod", "tar")
+
+
+def install_script(name, version, label="the host"):
+    """sh that unpacks an agent's archive (tar.gz, on its input: the core
+    checked it, its checksum and its members) into Talpy Den's copy of it at
+    version there (copy_path): its folders yours and not links (as
+    AGENT_FOLDER's), 0700; unpacked into a new folder beside, then moved in
+    place of any copy of that version. It says the copy's path (AGENT_MARK
+    copy PATH), or why it couldn't (AGENT_MARK, then why, of label)."""
+    path = copy_path(name, version)
+    folder = AGENT_COPY_DIR + (name,)
+    missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to install {name}.")
+    nowhere = shlex.quote(AGENT_MARK + f" Talpy Den can't install {name} on {label}: ~/" + "/".join(folder)
+                          + " there isn't a folder only you can change.")
+    broken = shlex.quote(AGENT_MARK + f" Talpy Den couldn't unpack {name} on {label}.")
+    return ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
+            'for td_c in ' + " ".join(AGENT_INSTALL_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
+            'td_ok() { [ -d "$1" ] && [ ! -h "$1" ] && [ -O "$1" ]; }; td_d=; '
+            'td_mk() { td_p=$1; shift; for td_q; do td_p=$td_p/$td_q; '
+            '[ -e "$td_p" ] || [ -h "$td_p" ] || (umask 077; mkdir "$td_p") 2>/dev/null; td_ok "$td_p" || return 1; done; '
+            'chmod 700 "$td_p" 2>/dev/null && td_d=$td_p; }; '
+            'case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" ' + " ".join(folder) + ';; esac; '
+            '[ -n "$td_d" ] || { printf \'%s\\n\' ' + nowhere + '; exit 1; }; '
+            # (a folder of its own, beside: never one a link or another process put there)
+            'td_t=${td_d:?}/.install-$$; rm -rf "${td_t:?}"; (umask 077; mkdir "$td_t") 2>/dev/null '
+            '|| { printf \'%s\\n\' ' + broken + '; exit 1; }; '
+            '(umask 077; tar -xzf - -C "$td_t") >/dev/null 2>&1 '
+            '&& [ -f "$td_t/' + name + '" ] && [ ! -h "$td_t/' + name + '" ] && chmod 700 "$td_t/' + name + '" '
+            '&& rm -rf "${td_d:?}/' + version + '" && mv "$td_t" "${td_d:?}/' + version + '" '
+            '|| { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + broken + '; exit 1; }; '
+            'printf \'%s copy %s\\n\' ' + AGENT_MARK + ' "$HOME"/' + path)
+
+
+def agent_install(ident, version, name="opencode"):
+    """{"argv": the command line here that unpacks the archive on its input
+    into Talpy Den's copy of name at version on the SSH host or in the
+    container ident (install_script), as an agent's line runs there}; a
+    version that isn't one: ValueError; a container that isn't running, or
+    can't be asked: {"ok": False, "error"}."""
+    line = install_script(name, version, place(ident).label)
+    p = place(ident)
+    if not p.container:
+        return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)]}
+    found, why = running_container(p)
+    if found is None:
+        return {"ok": False, "error": why, "message": why}
+    return {"argv": exec_line(p, line, found["user"])}
 
 
 def agent_names(names):
@@ -1139,7 +1246,52 @@ AGENT_WATCHER = (
     '"$td_sl" 1 || exit 0; done; td_up "$td_w" "$td_ws" && kill "$td_w"; [ -z "$td_r" ] || rm -f "$td_r" "$td_r.end"')
 
 
-def agent_exec(command, token=None, ended=(), names=(), label="the host"):
+# A key of Talpy Den's own for the agent (a model server's): its variable's name (--stdin-env NAME); the key comes as
+# the session's first line, never on a command line. A file the agent reads (OpenCode's config: --config-file PATH):
+# ~/.cache/talpy-den/NAME there, its text as the next line, base64
+AGENT_STDIN_ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
+AGENT_CONFIG_DIR = (".cache", "talpy-den")
+AGENT_CONFIG_PATH = re.compile(r"~/\.cache/talpy-den/([A-Za-z0-9][A-Za-z0-9._-]{0,127})")
+
+
+def agent_input(stdin_env, config, label):
+    """sh that reads what the core sends first on the session's input, before
+    anything else reads it (the relay's cat): the key line (stdin_env: kept in
+    td_key, a variable of the sh's own, never exported, so neither the cat,
+    the watcher nor any command run before the agent has it), then the
+    config line (config: the file's path, ~/.cache/talpy-den/NAME), decoded
+    into that file: in ~/.cache/talpy-den, each folder yours and not a link
+    (as AGENT_FOLDER's), 0700; the file made anew, 0600, never written
+    through a link. A name that isn't one: ValueError."""
+    if stdin_env is not None and (not AGENT_STDIN_ENV.fullmatch(stdin_env) or stdin_env in AGENT_UNSET):
+        raise ValueError(f"not a variable's name: {stdin_env!r}")
+    name = None
+    if config is not None:
+        m = AGENT_CONFIG_PATH.fullmatch(config)
+        if not m or m.group(1) in (".", ".."):
+            raise ValueError(f"not a config file's path: {config!r}")
+        name = m.group(1)
+    if stdin_env is None and name is None:
+        return ""
+    lost = shlex.quote(AGENT_MARK + f" Talpy Den couldn't pass the agent its settings on {label}.")
+    out = ""
+    if stdin_env is not None:
+        out += "IFS= read -r td_key || { printf '%s\\n' " + lost + "; exit 1; }; "
+    if name is not None:
+        nowhere = shlex.quote(AGENT_MARK + f" Talpy Den can't write the agent's settings on {label}: "
+                                           "~/.cache/talpy-den there isn't a folder only you can change.")
+        unwritten = shlex.quote(AGENT_MARK + f" Talpy Den couldn't write the agent's settings on {label}.")
+        out += ("IFS= read -r td_cfg || { printf '%s\\n' " + lost + "; exit 1; }; "
+                # (td_mk sets td_d, the records' folder: kept aside)
+                'td_rd=$td_d; td_d=; case ${HOME-} in /?*) [ -d "$HOME" ] && [ -O "$HOME" ] && td_mk "$HOME" '
+                + " ".join(AGENT_CONFIG_DIR) + ';; esac; td_cf=$td_d; td_d=$td_rd; '
+                '[ -n "$td_cf" ] || { printf \'%s\\n\' ' + nowhere + '; exit 1; }; td_cf=$td_cf/' + name + '; '
+                'rm -f "$td_cf" && (set -C; umask 077; printf \'%s\\n\' "$td_cfg" | base64 -d >"$td_cf") 2>/dev/null '
+                '|| { rm -f "$td_cf"; printf \'%s\\n\' ' + unwritten + '; exit 1; }; unset td_cfg; ')
+    return out
+
+
+def agent_exec(command, token=None, ended=(), names=(), label="the host", stdin_env=None, config=None):
     """sh that runs command (an agent's: a command first, exec'd: its pid is
     its sh's, its SIGINT and SIGQUIT as they came) with the session's input
     and output, and ends it once that input ends: the connection went
@@ -1169,37 +1321,48 @@ def agent_exec(command, token=None, ended=(), names=(), label="the host"):
       later line asks.
     - The cat and the watcher run without the keys (names): the cat's sh
       unsets them, the watcher is a new sh exec'd after that.
-    - What it needs there besides sh's builtins (AGENT_TOOLS), looked up
-      first: one that's missing fails the start with a line for the core
-      (AGENT_MARK, then why, of label). POSIX sh only (dash, busybox's ash)."""
+    - A key of Talpy Den's (stdin_env: its variable's name) and a file the
+      agent reads (config: its path there), read from the session's input
+      before the cat starts (agent_input): the key is the agent's alone, set
+      in its environment as it's exec'd. The agent's sh is a subshell of
+      this one (its pid asked of a sh it starts), so the key, a variable
+      never exported till then, reaches no process but the agent: not the
+      cat, nor the watcher, nor any command's argv.
+    - What it needs there besides sh's builtins (AGENT_TOOLS; base64 too
+      for a config), looked up first: one that's missing fails the start
+      with a line for the core (AGENT_MARK, then why, of label). POSIX sh
+      only (dash, busybox's ash)."""
     token = token or agent_token()
     ended = list(dict.fromkeys(ended))
     if not AGENT_TOKEN.fullmatch(token) or any(not AGENT_TOKEN.fullmatch(t) for t in ended) \
             or len(ended) > AGENT_ENDED_MAX or token in ended:
         raise ValueError("not an agent's token")
     keys = agent_names(names)
-    drop = "unset " + " ".join(keys) + "; " if keys else ""
+    read = agent_input(stdin_env, config, label)
+    drop = "unset " + " ".join(keys + (["td_key"] if stdin_env else [])) + "; " if keys or stdin_env else ""
+    tools = AGENT_TOOLS + (("base64",) if config else ())
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to run an agent.")
     out = ('td_no() { printf \'%s The command %s %s\\n\' ' + AGENT_MARK + ' "$1" ' + missing + '; exit 1; }; '
-           'for td_c in ' + " ".join(AGENT_TOOLS) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
+           'for td_c in ' + " ".join(tools) + '; do command -v "$td_c" >/dev/null 2>&1 || td_no "$td_c"; done; '
            'td_sl=$(command -v sleep); ' + AGENT_IDENTITY + AGENT_FOLDER + AGENT_NO_RECORDS
-           + (agent_ending(ended, label) if ended else ""))
-    inner = ('td_t=' + token + '; td_d=$1; td_sl=$2; td_a=$$; read -r td_w || exit 1; ' + AGENT_IDENTITY +
+           + (agent_ending(ended, label) if ended else "") + read)
+    give = 'export ' + stdin_env + '="$td_key"; unset td_key; ' if stdin_env else ""
+    inner = ('td_t=' + token + '; td_a=$(exec sh -c \'echo $PPID\' </dev/null); read -r td_w || exit 1; '
              'td_id "$td_a"; td_as=$td_s; td_id "$td_w"; td_ws=$td_s; '
              '( ' + drop + 'exec sh -c ' + shlex.quote(AGENT_WATCHER) + ' td-watch "$td_t" "$td_d" "$td_sl" '
-             '"$td_a" "$td_as" "$td_w" "$td_ws" ) </dev/null >/dev/null 2>&1 & exec ' + command)
-    return out + ('{ ' + drop + "sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | sh -c " + shlex.quote(inner)
-                  + ' td-agent "$td_d" "$td_sl"')
+             '"$td_a" "$td_as" "$td_w" "$td_ws" ) </dev/null >/dev/null 2>&1 & ' + give + 'exec ' + command)
+    # (the command ends its line: whatever it ends with, the subshell's ) comes after)
+    return out + ('{ ' + drop + "sh -c 'echo $PPID' </dev/null; exec cat; } 2>/dev/null | ( " + inner + '\n)')
 
 
-def agent_script(command, names=(), token=None, ended=(), label="the host"):
+def agent_script(command, names=(), token=None, ended=(), label="the host", stdin_env=None, config=None):
     """The sh that runs command (an agent's) on an SSH host or in a
     container: on AGENT_PATH's PATH, with names from the login there
     (agent_login), in sh's place (agent_exec)."""
-    return agent_login(names) + agent_exec(command, token, ended, names, label)
+    return agent_login(names) + agent_exec(command, token, ended, names, label, stdin_env, config)
 
 
-def agent_line(ident, command, names=(), ended=()):
+def agent_line(ident, command, names=(), ended=(), stdin_env=None, config=None):
     """{"argv": the command line here that runs command (POSIX shell, as the
     core builds it: `env K=V … bin args`, a command first, as exec takes
     it) on the SSH host or in the container ident (agent_script: its stdin
@@ -1211,10 +1374,12 @@ def agent_line(ident, command, names=(), ended=()):
     core's lines of before there, whose end it didn't see) end there first.
     A container that isn't running, or can't be asked: {"ok": False,
     "error"} in --attach's words. command shows in ssh's argv here and sh's
-    there: no secret goes in it."""
+    there: no secret goes in it. stdin_env, config: a key and a file of
+    Talpy Den's for the agent, which the core writes first on the line's
+    input (agent_input)."""
     p = place(ident)
     token = agent_token()
-    line = agent_script(command, names, token, ended, p.label)
+    line = agent_script(command, names, token, ended, p.label, stdin_env, config)
     if not p.container:
         return {"argv": ["ssh", "-o", "ServerAliveInterval=15", *ssh_options(), "-T", p.host, posix(line)], "token": token}
     found, why = running_container(p)
@@ -2297,23 +2462,50 @@ def main(argv=None):
         elif action == "--attach-agent" and len(args) == 2:  # (an agent's sign-in in a terminal: the core's)
             sys.exit(attach(*args, forwarding=False))
         elif action == "--agent-which" and len(args) >= 2:
-            rest = args[1:]
+            rest, copy = args[1:], None
+            if "--copy" in rest:
+                at = rest.index("--copy")
+                copy = tuple(rest[at + 1:at + 3])
+                del rest[at:at + 3]
+                if len(copy) != 2 or copy[0] not in AGENT_INSTALLED or not AGENT_VERSION.fullmatch(copy[1]):
+                    sys.stderr.write(f"not a copy Talpy Den installs: {copy!r}\n")
+                    sys.exit(2)
             cut = rest.index("--end") if "--end" in rest else len(rest)
             names, ended = rest[:cut], rest[cut + 1:]
             odd = [n for n in names if not AGENT_COMMAND.fullmatch(n)] + [t for t in ended if not AGENT_TOKEN.fullmatch(t)]
             if odd or not names or len(ended) > AGENT_ENDED_MAX:
                 sys.stderr.write(f"not a command name or an agent's token: {odd[0]!r}\n" if odd else "no command, or too many tokens\n")
                 sys.exit(2)
-            out = agent_which(args[0], names, ended)
+            out = agent_which(args[0], names, ended, copy)
+        elif action == "--agent-platform" and len(args) == 1:
+            out = agent_platform(args[0])
+        elif action == "--agent-install" and len(args) == 2:
+            if not AGENT_VERSION.fullmatch(args[1]):
+                sys.stderr.write(f"not a version: {args[1]!r}\n")
+                sys.exit(2)
+            out = agent_install(*args)
         elif action == "--agent-line" and len(args) >= 2:
-            rest = args[2:]
+            rest, more = args[2:], {}
+            for flag, key in (("--config-file", "config"), ("--stdin-env", "stdin_env")):
+                if flag in rest:
+                    at = rest.index(flag)
+                    if at + 1 >= len(rest):
+                        sys.stderr.write(f"{flag} without its value\n")
+                        sys.exit(2)
+                    more[key] = rest[at + 1]
+                    del rest[at:at + 2]
             cut = rest.index("--end") if "--end" in rest else len(rest)
             names, ended = rest[:cut], rest[cut + 1:]
             odd = [n for n in names if not AGENT_VAR.fullmatch(n)] + [t for t in ended if not AGENT_TOKEN.fullmatch(t)]
+            if "stdin_env" in more and (not AGENT_STDIN_ENV.fullmatch(more["stdin_env"]) or more["stdin_env"] in AGENT_UNSET):
+                odd.append(more["stdin_env"])
+            if "config" in more and not AGENT_CONFIG_PATH.fullmatch(more["config"]):
+                odd.append(more["config"])
             if odd or len(names) > AGENT_VARS_MAX or len(ended) > AGENT_ENDED_MAX:
-                sys.stderr.write(f"not a variable's name or an agent's token: {odd[0]!r}\n" if odd else "too many\n")
+                sys.stderr.write(f"not a variable's name, an agent's token or a config file's path: {odd[0]!r}\n" if odd
+                                 else "too many\n")
                 sys.exit(2)
-            out = agent_line(args[0], args[1], names, ended)
+            out = agent_line(args[0], args[1], names, ended, **more)
         elif action == "--copilot-vscode" and len(args) == 2:
             if not copilot_session_ok(args[1]):
                 sys.stderr.write(f"not a chat's id: {args[1]!r}\n")
