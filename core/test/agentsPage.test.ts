@@ -9,7 +9,9 @@ import { after, test } from "node:test";
 import { AgentsPage, agentsAsk, serversAsk, type AgentsPagePorts, type AgentsTold, type ServersTold } from "../src/agents/agentsPage";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE } from "../src/agents/acp/consent";
-import { COPY_ID, forgetFound, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
+import { COPY_ID, forgetFound, keepOwn, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
+import { machineOf } from "../src/agents/acp/machine";
+import { ownOpenCode } from "../src/agents/acp/opencode";
 import type { AcpHost } from "../src/agents/acp/host";
 import { NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
@@ -248,6 +250,11 @@ test("on a host: what it found there; your own command isn't offered there; a se
   const { hear } = pageOf({ labFound: [{ agentId: "opencode", bin: "opencode", path: "/home/me/.opencode/bin/opencode" }] });
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
   assert.deepEqual([t.host, row(t, "opencode").found, row(t, "opencode").ask], ["lab", "/home/me/.opencode/bin/opencode", false]);
+  assert.deepEqual(t.opencode, { own: "/home/me/.opencode/bin/opencode", copy: "", installing: false }, "its version not read yet: nothing said of it");
+  // (a model server's chat that started there read its version: said, for which OpenCode its chats use)
+  keepOwn(machineOf("lab"), "/home/me/.opencode/bin/opencode", "1:2:3", ownOpenCode("1.1.1"));
+  const read = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual(read.opencode.checked, { version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" });
   const failing = pageOf();
   (failing.page as unknown as { p: AgentsPagePorts }).p.find = async () => { throw new Error("lab: ssh: connect to host lab port 22: No route to host"); };
   const f = lastAgents(await failing.hear({ type: "agentsPage", act: "load", host: "lab" }));
@@ -474,7 +481,8 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   assert.deepEqual([installs, t.opencode.installing], [[], false], "Cancel: nothing");
   assert.deepEqual(fake.recorded.messages.at(-1), { level: "info", text: "Install OpenCode on this computer?", actions: ["Install"],
     options: { modal: true, detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den ` +
-      "has for it, and puts it in ~/.local/share/talpy-den/agents/opencode. Your model servers' chats use it where your own OpenCode isn't installed." } });
+      "has for it, and puts it in ~/.local/share/talpy-den/agents/opencode. Your model servers' chats use it where your own OpenCode isn't installed, " +
+      "or isn't version 2.5.1 or later (before 3.0)." } });
   fake.answer.message = (_text, actions) => (actions.includes("Install") ? "Install" : undefined);
   const told: AgentsTold[] = [];
   const running = hear({ type: "agentsPage", act: "installOpenCode", host: null });

@@ -14,7 +14,8 @@
 // under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add, Remove and Reset to Default
 // change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here; OpenCode not
 // installed here, so Install OpenCode… shows, which is told running, then Talpy Den's copy found; ?orphans=N: keys of
-// servers no longer listed). What the page posts is kept in window.hostPosts.
+// servers no longer listed; ?own=old|new: your own OpenCode here too, its version read at a chat's start: 1.1.1, which
+// can't run them, or 2.6.3, which can). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
@@ -30,6 +31,9 @@ type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
 
 const params = new URLSearchParams(location.search);
 const send = (m: AppHostMessage | HostMessage) => window.postMessage(m, "*");
+// (your own OpenCode here, and what a chat's start read of its version)
+const ownHere = ({ old: { version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" }, new: { version: "2.6.3", usable: true, why: "" } } as
+  Record<string, { version: string; usable: boolean; why: string }>)[params.get("own") ?? ""];
 
 const mode = params.get("mode");
 const values: Record<string, unknown> = {
@@ -99,7 +103,7 @@ const agentsOn = (host: string | null): AgentRow[] => [
     ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, signedIn: true }) }),
   agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0") }),
   agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", page: true,
-    ...(host ? { found: "/home/alice/.opencode/bin/opencode", ready: true } : {}) }),
+    ...(host || ownHere ? { found: "/home/alice/.opencode/bin/opencode", ready: true } : {}) }),
   agentRow("goose", "goose", { version: "1.63.0", page: true, found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true, ready: true }),
   agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4") }),
   agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
@@ -109,7 +113,8 @@ let copied = false; // (Install OpenCode done here)
 const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }, installing = false): AgentsTold => ({
   type: "agentsPage", host, on: machines, agents: agentsOn(host), agentsSet: agentsSet(), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
   opencode: host ? { own: "/home/alice/.opencode/bin/opencode", copy: "", installing: false }
-    : { own: "", copy: copied ? "/home/alice/.local/share/talpy-den/agents/opencode/2.5.1/opencode" : "", installing },
+    : { own: ownHere ? "/home/alice/.opencode/bin/opencode" : "", copy: copied ? "/home/alice/.local/share/talpy-den/agents/opencode/2.5.1/opencode" : "", installing,
+        ...(ownHere ? { checked: ownHere } : {}) },
 });
 const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
   id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,

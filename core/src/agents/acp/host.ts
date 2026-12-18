@@ -63,6 +63,7 @@ import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { consentIdOf, removeRunConfig, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
+import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
@@ -918,13 +919,15 @@ export class AcpHost implements Disposable {
       // (a model server's agent: its key, its config and its model first; the key not enumerable on what it starts
       // with, so a spec logged or inspected whole never shows it)
       const server = serverIdOf(agent);
-      made.ready = (server ? this.serverRunOf(machine, server, servers) : Promise.resolve(null)).then((run) => {
+      made.ready = (server ? this.serverRunOf(machine, server, launch, servers) : Promise.resolve(null)).then((run) => {
         if (run) {
           made.model = run.model;
           made.configPath = run.configPath;
         }
         if (made.abort.signal.aborted) throw new Error("The agent's start was canceled.");
-        const start = run ? { ...spec, env: { ...spec.env, ...run.env }, ...(run.config ? { config: run.config } : {}) } : spec;
+        // (OpenCode as the start found it: your own, or Talpy Den's copy in its place)
+        const start = run ? { ...spec, ...(run.program ? { argv: [run.program, ...spec.argv.slice(1)] } : {}), env: { ...spec.env, ...run.env },
+          ...(run.config ? { config: run.config } : {}) } : spec;
         if (run) Object.defineProperty(start, "secretEnv", { value: run.secretEnv, enumerable: false });
         return AcpProcess.start(start, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left() });
       }).then(
@@ -959,11 +962,21 @@ export class AcpHost implements Disposable {
   }
 
   // How a model server's agent starts on the machine (opencode.ts serverRun), or why it can't: the server as servers
-  // has it (the window's that starts it), else as deps.servers() has it
-  private serverRunOf(machine: Machine, serverId: string, servers?: readonly ModelServer[]): Promise<ServerRun> {
-    if (!this.deps.servers) return Promise.reject(new ServerRunError("Model servers aren't available here."));
+  // has it (the window's that starts it), else as deps.servers() has it; and, beside it, the OpenCode it starts with
+  // (ownOpenCode.ts: the launch's own OpenCode at a version that may run it, else Talpy Den's copy there, else none:
+  // refused). Its config written before that refusal is removed
+  private async serverRunOf(machine: Machine, serverId: string, launch: Launch, servers?: readonly ModelServer[]): Promise<ServerRun> {
+    if (!this.deps.servers) throw new ServerRunError("Model servers aren't available here.");
     nameServerAgents(servers ?? this.deps.servers.servers());
-    return serverRun(machine, serverId, this.deps.stateDir, this.deps.servers, servers);
+    const program = launch.kind === "own" && launch.argv[0] ? openCodeFor(machine, launch.argv[0], this.deps) : Promise.resolve(null);
+    const [run, opencode] = await Promise.allSettled([serverRun(machine, serverId, this.deps.stateDir, this.deps.servers, servers), program]);
+    if (run.status === "rejected") throw run.reason;
+    if (opencode.status === "rejected") {
+      if (run.value.configPath) await removeRunConfig(this.deps.stateDir, run.value.configPath).catch(() => undefined);
+      throw opencode.reason;
+    }
+    if (opencode.value && opencode.value.path !== launch.argv[0]) run.value.program = opencode.value.path;
+    return run.value;
   }
 
   // A model server's agent's config here removed, as its process ended or didn't start (sync: as the host ends, before

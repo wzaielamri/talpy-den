@@ -25,6 +25,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../../agents";
+import { OPENCODE_BEFORE, OPENCODE_FLOOR, type OwnOpenCode } from "../../shared/types";
 import { tempOf } from "../../app/stateFile";
 import type { Keyring } from "./keyring";
 import { HERE, type Machine } from "./machine";
@@ -147,6 +148,7 @@ export interface ServerRun {
   config?: { name: string; text: string };
   configPath?: string;
   model: string;
+  program?: string; // (OpenCode to start in place of the launch's: Talpy Den's copy, host.ts)
 }
 
 /** Why a server's agent can't start, in Talpy Den's own words (the server's name, an HTTP status: never a key) */
@@ -232,6 +234,52 @@ export async function removeConfig(stateDir: string, serverId: string): Promise<
   const names = await readdir(dir).catch(() => [] as string[]);
   await Promise.all(names.filter((n) => n.startsWith(`opencode-${serverId}-`) && n.endsWith(".json") && TAG.test(n.slice(74, -5)))
     .map((n) => rm(join(dir, n), { force: true })));
+}
+
+// ------------------------------------------------------------------ your own OpenCode's version
+
+// What `opencode --version` prints: its version ("2.5.1"; v2.5.1, "opencode 2.5.1" and a pre-release's or build's
+// suffix read too)
+const VERSION_LINE = /^(?:opencode\s+)?v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})((?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?)$/i;
+const VERSION_CHARS = 200;
+
+/** The version in what `opencode --version` printed: its first line with text, as a version; null for anything else
+ * (nothing, another program's words, a line over VERSION_CHARS) */
+export function versionIn(out: string): string | null {
+  const line = out.split(/\r?\n/).map((l) => l.trim()).find((l) => l) ?? "";
+  const m = line.length <= VERSION_CHARS ? VERSION_LINE.exec(line) : null;
+  return m ? `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}${m[4]}` : null;
+}
+
+// (a version's numbers; a pre-release (a "-" suffix) of a version comes before it)
+function numbers(v: string): number[] {
+  return v.split(/[-+]/)[0].split(".").map(Number);
+}
+function compared(a: number[], b: number[]): number {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+const BEFORE_SHORT = OPENCODE_BEFORE.replace(/\.0$/, ""); // ("3.0")
+
+/** Whether your own OpenCode, of the version its --version said (null: none it could read), may run your model servers'
+ * chats: at OPENCODE_FLOOR or later, before OPENCODE_BEFORE (a pre-release of the floor is before it; any of the
+ * ceiling's is past it); and why not, in words */
+export function ownOpenCode(version: string | null): OwnOpenCode {
+  if (!version) return { version: "", usable: false, why: "your OpenCode didn't say which version it is" };
+  const v = numbers(version);
+  const floor = compared(v, numbers(OPENCODE_FLOOR));
+  if (floor < 0 || (floor === 0 && version.split("+")[0].includes("-"))) {
+    return { version, usable: false, why: `your OpenCode ${version} is older than ${OPENCODE_FLOOR}` };
+  }
+  if (compared(v, numbers(OPENCODE_BEFORE)) >= 0) return { version, usable: false, why: `your OpenCode ${version} is ${BEFORE_SHORT} or later` };
+  return { version, usable: true, why: "" };
+}
+
+/** Why a model server's chat can't start where (on lab, on this computer): your own OpenCode there can't run it (o) and
+ * Talpy Den's copy isn't installed there */
+export function ownRefusal(where: string, o: OwnOpenCode): string {
+  return `${o.version ? `Your OpenCode ${where} is ${o.version}.` : `Your OpenCode ${where} didn't say which version it is.`} Your model ` +
+    `servers' chats need OpenCode ${OPENCODE_FLOOR} or later, before ${BEFORE_SHORT}. Install Talpy Den's copy in the app's Settings → Agents.`;
 }
 
 /** Goose on a local Ollama: its provider, the model, and Ollama's address (its root: no /v1), nothing else */

@@ -28,7 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
   AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, DELETE_KEYS, dialogAsk,
-  INSTALL_OPENCODE, installDialog, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
+  canInstallOpenCode, INSTALL_OPENCODE, installDialog, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
   openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog,
   WORKING,
 } from "../util/agentsPage";
@@ -432,14 +432,15 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
   );
 }
 
-// OpenCode on the machine shown: yours, Talpy Den's copy, or Install OpenCode… where there's neither (asked first, by
-// the core; off while the machine is checked again, there all the same, so the page doesn't move); Installing… while
-// it runs there, then what it came to
+// OpenCode on the machine shown: yours, Talpy Den's copy, or Install OpenCode… where there's neither, or yours is of a
+// version a chat's start there found can't run your model servers' chats (asked first, by the core; off while the
+// machine is checked again, there all the same, so the page doesn't move); Installing… while it runs there, then what
+// it came to
 function OpenCodeItem({ shown, post }: { shown: OpenCodeShown; post: (m: WebviewMessage) => void }) {
   const o = shown.there;
   const line = openCodeLine(o, shown.host, shown.checking);
   const installing = !!o?.installing;
-  const canInstall = !!o && !o.own && !o.copy;
+  const canInstall = canInstallOpenCode(o);
   return (
     <div class="setting-item agents-opencode" data-key="agents.opencode">
       <div class="setting-item-title">

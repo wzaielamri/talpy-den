@@ -5,7 +5,7 @@ How Talpy Den runs your own model servers as coding agents, installs OpenCode fo
 ## Your model servers as coding agents
 
 - **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page.
-- **New chat** offers each server as *<name> (OpenCode)* on every machine where OpenCode is installed. It uses your own `opencode` if it finds one, otherwise Talpy Den's copy (see below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
+- **New chat** offers each server as *<name> (OpenCode)* on every machine where OpenCode is installed. It uses your own `opencode` if it finds one at version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
   2. It writes OpenCode a settings file for this start, with no key in it. Its name ends in a tag made at random for the start:
@@ -46,6 +46,15 @@ A project's own OpenCode config (its `opencode.json`, its `.opencode` folder and
 - With it off, OpenCode looks for no project folder (`packages/core/src/config/discovery.ts`): no project `opencode.json`, `.opencode`, `.agents` or `.claude` folder is read. Its plugins come only from the config folders it found (`packages/core/src/config/plugin/source.ts`), so a project's plugins aren't loaded either.
 - A project's instructions, such as its `AGENTS.md`, aren't config: OpenCode still reads them.
 
+### Which OpenCode
+
+Your own OpenCode runs your model servers' chats only at version 2.5.1 or later, before 3.0. Older versions don't read the variables above: OpenCode 1.0.0 and 1.1.1 read neither, so with one of those a project's `opencode.json` could point the server's provider elsewhere. 2.5.1 is the version whose config loading, project discovery, plugin sources and substitution were read for this page; a later range is allowed only once that version's source has been read too.
+
+- **When the version is read:** as a server's chat starts on a machine, after its command was allowed, beside the request for the server's models, and never while New chat or Settings → Agents looks for agents (a program found outside the agents' folders may not be OpenCode before you say yes to it). Here Talpy Den runs `<your opencode> --version` without a shell, for 5 seconds at most, in its state folder, with a project's config turned off. On a host or in a container its helper does the same there (`remote.py --agent-version`), in your home folder there, for 5 seconds at most where the `timeout` command is there: one call, beside the model list, that also says whether Talpy Den's copy is there.
+- **What's kept:** the answer, for that file as it was (its time, size and inode), while Talpy Den runs. A file that changes is asked again. An answer that isn't a version (nothing, another program's words, no answer in time) counts as unknown and is asked again at the next start.
+- **Otherwise:** the chat uses Talpy Den's copy on that machine. Without one, it doesn't start, and says so: "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents."
+- **Settings → Agents** says which one a server's chat uses on the machine shown, and why, once a chat's start there has read the version. For example: "Uses Talpy Den's copy on this computer: your OpenCode 1.1.1 is older than 2.5.1." It offers **Install OpenCode…** when your own can't be used and there's no copy.
+
 ### How OpenCode finds that file
 
 These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode, tag `v2.5.1`, MIT).
@@ -61,7 +70,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 
 ## Install OpenCode
 
-**Settings → Agents → Model servers → OpenCode** shows OpenCode on the machine picked under Agents: your own, Talpy Den's copy, or **Install OpenCode…**. Nothing is downloaded until you confirm.
+**Settings → Agents → Model servers → OpenCode** shows OpenCode on the machine picked under Agents: your own, Talpy Den's copy, or **Install OpenCode…** (also when your own is of a version your servers' chats can't use). Nothing is downloaded until you confirm.
 
 - **What it downloads:** the build that Talpy Den's snapshot of the ACP registry names for the machine. For OpenCode 2.5.1 that is `opencode-linux-x64`, `-arm64`, `-x64-musl` or `-arm64-musl` `.tar.gz`, from the GitHub release.
   - The machine's platform comes from `uname -m`, plus musl or glibc.

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
   agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, offeredTag, openCodeLine, orphanNote,
-  openCodeNote, registryLine, serverLines, trustDialog,
+  canInstallOpenCode, openCodeNote, registryLine, serverLines, trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -113,17 +113,35 @@ test("model servers: a key said as the keyring said it, never the key; models li
   assert.equal(keptNote(1), "1 entry in talpyDen.modelServers isn't a model server. It's kept as it is.");
 });
 
-test("model servers: OpenCode on the machine shown, yours first, else Talpy Den's copy; keys of servers no longer listed counted", () => {
+test("model servers: OpenCode on the machine shown, which one its chats use and why (yours at 2.5.1 or later, before 3.0, else Talpy Den's copy); keys of servers no longer listed counted", () => {
   const none = { own: "", copy: "", installing: false };
   assert.deepEqual(openCodeLine(none, null, false), { text: "Not installed on this computer.", path: "" });
   assert.deepEqual(openCodeLine(none, "lab", false), { text: "Not installed on lab.", path: "" });
   assert.deepEqual(openCodeLine(none, null, true), { text: "Checking…", path: "" });
   assert.deepEqual(openCodeLine(undefined, null, false), { text: "Checking…", path: "" });
-  assert.deepEqual(openCodeLine({ ...none, own: "/home/u/.opencode/bin/opencode", copy: "/x" }, null, true),
-    { text: "Your OpenCode on this computer", path: "/home/u/.opencode/bin/opencode" }, "yours first, also while it's checked again");
-  assert.deepEqual(openCodeLine({ ...none, copy: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" }, "lab", false),
-    { text: "Talpy Den's copy on lab", path: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" });
-  assert.equal(openCodeNote(false), "Your model servers' chats run through OpenCode: your own where it's installed, otherwise the copy Talpy Den installs.");
+  const own = "/home/u/.opencode/bin/opencode";
+  const copy = "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode";
+  // (yours before a chat's start read its version; once read, which one is used, and why)
+  assert.deepEqual(openCodeLine({ ...none, own, copy }, null, true),
+    { text: "Your OpenCode on this computer: its version is read when a chat starts", path: own }, "also while it's checked again");
+  const usable = { version: "2.6.3", usable: true, why: "" };
+  assert.deepEqual(openCodeLine({ ...none, own, copy, checked: usable }, null, false), { text: "Uses your OpenCode 2.6.3 on this computer", path: own });
+  assert.deepEqual(openCodeLine({ ...none, own, checked: usable }, "lab", false), { text: "Uses your OpenCode 2.6.3 on lab", path: own });
+  for (const [checked, why] of [
+    [{ version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" }, "your OpenCode 1.1.1 is older than 2.5.1"],
+    [{ version: "3.0.0", usable: false, why: "your OpenCode 3.0.0 is 3.0 or later" }, "your OpenCode 3.0.0 is 3.0 or later"],
+    [{ version: "", usable: false, why: "your OpenCode didn't say which version it is" }, "your OpenCode didn't say which version it is"],
+  ] as const) {
+    assert.deepEqual(openCodeLine({ ...none, own, copy, checked }, null, false), { text: `Uses Talpy Den's copy on this computer: ${why}.`, path: copy });
+    assert.deepEqual(openCodeLine({ ...none, own, checked }, "lab", false), { text: `No OpenCode on lab your model servers' chats can use: ${why}.`, path: own });
+    assert.equal(canInstallOpenCode({ ...none, own, checked }), true, "Install OpenCode… offered beside yours");
+    assert.equal(canInstallOpenCode({ ...none, own, copy, checked }), false);
+  }
+  assert.deepEqual(openCodeLine({ ...none, copy }, "lab", false), { text: "Uses Talpy Den's copy on lab", path: copy });
+  assert.deepEqual([canInstallOpenCode(none), canInstallOpenCode(undefined), canInstallOpenCode({ ...none, own }), canInstallOpenCode({ ...none, own, checked: usable }),
+    canInstallOpenCode({ ...none, copy })], [true, false, false, false, false]);
+  assert.equal(openCodeNote(false), "Your model servers' chats run through OpenCode: your own where it's installed and version 2.5.1 or later " +
+    "(before 3.0), otherwise the copy Talpy Den installs.");
   assert.match(openCodeNote(true), / For the selected machine\.$/);
   assert.equal(orphanNote(0), "");
   assert.equal(orphanNote(1), "1 key in the desktop keyring belongs to a model server that's no longer listed.");

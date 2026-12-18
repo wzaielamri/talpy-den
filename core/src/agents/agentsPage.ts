@@ -39,7 +39,7 @@ import { AGENT_KEY, settingsOf } from "../settings";
 import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, COPY_ID, findAgents, forgetFound, foundKept, launchOf, OPENCODE_VERSION, runnersKept, type Found } from "./acp/find";
+import { askFirst, COPY_ID, findAgents, forgetFound, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, type Keyring } from "./acp/keyring";
@@ -418,12 +418,16 @@ export class AgentsPage {
     return "";
   }
 
-  // OpenCode for your model servers there, as last found: your own (the agent OpenCode's command), Talpy Den's copy
+  // OpenCode for your model servers there, as last found: your own (the agent OpenCode's command), and its version as
+  // a chat's start there last checked it (none before: it's never run for the page); Talpy Den's copy
   private openCodeOn(machine: string): OpenCodeThere {
     const found = this.foundOn(machine);
     const pathOf = (id: string) => showControls(found.find((f) => f.agentId === id)?.path ?? "");
+    const own = found.find((f) => f.agentId === "opencode");
+    const checked = own && ownKept(machineOf(machine), own.path);
     const said = this.installed.get(machine);
-    return { own: pathOf("opencode"), copy: pathOf(COPY_ID), installing: this.installing.has(machine), ...(said ? { said } : {}) };
+    return { own: pathOf("opencode"), copy: pathOf(COPY_ID), installing: this.installing.has(machine), ...(said ? { said } : {}),
+             ...(checked ? { checked: { ...checked } } : {}) };
   }
 
   // Install OpenCode on the machine shown: asked first (where it comes from, where it goes), then installed (one at a
@@ -439,7 +443,8 @@ export class AgentsPage {
       const sure = await this.p.host.message("info", `Install OpenCode ${where}?`, {
         modal: true,
         detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
-          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Your model servers' chats use it where your own OpenCode isn't installed.`,
+          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Your model servers' chats use it where your own OpenCode isn't installed, ` +
+          `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}).`,
       }, "Install");
       if (sure !== "Install") return;
       asked = true;

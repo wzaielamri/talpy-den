@@ -23,6 +23,7 @@ import type { Launch, RegistryAgent } from "./registry";
 import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
 import type { LeftThere } from "./left";
+import type { OwnOpenCode } from "../../shared/types";
 import { serverIdOf, serverLaunch } from "./opencode";
 
 export interface Found {
@@ -46,6 +47,8 @@ export const COPY_ID = "talpy-den/opencode";
 const COPY_BIN = "talpy-den:opencode";
 export const COPY_DIR: readonly string[] = Object.freeze([".local", "share", "talpy-den", "agents", "opencode"]);
 export const OPENCODE_VERSION: string = registryAgent("opencode")?.version ?? "";
+// (your own OpenCode runs your model servers' chats at these versions alone: ownOpenCode.ts)
+export { OPENCODE_BEFORE, OPENCODE_FLOOR } from "../../shared/types";
 const COPY_PATH = /\/\.local\/share\/talpy-den\/agents\/opencode\/[0-9][0-9A-Za-z.+-]*\/opencode$/;
 const COPY_TAIL = /^[0-9][0-9A-Za-z.+-]*\/opencode$/; // (under COPY_DIR: <version>/opencode)
 
@@ -54,13 +57,48 @@ export function copyPath(home: string, version = OPENCODE_VERSION): string {
   return join(home, ...COPY_DIR, version, "opencode");
 }
 
-/** OpenCode for your model servers' agents, of what a search found: your own (the agent OpenCode's command), else
- * Talpy Den's copy; null: neither */
-export function openCodeIn(found: readonly Found[]): { path: string; copy: boolean } | null {
+/** OpenCode for your model servers' agents, of what a search on m found: your own (the agent OpenCode's command), else
+ * Talpy Den's copy; null: neither. Your own one a start there found it can't run them (ownKept: its version) isn't:
+ * Talpy Den's copy then, else null */
+export function openCodeIn(found: readonly Found[], m?: Machine): { path: string; copy: boolean } | null {
   const own = found.find((f) => f.agentId === "opencode");
-  if (own) return { path: own.path, copy: false };
   const copy = found.find((f) => f.agentId === COPY_ID);
+  if (own && (!m || ownKept(m, own.path)?.usable !== false)) return { path: own.path, copy: false };
   return copy ? { path: copy.path, copy: true } : null;
+}
+
+/** Your own OpenCode a search on m found, when a start there found it can't run your model servers' chats and Talpy Den's
+ * copy isn't there: what its check said; else null */
+export function ownRefused(found: readonly Found[], m: Machine): OwnOpenCode | null {
+  const own = found.find((f) => f.agentId === "opencode");
+  const checked = own && ownKept(m, own.path);
+  return checked && !checked.usable && !found.some((f) => f.agentId === COPY_ID) ? checked : null;
+}
+
+// Your own OpenCode's version as its last check at a start said (ownOpenCode.ts), per machine and path: the file as it
+// was then (its stamp: time, size, inode) and what that came to. Kept while the core runs; a file changed since is
+// checked again
+const owns = new Map<string, { stamp: string; checked: OwnOpenCode }>();
+
+/** What the last check of your own OpenCode at path on m said (whatever the file is now); undefined: none yet */
+export function ownKept(m: Machine, path: string): OwnOpenCode | undefined {
+  return owns.get(`${machineKey(m)}\0${path}`)?.checked;
+}
+
+/** What the check of your own OpenCode at path on m said while the file was as stamp says; undefined: none of that file */
+export function ownKeptAt(m: Machine, path: string, stamp: string): OwnOpenCode | undefined {
+  const kept = owns.get(`${machineKey(m)}\0${path}`);
+  return kept && stamp && kept.stamp === stamp ? kept.checked : undefined;
+}
+
+/** The stamp of the file your own OpenCode at path on m was when its version was last read ("": none read) */
+export function ownStampKept(m: Machine, path: string): string {
+  return owns.get(`${machineKey(m)}\0${path}`)?.stamp ?? "";
+}
+
+/** What a check of your own OpenCode at path on m said, the file being as stamp says */
+export function keepOwn(m: Machine, path: string, stamp: string, checked: OwnOpenCode): void {
+  owns.set(`${machineKey(m)}\0${path}`, { stamp, checked });
 }
 
 // The agents' own command names that other programs use too (seen in the registry: pressly's goose is a database
@@ -237,7 +275,7 @@ export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDe
   const server = serverIdOf(agent);
   const opencode = registryAgent("opencode");
   if (server && opencode) {
-    const at = openCodeIn(await findAgents(m, [opencode], deps).catch(() => [] as Found[]));
+    const at = openCodeIn(await findAgents(m, [opencode], deps).catch(() => [] as Found[]), m);
     return at && serverLaunch(launch("own", [at.path, ...(ownCommand(opencode)?.args ?? ["acp"])], {}));
   }
   const a = registryAgent(registryIdOf(agent));

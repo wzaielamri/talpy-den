@@ -4,7 +4,7 @@
 // shows it (its settings editor edits the same settings), so its words are the app's.
 
 import { hostLabel, hostWhere } from "../../../core/src/shared/model";
-import type { AccountsOn, AgentRow, HostMessage, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
+import { OPENCODE_BEFORE, OPENCODE_FLOOR, type AccountsOn, type AgentRow, type HostMessage, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
@@ -182,19 +182,31 @@ export function orphanNote(n: number): string {
 
 // OpenCode, which your model servers' chats run through, on the machine shown
 export const OPENCODE_TITLE = "OpenCode";
+const BEFORE = OPENCODE_BEFORE.replace(/\.0$/, ""); // ("3.0")
 // (several: there are hosts or containers to pick from, under Agents)
 export function openCodeNote(several: boolean): string {
-  return "Your model servers' chats run through OpenCode: your own where it's installed, otherwise the copy Talpy Den installs." +
-    (several ? " For the selected machine." : "");
+  return `Your model servers' chats run through OpenCode: your own where it's installed and version ${OPENCODE_FLOOR} or later (before ` +
+    `${BEFORE}), otherwise the copy Talpy Den installs.` + (several ? " For the selected machine." : "");
 }
 export const INSTALL_OPENCODE = { text: "Install OpenCode…", tip: "Asks first, then downloads OpenCode from its release on GitHub and checks it against its checksum." };
 export const INSTALLING = "Installing OpenCode…";
-// (which one it is, and its path: "" for none)
+// Which one your model servers' chats use there, and why, and its path ("" for none): your own, once a chat's start
+// there read its version and it may run them, or before any did (it's read then); else Talpy Den's copy, saying why
+// your own isn't used; neither, saying why your own can't be (o.checked's words) or that it isn't installed
 export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, checking: boolean): { text: string; path: string } {
   const where = host ? hostWhere(host) : "on this computer";
-  if (o?.own) return { text: `Your OpenCode ${where}`, path: o.own };
-  if (o?.copy) return { text: `Talpy Den's copy ${where}`, path: o.copy };
+  const checked = o?.own ? o.checked : undefined;
+  if (o?.own && checked?.usable) return { text: `Uses your OpenCode ${checked.version} ${where}`, path: o.own };
+  if (o?.own && !checked) return { text: `Your OpenCode ${where}: its version is read when a chat starts`, path: o.own };
+  if (o?.copy) return { text: checked ? `Uses Talpy Den's copy ${where}: ${checked.why}.` : `Uses Talpy Den's copy ${where}`, path: o.copy };
+  if (checked) return { text: `No OpenCode ${where} your model servers' chats can use: ${checked.why}.`, path: o!.own };
   return { text: !o || checking ? CHECKING : `Not installed ${where}.`, path: "" };
+}
+
+/** Whether Install OpenCode… is offered there: no copy of Talpy Den's, and no OpenCode of yours, or one a chat's start
+ * found can't run your model servers' chats */
+export function canInstallOpenCode(o: OpenCodeThere | undefined): boolean {
+  return !!o && !o.copy && (!o.own || o.checked?.usable === false);
 }
 export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
 export const KEY_PLACEHOLDER = "API key (optional)";
