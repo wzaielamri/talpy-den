@@ -94,6 +94,9 @@ export const STOP_TIMEOUT_MS = 20000;
 const LATE = Symbol("late"); // (a request not answered in time)
 class Late extends Error {} // (an open's: its load or resume not answered in time)
 
+// A chat's open asks at most: one past them is declined at once (an agent that floods them can't flood the windows and
+// notifications), said once in the log
+export const ASKS_MAX = 20;
 const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
 const GONE = "This chat isn't open any more.";
@@ -302,6 +305,7 @@ interface Chat {
   stopping: boolean; // its turn was asked to stop (session/cancel): it ends stopped, whatever the agent answers
   stopTimer?: ReturnType<typeof setTimeout>; // (a Stop's deadline: the turn ends here, stopped, after STOP_TIMEOUT_MS)
   unanswered?: true; // (a Stop it didn't answer in time: busy() leaves it out till the agent ends a turn of its again)
+  askedTooMuch?: true; // (more than ASKS_MAX asks open at once: logged)
   // its last ask of no turn answered: what's queued goes in a moment, once the answer is written (goOnSoon's)
   goingOn: ReturnType<typeof setImmediate> | null;
   opening?: Promise<OpenResult>;
@@ -1565,7 +1569,7 @@ export class AcpHost implements Disposable {
   private permission(proc: Proc, r: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
     const cancelled: acp.RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
     const chat = this.chatOn(proc, r?.sessionId);
-    if (!chat) return Promise.resolve(cancelled);
+    if (!chat || this.tooMany(chat)) return Promise.resolve(cancelled);
     const now = this.now();
     const call = objectOf(r.toolCall);
     const toolCallId = isId(call?.toolCallId) ? call.toolCallId : null;
@@ -1600,7 +1604,7 @@ export class AcpHost implements Disposable {
     const request = r as unknown as Record<string, unknown>;
     if (request.sessionId === undefined || request.sessionId === null) return this.requestAsk(proc, request);
     const chat = this.chatOn(proc, request.sessionId);
-    if (!chat) return Promise.resolve({ action: "decline" });
+    if (!chat || this.tooMany(chat)) return Promise.resolve({ action: "decline" });
     const now = this.now();
     const base = {
       id: randomUUID(),
@@ -1690,6 +1694,14 @@ export class AcpHost implements Disposable {
         (opened): acp.CreateElicitationResponse => ({ action: opened ? "accept" : "decline" }),
         (): acp.CreateElicitationResponse => ({ action: "decline" }),
       );
+  }
+
+  // Whether the chat has ASKS_MAX asks open already (another is declined), logged the first time
+  private tooMany(chat: Chat): boolean {
+    if (chat.asks.size < ASKS_MAX) return false;
+    if (!chat.askedTooMuch) this.deps.log(`${chat.agent} asked more than ${ASKS_MAX} questions at once in a chat: the others declined`);
+    chat.askedTooMuch = true;
+    return true;
   }
 
   // An ask of the chat's agent, open

@@ -15,7 +15,7 @@ import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
 import { ID_CHARS, LINE_CHARS } from "../src/agents/acp/chat";
-import { AcpHost, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recordsLine, VS_CODE_QUESTION, type HostEvent, type SharedQuestion } from "../src/agents/acp/host";
+import { AcpHost, ASKS_MAX, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recordsLine, VS_CODE_QUESTION, type HostEvent, type SharedQuestion } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { secretToolKeyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf } from "../src/agents/acp/machine";
@@ -305,6 +305,19 @@ test("a session/new answer's config options and modes of the wrong shape are lef
   const st = chatOf(h, key).state;
   assert.deepEqual(st.config, [{ id: "speed", name: "Speed", type: "select", value: "fast", options: [{ value: "fast", name: "Fast" }, { value: "slow", name: "Slow" }] }]);
   assert.deepEqual([st.mode, st.modes], [null, [{ id: "ask", name: "Ask" }]]);
+});
+
+test("a chat's open asks: ASKS_MAX at most, the others declined at once, said once in the log", async () => {
+  const many = Array.from({ length: ASKS_MAX + 3 }, (_, i) => ({ askLate: { toolCallId: `t${i}`, options: [ALLOW, REJECT] } }));
+  const w = scenario({ turns: [[...many, { waitCancel: true }]] });
+  const { h, events, log } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => recordOf(w.record).answered.length === 3 && asksOf(events).length === ASKS_MAX);
+  assert.deepEqual(recordOf(w.record).answered, [{ outcome: "cancelled" }, { outcome: "cancelled" }, { outcome: "cancelled" }]);
+  assert.equal(chatOf(h, key).asks.length, ASKS_MAX);
+  assert.deepEqual(log.filter((l) => l.includes("questions at once")), [`acp:gemini asked more than ${ASKS_MAX} questions at once in a chat: the others declined`]);
+  await h.cancel(key);
 });
 
 test("Stop during an ask: the ask is answered cancelled, then session/cancel; the turn ends Stopped.", async () => {
