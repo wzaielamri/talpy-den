@@ -21,8 +21,8 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { closeSync, constants as fsConstants, fsyncSync, lstatSync, mkdirSync, openSync, writeSync } from "node:fs";
-import { chmod, lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { chmod, lstat, mkdir, open, readdir, rename, rm, type FileHandle } from "node:fs/promises";
 import { machine as osMachine } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
@@ -49,6 +49,12 @@ const INSTALL_MS = 10 * 60_000; // (remote.py --agent-install's line: the archiv
 const PLATFORM_MS = 85000; // (remote.py's worst: as find.ts WHICH_MS)
 
 const MISMATCH = "The download didn't match its checksum.";
+const LARGER = "The download is larger than expected.";
+
+// Why a download failed, in a sentence of Talpy Den's own
+class DownloadError extends Error {
+  override name = "DownloadError";
+}
 
 /** The registry's platform for uname -m's machine and its C library; null: one OpenCode has no build for */
 export function platformOf(uname: string, musl: boolean): Platform | null {
@@ -79,7 +85,8 @@ export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ 
     try {
       await deps.download(entry.archive, file);
     } catch (error) {
-      return { ok: false, message: `OpenCode couldn't be downloaded: ${error instanceof Error ? error.message : String(error)}` };
+      return { ok: false, message: error instanceof DownloadError ? `OpenCode couldn't be downloaded. ${error.message}`
+        : `OpenCode couldn't be downloaded: ${error instanceof Error ? error.message : String(error)}` };
     }
     if ((await sha256Of(file)) !== entry.sha256.toLowerCase()) return { ok: false, message: MISMATCH };
     const path = m.kind === "here" ? await unpackHere(file, homeOf(deps.env)) : await unpackThere(m.ident, file, deps);
@@ -142,6 +149,7 @@ async function unpackHere(file: string, home: string): Promise<string> {
   try {
     const found = await unpack(file, temp);
     if (!found.has("opencode")) throw new Error("The archive has no opencode in it.");
+    await chmod(join(temp, "opencode"), 0o700); // (it runs, whatever mode the archive gave it: as remote.py's chmod there)
     const version = join(dir, OPENCODE_VERSION);
     await rm(version, { recursive: true, force: true });
     await rename(temp, version);
@@ -158,7 +166,7 @@ async function unpack(file: string, to: string | null): Promise<Set<string>> {
   try {
     await pipeline(createReadStream(file), createGunzip(), reader);
   } catch (error) {
-    reader.closeOpen();
+    await reader.closeOpen().catch(() => undefined);
     throw error instanceof TarError ? error : new Error("The archive couldn't be unpacked.");
   }
   return reader.files;
@@ -213,23 +221,23 @@ export function downloadWith(fetch: (url: string, init: RequestInit) => Promise<
       let at = url;
       let response: Response;
       for (let hops = 0; ; hops++) {
-        if (!allowed(at, hops === 0)) throw new Error(`it would come from ${hostOf(at)}, which Talpy Den doesn't download from.`);
+        if (!allowed(at, hops === 0)) throw new DownloadError(`It would come from ${hostOf(at)}, which Talpy Den doesn't download from.`);
         response = await fetch(at, { method: "GET", redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", signal });
         fresh();
         if (![301, 302, 303, 307, 308].includes(response.status)) break;
         await response.body?.cancel().catch(() => undefined);
         const next = response.headers.get("location");
-        if (!next || hops >= HOPS) throw new Error("too many redirects.");
+        if (!next || hops >= HOPS) throw new DownloadError("The server redirected it too many times.");
         at = new URL(next, at).href;
       }
       if (response.status !== 200 || !response.body) {
         await response.body?.cancel().catch(() => undefined);
-        throw new Error(`the server answered ${response.status}.`);
+        throw new DownloadError(`The server answered ${response.status}.`);
       }
       const length = Number(response.headers.get("content-length"));
       if (Number.isFinite(length) && length > limits.max) {
         await response.body.cancel().catch(() => undefined);
-        throw new Error("it's larger than Talpy Den downloads.");
+        throw new DownloadError(LARGER);
       }
       const fd = await open(to, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o600);
       try {
@@ -242,7 +250,7 @@ export function downloadWith(fetch: (url: string, init: RequestInit) => Promise<
           size += value.byteLength;
           if (size > limits.max) {
             await reader.cancel().catch(() => undefined);
-            throw new Error("it's larger than Talpy Den downloads.");
+            throw new DownloadError(LARGER);
           }
           await fd.write(value);
         }
@@ -250,8 +258,8 @@ export function downloadWith(fetch: (url: string, init: RequestInit) => Promise<
         await fd.close();
       }
     } catch (error) {
-      if (why === "total") throw new Error("it took too long.");
-      if (why === "stall") throw new Error("it stopped coming.");
+      if (why === "total") throw new DownloadError("The download took too long.");
+      if (why === "stall") throw new DownloadError("The download stopped.");
       throw error;
     } finally {
       clearTimeout(totalTimer);
@@ -287,7 +295,8 @@ const NAME_MAX = 4096;
 
 /** A tar stream's reader (ustar, GNU and pax headers), its members checked as they come: plain files and folders,
  * each a relative path without "..", ENTRIES_MAX at most, UNPACKED_MAX bytes in all; anything else fails it (a
- * TarError, saying why). With to: each file written under it (0600, 0700 where it runs), each folder made (0700) */
+ * TarError, saying why). With to: each file written under it (0600, 0700 where it runs), each folder made (0700), all
+ * through fs's promises (the core's other work goes on meanwhile) */
 export class TarReader extends Writable {
   readonly files = new Set<string>();
   ended = false; // (its end's two empty blocks came)
@@ -296,7 +305,7 @@ export class TarReader extends Writable {
   private pad = 0; // (bytes of padding after it)
   private kind: "file" | "skip" | "pax" | "longname" | null = null;
   private meta: Buffer[] = [];
-  private fd: number | null = null;
+  private fd: FileHandle | null = null;
   private longName: string | null = null;
   private paxPath: string | null = null;
   private paxSize: number | null = null;
@@ -309,38 +318,36 @@ export class TarReader extends Writable {
   }
 
   override _write(chunk: Buffer, _enc: BufferEncoding, done: (e?: Error | null) => void): void {
-    try {
-      this.take(chunk);
-      done();
-    } catch (error) {
-      this.closeOpen();
+    this.take(chunk).then(() => done(), async (error: unknown) => {
+      await this.closeOpen().catch(() => undefined);
       done(error as Error);
-    }
+    });
   }
 
   override _final(done: (e?: Error | null) => void): void {
-    this.closeOpen();
-    done(this.ended || (this.zeros >= 1 && this.left === 0 && !this.kind) ? null : new TarError("The archive ends too soon."));
+    this.closeOpen().then(
+      () => done(this.ended || (this.zeros >= 1 && this.left === 0 && !this.kind) ? null : new TarError("The archive ends too soon.")),
+      (error: unknown) => done(error as Error),
+    );
   }
 
-  closeOpen(): void {
-    if (this.fd !== null) {
-      closeSync(this.fd);
-      this.fd = null;
-    }
+  async closeOpen(): Promise<void> {
+    const fd = this.fd;
+    this.fd = null;
+    await fd?.close();
   }
 
-  private take(chunk: Buffer): void {
+  private async take(chunk: Buffer): Promise<void> {
     let data = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
     this.buf = Buffer.alloc(0);
     while (data.length) {
       if (this.ended) return; // (what follows the end: never read)
       if (this.left > 0) {
         const n = Math.min(this.left, data.length);
-        this.content(data.subarray(0, n));
+        await this.content(data.subarray(0, n));
         this.left -= n;
         data = data.subarray(n);
-        if (this.left === 0) this.memberDone();
+        if (this.left === 0) await this.memberDone();
         continue;
       }
       if (this.pad > 0) {
@@ -353,12 +360,12 @@ export class TarReader extends Writable {
         this.buf = Buffer.from(data);
         return;
       }
-      this.header(data.subarray(0, BLOCK));
+      await this.header(data.subarray(0, BLOCK));
       data = data.subarray(BLOCK);
     }
   }
 
-  private header(h: Buffer): void {
+  private async header(h: Buffer): Promise<void> {
     if (h.every((b) => b === 0)) {
       if (++this.zeros >= 2) this.ended = true;
       return;
@@ -378,7 +385,7 @@ export class TarReader extends Writable {
     const path = safePath(name);
     if (type === "5") {
       if (size !== 0) throw new TarError("The archive is damaged.");
-      if (path && this.to) this.makeDirs(path, true);
+      if (path && this.to) await this.makeDirs(path, true);
       return;
     }
     if (type !== "0" && type !== "7") throw new TarError("The archive has a link or a special file in it: Talpy Den doesn't unpack it.");
@@ -387,31 +394,31 @@ export class TarReader extends Writable {
     if (this.total > UNPACKED_MAX) throw new TarError("The archive unpacks to more than Talpy Den installs.");
     this.files.add(path);
     if (this.to) {
-      const at = this.makeDirs(path, false);
+      const at = await this.makeDirs(path, false);
       const runs = (octal(h.subarray(100, 108)) & 0o111) !== 0;
-      this.fd = openSync(at, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, runs ? 0o700 : 0o600);
+      this.fd = await open(at, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, runs ? 0o700 : 0o600);
     }
-    this.begin("file", size);
+    return this.begin("file", size);
   }
 
-  private begin(kind: "file" | "skip" | "pax" | "longname", size: number): void {
+  private async begin(kind: "file" | "skip" | "pax" | "longname", size: number): Promise<void> {
     if (kind !== "file" && size > 1024 * 1024) throw new TarError("The archive is damaged.");
     this.kind = kind;
     this.meta = [];
     this.left = size;
     this.pad = (BLOCK - (size % BLOCK)) % BLOCK;
-    if (size === 0) this.memberDone();
+    if (size === 0) await this.memberDone();
   }
 
-  private content(part: Buffer): void {
-    if (this.kind === "file" && this.fd !== null) writeAll(this.fd, part);
+  private async content(part: Buffer): Promise<void> {
+    if (this.kind === "file" && this.fd !== null) await writeAll(this.fd, part);
     else if (this.kind === "pax" || this.kind === "longname") this.meta.push(Buffer.from(part));
   }
 
-  private memberDone(): void {
+  private async memberDone(): Promise<void> {
     if (this.kind === "file" && this.fd !== null) {
-      fsyncSync(this.fd);
-      this.closeOpen();
+      await this.fd.sync();
+      await this.closeOpen();
     } else if (this.kind === "longname") {
       this.longName = text(Buffer.concat(this.meta));
     } else if (this.kind === "pax") {
@@ -429,16 +436,16 @@ export class TarReader extends Writable {
 
   // The folders of path made under to (each made here, 0700: never one that's there as a link), the path's own too
   // when it's a folder; the path under to
-  private makeDirs(path: string, all: boolean): string {
+  private async makeDirs(path: string, all: boolean): Promise<string> {
     const parts = path.split("/");
     let at = this.to!;
     for (const [i, part] of parts.entries()) {
       at = join(at, part);
       if (i === parts.length - 1 && !all) break;
       try {
-        mkdirSync(at, { mode: 0o700 });
+        await mkdir(at, { mode: 0o700 });
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "EEXIST" || !lstatSync(at).isDirectory()) throw new TarError("The archive couldn't be unpacked.");
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST" || !(await lstat(at)).isDirectory()) throw new TarError("The archive couldn't be unpacked.");
       }
     }
     return at;
@@ -488,7 +495,7 @@ function paxRecords(b: Buffer): [string, string][] {
   return out;
 }
 
-function writeAll(fd: number, b: Buffer): void {
+async function writeAll(fd: FileHandle, b: Buffer): Promise<void> {
   let at = 0;
-  while (at < b.length) at += writeSync(fd, b, at, b.length - at);
+  while (at < b.length) at += (await fd.write(b, at, b.length - at)).bytesWritten;
 }

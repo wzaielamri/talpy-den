@@ -115,7 +115,7 @@ test("an archive that doesn't match its checksum: removed, never unpacked", asyn
   assert.deepEqual(d.logs, []);
 });
 
-test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its opencode 0700), the download removed; found then for model servers, never as the agent OpenCode", async () => {
+test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its opencode 0700 whatever the archive's mode), the download removed; found then for model servers, never as the agent OpenCode", async () => {
   const d = depsOf("here", archive());
   const r = await installOpenCode(HERE, d);
   assert.deepEqual(r, { ok: true, path: copyPath(d.home) });
@@ -133,6 +133,10 @@ test("an archive that matches: unpacked into Talpy Den's copy (0700 folders, its
   assert.equal((await installOpenCode(HERE, d)).ok, true);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..")).sort(), ["LICENSE", "opencode"]);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..", "..")), [OPENCODE_VERSION]);
+  // (an archive whose opencode isn't marked to run: it runs all the same)
+  const plain = depsOf("plain", archive([{ name: "./", type: "5", mode: 0o755 }, { name: "./opencode", data: OPENCODE, mode: 0o644 }]));
+  assert.equal((await installOpenCode(HERE, plain)).ok, true);
+  assert.equal(statSync(copyPath(plain.home)).mode & 0o777, 0o700);
 });
 
 test("a platform OpenCode has no build for, or a folder that isn't yours alone: not installed, saying why", async () => {
@@ -213,11 +217,12 @@ test("the real download: https from github.com, redirects only to GitHub's own h
   // too many redirects; another status; too big (said, or as it comes)
   const loop: Record<string, () => Response> = {};
   for (let i = 0; i < 7; i++) loop[i ? `https://objects.githubusercontent.com/${i}` : START] = redirect(`https://objects.githubusercontent.com/${i + 1}`);
-  await assert.rejects(downloadWith(answers(loop))(START, to("5")), /too many redirects/);
-  await assert.rejects(downloadWith(answers({ [START]: () => new Response("no", { status: 404 }) }))(START, to("6")), /answered 404/);
+  await assert.rejects(downloadWith(answers(loop))(START, to("5")), /^DownloadError: The server redirected it too many times\.$/);
+  await assert.rejects(downloadWith(answers({ [START]: () => new Response("no", { status: 404 }) }))(START, to("6")), /^DownloadError: The server answered 404\.$/);
   const limits = { max: 10, totalMs: 5000, stallMs: 5000 };
-  await assert.rejects(downloadWith(answers({ [START]: () => new Response("x", { status: 200, headers: { "content-length": "11" } }) }), limits)(START, to("7")), /larger/);
-  await assert.rejects(downloadWith(answers({ [START]: ok("x".repeat(11)) }), limits)(START, to("8")), /larger/);
+  await assert.rejects(downloadWith(answers({ [START]: () => new Response("x", { status: 200, headers: { "content-length": "11" } }) }), limits)(START, to("7")),
+    /^DownloadError: The download is larger than expected\.$/);
+  await assert.rejects(downloadWith(answers({ [START]: ok("x".repeat(11)) }), limits)(START, to("8")), /^DownloadError: The download is larger than expected\.$/);
   // a file that's there already: not written through
   writeFileSync(to("9"), "theirs");
   await assert.rejects(downloadWith(answers({ [START]: ok("ARCHIVE") }))(START, to("9")), /EEXIST/);
@@ -229,7 +234,18 @@ test("the real download: https from github.com, redirects only to GitHub's own h
       init.signal!.addEventListener("abort", () => c.error(new Error("aborted")));
     },
   }), { status: 200 });
-  await assert.rejects(downloadWith(stalled, { max: 100, totalMs: 5000, stallMs: 200 })(START, to("10")), /stopped coming/);
+  await assert.rejects(downloadWith(stalled, { max: 100, totalMs: 5000, stallMs: 200 })(START, to("10")), /^DownloadError: The download stopped\.$/);
+  await assert.rejects(downloadWith(stalled, { max: 100, totalMs: 200, stallMs: 5000 })(START, to("11")), /^DownloadError: The download took too long\.$/);
+});
+
+test("a download that failed is said in a sentence of its own after OpenCode's", async () => {
+  const d = depsOf("failed", archive());
+  d.download = downloadWith(async () => new Response("no", { status: 404 }));
+  assert.deepEqual(await installOpenCode(HERE, d), { ok: false, message: "OpenCode couldn't be downloaded. The server answered 404." });
+  d.download = async () => {
+    throw new Error("getaddrinfo ENOTFOUND github.com");
+  };
+  assert.deepEqual(await installOpenCode(HERE, d), { ok: false, message: "OpenCode couldn't be downloaded: getaddrinfo ENOTFOUND github.com" });
 });
 
 test("on a host: its platform asked there, the archive checked here and unpacked there through remote.py --agent-install; found there then as Talpy Den's copy", async () => {
