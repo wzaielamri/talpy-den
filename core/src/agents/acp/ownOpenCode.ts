@@ -80,14 +80,19 @@ async function runnableFile(path: string): Promise<boolean> {
 }
 
 // There: remote.py --agent-version's line (one): the file's stamp, its version unless the stamp kept is still the
-// file's, and Talpy Den's copy there. No answer: a ServerRunError saying why
+// file's, and Talpy Den's copy there. An answer "the same" with nothing kept any more (forgotten meanwhile: the Agents
+// page's Refresh) is asked again without a stamp. No answer: a ServerRunError saying why
 async function checkThere(m: Extract<Machine, { kind: "remote" }>, path: string, deps: OpenCodeDeps): Promise<{ checked: OwnOpenCode; copy: string }> {
+  const ask = async (known: string) => {
+    const r = (await deps.backendJson(["remote.py", "--agent-version", m.ident, path, ...(known ? ["--stamp", known] : []),
+      ...(OPENCODE_VERSION ? ["--copy", "opencode", OPENCODE_VERSION] : [])], THERE_MS).catch(() => null)) as Record<string, unknown> | null;
+    if (typeof r?.stamp !== "string") throw new ServerRunError(answerError(r, m.ident));
+    const stamp = STAMP.test(r.stamp) ? r.stamp : "";
+    return { r, stamp, kept: r.same === true ? ownKeptAt(m, path, stamp) : undefined };
+  };
   const known = ownStampKept(m, path);
-  const r = (await deps.backendJson(["remote.py", "--agent-version", m.ident, path, ...(known ? ["--stamp", known] : []),
-    ...(OPENCODE_VERSION ? ["--copy", "opencode", OPENCODE_VERSION] : [])], THERE_MS).catch(() => null)) as Record<string, unknown> | null;
-  if (typeof r?.stamp !== "string") throw new ServerRunError(answerError(r, m.ident));
-  const stamp = STAMP.test(r.stamp) ? r.stamp : "";
-  let checked = r.same === true ? ownKeptAt(m, path, stamp) : undefined;
+  let { r, stamp, kept: checked } = await ask(known);
+  if (r.same === true && !checked && known) ({ r, stamp, kept: checked } = await ask(""));
   if (!checked) {
     checked = ownOpenCode(versionIn(typeof r.said === "string" ? r.said : ""));
     keepOwn(m, path, checked.version ? stamp : "", checked);

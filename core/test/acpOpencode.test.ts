@@ -21,7 +21,7 @@ import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
   ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
-import { COPY_ID, copyPath, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
+import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
 import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
 import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
 import { listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
@@ -637,6 +637,36 @@ test("a server's chat with your own OpenCode on a host: its version and Talpy De
   await until(() => !!mine.which());
   assert.equal(mine.which(), "own");
   assert.equal(own.asked().length, 2);
+  h.dispose();
+  await until(() => !holding(KEY).environ.length);
+});
+
+test("a server's chat with your own OpenCode on a host, what was kept of it forgotten (Refresh) while its stamp is asked: the host's \"the same\" asked again without the stamp, the version read; yours runs it", async () => {
+  const s = fakeSsh(join(root, "place-own-forgot"));
+  const helpers = new Backend(CODE, () => "python3", s.env);
+  const lab = machineOf("lab");
+  const lines: string[][] = [];
+  const h = new AcpHost({
+    env: s.env, stateDir: join(root, "state-own-forgot"), log: () => undefined, servers: serversDeps(),
+    backendJson: (argv, ms) => {
+      if (argv.includes("--agent-version")) lines.push(argv);
+      if (argv.includes("--agent-version") && argv.includes("--stamp")) forgetOwn(lab);
+      return helpers.helperJson(argv, ms);
+    },
+  });
+  hosts.push(h);
+  const own = ownOpenCodeIn(s.home, "2.6.3\n");
+  const first = await ownStart(h, own.path, lab, "/srv/app");
+  assert.ok(first.r.ok, first.r.ok ? "" : first.r.message);
+  await until(() => !!first.which());
+  assert.equal(first.which(), "own");
+  const again = await ownStart(h, own.path, lab, "/srv/app");
+  assert.ok(again.r.ok, again.r.ok ? "" : again.r.message);
+  await until(() => !!again.which());
+  assert.equal(again.which(), "own");
+  assert.deepEqual(lines.map((a) => a.includes("--stamp")), [false, true, false], "asked, asked with the stamp, asked again without it");
+  assert.equal(own.asked().length, 2);
+  assert.deepEqual(ownKept(lab, own.path), { version: "2.6.3", usable: true, why: "" });
   h.dispose();
   await until(() => !holding(KEY).environ.length);
 });
