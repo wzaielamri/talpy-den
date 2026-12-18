@@ -214,7 +214,7 @@ export class AcpProcess implements Disposable {
     child.on("error", (error: NodeJS.ErrnoException) => {
       if (child.pid !== undefined) return;
       // (a file that's there: the interpreter its first line names, or an ELF's, isn't)
-      if (error.code === "ENOENT") this.spawnError = existsSync(line.file) ? noInterpreter(line.file) : notFound(line.file);
+      if (error.code === "ENOENT") this.spawnError = isThere(line.file, line.env.PATH ?? "") ? noInterpreter(line.file) : notFound(line.file);
       else if (error.code === "EACCES") this.spawnError = notExecutable(line.file);
     });
     this.filter = new LineFilter(() => this.failStart?.("not-acp"));
@@ -455,6 +455,12 @@ function cantRun(file: string, searchPath: string): string | null {
   } catch {
     return notExecutable(file);
   }
+}
+
+// Whether file is there: an absolute path, or a bare name on searchPath, as spawn finds it (never a file of that name in
+// the core's own working folder)
+function isThere(file: string, searchPath: string): boolean {
+  return isAbsolute(file) ? existsSync(file) : !file.includes("/") && onPath(file, searchPath) !== undefined;
 }
 
 // Where it runs: the home folder (a host's or a container's ssh or engine too: the command there starts in that

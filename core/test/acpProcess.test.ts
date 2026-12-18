@@ -292,6 +292,12 @@ test("a command whose interpreter isn't there: crashed, saying so", async () => 
   const e = await startError({ machine: HERE, agentId: "fake", argv: [script, "--acp"], env: { PATH: "/nonexistent" } }, deps(log));
   assert.equal(e.why, "crashed");
   assert.equal(e.message, `The command ${script} can't be run: its interpreter wasn't found.`);
+  // (a name found on the line's PATH: the same, whatever the core's working folder holds)
+  const bin = join(root, "no-interpreter-bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "talpy-den-no-interpreter"), "#!/nonexistent/talpy-den-interpreter\n", { mode: 0o755 });
+  const named = await startError({ machine: HERE, agentId: "fake", argv: ["talpy-den-no-interpreter", "--acp"], env: { PATH: bin } }, deps([]));
+  assert.equal(named.message, "The command talpy-den-no-interpreter can't be run: its interpreter wasn't found.");
 });
 
 // (a host's line still being asked for as the start is canceled: ended, as a cancel is, not a lost connection)
