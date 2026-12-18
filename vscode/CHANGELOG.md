@@ -30,7 +30,8 @@
   notification) or finishes.
 - Agents run on SSH hosts and in containers too.
 - Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts. Their keys
-  come from your desktop keyring. A server's chat ignores a project's own OpenCode config and plugins.
+  come from your desktop keyring. A server's chat runs OpenCode with a project's own config and plugins turned off;
+  OpenCode sends the key only to the server's address, and the commands the agent runs can see the key.
 - New chat offers Goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
 - An agent on this computer that's stopped ends with the programs it started in its process group, such as the one npx or
   uvx runs.

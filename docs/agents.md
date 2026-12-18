@@ -13,7 +13,7 @@ How Talpy Den runs your own model servers as coding agents, installs OpenCode fo
      - On an SSH host or in a container: `~/.cache/talpy-den/opencode-<id>-<tag>.json`. Talpy Den's helper there writes it from its input (0600). It refuses a `~/.cache/talpy-den` that is a link or isn't yours alone.
   3. It starts `opencode acp` with `OPENCODE_CONFIG` set to that file, and with a project's own OpenCode config turned off (see below). The key goes in `TALPY_DEN_KEY_<TAG>`, a variable named for this start alone, in the agent's own environment only. For a host or a container, the key travels on the input of the ssh (or `exec`) line, never on a command line. The helper there exports it for the agent's process alone.
   4. Once the chat starts, it sets the chat's model to the server's first model through OpenCode's `model` option.
-  5. When the agent ends, its settings file is removed: here by Talpy Den, on a host or in a container by Talpy Den's helper there (from `~/.cache/talpy-den` only while that's still a folder of yours, not a link).
+  5. When the agent ends, its settings file is removed: here by Talpy Den, on a host or in a container by Talpy Den's helper there (from `~/.cache/talpy-den` only while that's still a folder of yours, not a link). After a crash a settings file can stay until the server is removed (here) or removed by hand (on a host); it never holds the key.
 
 The settings file looks like this:
 
@@ -40,7 +40,7 @@ The settings file looks like this:
 
 ### A project's own OpenCode config
 
-A project's own OpenCode config (its `opencode.json`, its `.opencode` folder and the plugins in it) applies in your own OpenCode, not in your model servers' chats. Those run with `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_CONFIG_PROJECT_DISABLE=1`, so a folder you open, such as a repository you cloned, can't point your server's provider elsewhere, add a provider that uses the key, or load a plugin that reads it.
+A project's own OpenCode config (its `opencode.json`, its `.opencode` folder and the plugins in it) applies in your own OpenCode, not in your model servers' chats. Those run with `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_CONFIG_PROJECT_DISABLE=1`, so a folder you open, such as a repository you cloned, can't point your server's provider elsewhere, add a provider that uses the key, or load a plugin that reads it. OpenCode sends the key only to the server's address. The commands the agent runs for you inherit its environment, so they can see the key.
 
 - OpenCode 2.5.1 reads `OPENCODE_CONFIG_PROJECT_DISABLE`, then `OPENCODE_DISABLE_PROJECT_CONFIG` when the first isn't set (`packages/cli/src/server-process.ts`). Talpy Den sets both, so neither can turn it back on from your own environment.
 - With it off, OpenCode looks for no project folder (`packages/core/src/config/discovery.ts`): no project `opencode.json`, `.opencode`, `.agents` or `.claude` folder is read. Its plugins come only from the config folders it found (`packages/core/src/config/plugin/source.ts`), so a project's plugins aren't loaded either.
