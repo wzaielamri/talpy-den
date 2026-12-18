@@ -161,6 +161,12 @@ function agentsNewChat(): typeof import("./agents/newChat") {
 // What New Chat… says when that code can't be loaded or made (the log has what failed, by its kind): Claude's New Chat…
 // goes on without the other agents
 export const AGENTS_FAILED = "Other coding agents couldn't be loaded here.";
+// The code of the error the agents' file throws when it's of another build than this core (core/build/agentsSplit.mjs
+// OTHER_BUILD): Talpy Den was updated as this core ran, and its next start (the app's, which restarts it) has them
+export const OTHER_BUILD = "TALPY_DEN_OTHER_BUILD";
+export const AGENTS_UPDATED = "Talpy Den was updated. Quit and reopen it to use other coding agents.";
+export const AGENTS_UPDATED_VS_CODE = "Talpy Den was updated. Quit and reopen the Talpy Den app to use other coding agents here.";
+const CLAUDE_INSTALL_FAILED = "Claude Code's install couldn't be opened here.";
 
 // The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
@@ -281,9 +287,19 @@ export class Actions {
     try {
       return this.madeAgentChats();
     } catch (err) {
-      this.failSaying(AGENTS_FAILED, `${AGENTS_FAILED} (${err instanceof Error ? err.name : typeof err})`);
+      const said = this.agentsFailed(err);
+      this.failSaying(said, `${said} (${err instanceof Error ? err.name : typeof err})`);
       return undefined;
     }
+  }
+
+  // Why the agents' code couldn't be loaded, in the words for this window: another build's file is Talpy Den updated
+  // as this core ran (the app's next start restarts it), anything else AGENTS_FAILED. (claude: for Claude Code's
+  // Install…, whose code is in that file too: its own words, never the other agents')
+  private agentsFailed(err: unknown, claude = false): string {
+    if ((err as { code?: unknown } | null)?.code !== OTHER_BUILD) return claude ? CLAUDE_INSTALL_FAILED : AGENTS_FAILED;
+    if (claude) return this.app ? "Talpy Den was updated. Quit and reopen it, then try again." : "Talpy Den was updated. Quit and reopen the Talpy Den app, then try again.";
+    return this.app ? AGENTS_UPDATED : AGENTS_UPDATED_VS_CODE;
   }
 
   private madeAgentChats(): AgentChats {
@@ -2251,8 +2267,9 @@ export class Actions {
     try {
       code = require("./agents/acp/setup") as typeof import("./agents/acp/setup");
     } catch (err) {
-      this.host.log.warn(`${AGENTS_FAILED} (${err instanceof Error ? err.name : typeof err})`);
-      return AGENTS_FAILED;
+      const said = this.agentsFailed(err, id === CLAUDE_CODE.id);
+      this.host.log.warn(`${said} (${err instanceof Error ? err.name : typeof err})`);
+      return said;
     }
     return code.openInstall({ place: (h) => this.place(h), terminals: this.terminals, sshLine: this.agentLine }, id, name, host);
   }

@@ -9,7 +9,10 @@
 // through it, so both files share one instance of each (one Map of names, one class for instanceof), not copies.
 // What only the agents' code imports is in the second file alone. It takes the first file's build too (its
 // TALPY_DEN_BUILD), and refuses another's with a throw, as a file that can't be loaded: a core still running as a newer
-// install puts its files in place never runs the newer second file with its own older modules.
+// install puts its files in place never runs the newer second file with its own older modules. That error's code is
+// OTHER_BUILD (Talpy Den's own words for it: quit and reopen it). A second file that can't be loaded fails every require
+// of the agents' modules alike, then and later, never one with an empty module (a module that threw as it loaded would
+// be kept so): the loader keeps its failure, and each module's lookup throws it again.
 //
 // Three esbuild passes: the first file as it will be, to learn its modules and which agents' modules it requires; the
 // second file, its imports of the first file's modules turned into lookups of the function's argument; the first
@@ -27,6 +30,9 @@ const SRC = join(ROOT, "core", "src");
 
 /** The second file's name beside the first, <name>.js: <name>-agents.js */
 export const agentsFileOf = (name) => `${name}-agents.js`;
+
+/** The code of the error a second file of another build throws as it's loaded */
+export const OTHER_BUILD = "TALPY_DEN_OTHER_BUILD";
 
 /** Whether a module (an absolute path) is the coding agents' code, which goes into the second file */
 export function isAgentCode(file) {
@@ -64,16 +70,26 @@ function cut(refs, shared, agentsFile, isAgent, buildText) {
         refs.add(file);
         return { path: keyOf(file), namespace: "agents-split-ref" };
       });
+      // (failed: its exports a getter that asks the loader again, so each later require throws as the first did)
       build.onLoad({ filter: /.*/, namespace: "agents-split-ref" }, (args) => ({
-        contents: `module.exports = require("agents-split:loader")[${JSON.stringify(args.path)}];`, loader: "js", resolveDir: SRC,
+        contents: `const loaded = require("agents-split:loader");\n`
+          + `try {\n  module.exports = loaded()[${JSON.stringify(args.path)}];\n} catch (e) {\n`
+          + `  Object.defineProperty(module, "exports", { get: () => loaded()[${JSON.stringify(args.path)}] });\n  throw e;\n}\n`,
+        loader: "js", resolveDir: SRC,
       }));
       build.onResolve({ filter: /^agents-split:(loader|link|linked)$/ }, (args) => ({ path: args.path, namespace: "agents-split" }));
       // (linked: what the link hands over, set as the first file has loaded)
       build.onLoad({ filter: /^agents-split:linked$/, namespace: "agents-split" }, () => ({ contents: "module.exports = {};\n", loader: "js" }));
+      // (the second file's modules, loaded at the first call; its failure kept and thrown again at each later one)
       build.onLoad({ filter: /^agents-split:loader$/, namespace: "agents-split" }, () => ({
-        contents: `const { modules } = require("agents-split:linked");\n`
-          + `if (!modules) throw new Error(${JSON.stringify(`${agentsFile} was asked for before the first file had loaded`)});\n`
-          + `module.exports = require(require("node:path").join(__dirname, ${JSON.stringify(agentsFile)}))(modules, ${buildText}).modules;\n`,
+        contents: `let got;\n`
+          + `module.exports = () => {\n`
+          + `  if (got) { if ("failed" in got) throw got.failed; return got.modules; }\n`
+          + `  const { modules } = require("agents-split:linked");\n`
+          + `  if (!modules) throw new Error(${JSON.stringify(`${agentsFile} was asked for before the first file had loaded`)});\n`
+          + `  try {\n    got = { modules: require(require("node:path").join(__dirname, ${JSON.stringify(agentsFile)}))(modules, ${buildText}).modules };\n`
+          + `  } catch (e) {\n    got = { failed: e };\n    throw e;\n  }\n`
+          + `  return got.modules;\n};\n`,
         loader: "js", resolveDir: SRC,
       }));
       build.onLoad({ filter: /^agents-split:link$/, namespace: "agents-split" }, () => {
@@ -182,7 +198,7 @@ export async function buildSplit(esbuild, options, { entry, outdir, name, isAgen
     outfile: join(outdir, agentsFile),
     banner: {
       js: "module.exports = function (__talpyDenCore, __talpyDenBuild) {\n"
-        + `if (__talpyDenBuild !== ${buildText}) throw new Error(${JSON.stringify(`${agentsFile} is of another build (${JSON.parse(buildText)}) than ${name}.js (`)} + __talpyDenBuild + ")");\n`
+        + `if (__talpyDenBuild !== ${buildText}) throw Object.assign(new Error(${JSON.stringify(`${agentsFile} is of another build (${JSON.parse(buildText)}) than ${name}.js (`)} + __talpyDenBuild + ")"), { code: ${JSON.stringify(OTHER_BUILD)} });\n`
         + "const module = { exports: {} };",
     },
     footer: { js: "return module.exports;\n};" },

@@ -57,9 +57,10 @@ test("the agents' code that require()s a module of the first file's gets every n
 });
 
 // A core still running as a newer install puts its files in place: its first file finds the newer second file, which
-// refuses it (a throw, as a file that can't be loaded: New Chat… says "Other coding agents couldn't be loaded here.")
-test("the second file of another build refuses to load", async () => {
-  const { buildSplit, agentsFileOf } = await split();
+// refuses it (a throw, as a file that can't be loaded, of its own code: New Chat… says to quit and reopen Talpy Den),
+// at every require of the agents' code, then and later; one with no second file at all the same, its own error
+test("the second file of another build refuses to load, every time", async () => {
+  const { buildSplit, agentsFileOf, OTHER_BUILD } = await split();
   const built = async (build: string) => {
     const outdir = path.join(temp, `build-${build}`);
     await buildSplit(await esbuild(), { ...SERVICE, define: { TALPY_DEN_BUILD: JSON.stringify(build) } }, { entry: "test/support/split/entry.ts", outdir, name: "entry" });
@@ -69,7 +70,18 @@ test("the second file of another build refuses to load", async () => {
   fs.copyFileSync(path.join(newer, agentsFileOf("entry")), path.join(older, agentsFileOf("entry")));
   const entry = require(path.join(older, "entry.js")) as typeof import("./support/split/entry");
   assert.equal(entry.claudeName(), "Claude", "Claude Code's code goes on");
-  assert.throws(() => entry.agentName("gemini"), /entry-agents\.js is of another build \(newer\) than entry\.js \(older\)/);
+  assert.equal(OTHER_BUILD, (await import("../src/actions")).OTHER_BUILD, "the code New Chat… knows");
+  const refused = { code: OTHER_BUILD, message: /entry-agents\.js is of another build \(newer\) than entry\.js \(older\)/ };
+  assert.throws(() => entry.agentName("gemini"), refused);
+  assert.throws(() => entry.agentName("gemini"), refused, "again, not an empty module");
+  assert.throws(() => entry.serverRowName({ id: "a".repeat(64), name: "Lab" }), refused, "another of its modules");
+  assert.equal(entry.claudeName(), "Claude");
+  // (none there: its require's own error, each time)
+  const lone = await built("lone");
+  fs.rmSync(path.join(lone, agentsFileOf("entry")));
+  const gone = require(path.join(lone, "entry.js")) as typeof import("./support/split/entry");
+  assert.throws(() => gone.agentName("gemini"), { code: "MODULE_NOT_FOUND" });
+  assert.throws(() => gone.agentName("gemini"), { code: "MODULE_NOT_FOUND" });
 });
 
 test("a static import of the agents' code from the first file's stops the build, naming it", async () => {

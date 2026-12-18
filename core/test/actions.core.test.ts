@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
-import { Actions, AGENTS_FAILED } from "../src/actions";
+import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, OTHER_BUILD } from "../src/actions";
 import { CLAUDE_CODE } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { newChatState } from "../src/agents/acp/chat";
@@ -1664,7 +1664,17 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
     await unshown.actions.newChat("acp:gemini@box", "box");
     await unshown.actions.newChat("acp:gemini@user@evil.example", "user@evil.example");
     assert.deepEqual([unshown.errors, unshown.fake.recorded.newChats.length, unshown.fake.recorded.quickPicks.length, loads], [[], 0, 0, 0], client);
+    // the agents' file of another build (Talpy Den updated as this core ran): what to do, in this window's words
+    const updated = setup({ client, groups: [withFolders()] });
+    updated.actions.agentChatsCode = () => {
+      throw Object.assign(new Error("talpy-den-core-agents.js is of another build"), { code: OTHER_BUILD });
+    };
+    updated.fake.answer.newChat = () => undefined;
+    await updated.actions.newChat();
+    assert.deepEqual(updated.errors, [client === "app" ? AGENTS_UPDATED : AGENTS_UPDATED_VS_CODE], client);
   }
+  assert.deepEqual([AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE], ["Talpy Den was updated. Quit and reopen it to use other coding agents.",
+    "Talpy Den was updated. Quit and reopen the Talpy Den app to use other coding agents here."]);
 });
 
 // A page names the group and the machine of an agent's +: taken only where the dashboard shows that agent's group, on
