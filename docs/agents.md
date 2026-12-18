@@ -103,7 +103,7 @@ An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a c
 
 - **While it runs**, Talpy Den's helper there keeps a small record of it: `$XDG_RUNTIME_DIR/talpy-den/agents/<token>`, else `~/.cache/talpy-den/agents/<token>`, in folders only you can read. It holds the process ids and start times of the agent and of the helper that watches it, nothing else, and is removed when the agent ends.
 - **When the line ends** (Stop, Quit, the agent idle, a closed connection), that watcher ends the agent there: SIGTERM, then SIGKILL 3 seconds later.
-- **A connection that's lost without a word** (a laptop that sleeps, a network that goes) can leave the agent running there until the host notices. Talpy Den remembers such lines, and the next chat it starts there, or New chat's search there, ends them first. Talpy Den's ssh line sends a keepalive every 15 seconds, so it notices a dead connection itself.
+- **A connection that's lost without a word** (a laptop that sleeps, a network that goes) can leave the agent running there until the host notices. Talpy Den remembers such lines, and the next chat it starts there, or New chat's search there, ends them first. Talpy Den's ssh connections send keepalives, so this computer notices a dead connection within about a minute.
 
 On your own hosts, have the SSH server notice a dead connection too, so it ends the agent sooner. In `/etc/ssh/sshd_config`, or a file in `/etc/ssh/sshd_config.d/`:
 
