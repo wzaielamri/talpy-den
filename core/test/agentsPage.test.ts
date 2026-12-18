@@ -263,10 +263,19 @@ test("on a host: what it found there; your own command isn't offered there; a se
   // (Refresh: forgotten, so an OpenCode updated since isn't said to be the old one; the next start there reads it again)
   const fresh = lastAgents(await hear({ type: "agentsPage", act: "refresh", host: "lab" }));
   assert.equal(fresh.opencode.checked, undefined);
+  assert.equal(row(fresh, "opencode").ready, true);
   const failing = pageOf();
   (failing.page as unknown as { p: AgentsPagePorts }).p.find = async () => { throw new Error("lab: ssh: connect to host lab port 22: No route to host"); };
   const f = lastAgents(await failing.hear({ type: "agentsPage", act: "load", host: "lab" }));
   assert.equal(f.problem, "Couldn't check lab. lab: ssh: connect to host lab port 22: No route to host.");
+  // (found there before, then a search that fails as the section loads again: none ready there, as New chat offers
+  // none, till one answers again)
+  const p = (failing.page as unknown as { p: AgentsPagePorts }).p;
+  p.find = async () => [{ agentId: "opencode", bin: "opencode", path: "/home/me/.opencode/bin/opencode" }];
+  assert.equal(row(lastAgents(await failing.hear({ type: "agentsPage", act: "refresh", host: "lab" })), "opencode").ready, true);
+  p.find = async () => { throw new Error("lab: ssh: connect to host lab port 22: No route to host"); };
+  const after = lastAgents(await failing.hear({ type: "agentsPage", act: "load", host: "lab" }));
+  assert.deepEqual([after.problem !== undefined, after.agents.filter((a) => a.ready).map((a) => a.id)], [true, []]);
 });
 
 test("Sign in…: the agent's ways there, its process started for them; one way runs as New chat's sign-in runs it", async () => {

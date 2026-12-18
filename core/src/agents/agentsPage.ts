@@ -275,11 +275,13 @@ export class AgentsPage {
     return done;
   }
 
-  // Each agent of the registry as the section lists it on the machine, from what was last found there
+  // Each agent of the registry as the section lists it on the machine, from what was last found there; none ready while
+  // its last search failed, as New chat then offers none there
   private rowsOn(machine: string): AgentRow[] {
     const m = machineOf(machine);
     const all = registryAgents();
     const found = this.foundOn(machine);
+    const failed = this.problems.has(machine);
     const settings = settingsOf(this.p.host);
     const choices = settings.agents();
     const custom = machine ? {} : settings.agentCommands();
@@ -293,7 +295,7 @@ export class AgentsPage {
       const allowed = !!pkg && consent.allowed(a.id, a.version, pkg.kind, Object.keys(pkg.env));
       const runnerFound = !!pkg && !!runners?.has(pkg.kind);
       const featured = FEATURED.includes(a.id);
-      const ready = !!own || !!f || (allowed && runnerFound);
+      const ready = !failed && (!!own || !!f || (allowed && runnerFound));
       return {
         id: a.id, name: shortLine(a.name, 80) || a.id, icon: iconOf(a.icon), version: shortLine(a.version, 40), license: shortLine(a.license, 60),
         description: shortLine(a.description, 300), featured,
