@@ -478,6 +478,9 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   release();
   for (const x of await running) if (x.type === "agentsPage") told.push(x);
   assert.deepEqual([told[0].opencode.installing, told.at(-1)!.opencode.installing], [true, false], "told at once, then once done");
+  // (once it's installed, told as the machine is checked again: the page doesn't show it installing meanwhile)
+  const after = told.findIndex((x) => !x.opencode.installing);
+  assert.deepEqual([told[after].checking, told.at(-1)!.checking], [true, false]);
   assert.deepEqual(told.at(-1)!.opencode, { own: "", copy, installing: false });
   assert.equal(told.at(-1)!.said, undefined);
   assert.equal(row(told.at(-1)!, "opencode").found, "", "the agent OpenCode: still not found");

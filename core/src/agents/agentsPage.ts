@@ -455,11 +455,17 @@ export class AgentsPage {
       this.installing.delete(machine);
       if (!asked) tell(this.agentsTold(host));
     }
-    // (searched again once a search running is done: its copy found)
-    await this.searching.get(machine);
+    // (searched again once a search running is done, its copy found: told as it's checked, and once it's done)
+    const running = this.searching.get(machine);
+    if (running) {
+      tell(this.agentsTold(host));
+      await running;
+    }
     forgetFound(machineOf(machine));
     this.found.delete(machine);
-    await this.search(machine);
+    const search = this.search(machine);
+    tell(this.agentsTold(host));
+    await search;
     tell(this.agentsTold(host));
   }
 
