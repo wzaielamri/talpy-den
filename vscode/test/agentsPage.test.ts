@@ -1,52 +1,55 @@
 // The app's settings page's Agents section (webview/util/agentsPage.ts, which components/AgentsPage.tsx draws): an
-// agent's lines and buttons, the Install command… dialog's words and command, your own command typed a word a line,
+// agent's lines and buttons (its ways in where it isn't installed, as New chat's), your own command typed a word a line,
 // and the model servers' lines. Pure: no page.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, offeredTag, openCodeLine, orphanNote,
+  agentButtons, agentLines, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
   canInstallOpenCode, openCodeNote, registryLine, serverLines, trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
   id, name: id, icon: null, version: "1.0.0", license: "MIT", description: "", featured: true, added: false, found: "", ask: false, command: "", own: [],
-  runner: null, page: false, signedIn: null, ready: false, ...more,
+  runner: null, install: "page", signedIn: null, ready: false, ...more,
 });
 const GEMINI = agent("gemini", {
-  name: "Gemini CLI", version: "0.73.0", license: "Apache-2.0",
+  name: "Gemini CLI", version: "0.73.0", license: "Apache-2.0", install: "command",
   runner: { kind: "npx", shown: "npx -y @google/gemini-cli@0.73.0 --acp", allowed: false, found: true },
 });
-const GOOSE = agent("goose", { name: "goose", version: "1.63.0", page: true });
+const GOOSE = agent("goose", { name: "goose", version: "1.63.0", install: "command" });
+const CURSOR = agent("cursor", { name: "Cursor", version: "0.1.0" });
 const ids = (r: AgentRow, host: string | null = null) => agentButtons(r, host, false).map((b) => b.label);
 
-test("Install command… for an npx agent not installed: the exact line it runs, and a button that allows it", () => {
-  assert.deepEqual(installButtons(GEMINI), ["install"]);
-  assert.deepEqual(installDialog(GEMINI), {
-    title: "Install command for Gemini CLI",
-    text: "Talpy Den can run Gemini CLI with npx when you start a chat with it. npx downloads version 0.73.0 from the npm registry the first time.",
-    command: "npx -y @google/gemini-cli@0.73.0 --acp",
-    button: "Run it with npx when I start a chat",
-    allowed: false,
-  });
+test("an npx agent not installed: Install…, and Run with npx where npx is found, what that starts said under it; once allowed, Don't Run with npx", () => {
+  assert.deepEqual(installButtons(GEMINI), ["install", "runner"]);
+  assert.deepEqual(ids(GEMINI), ["Add", "Install…", "Run with npx", "Command…"]);
+  assert.deepEqual(agentLines(GEMINI, null, false).note, "Run with npx starts version 0.73.0 from the npm registry when a chat starts. Nothing is installed.");
+  const tips = agentButtons(GEMINI, "lab", false).map((b) => [b.label, b.tip]);
+  assert.deepEqual(tips.slice(1), [
+    ["Install…", "Opens a terminal on lab with its maker's install command, which runs when you press Enter."],
+    ["Run with npx", "npx -y @google/gemini-cli@0.73.0 --acp"],
+  ]);
+  const noNpx = { ...GEMINI, runner: { ...GEMINI.runner!, found: false } };
+  assert.deepEqual([ids(noNpx, "lab"), agentLines(noNpx, "lab", false).note], [["Add", "Install…"], ""], "npx not found there: no Run with npx");
   const allowed = { ...GEMINI, runner: { ...GEMINI.runner!, allowed: true } };
-  assert.equal(installDialog(allowed)?.button, "Don't run it with npx");
+  assert.deepEqual([ids(allowed), agentLines(allowed, null, false).note], [["Add", "Install…", "Don't Run with npx", "Command…"], ""]);
   assert.deepEqual(agentLines(allowed, null, false).where, "Runs with npx");
   assert.deepEqual(agentLines({ ...allowed, runner: { ...allowed.runner!, found: false } }, "lab", false).where, "Runs with npx, which isn't found on lab");
 });
 
-test("an agent with a binary alone offers its install page only", () => {
-  assert.deepEqual(installButtons(GOOSE), ["page"]);
-  assert.equal(installDialog(GOOSE), null);
-  assert.deepEqual(ids(GOOSE), ["Add", "Install page", "Command…"]);
-  assert.deepEqual(ids(GOOSE, "lab"), ["Add", "Install page"], "your own command: this computer's alone");
+test("an agent with no confirmed install command offers its install page", () => {
+  assert.deepEqual(installButtons(CURSOR), ["page"]);
+  assert.deepEqual(ids(CURSOR), ["Add", "Install Page", "Command…"]);
+  assert.deepEqual(ids(CURSOR, "lab"), ["Add", "Install Page"], "your own command: this computer's alone");
+  assert.deepEqual(ids(GOOSE), ["Add", "Install…", "Command…"]);
 });
 
 test("an agent's lines and buttons: where it is found, signed in or not; Allow… for a command that may be another program", () => {
   const found = { ...GEMINI, found: "/home/me/.local/bin/gemini", ready: true, added: true, signedIn: false };
-  assert.deepEqual(agentLines(found, null, false), { title: "Gemini CLI", about: "0.73.0 · Apache-2.0", where: "/home/me/.local/bin/gemini", signIn: "Not signed in" });
-  assert.deepEqual(ids(found), ["Remove", "Sign in…", "Command…"], "installed: no install command");
+  assert.deepEqual(agentLines(found, null, false), { title: "Gemini CLI", about: "0.73.0 · Apache-2.0", where: "/home/me/.local/bin/gemini", note: "", signIn: "Not signed in" });
+  assert.deepEqual(ids(found), ["Remove", "Sign in…", "Command…"], "installed: no way in");
   const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true };
   assert.deepEqual(ids(generic), ["Add", "Allow…", "Command…"]);
   assert.deepEqual(trustDialog(generic).command, "/usr/bin/goose");
@@ -89,11 +92,13 @@ test("your own command, a word a line: the program first, never an option", () =
   assert.equal(commandWords("gemini\na\0b").problem, "A line can't hold a NUL character.");
 });
 
-test("a dialog's button asks for the machine shown", () => {
+test("a button asks for the machine shown", () => {
   const generic = { ...GOOSE, found: "/opt/tools/bin/goose", ask: true, ready: true };
-  assert.deepEqual(dialogAsk("trust", generic, "lab"), { type: "agentsPage", act: "trust", host: "lab", agent: "goose" });
-  assert.deepEqual(dialogAsk("install", GEMINI, "lab"), { type: "agentsPage", act: "allow", host: "lab", agent: "gemini" });
-  assert.deepEqual(dialogAsk("install", { ...GEMINI, runner: { ...GEMINI.runner!, allowed: true } }, null), { type: "agentsPage", act: "revoke", host: null, agent: "gemini" });
+  assert.deepEqual(buttonAsk("trust", generic, "lab"), { type: "agentsPage", act: "trust", host: "lab", agent: "goose" });
+  assert.deepEqual(buttonAsk("install", GEMINI, "lab"), { type: "agentsPage", act: "install", host: "lab", agent: "gemini" });
+  assert.deepEqual(buttonAsk("page", CURSOR, null), { type: "agentsPage", act: "installPage", host: null, agent: "cursor" });
+  assert.deepEqual(buttonAsk("runner", GEMINI, "lab"), { type: "agentsPage", act: "allow", host: "lab", agent: "gemini" });
+  assert.deepEqual(buttonAsk("noRunner", GEMINI, null), { type: "agentsPage", act: "revoke", host: null, agent: "gemini" });
 });
 
 test("model servers: a key said as the keyring said it, never the key; models listed; entries written by hand kept", () => {

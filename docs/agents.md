@@ -6,7 +6,9 @@ This works in the app and in VS Code. The Plasma widget and the GNOME extension 
 
 ## Getting an agent
 
-Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Install OpenCode](#install-opencode)).
+Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Install OpenCode](#install-opencode)).
+
+**An agent that isn't installed** still shows in New chat under *Not installed*. Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
 
@@ -18,7 +20,7 @@ Talpy Den starts an agent on a machine with the first of these that it finds the
 
 1. **Your own command** for it (**Command…** in Settings → Agents, or `talpyDen.agentCommands`): the program and its arguments, run without a shell, on this computer only.
 2. **The agent's own command**, such as `gemini --acp`, found on PATH or in the folders agents and Node.js are usually installed in under your home folder: `~/.local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.opencode/bin`, `~/.volta/bin`, fnm's default (`~/.local/share/fnm/aliases/default/bin`) and nvm's versions (`~/.nvm/versions/node/*/bin`, newest first). Talpy Den looks in those folders because its core may run as a service, which doesn't read your `~/.bashrc`. On an SSH host or in a container, the same search runs there, with the PATH your `~/.profile` sets there.
-3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Install command…** on the agent's row in Settings → Agents shows the command, and **Run it with npx when I start a chat** (or uvx) allows it. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
+3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Run with npx** (or uvx) in New chat or on the agent's row in Settings → Agents allows it (the button's tooltip shows the command), and **Don't Run with npx** takes that back. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
 
 Some starts are asked about first, once, and your answer is kept:
 
@@ -32,7 +34,7 @@ What New chat found on a machine is kept for 10 minutes. **Refresh** in Settings
 
 ### Settings → Agents (the app)
 
-The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign in…**, **Install command…**, **Install page** (opens the agent's install page in your browser) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
+The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign in…**, **Install…** or **Install Page**, **Run with npx** (or uvx) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
 
 VS Code has the same settings under **Talpy Den → Agents** in its Settings editor ([In VS Code](vscode.md#agents)), kept apart from the app's. A model server's key is added in the app's Settings → Agents.
 

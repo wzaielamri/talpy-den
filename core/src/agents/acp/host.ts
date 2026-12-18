@@ -92,7 +92,7 @@ const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
 const GONE = "This chat isn't open any more.";
 // (where each yes is given: a command found that may be another program, in New chat as it starts the agent or with
-// Allow… in the app's Settings → Agents; an npx or uvx launch, with Install command… there)
+// Allow… in the app's Settings → Agents; an npx or uvx launch, with Run with npx in New chat or there)
 const ALLOW_FOUND = "Allow this command first, in New chat or in the app's Settings → Agents";
 const ALLOW_FIRST = "Allow this command first, in the app's Settings → Agents";
 const CANT_REOPEN = "This agent can't reopen chats.";

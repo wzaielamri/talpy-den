@@ -68,8 +68,9 @@ export const AGENT_DIRS: readonly string[] = Object.freeze([
 // no X display a shared connection may carry: the PATH the login sets in ~/.profile (read in a subshell, its output
 // dropped), then AGENT_DIRS there, nvm's versions newest first
 const NVM_VERSIONS = AGENT_DIRS[AGENT_DIRS.length - 1].split("/*/")[0];
-export const AGENT_PATH =
-  "unset SSH_AUTH_SOCK DISPLAY XAUTHORITY; " +
+// (its PATH part alone: what an install's terminal on this computer runs first, so npm and the like are found as an
+// agent's start finds them there; your own variables kept)
+export const LOGIN_PATH =
   'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); ' +
   '[ -n "$td_login" ] && PATH=$td_login; ' +
   "for td_dir in" + AGENT_DIRS.slice(0, -1).map((d) => ' "$HOME"/' + d).join("") + "; do " +
@@ -78,6 +79,7 @@ export const AGENT_PATH =
   "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do " +
   'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; ' +
   "export PATH; ";
+export const AGENT_PATH = "unset SSH_AUTH_SOCK DISPLAY XAUTHORITY; " + LOGIN_PATH;
 
 /** AGENT_DIRS under home that are there, in order (one with a `*`: each version there, vX.Y.Z, newest first) */
 export async function agentDirs(home: string): Promise<string[]> {

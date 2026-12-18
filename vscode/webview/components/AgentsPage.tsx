@@ -7,9 +7,9 @@
 // - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
 //   In New chat where New chat offers it on that machine (Added where it's added but can't start there), version and
 //   licence, the path of its command found (or your own command, or its runner, or Not installed), its
-//   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, Install command… (an npx
-//   or uvx agent not installed: its line, drawn as it is, and Run it with npx when I start a chat) or Install page (an
-//   agent with a binary alone), Command… (your own, on this computer);
+//   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, its ways in where it isn't
+//   installed (Install… or Install Page; Run with npx or uvx, what that starts under it, or Don't Run with npx),
+//   Command… (your own, on this computer);
 // - the registry's version and date;
 // - the model servers: yours (each its address, its key as the keyring said it, never the key, its models; Edit… and
 //   Remove…, which the core asks about first), keys of servers no longer listed (Delete keys…, asked first), OpenCode
@@ -27,8 +27,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, DELETE_KEYS, dialogAsk,
-  canInstallOpenCode, INSTALL_OPENCODE, installDialog, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
+  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, buttonAsk, COMMAND_NOTE, commandWords, DELETE_KEYS,
+  canInstallOpenCode, INSTALL_OPENCODE, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
   openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog,
   WORKING,
 } from "../util/agentsPage";
@@ -53,8 +53,8 @@ const WRITES: readonly AgentButtonId[] = ["add", "remove", "command"];
 // (an icon from the registry: only an SVG data URL, drawn as an image, never as markup)
 const iconOf = (icon: string | null) => (icon && icon.startsWith("data:image/svg+xml;base64,") ? icon : null);
 
-// A dialog of the section's: Install command…, Allow… or Command… on an agent
-type Open = { kind: "install" | "trust" | "command"; agent: AgentRow } | null;
+// A dialog of the section's: Allow… or Command… on an agent
+type Open = { kind: "trust" | "command"; agent: AgentRow } | null;
 
 // shown: the settings page shown (a new at each time); post: to the window's session; hidden: a search leaves it out;
 // fileBroken: the settings file can't be read, so what writes a setting is off (as every row of the page is)
@@ -109,10 +109,9 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     load(h);
   };
   const act = (agent: AgentRow, id: AgentButtonId) => {
-    if (id === "install" || id === "trust" || id === "command") return setOpen({ kind: id, agent });
+    if (id === "trust" || id === "command") return setOpen({ kind: id, agent });
     setActing(agent.id);
-    const acts = { add: "add", remove: "remove", signIn: "signIn", page: "installPage" } as const;
-    post({ type: "agentsPage", act: acts[id], host, agent: agent.id });
+    post(buttonAsk(id, agent, host));
   };
   const ask = (m: WebviewMessage, agent: string) => {
     setOpen(null);
@@ -193,6 +192,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
       </div>
       {r.description ? <div class="setting-item-description">{r.description}</div> : null}
       <div class={"agents-where" + (r.found || r.command ? " code" : "")} title={lines.where}>{withEscapes(lines.where)}</div>
+      {lines.note ? <div class="setting-item-description agents-note">{lines.note}</div> : null}
       {lines.signIn ? <div class="setting-item-description agents-sign-in">{lines.signIn}</div> : null}
       <div class="setting-item-actions">
         {agentButtons(r, p.host, p.busy).map((b) => (
@@ -229,16 +229,11 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
   let title: string;
   let body: ComponentChildren;
   let buttons: { label: string; primary?: boolean; disabled?: boolean; go(): void }[];
-  if (open.kind === "install") {
-    const d = installDialog(r)!;
-    title = d.title;
-    body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
-    buttons = [{ label: d.button, primary: true, go: () => onAsk(dialogAsk("install", r, host)) }];
-  } else if (open.kind === "trust") {
+  if (open.kind === "trust") {
     const d = trustDialog(r);
     title = d.title;
     body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
-    buttons = [{ label: d.button, primary: true, go: () => onAsk(dialogAsk("trust", r, host)) }];
+    buttons = [{ label: d.button, primary: true, go: () => onAsk(buttonAsk("trust", r, host)) }];
   } else {
     title = `Command for ${r.name}`;
     body = (

@@ -1497,8 +1497,8 @@ export interface AccountsOn { host: string | null; label: string; container: boo
 
 // An act on an agent of the Agents section: add or remove it from New chat (talpyDen.agents); sign in to it there;
 // allow (revoke: take back) its npx or uvx launch; trust its command found there, which may be another program; open
-// its install page
-export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust" | "installPage";
+// its install page; open a terminal there with its maker's install command (run when you press Enter there)
+export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust" | "installPage" | "install";
 
 // A coding agent as the Agents section lists it on a machine. name, description: the registry's, one line each;
 // icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it where it can start
@@ -1507,13 +1507,14 @@ export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust
 // trusted it; command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
 // where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
 // line it runs as the registry has it (its hidden characters, line breaks and tabs too, written as escapes), whether you
-// allowed it and whether that runner is found there; page: its install page can be opened (an agent with no package
-// launch); signedIn: as it last said there (null: not known); ready: New chat can start it there
+// allowed it and whether that runner is found there; install: how it's installed, its maker's install command
+// ("command": Install…), else its install page ("page": Install Page), else neither (null); signedIn: as it last said
+// there (null: not known); ready: New chat can start it there
 export interface AgentRow {
   id: string; name: string; icon: string | null; version: string; license: string; description: string; featured: boolean;
   added: boolean; found: string; ask: boolean; command: string; own: string[];
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
-  page: boolean; signedIn: boolean | null; ready: boolean;
+  install: "command" | "page" | null; signedIn: boolean | null; ready: boolean;
 }
 
 // Where the local model servers answer (talpyDen.localModels)

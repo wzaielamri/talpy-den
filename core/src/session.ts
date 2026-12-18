@@ -213,6 +213,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
       host, state: () => dash.state(), backendJson: (argv, ms) => backend.helperJson(argv, ms),
       agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
       signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
+      installAgent: (id, name, h) => actions.agentInstall(id, name, h),
       log: (m) => (options.journal ? options.journal(m) : host.log.info(m)),
     }));
   };

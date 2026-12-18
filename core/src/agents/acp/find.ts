@@ -211,6 +211,34 @@ export function forgetFound(m?: Machine): void {
   }
 }
 
+/** Let go of m's search (what it found still shows: foundKept, runnersKept): the next findAgents there looks again
+ * (an install started there) */
+export function staleFound(m: Machine): void {
+  kept.delete(machineKey(m));
+}
+
+/** One agent looked for again on m, and the runner of its package launch (npx, uvx), never a whole search: what's
+ * found joins m's last answer (foundKept, runnersKept show it), what isn't is taken out of it. Its own command (with
+ * OpenCode's, Talpy Den's copy too) as findAgents finds it; rejects as findAgents does where m can't be asked */
+export async function lookAgain(m: Machine, a: RegistryAgent, deps: MachineDeps): Promise<Found[]> {
+  const wanted = commandsOf([a]);
+  const bins = [...new Set([...wanted.map((w) => w.bin), ...runnersOf([a]).slice(0, 1)])].sort();
+  if (!bins.length) return [];
+  const paths = m.kind === "here" ? await searchHere(bins, deps.env) : await searchThere(m.ident, bins, deps);
+  const key = machineKey(m);
+  const last = answered.get(key);
+  const merged = new Map(last?.paths ?? []);
+  for (const bin of bins) {
+    const path = paths.get(bin);
+    if (path) merged.set(bin, path);
+    else merged.delete(bin);
+  }
+  answered.set(key, { bins: new Set([...(last?.bins ?? []), ...bins]), paths: merged });
+  const was = kept.get(key);
+  if (was) kept.set(key, { ...was, bins: new Set([...was.bins, ...bins]), found: Promise.resolve(merged) });
+  return foundIn(wanted, paths);
+}
+
 // Each command's first runnable file in PATH's folders (absolute ones: an empty or relative entry would be this
 // process's working folder), then in AGENT_DIRS under HOME
 async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Promise<Map<string, string>> {

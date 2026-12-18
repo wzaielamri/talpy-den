@@ -61,6 +61,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
   const told: (AgentsTold | ServersTold)[] = [];
   const fetched: { url: string; auth: boolean }[] = [];
   const signIns: string[][] = [];
+  const installs: string[][] = [];
   const fetchJson: FetchJson = async (url, init) => {
     fetched.push({ url, auth: !!init.headers.Authorization });
     const models = o.models?.[url.replace(/\/models$/, "")];
@@ -76,6 +77,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     agents: () => o.acp as AcpHost | undefined,
     agentsIfMade: () => o.acp as AcpHost | undefined,
     signIn: async (agent, methodId, host) => void signIns.push([agent, methodId, host ?? ""]),
+    installAgent: async (id, name, host) => (installs.push([id, name, host ?? ""]), ""),
     keyring: () => o.keyring ?? spyKeyring().keyring,
     fetchJson: () => fetchJson,
     find: async (m) => (m.kind === "here" ? o.found ?? [] : o.labFound ?? []),
@@ -89,7 +91,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     return told.slice(before);
   };
   const consent = new Consent(path.join(stateDir, CONSENT_FILE));
-  return { fake, page, hear, told, fetched, signIns, consent, stateDir, config };
+  return { fake, page, hear, told, fetched, signIns, installs, consent, stateDir, config };
 }
 
 const lastAgents = (told: (AgentsTold | ServersTold)[]) => told.filter((t): t is AgentsTold => t.type === "agentsPage").at(-1)!;
@@ -131,11 +133,14 @@ test("Install command… for an npx agent: the exact line it runs; allowed, your
   assert.equal(consent.commandAllowed("gemini", "/usr/bin/gemini"), true, "its npx yes alone taken back: a yes to a command found stays");
 });
 
-test("an agent with a binary alone offers its install page, no command to run; the page opens only the registry's https address", async () => {
-  const { hear, fake } = pageOf();
+test("an agent's way in: Install… with its maker's command where one is confirmed, else its install page; the page opens only the registry's https address", async () => {
+  const { hear, fake, installs } = pageOf();
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
-  assert.deepEqual([row(t, "goose").runner, row(t, "goose").page], [null, true]);
-  assert.deepEqual([row(t, "gemini").page], [false], "one with a package launch: its command, not a page");
+  assert.deepEqual([row(t, "goose").runner, row(t, "goose").install], [null, "command"]);
+  assert.deepEqual([row(t, "gemini").install, row(t, "kimi-code").install, row(t, "cursor").install], ["command", "page", "page"]);
+  await hear({ type: "agentsPage", act: "install", host: "lab", agent: "gemini" });
+  await hear({ type: "agentsPage", act: "install", host: null, agent: "cursor" }); // (no command confirmed: none opened)
+  assert.deepEqual(installs, [["gemini", "Gemini CLI", "lab"]]);
   await hear({ type: "agentsPage", act: "installPage", host: null, agent: "goose" });
   assert.deepEqual(fake.recorded.external, ["https://block.github.io/goose/"]);
   await hear({ type: "agentsPage", act: "installPage", host: null, agent: "goose", url: "https://evil.example" });

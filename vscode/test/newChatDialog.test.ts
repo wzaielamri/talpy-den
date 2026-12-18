@@ -5,12 +5,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
-import { answerOf, claudeAgent, NO_CLAUDE, notReadyNow, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatForm } from "../../core/src/shared/newChat";
+import {
+  answerOf, claudeAgent, NO_CLAUDE, notReadyNow, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatForm, type NewChatSetup,
+} from "../../core/src/shared/newChat";
+import { setupAskOf } from "../../core/src/agents/newChat";
 import { NEW_CHAT_EFFORTS } from "../../core/src/shared/pane";
 import { Shown } from "../webview/util/dialogState";
 import {
-  accountOf, agentChoices, answerFor, chipText, folderLabel, followForm, initialState, laterChoices, machineChoices, menuStep, needsSignIn, placeHint, placeShown, signInAnswer,
-  startProblem, taskHint, withAccount, withAgent, WORDS,
+  accountOf, agentChoices, answerFor, chipText, folderLabel, followForm, initialState, laterChoices, machineChoices, menuStep, needsSignIn, placeHint, placeShown, setupAsk,
+  setupOf, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
 } from "../webview/util/newChat";
 
 const places: NewChatAccount["places"] = [
@@ -242,4 +245,58 @@ test("a newer form: what's picked stays, unless it can't start and the form name
   const checking = form({ agents: [...agents, { ...agents[2], ready: false, why: "Checking lab…" }], agent: 5 });
   const onLab = initialState(checking);
   assert.deepEqual([onLab.agent, followForm(checking, onLab)], [5, onLab], "its group's machine, still checked: stays");
+});
+
+// An agent not installed on a machine that answered, with its ways in: pickable, listed after those that can start
+// under Not installed; picked, its ways shown (Start held back); a newer form keeps it picked, and once it's found
+// there it can start; Claude with no account where claude isn't installed: its own ways, on its own entry
+const GEMINI_SETUP: NewChatSetup = { text: "Gemini CLI isn't installed on this computer.", install: "command", runner: "npx", runNote: "Starts Gemini CLI 0.73.0 from the npm registry when the chat starts. Nothing is installed." };
+const missing: NewChatAgent[] = [
+  claudeAgent(),
+  { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: true, signIn: false, why: "", account: agentHere },
+  { agent: "acp:gemini", name: "Gemini CLI", icon: ICON, machine: "", ready: false, signIn: false, why: "Not installed on this computer",
+    account: { ...agentHere, blocked: GEMINI_SETUP.text, setup: GEMINI_SETUP } },
+  { agent: "acp:goose", name: "goose", icon: null, machine: "lab", ready: false, signIn: false, why: "lab didn't answer", account: { ...agentLab, blocked: "lab didn't answer" } },
+];
+
+test("a missing agent with its ways in: picked from Not installed, its ways shown and asked for, kept picked as it's found", () => {
+  const f = form({ agents: missing });
+  const s = initialState(f);
+  assert.deepEqual(agentChoices(f, s).map((c) => [c.name, c.index, c.why, c.problem, !!c.missing]), [
+    ["Claude", 0, "", "", false], ["Qwen Code", 1, "", "", false], ["goose", 3, "lab didn't answer", "lab didn't answer", false], ["Gemini CLI", 2, "", "", true],
+  ], "can't start, no way in: greyed with why; not installed with a way in: under Not installed, pickable");
+  const g = withAgent(f, s, 2);
+  assert.deepEqual([setupOf(f, g), startProblem(f, g), machineChoices(f, g).map((m) => m.problem)], [GEMINI_SETUP, GEMINI_SETUP.text, [""]]);
+  assert.deepEqual([setupOf(f, s), setupAsk(f, s, "check")], [null, null], "Claude here: nothing to set up");
+  const ask = setupAsk(f, g, "runner");
+  assert.deepEqual(ask, { agent: 2, account: -1, act: "runner" });
+  assert.deepEqual(setupAskOf(ask, f)?.setup, GEMINI_SETUP, "the core takes it");
+  assert.deepEqual(setupAsk(f, g, "check", true), { agent: 2, account: -1, act: "check", auto: true });
+  assert.equal(setupAskOf({ agent: 2, account: -1, act: "page" }, f), null, "no install page offered where Install… is");
+  assert.equal(setupAskOf({ agent: 1, account: -1, act: "install" }, f), null, "one that's installed: nothing");
+  // a newer form naming another that can start: it stays on Gemini CLI; found there, it can start, still picked
+  const newer = form({ agents: missing, agent: 1 });
+  assert.equal(followForm(newer, g).agent, 2);
+  const found = form({ agents: missing.map((e, i) => (i === 2 ? { ...e, ready: true, why: "", account: agentHere } : e)) });
+  assert.deepEqual([followForm(found, g).agent, startProblem(found, followForm(found, g)), setupOf(found, g)], [2, "", null]);
+
+  // the layer posts its asks for this dialog
+  const posted: DialogPageMessage[] = [];
+  const shown = new Shown({ post: (m) => posted.push(m), changed() {}, now: () => 0, visible: () => true, holdFocus: () => () => undefined, boxOpened: () => undefined });
+  shown.told({ type: "dialog", dialog: { kind: "newChat", id: 7, form: f } });
+  shown.newChatSetup(shown.newChat!, ask!);
+  assert.deepEqual(posted, [{ type: "dialogSetup", id: 7, setup: { agent: 2, account: -1, act: "runner" } }]);
+});
+
+test("Claude where claude isn't installed: with no account, its own entry's ways; on an account, that account's", () => {
+  const text = "Claude Code isn't installed on this computer.";
+  const setup: NewChatSetup = { text, install: "command" };
+  const none = form({ accounts: [], agents: [claudeAgent(text, setup), missing[1]] });
+  const s = initialState(none);
+  assert.deepEqual([setupOf(none, s), startProblem(none, s), agentChoices(none, s)[0].problem], [setup, text, ""], "Claude can be picked back");
+  assert.deepEqual(setupAsk(none, s, "install"), { agent: 0, account: -1, act: "install" });
+  assert.equal(setupAskOf({ agent: 0, account: -1, act: "runner" }, none), null, "never npx for Claude");
+  const on = form({ accounts: [{ ...here, blocked: "Can't start a chat in a terminal", setup }] });
+  assert.deepEqual(setupAsk(on, initialState(on), "check"), { agent: 0, account: 0, act: "check" });
+  assert.deepEqual(setupAskOf({ agent: 0, account: 0, act: "check" }, on)?.setup, setup);
 });

@@ -79,7 +79,7 @@ const accountsAnswer = (host: string | null, busy: boolean): AccountsTold => ({
 // icon, drawn in one colour as the real ones are)
 const agentRow = (id: string, name: string, more: Partial<AgentRow>): AgentRow => ({
   id, name, icon: registryAgent(id)?.icon ?? null, version: "1.0.0", license: "Apache-2.0", description: "", featured: true, added: false, found: "", ask: false, command: "",
-  own: [], runner: null, page: false, signedIn: null, ready: false, ...more,
+  own: [], runner: null, install: "page", signedIn: null, ready: false, ...more,
 });
 const npx = (pkg: string, allowed = false) => ({ kind: "npx" as const, shown: `npx -y ${pkg} --acp`, allowed, found: true });
 // (talpyDen.agents as ?offers= sets it: default, not set; changed, goose removed and Cline added; only, Gemini CLI
@@ -99,13 +99,13 @@ const choose = (act: string, row: AgentRow | undefined) => {
   choices = next;
 };
 const agentsOn = (host: string | null): AgentRow[] => [
-  agentRow("gemini", "Gemini CLI", { version: "0.73.0", description: "Google's open-source coding agent.", runner: npx("@google/gemini-cli@0.73.0"),
+  agentRow("gemini", "Gemini CLI", { version: "0.73.0", description: "Google's open-source coding agent.", runner: npx("@google/gemini-cli@0.73.0"), install: "command",
     ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, signedIn: true }) }),
-  agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0") }),
-  agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", page: true,
+  agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0"), install: "command" }),
+  agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", install: "command",
     ...(host || ownHere ? { found: "/home/alice/.opencode/bin/opencode", ready: true } : {}) }),
-  agentRow("goose", "goose", { version: "1.63.0", page: true, found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true, ready: true }),
-  agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4") }),
+  agentRow("goose", "goose", { version: "1.63.0", install: "command", found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true, ready: true }),
+  agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4"), install: "command" }),
   agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
   agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
 ].map((r) => ({ ...r, added: offered(r) }));

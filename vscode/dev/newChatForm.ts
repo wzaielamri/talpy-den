@@ -5,9 +5,14 @@
 // limit; effort=ultracode (or another): the effort it starts with (Extra high); agents=1: other agents beside Claude
 // (Gemini CLI here and on gpu-lab, goose found nowhere, Qwen Code asking for a sign-in here); agent=N: it opens on
 // that one of them; claude=0: no Claude account (none of its accounts, Claude greyed); checking=1: gpu-lab still
-// checked for other agents (with claude=0); over=1: nothing can start (the dialog closes as Cancel does)
+// checked for other agents (with claude=0); over=1: nothing can start (the dialog closes as Cancel does). With
+// agents=1, two not installed here, with their ways in: Codex (agent=6: Install…, Run with npx; npx=0: npx not found
+// here; looked=1: after a Check Again that found nothing) and Cursor (agent=7: Install Page). cli=0: claude isn't
+// installed on this computer (with claude=0: Claude's own entry says so; else its accounts here)
 
-import { claudeAgent, NO_CLAUDE, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
+import {
+  claudeAgent, NO_CLAUDE, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer, type NewChatSetup,
+} from "../../core/src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "../../core/src/shared/pane";
 
 export function newChatForm(params: URLSearchParams): NewChatForm {
@@ -36,8 +41,15 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     places: places.slice(0, 2), off: [], blocked: "", needsTask: "", limit: "", later: true,
   };
   const claude = params.get("claude") !== "0";
-  const accounts = !claude ? [] : params.get("accounts") === "1" ? [here] : [
-    here, { ...here, label: "personal · Pro", limit: "" }, host,
+  // (claude not installed here: its ways in, on its accounts here, or its own entry with none)
+  const noCli = params.get("cli") === "0";
+  const claudeSetup: NewChatSetup = { text: "Claude Code isn't installed on this computer.", install: "command" };
+  const cliHere: Partial<NewChatAccount> = noCli ? {
+    places: places.slice(0, 1), off: ["No terminal: there's no claude command on this computer"],
+    blocked: "Can't start a chat in a terminal: Claude Code's claude command isn't installed on this computer.", setup: claudeSetup,
+  } : {};
+  const accounts = !claude ? [] : params.get("accounts") === "1" ? [{ ...here, ...cliHere }] : [
+    { ...here, ...cliHere }, { ...here, label: "personal · Pro", limit: "", ...cliHere }, host,
     { ...host, label: "build · Max", where: "in web on gpu-lab", machine: "web on gpu-lab", places: places.slice(1, 2),
       off: ["Talpy Chat isn't offered: web on gpu-lab is stopped"] },
   ];
@@ -49,14 +61,24 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   };
   const agentLab: NewChatAccount = { ...agentHere, label: "gpu-lab", where: "on gpu-lab", machine: "gpu-lab", folders: [], other: "type" };
   const icon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNOCAxbDIgNWg1bC00IDMgMiA2LTUtNC01IDQgMi02LTQtM2g1eiIvPjwvc3ZnPg==";
+  const missing = (name: string, setup: Omit<NewChatSetup, "text">): NewChatAccount => {
+    const text = `${name} isn't installed on this computer.`;
+    return { ...agentHere, blocked: text, setup: { text, ...setup, ...(params.get("looked") === "1" ? { looked: LOOKED } : {}) } };
+  };
+  const codexRun = params.get("npx") === "0" ? {} : { runner: "npx" as const, runNote: "Starts Codex 0.10.0 from the npm registry when the chat starts. Nothing is installed." };
+  const claudeEntry = claude ? claudeAgent() : noCli ? claudeAgent(claudeSetup.text, claudeSetup) : claudeAgent(NO_CLAUDE);
   const agents: NewChatAgent[] = params.get("agents") === "1" ? [
-    claudeAgent(claude ? "" : NO_CLAUDE),
+    claudeEntry,
     { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "", ready: true, signIn: false, why: "", account: agentHere },
     { agent: "acp:gemini", name: "Gemini CLI", icon, machine: "gpu-lab", ready: true, signIn: false, why: "", account: agentLab },
     { agent: "acp:goose", name: "goose", icon, machine: "", ready: false, signIn: false, why: "Not installed on this computer", account: { ...agentHere, blocked: "Not installed on this computer" } },
     { agent: "acp:goose", name: "goose", icon, machine: "gpu-lab", ready: false, signIn: false, why: "Not installed on gpu-lab", account: { ...agentLab, blocked: "Not installed on gpu-lab" } },
     { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: false, signIn: true, why: SIGN_IN_FIRST, account: { ...agentHere, blocked: SIGN_IN_FIRST } },
-  ] : [claudeAgent(claude ? "" : NO_CLAUDE)];
+    { agent: "acp:codex-acp", name: "Codex", icon, machine: "", ready: false, signIn: false, why: "Not installed on this computer",
+      account: missing("Codex", { install: "command", ...codexRun }) },
+    { agent: "acp:cursor", name: "Cursor", icon: null, machine: "", ready: false, signIn: false, why: "Not installed on this computer",
+      account: missing("Cursor", { install: "page" }) },
+  ] : [claudeEntry];
   const agent = params.get("agent");
   const plan = params.get("plan") === "1";
   return {
@@ -79,6 +101,10 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     ].map(([value, label, detail]) => ({ value, label, detail })),
   };
 }
+
+// Where a Check Again looked, having found nothing (looked=1)
+const LOOKED = "Not found: Talpy Den looked for codex-acp on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, ~/.opencode/bin, ~/.volta/bin " +
+  "and the Node folders of fnm and nvm.";
 
 // The folder Choose a folder… picks (the app's folder dialog's, made up)
 export const CHOSEN_FOLDER = "/home/alice/projects/new-thing";

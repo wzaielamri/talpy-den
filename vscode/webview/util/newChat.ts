@@ -4,8 +4,8 @@
 
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import {
-  type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
-  choiceOf, startable, tildePath, typedPath,
+  type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace,
+  type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk, type NewChatWhen, choiceOf, pickable, startable, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 import { effortWords } from "../../../core/src/shared/pane";
 
@@ -42,6 +42,12 @@ export const WORDS = {
   agent: "Agent",
   machine: "Machine",
   signIn: "Sign In…",
+  install: "Install…",
+  installPage: "Install Page",
+  runWith: (kind: string) => `Run with ${kind}`,
+  checkAgain: "Check Again",
+  checking: "Checking…",
+  notInstalled: "Not installed",
   model: "Model",
   effort: "Reasoning effort",
   mode: "Permission mode",
@@ -78,6 +84,7 @@ function noAccount(form: NewChatForm): NewChatAccount {
   return {
     label: "", where: "", machine: "", folders: [], home: null, other: "choose", homeDir: "", otherTalpy: "", otherBackground: false,
     places: [], off: [], blocked: form.checking ? `${why}. ${form.checking}` : why, needsTask: "", limit: "", later: false,
+    ...(form.agents[0]?.setup ? { setup: form.agents[0].setup } : {}),
   };
 }
 
@@ -134,24 +141,31 @@ function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState): 
   return at >= 0 ? { kind: "listed", index: at } : defaultFolder(to);
 }
 
-// The Agent menu: Claude, then each agent once; picked, the entry it goes to (on the machine picked now where it can
-// start there, else where it's ready, else where it asks for a sign-in); why: why it doesn't start there right away
-// ("Sign in first"), or, where it starts nowhere, why not on the machine picked now, else on its first; problem: it
+// The Agent menu: Claude, then each agent once, those that can start first, then those installed nowhere (missing:
+// its first under the Not installed heading); picked, the entry it goes to (on the machine picked now where it can
+// start there, else where it's ready, else where it asks for a sign-in; installed nowhere: on the machine picked now,
+// else its first, with its ways in); why: why it doesn't start there right away ("Sign in first"), or, where it starts
+// nowhere, why not on the machine picked now, else on its first (none under the heading: it says it); problem: it
 // can't be picked (that why)
-export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; choice: string; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean }[] {
+export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; choice: string; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean; missing?: true }[] {
   const now = form.agents[s.agent] ?? form.agents[0];
   const where = accountOf(form, s)?.where;
   const out: ReturnType<typeof agentChoices> = [];
-  form.agents.forEach((e) => {
+  const missing: ReturnType<typeof agentChoices> = [];
+  form.agents.forEach((e, n) => {
     const choice = choiceOf(e);
-    if (out.some((c) => c.choice === choice)) return;
+    if (out.some((c) => c.choice === choice) || missing.some((c) => c.choice === choice)) return;
     const mine = form.agents.map((x, i) => ({ x, i })).filter(({ x }) => choiceOf(x) === choice);
     const can = mine.filter(({ x }) => startable(x));
-    const to = can.find(({ x }) => x.account?.where === where) ?? can.find(({ x }) => x.ready) ?? can[0] ?? mine[0];
-    const why = can.length ? to.x.why : (mine.find(({ x }) => x.account?.where === where)?.x ?? e).why;
-    out.push({ agent: e.agent, choice, index: to.i, name: e.name, icon: e.icon, why, problem: can.length ? "" : why, checked: !!now && choice === choiceOf(now) });
+    const set = !can.length ? mine.filter(({ x }) => pickable(x)) : []; // (Claude's: claude isn't installed here, with no account)
+    const here = (list: typeof mine) => list.find(({ x }) => x.account?.where === where);
+    const to = can.length ? here(can) ?? can.find(({ x }) => x.ready) ?? can[0] : here(set) ?? set[0] ?? mine[0];
+    const why = can.length ? to.x.why : (here(mine)?.x ?? e).why;
+    const c = { agent: e.agent, choice, index: to.i, name: e.name, icon: e.icon, why, problem: can.length || set.length ? "" : why, checked: !!now && choice === choiceOf(now) };
+    if (set.length && n > 0) missing.push({ ...c, why: "", missing: true });
+    else out.push(c);
   });
-  return out;
+  return [...out, ...missing];
 }
 
 // The account list with another agent picked: its machines (index: its entry), each with why not where it isn't
@@ -160,7 +174,7 @@ export function machineChoices(form: NewChatForm, s: NewChatState): { index: num
   const now = agentOf(form, s);
   if (!now) return [];
   return form.agents.flatMap((e, i) =>
-    choiceOf(e) === choiceOf(now) && e.account ? [{ index: i, label: e.account.label, why: e.why || e.command || "", problem: startable(e) ? "" : e.why, checked: i === s.agent }] : []);
+    choiceOf(e) === choiceOf(now) && e.account ? [{ index: i, label: e.account.label, why: e.why || e.command || "", problem: pickable(e) ? "" : e.why, checked: i === s.agent }] : []);
 }
 
 // The agent picked asks you to sign in on its machine first (Start waits; its Sign In… is offered)
@@ -169,12 +183,28 @@ export function needsSignIn(form: NewChatForm, s: NewChatState): boolean {
   return !!e && !e.ready && e.signIn;
 }
 
-// A newer form (other agents found meanwhile): what's picked stays, unless it can't start and the form names an entry
-// that can (no Claude account: the first agent found)
+// A newer form (other agents found meanwhile): what's picked stays, unless it can't be picked and the form names an
+// entry that can start (no Claude account: the first agent found); one not installed there, with its ways in, stays
+// (found meanwhile: it starts there)
 export function followForm(form: NewChatForm, s: NewChatState): NewChatState {
   const now = form.agents[s.agent];
   const to = form.agent !== undefined ? form.agents[form.agent] : undefined;
-  return to && startable(to) && !(now && startable(now)) ? withAgent(form, s, form.agent!) : s;
+  return to && startable(to) && !(now && (s.agent > 0 ? pickable(now) : startable(now))) ? withAgent(form, s, form.agent!) : s;
+}
+
+// The ways in of what's picked, where it isn't installed (an agent on its machine, Claude on its account, Claude with
+// none); null: it is
+export function setupOf(form: NewChatForm, s: NewChatState): NewChatSetup | null {
+  return accountOf(form, s).setup ?? null;
+}
+
+// The ask of one of them for the core (dialogSetup): the agent's entry, else Claude's account (-1: none); auto: Check
+// Again as the window got the focus back. null: nothing picked has them
+export function setupAsk(form: NewChatForm, s: NewChatState, act: NewChatSetupAct, auto = false): NewChatSetupAsk | null {
+  if (!setupOf(form, s)) return null;
+  const e = agentOf(form, s);
+  const account = e ? -1 : form.accounts[s.account] ? s.account : form.accounts.length ? 0 : -1;
+  return { agent: e ? s.agent : 0, account, act, ...(auto ? { auto: true } : {}) };
 }
 
 // The task box's placeholder: Claude's (the core's words), or what the agent picked should do

@@ -12,14 +12,20 @@
 // command is looked for with the others). And Goose with a model of a local Ollama, "Goose · <model> (Ollama)", on this
 // computer where Goose is found: Ollama is asked for its models once this computer's answer found Goose (ollama:
 // never before, nor when Goose isn't offered). An offer's id names its choice: its agent's, or one of its own.
+// An agent isn't installed on a machine that answered: it's listed there too, with its ways in (setup: Install…, Install
+// Page, Run with npx or uvx where that runner is found there, Check Again). Check Again (and New chat's window getting
+// the focus back) looks for that one agent on that machine again (find.ts lookAgain: never a whole search); Run with
+// npx says the Agents page's yes (consent.ts: one yes for both), and the offer can start at once.
 
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
 import { SIGN_IN_FIRST } from "../../shared/newChat";
 import { agentInfo } from "../info";
-import { findAgents, foundKept, launchOf, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
+import { COPY_ID, findAgents, foundKept, launchOf, lookAgain, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
+import { installCommandOf, installPageOf } from "./installs";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
+import { lookedText } from "./setup";
 import { gooseOllamaEnv, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
 import { chosenAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 import type { ModelServer } from "./servers";
@@ -32,6 +38,19 @@ export interface AgentOffer {
   id: string; // its choice: its agent's (agent), or its own (a model server's, Goose with a model)
   agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; signIn: boolean; why: string; looking: boolean; found?: Found;
   launch?: Launch; command: string;
+  setup?: OfferSetup;
+}
+
+// An agent's ways in on a machine that answered without it: Install… (install "command": its maker's install command,
+// installs.ts) or Install Page ("page": page), else neither (null); Run with npx or uvx (runner: its package launch,
+// where that runner is found there and your yes doesn't cover it yet); checking: Check Again runs now; looked: where
+// the last Check Again looked, having found nothing
+export interface OfferSetup {
+  install: "command" | "page" | null;
+  page: string;
+  runner?: Launch;
+  checking: boolean;
+  looked?: string;
 }
 
 // Goose's models of a local Ollama offered at most (Goose · <model> (Ollama)), in Ollama's order
@@ -55,6 +74,10 @@ export interface SearchDeps extends MachineDeps {
   allowed?(a: RegistryAgent, launch: Launch): boolean;
   // the package runners found on m (find.ts runnersKept, unless a test's own)
   runners?(m: Machine): ReadonlySet<string> | undefined;
+  // your yes to the agent's npx or uvx launch, kept (consent.ts, as the Agents page keeps it: Run with npx)
+  allow?(a: RegistryAgent, launch: Launch): void;
+  // how one agent is looked for again on a machine: find.ts lookAgain (a test's own)
+  lookAgain?: typeof lookAgain;
   // the agents a connection left on a host or in a container (left.ts): its search asks them to end, and forgets
   // those it says are gone
   left?: Pick<import("./left").LeftThere, "of" | "ended">;
@@ -75,7 +98,7 @@ interface Known {
   name: string;
   icon: string | null;
   custom: Launch | null;
-  yes: Launch[];
+  yes: Launch[]; // (asked again as you say yes, and as Check Again looks)
   server?: ModelServer;
   ollama?: Record<string, string>;
 }
@@ -101,6 +124,8 @@ export class AgentSearch {
   private read = false; // (the offers were read: each keeps its place from now on)
   private ollamaAsked = false;
   private ollamaAsking = false;
+  private readonly checks = new Set<string>(); // (Check Again running: "<offer id>\0<machine>")
+  private readonly looked = new Map<string, string>(); // (where the last Check Again looked, having found nothing)
 
   // (pinned: the one offer listed whatever its state, why not where it can't start: an agent's group's +, on its
   // machine; every other offer is listed only where the agent can start)
@@ -143,9 +168,57 @@ export class AgentSearch {
     return this.asking.size > 0 || this.ollamaAsking;
   }
 
-  // Whether nothing can be picked, now or later: no offer ready or asking for a sign-in, and every machine answered
+  // Whether nothing can be picked, now or later: no offer ready, asking for a sign-in or with a way in, and every
+  // machine answered
   get nothingToPick(): boolean {
-    return !this.busy && !this.offers().some((o) => o.ready || o.signIn);
+    return !this.busy && !this.offers().some((o) => o.ready || o.signIn || !!o.setup);
+  }
+
+  // Check Again: that agent looked for again on that machine (one that answered without it), and the runner of its
+  // package launch; your yes to that launch asked again too. said: you asked (where it looked is said when it's still
+  // not found); else the window got the focus back (nothing said). Told as it starts and as it ends
+  async checkAgain(id: string, machine: string, said: boolean): Promise<void> {
+    const k = this.known.find((x) => x.id === id);
+    const key = `${id}\0${machine}`;
+    if (!k || k.server || k.ollama || !Array.isArray(this.answers.get(machine)) || this.checks.has(key)) return;
+    this.checks.add(key);
+    this.tell();
+    let found: Found[] | null = null;
+    try {
+      found = await (this.deps.lookAgain ?? lookAgain)(machineOf(machine), k.a, this.deps);
+    } catch {
+      // (it didn't answer: said below)
+    }
+    this.checks.delete(key);
+    const ids = [k.a.id, ...(k.a.id === "opencode" ? [COPY_ID] : [])];
+    if (found) this.answers.set(machine, [...(this.answers.get(machine) ?? []).filter((f) => !ids.includes(f.agentId)), ...found]);
+    this.ask(k);
+    const label = machine ? hostLabel(machine) : "This computer";
+    if (!said || this.launchOn(k, machine).launch) this.looked.delete(key);
+    else this.looked.set(key, found ? lookedText(ownCommand(k.a)?.bin ?? k.a.id, machine) : `${label} didn't answer.`);
+    this.list();
+    this.tell();
+  }
+
+  // Run with npx (or uvx): your yes to the agent's package launch, kept as the Agents page keeps it; whether it was
+  async allowRunner(id: string): Promise<boolean> {
+    const k = this.known.find((x) => x.id === id);
+    const pkg = k && !k.server && !k.ollama ? packageLaunches(k.a)[0] : undefined;
+    if (!k || !pkg || !this.deps.allow) return false;
+    this.deps.allow(k.a, pkg);
+    this.ask(k);
+    this.list();
+    this.tell();
+    return true;
+  }
+
+  // (your yeses to the agent's launches, asked again)
+  private ask(k: Known): void {
+    if (!k.server && !k.ollama) k.yes = packageLaunches(k.a).filter((l) => !!this.deps.allowed?.(k.a, l));
+  }
+
+  private tell(): void {
+    if (!this.stopped) this.changed.fire(undefined);
   }
 
   // The offers, in the order they were listed
@@ -255,7 +328,7 @@ export class AgentSearch {
     if (!m && found?.some((f) => f.agentId === "goose")) this.askOllama();
     if (this.stopped) return;
     this.list();
-    this.changed.fire(undefined);
+    this.tell();
   }
 
   // Goose found on this computer, and offered: a local Ollama's models, each offered with it (once a search)
@@ -281,10 +354,26 @@ export class AgentSearch {
     this.known.forEach((k, i) => {
       for (const machine of this.machines) {
         if (this.order.some((o) => o.k === i && o.machine === machine)) continue;
-        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch) this.order.push({ k: i, machine });
+        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch || this.settable(k, machine)) this.order.push({ k: i, machine });
       }
     });
     if (!this.read) this.order.sort((a, b) => a.k - b.k || this.machines.indexOf(a.machine) - this.machines.indexOf(b.machine));
+  }
+
+  // (an agent of the registry's own, that machine answered: listed there with its ways in, where it isn't installed)
+  private settable(k: Known, machine: string): boolean {
+    return !k.server && !k.ollama && Array.isArray(this.answers.get(machine));
+  }
+
+  // Its ways in on that machine, where it can't start there (setup)
+  private setupOf(k: Known, machine: string): OfferSetup {
+    const page = installPageOf(k.a) ?? "";
+    const pkg = packageLaunches(k.a)[0];
+    const runners = pkg && (this.deps.runners ?? runnersKept)(machineOf(machine));
+    const key = `${k.id}\0${machine}`;
+    const looked = this.looked.get(key);
+    return { install: installCommandOf(k.a.id) ? "command" : page ? "page" : null, page, ...(pkg && runners?.has(pkg.kind) ? { runner: pkg } : {}),
+             checking: this.checks.has(key), ...(looked ? { looked } : {}) };
   }
 
   // How the agent starts on that machine now (launchOf's order): your own command (this computer's), its own command
@@ -324,8 +413,9 @@ export class AgentSearch {
       : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
     // (a model server's: the OpenCode it most likely runs, Talpy Den's copy where your own can't be used)
     const command = !launch ? "" : k.server ? openCodeShown(answer ?? [], machineOf(machine)) : launch.kind === "own" ? launch.argv[0] : launch.shown;
+    const setup = !launch && this.settable(k, machine) ? this.setupOf(k, machine) : undefined;
     return { id: k.id, agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,
-             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command };
+             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command, ...(setup ? { setup } : {}) };
   }
 }
 

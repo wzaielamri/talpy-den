@@ -56,8 +56,8 @@ export function machines(told: Record<string, AgentsTold>, host: string | null):
 }
 
 // An agent's lines: its name; its version and licence; where it is (the path found, your own command, its runner) or
-// why it isn't; its sign-in as it last said
-export interface AgentLines { title: string; about: string; where: string; signIn: string }
+// why it isn't; what Run with npx (or uvx) would start, where it's offered; its sign-in as it last said
+export interface AgentLines { title: string; about: string; where: string; note: string; signIn: string }
 export function agentLines(r: AgentRow, host: string | null, checking: boolean): AgentLines {
   const there = host ? hostWhere(host) : "on this computer";
   const runner = r.runner;
@@ -70,23 +70,39 @@ export function agentLines(r: AgentRow, host: string | null, checking: boolean):
     title: r.name,
     about: [r.version, r.license].filter(Boolean).join(" · "),
     where,
+    note: canRun(r) ? runWords(r) : "",
     signIn: r.signedIn === true ? "Signed in" : r.signedIn === false ? "Not signed in" : "",
   };
 }
 
-export type AgentButtonId = "add" | "remove" | "trust" | "signIn" | "install" | "page" | "command";
+// (not installed there: Run with npx or uvx offered where that runner is found and your yes isn't given yet)
+const missing = (r: AgentRow) => !r.found && !r.command;
+const canRun = (r: AgentRow) => missing(r) && !!r.runner && !r.runner.allowed && r.runner.found;
+// "Run with npx starts version 0.73.0 from the npm registry when a chat starts. Nothing is installed."
+function runWords(r: AgentRow): string {
+  const runner = r.runner!;
+  return `${WORDS_RUN(runner.kind)} starts ${r.version ? `version ${r.version}` : "it"} from ${runner.kind === "uvx" ? "PyPI" : "the npm registry"} when a chat starts. ` +
+    "Nothing is installed.";
+}
+const WORDS_RUN = (kind: string) => `Run with ${kind}`;
+
+export type AgentButtonId = "add" | "remove" | "trust" | "signIn" | "install" | "page" | "runner" | "noRunner" | "command";
 export interface AgentButton { id: AgentButtonId; label: string; enabled: boolean; tip: string }
 
-// How an agent not installed can be: its npx or uvx command (Install command…), else its install page (an agent with a
-// binary alone); none for one found, or started with your own command
+// An agent's ways in where it isn't installed there (as New chat offers them): Install… (a terminal there with its
+// maker's install command) or Install Page; Run with npx or uvx where that runner is found there, or, once your yes is
+// given, Don't Run with npx; none for one found, or started with your own command
 export function installButtons(r: AgentRow): AgentButtonId[] {
-  if (r.found || r.command) return [];
-  return r.runner ? ["install"] : r.page ? ["page"] : [];
+  if (!missing(r)) return [];
+  const out: AgentButtonId[] = r.install === "command" ? ["install"] : r.install === "page" ? ["page"] : [];
+  if (r.runner?.allowed) out.push("noRunner");
+  else if (canRun(r)) out.push("runner");
+  return out;
 }
 
 // An agent's buttons, always in the same order: Add or Remove; Allow… for a command found that may be another
-// program; Sign in… where it can start; Install command… or Install page where it isn't installed; Command… on this
-// computer. All off while an act runs
+// program; Sign in… where it can start; its ways in where it isn't installed (Install… or Install Page, Run with npx);
+// Command… on this computer. All off while an act runs
 export function agentButtons(r: AgentRow, host: string | null, busy: boolean): AgentButton[] {
   const on = !busy;
   const out: AgentButton[] = [
@@ -96,37 +112,24 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
   if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign in…", enabled: on, tip: "Shows the agent's ways to sign in." });
+  const there = host ? ` ${hostWhere(host)}` : "";
   for (const id of installButtons(r)) {
-    out.push(id === "install"
-      ? { id, label: "Install command…", enabled: on, tip: `Shows the ${r.runner!.kind} command that runs it.` }
-      : { id, label: "Install page", enabled: on, tip: "Opens its install page in the browser." });
+    const kind = r.runner?.kind ?? "npx";
+    out.push(id === "install" ? { id, label: "Install…", enabled: on, tip: `Opens a terminal${there} with its maker's install command, which runs when you press Enter.` }
+      : id === "page" ? { id, label: "Install Page", enabled: on, tip: "Opens its install page in the browser." }
+      : id === "runner" ? { id, label: WORDS_RUN(kind), enabled: on, tip: r.runner!.shown }
+      : { id, label: `Don't Run with ${kind}`, enabled: on, tip: `New chat stops starting it with ${kind}.` });
   }
   if (host === null) out.push({ id: "command", label: "Command…", enabled: on, tip: "Starts it with a command of your own on this computer." });
   return out;
 }
 
-// The Install command… dialog: what the command does, the line it runs (drawn as it is, its hidden characters as
-// escapes), and its button: allow it (Consent), or take that back once allowed
-export interface InstallDialog { title: string; text: string; command: string; button: string; allowed: boolean }
-export function installDialog(r: AgentRow): InstallDialog | null {
-  const runner = r.runner;
-  if (!runner) return null;
-  const from = runner.kind === "npx" ? "the npm registry" : "PyPI";
-  return {
-    title: `Install command for ${r.name}`,
-    text: `Talpy Den can run ${r.name} with ${runner.kind} when you start a chat with it. ${runner.kind} downloads version ${r.version} ` +
-      `from ${from} the first time.`,
-    command: runner.shown,
-    button: runner.allowed ? `Don't run it with ${runner.kind}` : `Run it with ${runner.kind} when I start a chat`,
-    allowed: runner.allowed,
-  };
-}
-
-// What a dialog's button asks, for the machine shown (host): Install command…'s yes to the npx or uvx launch, or its
-// taking back (one for every machine, told for the one shown); Allow…'s yes to the command found there
-export function dialogAsk(kind: "install" | "trust", r: AgentRow, host: string | null): AgentsAsk {
-  return kind === "trust" ? { type: "agentsPage", act: "trust", host, agent: r.id }
-    : { type: "agentsPage", act: r.runner?.allowed ? "revoke" : "allow", host, agent: r.id };
+// What a button asks, for the machine shown (host): Allow…'s yes to the command found there (its dialog's); Run with
+// npx's yes to the npx or uvx launch, or Don't Run with npx's taking it back (one for every machine, told for the one
+// shown); Install…'s terminal there; Install Page; Add, Remove, Sign in…
+export function buttonAsk(id: Exclude<AgentButtonId, "command">, r: AgentRow, host: string | null): AgentsAsk {
+  const acts = { add: "add", remove: "remove", signIn: "signIn", trust: "trust", install: "install", page: "installPage", runner: "allow", noRunner: "revoke" } as const;
+  return { type: "agentsPage", act: acts[id], host, agent: r.id };
 }
 
 // The Allow… dialog, for a command found that may be another program (a name other programs use too, or a folder
@@ -159,7 +162,7 @@ export const COMMAND_NOTE = "Enter the program and each argument on its own line
   "the agent's own command. Leave it empty to use the agent's own command.";
 
 // Whether a search finds the section (each word somewhere in its title or what it's about)
-const ABOUT = "agents: coding agents on this computer or a host, add, remove, sign in, install command, npx, uvx, install page, " +
+const ABOUT = "agents: coding agents on this computer or a host, add, remove, sign in, install, run with npx, npx, uvx, install page, " +
   "command, gemini, codex, opencode, goose, copilot, qwen, mistral, kimi, model servers, openai, key, keyring, ollama, lm studio, llama.cpp, " +
   "local models, refresh, install opencode, delete keys";
 export function agentsMatch(query: string): boolean {

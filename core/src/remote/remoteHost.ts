@@ -163,6 +163,7 @@ export class RemoteHost implements HostServices, Disposable {
   private remoteAuthority: string | undefined;
   // (what's open)
   private readonly validators = new Map<number, NonNullable<InputOptions["validateInput"]>>(); // input boxes', by id
+  private readonly newChatSetups = new Map<number, (ask: unknown) => void>(); // (open New chat dialogs' asks of a way in, by id)
   private readonly pickLists = new Map<number, RemotePickList<PickItem>>();
   private nextId = 1; // (of input boxes, progress and pick lists)
   private readonly warned = new Set<string>();
@@ -203,6 +204,7 @@ export class RemoteHost implements HostServices, Disposable {
         return (validate && (await validate(value))) || null;
       }),
       hearCore(conn, "window.focus", (p) => this.focusTold(p)),
+      hearCore(conn, "newChat.setup", ({ id, setup }) => this.newChatSetups.get(id)?.(setup)),
       hearCore(conn, "window.settings", ({ keys, values, inspect }) => {
         for (const key of keys) {
           setOrDelete(this.values, key, own(values, key));
@@ -298,11 +300,13 @@ export class RemoteHost implements HostServices, Disposable {
   async newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
     const id = this.nextId++;
     const told = later?.onDidChange((f) => tell(this.conn, "host.newChatForm", { id, form: f }));
+    if (later?.setup) this.newChatSetups.set(id, (ask) => later.setup?.(ask));
     try {
       const answer = await this.dialog(call(this.conn, "host.newChat", { form: later?.last ?? form, ...(later ? { id } : {}) }));
       return answer && typeof answer === "object" ? answer : undefined;
     } finally {
       told?.dispose();
+      this.newChatSetups.delete(id);
     }
   }
 

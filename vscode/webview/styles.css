@@ -8392,6 +8392,19 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agents-icon {
   border-color: var(--vscode-focusBorder, #0078d4);
 }
 
+.nc-pick:disabled {
+  opacity: 0.6;
+  cursor: default;
+  border-color: var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
+}
+
+/* (an agent that isn't installed there: its ways in, side by side) */
+.nc-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .nc-chevron {
   flex: none;
   width: 14px;

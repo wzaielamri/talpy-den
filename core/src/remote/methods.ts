@@ -160,6 +160,8 @@ export interface ToCore {
 export interface CoreEvents {
   // one per change of the window's state
   "window.focus": { focused: boolean; inUse: boolean; viewFocused?: boolean };
+  // an open New chat dialog's ask of a way in (host.newChat's id; NewChatForms.setup)
+  "newChat.setup": { id: number; setup: unknown };
   // keys: the talpyDen keys a change touched (as settings.get takes them); values and inspect: theirs, after
   "window.settings": { keys: string[]; values: Record<string, unknown>; inspect: Record<string, Inspected> };
   // keys: those of OTHER_SETTINGS a change touched; values: theirs, after

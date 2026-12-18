@@ -44,7 +44,28 @@ export interface NewChatAccount {
   // No claude command there: what it brings and how to get it, a tooltip only: on off's last line (which says there's
   // no terminal) and on a Start that can't go for it (blocked)
   cliHint?: string;
+  // Not installed there: its ways in, shown in place of what happens where it opens (blocked still keeps Start back)
+  setup?: NewChatSetup;
 }
+
+// An agent (or Claude Code) that isn't installed on the machine picked, and its ways in, as the dialog shows them
+// under Open in: text, a plain line ("Gemini CLI isn't installed on this computer."); Install… (install "command": a
+// terminal there with its maker's install command, which runs when you press Enter) or Install Page ("page": its
+// maker's page), else neither; Run with npx or uvx (runner: your yes to its package launch, that runner found there),
+// runNote saying what that starts; Check Again (checking: it runs now; looked: where the last one looked, having found
+// nothing)
+export interface NewChatSetup {
+  text: string;
+  install: "command" | "page" | null;
+  runner?: "npx" | "uvx";
+  runNote?: string;
+  checking?: boolean;
+  looked?: string;
+}
+export type NewChatSetupAct = "install" | "page" | "runner" | "check";
+// The page's ask of a way in (dialogSetup): the entry's (agent: its place in agents; Claude's, 0, on account: its place
+// in accounts, -1 with none), act; auto: Check Again as the window got the focus back (once per focus)
+export interface NewChatSetupAsk { agent: number; account: number; act: NewChatSetupAct; auto?: boolean }
 
 // Who a new chat is with (the dialog's Agent): Claude (on its accounts, NewChatForm.accounts), or another coding agent
 // (one you added, else one found), once per machine ("" this computer, else its SSH host or container): ready to
@@ -63,6 +84,7 @@ export interface NewChatAgent {
   why: string;
   command?: string; // the command it starts with there, to show (its found path, else the line it runs: escaped, one line)
   account?: NewChatAccount;
+  setup?: NewChatSetup; // (Claude's, with no account: claude isn't installed on this computer)
 }
 
 /** The Agent menu's choice an entry is under: its own (choice), else its agent's */
@@ -75,6 +97,8 @@ export const SIGN_IN_FIRST = "Sign in first";
 
 // An agent that can be picked: ready, or asking you to sign in first (its Sign In… there)
 export const startable = (e: { ready: boolean; signIn: boolean }): boolean => e.ready || e.signIn;
+// One the Agent menu lets you pick: startable, or not installed there with its ways in
+export const pickable = (e: Pick<NewChatAgent, "ready" | "signIn" | "account" | "setup">): boolean => startable(e) || !!(e.account ?? e).setup;
 
 // No Claude account to start a chat on: Claude's why among the agents, and New Chat…'s words when nothing can start
 export const NO_CLAUDE = "No Claude Code account found yet";
@@ -84,8 +108,8 @@ export const TALPY_CHAT_ONLY = "This chat opens only in Talpy Chat, which isn't 
 export const NO_ACCOUNT = `${NO_CLAUDE}: run \`claude\` once in a terminal.`;
 
 // Claude's place among the agents: first, ready while it has an account (why not: NO_CLAUDE)
-export function claudeAgent(why = ""): NewChatAgent {
-  return { agent: CLAUDE_CODE.id, name: CLAUDE_CODE.name, icon: null, machine: "", ready: !why, signIn: false, why };
+export function claudeAgent(why = "", setup?: NewChatSetup): NewChatAgent {
+  return { agent: CLAUDE_CODE.id, name: CLAUDE_CODE.name, icon: null, machine: "", ready: !why, signIn: false, why, ...(setup ? { setup } : {}) };
 }
 
 // A choice of the model, effort or permission mode: its value (claude's; "": Claude's own default), its words, and

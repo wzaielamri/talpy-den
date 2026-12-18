@@ -12,13 +12,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import type { AccountSwitch } from "./accountSwitch";
 import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
-import { isAcp, type AcpAgentId, type AgentId } from "./agents";
+import { CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost } from "./agents/acp/host";
 import type { SearchDeps } from "./agents/acp/offers";
 import { stateDirOf } from "./agents/acp/recordsPath";
 import { helperEnv, type Answer, type Backend, type FindAnswer } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
-import type { AgentChats } from "./agents/newChat";
+import type { AgentChats, ClaudeWays, DialogAgents } from "./agents/newChat";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -73,7 +73,7 @@ import {
 } from "./shared/model";
 import {
   AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer,
-  type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer,
+  type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer, type NewChatSetup, type NewChatSetupAsk,
 } from "./shared/newChat";
 import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
@@ -103,6 +103,23 @@ interface NewChatOffer {
   home: string; chat: string | null; folders: Project[]; open: string[]; unknown: Set<string>;
   label: (f: Project) => string; check: (f: Project) => { choose?: "check" }; canTrust: (f: Project) => boolean; canBrowse: boolean;
   talpy: boolean; talpyOff: { title: string; why: string } | null;
+}
+
+// Where claude was looked for (the status check's cached_find_claude), as New Chat… says it isn't there
+const CLAUDE_LOOKED = "it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, on the login shell's PATH, nor in VS Code's Claude Code extension.";
+const CLAUDE_NOT_FOUND = `Not found: ${CLAUDE_LOOKED}`;
+
+// The New chat dialog's checks of claude for Claude's ways in, by machine ("" this computer): those running now, and
+// where the last one you asked for looked, having found nothing
+interface ClaudeChecks { running: Set<string>; looked: Map<string, string> }
+
+// Claude Code's ways in where claude isn't installed (host: an SSH host or a container; none: this computer): its
+// installer (Install…, never npx), Check Again
+function claudeSetup(host: string | undefined, checks: ClaudeChecks): NewChatSetup {
+  const key = host ?? "";
+  const looked = checks.looked.get(key);
+  return { text: `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`, install: "command",
+           ...(checks.running.has(key) ? { checking: true } : {}), ...(looked ? { looked } : {}) };
 }
 
 // New Chat… with another coding agent (agents/newChat.ts), loaded as first used: a require() of the agents' own file,
@@ -249,6 +266,7 @@ export class Actions {
       disposed: () => this.disposed, talpyChat: () => !!this.panes, openChat: (chat) => this.openAgentChat(chat),
       fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       signIn: (agent, methodId, host) => this.agentSignIn(agent, methodId, host),
+      install: (id, name, host) => this.agentInstall(id, name, host),
       task: { get: () => this.unsentTask, set: (text) => void (this.unsentTask = text) },
     }));
   }
@@ -1365,6 +1383,7 @@ export class Actions {
     }
     const hasTask = !!task || !!plan;
     const offer = await this.newChatOffer(group, plan, first);
+    if (offer.blocked && !this.app) return this.claudeMissing(group, plan, task, first);
     const why = offer.blocked || (hasTask ? "" : offer.needsTask);
     if (why) return this.fail(why);
     const items = this.newChatItems(offer, hasTask);
@@ -1394,6 +1413,26 @@ export class Actions {
     return this.startNewChat(offer, pick, task, plan, this.settings.chatOptionArgs());
   }
 
+  // VS Code's New Chat… on an account whose machine has no claude (and no Claude Code panel here): Claude Code's ways in,
+  // as the app's dialog has them: Install… (its maker's installer, in a terminal there) or Check Again (that machine's
+  // check, as the dashboard runs it): found, Claude's steps go on; still not, it says where it looked
+  private async claudeMissing(group: Group, plan?: PlanItem, task?: string, first?: Project): Promise<void> {
+    const host = group.host;
+    const text = `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`;
+    const pick = await this.host.pick([
+      { label: "$(terminal) Install…", description: "opens a terminal with its maker's install command: it runs when you press Enter", act: "install" as const },
+      { label: "$(refresh) Check Again", act: "check" as const },
+    ], { title: text, placeHolder: "Install it, or check again once it's installed" });
+    if (pick?.act === "install") {
+      const why = await this.agentInstall(CLAUDE_CODE.id, "Claude Code", host);
+      return why ? this.fail(why) : undefined;
+    }
+    if (pick?.act !== "check") return;
+    await (host ? this.dash.pollHost(host) : this.dash.refresh());
+    if (!this.cliOn(host)) return this.fail(`${text} ${CLAUDE_NOT_FOUND}`);
+    return this.newChat(group.id, host, plan, task, first);
+  }
+
   // What New Chat… offers on an account (the quick pick's items, newChatItems, and the app's dialog, newChatInDialog):
   // whether it can start a chat there (blocked) and without a task (needsTask), and its folders. Here: the folders this
   // window has open, recent folders, then any folder you pick. A host's folders can't be browsed unless this window is
@@ -1404,7 +1443,7 @@ export class Actions {
     const cli = this.cliOn(host);
     const panel = await this.panelChoice(group);
     const blocked = !cli && !panel.length
-      ? `Can't start a chat in a terminal: Claude Code's claude command isn't installed ${host ? hostWhere(host) : "on this computer"}: it isn't on PATH, in ~/.local/bin, npm's or nvm's folders, on the login shell's PATH, nor in VS Code's Claude Code extension.`
+      ? `Can't start a chat in a terminal: Claude Code's claude command isn't installed ${host ? hostWhere(host) : "on this computer"}: ${CLAUDE_LOOKED}`
       : "";
     const home = group.homeChatCommand ?? "";
     const chat = chatCommandOf(home);
@@ -1519,15 +1558,18 @@ export class Actions {
     const search = agents?.search(fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined); // (started now: while Claude's offers are read)
     const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
     const shown = plan && given ? [given] : groups;
-    const offers = await Promise.all(shown.map((g) => this.newChatOffer(g, plan, g === given ? first : undefined)));
+    let offers = await Promise.all(shown.map((g) => this.newChatOffer(g, plan, g === given ? first : undefined)));
     const opened = given ?? defaultGroup(claudeGroups(state.status?.groups ?? [])) ?? groups[0];
     const kept = this.host.state.get<unknown>(NEW_CHAT_PLACE, "talpy");
-    const base: Omit<NewChatForm, "agents" | "agent"> = {
+    // (claude not installed where an account is, or on this computer with none: its ways in, where the dialog can ask
+    // for them: every one but a plan's)
+    const checks: ClaudeChecks | undefined = agents ? { running: new Set(), looked: new Map() } : undefined;
+    let base: Omit<NewChatForm, "agents" | "agent"> = {
       title: plan ? `Carry out “${plan.title}”` : "New chat",
       plan: !!plan,
       task: task ?? (plan ? "" : this.unsentTask),
       taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : groups.length ? "What should Claude do? (optional)" : "What should the agent do? (optional)",
-      accounts: offers.map((o) => this.dialogAccount(o)),
+      accounts: offers.map((o) => this.dialogAccount(o, checks)),
       account: Math.max(0, shown.indexOf(opened)),
       fixed: !!plan && !!given,
       place: NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
@@ -1536,7 +1578,39 @@ export class Actions {
       efforts: EFFORTS.map(([value, label]) => ({ value, label, ...effortDetail(value) })),
       modes: MODES.map(([value, label, detail]) => ({ value, label, detail })),
     };
-    const others = agents && search && (await agents.dialog(search, groups.length > 0, base, fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined));
+    let others: DialogAgents | undefined;
+    const ways = (): ClaudeWays | undefined => checks && { setup: this.claudeless(checks), act: (ask) => void act(ask) };
+    // (Claude's ways in: Install… there, Check Again (that machine's check, as the dashboard runs it), its accounts
+    // then made again and told)
+    const act = async (ask: NewChatSetupAsk): Promise<void> => {
+      const on = ask.account >= 0 ? offers[ask.account]?.host : undefined;
+      if (ask.act === "install") {
+        const why = await this.agentInstall(CLAUDE_CODE.id, "Claude Code", on);
+        return why ? this.fail(why) : undefined;
+      }
+      const key = on ?? "";
+      if (ask.act !== "check" || !checks || checks.running.has(key)) return;
+      checks.running.add(key);
+      await again();
+      try {
+        await (on ? this.dash.pollHost(on) : this.dash.refresh());
+      } finally {
+        checks.running.delete(key);
+      }
+      if (ask.auto || this.cliOn(on)) checks.looked.delete(key);
+      else checks.looked.set(key, CLAUDE_NOT_FOUND);
+      await again();
+    };
+    const again = async (): Promise<void> => {
+      const now = this.dash.state();
+      const groupsNow = claudeGroups(allGroups(now.status, now.hosts));
+      const same = (a: Group | undefined, b: Group) => !!a && a.id === b.id && (a.host ?? "") === (b.host ?? "");
+      offers = await Promise.all(groupsNow.map((g) => this.newChatOffer(g, undefined, same(given, g) ? first : undefined)));
+      base = { ...base, accounts: offers.map((o) => this.dialogAccount(o, checks)),
+               account: Math.max(0, groupsNow.findIndex((g) => same(opened, g))) };
+      others?.rebase(base, groupsNow.length > 0, ways());
+    };
+    others = agents && search && (await agents.dialog(search, groups.length > 0, base, fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined, ways()));
     if (search && !others) return search.stop(); // (nothing can start: said)
     const form: NewChatForm = others?.last ?? { ...base, agents: [claudeAgent()] };
     let raw: unknown;
@@ -1567,7 +1641,7 @@ export class Actions {
 
   // An account as the dialog offers it: its folders (each once; a host's ~ is its Home), where its chats can open and
   // what happens there, in the quick pick's words where it has them
-  private dialogAccount(o: NewChatOffer): NewChatAccount {
+  private dialogAccount(o: NewChatOffer, checks?: ClaudeChecks): NewChatAccount {
     const { group, host } = o;
     const homeDir = (host ? folderOf(o.home) : os.homedir()) ?? "";
     const note = (f: Project) => (o.canTrust(f) ? "" : `Opens in a terminal: Claude ${f.trusted === false ? "doesn't trust this folder" : "may not trust this folder"} yet`);
@@ -1608,7 +1682,15 @@ export class Actions {
       limit: reset && o.cli ? `in ${duration(reset.at - Date.now())}, at ${at}` : "",
       later: o.cli,
       ...(o.cli ? {} : { cliHint: claudeCommandHint(host) }),
+      ...(checks && o.blocked && !o.cli ? { setup: claudeSetup(host, checks) } : {}),
     };
+  }
+
+  // Claude's own entry's ways in, with no account anywhere: where claude isn't installed on this computer (as its
+  // last check said: unknown, none)
+  private claudeless(checks: ClaudeChecks): NewChatSetup | undefined {
+    const state = this.dash.state();
+    return !claudeGroups(allGroups(state.status, state.hosts)).length && !cliInstalled(state.status) ? claudeSetup(undefined, checks) : undefined;
   }
 
   // The dialog's answer as the quick pick's item for it (with the folder VS Code's Claude Code chat tab opens in), as
@@ -2075,6 +2157,18 @@ export class Actions {
   }
 
   // ---------------------------------------------------------------- coding agents
+
+  // Install… for a coding agent (id: its registry id) or Claude Code (its own id) on a machine (host: an SSH host or a
+  // container; none: this computer): a terminal there with its maker's install command, shown first and run only when
+  // you press Enter there (agents/acp/setup.ts, its code the agents'). "": opened; else why not
+  async agentInstall(id: string, name: string, host?: string): Promise<string> {
+    if (this.demoOnly()) return "";
+    const { openInstall } = require("./agents/acp/setup") as typeof import("./agents/acp/setup");
+    return openInstall({
+      place: (h) => this.place(h), terminals: this.terminals,
+      sshLine: (place, command) => terminalLine(place, command, this.settings.python(), this.backend.codeDir, this.host.environment.variables, false),
+    }, id, name, host);
+  }
 
   // Signing in to a coding agent (agent: its id) on a machine (host: an SSH host or a container; none: this computer),
   // one of the ways its process there offered, by methodId (agents/acp/signIn.ts, its code loaded with the agents'

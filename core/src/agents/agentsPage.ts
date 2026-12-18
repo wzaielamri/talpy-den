@@ -44,6 +44,7 @@ import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
+import { installCommandOf, installPageOf } from "./acp/installs";
 import { removeConfig } from "./acp/opencode";
 import { agentOffered, FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
@@ -55,7 +56,7 @@ export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersAsk = Extract<WebviewMessage, { type: "agentServers" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
 
-const ACTS: readonly AgentAct[] = ["add", "remove", "signIn", "allow", "revoke", "trust", "installPage"];
+const ACTS: readonly AgentAct[] = ["add", "remove", "signIn", "allow", "revoke", "trust", "installPage", "install"];
 const HOST_MAX = 512; // (a host's or a container's id, at most)
 const ARGS_MAX = 64; // (your own command's words, at most)
 const ARG_MAX = 4096; // (each word's characters, at most)
@@ -88,6 +89,9 @@ export interface AgentsPagePorts {
   find?: typeof findAgents;
   runners?(m: Machine): ReadonlySet<string> | undefined; // (the package runners found there: find.ts runnersKept, unless a test's own)
   install?(m: Machine): Promise<{ ok: true; path: string } | { ok: false; message: string }>;
+  // Install…: a terminal on the machine (host; none: this computer) with the agent's maker's install command (id: its
+  // registry id), run when you press Enter there (actions.ts agentInstall); "": opened, else why not
+  installAgent?(id: string, name: string, host?: string): Promise<string>;
   log?(m: string): void;
 }
 
@@ -156,22 +160,10 @@ export function setOf(choices: Readonly<Record<string, boolean>>): AgentsTold["a
   return Object.keys(choices).length ? "changed" : "default";
 }
 
-/** An agent's install page: the registry's website, else its repository, when it's an https:// address */
-export function installPageOf(a: RegistryAgent): string | null {
-  for (const url of [a.website, a.repository]) {
-    if (!url) continue;
-    try {
-      if (new URL(url).protocol === "https:") return url;
-    } catch {
-      // (not an address)
-    }
-  }
-  return null;
-}
 
 // The section as a window's session makes it (session.ts, as the page first asks): the agents' environment and
 // state folder, the desktop keyring and the model servers' fetch this process's
-export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "log">): AgentsPage {
+export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "installAgent" | "log">): AgentsPage {
   const env = helperEnv(process.env);
   return new AgentsPage({ ...o, env: () => env, stateDir: () => stateDirOf(env), keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith() });
 }
@@ -311,7 +303,7 @@ export class AgentsPage {
         own: own && !own.argv.some((w) => /[\r\n]/.test(w)) ? [...own.argv] : [],
         // (its line as found and command are: a line break or tab written as an escape, so a wrap never passes for one)
         runner: pkg ? { kind: pkg.kind as "npx" | "uvx", shown: showControls(pkg.shown), allowed, found: runnerFound } : null,
-        page: !pkg && !!installPageOf(a),
+        install: installCommandOf(a.id) ? "command" : installPageOf(a) ? "page" : null,
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
         ready,
       };
@@ -349,6 +341,9 @@ export class AgentsPage {
         if (!url) return `${name} has no install page.`;
         return (await this.p.host.openExternal(url)) ? "" : "Couldn't open the install page.";
       }
+      case "install":
+        if (!installCommandOf(a.id) || !this.p.installAgent) return `Talpy Den has no install command for ${name}.`;
+        return this.p.installAgent(a.id, name, machine || undefined);
       case "signIn":
         return this.signIn(a, name, machine, where);
       case "command":

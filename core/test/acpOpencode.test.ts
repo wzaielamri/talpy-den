@@ -447,7 +447,9 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   await until(() => !search.busy);
   const offers = search.offers();
   const of = (id: string) => offers.filter((o) => o.id === id).map((o) => [o.machine, o.name, o.ready, o.launch?.argv, o.launch?.env]);
-  assert.deepEqual(of("acp:opencode"), [["lab", "OpenCode", true, ["/home/u/.opencode/bin/opencode", "acp"], {}]], "the agent OpenCode: yours alone");
+  assert.deepEqual(of("acp:opencode"), [["", "OpenCode", false, undefined, undefined], ["lab", "OpenCode", true, ["/home/u/.opencode/bin/opencode", "acp"], {}],
+    ["box", "OpenCode", false, undefined, undefined]], "the agent OpenCode: yours alone (elsewhere not installed, with its ways in)");
+  assert.deepEqual(offers.filter((o) => o.id === "acp:opencode").map((o) => o.setup?.install), ["command", undefined, "command"], "Talpy Den's copy isn't yours");
   assert.deepEqual(of(serverAgentId(SERVER.id)), [
     ["", "Lab models (OpenCode)", true, [copy, "acp"], { ...NO_PROJECT_CONFIG }],
     ["lab", "Lab models (OpenCode)", true, ["/home/u/.opencode/bin/opencode", "acp"], { ...NO_PROJECT_CONFIG }],
@@ -458,7 +460,7 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   // (no servers: none offered, OpenCode's command looked for only as the agent OpenCode is)
   const none = searchOf(["acp:gemini"], [""], { "": [] });
   await until(() => !none.busy);
-  assert.deepEqual(none.offers(), []);
+  assert.deepEqual(none.offers().map((o) => o.id), ["acp:gemini"], "the agent alone (not installed: its ways in)");
 });
 
 test("New chat: Goose with each model of a local Ollama, \"Goose · <model> (Ollama)\", on this computer where Goose is found: its command, and GOOSE_PROVIDER, GOOSE_MODEL and OLLAMA_HOST alone; Ollama asked only once Goose is found", async () => {

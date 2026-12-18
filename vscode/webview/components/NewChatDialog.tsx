@@ -15,15 +15,15 @@
 // a modal message is.
 
 import type { JSX } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { NewChatPlace, NewChatWhen } from "../../../core/src/shared/newChat";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { NewChatPlace, NewChatSetup, NewChatSetupAct, NewChatWhen } from "../../../core/src/shared/newChat";
 import { isAcp } from "../../../core/src/agents";
 import { CODICONS } from "../util/dialogs";
 import type { NewChatOpen, Shown } from "../util/dialogState";
 import { AGENT_ICON, I, Icon, type IconName, TalpyChatLogo } from "../util/icons";
 import {
   accountOf, agentChoices, agentOf, answerFor, chipText, folderLabel, folderPicked, followForm, initialState, laterChoices, machineChoices, menuStep, needsSignIn,
-  type NewChatState, placeHint, placeShown, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
+  type NewChatState, placeHint, placeShown, setupAsk, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
 } from "../util/newChat";
 
 type MenuId = "agent" | "account" | "folder" | "model" | "effort" | "mode" | "later";
@@ -112,6 +112,22 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   };
   const cancel = () => s.newChatAnswered(n, answerFor(form, now.current.st, false));
   const signIn = () => s.newChatAnswered(n, signInAnswer(form, now.current.st));
+  const setUp = (act: NewChatSetupAct) => {
+    const ask = setupAsk(form, now.current.st, act);
+    if (ask) s.newChatSetup(n, ask);
+  };
+  // (the window back in focus, an agent or Claude picked that isn't installed there: that one looked for again there,
+  // once for this focus)
+  const formNow = useRef(form);
+  formNow.current = form;
+  useEffect(() => {
+    const back = () => {
+      const ask = setupAsk(formNow.current, now.current.st, "check", true);
+      if (ask) s.newChatSetup(n, ask);
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
   const typeFolder = () => {
     focusTyped.current = true;
     setSt((x) => ({ ...x, folder: { kind: "typed", text: x.typed } }));
@@ -122,8 +138,9 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const rows = (which: MenuId): MenuRow[] => {
     switch (which) {
       case "agent":
-        return choices.map((c) => ({
+        return choices.map((c, i) => ({
           key: c.choice, label: c.name, picture: c.icon, agent: isAcp(c.agent), detail: c.why || undefined, problem: c.problem || undefined, checked: c.checked,
+          ...(c.missing && !choices[i - 1]?.missing ? { heading: WORDS.notInstalled } : {}),
           pick: () => setSt((x) => withAgent(form, x, c.index)),
         }));
       case "account": {
@@ -311,6 +328,8 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
+        {claudeless && a.setup ? <div class="nc-control nc-alone"><SetupWays setup={a.setup} onAct={setUp} /></div> : null}
+
         <div class="nc-fields" style={claudeless ? { display: "none" } : undefined}>
           <span class="nc-label" id={id("folder-label")}>{WORDS.folder}</span>
           <div class="nc-control">
@@ -364,10 +383,11 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
                 ))}
               </div>
             ) : null}
-            {a.blocked ? <div class="nc-note problem">{a.blocked}</div> : placeLine ? <div class="nc-hint">{placeLine}</div> : null}
+            {a.setup ? (claudeless ? null : <SetupWays setup={a.setup} onAct={setUp} />)
+              : a.blocked ? <div class="nc-note problem">{a.blocked}</div> : placeLine ? <div class="nc-hint">{placeLine}</div> : null}
             {needsSignIn(form, st) ? <button type="button" class="nc-pick" onClick={signIn}>{WORDS.signIn}</button> : null}
             {note ? <div class="nc-note"><Icon name={I.terminal} />{note}</div> : null}
-            {a.off.map((line, i) => <div class="nc-hint" key={line} title={a.cliHint && i === a.off.length - 1 ? a.cliHint : undefined}>{line}</div>)}
+            {a.setup ? null : a.off.map((line, i) => <div class="nc-hint" key={line} title={a.cliHint && i === a.off.length - 1 ? a.cliHint : undefined}>{line}</div>)}
           </div>
 
           {place !== "panel" && !a.blocked && !agent ? (
@@ -403,7 +423,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             </span>
             <button type="button" class="btn secondary" onClick={cancel}>{WORDS.cancel}</button>
           </div>
-          {problem && (!a.blocked || claudeless) ? <span class="nc-why">{problem}</span> : null}
+          {problem && (!a.blocked || (claudeless && !a.setup)) ? <span class="nc-why">{problem}</span> : null}
         </div>
       </div>
     </div>
@@ -418,6 +438,25 @@ function AgentIcon({ src, class: cls, slot, agent }: { src: string | null; class
     return <img class={"icon nc-agent-icon" + (cls ? " " + cls : "")} src={src} width={16} height={16} alt="" aria-hidden="true" />;
   if (agent) return <Icon name={AGENT_ICON} class={"nc-agent-icon" + (cls ? " " + cls : "")} />;
   return slot ? <span class={"icon" + (cls ? " " + cls : "")} aria-hidden="true" /> : null;
+}
+
+// An agent (or Claude) that isn't installed on the machine picked: so, in plain words, and its ways in: Install… (a
+// terminal there with its maker's command) or Install Page, Run with npx or uvx (what that starts, under them), Check
+// Again (where it looked, once one found nothing)
+function SetupWays({ setup, onAct }: { setup: NewChatSetup; onAct(act: NewChatSetupAct): void }) {
+  return (
+    <>
+      <div class="nc-hint">{setup.text}</div>
+      <div class="nc-ways">
+        {setup.install === "command" ? <button type="button" class="nc-pick" onClick={() => onAct("install")}>{WORDS.install}</button>
+          : setup.install === "page" ? <button type="button" class="nc-pick" onClick={() => onAct("page")}>{WORDS.installPage}</button> : null}
+        {setup.runner ? <button type="button" class="nc-pick" onClick={() => onAct("runner")}>{WORDS.runWith(setup.runner)}</button> : null}
+        <button type="button" class="nc-pick" disabled={!!setup.checking} onClick={() => onAct("check")}>{setup.checking ? WORDS.checking : WORDS.checkAgain}</button>
+      </div>
+      {setup.runner && setup.runNote ? <div class="nc-hint">{setup.runNote}</div> : null}
+      {setup.looked ? <div class="nc-hint" role="status">{setup.looked}</div> : null}
+    </>
+  );
 }
 
 // Where it opens, by its icon: Talpy Chat's own (in colour, as the Open in ▸ menu shows it), a terminal, a window

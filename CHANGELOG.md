@@ -11,6 +11,7 @@
 - **New chat can start a chat with another coding agent**, here or on a host: the featured ones and any you've added, each where it's installed.
 - **Signing in to an agent:** when one needs a sign-in first, New chat says so, with a **Sign In…** button.
 - **No Claude Code account needed for an agent's chat:** New chat offers the agents found; with none anywhere, it says why.
+- **A missing agent can be set up from New chat and Settings → Agents:** **Install…** opens a terminal on that machine with its maker's install command, run when you press Enter; or **Install Page**, **Run with npx** and **Check Again**. Claude Code too, when `claude` isn't found.
 - **Settings → Agents:** add, sign in to and manage coding agents on each machine.
 - **Settings → Agents:** add your own model servers (OpenAI-compatible, online or on this computer); their keys are kept in your desktop keyring.
 - **Your model servers run as coding agents through OpenCode,** here and on SSH hosts; Talpy Den offers to install OpenCode when it's missing.

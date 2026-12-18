@@ -3,7 +3,7 @@
 // post an answer, draw again, tell the time and whether the page shows, and keep the keyboard's place to put it back.
 
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import type { NewChatAnswer } from "../../../core/src/shared/newChat";
+import type { NewChatAnswer, NewChatSetupAsk } from "../../../core/src/shared/newChat";
 import { groupStep, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows } from "./dialogs";
 
 export type Of<K extends Dialog["kind"]> = Extract<Dialog, { kind: K }>;
@@ -102,6 +102,12 @@ export class Shown {
   // Its Choose a folder…: the app's folder dialog (the folder picked comes back as the dialog's chosen)
   chooseFolder(n: NewChatOpen): void {
     if (this.newChat === n) this.post({ type: "dialogChoose", id: n.d.id });
+  }
+
+  // One of the ways in of an agent (or Claude) that isn't installed there: Install…, Install Page, Run with npx, Check
+  // Again (what it comes to: a newer form)
+  newChatSetup(n: NewChatOpen, setup: NewChatSetupAsk): void {
+    if (this.newChat === n) this.post({ type: "dialogSetup", id: n.d.id, setup });
   }
 
   // A title bar button pressed: its number
