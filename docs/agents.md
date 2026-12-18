@@ -55,7 +55,7 @@ When an agent refuses to start a chat until you sign in, New chat says so (*Sign
 
 Some agents read a key from their environment, whether or not their sign-in names it: Gemini CLI's *Gemini API key* reads `GEMINI_API_KEY`, Codex's *API Key* reads `CODEX_API_KEY` or `OPENAI_API_KEY`, and Qwen Code reads `OPENAI_API_KEY`. Talpy Den never keeps such a key in its settings: set it in the environment the agent starts in. The examples below use `GEMINI_API_KEY`; use the name your agent reads.
 
-On this computer, an agent gets the environment of the Talpy Den core that starts it, without Talpy Den's, VS Code's and Electron's own variables. It starts under your session's umask, so the files it writes get the same permissions as in a terminal (the core service itself runs with umask 0077). Which environment that is depends on where the core runs:
+On this computer, an agent gets the environment of the Talpy Den core that starts it, without Talpy Den's, VS Code's and Electron's own variables. Which environment that is depends on where the core runs:
 
 - **Talpy Den's core service** (the app's core, or the one `./install.sh --core` installs for VS Code) is a systemd user service, so its agents get your systemd user environment, not your shell's: a variable set only in `~/.bashrc` doesn't reach them. To add a variable for this login session, without the key on a command line or in your shell's history:
 
@@ -72,6 +72,8 @@ On this computer, an agent gets the environment of the Talpy Den core that start
   Restarting the core ends the agent chats it runs; reopen them from Recent chats afterwards. Quitting and starting the app again doesn't restart the core.
 - **The app with its core service off** runs the core in its own process, with the app's environment: quit the app, then start it from a shell where the variable is set (starting it while it runs only brings up the one that's running).
 - **A VS Code window that runs the core itself**, where **Talpy Den: Show Log** says *Runs Talpy Den's core in this window*: agents get VS Code's environment. Quit VS Code and start it again from a shell where the variable is set. A window connected to a core service (the app's, or the one `./install.sh --core` installs, of the same build) gives its agents that service's environment, as above.
+
+The core service runs with umask 0077, but an agent it starts on this computer doesn't: it gets your systemd user manager's umask (usually 0022), so the files it writes in your projects get the permissions your other programs give theirs. Under the app's or a VS Code window's own core, it gets theirs.
 
 On an SSH host or in a container, an agent gets the environment that ssh (or the container's `exec`) gives a command there, with the PATH your `~/.profile` sets there. A variable an agent names in its sign-in is read from `~/.profile` there too (`export NAME=…`), up to 16 of them, and passed to that agent alone. Other variables, such as `GEMINI_API_KEY` for Gemini CLI, come only from the environment ssh gives a command there.
 
