@@ -82,8 +82,9 @@ test("agentNameOf: the name the core put on it, else the registry id, else Claud
 
 // A file's imports, each with whether esbuild keeps it: it erases `import type …`, `export type …` and braces whose
 // every name is a `type …`; side-effect imports, import(…) and require(…) stay
-const FROM = /\b(?:import|export)\s+(type\s+)?((?:[\w$]+\s*,\s*)?(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?)|[\w$]+)\s*from\s*["']([^"']+)["']/g;
-const BARE = /(?:\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g;
+// (minified too: `import{a}from"./x"`, `export*from"./x"`, `import"./x"`)
+const FROM = /\b(?:import|export)(?=[\s{*])\s*(type(?:\s+|(?=[{*])))?((?:[\w$]+\s*,\s*)?(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?)|[\w$]+)\s*from\s*["']([^"']+)["']/g;
+const BARE = /(?:\bimport\s*\(\s*|\bimport\s*|\brequire\s*\(\s*)["']([^"']+)["']/g;
 const REGISTRY = /agents\/(?:acp|info)(?:[/.]|$)/;
 
 function importsIn(src: string): { spec: string; kept: boolean }[] {
@@ -108,6 +109,9 @@ test("the import finder sees the registry however it's imported, and which impor
     'export { agentInfo } from "./agents/info";',
     'import { type RegistryAgent, registryAgent } from "../agents/acp/registry";',
     'import info, { type AgentInfo } from "./agents/info";',
+    'import{agentInfo}from"./agents/info";',
+    'export*from"./agents/acp";',
+    'import"../agents/acp/registry";',
   ];
   for (const line of kept) assert.ok(importsIn(line).some((i) => i.kept && REGISTRY.test(i.spec)), line);
   const typeOnly = [
@@ -115,6 +119,7 @@ test("the import finder sees the registry however it's imported, and which impor
     'import type Info from "./agents/info";',
     'export type { RegistryAgent } from "../agents/acp/registry";',
     'import { type RegistryAgent, type Launch } from "../agents/acp/registry";',
+    'import type{RegistryAgent}from"../agents/acp/registry";',
   ];
   for (const line of typeOnly) {
     const found = importsIn(line);
@@ -147,10 +152,12 @@ const ACP = path.join(SRC, "agents", "acp") + path.sep;
 const INFO = path.join(SRC, "agents", "info.ts");
 // What the walk reads; files elsewhere (the widget's .mjs, vscode/vendor's copies of them, pictures) import nothing of
 // the core's, so a chain ends there
-const READ = [SRC, repoPath("vscode", "webview")].map((d) => d + path.sep);
+const PRELOAD = repoPath("app", "src", "preload");
+const READ = [SRC, repoPath("vscode", "webview"), PRELOAD].map((d) => d + path.sep);
 
+// (in esbuild's order: .tsx before .ts)
 function resolved(p: string): string | undefined {
-  return [p, `${p}.ts`, `${p}.tsx`, path.join(p, "index.ts"), path.join(p, "index.tsx")].find(
+  return [p, `${p}.tsx`, `${p}.ts`, path.join(p, "index.tsx"), path.join(p, "index.ts")].find(
     (f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile());
 }
 
@@ -183,6 +190,7 @@ test("no page reaches the registry through the imports esbuild keeps", () => {
     ...sourceFiles(repoPath("core", "src", "shared")),
     repoPath("core", "src", "agents.ts"),
     ...sourceFiles(repoPath("vscode", "webview")),
+    ...sourceFiles(PRELOAD), // (the app's preload runs in its pages too)
   ];
   const chain = registryChain(pages);
   assert.equal(chain, null, chain?.join(" → "));
