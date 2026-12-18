@@ -11,8 +11,8 @@
 // maker's terms allow it (ICONS_SHIPPED), kept as a data:image/svg+xml;base64 URL when its answer (over https, from its
 // URL itself: no redirect is followed) is an SVG of 1 byte to 16 KB, else null; an icon that can't be fetched this
 // time (an HTTP error, a redirect, the network) stays as the snapshot had it. The others' icons are null: not fetched.
-// A registry that can't be fetched or read ends the run with a line saying so, nothing written. Node 18 or newer (its
-// fetch); no dependencies.
+// A registry that can't be fetched (from its URL itself too: a redirect, whose hops could leave https, is an error) or
+// read ends the run with a line saying so, nothing written. Node 18 or newer (its fetch); no dependencies.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -174,7 +174,7 @@ function snapshotIcons() {
 
 let registry;
 try {
-  registry = await (await get(REGISTRY)).json();
+  registry = await (await get(REGISTRY, { redirect: "error" })).json();
 } catch (e) {
   console.error(`${REGISTRY}: ${reason(e)}`);
   process.exit(1);

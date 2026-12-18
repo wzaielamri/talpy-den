@@ -69,3 +69,9 @@ test("the notices name the registry's address the tool takes the snapshot from",
   assert.ok(url?.startsWith('"https://'), "the tool's REGISTRY");
   assert.equal(/^const REGISTRY_URL = ("[^"]+");$/m.exec(notices)?.[1], url);
 });
+
+// (the registry and the icons from their own https URLs: no redirect followed, whose hops could leave https)
+test("the tool follows no redirect", () => {
+  const tool = readFileSync(join(__dirname, "../../../tools/acp-registry.mjs"), "utf8");
+  assert.deepEqual([...tool.matchAll(/(?<![.\w])get\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => !a.startsWith("url, init")), ['url, { redirect: "error" }', 'REGISTRY, { redirect: "error" }']);
+});
