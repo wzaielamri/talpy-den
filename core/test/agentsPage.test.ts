@@ -370,6 +370,23 @@ test("model servers: an edit moves the key with a new address; a remove whose ke
     [[{ name: "Work", url: "https://b.example/v1" }], "The desktop keyring didn't remove the key (secret-tool exit 3). Work is kept."]);
 });
 
+// Remove Key: asked first (the key can't be brought back), by the server's saved name; Cancel removes nothing
+test("model servers: Remove Key asks first; Cancel keeps the key, Remove Key deletes it and keeps the server as saved", async () => {
+  const k = spyKeyring();
+  const { hear, fake } = pageOf({ keyring: k.keyring });
+  await hear({ type: "agentServers", act: "add", name: "Work", url: "https://a.example/v1", key: KEY });
+  const id = serverId("https://a.example/v1");
+  fake.answer.message = () => undefined;
+  let s = lastServers(await hear({ type: "agentServers", act: "edit", id, name: "Work", url: "https://a.example/v1", key: "" }));
+  assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Remove the key for Work?", actions: ["Remove Key"],
+    options: { modal: true, detail: "It's deleted from the keyring." } });
+  assert.deepEqual([k.held.get(id), s.said], [KEY, undefined], "Cancel: the key kept, nothing said");
+  fake.answer.message = (_text, actions) => (actions.includes("Remove Key") ? "Remove Key" : undefined);
+  // (a name and address edited in the form but not saved aren't taken)
+  s = lastServers(await hear({ type: "agentServers", act: "edit", id, name: "Unsaved", url: "https://b.example/v1", key: "" }));
+  assert.deepEqual([k.held.has(id), fake.values.get("modelServers"), s.said], [false, [{ name: "Work", url: "https://a.example/v1" }], undefined]);
+});
+
 test("model servers: an address checked as the setting keeps it; the local ones found where they answer, set to this computer alone", async () => {
   const { hear, fake } = pageOf({ models: { "http://127.0.0.1:11434/v1": ["llama3"] } });
   let s = lastServers(await hear({ type: "agentServers", act: "add", name: "Far", url: "http://far.example/v1", key: "" }));

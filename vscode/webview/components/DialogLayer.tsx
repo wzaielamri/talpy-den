@@ -66,13 +66,7 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
       now: () => Date.now(),
       visible: () => document.visibilityState !== "hidden",
       // (the page's element that has the keyboard, not the layer's: it gets it back once no box is left)
-      holdFocus: () => {
-        const at = document.activeElement;
-        if (!(at instanceof HTMLElement) || at === document.body || layer.current?.contains(at)) return null;
-        return () => {
-          if (at.isConnected) at.focus();
-        };
-      },
+      holdFocus: () => holdFocus(layer.current),
       // (a box that takes the keyboard: the app's command menu gives way, util/quickInput.ts)
       boxOpened: () => quickInputOpened("host"),
     });
@@ -204,6 +198,28 @@ export function DialogLayer({ post }: { post: (m: DialogPageMessage) => void }) 
   );
 }
 
+// ---------------------------------------------------------------- what a box over the page shares
+
+// The page's element that has the keyboard as a box opens (none: the body, or an element inside the box), and how to
+// give it back as the box closes: focused again while it's on the page and not off, else fallback's (the Agents page's
+// dialog: its agent's row, when the button that opened it is off now)
+export function holdFocus(inside: Element | null, fallback?: () => HTMLElement | null): (() => void) | null {
+  const at = document.activeElement;
+  if (!(at instanceof HTMLElement) || at === document.body || inside?.contains(at)) return null;
+  return () => {
+    if (at.isConnected && !(at as HTMLButtonElement).disabled) at.focus();
+    else fallback?.()?.focus();
+  };
+}
+
+// Tab and Shift+Tab go round a box's controls (stops: those shown and not off), never out of it to the page under it
+export function tabRound(e: KeyboardEvent, box: Element, stops: string): void {
+  e.preventDefault();
+  const all = [...box.querySelectorAll<HTMLElement>(stops)].filter((el) => el.offsetParent !== null && !(el as HTMLButtonElement).disabled);
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus();
+}
+
 // ---------------------------------------------------------------- keys
 
 function keyDown(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
@@ -273,14 +289,9 @@ function keyDown(s: Shown, e: KeyboardEvent, root: HTMLElement | null): void {
         s.toggle(p, p.active);
       }
       return;
-    case "Tab": {
+    case "Tab":
       if (e.ctrlKey || e.altKey || e.metaKey) return;
-      e.preventDefault();
-      const stops = [...box.querySelectorAll<HTMLElement>("input, button, .quick-input-list, [role='checkbox']")].filter((el) => el.offsetParent !== null);
-      const at = stops.indexOf(document.activeElement as HTMLElement);
-      stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
-      return;
-    }
+      return tabRound(e, box, "input, button, .quick-input-list, [role='checkbox']");
     default:
       // (a key that types, pressed in the list: it types in the box)
       if (inList && plain && e.key.length === 1) input?.focus();

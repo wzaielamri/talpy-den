@@ -4,7 +4,9 @@
 // button, Stop while it works; then the app and its core started again, the chat reopened from Gemini CLI's Recent
 // chats (with a chat the agent lists that was started in its own terminal), its messages replayed by the agent
 // (session/load). Started again with those Recent chats open: the agent asked for its list with no click. In the chat
-// area and started again: its tile says the chat is closed, and its Reopen opens it.
+// area and started again: its tile says the chat is closed, and its Reopen opens it. Then with no core service (the app
+// runs the core itself): Settings → Agents, a model server's key and its Remove Key, the section's dialog and the
+// keyboard, an agent's chat started there, and Quit's question.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -200,19 +202,30 @@ step("6. in the chat area, started again: its tile says the chat is closed, and 
 
 // The app with no core service (TALPY_DEN_CORE=off: it runs the core itself, as when the service isn't set up or is
 // stopped): its own agents' host, as a VS Code window's own. The Agents section leaves Checking…; a model server added
-// with a key keeps it (a keyring of the test's own: a secret-tool that keeps it in a file); New chat starts Gemini CLI
-// in the app's own core. Quit while that chat waits for you asks Stop and Quit or Cancel, never Keep Running (the
-// chat ends with the app): Cancel keeps it, Stop and Quit stops it and the app quits
-step("7. with no core service: the Agents page leaves Checking…, a key is kept, New chat starts an agent, Quit asks without Keep Running", async () => {
+// with a key keeps it (a keyring of the test's own: a secret-tool that keeps each key in a file); Remove Key asks first
+// and deletes the key alone, the server's saved address kept (an edit of the form not saved isn't taken). The section's
+// Command… dialog keeps Tab inside it, and gives the keyboard back as it closes: to Command…, or to the agent's row when
+// its Save turned the buttons off
+step("7. with no core service: the Agents page answers; a key is kept, and Remove Key asks first; the Command… dialog keeps the keyboard", async () => {
   const pid = app.process().pid!;
   await app.close();
   assert.ok(await until(() => !world!.processes().includes(pid), 30000), "the app ended");
   const keys = path.join(world!.root, "keyring");
-  fs.writeFileSync(path.join(world!.root, "bin", "secret-tool"), ["#!/bin/sh", `dir='${keys}'`, 'mkdir -p "$dir"', 'act="$1"; shift',
-    '[ "$act" = store ] && shift 2', 'id="$4"', 'case "$act" in', '  store) cat > "$dir/$id" ;;', '  lookup) [ -f "$dir/$id" ] || exit 1; cat "$dir/$id" ;;',
-    '  clear) rm -f "$dir/$id" ;;', "  *) exit 2 ;;", "esac"].join("\n") + "\n", { mode: 0o755 });
+  fs.mkdirSync(keys);
+  // (secret-tool store --label LABEL service talpy-den server ID, lookup service talpy-den server ID, clear …: the key in
+  // a file named by the server's id)
+  fs.writeFileSync(path.join(world!.root, "bin", "secret-tool"), [
+    `#!${process.execPath}`,
+    'const fs = require("node:fs"), path = require("node:path");',
+    "const [act, ...rest] = process.argv.slice(2);",
+    `const file = path.join(${JSON.stringify(keys)}, rest[rest.length - 1]);`,
+    'if (act === "store") fs.writeFileSync(file, fs.readFileSync(0));',
+    'else if (act === "lookup") { if (!fs.existsSync(file)) process.exit(1); process.stdout.write(fs.readFileSync(file)); }',
+    'else if (act === "clear") fs.rmSync(file, { force: true });',
+    "else process.exit(2);",
+  ].join("\n") + "\n", { mode: 0o755 });
   world!.env.TALPY_DEN_CORE = "off";
-  const journal = world!.core.journal.length;
+  journalSeen = world!.core.journal.length;
   app = await world!.launch();
   dash = await app.firstWindow();
   await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
@@ -220,7 +233,8 @@ step("7. with no core service: the Agents page leaves Checking…, a key is kept
   await dash.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
   const on = dash.locator('.setting-item[data-key="agents.on"]');
   await on.scrollIntoViewIfNeeded({ timeout: 30000 });
-  await dash.locator(".agents-agent", { hasText: "Gemini CLI" }).first().waitFor({ timeout: 60000 });
+  const gemini = dash.locator(".agents-agent", { hasText: "Gemini CLI" }).first();
+  await gemini.waitFor({ timeout: 60000 });
   assert.ok(await until(async () => !(await on.innerText()).includes("Checking…"), 60000), await on.innerText());
   // a model server with a key: kept in the keyring, said so on its row
   const form = dash.locator('.setting-item[data-key="agents.servers.add"]');
@@ -234,8 +248,64 @@ step("7. with no core service: the Agents page leaves Checking…, a key is kept
   const kept = fs.readdirSync(keys);
   assert.equal(kept.length, 1);
   assert.equal(fs.readFileSync(path.join(keys, kept[0]), "utf8"), "sk-bench");
+  // Remove Key, with the address edited in the form but not saved: asked first, by its saved name; Cancel keeps the key
+  // and the form as it was; Remove Key deletes the key alone, the saved address kept
+  await row.getByRole("button", { name: "Edit…" }).dispatchEvent("click");
+  const address = form.getByRole("textbox", { name: "Address" });
+  await address.fill("http://127.0.0.1:10/v1");
+  const box = dash.locator(".dialog-box[role=alertdialog]");
+  await form.getByRole("button", { name: "Remove Key" }).dispatchEvent("click");
+  await box.waitFor({ timeout: 30000 });
+  assert.deepEqual([await box.locator(".dialog-message").innerText(), await box.locator(".dialog-message-detail").innerText()],
+    ["Remove the key for Bench?", "It's deleted from the keyring."]);
+  assert.deepEqual(await box.locator(".dialog-buttons button").allInnerTexts(), ["Cancel", "Remove Key"]); // (VS Code's order on Linux)
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await box.waitFor({ state: "detached", timeout: 10000 });
+  assert.ok(await until(() => form.getByRole("button", { name: "Remove Key" }).isEnabled(), 10000));
+  assert.deepEqual([fs.readdirSync(keys).length, await address.inputValue()], [1, "http://127.0.0.1:10/v1"], "Cancel: the key and the form kept");
+  await form.getByRole("button", { name: "Remove Key" }).dispatchEvent("click");
+  await box.getByRole("button", { name: "Remove Key" }).click();
+  assert.ok(await until(() => fs.readdirSync(keys).length === 0, 10000), "the key deleted");
+  const settings = JSON.parse(fs.readFileSync(path.join(world!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json"), "utf8")) as Record<string, unknown>;
+  assert.deepEqual(settings.modelServers, [{ name: "Bench", url: "http://127.0.0.1:9/v1" }], "the saved address kept");
+  await form.getByRole("button", { name: "Cancel", exact: true }).dispatchEvent("click");
+  // the Command… dialog: the keyboard in its box, Tab and Shift+Tab round its controls (Save, Cancel, its box again:
+  // never the page under it); Escape gives the keyboard back to Command…
+  const command = gemini.getByRole("button", { name: "Command…" });
+  await command.focus();
+  await dash.keyboard.press("Enter");
+  const dialog = dash.locator(".agents-dialog .dialog-box");
+  await dialog.waitFor({ timeout: 10000 });
+  const focused = () => dash.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    return { inDialog: !!at?.closest(".agents-dialog"), what: at?.tagName === "TEXTAREA" ? "box" : at?.textContent ?? "", row: at?.classList.contains("agents-agent") ?? false };
+  });
+  assert.deepEqual(await focused(), { inDialog: true, what: "box", row: false });
+  const round: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    await dash.keyboard.press("Tab");
+    round.push((await focused()).what);
+  }
+  await dash.keyboard.press("Shift+Tab");
+  round.push((await focused()).what);
+  assert.deepEqual(round, ["Save", "Cancel", "box", "Cancel"]);
+  await dash.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  assert.equal(await command.evaluate((b) => b === document.activeElement), true, "the keyboard back on Command…");
+  // its Save (no command: the agent's own) turns the row's buttons off while it runs: the keyboard goes to the row
+  await dash.keyboard.press("Enter");
+  await dialog.waitFor({ timeout: 10000 });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await dialog.waitFor({ state: "detached", timeout: 10000 });
+  assert.ok(await until(async () => (await focused()).row, 5000), JSON.stringify(await focused()));
+  assert.ok(await until(() => command.isEnabled(), 30000), "the buttons back on once it's done");
   await dash.getByRole("button", { name: "Back", exact: true }).click();
-  // New chat with Gemini CLI: started by the app's own core (the core service never asked)
+});
+
+// Still with no core service: New chat starts Gemini CLI in the app's own core. Quit while that chat waits for you asks
+// Stop and Quit or Cancel, never Keep Running (the chat ends with the app): Cancel keeps it, Stop and Quit stops it and
+// the app quits
+step("8. with no core service: New chat starts an agent there; Quit asks without Keep Running", async () => {
   const starts = got("session/new").length;
   void app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.session.run({ call: "newChat" })).catch(() => undefined);
   const agent = dash.locator('[data-menu="agent"]');
@@ -249,7 +319,7 @@ step("7. with no core service: the Agents page leaves Checking…, a key is kept
   chat = await opened;
   await chat.locator(".pane-claude", { hasText: "Looking at the flaky test." }).waitFor({ timeout: 60000 });
   assert.equal(got("session/new").length, starts + 1);
-  assert.ok(!world!.core.journal.slice(journal).some((l) => /Window #\d+ came/.test(l)), "no window came to the core service");
+  assert.ok(!world!.core.journal.slice(journalSeen).some((l) => /Window #\d+ came/.test(l)), "no window came to the core service");
   // it waits for you (its permission prompt): Quit asks, with no Keep Running
   await chat.locator('.ask-choices button[data-option="yes"]').waitFor({ timeout: 60000 });
   // (the command menu's Quit Talpy Den; its question in the dashboard, no other window focused)

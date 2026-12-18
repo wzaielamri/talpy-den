@@ -607,6 +607,7 @@ export class AgentsPage {
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
       return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
     }
+    if (ask.act === "edit" && ask.key === "") return this.removeKey(keyring, mine, ask.id);
     const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
     const checked = checkUrl(ask.url);
     if (!checked.ok) return checked.message;
@@ -642,15 +643,32 @@ export class AgentsPage {
     // (a key stored or cleared, or the address changed: its agent's processes, which hold the key and address they
     // started with, end once nothing at work uses them, and a new chat starts one with them as they are now)
     if (ask.key !== null || moved) this.p.agentsIfMade()?.retireServer(was.id);
-    if (ask.key === "" || (moved && key)) {
-      // (its old key: taken out, by Remove Key, or once it's kept at the new address)
+    if (moved && key) {
+      // (its old key: taken out once it's kept at the new address)
       try {
-        if (!(await keyring.clear(was.id)) && ask.key === "") return NO_KEY_FOUND;
+        await keyring.clear(was.id);
       } catch (e) {
-        return `${ask.key === "" ? "" : "Its old key is still in the keyring. "}${e instanceof Error ? e.message : String(e)}`;
+        return `Its old key is still in the keyring. ${e instanceof Error ? e.message : String(e)}`;
       }
     }
     return moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "";
+  }
+
+  // Remove Key: the server's key alone deleted from the keyring, after your yes (it can't be brought back), its name and
+  // address kept as saved (an edit of the form not saved isn't taken); its agent's processes, which hold the key, end
+  // once nothing at work uses them
+  private async removeKey(keyring: Keyring, mine: ModelServer[], id: string): Promise<string> {
+    const was = mine.find((x) => x.id === id);
+    if (!was) return "That server isn't listed any more.";
+    const sure = await this.p.host.message("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`,
+      { modal: true, detail: "It's deleted from the keyring." }, "Remove Key");
+    if (sure !== "Remove Key") return "";
+    this.p.agentsIfMade()?.retireServer(was.id);
+    try {
+      return (await keyring.clear(was.id)) ? "" : NO_KEY_FOUND;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
   }
 
   // Keys the keyring holds for servers listed neither in Talpy Den's settings nor in VS Code's; none when whose they are

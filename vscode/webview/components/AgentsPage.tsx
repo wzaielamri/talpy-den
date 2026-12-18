@@ -33,6 +33,7 @@ import {
   WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
+import { holdFocus, tabRound } from "./DialogLayer";
 import { AGENT_ICON, I, Icon } from "../util/icons";
 import { createStore, useStore } from "../util/store";
 import { Tag } from "./Tag";
@@ -70,6 +71,14 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
   const asked = useRef<number | null>(null);
   const picked = useRef(host);
   picked.current = host;
+  // (the keyboard as the dialog opened: given back as it closes, after the page has drawn what its ask turned off)
+  const back = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (open || !back.current) return;
+    const give = back.current;
+    back.current = null;
+    give();
+  }, [open]);
 
   const now = told[host ?? ""];
   const on = machines(told, host);
@@ -109,7 +118,10 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     load(h);
   };
   const act = (agent: AgentRow, id: AgentButtonId) => {
-    if (id === "trust" || id === "command") return setOpen({ kind: id, agent });
+    if (id === "trust" || id === "command") {
+      back.current = holdFocus(null, () => section.current?.querySelector<HTMLElement>(`.agents-agent[data-agent="${CSS.escape(agent.id)}"]`) ?? null);
+      return setOpen({ kind: id, agent });
+    }
     setActing(agent.id);
     post(buttonAsk(id, agent, host));
   };
@@ -183,7 +195,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
   const icon = iconOf(r.icon);
   const id = `agent-${r.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   return (
-    <div class={"setting-item agents-agent" + (r.added ? " added" : "")} data-agent={r.id}>
+    <div class={"setting-item agents-agent" + (r.added ? " added" : "")} data-agent={r.id} tabIndex={-1}>
       <div class="setting-item-title agents-agent-title" id={`${id}-title`}>
         {icon ? <img class="agents-icon" src={icon} alt="" /> : <Icon name={AGENT_ICON} class="agents-icon" />}
         <span class="setting-item-label">{lines.title}</span>
@@ -208,15 +220,21 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
 
 // The section's dialog over the page, VS Code's modal look: its words, the command in a code box (its hidden
 // characters as escapes, its lines wrapped), its buttons, each asking for the machine shown (host); Escape or Cancel
-// closes it, asking nothing
+// closes it, asking nothing. Modal as the page's other boxes are (DialogLayer): Tab and Shift+Tab go round its
+// controls, and the keyboard goes back where it was as it closes (AgentsPage)
 function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; host: string | null; onClose(): void; onAsk(m: WebviewMessage): void }) {
   const r = open.agent;
   const first = useRef<HTMLButtonElement | HTMLTextAreaElement | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [text, setText] = useState(open.kind === "command" ? commandText(r) : "");
   useLayoutEffect(() => first.current?.focus(), []);
-  // (Escape closes it wherever the keyboard is: a click on its words takes the focus off its buttons)
+  // (Escape closes it wherever the keyboard is: a click on its words takes the focus off its buttons; Tab stays in it)
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && box.current) {
+        e.stopPropagation();
+        return tabRound(e, box.current, "textarea, button");
+      }
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
@@ -251,7 +269,7 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
     <div class="dialog-layer with-modal agents-dialog">
       <div class="dialog-modal-block">
         <div class="dialog-shadow">
-          <div class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
+          <div ref={box} class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
             <div class="dialog-message-row">
               <div class="dialog-message-container">
                 <div class="dialog-message" id="agents-dialog-title">{title}</div>
@@ -311,15 +329,19 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
   const found = told?.local ?? [];
   const addresses = local ?? told?.addresses ?? null;
 
-  // (an edit done: the form emptied)
+  // (an edit done: the form emptied; not by Remove Key, which changes nothing of what the form shows, asked or not)
   const wasBusy = useRef(false);
+  const keepForm = useRef(false);
   useEffect(() => {
-    if (wasBusy.current && !busy && !told?.said) {
-      setEditing(null);
-      setName("");
-      setUrl("");
-      setKey("");
-      setLocal(null);
+    if (wasBusy.current && !busy) {
+      if (!told?.said && !keepForm.current) {
+        setEditing(null);
+        setName("");
+        setUrl("");
+        setKey("");
+        setLocal(null);
+      }
+      keepForm.current = false;
     }
     wasBusy.current = busy;
   }, [busy]);
@@ -385,8 +407,11 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
           <button type="button" class="btn secondary setting-item-action" disabled={busy || !url.trim()} onClick={save}>{editing ? "Save" : "Add"}</button>
           {editing ? (
             <>
-              <button type="button" class="btn secondary setting-item-action" disabled={busy}
-                onClick={() => post({ type: "agentServers", act: "edit", id: editing.id, name, url, key: "" })}>Remove Key</button>
+              <button type="button" class="btn secondary setting-item-action" disabled={busy} title="Asks first, then deletes its key from the keyring."
+                onClick={() => {
+                  keepForm.current = true;
+                  post({ type: "agentServers", act: "edit", id: editing.id, name: editing.name, url: editing.url, key: "" });
+                }}>Remove Key</button>
               <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => {
                 setEditing(null);
                 setName("");
