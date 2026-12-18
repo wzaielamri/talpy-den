@@ -12,11 +12,11 @@ import { after, test } from "node:test";
 import { inspect } from "node:util";
 import * as acp from "@agentclientprotocol/sdk";
 import { HERE, machineOf, type Machine, type MachineDeps } from "../src/agents/acp/machine";
+import { agentUmask, underCoreService } from "../src/platform/linux/agentUmask";
 import { allEnded } from "../src/platform/linux/leftAtExit";
 import {
   AcpProcess,
   AcpStartError,
-  agentUmask,
   KILL_AFTER_MS,
   LineFilter,
   NOISE_BYTES,
@@ -27,6 +27,7 @@ import {
 } from "../src/agents/acp/process";
 import { shellQuote } from "../src/shared/model";
 import type { FakeScenario } from "./support/fakeAcpAgent";
+import { repoPath } from "./support/repo";
 
 const FAKE = join(__dirname, "fake-acp-agent.js");
 const root = mkdtempSync(join(tmpdir(), "talpy-den-acp-process-"));
@@ -147,25 +148,39 @@ test("an agent starts and is initialized, sent exactly the client's capabilities
   assert.deepEqual(log, ["fake on this computer: started"]);
 });
 
-// Under the core service's UMask=0077, an agent here starts under your user manager's umask (the service's parent's),
-// as in a terminal, the core's own kept; under a window's own core, the core's
-test("an agent here starts under your session's umask, never the core service's 0077", async () => {
+// Under the core service (its entry says so as it starts), an agent here starts under your user manager's umask (the
+// service's parent's) as it is, 0077 included, or 022 when it can't be read; under any other core (the app's own, a VS
+// Code window's own), under the core's, whatever it is. The core's own umask is kept either way
+test("an agent here starts under your session's umask: the user manager's under the core service, else the core's", async () => {
   const umaskOf = (pid: string | number) => parseInt(/^Umask:\s*([0-7]+)$/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1], 8);
-  const parent = umaskOf(process.ppid);
-  // (the service's: the user manager's, else 022; a window's core, under your session's: its own)
-  for (const [core, agent] of [[0o077, parent === 0o077 ? 0o022 : parent], [0o002, 0o002]]) {
+  // [what, the core's umask, the service's parent's (null: not the service; a function's null: not read), the agent's]
+  const cases: [string, number, (() => number | null) | null, number][] = [
+    ["a window's own core, under 077", 0o077, null, 0o077],
+    ["a window's own core, under 002", 0o002, null, 0o002],
+    ["the service, its user manager's 077", 0o077, () => 0o077, 0o077],
+    ["the service, its user manager's 022", 0o077, () => 0o022, 0o022],
+    ["the service, its user manager's 002", 0o077, () => 0o002, 0o002],
+    ["the service, its user manager's not read", 0o077, () => null, 0o022],
+  ];
+  for (const [what, core, parent, agent] of cases) {
     const was = process.umask(core);
     try {
-      agentUmask(true);
+      underCoreService(parent !== null, parent ?? undefined);
       const w = scenario({ turns: [[]] });
       await start(spec(w), handlers(), deps([]));
-      assert.equal(parseInt(JSON.parse(readFileSync(w.record, "utf8").split("\n")[0]).umask, 8), agent, core.toString(8));
-      assert.equal(umaskOf("self"), core, "the core's own kept");
+      assert.equal(parseInt(JSON.parse(readFileSync(w.record, "utf8").split("\n")[0]).umask, 8), agent, what);
+      assert.equal(umaskOf("self"), core, `${what}: the core's own kept`);
     } finally {
       process.umask(was);
-      agentUmask(true);
+      underCoreService(false);
     }
   }
+  // (the service's parent read from /proc: this process's parent here)
+  underCoreService();
+  assert.equal(agentUmask(), umaskOf(process.ppid));
+  underCoreService(false);
+  assert.equal(agentUmask(), null);
+  assert.match(readFileSync(repoPath("core", "src", "service", "main.ts"), "utf8"), /^ {2}underCoreService\(\);/m, "the service says so as it starts");
 });
 
 test("text on stdout before its first message (npx's notices, a banner) is skipped, up to NOISE_LINES lines", async () => {

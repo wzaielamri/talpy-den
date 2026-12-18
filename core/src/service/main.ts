@@ -26,6 +26,7 @@
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
+import { underCoreService } from "../platform/linux/agentUmask";
 import { coreFolderPrivate, coreSocketPath, privateDir, socketBoundAt } from "../platform/linux/runtime";
 import { BUILD } from "../protocol/version";
 import { CoreService, crashed, kindOf, stopService } from "./core";
@@ -74,6 +75,7 @@ export function main(env: NodeJS.ProcessEnv): Promise<number> {
   delete env.LISTEN_FDS;
   delete env.LISTEN_PID;
   delete env.LISTEN_FDNAMES;
+  underCoreService(); // (its agents here: your user manager's umask, not the unit's 0077)
   let core: CoreService | undefined;
   // (a window's request: counted for its window, said as it leaves; anything else, said now, by its kind)
   process.on("unhandledRejection", (err) => {

@@ -38,11 +38,12 @@
 //   folder, each chat's folder going to the agent as its session's cwd (session/new, load, resume).
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
 import { Readable, Transform, Writable, type TransformCallback } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { Disposable } from "../../events";
+import { agentUmask } from "../../platform/linux/agentUmask";
 import { killAtExit, type AtExit } from "../../platform/linux/leftAtExit";
 import { underPdeathsig } from "../../platform/linux/pdeathsig";
 import { onPath } from "../../platform/linux/searchPath";
@@ -76,25 +77,6 @@ export const INIT_TIMEOUT_MS = 20000,
   KILL_AFTER_MS = 3000;
 export const NOISE_LINES = 200,
   NOISE_BYTES = 256 * 1024;
-
-// The umask an agent here starts under, read once: null, the core's own (a window's core: your session's); under the
-// core service's UMask=0077, your user manager's (the service's parent), else 022
-// (again: read again, as a test's own umask changed)
-let umaskKept: number | null | undefined;
-export function agentUmask(again = false): number | null {
-  if (umaskKept !== undefined && !again) return umaskKept;
-  const of = (pid: string): number | null => {
-    try {
-      const m = /^Umask:\s*([0-7]+)$/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"));
-      return m ? parseInt(m[1], 8) : null;
-    } catch {
-      return null;
-    }
-  };
-  if (of("self") !== 0o077) return (umaskKept = null);
-  const parent = of(String(process.ppid));
-  return (umaskKept = parent !== null && parent !== 0o077 ? parent : 0o022);
-}
 
 // What a client advertises: never fs or terminal (it doesn't read, write or run anything for an agent)
 const CLIENT_CAPABILITIES: acp.ClientCapabilities = {
@@ -212,8 +194,9 @@ export class AcpProcess implements Disposable {
     if (there) left!.begin(there.ident, there.token); // (before it starts: a core that crashes still leaves it written)
     const [file, ...args] = underPdeathsig([line.file, ...line.args], line.env.PATH ?? "");
     const group = (this.group = spec.machine.kind === "here");
-    // (here, under your session's umask, not the core service's 0077: the files it writes in your projects as in a
-    // terminal; set only around this synchronous spawn, which the child takes as it forks)
+    // (here, under the core service, your user manager's umask, not the service's 0077 (agentUmask.ts): the files it
+    // writes in your projects as in a terminal; set only around this synchronous spawn, which the child takes as it
+    // forks)
     const mask = group ? agentUmask() : null;
     const was = mask === null ? null : process.umask(mask);
     let child: ChildProcess;
