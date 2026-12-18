@@ -4,6 +4,7 @@
 // vscode/test/vscodeHost.test.ts.)
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -1193,6 +1194,29 @@ test("no agent used, none added, no record of a chat: no group of theirs, a feat
     assert.deepEqual(groups.map((g) => g.agent), ["claude-code", GEMINI, "acp:cline"]);
     assert.deepEqual(groups[1].recent.map((r) => [r.name, r.sessionId]), [["Fix it", chatIdOf("s 1")]], "a record's chat");
     assert.deepEqual([groups[2].name, groups[2].sessions, groups[2].recent], ["Cline", [], []], "an agent added: its group, empty");
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+// A chat with one of your model servers, recorded: its group named after the server as your settings name it, from the
+// first look (a core started anew has seen no New chat yet)
+test("a recorded chat with a model server's agent: its group named after the server, from the settings", () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  (dash as unknown as { status: Status }).status = statusOf(NOW, []);
+  const file = recordsPath(process.env);
+  const url = "https://models.example.org/v1";
+  const agent = `acp:server-${createHash("sha256").update(url).digest("hex")}`;
+  try {
+    dash.useAgents(() => undefined);
+    fake.set("modelServers", [{ name: "Lab models", url }]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([{ machine: "", agent, sessionId: "s1", chatId: "s1", cwd: "/work/api", title: "Fix it", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
+    fake.set("agents", {});
+    const group = dash.state().status!.groups.find((g) => g.agent === agent);
+    assert.equal(group?.name, "Lab models (OpenCode)");
   } finally {
     fs.rmSync(file, { force: true });
     dash.dispose();

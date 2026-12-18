@@ -326,6 +326,8 @@ export class AcpHost implements Disposable {
 
   constructor(private readonly deps: HostDeps) {
     this.now = deps.now ?? Date.now;
+    // (your model servers' names, for their agents' chats recorded: the windows' settings, as they are now)
+    if (deps.servers) nameServerAgents(deps.servers.servers());
   }
 
   chats(): AcpChatView[] {

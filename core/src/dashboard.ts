@@ -1813,6 +1813,12 @@ export class Dashboard implements Disposable {
     const { agentMarksOn, addedAgents } = require("./agents/acp/status") as typeof import("./agents/acp/status");
     const records = this.records(file);
     const chats = host?.chats() ?? [];
+    // (a model server's agent's groups named as this window's settings name its server now: from the start, before
+    // any New chat)
+    const server = (agent: string) => agent.startsWith("acp:server-");
+    if (records.all().some((r) => server(r.agent)) || chats.some((c) => server(c.agent))) {
+      (require("./agents/info") as typeof import("./agents/info")).nameServerAgents(this.settings.modelServers());
+    }
     const enabled = addedAgents(choices);
     const recentMax = 2 * this.settings.recentChats(); // (a page more, as Claude's: the status's --recent)
     let hidden = 0;
