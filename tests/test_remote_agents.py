@@ -178,7 +178,8 @@ class AgentLineTests(AgentTests):
         self.assertEqual(r.stdout, "|unset|unset|unset")
 
     def test_odd_variable_names_refused(self):
-        for odd in ("GEMINI-KEY", "$(id)", "A B", "1X", ""):
+        # (the line's own variables and the shell's too: an agent's td_a would leave its watcher without its pid)
+        for odd in ("GEMINI-KEY", "$(id)", "A B", "1X", "", "td_a", "td_d", "PATH", "IFS", "HOME", "ENV", "PS4", "CDPATH"):
             err = io.StringIO()
             with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(err), \
                     contextlib.redirect_stdout(io.StringIO()):

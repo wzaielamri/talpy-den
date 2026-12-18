@@ -938,6 +938,10 @@ def attach_line(ident, command):
 
 AGENT_COMMAND = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")  # an agent's command name, whole (find.ts: COMMAND_NAME)
 AGENT_VAR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")  # a variable's name, whole (auth.ts: ENV_NAME)
+# The shell's own variables (where it looks for commands, its home, how it splits words, the file it reads, its
+# prompts, its folders): never an agent's key's name, nor the agent line's own (td_*), which the line sets and unsets
+# (machine.ts SHELL_VARS, the same list)
+AGENT_SHELL_VARS = ("PATH", "HOME", "IFS", "ENV", "PS1", "PS2", "PS3", "PS4", "OPTIND", "PWD", "OLDPWD", "SHELL", "CDPATH")
 AGENT_VARS_MAX = 16
 AGENT_MARK = "@@talpy-den-agent@@"
 # Folders agents' installers and Node's version managers put them in (Volta's, fnm's default, and last nvm's every
@@ -1196,11 +1200,18 @@ def agent_install(ident, version, name="opencode"):
     return {"argv": exec_line(p, line, found["user"])}
 
 
+def agent_var(name):
+    """Whether name may name an agent's key: a variable's name, neither the
+    line's own (td_*) nor the shell's (AGENT_SHELL_VARS)."""
+    return (isinstance(name, str) and AGENT_VAR.fullmatch(name) is not None
+            and not name.startswith("td_") and name not in AGENT_SHELL_VARS)
+
+
 def agent_names(names):
     """names (an agent's keys, by name), each once, but those of AGENT_UNSET; a
-    name that isn't one, or more than AGENT_VARS_MAX: ValueError."""
+    name that isn't one (agent_var), or more than AGENT_VARS_MAX: ValueError."""
     names = list(dict.fromkeys(names))
-    odd = [n for n in names if not isinstance(n, str) or not AGENT_VAR.fullmatch(n)]
+    odd = [n for n in names if not agent_var(n)]
     if odd:
         raise ValueError(f"not a variable's name: {odd[0]!r}")
     if len(names) > AGENT_VARS_MAX:
@@ -2600,7 +2611,7 @@ def main(argv=None):
                     del rest[at:at + 2]
             cut = rest.index("--end") if "--end" in rest else len(rest)
             names, ended = rest[:cut], rest[cut + 1:]
-            odd = [n for n in names if not AGENT_VAR.fullmatch(n)] + [t for t in ended if not AGENT_TOKEN.fullmatch(t)]
+            odd = [n for n in names if not agent_var(n)] + [t for t in ended if not AGENT_TOKEN.fullmatch(t)]
             if "stdin_env" in more and (not AGENT_STDIN_ENV.fullmatch(more["stdin_env"]) or more["stdin_env"] in AGENT_UNSET):
                 odd.append(more["stdin_env"])
             if "config" in more and not AGENT_CONFIG_PATH.fullmatch(more["config"]):

@@ -116,6 +116,10 @@ export function homeOf(env: Readonly<NodeJS.ProcessEnv>): string {
 // from the login's ~/.profile there: at most remote.py's AGENT_VARS_MAX, each a variable's name
 const PROFILE_VARS_MAX = 16;
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// The shell's own variables, which an agent's key never names, nor the line's own (td_*): the line sets and unsets
+// those (remote.py AGENT_SHELL_VARS, the same list)
+export const SHELL_VARS: readonly string[] = ["PATH", "HOME", "IFS", "ENV", "PS1", "PS2", "PS3", "PS4", "OPTIND", "PWD", "OLDPWD", "SHELL", "CDPATH"];
+const keyName = (n: string) => VAR_NAME.test(n) && !n.startsWith("td_") && !SHELL_VARS.includes(n);
 
 /** What a line has besides argv and its overrides: profileVars, an agent's own keys there by name (a host's and a
  * container's: remote.py's --agent-line reads them from ~/.profile there, never on a command line); secretEnv, a key
@@ -166,7 +170,7 @@ export async function runLine(
   const cant = `Talpy Den can't pass a key to an agent on ${hostLabel(m.ident)}.`;
   if (secret.length > 1 || secret.some(([k, v]) => !KEY_NAME.test(k) || NOT_FOR_STDIN.includes(k) || /[\0\r\n]/.test(v))) throw new Error(cant);
   if (more.config && !CONFIG_NAME.test(more.config.name)) throw new Error(`Talpy Den can't pass the agent its settings on ${hostLabel(m.ident)}.`);
-  const vars = [...new Set(more.profileVars ?? [])].filter((n) => VAR_NAME.test(n)).slice(0, PROFILE_VARS_MAX);
+  const vars = [...new Set(more.profileVars ?? [])].filter(keyName).slice(0, PROFILE_VARS_MAX);
   const ended = [...new Set(more.ended ?? [])].filter((t) => TOKEN.test(t)).slice(-ENDED_MAX);
   const input = [...secret.map(([, v]) => v), ...(more.config ? [Buffer.from(more.config.text, "utf8").toString("base64")] : [])];
   const r = (await deps.backendJson(

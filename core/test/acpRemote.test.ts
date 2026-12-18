@@ -19,7 +19,7 @@ import { acpId } from "../src/agents";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { AcpHost, NOT_OPENED_VS_CODE, VS_CODE_QUESTION, VS_CODE_UNSURE, type SharedQuestion } from "../src/agents/acp/host";
 import { computerId, ENTRIES_MAX, ENTRIES_PER_MACHINE, ENTRY_MAX, KEPT_DAYS, LEFT_DIR, LeftThere, machineHash, ownerHere, startOf } from "../src/agents/acp/left";
-import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
+import { AGENT_LINE_MS, AGENT_MARK, AGENT_PATH, ENDED_MAX, machineOf, runLine, SHELL_VARS, type MachineDeps } from "../src/agents/acp/machine";
 import { AgentSearch } from "../src/agents/acp/offers";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { findAgents } from "../src/agents/acp/find";
@@ -555,9 +555,15 @@ test("an agent's keys go to remote.py by name, after its command; remote.py wait
   const d: MachineDeps = { env: { PATH: "/usr/bin" }, backendJson: async (argv, ms) => (calls.push([argv, ms]), { argv: ["ssh", "lab", "x"] }) };
   await runLine(LAB, ["gemini", "--acp"], {}, d, { profileVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"] });
   await runLine(LAB, ["gemini", "--acp"], {}, d, { profileVars: ["NOT A NAME", "OK_1"] });
+  // (the line's own variables, and the shell's, never: the line sets and unsets those)
+  await runLine(LAB, ["gemini", "--acp"], {}, d, { profileVars: ["td_a", "PATH", "IFS", "HOME", "ENV", "PS4", "CDPATH", "TD_A"] });
+  const src = readFileSync(join(__dirname, "../../../package/contents/code/remote.py"), "utf8");
+  const tuple = /^AGENT_SHELL_VARS = \(([^)]*)\)/m.exec(src)![1];
+  assert.deepEqual([...tuple.matchAll(/"([^"]*)"/g)].map((m) => m[1]), [...SHELL_VARS], "remote.py's list");
   assert.deepEqual(calls, [
     [["remote.py", "--agent-line", "lab", "gemini --acp", "GEMINI_API_KEY", "GOOGLE_API_KEY"], AGENT_LINE_MS],
     [["remote.py", "--agent-line", "lab", "gemini --acp", "OK_1"], AGENT_LINE_MS],
+    [["remote.py", "--agent-line", "lab", "gemini --acp", "TD_A"], AGENT_LINE_MS],
   ]);
   assert.equal(AGENT_LINE_MS, 25000);
 });
