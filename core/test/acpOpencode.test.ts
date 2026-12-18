@@ -505,8 +505,9 @@ test("your own OpenCode's version: what --version printed read as a version (its
   assert.deepEqual(ownOpenCode("1.1.1"), { version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" });
   assert.deepEqual(ownOpenCode("3.0.0"), { version: "3.0.0", usable: false, why: "your OpenCode 3.0.0 is newer than the versions Talpy Den supports (before 3.0)" });
   assert.deepEqual(ownOpenCode(null), { version: "", usable: false, why: "your OpenCode didn't report a version" });
-  assert.equal(ownRefusal("on lab", ownOpenCode("1.0.12")), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
-  assert.equal(ownRefusal("on this computer", ownOpenCode(null)), "Your OpenCode on this computer didn't report a version. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
+  assert.equal(ownRefusal("on lab", ownOpenCode("1.0.12")), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
+  assert.equal(ownRefusal("on this computer", ownOpenCode(null)), "Your OpenCode on this computer didn't report a version. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
+  assert.equal(ownRefusal("on lab", ownOpenCode("3.0.0")), "Your OpenCode on lab is 3.0.0. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Use a version before 3.0, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.deepEqual([OPENCODE_FLOOR, OPENCODE_BEFORE], ["2.5.1", "3.0.0"]);
   assert.ok(ownOpenCode(OPENCODE_VERSION).usable, `Talpy Den's copy, ${OPENCODE_VERSION}, within the range`);
 });
@@ -573,19 +574,20 @@ test("a server's chat with your own OpenCode here at 2.5.1 or later, before 3.0:
 
 test("a server's chat with your own OpenCode here older than 2.5.1, 3.0 or later, or not reporting its version: Talpy Den's copy runs it where it's installed, the page told why; else it doesn't start, saying so, nothing left of its config", async () => {
   const NOT_SAID = "your OpenCode didn't report a version";
-  for (const [prints, then, why, said] of [
-    ["1.1.1\n", "", "your OpenCode 1.1.1 is older than 2.5.1", "is 1.1.1."],
-    ["opencode 3.0.0\n", "", "your OpenCode 3.0.0 is newer than the versions Talpy Den supports (before 3.0)", "is 3.0.0."],
-    ["", "", NOT_SAID, "didn't report a version."],
-    ["Usage: opencode [command]\n", "", NOT_SAID, "didn't report a version."],
-    ["2.5.1\n", "  exit 1\n", NOT_SAID, "didn't report a version."],
-    ["9".repeat(300), "", NOT_SAID, "didn't report a version."],
+  const UPDATE = "Update it", BEFORE = "Use a version before 3.0";
+  for (const [prints, then, why, said, fix] of [
+    ["1.1.1\n", "", "your OpenCode 1.1.1 is older than 2.5.1", "is 1.1.1.", UPDATE],
+    ["opencode 3.0.0\n", "", "your OpenCode 3.0.0 is newer than the versions Talpy Den supports (before 3.0)", "is 3.0.0.", BEFORE],
+    ["", "", NOT_SAID, "didn't report a version.", UPDATE],
+    ["Usage: opencode [command]\n", "", NOT_SAID, "didn't report a version.", UPDATE],
+    ["2.5.1\n", "  exit 1\n", NOT_SAID, "didn't report a version.", UPDATE],
+    ["9".repeat(300), "", NOT_SAID, "didn't report a version.", UPDATE],
   ] as const) {
     const { h, home, state } = ownHost();
     const own = ownOpenCodeIn(home, prints, then);
     const refused = await ownStart(h, own.path);
     assert.equal(refused.r.ok ? "" : refused.r.message, `Lab models (OpenCode) didn't start. Your OpenCode on this computer ${said} Your model ` +
-      "servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.", prints);
+      `servers' chats need OpenCode 2.5.1 or later, before 3.0. ${fix}, or install Talpy Den's copy in the app's Settings → Agents.`, prints);
     assert.deepEqual(readdirSync(join(state, "agents")), [], "its config removed");
     assert.equal(ownKept(HERE, own.path)?.why, why);
     copyIn(home);
@@ -619,7 +621,7 @@ test("a server's chat with your own OpenCode on a host: its version and Talpy De
   const own = ownOpenCodeIn(s.home, "1.1.1\n");
   const versionLines = () => s.calls().filter(([, c]) => c.includes("--version")).length;
   const refused = await ownStart(h, own.path, lab, "/srv/app");
-  assert.equal(refused.r.ok ? "" : refused.r.message, "Lab models (OpenCode) didn't start. Your OpenCode on lab is 1.1.1. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
+  assert.equal(refused.r.ok ? "" : refused.r.message, "Lab models (OpenCode) didn't start. Your OpenCode on lab is 1.1.1. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.equal(versionLines(), 1);
   assert.deepEqual(own.asked(), [`${s.home}|1|1|1|unset|0`], "in the home folder there, a project's config off, colour off, no key");
   copyIn(s.home);

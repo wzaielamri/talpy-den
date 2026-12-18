@@ -280,10 +280,13 @@ export function ownOpenCode(version: string | null): OwnOpenCode {
 }
 
 /** Why a model server's chat can't start where (on lab, on this computer): your own OpenCode there can't run it (o) and
- * Talpy Den's copy isn't installed there */
+ * Talpy Den's copy isn't installed there; what to do: your own updated (or, past the range, one before it), which the
+ * next start checks again, or Talpy Den's copy installed (the app's alone has that page) */
 export function ownRefusal(where: string, o: OwnOpenCode): string {
+  const newer = !!o.version && compared(numbers(o.version), numbers(OPENCODE_BEFORE)) >= 0;
   return `${o.version ? `Your OpenCode ${where} is ${o.version}.` : `Your OpenCode ${where} didn't report a version.`} Your model ` +
-    `servers' chats need OpenCode ${OPENCODE_FLOOR} or later, before ${BEFORE_SHORT}. Install Talpy Den's copy in the app's Settings → Agents.`;
+    `servers' chats need OpenCode ${OPENCODE_FLOOR} or later, before ${BEFORE_SHORT}. ` +
+    `${newer ? `Use a version before ${BEFORE_SHORT}` : "Update it"}, or install Talpy Den's copy in the app's Settings → Agents.`;
 }
 
 /** Goose on a local Ollama: its provider, the model, and Ollama's address (its root: no /v1), nothing else */
