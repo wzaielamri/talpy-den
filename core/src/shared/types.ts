@@ -1592,9 +1592,9 @@ export type HostMessage =
   | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; agentsSet: "default" | "changed" | "only"; checking: boolean; busy: string | null;
       registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string; opencode: OpenCodeThere }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
-  // can be reached; checking: their models are asked for; busy: an edit runs; kept: entries of the setting that aren't
-  // servers, kept as they are; orphans: keys in the keyring of servers no longer listed, as last counted; said: what the
-  // last edit came to)
+  // can be reached; checking: their models are asked for; busy: an edit runs; asking: its question waits for your
+  // answer (nothing runs meanwhile); kept: entries of the setting that aren't servers, kept as they are; orphans: keys
+  // in the keyring of servers no longer listed, as last counted; said: what the last edit came to)
   | { type: "agentServers"; servers: ServerRow[]; local: ServerRow[]; addresses: LocalAddresses; keyring: boolean; checking: boolean;
-      busy: boolean; kept: number; orphans: number; said?: string }
+      busy: boolean; asking?: boolean; kept: number; orphans: number; said?: string }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

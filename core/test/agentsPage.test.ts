@@ -386,10 +386,13 @@ test("model servers: Remove Key asks first; Cancel keeps the key, Remove Key del
   await hear({ type: "agentServers", act: "add", name: "Work", url: "https://a.example/v1", key: KEY });
   const id = serverId("https://a.example/v1");
   fake.answer.message = () => undefined;
-  let s = lastServers(await hear({ type: "agentServers", act: "edit", id, name: "Work", url: "https://a.example/v1", key: "" }));
+  const told = await hear({ type: "agentServers", act: "edit", id, name: "Work", url: "https://a.example/v1", key: "" });
+  let s = lastServers(told);
   assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Remove the key for Work?", actions: ["Remove Key"],
     options: { modal: true, detail: "It's deleted from the keyring." } });
   assert.deepEqual([k.held.get(id), s.said], [KEY, undefined], "Cancel: the key kept, nothing said");
+  // (while the question waits for your answer, the page is told so: it says nothing runs; then that it runs again)
+  assert.deepEqual((told as ServersTold[]).map((t) => [t.busy, !!t.asking]), [[true, false], [true, true], [true, false], [false, false], [false, false]]);
   fake.answer.message = (_text, actions) => (actions.includes("Remove Key") ? "Remove Key" : undefined);
   // (a name and address edited in the form but not saved aren't taken)
   s = lastServers(await hear({ type: "agentServers", act: "edit", id, name: "Unsaved", url: "https://b.example/v1", key: "" }));

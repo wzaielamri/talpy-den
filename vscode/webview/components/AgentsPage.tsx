@@ -429,7 +429,7 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
             </>
           ) : null}
         </div>
-        {busy ? <div class="setting-item-said" aria-live="polite">{WORKING}</div> : null}
+        {busy && !told?.asking ? <div class="setting-item-said" aria-live="polite">{WORKING}</div> : null}
       </div>
       <div class="setting-item agents-local" data-key="agents.localModels">
         <div class="setting-item-title">

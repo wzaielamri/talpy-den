@@ -183,6 +183,8 @@ export class AgentsPage {
   private keyringThere = true;
   private reading?: Promise<void>;
   private editing = false;
+  private asking = false; // (the running edit's question waits for your answer)
+  private editTold?: (told: ServersTold) => void; // (the page the running edit tells)
 
   constructor(private readonly p: AgentsPagePorts) {}
 
@@ -502,7 +504,7 @@ export class AgentsPage {
   private serversTold(said?: string): ServersTold {
     return {
       type: "agentServers", servers: this.servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
-      checking: !!this.reading, busy: this.editing, kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),
+      checking: !!this.reading, busy: this.editing, ...(this.asking ? { asking: true } : {}), kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),
     };
   }
 
@@ -516,6 +518,7 @@ export class AgentsPage {
     }
     if (this.editing) return tell(answer()); // (one edit at a time: told the one running)
     this.editing = true;
+    this.editTold = tell;
     let said = "";
     try {
       tell(answer());
@@ -524,6 +527,8 @@ export class AgentsPage {
       said = e instanceof Error ? e.message : String(e);
     } finally {
       this.editing = false;
+      this.asking = false;
+      this.editTold = undefined;
     }
     const reading = this.read();
     tell(answer(said));
@@ -584,6 +589,19 @@ export class AgentsPage {
     };
   }
 
+  // An edit's question (a modal message): while it waits for your answer, the page is told so (asking), and says
+  // nothing runs meanwhile; then that it runs again
+  private async question(level: "warning", text: string, detail: string, action: string): Promise<string | undefined> {
+    this.asking = true;
+    this.editTold?.(this.serversTold());
+    try {
+      return await this.p.host.message(level, text, { modal: true, detail }, action);
+    } finally {
+      this.asking = false;
+      this.editTold?.(this.serversTold());
+    }
+  }
+
   // An edit of your servers (or of where the local ones answer): what it came to, in a sentence
   private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string> {
     const keyring = this.p.keyring();
@@ -594,8 +612,8 @@ export class AgentsPage {
       const s = mine.find((x) => x.id === ask.id);
       if (!s) return "That server isn't listed any more.";
       const name = shortLine(s.name, NAME_MAX) || s.url;
-      const sure = await this.p.host.message("warning", `Remove ${name}?`,
-        { modal: true, detail: "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone." }, "Remove");
+      const sure = await this.question("warning", `Remove ${name}?`,
+        "It's taken off the list, and any key it has is deleted from the desktop keyring. This can't be undone.", "Remove");
       if (sure !== "Remove") return "";
       let removed: boolean;
       try {
@@ -662,8 +680,7 @@ export class AgentsPage {
   private async removeKey(keyring: Keyring, mine: ModelServer[], id: string): Promise<string> {
     const was = mine.find((x) => x.id === id);
     if (!was) return "That server isn't listed any more.";
-    const sure = await this.p.host.message("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`,
-      { modal: true, detail: "It's deleted from the keyring." }, "Remove Key");
+    const sure = await this.question("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`, "It's deleted from the keyring.", "Remove Key");
     if (sure !== "Remove Key") return "";
     this.p.agentsIfMade()?.retireServer(was.id);
     try {
@@ -693,11 +710,9 @@ export class AgentsPage {
     const ids = await this.orphanIds(keyring);
     if (!ids.length) return "";
     const one = ids.length === 1;
-    const sure = await this.p.host.message("warning", `Delete ${one ? "1 key" : `${ids.length} keys`} from the desktop keyring?`, {
-      modal: true,
-      detail: `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed in Talpy Den's settings or VS Code's. ` +
-        "This can't be undone.",
-    }, "Delete");
+    const sure = await this.question("warning", `Delete ${one ? "1 key" : `${ids.length} keys`} from the desktop keyring?`,
+      `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed in Talpy Den's settings or VS Code's. ` +
+        "This can't be undone.", "Delete");
     if (sure !== "Delete") return "";
     const now = new Set(await this.orphanIds(keyring));
     for (const id of ids.filter((x) => now.has(x))) {
