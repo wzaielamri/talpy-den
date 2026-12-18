@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
-import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, CLAUDE_ONLY_DELETE, OTHER_BUILD } from "../src/actions";
+import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, AGENTS_UPDATED_WINDOW, CLAUDE_ONLY_DELETE, OTHER_BUILD } from "../src/actions";
 import { CLAUDE_CODE } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { newChatState } from "../src/agents/acp/chat";
@@ -1677,6 +1677,15 @@ test("New chat's agent code that can't be loaded: said; an agent's + goes no fur
     await updated.actions.newChat();
     assert.deepEqual(updated.errors, [client === "app" ? AGENTS_UPDATED : AGENTS_UPDATED_VS_CODE], client);
   }
+  // (a VS Code window that runs the core itself: its own agents' file, which a reload reads again)
+  const own = setup({ client: "vscode", groups: [withFolders()] });
+  own.actions.ownCore = true;
+  own.actions.agentChatsCode = () => {
+    throw Object.assign(new Error("extension-agents.js is of another build"), { code: OTHER_BUILD });
+  };
+  own.fake.answer.newChat = () => undefined;
+  await own.actions.newChat();
+  assert.deepEqual(own.errors, [AGENTS_UPDATED_WINDOW]);
   assert.deepEqual([AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE], ["Talpy Den was updated. Quit and reopen it to use other coding agents.",
     "Talpy Den was updated. Quit and reopen the Talpy Den app to use other coding agents here."]);
 });

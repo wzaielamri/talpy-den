@@ -166,6 +166,8 @@ export const AGENTS_FAILED = "Other coding agents couldn't be loaded here.";
 export const OTHER_BUILD = "TALPY_DEN_OTHER_BUILD";
 export const AGENTS_UPDATED = "Talpy Den was updated. Quit and reopen it to use other coding agents.";
 export const AGENTS_UPDATED_VS_CODE = "Talpy Den was updated. Quit and reopen the Talpy Den app to use other coding agents here.";
+// (a VS Code window that runs the core itself: the agents' file is the extension's own, read again as the window reloads)
+export const AGENTS_UPDATED_WINDOW = "Talpy Den was updated. Reload the window to use other coding agents here.";
 const CLAUDE_INSTALL_FAILED = "Claude Code's install couldn't be opened here.";
 export const CLAUDE_ONLY_DELETE = "Delete is available for Claude Code chats only.";
 
@@ -271,6 +273,7 @@ export class Actions {
   // agent as it starts, calls it; agentsIfMade: the same host once it's made, never making it (what New Chat… reads)
   agents?: () => AcpHost | undefined;
   agentsIfMade?: () => AcpHost | undefined;
+  ownCore = false; // (a VS Code window that runs the core itself, its agents' code the extension's own)
   // Where an agent's command is looked for here: this process's environment, VS Code's own variables left out, as the
   // agents' host runs them in (a test's own); agentFind: how a machine is searched for them; agentLookMs: how long New
   // Chat… waits for this computer's answer (both a test's own)
@@ -295,12 +298,16 @@ export class Actions {
   }
 
   // Why the agents' code couldn't be loaded, in the words for this window: another build's file is Talpy Den updated
-  // as this core ran (the app's next start restarts it), anything else AGENTS_FAILED. (claude: for Claude Code's
+  // as this core ran (the app's next start restarts it; a VS Code window's own core, its reload), anything else
+  // AGENTS_FAILED. (claude: for Claude Code's
   // Install…, whose code is in that file too: its own words, never the other agents')
   private agentsFailed(err: unknown, claude = false): string {
     if ((err as { code?: unknown } | null)?.code !== OTHER_BUILD) return claude ? CLAUDE_INSTALL_FAILED : AGENTS_FAILED;
-    if (claude) return this.app ? "Talpy Den was updated. Quit and reopen it, then try again." : "Talpy Den was updated. Quit and reopen the Talpy Den app, then try again.";
-    return this.app ? AGENTS_UPDATED : AGENTS_UPDATED_VS_CODE;
+    if (claude) {
+      return this.app ? "Talpy Den was updated. Quit and reopen it, then try again."
+        : this.ownCore ? "Talpy Den was updated. Reload the window, then try again." : "Talpy Den was updated. Quit and reopen the Talpy Den app, then try again.";
+    }
+    return this.app ? AGENTS_UPDATED : this.ownCore ? AGENTS_UPDATED_WINDOW : AGENTS_UPDATED_VS_CODE;
   }
 
   private madeAgentChats(): AgentChats {

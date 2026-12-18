@@ -201,6 +201,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const actions = new Actions(host, terminals, editor, backend, dash, account);
   actions.agents = options.agents; // (made only when a sign-in, or a chat with an agent, asks for it)
   actions.agentsIfMade = options.agentsIfMade; // (New Chat… reads whether an agent wants a sign-in)
+  actions.ownCore = !!options.agentsOwn;
   held.push(actions);
   opener = actions;
   const accounts = new Accounts(host, backend, dash, terminals, account);
