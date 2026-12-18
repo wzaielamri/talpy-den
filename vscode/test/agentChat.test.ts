@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { ACP_CAPABILITIES, CLAUDE_CODE } from "../../core/src/agents";
 import { agentNameOf } from "../../core/src/shared/model";
 import { agentAnswerHint, agentAnswerSend, agentHint, agentIconSrc, agentStopOf, agentStopTitle, agentTag, answerHint, ASK_SETTLE_MS, askChoiceFor, askChoices, askEnter, boxAfterAnswer,
-         answersOf, answerText, chatAgentOf, keyTooSoon, optionPickers, optionValueText, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
+         answersOf, answerText, askChoiceTip, chatAgentOf, keyTooSoon, optionPickers, optionValueText, picksAnswered, picksSaid, replyAnswers, routeHint, type ChatConfigOption,
          type OptionPicks } from "../../core/src/shared/pane";
 import { answersFrom, ownAnswer, type PermissionAsk, type Question } from "../../core/src/shared/types";
 
@@ -68,6 +68,12 @@ test("an agent's pickers: its selects in model, mode, thought_level order, then 
   assert.deepEqual(p.selects.map((o) => o.id), ["model", "mode", "style"]);
   assert.deepEqual(p.toggles.map((o) => o.id), ["sandbox"]);
   assert.deepEqual(optionPickers(undefined), { selects: [], toggles: [] });
+  // an agent's choices' tooltips: its words; a reject one takes a note; an always-allow one says what it grants
+  assert.deepEqual([
+    askChoiceTip({ label: "Yes", kind: "allow_once", no: false }),
+    askChoiceTip({ label: "OK, proceed", kind: "allow_always", no: false }),
+    askChoiceTip({ label: "No", kind: "reject_once", no: true }),
+  ], ["Yes", "OK, proceed: from now on, without asking", "No, with a note"]);
   // (a value its choices don't name: shown as a choice's name is, its hidden characters as escapes, 60 characters at most)
   assert.equal(optionValueText("fast\u202e"), "fast\\u202e");
   assert.equal(optionValueText("v".repeat(100)), `${"v".repeat(59)}…`);

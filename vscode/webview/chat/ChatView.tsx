@@ -352,13 +352,13 @@ const TILE_WHAT: Record<string, string> = {
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
 const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
 const AGENT_KEY_WHAT: Record<string, string> = {
-  allow: "Its first allow-once choice, if it offers one (questions: Send answers)",
-  always: "Its first always-allow choice, if it offers one",
-  deny: "Its first reject-once choice, with a note, if it offers one (questions: Decline…)",
+  allow: "Its first Allow Once choice, if it offers one (questions: Send answers)",
+  always: "Its first Always Allow choice, if it offers one",
+  deny: "Its first Reject choice, with a note, if it offers one (questions: Decline…)",
 };
 const AGENT_ASK_KEYS: [string, string][] = [
-  ["Enter", "Its first allow-once choice, if it offers one (outside the reply box)"],
-  ["Esc", "Its first reject-once choice, if it offers one (outside the reply box)"],
+  ["Enter", "Its first Allow Once choice, if it offers one (outside the reply box)"],
+  ["Esc", "Its first Reject choice, if it offers one (outside the reply box)"],
 ];
 function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place: ViewPlace; agent?: { who: string; pictures: boolean } | null }) {
   const shows = (id: string) => !agent || !(AGENT_NO_KEYS.has(id) || (id === "paste" && !agent.pictures));

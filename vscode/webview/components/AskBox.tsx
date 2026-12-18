@@ -7,7 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askKeyOf, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
@@ -220,7 +220,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
         <div class="ask-buttons ask-choices">
           {choices.map((c) => (
             <button key={c.id || "deny"} type="button" class="btn secondary" disabled={off} data-option={c.id} onClick={() => (c.no ? noteFor(c) : pick(c))}
-              title={keyed ? tip(choiceTip(c), choiceKey(choices, c)) : undefined}>
+              title={keyed ? tip(askChoiceTip(c), choiceKey(choices, c)) : c.kind === "allow_always" ? askChoiceTip(c) : undefined}>
               <Icon name={c.no ? I.deny : c.kind === "allow_always" ? I.always : I.allow} tone={c.no ? T.deny : c.kind === "allow_always" ? T.always : T.allow} />
               {c.no ? `${c.label}…` : c.label}
             </button>
@@ -294,10 +294,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   );
 }
 
-// An agent's choice's tooltip, and the key that picks it (Alt+Y, Alt+A, Alt+N: the first of each kind's)
-function choiceTip(c: AskChoice): string {
-  return c.no ? `${c.label}, with a note` : c.label;
-}
+// The key that picks an agent's choice (Alt+Y, Alt+A, Alt+N: the first of each kind's)
 function choiceKey(choices: AskChoice[], c: AskChoice): string {
   const first = (kind: "allow" | "always" | "deny") => askChoiceFor(choices, kind) === c;
   return first("allow") ? "allow" : first("always") ? "always" : first("deny") ? "deny" : "";
