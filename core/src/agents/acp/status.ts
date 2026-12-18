@@ -155,8 +155,14 @@ export function nameOf(c: Pick<AcpChatView, "state" | "chatId">): string {
   return rowText(st.title) || youFirst(st) || rowText(basename(st.cwd)) || c.chatId.slice(0, 8);
 }
 
+/** The name a chat's record keeps (records.ts cuts it as a title): the agent's title, else your first message's first
+ * line, the name its row shows (nameOf, but for the folder's, which a row finds on its own); null with neither */
+export function keptName(st: Pick<State, "title" | "entries">): string | null {
+  return rowText(st.title) ? st.title : youFirst(st) || null;
+}
+
 // Your first message's first line (a chat's name till the agent gives it a title)
-function youFirst(st: State): string {
+function youFirst(st: Pick<State, "entries">): string {
   const you = st.entries.find((e) => e.kind === "you");
   return you?.kind === "you" ? firstLine(you.text) : "";
 }

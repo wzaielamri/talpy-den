@@ -23,7 +23,7 @@ import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { serverId } from "../src/agents/acp/servers";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
-import { acpGroups } from "../src/agents/acp/status";
+import { acpGroups, nameOf } from "../src/agents/acp/status";
 import { agentsBusyOf, stopAgentsOf } from "../src/agents/acp/atWork";
 import { shellQuote } from "../src/shared/model";
 import { type Notice, TransitionTracker } from "../src/transitions";
@@ -1347,6 +1347,34 @@ test("a chat's settings and mode go to the agent; closing it closes its session 
   assert.equal(h.chat(key), undefined);
   assert.deepEqual(h.chats(), []);
   assert.ok(recordOf(w.record).got.some((m) => m.method === "session/close" && m.params.sessionId === c.state.sessionId));
+});
+
+// A chat the agent gives no title is named by your first message: its record keeps that name, written as you send it,
+// so after a restart its line and its reopened chat show it, not its folder's name
+test("a chat's record keeps the name it shows: your first message's first line till the agent gives a title", async () => {
+  const w = scenario({ turns: [[{ say: "Done." }]] });
+  const { h, stateDir } = hostOf();
+  const key = await started(h, w, { text: "Update the changelog\nwith the fix" });
+  const sessionId = chatOf(h, key).state.sessionId;
+  const kept = () => JSON.parse(readFileSync(join(stateDir, RECORDS_FILE), "utf8")).map((r: { title: string | null }) => r.title);
+  assert.deepEqual(kept(), ["Update the changelog"], "written as it's sent, not only at a turn's end a minute later");
+  await until(() => stateOf(h, key) === "idle");
+
+  // (a restart: the record's name on its line and on the chat opened again, which has no history to name it)
+  const later = hostOf({ stateDir }).h;
+  const records = JSON.parse(readFileSync(join(stateDir, RECORDS_FILE), "utf8"));
+  const line = acpGroups([], records, new Map(), "", Date.now())[0].recent.find((r) => r.sessionId === chatIdOf(sessionId));
+  assert.equal(line?.name, "Update the changelog");
+  const again = scenario({ resume: true, turns: [[{ title: "Changelog fix" }, { say: "Again." }]] });
+  const r = await later.open(HERE, GEMINI, sessionId, root, launchOf(again));
+  assert.equal(r.ok, true, r.message);
+  assert.equal(nameOf(chatOf(later, r.key!)), "Update the changelog");
+
+  // (the agent's title, once it gives one, is the name kept)
+  await later.send(r.key!, "go on");
+  await until(() => stateOf(later, r.key!) === "idle" && chatOf(later, r.key!).state.title === "Changelog fix");
+  await later.close(r.key!);
+  assert.deepEqual(kept(), ["Changelog fix"]);
 });
 
 test("a chat's first message and settings with its start; nothing made or read before the first chat", async () => {

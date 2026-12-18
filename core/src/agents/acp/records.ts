@@ -1,7 +1,8 @@
 // The chats Talpy Den started with a coding agent: which agent on which machine, the agent's session id and Talpy
-// Den's chat id for it, its folder and title, when it started and was last used, and how its agent started (launch:
-// so it opens again as it started); never what was said in it. A chat is listed and opened again from here when its
-// agent can't list its own. One file in Talpy Den's state folder,
+// Den's chat id for it, its folder and name (title: the agent's title, else your first message's first line, as its
+// row shows it), when it started and was last used, and how its agent started (launch: so it opens again as it
+// started); nothing else of what was said in it. A chat is listed and opened again from here when its agent can't
+// list its own. One file in Talpy Den's state folder,
 // $XDG_STATE_HOME/talpy-den/agent-chats.json (recordsPath), 0600: a JSON array of these records, newest first, one a
 // line.
 
@@ -18,7 +19,7 @@ export const RECORDS_MAX = 2000; // newest lastAt kept in all
 // The file's largest: a larger one reads as none (and is replaced at the next write), and a write keeps the newest
 // records that fit (a record is a few hundred bytes, so RECORDS_MAX of them fit unless their texts are very long)
 export const RECORDS_FILE_MAX = 2 * 1024 * 1024;
-// A title is the agent's text: kept as given, cut to this many characters (UTF-16 units; never half of a character)
+// A title (a chat's name) is kept as given, cut to this many characters (UTF-16 units; never half of a character)
 export const TITLE_MAX = 200;
 // The longest machine, agent id, session id or folder a record holds (a path's longest): a longer one isn't a record
 const TEXT_MAX = 4096;

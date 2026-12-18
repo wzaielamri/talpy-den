@@ -33,9 +33,9 @@
 //   is kept for display (authState); its account's label never reaches the log. An ask of no chat is for the request
 //   its requestId names (else the process's sign-in, else its starts): any but a sign-in's link is declined, and that
 //   request's failure says the agent asked for something it couldn't show.
-// - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when a turn ends
-//   (at most once a minute a chat) and when it closes, never per update; what wasn't written yet, once more as the
-//   host ends.
+// - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when its name
+//   changes, when a turn ends (at most once a minute a chat) and when it closes, never per update; what wasn't written
+//   yet, once more as the host ends.
 // - Light: a core makes this only when a window first uses an agent (agents/agentHost.ts loads it then), and it
 //   makes, reads or starts nothing before the first chat (or list) of an agent; no timer runs but a process's idle
 //   end and a sign-in's time limit, while it runs. busy() looks only at the chats.
@@ -69,6 +69,7 @@ import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, t
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
 import type { ModelServer } from "./servers";
+import { keptName } from "./status";
 import { sessionFolderOk, startedInOpenVsCode } from "./vscodeCopilot";
 
 export const AGENT_IDLE_MS = 300000;
@@ -319,6 +320,7 @@ interface Chat {
   bothWrite?: true; // (you said to open it here although VS Code may have it open: not asked again)
   readonly startedAt: number;
   recordedAt: number;
+  recordedName?: string | null; // the name its record was written with (a new one is written at once)
   unrecorded: boolean; // changed since its record was written
   closed: boolean;
 }
@@ -1266,6 +1268,7 @@ export class AcpHost implements Disposable {
     chat.stopping = false;
     delete chat.unanswered; // (a turn of its own: at work, whatever the stopped one's late end)
     turnStarted(chat.state, text, this.now());
+    if (keptName(chat.state) !== chat.recordedName) this.record(chat, false); // (your first message names it)
     this.changed(chat);
     this.idleCheck(proc);
     const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data }))];
@@ -1352,18 +1355,20 @@ export class AcpHost implements Disposable {
   // Its record written now (force), else at most once in RECORD_EVERY_MS (else marked unrecorded)
   private record(chat: Chat, force: boolean): void {
     const now = this.now();
-    if (!force && now - chat.recordedAt < RECORD_EVERY_MS) {
+    const name = keptName(chat.state);
+    if (!force && name === chat.recordedName && now - chat.recordedAt < RECORD_EVERY_MS) {
       chat.unrecorded = true;
       return;
     }
     chat.recordedAt = now;
+    chat.recordedName = name;
     chat.unrecorded = false;
     // (how it started, so it opens again so: its launch with the chat's own overrides; a model server's chat, by its
     // agent's id alone)
     const launch = serverIdOf(chat.agent) ? undefined : { kind: chat.launch.kind, argv: chat.launch.argv, env: { ...chat.launch.env, ...chat.env } };
     this.records().put({
       machine: machineKey(chat.machine), agent: chat.agent, sessionId: chat.sessionId, chatId: chat.chatId, cwd: chat.state.cwd,
-      title: chat.state.title, startedAt: chat.startedAt, lastAt: chat.state.lastAt, ...(launch ? { launch } : {}),
+      title: name, startedAt: chat.startedAt, lastAt: chat.state.lastAt, ...(launch ? { launch } : {}),
     });
   }
 
@@ -1386,8 +1391,10 @@ export class AcpHost implements Disposable {
     // (one in the list starts as it did: its own launch, never the caller's, which is the agent's)
     const refused = this.refusal(machine, agent, was?.launch ?? launch, was?.env ?? env);
     if (refused) return Promise.resolve({ ok: false, message: refused, replayed: false });
-    const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env,
-      this.records().bySessionId(machineKey(machine), agent, sessionId)?.startedAt ?? this.now());
+    const recorded = was ? undefined : this.records().bySessionId(machineKey(machine), agent, sessionId);
+    const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env, recorded?.startedAt ?? this.now());
+    // (its name as its record keeps it, till the agent or its history says another: not its folder's meanwhile)
+    if (!was && recorded?.title) chat.state.title = recorded.title;
     chat.state.state = "starting";
     if (!was) this.chatList.set(key, chat);
     this.changed(chat);
