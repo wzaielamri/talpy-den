@@ -400,6 +400,50 @@ test("a chat another core removed doesn't come back with this one's next put", (
   assert.deepEqual(one.all().map((r) => r.sessionId), ["ses_y"]);
 });
 
+// A change this core couldn't write yet (its file unwritable): another core's record of that chat that's newer (its
+// last activity after the change was made) is kept, not the stale change
+test("a change not written yet doesn't override another core's newer record of that chat", (t) => {
+  const file = tempFile();
+  let now = 5000;
+  const one = new ChatRecords(file, { now: () => now });
+  one.put(rec("ses_1", 1000));
+  one.put(rec("ses_2", 1000));
+  const nodeFs = require("node:fs") as typeof fs;
+  const rename = t.mock.method(nodeFs, "renameSync", (() => { throw Object.assign(new Error("disk says no"), { code: "EROFS" }); }) as never);
+  one.put(rec("ses_1", 2000, { title: "stale" }));
+  one.remove("", GEMINI, "ses_2");
+  rename.mock.restore();
+  const two = new ChatRecords(file);
+  two.put(rec("ses_1", 3000, { title: "newer" }));
+  two.put(rec("ses_2", 6000, { title: "back at work" }));
+  now += 2000;
+  assert.deepEqual(one.all().map((r) => [r.sessionId, r.title]), [["ses_2", "back at work"], ["ses_1", "newer"]]);
+  one.put(rec("ses_3", 7000));
+  assert.deepEqual((onDisk(file) as ChatRecord[]).map((r) => [r.sessionId, r.title]), [["ses_3", "Chat ses_3"], ["ses_2", "back at work"], ["ses_1", "newer"]]);
+});
+
+// (the file unwritable for good: what waits for it keeps to what a write would keep)
+test("changes waiting for a file that can't be written keep to what the file would keep", (t) => {
+  const file = tempFile();
+  const records = new ChatRecords(file);
+  const nodeFs = require("node:fs") as typeof fs;
+  t.mock.method(nodeFs, "renameSync", (() => { throw Object.assign(new Error("disk says no"), { code: "EROFS" }); }) as never);
+  for (let i = 0; i < RECORDS_PER_AGENT + 50; i++) records.put(rec(`ses_${i}`, 1000 + i));
+  assert.equal((records as unknown as { pending: Map<string, unknown> }).pending.size, RECORDS_PER_AGENT);
+  assert.equal(records.all().length, RECORDS_PER_AGENT);
+});
+
+test("a file whose close fails is still read: nothing here throws", (t) => {
+  const file = tempFile();
+  write(file, JSON.stringify([rec("ses_1", 1000)]));
+  const nodeFs = require("node:fs") as typeof fs;
+  const close = t.mock.method(nodeFs, "closeSync", (() => { throw Object.assign(new Error("bad descriptor"), { code: "EBADF" }); }) as never);
+  let records!: ChatRecords;
+  assert.doesNotThrow(() => (records = new ChatRecords(file)));
+  close.mock.restore();
+  assert.deepEqual(records.all().map((r) => r.sessionId), ["ses_1"]);
+});
+
 test("a remove of a chat that isn't there writes nothing", (t) => {
   const file = tempFile();
   const records = new ChatRecords(file);

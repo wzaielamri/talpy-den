@@ -109,15 +109,24 @@ function kept(records: ChatRecord[]): ChatRecord[] {
   return out;
 }
 
-// Changes not in the file yet, by chat key (keyOf): the record put, or null for removed. Changes to different chats
+// Changes not in the file yet, by chat key (keyOf): the record put, or when it was removed. Changes to different chats
 // don't depend on each other's order, and a chat's last change is the one that counts, so one a chat is enough.
-type Pending = ReadonlyMap<string, ChatRecord | null>;
+type Removed = { removedAt: number };
+type Pending = ReadonlyMap<string, ChatRecord | Removed>;
 
+const isRemoved = (c: ChatRecord | Removed): c is Removed => "removedAt" in c;
+
+// records with the changes made: a record of the file's newer than a change to its chat (another core's, its chat at
+// work after this one put or removed it) kept over that change
 function applied(records: ChatRecord[], pending: Pending): ChatRecord[] {
   if (pending.size === 0) return records;
-  const put = [...pending.values()].filter((r): r is ChatRecord => r !== null);
-  // (put first: of two with one lastAt, the one put is newer)
-  return kept([...put, ...records.filter((r) => !pending.has(keyOfRecord(r)))]);
+  const put = [...pending.values()].filter((c): c is ChatRecord => !isRemoved(c));
+  const removed = (r: ChatRecord) => {
+    const c = pending.get(keyOfRecord(r));
+    return !!c && isRemoved(c) && r.lastAt <= c.removedAt;
+  };
+  // (put first: of two with one lastAt, the one put is newer; kept() keeps a chat's newest)
+  return kept([...put, ...records.filter((r) => !removed(r))]);
 }
 
 // A file's stamp: which file it is (device, inode), its size and its time of change, to its nanosecond. Each write is
@@ -166,7 +175,11 @@ function readRecords(file: string): FileRead {
   } catch (error) {
     return unreadable(error);
   } finally {
-    fs.closeSync(fd);
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // (what was read is what counts)
+    }
   }
   let parsed: unknown;
   try {
@@ -223,7 +236,7 @@ export interface RecordsOptions {
 export class ChatRecords {
   private base: ChatRecord[] = [];
   private stamp: string | null = null; // the file's when it was last read or written
-  private readonly pending = new Map<string, ChatRecord | null>();
+  private readonly pending = new Map<string, ChatRecord | Removed>();
   private records: ChatRecord[] = [];
   private bySession = new Map<string, ChatRecord>();
   private byChat = new Map<string, ChatRecord>();
@@ -252,7 +265,7 @@ export class ChatRecords {
   }
 
   remove(machine: string, agent: AcpAgentId, sessionId: string): void {
-    this.change(keyOf(machine, agent, sessionId), null);
+    this.change(keyOf(machine, agent, sessionId), { removedAt: this.now() });
   }
 
   bySessionId(machine: string, agent: AcpAgentId, sessionId: string): ChatRecord | undefined {
@@ -276,10 +289,23 @@ export class ChatRecords {
     return r?.launch && copyOf(r).launch;
   }
 
-  private change(key: string, record: ChatRecord | null): void {
-    this.pending.set(key, record);
+  private change(key: string, change: ChatRecord | Removed): void {
+    this.pending.delete(key); // (its newest last: the first ones go first below)
+    this.pending.set(key, change);
     this.write();
+    this.prune();
     this.hold();
+  }
+
+  // What waits for the file (it can't be written now) keeps to what a write would keep: the puts kept() keeps, the
+  // RECORDS_MAX newest removes
+  private prune(): void {
+    if (this.pending.size <= RECORDS_PER_AGENT) return;
+    const puts = new Set(kept([...this.pending.values()].filter((c): c is ChatRecord => !isRemoved(c))).map(keyOfRecord));
+    let removes = [...this.pending.values()].filter(isRemoved).length;
+    for (const [key, c] of this.pending) {
+      if (isRemoved(c) ? removes-- > RECORDS_MAX : !puts.has(key)) this.pending.delete(key);
+    }
   }
 
   private note(cause: string, message: string): void {
