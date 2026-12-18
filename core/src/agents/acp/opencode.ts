@@ -30,11 +30,13 @@ import { tempOf } from "../../app/stateFile";
 import type { Keyring } from "./keyring";
 import { HERE, type Machine } from "./machine";
 import { launch, type Launch } from "./registry";
-import { listModels, type FetchJson, type ModelServer } from "./servers";
+import { addressIsLocal, listModels, type FetchJson, type ModelServer } from "./servers";
 
 export const SERVER_AGENT_PREFIX = "acp:server-";
 // (the key's variable: this, then the start's tag in capitals)
 export const KEY_ENV_PREFIX = "TALPY_DEN_KEY_";
+// (a model server at an address on this computer, offered or started on an SSH host or in a container)
+export const LOCAL_ADDRESS = "Its address is on this computer.";
 export const CONFIG_ENV = "OPENCODE_CONFIG";
 export const OPENCODE_SCHEMA = "https://opencode.ai/config.json";
 // A project's own OpenCode config turned off: OpenCode 2.5.1 (packages/cli/src/server-process.ts) reads
@@ -170,6 +172,8 @@ export interface ServerRunDeps {
 export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps, servers?: readonly ModelServer[]): Promise<ServerRun> {
   const s = (servers ?? deps.servers()).find((x) => x.id === serverId);
   if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
+  // (its address there would be that machine's own: its key and the chat would go to whatever answers there)
+  if (m.kind !== "here" && addressIsLocal(s.url)) throw new ServerRunError(LOCAL_ADDRESS);
   let key: string | null;
   try {
     key = await deps.keyring().lookup(s.id);

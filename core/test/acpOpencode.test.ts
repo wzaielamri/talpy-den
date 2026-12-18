@@ -19,12 +19,12 @@ import type { Keyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
-  ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, SERVER_AGENT_PREFIX, versionIn,
+  ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
 import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
 import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
 import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
-import { listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
+import { addressIsLocal, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 import { fakeSsh } from "./support/fakeSsh";
 import { repoPath } from "./support/repo";
@@ -673,6 +673,28 @@ test("a server's chat with your own OpenCode on a host, what was kept of it forg
   assert.deepEqual(ownKept(lab, own.path), { version: "2.6.3", usable: true, why: "" });
   h.dispose();
   await until(() => !holding(KEY).environ.length);
+});
+
+// A server at an address on this computer (loopback): on an SSH host or in a container that address is the machine's
+// own, so it's no launch there: listed dimmed where OpenCode is found there, saying why; and a start there is refused
+// too, before its key is read
+test("a model server on this computer isn't ready on a host where OpenCode is found: dimmed, its address on this computer; its start there refused", async () => {
+  const url = "http://127.0.0.1:4000/v1";
+  const local: ModelServer = { id: serverId(url), name: "Proxy", url };
+  const opencode = [{ agentId: "opencode", bin: "opencode", path: "/usr/bin/opencode" }];
+  const search = searchOf(["acp:opencode"], ["", "lab", "box"], { "": opencode, lab: opencode, box: [] }, { servers: [local] });
+  await until(() => !search.busy);
+  const of = search.offers().filter((o) => o.id === serverAgentId(local.id)).map((o) => [o.machine, o.ready, !!o.launch, o.why, !!o.dimmed]);
+  assert.deepEqual(of, [["", true, true, "", false], ["lab", false, false, "Its address is on this computer.", true]]);
+  assert.equal(search.whyNotOn(serverAgentId(local.id), "lab"), "Proxy (OpenCode) can't start on lab: its address is on this computer.");
+  let asked = 0;
+  const deps = { servers: () => [local], keyring: () => ({ lookup: async () => (asked++, KEY) }) as unknown as Keyring, fetchJson: () => (async () => ({ ok: true, status: 200, json: { data: [{ id: "m" }] } })) as unknown as FetchJson };
+  await assert.rejects(serverRun(machineOf("lab"), local.id, join(root, "state-local"), deps), { name: "ServerRunError", message: "Its address is on this computer." });
+  assert.equal(asked, 0, "its key never read for it");
+  for (const there of ["http://localhost:1234/v1", "http://[::1]:8080/v1", "https://0.0.0.0:8443/v1", "https://models.localhost/v1", "https://[::ffff:127.0.0.1]/v1"]) {
+    assert.equal(addressIsLocal(there), true, there);
+  }
+  assert.equal(addressIsLocal("https://models.example.org/v1"), false);
 });
 
 test("New chat: your model servers offered wherever your own OpenCode is found, whatever a start found of its version (the next start checks it again); shown with Talpy Den's copy where that's what runs", async () => {

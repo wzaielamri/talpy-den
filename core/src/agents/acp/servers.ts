@@ -77,6 +77,19 @@ export function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
 }
 
+/** Whether a server's address names the machine it's asked from (a loopback address, a name under .localhost, the
+ * unspecified address, an IPv4 loopback written as IPv6): on an SSH host or in a container that's the machine there,
+ * not this computer, so its agent doesn't run there */
+export function addressIsLocal(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  return isLoopback(host) || host.endsWith(".localhost") || host === "0.0.0.0" || host === "[::]" || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+}
+
 /** A server's address as Talpy Den keeps it, or why it isn't one */
 export function checkUrl(url: string): { ok: true; url: string } | { ok: false; message: string } {
   let u: URL;

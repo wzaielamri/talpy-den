@@ -1327,6 +1327,32 @@ test("New chat with a model server: two windows sharing the agents' host, each s
     "It isn't in a folder coding agents are installed in. Start it only if it's OpenCode. Talpy Den doesn't ask again for this command."]);
 });
 
+// A model server at an address on this computer is that host's own address there: VS Code's where list shows it under
+// the host, why it can't start there, on a line that can't be picked
+test("VS Code's New Chat…: a model server on this computer is listed on a host with OpenCode, dimmed, why on a line of its own", async () => {
+  const tools = path.join(agentRoot, "local-server-tools");
+  fs.mkdirSync(tools, { recursive: true });
+  fs.writeFileSync(path.join(tools, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
+  const url = "http://127.0.0.1:4000/v1";
+  const vscode = setup({ groups: [withFolders()], hostGroups: [work("lab")], answering: ["lab"], which: { lab: { opencode: "/usr/bin/opencode" } } });
+  vscode.fake.values.set("agents", { "*": false, opencode: true });
+  vscode.fake.values.set("modelServers", [{ name: "Proxy", url }]);
+  agentsOf(vscode.actions);
+  vscode.actions.agentEnv = { PATH: tools, HOME: path.join(agentRoot, "empty-home") };
+  const asking = vscode.actions.newChat();
+  const agents = await pickList(vscode.fake, 0);
+  await until(() => !agents.busy && described(agents).some(([l]) => l === "Proxy (OpenCode)"));
+  agents.accept(labelled(agents, "Proxy (OpenCode)"));
+  const where = await pickList(vscode.fake, 1);
+  await until(() => !where.busy);
+  const lines = where.items.map((i) => [i.label, !!i.separator]);
+  assert.deepEqual(lines.slice(lines.findIndex(([l]) => l === "lab")), [["lab", true], ["Its address is on this computer.", false]]);
+  where.accept(labelled(where, "Its address is on this computer."));
+  assert.equal(where.shown, true, "it can't be picked");
+  where.hide();
+  await asking;
+});
+
 // An agent not installed starts all the same with your own command (this computer's), or through npx once you allowed
 // its launch and npx is found there: ready in New chat, started that way
 test("New chat: an agent with your own command, or with its npx launch allowed and npx found, is ready", async () => {

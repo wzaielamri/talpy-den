@@ -39,8 +39,8 @@
 - The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
   licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - Agents run on SSH hosts and in containers too.
-- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts. Their keys
-  come from your desktop keyring. A server's chat runs OpenCode with a project's own config and plugins turned off;
+- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts (one whose
+  address is on this computer, here only). Their keys come from your desktop keyring. A server's chat runs OpenCode with a project's own config and plugins turned off;
   OpenCode sends the key only to the server's address, and the commands the agent runs can see the key. Your own
   OpenCode runs these chats at version 2.5.1 or later, before 3.0; otherwise Talpy Den's copy does. Its version is
   checked again at the next start once it changes.

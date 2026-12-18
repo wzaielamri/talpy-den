@@ -277,9 +277,10 @@ export class AgentChats {
       if (task === undefined && mine().some((o) => o.ready))
         list.push({ label: "$(sparkle) Start with a Task…", description: "say what it should do: it starts right away", go: "task" });
       for (const o of mine()) {
-        if (!o.ready && !o.signIn && !o.looking && !o.setup) continue;
+        if (!o.ready && !o.signIn && !o.looking && !o.setup && !o.dimmed) continue;
         list.push({ label: o.machine ? hostLabel(o.machine) : "This computer", separator: true });
-        if (o.looking) list.push({ label: o.why });
+        // (checked still, or listed there though it can't start there: why, on a line that can't be picked)
+        if (o.looking || o.dimmed) list.push({ label: o.why });
         else if (o.signIn) list.push({ label: `$(sign-in) Sign In to ${name}…`, go: "signIn", offer: o });
         else if (o.setup) list.push(...this.setupItems(o));
         else list.push(...this.folderItems(o));

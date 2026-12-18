@@ -14,7 +14,7 @@
 - **A missing agent can be set up from New chat and Settings → Agents:** **Install…** opens a terminal on that machine with its maker's install command, run when you press Enter; or **Install Page**, **Run with npx** and **Check Again**. Claude Code too, when `claude` isn't found.
 - **Settings → Agents:** add, sign in to and manage coding agents on each machine.
 - **Settings → Agents:** add your own model servers (OpenAI-compatible, online or on this computer); their keys are kept in your desktop keyring.
-- **Your model servers run as coding agents through OpenCode,** here and on SSH hosts; Talpy Den offers to install OpenCode when it's missing.
+- **Your model servers run as coding agents through OpenCode,** here and on SSH hosts (one whose address is on this computer, here only); Talpy Den offers to install OpenCode when it's missing.
 - **A model server's chat runs OpenCode with a project's own config and plugins turned off.** OpenCode sends the server's key only to the server's address; the commands the agent runs can see the key.
 - **Your own OpenCode runs your model servers' chats at version 2.5.1 or later, before 3.0;** otherwise Talpy Den's copy does. Its version is checked again at the next start once it changes, and Settings → Agents says which one is used and why.
 - **Settings → Agents says how many of a server's models aren't offered** because their names contain `{` or `}`, which OpenCode reads as placeholders.

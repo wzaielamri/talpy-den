@@ -26,19 +26,21 @@ import { COPY_ID, findAgents, foundKept, launchOf, lookAgain, openCodeIn, openCo
 import { installCommandOf, installPageOf } from "./installs";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
 import { lookedText } from "./setup";
-import { gooseOllamaEnv, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
+import { gooseOllamaEnv, LOCAL_ADDRESS, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
 import { chosenAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
-import type { ModelServer } from "./servers";
+import { addressIsLocal, type ModelServer } from "./servers";
 
 // An agent on a machine as New Chat… offers it: ready to start there, or why not; signIn: it said it wants a sign-in
 // there (why: SIGN_IN_FIRST, Sign In… offered); looking: that machine hasn't answered yet; found: its own command there;
 // launch: how it starts there (where it can); command: that launch to show ("" none): the path of the command found,
-// else the line it runs
+// else the line it runs; dimmed: listed there though it can't start there (a model server at an address on this
+// computer, on a host or in a container where OpenCode is found), why says why
 export interface AgentOffer {
   id: string; // its choice: its agent's (agent), or its own (a model server's, Goose with a model)
   agent: AcpAgentId; name: string; icon: string | null; machine: string; ready: boolean; signIn: boolean; why: string; looking: boolean; found?: Found;
   launch?: Launch; command: string;
   setup?: OfferSetup;
+  dimmed?: true;
 }
 
 // An agent's ways in on a machine that answered without it: Install… (install "command": its maker's install command,
@@ -290,6 +292,7 @@ export class AgentSearch {
     const label = machine ? hostLabel(machine) : "this computer";
     const answer = this.answers.get(machine);
     return o.ready ? ""
+      : o.dimmed ? `${name} can't start ${where}: its address is on this computer.`
       : o.signIn ? `Sign in to ${name} ${where} first.`
       : answer === undefined ? `${name} can't start ${where} yet: ${label} hasn't answered.`
       : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
@@ -354,10 +357,18 @@ export class AgentSearch {
     this.known.forEach((k, i) => {
       for (const machine of this.machines) {
         if (this.order.some((o) => o.k === i && o.machine === machine)) continue;
-        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch || this.settable(k, machine)) this.order.push({ k: i, machine });
+        if ((pinned?.agent === k.agent && pinned.machine === machine) || this.launchOn(k, machine).launch || this.settable(k, machine) || this.away(k, machine)) {
+          this.order.push({ k: i, machine });
+        }
       }
     });
     if (!this.read) this.order.sort((a, b) => a.k - b.k || this.machines.indexOf(a.machine) - this.machines.indexOf(b.machine));
+  }
+
+  // (a model server at an address on this computer, where OpenCode is found on a host or in a container: listed
+  // there, dimmed, saying why it can't start there)
+  private away(k: Known, machine: string): boolean {
+    return !!k.server && !!machine && addressIsLocal(k.server.url) && !!openCodeIn(this.answers.get(machine) ?? []);
   }
 
   // (an agent of the registry's own, that machine answered: listed there with its ways in, where it isn't installed)
@@ -381,7 +392,9 @@ export class AgentSearch {
   private launchOn(k: Known, machine: string): { launch: Launch | null; found?: Found } {
     if (k.server) {
       // (OpenCode there: your own, else Talpy Den's copy; which one runs, by your own's version, a start decides:
-      // ownOpenCode.ts, which checks it again when its file changed or it didn't say a version)
+      // ownOpenCode.ts, which checks it again when its file changed or it didn't say a version. Never on a host or in a
+      // container for a server at an address on this computer: that address there is the machine's own)
+      if (machine && addressIsLocal(k.server.url)) return { launch: null };
       const at = openCodeIn(this.answers.get(machine) ?? []);
       if (!at) return { launch: null };
       const opencode = launch("own", [at.path, ...(ownCommand(k.a)?.args ?? ["acp"])], {});
@@ -406,7 +419,9 @@ export class AgentSearch {
     const { launch, found } = this.launchOn(k, machine);
     const signIn = !!launch && this.deps.signedOut(machineOf(machine), k.agent);
     const label = machine ? hostLabel(machine) : "this computer";
+    const away = this.away(k, machine);
     const why = launch ? (signIn ? SIGN_IN_FIRST : "")
+      : away ? LOCAL_ADDRESS
       : answer === undefined ? `Checking ${label}…`
       : answer === null ? `${machine ? label : "This computer"} didn't answer`
       : k.server ? `OpenCode isn't installed ${machine ? hostWhere(machine) : "on this computer"}`
@@ -415,7 +430,7 @@ export class AgentSearch {
     const command = !launch ? "" : k.server ? openCodeShown(answer ?? [], machineOf(machine)) : launch.kind === "own" ? launch.argv[0] : launch.shown;
     const setup = !launch && this.settable(k, machine) ? this.waysIn(k, machine) : undefined;
     return { id: k.id, agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,
-             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command, ...(setup ? { setup } : {}) };
+             ...(found ? { found } : {}), ...(launch ? { launch } : {}), command, ...(setup ? { setup } : {}), ...(away ? { dimmed: true as const } : {}) };
   }
 }
 
