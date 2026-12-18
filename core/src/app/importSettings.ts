@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { xdgDir } from "../settings";
 import { PLASMA_DEFAULTS, PLASMA_KEYS } from "./plasmaKeys";
-import { defaultFor, itemsTaken, problemWith, specOf } from "./schema";
+import { defaultFor, entriesTaken, itemsTaken, problemWith, specOf } from "./schema";
 import type { SettingsFile } from "./settingsFile";
 import type { StateFile } from "./stateFile";
 
@@ -189,14 +189,17 @@ export function importOnce(o: { settings: SettingsFile; state: StateFile; env: E
     // (a system row's value is the desktop's: never the file's to take)
     if (!spec || spec.system || (spec.clients && !spec.clients.includes("app"))) continue;
     const r = offer(key);
-    // (a list of objects comes over with the items the app takes (schema.ts itemsTaken), the others left out, said by
-    // count; with none taken, it's skipped as a value the app doesn't take is, never brought over as the default)
-    const taken = itemsTaken(spec, value);
-    const noneTaken = !!taken?.dropped && taken.items.length === 0;
-    if (taken?.dropped) {
-      log(`import: VS Code's ${key}: ${taken.dropped} item${taken.dropped === 1 ? "" : "s"} it doesn't take left out${noneTaken ? ", none left; skipped" : ""}`);
+    // (a list of objects, or an object of entries (agents, agentCommands), comes over with the items the app takes
+    // (schema.ts itemsTaken, entriesTaken), the others left out, said by count; with none taken, it's skipped as a value
+    // the app doesn't take is, never brought over as the default)
+    const items = itemsTaken(spec, value);
+    const entries = items ? null : entriesTaken(spec, value);
+    const dropped = items?.dropped ?? entries?.dropped ?? 0;
+    const noneTaken = dropped > 0 && (items ? items.items.length : entries ? Object.keys(entries.entries).length : 1) === 0;
+    if (dropped) {
+      log(`import: VS Code's ${key}: ${dropped} item${dropped === 1 ? "" : "s"} it doesn't take left out${noneTaken ? ", none left; skipped" : ""}`);
     }
-    const kept = taken ? taken.items : value;
+    const kept = items ? items.items : entries ? entries.entries : value;
     if (noneTaken || problemWith(spec, kept) !== null) {
       if (!noneTaken) log(`import: VS Code's ${key} isn't a value ${key} takes; skipped`);
       r.refused = r.refused || r.plasma === undefined;

@@ -196,6 +196,29 @@ test("VS Code's model servers with no item the app takes are skipped, not brough
   } finally { w.done(); }
 });
 
+test("VS Code's agents and agent commands come over entry by entry: the ones the app takes, the others left out by count", () => {
+  const w = world();
+  try {
+    w.vscode(JSON.stringify({ "talpyDen.agents": { cline: true, goose: false, kimi: "SECRET-YES", "*": true },
+                              "talpyDen.agentCommands": { gemini: ["/opt/gemini/bin/gemini", "--acp"], goose: "SECRET-COMMAND --acp" } }));
+    w.run();
+    const file = w.read(settingsPath(w.env));
+    assert.deepEqual([file.agents, file.agentCommands], [{ cline: true, goose: false }, { gemini: ["/opt/gemini/bin/gemini", "--acp"] }]);
+    const said = w.lines.join("\n");
+    assert.match(said, /agents: 2 items/);
+    assert.match(said, /agentCommands: 1 item/);
+    assert.doesNotMatch(said, /SECRET/);
+    // (none it takes: skipped, never the default written)
+    const v = world();
+    try {
+      v.vscode(JSON.stringify({ "talpyDen.agentCommands": { goose: "goose --acp" } }));
+      assert.equal(v.run().vscode, 0);
+      assert.equal(fs.existsSync(settingsPath(v.env)) && "agentCommands" in v.read(settingsPath(v.env)), false, "nothing written");
+      assert.match(v.lines.join("\n"), /agentCommands: 1 item it doesn't take left out, none left; skipped/);
+    } finally { v.done(); }
+  } finally { w.done(); }
+});
+
 test("no source: nothing, no error", () => {
   const w = world();
   try {
