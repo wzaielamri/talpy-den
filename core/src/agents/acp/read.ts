@@ -29,7 +29,7 @@ import { shortLine } from "../../shared/model";
 import { CLOSED_CHAT, linkShown, madeOf, type ContextLeft, type Conversation, type PaneItem, type ReviewAnswer, type ReviewFile } from "../../shared/pane";
 import type { PermissionAsk } from "../../shared/types";
 import { agentInfo } from "../info";
-import type { AcpChatState } from "./chat";
+import { shownOptions, type AcpChatState } from "./chat";
 import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
@@ -335,7 +335,7 @@ export class AcpRead implements ChatReader {
       agentIcon: this.deps.agentIcon,
       capabilities: v.offers?.image && !this.deps.capabilities.pictures ? Object.freeze({ ...this.deps.capabilities, pictures: true }) : this.deps.capabilities,
       mode: st.mode,
-      configOptions: st.config,
+      configOptions: shownOptions(st),
       closed,
       permissions: closed ? [] : v.asks.map(askShown),
       context: contextOf(st.usage),

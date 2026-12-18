@@ -24,6 +24,7 @@ import type { CommandOffer, Offers, SendHow, SendResult } from "../../shared/pan
 import { ACP_OPTION, type Answers, type AskShown, type ChatRef, type Decision } from "../../shared/types";
 import { agentInfo } from "../info";
 import type { AcpAsk, AcpAskOption, AcpChatView, AcpHost, OpenHow } from "./host";
+import { MODE_OPTION, shownOptions } from "./chat";
 import { machineKey } from "./machine";
 
 const GONE = "This chat isn't open any more.";
@@ -92,12 +93,14 @@ export class AcpDriver implements ChatDriver {
   async setOption(chat: ChatRef, id: string, value: string | boolean): Promise<{ ok: boolean; message: string }> {
     const v = this.viewOf(chat);
     if (!v) return { ok: false, message: GONE };
-    const config = v.state.config;
+    const config = shownOptions(v.state);
     const byKind = config.filter((o) => o.category === id);
     const o = config.find((x) => x.id === id) ?? (byKind.length === 1 ? byKind[0] : undefined);
     if (!o) return { ok: false, message: `${nameOf(chat)} has no such setting.` };
     const fits = o.type === "boolean" ? typeof value === "boolean" : typeof value === "string" && !!o.options?.some((c) => c.value === value);
     if (!fits) return { ok: false, message: `That isn't one of ${o.name}'s choices.` };
+    // (its session modes' list: session/set_mode)
+    if (o.id === MODE_OPTION && !v.state.config.some((x) => x.id === MODE_OPTION)) return this.host.setMode(v.key, value as string);
     return this.host.setConfig(v.key, o.id, value);
   }
 

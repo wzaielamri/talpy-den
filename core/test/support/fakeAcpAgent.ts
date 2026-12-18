@@ -68,6 +68,7 @@ export type FakeStep =
   | { elicit: { message: string; properties: Record<string, unknown>; required?: string[] } } // a form (elicitation/create); waits for the answer, recorded as {answered}
   | { openUrl: { message: string; url: string } } // a link to open (elicitation/create, url mode); waits for the answer, recorded as {answered}
   | { title: string }
+  | { mode: string } // the session's mode changed by the agent (current_mode_update)
   | { waitCancel: true }
   | { untilCancel: true } // waits for session/cancel, then goes on with the turn's steps
   | { untilFile: string } // waits till the test writes this file (a reply held back while the test does something first)
@@ -283,6 +284,7 @@ function updateOf(step: FakeStep): acp.SessionUpdate | null {
   if ("usage" in step) return { sessionUpdate: "usage_update", used: step.usage.used, size: step.usage.size };
   if ("commands" in step) return { sessionUpdate: "available_commands_update", availableCommands: step.commands };
   if ("title" in step) return { sessionUpdate: "session_info_update", title: step.title };
+  if ("mode" in step) return { sessionUpdate: "current_mode_update", currentModeId: step.mode };
   return null;
 }
 

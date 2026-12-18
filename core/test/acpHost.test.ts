@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { acpId } from "../src/agents";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "../src/agents/acp/consent";
-import { ID_CHARS, LINE_CHARS } from "../src/agents/acp/chat";
+import { ID_CHARS, LINE_CHARS, MODE_OPTION, shownOptions } from "../src/agents/acp/chat";
+import { AcpDriver } from "../src/agents/acp/driver";
 import { AcpHost, ASKS_MAX, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recordsLine, VS_CODE_QUESTION, type HostEvent, type SharedQuestion } from "../src/agents/acp/host";
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { secretToolKeyring } from "../src/agents/acp/keyring";
@@ -27,6 +28,7 @@ import { acpGroups, nameOf } from "../src/agents/acp/status";
 import { agentsBusyOf, stopAgentsOf } from "../src/agents/acp/atWork";
 import { shellQuote } from "../src/shared/model";
 import { type Notice, TransitionTracker } from "../src/transitions";
+import type { ChatRef } from "../src/shared/types";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
 const FAKE = join(__dirname, "fake-acp-agent.js");
@@ -1398,6 +1400,35 @@ test("a chat's record keeps the name it shows: your first message's first line t
   await until(() => stateOf(later, r.key!) === "idle" && chatOf(later, r.key!).state.title === "Changelog fix");
   await later.close(r.key!);
   assert.deepEqual(kept(), ["Changelog fix"]);
+});
+
+// An agent that offers session modes and no setting of the mode kind (Qwen Code's Plan, Default, Auto Edit, YOLO):
+// they're a Mode list on Talpy Chat's bar, beside its settings, picked through session/set_mode, and the list follows
+// the agent's own change of mode. One that has a mode setting in its config: that one alone
+test("an agent's session modes: a Mode list on the bar, set through session/set_mode, following the agent's change", async () => {
+  const model = { id: "model", name: "Model", category: "model", type: "select", currentValue: "fast", options: [{ value: "fast", name: "Fast" }, { value: "deep", name: "Deep" }] };
+  const modes = { currentModeId: "default", availableModes: [{ id: "plan", name: "Plan" }, { id: "default", name: "Default" }, { id: "yolo", name: "YO\u202eLO" }] };
+  const w = scenario({ configOptions: [model], modes, turns: [[{ mode: "plan" }, { say: "Planning." }]] });
+  const { h } = hostOf();
+  const key = await started(h, w);
+  const shown = () => shownOptions(chatOf(h, key).state).map((o) => [o.id, o.name, o.category, o.value, o.options?.map((c) => c.name)]);
+  assert.deepEqual(shown(), [["model", "Model", "model", "fast", ["Fast", "Deep"]], [MODE_OPTION, "Mode", "mode", "default", ["Plan", "Default", "YO\\u202eLO"]]]);
+  const c = chatOf(h, key);
+  const ref = { key, sessionId: c.chatId, chatId: c.chatId, profileDir: GEMINI, name: "it", cwd: root, kind: "chat", pid: null } as ChatRef;
+  const driver = new AcpDriver(h);
+  assert.deepEqual(await driver.setOption(ref, MODE_OPTION, "yolo"), { ok: true, message: "" });
+  assert.deepEqual(recordOf(w.record).got.find((m) => m.method === "session/set_mode")?.params, { sessionId: c.state.sessionId, modeId: "yolo" });
+  assert.equal(shown()[1][3], "yolo");
+  assert.deepEqual(await driver.setOption(ref, MODE_OPTION, "nope"), { ok: false, message: "That isn't one of Mode's choices." });
+  await h.send(key, "go");
+  await until(() => stateOf(h, key) === "idle");
+  assert.equal(shown()[1][3], "plan", "the agent's own change");
+
+  // (a mode setting among its config options: that one, the session modes not listed again)
+  const both = scenario({ configOptions: [model, { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "ask", options: [{ value: "ask", name: "Ask" }] }],
+                          modes, turns: [[]] });
+  const key2 = await started(h, both);
+  assert.deepEqual(shownOptions(chatOf(h, key2).state).map((o) => o.id), ["model", "mode"]);
 });
 
 test("a chat's first message and settings with its start; nothing made or read before the first chat", async () => {

@@ -301,6 +301,20 @@ export function configOptionsOf(list: unknown): ChatConfigOption[] {
   return out;
 }
 
+// The id of the mode picker made of an agent's session modes (modeOption): set through session/set_mode, not as one
+// of its config options
+export const MODE_OPTION = "session-mode";
+
+/** The chat's settings as its options bar shows them: its config options, and its session modes as one more list
+ * (MODE_OPTION, named Mode) when it offers them and no config option of the mode kind (the newer way to say the same:
+ * that one then), nor one of that id; its current mode one of them */
+export function shownOptions(s: Pick<AcpChatState, "config" | "modes" | "mode">): ChatConfigOption[] {
+  const mode = s.modes.length && s.modes.some((m) => m.id === s.mode) && !s.config.some((o) => o.category === "mode" || o.id === MODE_OPTION);
+  if (!mode) return s.config;
+  const options = s.modes.map((m) => ({ value: m.id, name: shownLine(m.name, NAME_CHARS) || shownLine(m.id, NAME_CHARS) }));
+  return [...s.config, { id: MODE_OPTION, name: "Mode", category: "mode", type: "select", value: s.mode!, options }];
+}
+
 function choiceChars(c: { value: string; name: string; description?: string }): number {
   return c.value.length + c.name.length + (c.description?.length ?? 0);
 }
