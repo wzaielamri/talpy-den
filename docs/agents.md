@@ -66,10 +66,12 @@ On this computer, an agent gets the environment of the Talpy Den core that start
   systemctl --user restart talpy-den-core.service
   ```
 
-  To keep it across logins, put the line `GEMINI_API_KEY=your-key` in a file of its own in `~/.config/environment.d/`. Make the file readable only by you before the key goes in (this makes the folder too), then add the line with your editor:
+  To keep it across logins, put the line `GEMINI_API_KEY=your-key` in a file of its own in `~/.config/environment.d/`. Make the file readable only by you before the key goes in (these keep what's in it already), then add the line with your editor:
 
   ```bash
-  install -Dm600 /dev/null ~/.config/environment.d/talpy-den.conf
+  mkdir -p ~/.config/environment.d
+  touch ~/.config/environment.d/talpy-den.conf
+  chmod 600 ~/.config/environment.d/talpy-den.conf
   ```
 
   Your user's systemd reads that folder when it starts, usually at your next login.
@@ -116,7 +118,7 @@ When you quit the app while a VS Code window stays connected to the core, the no
 
 ## On SSH hosts and in containers
 
-An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs with `SSH_AUTH_SOCK`, `DISPLAY` and `XAUTHORITY` unset. It still runs as you there: while any connection forwards your SSH agent (or your X display) to that host, a terminal there with `ForwardAgent yes` in your `~/.ssh/config`, say, a program of yours there, an agent included, can find it and use it. Don't forward your SSH agent to hosts where agents run.
+An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs with `SSH_AUTH_SOCK`, `DISPLAY` and `XAUTHORITY` unset. It still runs as you there: while any connection forwards your SSH agent or X display to that host (a terminal opened there with `ForwardAgent yes` in your `~/.ssh/config`, say), any program of yours there, an agent included, can find and use it. Don't forward your SSH agent to hosts where agents run.
 
 - **While it runs**, Talpy Den's helper there keeps a small record of it: `$XDG_RUNTIME_DIR/talpy-den/agents/<token>`, else `~/.cache/talpy-den/agents/<token>`, in folders only you can read. It holds the process ids and start times of the agent and of the helper that watches it, nothing else, and is removed when the agent ends.
 - **When the line ends** (the agent idle, Talpy Den's core ending, a closed connection), that watcher ends the agent there: SIGTERM, then SIGKILL 3 seconds later.
@@ -247,7 +249,7 @@ Last checked: —
 ## Your model servers as coding agents
 
 - **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page. **Edit…** changes a server's name, address or key; there, **Remove Key** deletes its key from the keyring after you confirm, and keeps the server. **Remove…** takes the server off the list and deletes its key, after you confirm.
-- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents, when you click **Refresh Models** or use any of that section's buttons, and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
+- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents; when you click **Refresh Models**, add, save or remove a server or its key, save the **Local servers** addresses, or answer **Delete Keys…** there; and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
 - **New chat** offers each server as *`<name>` (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. A server whose address is on this computer (`localhost`, `127.0.0.1`, `[::1]`) is offered on this computer only: on an SSH host or in a container that address is the machine's own, so New chat shows the server dimmed there, saying *Its address is on this computer.*, and never sends its key or a chat there. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
