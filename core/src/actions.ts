@@ -114,10 +114,10 @@ function claudeLooked(host?: string): string {
     "on the login shell's PATH and in VS Code's Claude Code extension.";
 }
 
-// Set up another agent… at the end of one of New Chat…'s picks: a plain separator, then the item, its label in that
-// list's own case, the agents' icon; mark: what tells it apart when it's picked
-function setUpOtherItems(other: SetUpOther, label: string, mark: { other: true } | { act: "other" }): (PickItem & { other?: true; act?: "other" })[] {
-  return [{ label: "", separator: true }, { label: `$(code) ${label}`, description: other.description, ...mark }];
+// Set Up Another Agent… at the end of one of New Chat…'s picks (in Title Case, as their other actions): a plain
+// separator, then the item, the agents' icon, told apart when it's picked by other
+function setUpOtherItems(other: SetUpOther): (PickItem & { other?: true })[] {
+  return [{ label: "", separator: true }, { label: "$(code) Set Up Another Agent…", description: other.description, other: true }];
 }
 
 // Whether two of Claude's accounts are one (its id on its machine)
@@ -1405,7 +1405,7 @@ export class Actions {
     if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
     const agent = plan || here !== undefined ? null : groupAgent(groupId);
     if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
-    // (other: Set up another agent…, the last item of Claude's first pick, set apart, where an agent is offered and none
+    // (other: Set Up Another Agent…, the last item of Claude's first pick, set apart, where an agent is offered and none
     // can start)
     let other: SetUpOther | undefined;
     if (groupId === undefined && !plan && task === undefined && !first && here === undefined) {
@@ -1419,7 +1419,7 @@ export class Actions {
       if (went === null) return;
       if (went !== "claude") other = went;
     }
-    const otherItem = () => (other ? setUpOtherItems(other, "Set up another agent…", { other: true as const }) : []);
+    const otherItem = () => (other ? setUpOtherItems(other) : []);
     const state = this.dash.state();
     const groups = claudeGroups(allGroups(state.status, state.hosts)); // (another agent's chats: not an account to start one on)
     let group = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
@@ -1484,16 +1484,15 @@ export class Actions {
   // New Chat…'s pick where Claude Code's claude isn't found on a machine (host: an SSH host or a container; none: this
   // computer) and there's no Claude Code panel here: its ways in, as the app's dialog has them: Install… (its maker's
   // installer, in a terminal there) or Check Again (that machine's check, as the dashboard runs it): found, then() goes
-  // on (Claude's steps again); still not, it says where it looked. other: Set Up Another Agent…, its last item (Title
-  // Case, as its other actions)
+  // on (Claude's steps again); still not, it says where it looked. other: Set Up Another Agent…, its last item
   private async claudeMissing(host: string | undefined, then: () => Promise<void>, other?: SetUpOther): Promise<void> {
     const text = `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`;
-    const pick = await this.host.pick<PickItem & { act?: "install" | "check" | "other" }>([
+    const pick = await this.host.pick<PickItem & { act?: "install" | "check"; other?: true }>([
       { label: "$(terminal) Install…", description: "Opens a terminal with its maker's install command, which runs when you press Enter.", act: "install" },
       { label: "$(refresh) Check Again", act: "check" },
-      ...(other ? setUpOtherItems(other, "Set Up Another Agent…", { act: "other" as const }) : []),
+      ...(other ? setUpOtherItems(other) : []),
     ], { title: text, placeHolder: "Install it, or check again once it's installed" });
-    if (pick?.act === "other") return other!.run();
+    if (pick?.other) return other!.run();
     if (pick?.act === "install") {
       const why = await this.agentInstall(CLAUDE_CODE.id, "Claude Code", host);
       return why ? this.fail(why) : undefined;
@@ -1595,7 +1594,7 @@ export class Actions {
       for (const f of trusted) items.push({ label: label(f), description: "no window: listed right away", start: "background", folder: f, ...check(f) });
       if (!host) items.push({ label: "$(folder-opened) Choose a Folder…", description: "one Claude trusts already", start: "background", choose: "dialog" });
       if (!trusted.length && host) items.push({ label: "$(info) No folder Claude trusts there yet", description: "start a chat in one in a terminal once" });
-      if (trusted.length || !host) items.push({ label: "$(clock) Later, at a time you pick…", description: "a day and a time, then the folder", start: "schedule" });
+      if (trusted.length || !host) items.push({ label: "$(clock) Later, at a Time You Pick…", description: "a day and a time, then the folder", start: "schedule" });
       // The account is at a usage limit: the task can wait until it resets
       const reset = limitReset(group, Date.now());
       if (reset && (trusted.length || !host)) {

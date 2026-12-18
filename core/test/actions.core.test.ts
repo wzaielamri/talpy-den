@@ -616,7 +616,7 @@ test("VS Code still says a host's plan or memory opens from a window connected t
     "That memory is on lab: open it from a VS Code window connected to lab.",
   ]);
   assert.deepEqual(helpers, [], "nothing handed on");
-  fake.answer.pick = (items) => items.find((i) => i.label.includes("Later, at a time")) ?? items[0];
+  fake.answer.pick = (items) => items.find((i) => i.label.includes("Later, at a Time")) ?? items[0];
   await actions.newChat("w", undefined, undefined, "Fix the flaky test");
   assert.equal(fake.recorded.inputs.at(-1)?.prompt,
     "The time it starts, e.g. 14:30. It starts in the background then (or as soon as VS Code or Talpy Den runs again).");
@@ -1975,7 +1975,7 @@ test("VS Code's New chat: claude not installed where the account is: Install… 
   assert.equal(vscode.terminals.runs.length, 1);
 });
 
-test("VS Code's New chat: an agent offered and none can start: Claude's first pick ends with Set up another agent…, set apart, which lists them with their ways in", async () => {
+test("VS Code's New chat: an agent offered and none can start: Claude's first pick ends with Set Up Another Agent…, set apart, which lists them with their ways in", async () => {
   const vscode = setup({ groups: [withFolders()] });
   vscode.fake.values.set("agents", { "*": false, gemini: true, goose: true });
   agentsOf(vscode.actions);
@@ -1985,8 +1985,8 @@ test("VS Code's New chat: an agent offered and none can start: Claude's first pi
   const agents = await pickList(vscode.fake, 0);
   const claudes = vscode.fake.recorded.picks[0].items;
   assert.deepEqual([claudes[0].label, claudes.at(-2), claudes.at(-1)?.label, claudes.at(-1)?.description],
-                   ["$(sparkle) Start with a Task…", { label: "", separator: true }, "$(code) Set up another agent…", "Gemini CLI and goose"],
-                   "Claude's own items as they were, then the one item, apart, in their case");
+                   ["$(sparkle) Start with a Task…", { label: "", separator: true }, "$(code) Set Up Another Agent…", "Gemini CLI and goose"],
+                   "Claude's own items as they were, then the one item, apart, in their Title Case");
   assert.deepEqual(described(agents), [["Gemini CLI", ""], ["goose", ""]]);
   agents.accept(labelled(agents, "Gemini CLI"));
   const where = await pickList(vscode.fake, 1);
@@ -2004,7 +2004,7 @@ test("VS Code's New chat: an agent offered and none can start: Claude's first pi
   assert.deepEqual(bare.fake.recorded.picks[0].items.map((i) => i.label), ["$(terminal) Install…", "$(refresh) Check Again", "", "$(code) Set Up Another Agent…"]);
 });
 
-test("VS Code's New chat: no Set up another agent… where an agent can start (the Agent step has them) or none is offered", async () => {
+test("VS Code's New chat: no Set Up Another Agent… where an agent can start (the Agent step has them) or none is offered", async () => {
   const one = setup({ groups: [withFolders()] });
   one.fake.values.set("agents", { "*": false, gemini: true, goose: true });
   agentsOf(one.actions);

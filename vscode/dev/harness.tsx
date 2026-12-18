@@ -307,7 +307,7 @@ if (params.get("dialog") === "1")
           { label: "In Talpy Chat", separator: true },
           { label: "$(folder-opened) ~/projects/webapp", description: "the newest chat's folder", detail: "Talpy Chat, in the background" },
           { label: "$(folder) ~/projects/api" },
-          { label: "$(sparkle) Start with a task…", description: "say what Claude should do: it starts right away, also in the background" },
+          { label: "$(sparkle) Start with a Task…", description: "say what Claude should do: it starts right away, also in the background" },
           { label: "In a terminal", separator: true },
           { label: "$(terminal) ~/projects/webapp", description: "in Konsole" },
           { label: "$(info) No folder Claude trusts there yet", description: "start a chat in one in a terminal once" },
@@ -321,7 +321,7 @@ if (params.get("dialog") === "1")
   }, 300);
 
 // ?dialog=setup: VS Code's New Chat… where an agent is offered and none can start (core agents/newChat.ts first), as
-// the dialog layer draws a pick list: Claude's first pick, Set up another agent… last, apart (&step=2: the agents it lists;
+// the dialog layer draws a pick list: Claude's first pick, Set Up Another Agent… last, apart (&step=2: the agents it lists;
 // &step=3: one's ways in on this computer). The words are the core's, as its tests pin them; it stays open when the
 // window loses the focus, for pictures of a window that isn't shown
 if (params.get("dialog") === "setup")
@@ -331,18 +331,18 @@ if (params.get("dialog") === "setup")
       : step === "3" ? [
         { label: "This computer", separator: true },
         { label: "Gemini CLI isn't installed on this computer." },
-        { label: "$(terminal) Install…", description: "opens a terminal with its maker's install command: it runs when you press Enter" },
+        { label: "$(terminal) Install…", description: "Opens a terminal with its maker's install command, which runs when you press Enter." },
         { label: "$(play) Run with npx", description: runNote("Gemini CLI", "0.73.0", "npx") },
         { label: "$(refresh) Check Again" },
       ] : [
-        { label: "$(sparkle) Start with a task…", description: "say what Claude should do: it starts right away, also in the background" },
+        { label: "$(sparkle) Start with a Task…", description: "say what Claude should do: it starts right away, also in the background" },
         { label: "In Talpy Chat", separator: true },
         { label: "$(folder) ~/projects/webapp", description: "your first message there starts it, in the background" },
-        { label: "$(folder-opened) Choose folder…" },
+        { label: "$(folder-opened) Choose a Folder…" },
         { label: "In a terminal", separator: true },
         { label: "$(folder) ~/projects/webapp" },
         { label: "", separator: true },
-        { label: "$(code) Set up another agent…", description: "Gemini CLI, Codex and 2 more" },
+        { label: "$(code) Set Up Another Agent…", description: "Gemini CLI, Codex and 2 more" },
       ];
     const placeHolder = step === "2" ? "Set up which agent?" : step === "3" ? "New chat with Gemini CLI in…" : "New chat on work · Max in…";
     // (the ways in open on Install…, the line saying why passed over, as the core sets its list's cursor)

@@ -19,9 +19,9 @@
   started in VS Code asks first while VS Code is open, since both would write to it.
 - Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
 - A missing agent can be set up from New Chat…: the Agent step lists it under Not installed when an agent can start or
-  there's no Claude account; otherwise Claude's first list ends with Set up another agent…. Install… opens a terminal
-  on that machine with its maker's install command, run when you press Enter; or Install Page, Run with npx and Check
-  Again. Claude Code too, when `claude` isn't found.
+  there's no Claude account; otherwise Claude's first list ends with Set Up Another Agent…, which lists it. Install…
+  opens a terminal on that machine with its maker's install command, run when you press Enter; or Install Page, Run
+  with npx and Check Again. Claude Code too, when `claude` isn't found.
 - Settings for other coding agents: `talpyDen.agents` (which agents New chat offers: the featured ones unless set to
   `false`, any other set to `true`), `talpyDen.agentCommands` (your own command for one) and `talpyDen.localModels`
   (where the model servers on this computer answer).
@@ -52,8 +52,8 @@
 
 - Talpy Chat's Show more and Show less point where they go: ⌄ to show more of a long text, a question's options or a
   plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
-- New Chat… words Claude's choices as the agents' and the app's: Start with a Task…, Home (~), Choose a Folder… and
-  Type a Folder….
+- New Chat… words Claude's choices as the agents' and the app's: its actions in Title Case (**Start with a Task…**,
+  **Later, at a Time You Pick…**, **Choose a Folder…**, **Type a Folder…**) and the home folder as **Home (~)**.
 
 ### Fixed
 
