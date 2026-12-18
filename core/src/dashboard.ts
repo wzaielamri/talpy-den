@@ -68,8 +68,8 @@ export function keeperName(session: string, pid: number, client: ClientKind = "v
   return session ? `${client}:${session}` : `${client}:${pid}`;
 }
 
-// The agents' rows' code (agents/acp/rows.ts), loaded as first used: a require() of the agents' own file, read only when
-// it's called, as the agents' other code is (agents/agentHost.ts)
+// The agents' rows' code (agents/acp/rows.ts), loaded as first used: a require() of the agents' own file, read only
+// when it's called, as the agents' other code is (agents/agentHost.ts)
 function agentsRows(): typeof import("./agents/acp/rows") {
   return require("./agents/acp/rows") as typeof import("./agents/acp/rows");
 }

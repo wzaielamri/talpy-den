@@ -79,9 +79,9 @@ export interface ClaudeWays {
 
 // The other agents' code (acp/offers.ts), loaded as New Chat… first looks for them
 let offers: typeof import("./acp/offers") | undefined;
-// VS Code's New Chat… where an agent is offered and none can start: one last item in Claude's first pick (Set Up Another
-// Agent…, in Title Case as that list's other actions), which lists those agents with their ways in (run); description: a
-// few of them by name
+// VS Code's New Chat… where an agent is offered and none can start: one last item in Claude's first pick (Set Up
+// Another Agent…, in Title Case as that list's other actions), which lists those agents with their ways in (run);
+// description: a few of them by name
 export interface SetUpOther { description: string; run(): Promise<void> }
 // Claude with no account, where claude isn't installed on this computer: its row's words, and its ways in (pick)
 export interface ClaudeMissing { text: string; pick(): Promise<void> }

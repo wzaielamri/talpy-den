@@ -457,8 +457,8 @@ function cantRun(file: string, searchPath: string): string | null {
   }
 }
 
-// Whether file is there: an absolute path, or a bare name on searchPath, as spawn finds it (never a file of that name in
-// the core's own working folder)
+// Whether file is there: an absolute path, or a bare name on searchPath, as spawn finds it (never a file of that
+// name in the core's own working folder)
 function isThere(file: string, searchPath: string): boolean {
   return isAbsolute(file) ? existsSync(file) : !file.includes("/") && onPath(file, searchPath) !== undefined;
 }
