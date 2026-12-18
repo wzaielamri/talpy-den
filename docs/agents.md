@@ -8,7 +8,7 @@ This works in the app and in VS Code. The Plasma widget and the GNOME extension 
 
 Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Install OpenCode](#install-opencode)).
 
-**An agent that isn't installed** still shows in the app's New chat under *Not installed*. In VS Code, New Chat…'s Agent step lists it under *Not installed*; that step comes when an agent can start or when there's no Claude account. Otherwise Claude's first list ends with **Set up another agent…** (**Set Up Another Agent…** beside Claude Code's own **Install…**), which lists them. Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter alone there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
+**An agent that isn't installed** still shows in the app's New chat under *Not installed*. In VS Code, New Chat…'s Agent step lists it under *Not installed*; that step comes when an agent can start or when there's no Claude account. Otherwise Claude's first list ends with **Set up another agent…**, which lists them (where `claude` isn't installed, that pick's **Set Up Another Agent…**, after **Install…** and **Check Again**). Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter alone there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
 
@@ -62,12 +62,19 @@ On this computer, an agent gets the environment of the Talpy Den core that start
   ```bash
   read -rs GEMINI_API_KEY && export GEMINI_API_KEY    # type the key, then Enter: it isn't shown
   systemctl --user import-environment GEMINI_API_KEY
+  unset GEMINI_API_KEY                                 # (your shell no longer needs it)
   systemctl --user restart talpy-den-core.service
   ```
 
-  To keep it across logins, put the line `GEMINI_API_KEY=your-key` in a file of its own in `~/.config/environment.d/` (for example `talpy-den.conf`, readable only by you: `chmod 600`). Your user's systemd reads that folder when it starts, usually at your next login.
+  To keep it across logins, put the line `GEMINI_API_KEY=your-key` in a file of its own in `~/.config/environment.d/`. Make the file readable only by you before the key goes in (this makes the folder too), then add the line with your editor:
 
-  Either way, every service your systemd user manager starts afterwards gets the variable, not only Talpy Den's core (`systemctl --user show-environment` lists it).
+  ```bash
+  install -Dm600 /dev/null ~/.config/environment.d/talpy-den.conf
+  ```
+
+  Your user's systemd reads that folder when it starts, usually at your next login.
+
+  Either way, every service your systemd user manager starts afterwards gets the variable, not only Talpy Den's core (`systemctl --user show-environment` lists it), and apps you start from your desktop session may get it too.
 
   Restarting the core ends the agent chats it runs; reopen them from Recent chats afterwards. Quitting and starting the app again doesn't restart the core.
 - **The app with its core service off** runs the core, and its agents, in its own process, with the app's environment: quit the app, then start it from a shell where the variable is set (starting it while it runs only brings up the one that's running).
@@ -75,7 +82,7 @@ On this computer, an agent gets the environment of the Talpy Den core that start
 
 The core service runs with umask 0077, but an agent it starts on this computer doesn't: it gets your systemd user manager's umask (usually 0022), so the files it writes in your projects get the permissions your other programs give theirs. Under the app's or a VS Code window's own core, it gets theirs.
 
-On an SSH host or in a container, an agent gets the environment that ssh (or the container's `exec`) gives a command there, with the PATH your `~/.profile` sets there. A variable an agent names in its sign-in is read from `~/.profile` there too (`export NAME=…`), up to 16 of them, and passed to that agent alone. Other variables, such as `GEMINI_API_KEY` for Gemini CLI, come only from the environment ssh gives a command there.
+On an SSH host or in a container, an agent gets the environment that ssh (or the container's `exec`) gives a command there, with the PATH your `~/.profile` sets there. A variable an agent names in its sign-in is read from `~/.profile` there too (`export NAME=…`), up to 16 of them, and passed to that agent alone. Keep a key there only in a `~/.profile` that only you can read (`chmod 600 ~/.profile`). Other variables, such as `GEMINI_API_KEY` for Gemini CLI, come only from the environment ssh gives a command there.
 
 ## Chats with an agent
 
@@ -85,7 +92,7 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 **Reopening a chat** asks the agent to load it, which replays its history in Talpy Chat. An agent that can't load chats but can resume them continues the chat without replaying it, and says its earlier messages are in the agent's own history. One that can do neither says *This agent can't reopen chats.*
 
-**Stop** ends the agent's current turn; the chat stays and takes your next message. A permission prompt open at that moment is cancelled.
+**Stop** ends the agent's current turn; the chat stays and takes your next message. A permission prompt open at that moment is cancelled. An agent that hasn't ended its turn 20 seconds after Stop is taken as stopped (*Gemini CLI didn't answer the Stop.*), and what it sends for that turn afterwards is ignored.
 
 **A message you send while the agent works** waits for its turn to end. When the turn is stopped or fails, or the agent ends, a waiting message goes back into the reply box, as you wrote it: it never goes to the agent unasked. An agent that ends mid-turn says so in the chat (*The agent ended.*, *The agent crashed.* or *The connection to lab was lost.*), and nothing starts again until you send.
 
@@ -95,8 +102,8 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 - **One process per agent and machine** (and per model server, or other variables it starts with), shared by its chats there. It runs in your home folder. A chat tells the agent its own folder.
 - **When it ends:** 5 minutes after its last chat went idle, unless a Talpy Chat window shows one of its chats.
-- **Its own process group:** an agent on this computer runs in a process group of its own. Stop, Quit and the end of Talpy Den's core signal the whole group, so a program the agent started in that group (such as one npx or uvx runs) ends with it. A program that leaves the group isn't reached this way. An agent on a host or in a container ends when its line's input ends, and what it started there ends as that agent ends it.
-- **Starting:** an agent has 20 seconds to answer, or 2 minutes when it starts through npx or uvx, which may download it first. Text it prints before its first ACP message (an npx notice, a banner) is skipped, up to 200 lines or 256 KB; past that, or with only such text by the time limit, Talpy Den says *This command doesn't speak ACP.* Any other agent that hasn't answered by then gets *The agent didn't answer in time.*
+- **Its own process group:** an agent on this computer runs in a process group of its own. When the agent ends (idle, or Talpy Den's core ending), the whole group is signalled, so a program the agent started in that group (such as one npx or uvx runs) ends with it. A program that leaves the group isn't reached this way. An agent on a host or in a container ends when its line's input ends, and what it started there ends as that agent ends it.
+- **Starting:** an agent has 20 seconds to answer, or 2 minutes when it starts through npx or uvx, which may download it first. A chat's start or reopen then waits 90 seconds (2 minutes through npx or uvx) for the agent to answer it; otherwise New chat or the chat says *Gemini CLI didn't answer.* Text it prints before its first ACP message (an npx notice, a banner) is skipped, up to 200 lines or 256 KB; past that, or with only such text by the time limit, Talpy Den says *This command doesn't speak ACP.* Any other agent that hasn't answered by then gets *The agent didn't answer in time.*
 - **What's logged:** the agent's id, the machine, that it started and how it ended (*ended*, *crashed*, *not ACP*, *timeout*, *lost*, *connection broke*), and counts. Never its error output, a prompt, a reply or an account name.
 
 ### Quitting the app
@@ -109,10 +116,10 @@ When you quit the app while a VS Code window stays connected to the core, the no
 
 ## On SSH hosts and in containers
 
-An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs without your SSH agent or X display.
+An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs with `SSH_AUTH_SOCK`, `DISPLAY` and `XAUTHORITY` unset. It still runs as you there: while any connection forwards your SSH agent (or your X display) to that host, a terminal there with `ForwardAgent yes` in your `~/.ssh/config`, say, a program of yours there, an agent included, can find it and use it. Don't forward your SSH agent to hosts where agents run.
 
 - **While it runs**, Talpy Den's helper there keeps a small record of it: `$XDG_RUNTIME_DIR/talpy-den/agents/<token>`, else `~/.cache/talpy-den/agents/<token>`, in folders only you can read. It holds the process ids and start times of the agent and of the helper that watches it, nothing else, and is removed when the agent ends.
-- **When the line ends** (Stop, Quit, the agent idle, a closed connection), that watcher ends the agent there: SIGTERM, then SIGKILL 3 seconds later.
+- **When the line ends** (the agent idle, Talpy Den's core ending, a closed connection), that watcher ends the agent there: SIGTERM, then SIGKILL 3 seconds later.
 - **A connection that's lost without a word** (a laptop that sleeps, a network that goes) can leave the agent running there until the host notices. Talpy Den remembers such lines, and the next chat it starts there, or New chat's search there, ends them first. Talpy Den's ssh connections send keepalives, so this computer notices a dead connection within about a minute.
 
 On your own hosts, have the SSH server notice a dead connection too, so it ends the agent sooner. In `/etc/ssh/sshd_config`, or a file in `/etc/ssh/sshd_config.d/`:
@@ -239,8 +246,8 @@ Last checked: —
 
 ## Your model servers as coding agents
 
-- **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page.
-- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents, when you click **Refresh Models** or change anything in that section, and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
+- **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page. **Edit…** changes a server's name, address or key; there, **Remove Key** deletes its key from the keyring after you confirm, and keeps the server. **Remove…** takes the server off the list and deletes its key, after you confirm.
+- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents, when you click **Refresh Models** or use any of that section's buttons, and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
 - **New chat** offers each server as *`<name>` (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. A server whose address is on this computer (`localhost`, `127.0.0.1`, `[::1]`) is offered on this computer only: on an SSH host or in a container that address is the machine's own, so New chat shows the server dimmed there, saying *Its address is on this computer.*, and never sends its key or a chat there. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
@@ -271,7 +278,7 @@ The settings file looks like this:
 ```
 
 - `enabled_providers` keeps OpenCode to your server alone, and `small_model` has it title chats with the server's model too, so a chat never falls back to another provider (and another key) of your global OpenCode config.
-- Your global OpenCode config (`~/.config/opencode`) still applies to these chats, whether your own OpenCode or Talpy Den's copy runs them. If it has its own `enabled_providers` list, OpenCode keeps to that list over this file's, so a list without `talpy-<id>` stops your server's chats. Add `talpy-<id>` to it, or remove the list. `<id>` is the sha256 of the server's address with no trailing `/` (for example `printf %s https://example.org/v1 | sha256sum`).
+- Your global OpenCode config (`~/.config/opencode`) still applies to these chats, whether your own OpenCode or Talpy Den's copy runs them. If it has its own `enabled_providers` list, OpenCode keeps to that list over this file's, so a list without `talpy-<id>` stops your server's chats. Add `talpy-<id>` to it (the list's other providers then stay on in these chats too), or remove the list (these chats then keep to your server alone). `<id>` is the sha256 of the server's address as Settings → Agents shows it: with `/v1` where you gave no path, without a trailing `/` or `/models`, and its host in lowercase (for example `printf %s https://example.org/v1 | sha256sum`).
 - OpenCode fills in `{env:…}` and `{file:…}` anywhere in this file before it reads it, and has no way to escape them. So every `{` and `}` Talpy Den writes in a name, an address or a model is written as JSON's `\u007b` and `\u007d`, which OpenCode reads back as `{` and `}` and never fills in. The only one it fills in is the key's variable.
 - A model whose name contains `{` or `}` isn't offered at all, since OpenCode could read it as a placeholder for a file or a variable. Settings → Agents says how many of a server's models that leaves out.
 
