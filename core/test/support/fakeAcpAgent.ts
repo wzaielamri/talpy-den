@@ -12,7 +12,7 @@ export interface FakeScenario {
   banner?: string[]; // lines printed on stdout before any JSON
   noJson?: boolean; // never answers (prints banner only)
   exitCode?: number; // with noJson: exits with it right after the banner (an installer stub; unset: it stays); a crash step's (unset: 1)
-  record?: string; // a file it appends JSON lines to: {pid, cwd} as it starts, then {got} for each message it reads, as it came (no defaults filled in)
+  record?: string; // a file it appends JSON lines to: {pid, cwd, umask (octal)} as it starts, then {got} for each message it reads, as it came (no defaults filled in)
   recordEnv?: string[] | "all"; // these variables of its environment recorded as it starts ({pid, cwd, env: {name: value or null}}); "all": every one
   ignoreTerm?: boolean; // SIGTERM doesn't end it, nor its input's end: only SIGKILL does
   initDelayMs?: number;
@@ -87,7 +87,8 @@ function main(): void {
     if (scenario.record) appendFileSync(scenario.record, JSON.stringify(what) + "\n");
   };
   const env = scenario.recordEnv === "all" ? { ...process.env } : scenario.recordEnv && Object.fromEntries(scenario.recordEnv.map((k) => [k, process.env[k] ?? null]));
-  record({ pid: process.pid, cwd: process.cwd(), ...(env ? { env } : {}) });
+  const umask = /^Umask:\s*([0-7]+)$/m.exec(readFileSync("/proc/self/status", "utf8"))?.[1];
+  record({ pid: process.pid, cwd: process.cwd(), umask, ...(env ? { env } : {}) });
   if (scenario.ignoreTerm) {
     process.on("SIGTERM", () => undefined);
     setInterval(() => undefined, 60000);

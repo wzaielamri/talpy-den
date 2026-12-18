@@ -55,7 +55,7 @@ When an agent refuses to start a chat until you sign in, New chat says so (*Sign
 
 Some agents read a key from their environment, whether or not their sign-in names it: Gemini CLI's *Gemini API key* reads `GEMINI_API_KEY`, Codex's *API Key* reads `CODEX_API_KEY` or `OPENAI_API_KEY`, and Qwen Code reads `OPENAI_API_KEY`. Talpy Den never keeps such a key in its settings: set it in the environment the agent starts in. The examples below use `GEMINI_API_KEY`; use the name your agent reads.
 
-On this computer, an agent gets the environment of the Talpy Den core that starts it, without Talpy Den's, VS Code's and Electron's own variables. Which environment that is depends on where the core runs:
+On this computer, an agent gets the environment of the Talpy Den core that starts it, without Talpy Den's, VS Code's and Electron's own variables. It starts under your session's umask, so the files it writes get the same permissions as in a terminal (the core service itself runs with umask 0077). Which environment that is depends on where the core runs:
 
 - **Talpy Den's core service** (the app's core, or the one `./install.sh --core` installs for VS Code) is a systemd user service, so its agents get your systemd user environment, not your shell's: a variable set only in `~/.bashrc` doesn't reach them. To add a variable for this login session, without the key on a command line or in your shell's history:
 

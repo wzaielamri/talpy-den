@@ -16,6 +16,7 @@ import { allEnded } from "../src/platform/linux/leftAtExit";
 import {
   AcpProcess,
   AcpStartError,
+  agentUmask,
   KILL_AFTER_MS,
   LineFilter,
   NOISE_BYTES,
@@ -144,6 +145,27 @@ test("an agent starts and is initialized, sent exactly the client's capabilities
   assert.deepEqual(updates[0].update.sessionUpdate === "agent_message_chunk" && updates[0].update.content, { type: "text", text: "Hello from the agent" });
   assert.deepEqual(asks.map((a) => [a.sessionId, a.toolCall.toolCallId, a.options.map((o) => o.optionId)]), [[sessionId, "t1", ["allow", "reject"]]]);
   assert.deepEqual(log, ["fake on this computer: started"]);
+});
+
+// Under the core service's UMask=0077, an agent here starts under your user manager's umask (the service's parent's),
+// as in a terminal, the core's own kept; under a window's own core, the core's
+test("an agent here starts under your session's umask, never the core service's 0077", async () => {
+  const umaskOf = (pid: string | number) => parseInt(/^Umask:\s*([0-7]+)$/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1], 8);
+  const parent = umaskOf(process.ppid);
+  // (the service's: the user manager's, else 022; a window's core, under your session's: its own)
+  for (const [core, agent] of [[0o077, parent === 0o077 ? 0o022 : parent], [0o002, 0o002]]) {
+    const was = process.umask(core);
+    try {
+      agentUmask(true);
+      const w = scenario({ turns: [[]] });
+      await start(spec(w), handlers(), deps([]));
+      assert.equal(parseInt(JSON.parse(readFileSync(w.record, "utf8").split("\n")[0]).umask, 8), agent, core.toString(8));
+      assert.equal(umaskOf("self"), core, "the core's own kept");
+    } finally {
+      process.umask(was);
+      agentUmask(true);
+    }
+  }
 });
 
 test("text on stdout before its first message (npx's notices, a banner) is skipped, up to NOISE_LINES lines", async () => {
