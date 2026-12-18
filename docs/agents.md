@@ -35,6 +35,7 @@ The settings file looks like this:
 ```
 
 - `enabled_providers` keeps OpenCode to your server alone, and `small_model` has it title chats with the server's model too, so a chat never falls back to another provider (and another key) of your global OpenCode config.
+- Your global OpenCode config (`~/.config/opencode`) still applies to these chats, whether your own OpenCode or Talpy Den's copy runs them. If it has its own `enabled_providers` list, OpenCode keeps to that list over this file's, so a list without `talpy-<id>` stops your server's chats. Add `talpy-<id>` to it, or remove the list. `<id>` is the sha256 of the server's address with no trailing `/` (for example `printf %s https://example.org/v1 | sha256sum`).
 - OpenCode fills in `{env:…}` and `{file:…}` anywhere in this file before it reads it, and has no way to escape them. So every `{` and `}` Talpy Den writes in a name, an address or a model is written as JSON's `\u007b` and `\u007d`, which OpenCode reads back as `{` and `}` and never fills in. The only one it fills in is the key's variable.
 - A model whose name contains `{` or `}` isn't offered at all, since OpenCode could read it as a placeholder for a file or a variable. Settings → Agents says how many of a server's models that leaves out.
 
