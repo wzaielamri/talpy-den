@@ -5,7 +5,7 @@ import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { addNote, applyUpdate, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { DIFF_CUT, moreChanges, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
+import { DIFF_CUT, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
 const NAME = "Gemini CLI";
@@ -359,19 +359,39 @@ test("a first line too long to keep is cut, its line break kept: no false missin
   }
 });
 
-test("past most of a step's budget, a long change whose differing part is small is still kept", () => {
+test("past most of a step's budget, a change whose differing part is small is still kept, a long one or not", () => {
   const side = (c: string) => `${c}\n`.repeat(MAX_TEXT / 2 - 200); // (two of these use all but 1600 chars of the step's budget)
   const lines = Array.from({ length: 20000 }, (_, i) => `${i}`); // (over MAX_TEXT)
   const changed = lines.map((l, i) => (i === 12345 ? "changed" : l));
+  const short = Array.from({ length: 1000 }, (_, i) => `m${i}`); // (within MAX_TEXT, over what's left)
   const s = chat(edit(
     "e",
     "completed",
     { path: "/home/u/proj/f0.txt", oldText: side("a"), newText: side("b") },
     { path: "/home/u/proj/f1.txt", oldText: side("a"), newText: side("b") },
+    { path: "/home/u/proj/short.txt", oldText: short.join("\n") + "\n", newText: short.map((l) => (l === "m500" ? "M500" : l)).join("\n") + "\n" },
     { path: "/home/u/proj/big.txt", oldText: lines.join("\n") + "\n", newText: changed.join("\n") + "\n" },
     { path: "/home/u/proj/late.txt", oldText: lines.join("\n"), newText: "" },
   ));
   const review = reviewOf(s);
-  assert.deepEqual(review[2], { path: "/home/u/proj/big.txt", diff: ["@@ -12343,7 +12343,7 @@", " 12342", " 12343", " 12344", "-12345", "+changed", " 12346", " 12347", " 12348"] });
-  assert.deepEqual(review[3], { path: "/home/u/proj/late.txt", diff: [DIFF_CUT] }); // (the budget is used up: path only)
+  assert.deepEqual(review[2], { path: "/home/u/proj/short.txt", diff: ["@@ -498,7 +498,7 @@", " m497", " m498", " m499", "-m500", "+M500", " m501", " m502", " m503"] });
+  assert.deepEqual(review[3], { path: "/home/u/proj/big.txt", diff: ["@@ -12343,7 +12343,7 @@", " 12342", " 12343", " 12344", "-12345", "+changed", " 12346", " 12347", " 12348"] });
+  // (what differs, all of it, is more than the budget has left: its path only)
+  assert.deepEqual(review[4], { path: "/home/u/proj/late.txt", diff: [DIFF_CUT] });
+});
+
+// A change too long to compare whose sides end differently (one drops the file's last newline): said, as a unified
+// diff says it, never two last lines that read the same
+test("a long change that drops or adds the file's last newline says so", () => {
+  const ls = Array.from({ length: 600 }, (_, i) => `l${i}`);
+  const dropped = chat(edit("d", "completed", { path: "d.txt", oldText: ls.join("\n") + "\nend\n", newText: ls.map((l) => l.toUpperCase()).join("\n") + "\nend" }));
+  const was = diffOf(dropped, "d")!;
+  assert.deepEqual([was.slice(was.indexOf("-end"), was.indexOf("-end") + 2), was.slice(-2)], [["-end", "+L0"], ["+end", NO_NEWLINE]]);
+  const added = chat(edit("a", "completed", { path: "a.txt", oldText: ls.join("\n") + "\nend", newText: ls.map((l) => l.toUpperCase()).join("\n") + "\nend\n" }));
+  const now = diffOf(added, "a")!;
+  assert.deepEqual([now.slice(now.indexOf("-end"), now.indexOf("-end") + 3), now.slice(-1)], [["-end", NO_NEWLINE, "+L0"], ["+end"]]);
+  // (more lines than a side is compared at: the same)
+  const many = Array.from({ length: 6000 }, (_, i) => `x${i}`);
+  const longer = chat(edit("l", "completed", { path: "l.txt", oldText: many.join("\n") + "\n", newText: many.map((l) => `${l}!`).join("\n") }));
+  assert.deepEqual(diffOf(longer, "l")!.slice(-2), ["+x5999!", NO_NEWLINE]);
 });

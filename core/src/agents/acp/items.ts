@@ -207,7 +207,7 @@ function hunkLines(path: string, was: string, now: string, from: number): string
   if (was === now) return [];
   if (longer(was, DIFF_SIDE_LINES) || longer(now, DIFF_SIDE_LINES)) {
     const a = linesOf(was), b = linesOf(now);
-    return [hunkHead(1 + from, a.length, 1 + from, b.length), ...a.map((l) => `-${l}`), ...b.map((l) => `+${l}`)];
+    return [hunkHead(1 + from, a.length, 1 + from, b.length), ...a.map((l) => `-${l}`), ...unended(was, now), ...b.map((l) => `+${l}`), ...unended(now, was)];
   }
   const patch = structuredPatch(path, path, was, now, "", "", { context: CONTEXT, maxEditLength: DIFF_EDITS });
   if (!patch) return replaced(was, now, from);
@@ -227,9 +227,17 @@ function replaced(was: string, now: string, from: number): string[] {
     hunkHead(at, a.length, at, b.length),
     ...a.slice(0, part.before).map((l) => ` ${l}`),
     ...a.slice(part.before, a.length - part.after).map((l) => `-${l}`),
+    ...(part.after ? [] : unended(was, now)),
     ...b.slice(part.before, b.length - part.after).map((l) => `+${l}`),
+    ...(part.after ? [] : unended(now, was)),
     ...a.slice(a.length - part.after).map((l) => ` ${l}`),
   ];
+}
+
+// After a side's last line, where the two sides end differently: whether that side has no newline at its end (a
+// last line taken out or put in as it is, but for that, would read the same on both sides)
+function unended(side: string, other: string): string[] {
+  return side && !side.endsWith("\n") && other.endsWith("\n") ? [NO_NEWLINE] : [];
 }
 
 // "@@ -1,2 +1,2 @@"; an empty side starts at the line before (0 for an empty file), as unified diffs have it

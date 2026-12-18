@@ -423,13 +423,14 @@ function step(s: AcpChatState, u: acp.ToolCall | acp.ToolCallUpdate, now: number
   }
 }
 
-// A change as kept: whole while both its sides fit in MAX_TEXT; else the lines that differ with CONTEXT lines around
-// them (from), cut at whole lines if they still don't fit (cut). Over what's left of the step's budget (left), only
-// its path (cut): the budget is checked before anything is copied, and a budget used up skips the comparing too.
+// A change as kept: whole while both its sides fit in MAX_TEXT and in what's left of the step's budget (left); else
+// the lines that differ with CONTEXT lines around them (from), cut at whole lines if they still don't fit (cut). Those
+// over what's left too: only its path (cut). The budget is checked before anything is copied, and a budget used up
+// skips the comparing too.
 function keptDiff(path: string, oldText: string | null, newText: string, left: number): AcpDiff {
   const pathOnly: AcpDiff = { path, oldText: "", newText: "", cut: true };
-  if ((oldText?.length ?? 0) <= MAX_TEXT && newText.length <= MAX_TEXT)
-    return (oldText?.length ?? 0) + newText.length <= left ? { path, oldText, newText } : pathOnly;
+  const whole = (oldText?.length ?? 0) <= MAX_TEXT && newText.length <= MAX_TEXT;
+  if (whole && (oldText?.length ?? 0) + newText.length <= left) return { path, oldText, newText };
   if (left <= 0) return pathOnly;
   const part = differing(oldText ?? "", newText);
   const [a, b, wasCut] = cutSides(part.a, part.b, part.after);
