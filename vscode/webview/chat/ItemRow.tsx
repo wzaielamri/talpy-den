@@ -257,7 +257,7 @@ function FoldMore({ id, fold, whole, onToggle }: { id: string; fold: Fold; whole
   return (
     <button type="button" class="pane-fold-more" data-fold={id} aria-expanded={whole} onClick={onToggle}
       title={`${whole ? "Fold it again" : "Show all of it"} (${keyText("fold", shell, MAC)}: unfold or fold every long one)`}>
-      <Icon name={I.folded} class={whole ? "open" : ""} />
+      <Icon name={whole ? I.peekOpen : I.peekClosed} class={whole ? "up" : "down"} />
       {whole ? "Show less" : `Show more · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
     </button>
   );
@@ -362,7 +362,7 @@ function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; op
         )}
         {(a.questions ? a.questions.some((q) => q.options.length) : !!a.plan) ? (
           <button type="button" class="pane-asked-toggle" aria-expanded={open} onClick={onToggle}>
-            <Icon name={I.folded} class={open ? "open" : ""} />
+            <Icon name={open ? I.peekOpen : I.peekClosed} class={open ? "up" : "down"} />
             {a.questions ? (open ? "Hide the options" : "Show the options") : open ? "Hide the plan" : "Show the plan"}
           </button>
         ) : null}

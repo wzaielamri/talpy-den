@@ -1106,8 +1106,15 @@ describe("a working chat's new step", () => {
     await diffed();
     // a fold toggled on one message draws that message alone
     const more = page.locator('.pane-list > [data-key="f1"] .pane-fold-more');
+    // (its arrow points where it goes, ⌄ for Show more and ⌃ for Show less, and doesn't turn: a button that says what it does)
+    const arrow = () => more.locator(".icon").evaluate((e) => {
+      const m = new DOMMatrix(getComputedStyle(e).transform);
+      return { angle: Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI), turns: getComputedStyle(e).transitionDuration !== "0s" };
+    });
+    assert.deepEqual(await arrow(), { angle: 90, turns: false }, "Show more: ⌄");
     await more.click();
     assert.ok(await until(async () => (await more.getAttribute("aria-expanded")) === "true", 3000), "unfolded");
+    assert.deepEqual(await arrow(), { angle: -90, turns: false }, "Show less: ⌃");
     await awhile(150);
     assert.deepEqual(await diffed(), ["f1"]);
     // find's marks (CSS's highlights) and a selection across the rows 3 to 5

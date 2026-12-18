@@ -52,6 +52,11 @@
   an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost
   (`ClientAliveInterval`).
 
+### Changed
+
+- Talpy Chat's Show more and Show less point where they go: ⌄ to show more of a long text, a question's options or a
+  plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
+
 ### Fixed
 
 - The Recap opens a chat it shows with no account, on this computer's own account; it didn't open before.

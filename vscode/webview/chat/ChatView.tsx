@@ -418,7 +418,7 @@ function ShellLines({ shells, steps }: { shells: BackgroundShell[]; steps: boole
             {steps && s.command ? <pre class="pane-shell-full">{open ? s.command.replace(/\s+$/, "") : fold?.shown}</pre> : null}
             {fold ? (
               <button type="button" class="pane-fold-more pane-shell-fold" aria-expanded={open} onClick={() => setWhole({ ...whole, [s.id]: !open })}>
-                <Icon name={I.folded} class={open ? "open" : ""} />
+                <Icon name={open ? I.peekOpen : I.peekClosed} class={open ? "up" : "down"} />
                 {open ? "Show less" : `Show more · ${fold.more === 1 ? "1 more line" : `${fold.more} more lines`}`}
               </button>
             ) : null}

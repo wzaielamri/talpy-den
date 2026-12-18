@@ -5114,7 +5114,8 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
 }
 
 /* A long text folded (find.mjs foldOf): "Show more · 17 more lines" under it, "Show less" once it
-   shows all; as the question card's Show the options */
+   shows all; as the question card's Show the options and Show the plan. A button that says what it
+   does: its arrow points where it goes (⌄ more, ⌃ less), never turns as a fold's beside a name does */
 .pane-fold-more,
 .pane-asked-toggle {
   display: inline-flex;
@@ -5142,13 +5143,21 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
 .pane-side-fold .icon {
   width: 1em;
   height: 1em;
+}
+
+.pane-side-fold .icon {
   transition: transform 120ms;
 }
 
-.pane-fold-more .icon.open,
-.pane-asked-toggle .icon.open,
+.pane-fold-more .icon.down,
+.pane-asked-toggle .icon.down,
 .pane-side-fold .icon.open {
   transform: rotate(90deg);
+}
+
+.pane-fold-more .icon.up,
+.pane-asked-toggle .icon.up {
+  transform: rotate(-90deg);
 }
 
 .pane-asked-mark .icon {

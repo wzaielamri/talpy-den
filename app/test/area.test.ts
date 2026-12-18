@@ -2959,7 +2959,15 @@ describe("the frame and the card, on a page of their own", () => {
     });
     const toggle = tileEl().locator(".pane-asked-toggle");
     await toggle.waitFor({ timeout: 10000 });
+    // (Show the plan's arrow points down, Hide the plan's up: a button that says what it does)
+    const arrow = () => toggle.locator(".icon").evaluate((e) => {
+      const m = new DOMMatrix(getComputedStyle(e).transform);
+      return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
+    });
+    assert.deepEqual([await toggle.innerText(), await arrow()], ["Show the plan", 90]);
     await toggle.click();
+    assert.ok(await until(async () => (await toggle.innerText()) === "Hide the plan", 5000));
+    assert.equal(await arrow(), -90);
     const table = tileEl().locator(".pane-asked-plan .md-table");
     await table.waitFor({ timeout: 5000 });
     const [plan, ground] = await table.evaluate((e) => [getComputedStyle(e.closest(".pane-asked-plan")!).backgroundColor, getComputedStyle(e).backgroundColor]);
