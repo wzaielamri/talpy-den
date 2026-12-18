@@ -296,10 +296,12 @@ export class AgentChats {
       void this.setUp(search, i.offer, i.go);
       return true;
     };
+    // (the cursor moved, as machines answer, off a not-installed machine's why and its Checking…, onto a row that does
+    // something; on a line you arrowed to, such as the command one, it stays)
     const pick = await this.livePick(search, {
       title: task ? `“${task.length > 60 ? task.slice(0, 59) + "…" : task}” with ${name}` : undefined,
       placeHolder: task ? "Start it in…" : `New chat with ${name} in…`,
-    }, items, same, over, (i) => !!i.go && !inPlace(i), { leave: (i) => !i.go, aim: (i) => !!i.go }); // (on a row that does something)
+    }, items, same, over, (i) => !!i.go && !inPlace(i), { leave: (i) => !i.go && !!i.offer, aim: (i) => !!i.go });
     if (pick === "over") return this.whyNot(search, agent);
     const o = pick?.offer;
     if (pick?.go === "task") {
