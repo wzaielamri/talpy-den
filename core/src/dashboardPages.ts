@@ -32,7 +32,8 @@ export { queueContinueOf, queueGoOn } from "./chatActs";
 // (a chat id a page sends, never "-" first, as the helpers take one (talpy_den.py valid_id); agents/acp/ids.ts has a
 // copy, which its chatIdOf's ids match: a test keeps the two equal)
 export const CHAT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$/;
-const PROFILE_DIR = /^[A-Za-z0-9._-]{1,100}$/;
+// (an account's folder's name: never "." or "..", nor "-" first, which a helper would read as an option)
+const PROFILE_DIR = /^(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/;
 // (another coding agent's, as its rows name it: agents/acp/ids.ts profileDirOf, its agent's id; never a folder)
 export const ACP_PROFILE_DIR = /^acp:[A-Za-z0-9._-]{1,80}$/;
 // (a Claude chat's id as a kept tile has it)
@@ -748,9 +749,11 @@ export class DashboardPages implements Disposable {
         break;
       case "openWeekChat":
         // (a Claude chat's: an account's profile this computer's status names, whatever its folder's name, else one in an
-        // account's form; another agent's as its id goes)
+        // account's form, else none (a lane of no account the Recap knows: this computer's own, as chatProfileOf has
+        // it); another agent's as its id goes)
         if (typeof m.chatId === "string" && CHAT_ID.test(m.chatId) && typeof m.profileDir === "string"
-            && (claudeProfiles(this.dash.state(), "").has(m.profileDir) || PROFILE_DIR.test(m.profileDir) || ACP_PROFILE_DIR.test(m.profileDir)))
+            && (m.profileDir === "" || claudeProfiles(this.dash.state(), "").has(m.profileDir) || PROFILE_DIR.test(m.profileDir)
+                || ACP_PROFILE_DIR.test(m.profileDir)))
           void this.actions.openWeekChat(m.chatId, m.profileDir, text(m.name) ?? m.chatId.slice(0, 8),
                                          typeof m.cwd === "string" && m.cwd.startsWith("/") ? m.cwd : "");
         break;

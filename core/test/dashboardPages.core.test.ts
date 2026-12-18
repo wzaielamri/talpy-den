@@ -721,15 +721,17 @@ test("a coding agent's profile: the Recap's open and a kept tile take it, exactl
 });
 
 // The Recap's open of a Claude chat: an account's profile the status names, whatever its folder's name ("Claude Work",
-// a hand-named one); an unknown one only in an account's form, as before (the page's string never reaches the helpers)
+// a hand-named one); an unknown one only in an account's form, as before (an unknown one outside an account's form never
+// reaches the helpers, nor "." or "..", nor one an option's "-" starts); none (a lane the Recap knows no account of):
+// this computer's own
 test("the Recap's open: an account's profile the status names, whatever its name; an unknown one only in an account's form", () => {
   const demo = demoState(NOW);
   const g = demo.status!.groups[0];
   const state = { ...demo, status: { ...demo.status!, groups: [{ ...g, profileKeys: [...g.profileKeys, "Claude Work"] }, ...demo.status!.groups.slice(1)] } };
   const { calls, receive } = setup(state, demoProjects(NOW), [], {}, { demoOnly: (() => false) as never });
-  for (const profileDir of ["Claude Work", g.chatProfile, ".claude-other", "Other Work", "a/b", ""])
+  for (const profileDir of ["Claude Work", g.chatProfile, ".claude-other", "Other Work", "a/b", "", ".", "..", "--profile", "-x"])
     receive({ type: "openWeekChat", chatId: "c1", profileDir, name: "Fix it", cwd: "/w/app" });
-  assert.deepEqual(calls.filter((c) => c.name === "openWeekChat").map((c) => c.args[1]), ["Claude Work", g.chatProfile, ".claude-other"]);
+  assert.deepEqual(calls.filter((c) => c.name === "openWeekChat").map((c) => c.args[1]), ["Claude Work", g.chatProfile, ".claude-other", ""]);
 });
 
 // The app's settings page's rows the core fills in (settingRows.ts): a page's settingRow reaches them in the app's
