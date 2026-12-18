@@ -269,6 +269,25 @@ test("a command that isn't there, or can't be run: crashed, saying so", async ()
   }
 });
 
+// (with no setpriv to run it: the system's own error, a file that's there but whose interpreter isn't)
+test("a command whose interpreter isn't there: crashed, saying so", async () => {
+  const script = join(root, "no-interpreter-agent");
+  writeFileSync(script, "#!/nonexistent/talpy-den-interpreter\n", { mode: 0o755 });
+  const log: string[] = [];
+  const e = await startError({ machine: HERE, agentId: "fake", argv: [script, "--acp"], env: { PATH: "/nonexistent" } }, deps(log));
+  assert.equal(e.why, "crashed");
+  assert.equal(e.message, `The command ${script} can't be run: its interpreter wasn't found.`);
+});
+
+// (a host's line still being asked for as the start is canceled: ended, as a cancel is, not a lost connection)
+test("a start canceled while its host's line is asked for: ended", async () => {
+  const stop = new AbortController();
+  const e = await startError({ machine: machineOf("lab"), agentId: "fake", argv: ["some-agent", "--acp"], env: {} },
+    deps([], undefined, async () => (stop.abort(), Promise.reject(new Error("ssh: interrupted"))), stop.signal));
+  assert.equal(e.why, "ended");
+  assert.equal(e.message, "The agent's start was canceled.");
+});
+
 test("a start canceled (its signal aborted): ended, and the process is gone", async () => {
   const w = scenario({ initDelayMs: 20000, turns: [[]] });
   const log: string[] = [];
@@ -637,7 +656,9 @@ test("the filter: a line that may be the first message is held only up to NOISE_
 
 test("the filter: what it said leaves out terminal escapes (a link's, a colour's)", async () => {
   const { f } = await filtered(["\u001b]8;;https://example.com/install\u0007\u001b[1mInstall it\u001b[0m\u001b]8;;\u001b\\ first\n"]);
-  assert.equal(f.said, "Install it first");
+  assert.equal(f.said, "Install it first");  // (one never ended: what it would set, left out, to the next escape or the line's end)
+  assert.equal((await filtered(["\u001b]0;secret title\u001b[1mInstall it\n"])).f.said, "Install it");
+  assert.equal((await filtered(["Install it\u001b]8;;https://example.com/x\n"])).f.said, "Install it");
 });
 
 // (a direction override would show "Install gpj.exe" as "Install exe.jpg": what reorders, hides or blanks out text, out)

@@ -139,8 +139,8 @@ const KEY_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const CONFIG_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const NOT_FOR_STDIN: readonly string[] = ["SSH_AUTH_SOCK", "DISPLAY", "XAUTHORITY"]; // (remote.py's AGENT_UNSET)
 
-/** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command
- * named by its path with its folder first on PATH). Here: argv itself, in this process's env (sessionEnv) with the
+/** The argv that runs `argv` with env's overrides on m, stdin/stdout piped, no tty, as commandLine says (a command in
+ * a Node version manager's folder: that folder first on PATH, registry.ts nodeDir). Here: argv itself, in this process's env (sessionEnv) with the
  * overrides and secretEnv, its PATH followed by agentDirs (as remote.py's --agent-line has it on a host: an npx under
  * nvm is found). On a host or in a container the overrides go into the command there (`env K=V …`, remote.py's
  * --agent-line runs it on the PATH an agent is found on there, with profileVars from the login there), which is in

@@ -118,6 +118,7 @@ const START_FAILED: Record<ExitWhy, string> = {
 };
 const CANCELED = "The agent's start was canceled.";
 const notFound = (file: string) => `The command ${file} wasn't found.`;
+const noInterpreter = (file: string) => `The command ${file} can't be run: its interpreter wasn't found.`;
 const notExecutable = (file: string) => `The command ${file} can't be run (not executable).`;
 // (the version only when it's a small number: never an agent's own text)
 const otherVersion = (v: unknown) =>
@@ -177,6 +178,7 @@ export class AcpProcess implements Disposable {
     try {
       line = await runLine(spec.machine, spec.argv, spec.env, deps, { profileVars: spec.profileVars, secretEnv: spec.secretEnv, ended, ...(spec.config ? { config: spec.config } : {}) });
     } catch (error) {
+      if (deps.signal?.aborted) throw failed("ended", CANCELED); // (canceled as its line was asked for: not lost)
       throw failed("lost", error instanceof Error ? error.message : String(error));
     }
     if (deps.signal?.aborted) throw failed("ended", CANCELED);
@@ -228,7 +230,8 @@ export class AcpProcess implements Disposable {
     // couldn't be sent
     child.on("error", (error: NodeJS.ErrnoException) => {
       if (child.pid !== undefined) return;
-      if (error.code === "ENOENT") this.spawnError = notFound(line.file);
+      // (a file that's there: the interpreter its first line names, or an ELF's, isn't)
+      if (error.code === "ENOENT") this.spawnError = existsSync(line.file) ? noInterpreter(line.file) : notFound(line.file);
       else if (error.code === "EACCES") this.spawnError = notExecutable(line.file);
     });
     this.filter = new LineFilter(() => this.failStart?.("not-acp"));
@@ -662,7 +665,7 @@ function isMessage(line: Buffer): boolean {
 function cleaned(bytes: Buffer): string {
   const text = bytes
     .toString("utf8")
-    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|(?=\x1b)|$)/g, "") // (one never ended: to the next escape, or the end)
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
     .replace(UNSEEN_CHARS, (c) => (/\s/.test(c) ? " " : ""))
