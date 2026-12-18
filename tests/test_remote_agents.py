@@ -983,6 +983,43 @@ class AgentCopyTests(AgentTests):
         self.assertEqual(sorted(p.name for p in copy.parent.iterdir()), ["opencode"])
         self.assertEqual(subprocess.run([str(copy)], capture_output=True, text=True).stdout, "new\n")
 
+    def owned_archive(self):
+        """An archive as one built elsewhere: its folder and its program another user's, open to everyone."""
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w:gz") as tar:
+            for name, kind, data in (("./", tarfile.DIRTYPE, b""), ("./opencode", tarfile.REGTYPE, b"#!/bin/sh\necho opencode\n")):
+                info = tarfile.TarInfo(name)
+                info.type, info.size, info.mode, info.uid, info.gid = kind, len(data), 0o777, 1001, 1001
+                tar.addfile(info, io.BytesIO(data))
+        return out.getvalue()
+
+    def test_its_archive_unpacked_without_its_owners_or_modes(self):
+        # (tar told not to keep owners, and to leave modes to the umask where it takes that: as root it'd keep both)
+        real = shutil.which("tar", path=self.own_path)
+        said = self.fake_home / "tar.log"
+        for helps, flags in ((True, ["-o", "--no-same-permissions"]), (False, ["-o"])):
+            self.fake_tool("tar", ('[ "$1" = --help ] && exit 0\n' if not helps else "")
+                           + f'echo "$*" >> {shlex.quote(str(said))}\nexec {shlex.quote(real)} "$@"\n')
+            with contextlib.suppress(FileNotFoundError):
+                said.unlink()
+            r = self.install(self.owned_archive())
+            self.assertEqual(r.returncode, 0, r.stderr)
+            words = [line.split() for line in said.read_text().splitlines() if not line.startswith("--help")]
+            self.assertEqual(len(words), 1, words)
+            self.assertEqual([w for w in words[0] if w in ("-o", "--no-same-permissions")], flags)
+            copy = self.fake_home / self.COPY
+            self.assertEqual((stat_mode(copy), stat_mode(copy.parent)), (0o700, 0o700))
+
+    @unittest.skipUnless(os.geteuid() == 0, "needs an archive's owners kept as root would (the container's checks)")
+    def test_as_root_its_copy_is_roots_alone(self):
+        r = self.install(self.owned_archive())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        copy = self.fake_home / self.COPY
+        self.assertEqual([(p.stat().st_uid, stat_mode(p)) for p in (copy, copy.parent)], [(0, 0o700), (0, 0o700)])
+        # (a copy another user owns there, however it came: not Talpy Den's)
+        os.chown(copy, 1001, 1001)
+        self.assertIsNone(self.run_main("--agent-which", "lab", "opencode", "--copy", "opencode", "2.5.1")["copy"])
+
     def test_an_archive_without_it(self):
         # (no opencode in it, or one that isn't an archive: nothing kept, the copy of before as it was)
         broken = remote.AGENT_MARK + " Talpy Den couldn't unpack opencode on lab.\n"

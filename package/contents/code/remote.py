@@ -1043,7 +1043,7 @@ def version_script(path, stamp=None, copy=None):
         raise ValueError("not a file's path, or not a stamp")
     copied = ""
     if copy:
-        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] || p=; '
+        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] && [ -O "$p" ] || p=; '
                   'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
     return (AGENT_PATH + 'td_p=' + shlex.quote(path) + '; td_s=; [ -f "$td_p" ] && [ -x "$td_p" ] && '
             'td_s=$(stat -L -c %Y:%s:%i "$td_p" 2>/dev/null </dev/null); printf "%s stamp %s\\n" ' + AGENT_MARK + ' "$td_s"; '
@@ -1108,14 +1108,14 @@ def which_script(names, ended=(), copy=None):
     """agent_which's sh: names looked up, then the watchers of ended asked to
     end their agents, those whose record isn't there said (agent_marks);
     copy (NAME, VERSION): Talpy Den's copy of it there said (AGENT_NOTE copy
-    PATH, "" when there's none). A token that isn't one, or more than
+    PATH, "" when there's none: a runnable file, yours, not a link). A token that isn't one, or more than
     AGENT_ENDED_MAX, a copy that isn't one (copy_path): ValueError."""
     ended = list(dict.fromkeys(ended))
     if any(not AGENT_TOKEN.fullmatch(t) for t in ended) or len(ended) > AGENT_ENDED_MAX:
         raise ValueError("not an agent's token")
     copied = ""
     if copy:
-        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] || p=; '
+        copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] && [ -O "$p" ] || p=; '
                   'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
     return (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
             'p=$(command -v "$n"); '
@@ -1157,9 +1157,12 @@ def install_script(name, version, label="the host"):
     """sh that unpacks an agent's archive (tar.gz, on its input: the core
     checked it, its checksum and its members) into Talpy Den's copy of it at
     version there (copy_path): its folders yours and not links (as
-    AGENT_FOLDER's), 0700; unpacked into a new folder beside, then moved in
-    place of any copy of that version. It says the copy's path (AGENT_MARK
-    copy PATH), or why it couldn't (AGENT_MARK, then why, of label)."""
+    AGENT_FOLDER's), 0700; unpacked into a new folder beside (the archive's
+    owners never kept, its modes left to the umask where tar takes
+    --no-same-permissions; that folder and the program then checked to be
+    yours), then moved in place of any copy of that version. It says the
+    copy's path (AGENT_MARK copy PATH), or why it couldn't (AGENT_MARK, then
+    why, of label)."""
     path = copy_path(name, version)
     folder = AGENT_COPY_DIR + (name,)
     missing = shlex.quote(f"wasn't found on {label}. Talpy Den needs it there to install {name}.")
@@ -1177,8 +1180,12 @@ def install_script(name, version, label="the host"):
             # (a folder of its own, beside: never one a link or another process put there)
             'td_t=${td_d:?}/.install-$$; rm -rf "${td_t:?}"; (umask 077; mkdir "$td_t") 2>/dev/null '
             '|| { printf \'%s\\n\' ' + broken + '; exit 1; }; '
-            '(umask 077; tar -xzf - -C "$td_t") >/dev/null 2>&1 '
-            '&& [ -f "$td_t/' + name + '" ] && [ ! -h "$td_t/' + name + '" ] && chmod 700 "$td_t/' + name + '" '
+            # (as root too: the archive's owners never kept, nor its modes where tar can leave them to the umask;
+            # then the folder made 0700 and it and the program checked to be yours)
+            '(umask 077; td_np=; tar --help </dev/null 2>&1 | grep -q -e --no-same-permissions && td_np=--no-same-permissions; '
+            'tar -xzf - -o $td_np -C "$td_t") >/dev/null 2>&1 && chmod 700 "$td_t" && [ -O "$td_t" ] '
+            '&& [ -f "$td_t/' + name + '" ] && [ ! -h "$td_t/' + name + '" ] && [ -O "$td_t/' + name + '" ] '
+            '&& chmod 700 "$td_t/' + name + '" '
             '&& rm -rf "${td_d:?}/' + version + '" && mv "$td_t" "${td_d:?}/' + version + '" '
             '|| { rm -rf "${td_t:?}"; printf \'%s\\n\' ' + broken + '; exit 1; }; '
             'printf \'%s copy %s\\n\' ' + AGENT_MARK + ' "$HOME"/' + path)
