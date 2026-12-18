@@ -324,7 +324,7 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
   const [key, setKey] = useState("");
   const [local, setLocal] = useState<LocalAddresses | null>(null);
   const busy = !!told?.busy || fileBroken; // (an edit writes the setting: off while the file can't be read)
-  const checking = !!told?.checking;
+  const checking = !told || !!told.checking; // (nothing told yet: asked, its answer to come)
   const servers = told?.servers ?? [];
   const found = told?.local ?? [];
   const addresses = local ?? told?.addresses ?? null;
