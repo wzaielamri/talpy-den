@@ -166,6 +166,9 @@ async function unpack(file: string, to: string | null): Promise<Set<string>> {
   try {
     await pipeline(createReadStream(file), createGunzip(), reader);
   } catch (error) {
+    // (a read or gunzip error ends the pipeline at once, a write of the reader's still under way: it stops at its next
+    // step, and its file is closed once it has, before the folder it writes in is removed)
+    await reader.settled();
     await reader.closeOpen().catch(() => undefined);
     throw error instanceof TarError ? error : new Error("The archive couldn't be unpacked.");
   }
@@ -312,16 +315,30 @@ export class TarReader extends Writable {
   private entries = 0;
   private total = 0;
   private zeros = 0;
+  private stopped = false; // (destroyed: what's under way stops at its next step)
+  private work: Promise<void> = Promise.resolve(); // (the last chunk's, done or failed)
 
   constructor(private readonly to: string | null) {
     super();
   }
 
   override _write(chunk: Buffer, _enc: BufferEncoding, done: (e?: Error | null) => void): void {
-    this.take(chunk).then(() => done(), async (error: unknown) => {
+    const work = this.take(chunk);
+    this.work = work.catch(() => undefined);
+    work.then(() => done(), async (error: unknown) => {
       await this.closeOpen().catch(() => undefined);
       done(error as Error);
     });
+  }
+
+  override _destroy(error: Error | null, done: (e?: Error | null) => void): void {
+    this.stopped = true;
+    done(error);
+  }
+
+  /** Once the chunk under way (if any) has stopped: nothing of it writes after */
+  settled(): Promise<void> {
+    return this.work;
   }
 
   override _final(done: (e?: Error | null) => void): void {
@@ -341,7 +358,7 @@ export class TarReader extends Writable {
     let data = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
     this.buf = Buffer.alloc(0);
     while (data.length) {
-      if (this.ended) return; // (what follows the end: never read)
+      if (this.ended || this.stopped) return; // (what follows the end: never read; destroyed: no more)
       if (this.left > 0) {
         const n = Math.min(this.left, data.length);
         await this.content(data.subarray(0, n));
@@ -395,6 +412,7 @@ export class TarReader extends Writable {
     this.files.add(path);
     if (this.to) {
       const at = await this.makeDirs(path, false);
+      if (this.stopped) return;
       const runs = (octal(h.subarray(100, 108)) & 0o111) !== 0;
       this.fd = await open(at, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW, runs ? 0o700 : 0o600);
     }

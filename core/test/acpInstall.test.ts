@@ -190,6 +190,23 @@ test("an archive's members: plain files and folders under it alone; a link, a de
   await assert.rejects(read(tar([{ name: "PaxHeader", type: "x", data: "19 linkpath=/etc/a\n" }, { name: "opencode", data: "x" }]), null), /link/);
 });
 
+test("an archive whose reading fails midway: the reader stops at its next step, nothing written once it has settled", async () => {
+  const to = join(root, "stopped");
+  mkdirSync(to);
+  const body = tar(Array.from({ length: 300 }, (_, i) => ({ name: `f${i}`, data: "x" })));
+  const r = new TarReader(to);
+  const source = new Readable({ read() {} });
+  source.push(body);
+  setImmediate(() => source.destroy(new Error("read failed")));
+  await assert.rejects(pipeline(source, r), /read failed/);
+  await r.settled();
+  await r.closeOpen();
+  const n = readdirSync(to).length;
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(readdirSync(to).length, n, "nothing written after");
+  assert.ok(n < 300, `stopped before the archive's end (${n} of 300)`);
+});
+
 test("the real download: https from github.com, redirects only to GitHub's own hosts, 5 at most; a size cap; time limits; a file made new", async () => {
   assert.deepEqual([...REDIRECT_HOSTS], ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
   const START = "https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz";
