@@ -773,7 +773,7 @@ export class AcpHost implements Disposable {
   }
 
   /** The agent's ways to sign in on the machine (signInActions'), its process started with launch first when it hasn't
-   * run there yet (the Agents page's Sign in…, before any chat with it); why not when it can't start (a yes it needs
+   * run there yet (the Agents page's Sign In…, before any chat with it); why not when it can't start (a yes it needs
    * first, a start that failed) */
   async signInWays(machine: Machine, agent: AcpAgentId, launch: Launch): Promise<{ ok: true; ways: AuthAction[] } | { ok: false; message: string }> {
     if (this.disposed) return { ok: false, message: "The agents have stopped." };

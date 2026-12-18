@@ -63,6 +63,14 @@ export interface NewChatSetup {
   looked?: string;
 }
 export type NewChatSetupAct = "install" | "page" | "runner" | "check";
+
+/** What Run with npx (or uvx) starts, as New chat and the Agents page say it: "Starts Gemini CLI 0.73.0 from the npm
+ * registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." */
+export function runNote(name: string, version: string, kind: string): string {
+  const runner = kind === "uvx" ? "uvx" : "npx";
+  return `Starts ${name}${version ? ` ${version}` : ""} from ${runner === "uvx" ? "PyPI" : "the npm registry"} when a chat starts. ` +
+    `${runner} keeps a copy in its cache; nothing else is installed.`;
+}
 // The page's ask of a way in (dialogSetup): the entry's (agent: its place in agents; Claude's, 0, on account: its place
 // in accounts, -1 with none), act; auto: Check Again as the window got the focus back (once per focus)
 export interface NewChatSetupAsk { agent: number; account: number; act: NewChatSetupAct; auto?: boolean }
@@ -207,6 +215,35 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
     go: a.go, account: index, ...(a.agent !== undefined ? { agent: a.agent as AgentId } : {}), ...(a.signIn ? { signIn: true } : {}), task: a.task, folder,
     place: a.place as NewChatPlace, when: a.when as NewChatWhen, model: a.model as string, effort: a.effort as string, mode: a.mode as string,
   };
+}
+
+const SETUP_ACTS: readonly NewChatSetupAct[] = ["install", "page", "runner", "check"];
+
+/** The ways in of a form's entry (agent: its place in agents; Claude's, 0, on account: its place in accounts, -1 with
+ * none), as the page shows them; undefined: that entry has none */
+export function setupAt(form: NewChatForm, agent: number, account: number): NewChatSetup | undefined {
+  const e = form.agents[agent];
+  if (!e) return undefined;
+  if (agent > 0) return isAcp(e.agent) ? e.account?.setup : undefined;
+  return account >= 0 ? form.accounts[account]?.setup : account === -1 && !form.accounts.length ? e.setup : undefined;
+}
+
+/** The page's ask of a way in, checked against the form told (null: one it didn't offer), with the ways it's for */
+export function setupAskOf(raw: unknown, form: NewChatForm): (NewChatSetupAsk & { setup: NewChatSetup }) | null {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  const int = (v: unknown) => typeof v === "number" && Number.isInteger(v);
+  if (!int(a.agent) || !int(a.account) || !SETUP_ACTS.includes(a.act as NewChatSetupAct)) return null;
+  if (a.auto !== undefined && (a.auto !== true || a.act !== "check")) return null;
+  const agent = a.agent as number;
+  const account = agent > 0 ? -1 : (a.account as number);
+  if (agent > 0 && form.fixed) return null; // (a plan's: its account's alone, Claude's)
+  const setup = setupAt(form, agent, account);
+  if (!setup) return null;
+  const act = a.act as NewChatSetupAct;
+  const offered = act === "check" || (act === "install" && setup.install === "command") || (act === "page" && setup.install === "page")
+    || (act === "runner" && !!setup.runner);
+  return offered ? { agent, account, act, ...(a.auto ? { auto: true } : {}), setup } : null;
 }
 
 // The task in a page's answer, as typed (kept for next time also when the answer isn't one the form offered: a Cancel

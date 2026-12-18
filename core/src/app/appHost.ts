@@ -77,7 +77,7 @@ export interface AppHostOptions {
   desktop?: AppDesktop; // where the app runs: its settings' defaults and words there (schema.ts specIn), as its settings file's
 }
 
-const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button, for New chat's Choose a folder…)
+const CHOOSE_FOLDER = "Choose Folder"; // (the folder dialog's title and button, for New chat's Choose a Folder…)
 const SEPARATOR = " — "; // (the Notifier writes `${title} — ${body}`, and gives the title apart: MessageOptions.title)
 const APP_NAME = "Talpy Den";
 
@@ -382,7 +382,7 @@ export class AppHost implements HostServices, Disposable {
     return this.shell.choose(options);
   }
 
-  // New Chat…'s dialog, where you look (else the dashboard, brought up); its Choose a folder… is the app's folder dialog,
+  // New Chat…'s dialog, where you look (else the dashboard, brought up); its Choose a Folder… is the app's folder dialog,
   // from your home folder
   newChatDialog(form: NewChatForm, later?: NewChatForms): Promise<NewChatAnswer | undefined> {
     return this.here.newChat(form, async () =>

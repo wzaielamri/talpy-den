@@ -7,12 +7,12 @@
 // - a row per agent, the featured ones first, the registry's others under More agents (folded): its icon, name,
 //   In New chat where New chat offers it on that machine (Added where it's added but can't start there), version and
 //   licence, the path of its command found (or your own command, or its runner, or Not installed), its
-//   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign in…, its ways in where it isn't
+//   sign-in; Add or Remove, Allow… (a command found that may be another program), Sign In…, its ways in where it isn't
 //   installed (Install… or Install Page; Run with npx or uvx, what that starts under it, or Don't Run with npx),
 //   Command… (your own, on this computer);
 // - the registry's version and date;
 // - the model servers: yours (each its address, its key as the keyring said it, never the key, its models; Edit… and
-//   Remove…, which the core asks about first), keys of servers no longer listed (Delete keys…, asked first), OpenCode
+//   Remove…, which the core asks about first), keys of servers no longer listed (Delete Keys…, asked first), OpenCode
 //   on the machine shown (yours, Talpy Den's copy, or Install OpenCode…, asked first), the local ones found, where those
 //   are looked for, and the form to add one (its key a password field).
 // Everything it shows is the window's session's (agentsPage and agentServers, to the page that asked: core/src/agents/
@@ -192,7 +192,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
       </div>
       {r.description ? <div class="setting-item-description">{r.description}</div> : null}
       <div class={"agents-where" + (r.found || r.command ? " code" : "")} title={lines.where}>{withEscapes(lines.where)}</div>
-      {lines.note ? <div class="setting-item-description agents-note">{lines.note}</div> : null}
+      {lines.note ? <div class="setting-item-description">{lines.note}</div> : null}
       {lines.signIn ? <div class="setting-item-description agents-sign-in">{lines.signIn}</div> : null}
       <div class="setting-item-actions">
         {agentButtons(r, p.host, p.busy).map((b) => (
@@ -345,7 +345,7 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
         <div class="setting-item-description">{SERVERS_NOTE}</div>
         <div class="setting-item-actions">
           <button type="button" class="btn secondary setting-item-action" disabled={!told || checking || busy}
-            onClick={() => post({ type: "agentServers", act: "refresh" })}>Refresh models</button>
+            onClick={() => post({ type: "agentServers", act: "refresh" })}>Refresh Models</button>
         </div>
         {told && !told.keyring ? <div class="setting-item-validation-message" role="alert">{NO_KEYRING}</div> : null}
         {told?.said ? <div class="setting-item-said" aria-live="polite">{told.said}</div> : null}
@@ -386,7 +386,7 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
           {editing ? (
             <>
               <button type="button" class="btn secondary setting-item-action" disabled={busy}
-                onClick={() => post({ type: "agentServers", act: "edit", id: editing.id, name, url, key: "" })}>Remove key</button>
+                onClick={() => post({ type: "agentServers", act: "edit", id: editing.id, name, url, key: "" })}>Remove Key</button>
               <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => {
                 setEditing(null);
                 setName("");

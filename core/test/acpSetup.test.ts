@@ -12,7 +12,8 @@ import { INSTALL_COMMANDS, installCommandOf, installPageOf } from "../src/agents
 import { AGENT_PATH, machineKey, type Machine } from "../src/agents/acp/machine";
 import { AgentSearch, type SearchDeps } from "../src/agents/acp/offers";
 import { FEATURED, ownCommand, packageLaunches, registryAgent, registryAgents, type Launch, type RegistryAgent } from "../src/agents/acp/registry";
-import { installLine, installScript, lookedText, notInstalledText, openInstall, runNote } from "../src/agents/acp/setup";
+import { installLine, installScript, lookedText, notInstalledText, openInstall } from "../src/agents/acp/setup";
+import { runNote } from "../src/shared/newChat";
 import { FakeTerminals } from "./support/fakePorts";
 
 const tmp = mkdtempSync(join(tmpdir(), "acp-setup-"));
@@ -57,8 +58,9 @@ test("Install…'s terminal shows the maker's command first and runs it only onc
     const shown = runLine(script, "", shell);
     assert.equal(shown.ran, null, `${shell}: no Enter, nothing runs`);
     assert.equal(shown.out, "Gemini CLI's install command, from https://github.com/google-gemini/gemini-cli:\n\n  npm install -g @google/gemini-cli\n\n" +
-      "Press Enter to run it on this computer, or close this window to cancel. ");
+      "Press Enter to run it on this computer. Type anything else, or close this window, to cancel. ");
     assert.equal(runLine(script, "\n", shell).ran, "install -g @google/gemini-cli\n", `${shell}: Enter runs the table's command`);
+    for (const typed of ["n\n", "no\n", "y\n", " \n"]) assert.equal(runLine(script, typed, shell).ran, null, `${shell}: ${JSON.stringify(typed)} typed: nothing runs`);
   }
   // this computer's: in a subshell, on an agent's PATH (your ~/.profile's and the agents' folders too)
   const { line, at } = installLine({ kind: "local" }, script, () => assert.fail("no ssh here"));
@@ -67,7 +69,7 @@ test("Install…'s terminal shows the maker's command first and runs it only onc
   assert.ok(!line.includes("unset SSH_AUTH_SOCK"), "your own variables kept here");
   assert.equal(runLine(line, "\n").ran, "install -g @google/gemini-cli\n");
   // the command, exactly the table's, after the Enter
-  assert.ok(script.endsWith(`read -r td_go && { ${gemini.command}; }`));
+  assert.ok(script.endsWith(`IFS= read -r td_go && [ -z "$td_go" ] && { ${gemini.command}; }`));
   // a machine's or a name's words that aren't plain stay out of the line
   const odd = installScript("x'; rm -rf ~; '", gemini, "on $(boom)");
   assert.ok(!odd.includes("boom") && !odd.includes("rm -rf"), odd);
@@ -92,19 +94,19 @@ test("Install…'s terminal on a host goes over ssh without agent or X forwardin
     [`agent-install||${CLAUDE_CODE.id}`, "install", { kind: "local" }, { private: true, agent: "Claude Code" }],
   ]);
   // there: on the PATH an agent's start finds it on, no SSH agent's socket or X display
-  assert.deepEqual(lines.map(([h, c]) => [h, c.startsWith(AGENT_PATH), c.endsWith(`read -r td_go && { ${installCommandOf(h === "lab" ? "gemini" : "goose")!.command}; }`)]),
+  assert.deepEqual(lines.map(([h, c]) => [h, c.startsWith(AGENT_PATH), c.endsWith(`IFS= read -r td_go && [ -z "$td_go" ] && { ${installCommandOf(h === "lab" ? "gemini" : "goose")!.command}; }`)]),
     [["lab", true, true], ["docker:web@lab", true, true]]);
-  assert.match(lines[0][1], /Press Enter to run it on lab, or close/);
-  assert.match(lines[1][1], /Press Enter to run it in web on lab, or close/);
-  assert.match(terminals.runs[2].command, /read -r td_go && \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}\)$/);
+  assert.match(lines[0][1], /Press Enter to run it on lab\. Type anything else, or close/);
+  assert.match(lines[1][1], /Press Enter to run it in web on lab\. Type anything else, or close/);
+  assert.match(terminals.runs[2].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}\)$/);
 });
 
 test("the words of a missing agent's ways in", () => {
   assert.equal(notInstalledText("Gemini CLI", ""), "Gemini CLI isn't installed on this computer.");
   assert.equal(notInstalledText("Gemini CLI", "lab"), "Gemini CLI isn't installed on lab.");
   assert.equal(notInstalledText("Goose", "docker:web@lab"), "Goose isn't installed in web on lab.");
-  assert.equal(runNote("Gemini CLI", "0.73.0", "npx"), "Starts Gemini CLI 0.73.0 from the npm registry when the chat starts. Nothing is installed.");
-  assert.equal(runNote("Mistral Vibe", "2.0.0", "uvx"), "Starts Mistral Vibe 2.0.0 from PyPI when the chat starts. Nothing is installed.");
+  assert.equal(runNote("Gemini CLI", "0.73.0", "npx"), "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
+  assert.equal(runNote("Mistral Vibe", "2.0.0", "uvx"), "Starts Mistral Vibe 2.0.0 from PyPI when a chat starts. uvx keeps a copy in its cache; nothing else is installed.");
   assert.equal(lookedText("gemini", ""), "Not found: Talpy Den looked for gemini on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, " +
     "~/.opencode/bin, ~/.volta/bin and the Node folders of fnm and nvm.");
   assert.match(lookedText("gemini", "lab"), /^Not found on lab: Talpy Den looked for gemini on the PATH ~\/\.profile sets there, in ~\/\.local\/bin, /);

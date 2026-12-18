@@ -4,6 +4,7 @@
 // shows it (its settings editor edits the same settings), so its words are the app's.
 
 import { hostLabel, hostWhere } from "../../../core/src/shared/model";
+import { runNote } from "../../../core/src/shared/newChat";
 import { OPENCODE_BEFORE, OPENCODE_FLOOR, type AccountsOn, type AgentRow, type HostMessage, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
@@ -70,7 +71,7 @@ export function agentLines(r: AgentRow, host: string | null, checking: boolean):
     title: r.name,
     about: [r.version, r.license].filter(Boolean).join(" · "),
     where,
-    note: canRun(r) ? runWords(r) : "",
+    note: canRun(r) ? runNote(r.name, r.version, r.runner!.kind) : "",
     signIn: r.signedIn === true ? "Signed in" : r.signedIn === false ? "Not signed in" : "",
   };
 }
@@ -78,12 +79,6 @@ export function agentLines(r: AgentRow, host: string | null, checking: boolean):
 // (not installed there: Run with npx or uvx offered where that runner is found and your yes isn't given yet)
 const missing = (r: AgentRow) => !r.found && !r.command;
 const canRun = (r: AgentRow) => missing(r) && !!r.runner && !r.runner.allowed && r.runner.found;
-// "Run with npx starts version 0.73.0 from the npm registry when a chat starts. Nothing is installed."
-function runWords(r: AgentRow): string {
-  const runner = r.runner!;
-  return `${WORDS_RUN(runner.kind)} starts ${r.version ? `version ${r.version}` : "it"} from ${runner.kind === "uvx" ? "PyPI" : "the npm registry"} when a chat starts. ` +
-    "Nothing is installed.";
-}
 const WORDS_RUN = (kind: string) => `Run with ${kind}`;
 
 export type AgentButtonId = "add" | "remove" | "trust" | "signIn" | "install" | "page" | "runner" | "noRunner" | "command";
@@ -101,7 +96,7 @@ export function installButtons(r: AgentRow): AgentButtonId[] {
 }
 
 // An agent's buttons, always in the same order: Add or Remove; Allow… for a command found that may be another
-// program; Sign in… where it can start; its ways in where it isn't installed (Install… or Install Page, Run with npx);
+// program; Sign In… where it can start; its ways in where it isn't installed (Install… or Install Page, Run with npx);
 // Command… on this computer. All off while an act runs
 export function agentButtons(r: AgentRow, host: string | null, busy: boolean): AgentButton[] {
   const on = !busy;
@@ -111,7 +106,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
       : { id: "add", label: "Add", enabled: on, tip: OFFERED },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
-  if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign in…", enabled: on, tip: "Shows the agent's ways to sign in." });
+  if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign In…", enabled: on, tip: "Shows the agent's ways to sign in." });
   const there = host ? ` ${hostWhere(host)}` : "";
   for (const id of installButtons(r)) {
     const kind = r.runner?.kind ?? "npx";
@@ -126,7 +121,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
 
 // What a button asks, for the machine shown (host): Allow…'s yes to the command found there (its dialog's); Run with
 // npx's yes to the npx or uvx launch, or Don't Run with npx's taking it back (one for every machine, told for the one
-// shown); Install…'s terminal there; Install Page; Add, Remove, Sign in…
+// shown); Install…'s terminal there; Install Page; Add, Remove, Sign In…
 export function buttonAsk(id: Exclude<AgentButtonId, "command">, r: AgentRow, host: string | null): AgentsAsk {
   const acts = { add: "add", remove: "remove", signIn: "signIn", trust: "trust", install: "install", page: "installPage", runner: "allow", noRunner: "revoke" } as const;
   return { type: "agentsPage", act: acts[id], host, agent: r.id };
@@ -174,7 +169,7 @@ export function agentsMatch(query: string): boolean {
 
 export const SERVERS_NOTE = "Your own OpenAI-compatible model servers, online or on this computer. New chat offers each one as a coding " +
   "agent that runs through OpenCode. Their keys are kept in your desktop keyring, never in the settings file.";
-export const DELETE_KEYS = { text: "Delete keys…", tip: "Asks first, then deletes these keys from the desktop keyring." };
+export const DELETE_KEYS = { text: "Delete Keys…", tip: "Asks first, then deletes these keys from the desktop keyring." };
 
 // Under your servers: keys in the keyring of servers no longer listed (taken out of the settings file by hand)
 export function orphanNote(n: number): string {

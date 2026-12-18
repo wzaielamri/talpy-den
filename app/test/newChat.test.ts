@@ -4,7 +4,7 @@
 // (→ its ▾ → Cancel → the account), never out of it; ← → pick where it opens; ↓ opens a menu on what's picked, ↑ ↓ and
 // Enter pick, Escape closes the menu alone; Enter in the task starts it with what's picked (Shift+Enter: a new line),
 // Escape cancels with the task kept in its answer; no key reaches the page; with no folder known Start waits, Choose a
-// folder… asks the app and takes what it picked, a host's Type a folder… takes a full path only; a click on the dimmed
+// folder… asks the app and takes what it picked, a host's Type a Folder… takes a full path only; a click on the dimmed
 // page keeps it; at 380 px it and its menus stay in the window. Its look: the renders of the work folder (light, dark).
 // The window is never shown; it needs no display (Chromium's headless platform).
 
@@ -136,7 +136,7 @@ test("Enter in the task starts it with what's picked, Shift+Enter is a new line;
   assert.deepEqual((await seen()).keys, [], "no key reached the page");
 });
 
-test("no folder known: Start waits; Choose a folder… takes the folder picked; a host's Type a folder… a full path only", skip, async () => {
+test("no folder known: Start waits; Choose a Folder… takes the folder picked; a host's Type a Folder… a full path only", skip, async () => {
   await load("folders=0");
   assert.equal(await page.locator(".nc-start").isDisabled(), true);
   await page.keyboard.press("Enter");
@@ -167,7 +167,7 @@ test("a task with no window, after the limit resets: Start's ▾", skip, async (
   await page.keyboard.press("Escape");
   await page.locator(".nc-task").fill("Fix the flaky test");
   await page.locator('[data-menu="later"]').click();
-  await page.locator(".nc-menu-row", { hasText: "Start after the limit resets" }).click();
+  await page.locator(".nc-menu-row", { hasText: "Start After the Limit Resets" }).click();
   assert.deepEqual((await answers()).map((a) => [a?.when, a?.task]), [["queue", "Fix the flaky test"]]);
 });
 
@@ -199,7 +199,7 @@ test("a missing agent: its ways in, in plain words; each asks the core; the focu
   const ways = () => page.locator(".nc-ways .nc-pick").allTextContents();
   assert.deepEqual([await ways(), await page.locator(".nc-note.problem").count(), await page.locator(".nc-start").isDisabled()], [["Install…", "Run with npx", "Check Again"], 0, true]);
   assert.deepEqual(await page.locator(".nc-control .nc-hint").allTextContents(),
-    ["Codex isn't installed on this computer.", "Starts Codex 0.10.0 from the npm registry when the chat starts. Nothing is installed."]);
+    ["Codex isn't installed on this computer.", "Starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."]);
   for (const way of ["Install…", "Run with npx", "Check Again"]) await page.locator(".nc-ways .nc-pick", { hasText: way }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const asked = async () => (await seen()).posts.filter((m) => m.type === "dialogSetup").map((m) => (m as unknown as { setup: unknown }).setup);
@@ -330,7 +330,7 @@ test("a missing agent: its ways in, in plain words; each asks the core; the focu
   const ways = () => page.locator(".nc-ways .nc-pick").allTextContents();
   assert.deepEqual([await ways(), await page.locator(".nc-note.problem").count(), await page.locator(".nc-start").isDisabled()], [["Install…", "Run with npx", "Check Again"], 0, true]);
   assert.deepEqual(await page.locator(".nc-control .nc-hint").allTextContents(),
-    ["Codex isn't installed on this computer.", "Starts Codex 0.10.0 from the npm registry when the chat starts. Nothing is installed."]);
+    ["Codex isn't installed on this computer.", "Starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."]);
   for (const way of ["Install…", "Run with npx", "Check Again"]) await page.locator(".nc-ways .nc-pick", { hasText: way }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const asked = async () => (await seen()).posts.filter((m) => m.type === "dialogSetup").map((m) => (m as unknown as { setup: unknown }).setup);

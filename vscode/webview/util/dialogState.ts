@@ -29,7 +29,7 @@ export interface InputOpen { kind: "input"; d: Of<"input">; value: string; probl
 // A toast: its time, counted from when it came while the page shows; expanded: unfolded by its chevron
 export interface ToastOpen { d: Of<"message"> | Of<"progress">; clock: ToastClock; expanded: boolean }
 export interface StatusOpen { d: Of<"status"> | Of<"progress">; timer?: ReturnType<typeof setTimeout> }
-// The New chat dialog shown (the app's): the folder Choose a folder… picked, told by the core (chosen, counted: told,
+// The New chat dialog shown (the app's): the folder Choose a Folder… picked, told by the core (chosen, counted: told,
 // for the dialog to take it once); answer: its answer as it stands, which the dialog sets (a dismissal sends it, go
 // false, so the task typed is kept); keys: the dialog's own key handling, which the layer hands every key while it shows
 export interface NewChatOpen {
@@ -99,7 +99,7 @@ export class Shown {
     this.changed();
   }
 
-  // Its Choose a folder…: the app's folder dialog (the folder picked comes back as the dialog's chosen)
+  // Its Choose a Folder…: the app's folder dialog (the folder picked comes back as the dialog's chosen)
   chooseFolder(n: NewChatOpen): void {
     if (this.newChat === n) this.post({ type: "dialogChoose", id: n.d.id });
   }

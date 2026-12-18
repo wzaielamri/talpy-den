@@ -151,7 +151,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
   }
 
   // The New chat dialog (shared/newChat.ts), over the page as a modal message is: its answer as the page gave it (the
-  // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a folder… asks choose (the app's
+  // core checks it: newChat.ts answerOf), or undefined when its page went. Its Choose a Folder… asks choose (the app's
   // folder dialog, while the dialog stays), and the folder picked is told back (dialogUpdate's chosen). later: the form
   // shown is its last as the dialog shows, and each newer one is told (dialogUpdate's form)
   async newChat(form: NewChatForm, choose: () => Promise<string | undefined>, later?: NewChatForms): Promise<NewChatAnswer | undefined> {

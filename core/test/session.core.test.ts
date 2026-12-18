@@ -873,7 +873,7 @@ for (const mode of MODES) {
       page.say({ type: "open", chat: { key: listed(page.posts).find((c) => c.name === "Bench short chat")!.key } });
       assert.ok(await until(() => asked("jump.py").length > 0), "jump.py reopens it");
       assert.deepEqual(asked("jump.py"), [["--resume", SHORT, "--profile", ".claude", "--vscode"]]);
-      // (the made-up account has no project folder of its own yet: one chosen in the dialog's Choose a folder…)
+      // (the made-up account has no project folder of its own yet: one chosen in the dialog's Choose a Folder…)
       world.fake.answer.newChat = (form) => ({ go: true, account: form.account, task: "", folder: { kind: "chosen", path: path.join(env.home, BENCH_APP) },
                                                place: "panel", when: "now", model: form.model, effort: form.effort, mode: form.mode });
       await session.run({ call: "newChat" });

@@ -24,13 +24,14 @@ export interface InstallPorts {
 // (a machine's words in the terminal's line only where they're plain: else none)
 const PLAIN = /^[A-Za-z0-9 ._@:+-]{1,120}$/;
 
-/** The sh that shows an install command, then runs it only once Enter is pressed (no answer, as when the window
- * closes: it doesn't run). where: "on this computer", "on lab" (left out unless plain) */
+/** The sh that shows an install command, then runs it only once Enter alone is pressed (anything typed first, or no
+ * answer, as when the window closes: it doesn't run). where: "on this computer", "on lab" (left out unless plain) */
 export function installScript(name: string, entry: InstallCommand, where: string): string {
   const said = PLAIN.test(where) ? ` ${where}` : "";
   const shown = ["printf '%s\\n'", shellQuote(`${PLAIN.test(name) ? `${name}'s` : "Its"} install command, from ${entry.source}:`), "''",
                  shellQuote(`  ${entry.command}`), "''"].join(" ");
-  return `${shown}; printf '%s' ${shellQuote(`Press Enter to run it${said}, or close this window to cancel. `)}; read -r td_go && { ${entry.command}; }`;
+  return `${shown}; printf '%s' ${shellQuote(`Press Enter to run it${said}. Type anything else, or close this window, to cancel. `)}; ` +
+    `IFS= read -r td_go && [ -z "$td_go" ] && { ${entry.command}; }`;
 }
 
 /** Where its terminal runs, and its line: this computer's in a subshell, on the PATH an agent's start looks on (your
@@ -61,12 +62,6 @@ export async function openInstall(p: InstallPorts, id: string, name: string, hos
 /** "Gemini CLI isn't installed on this computer." */
 export function notInstalledText(name: string, machine: string): string {
   return `${name} isn't installed ${machine ? hostWhere(machine) : "on this computer"}.`;
-}
-
-/** What Run with npx (or uvx) starts: "Starts Gemini CLI 0.73.0 from the npm registry when the chat starts. Nothing is
- * installed." */
-export function runNote(name: string, version: string, kind: string): string {
-  return `Starts ${name}${version ? ` ${version}` : ""} from ${kind === "uvx" ? "PyPI" : "the npm registry"} when the chat starts. Nothing is installed.`;
 }
 
 /** Where a check looked for bin and didn't find it, in a sentence (find.ts: PATH, then AGENT_DIRS) */

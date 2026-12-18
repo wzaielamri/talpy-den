@@ -239,6 +239,13 @@ export async function lookAgain(m: Machine, a: RegistryAgent, deps: MachineDeps)
   return foundIn(wanted, paths);
 }
 
+/** Where one command is on m, looked for as an agent's command is (PATH, then the folders agents are installed in; a
+ * host's or a container's in one call there), kept nowhere; null: not found. Rejects where m can't be asked */
+export async function whichOn(m: Machine, bin: string, deps: MachineDeps): Promise<string | null> {
+  const paths = m.kind === "here" ? await searchHere([bin], deps.env) : await searchThere(m.ident, [bin], deps);
+  return paths.get(bin) ?? null;
+}
+
 // Each command's first runnable file in PATH's folders (absolute ones: an empty or relative entry would be this
 // process's working folder), then in AGENT_DIRS under HOME
 async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Promise<Map<string, string>> {

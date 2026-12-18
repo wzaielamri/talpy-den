@@ -136,7 +136,7 @@ export interface HostSettings {
 export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
 
 // A New chat dialog's form while it's open: the last one, and each newer one as it comes; setup: the page's ask of a
-// way in for an agent that isn't installed (agents/newChat.ts setupAskOf checks it), what it comes to told as a newer
+// way in for an agent that isn't installed (shared/newChat.ts setupAskOf checks it), what it comes to told as a newer
 // form
 export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; setup?(ask: unknown): void }
 

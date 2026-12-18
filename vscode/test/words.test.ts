@@ -26,6 +26,7 @@ const VSCODE_ONLY = /VS\s+Code|editor tab|this window's terminal|a terminal of t
 const ALLOWED: Record<string, string[]> = {
   "core/src/actions.ts": [
     "nor in VS Code's Claude Code extension", // (where claude was looked for: the program's extension, its own claude)
+    "and in VS Code's Claude Code extension", // (the same, as a Check Again that found nothing says it, in the agents' words)
     "a terminal of a VS Code window connected to", // (a host's chat in VS Code's terminal there: the program it runs in)
     "Open in VS Code", // (a host's chat in VS Code's Claude Code panel, handed to VS Code connected to it)
     "In VS Code", // (New Chat…'s Claude Code chat tab: VS Code's panel)

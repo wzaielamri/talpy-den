@@ -45,7 +45,7 @@ export type DialogHostMessage =
   | { type: "dialog"; dialog: Dialog }
   // a pick list's caller changed it (version comes with items, and with active and selected, which index that
   // version's items); an input's problem with the value typed last (null: none); the folder a New chat dialog's
-  // Choose a folder… picked (dialogChoose)
+  // Choose a Folder… picked (dialogChoose)
   | { type: "dialogUpdate"; id: number; version?: number; items?: DialogItem[]; active?: number[]; selected?: number[];
       buttons?: DialogButton[]; busy?: boolean; keepScrollPosition?: boolean; problem?: string | null; chosen?: string;
       form?: NewChatForm } // (form: a New chat dialog's, newer: its other agents found)
@@ -64,7 +64,7 @@ export type DialogPageMessage =
   | { type: "dialogSelection"; id: number; version: number; indices: number[] }
   // a title bar button pressed: its index
   | { type: "dialogButton"; id: number; index: number }
-  // a New chat dialog's Choose a folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
+  // a New chat dialog's Choose a Folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
   | { type: "dialogChoose"; id: number }
   // a New chat dialog's way in for an agent that isn't installed there (shared/newChat.ts NewChatSetupAsk: Install…,
   // Install Page, Run with npx, Check Again), checked by the core; what it comes to is told as a newer form

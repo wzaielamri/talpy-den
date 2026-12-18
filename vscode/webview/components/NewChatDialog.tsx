@@ -3,7 +3,7 @@
 // is offered: Claude, then each one, its icon plain, why it doesn't start right away; one that can't, greyed) and the
 // account in the title line (a menu where there are several; another agent's: the machines it's on, why not where it
 // isn't ready), the task,
-// the folder (the newest preselected; a menu of the others, Home and Choose a folder… or Type a folder…; none known yet:
+// the folder (the newest preselected; a menu of the others, Home and Choose a Folder… or Type a Folder…; none known yet:
 // those two up front), where it opens (Talpy Chat, Terminal, Claude Code: only those the account offers; another
 // agent's: Talpy Chat), and the model, effort and mode it starts with, for this chat alone (Claude's). Start, or its ▾:
 // a task with no window, now, after the usage limit resets or later (Claude's). An agent that asks you to sign in
@@ -45,7 +45,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const box = useRef<HTMLDivElement>(null);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const typedBox = useRef<HTMLInputElement>(null);
-  const focusTyped = useRef(false); // (Type a folder… picked: its box takes the keyboard once it's drawn)
+  const focusTyped = useRef(false); // (Type a Folder… picked: its box takes the keyboard once it's drawn)
   const told = useRef(n.told); // (the chosen folders taken)
   const now = useRef({ st, menu });
   now.current = { st, menu };
@@ -62,7 +62,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   // (its answer as it stands, for a dismissal that keeps the task: Shown)
   n.answer = () => answerFor(form, now.current.st, false);
 
-  // The folder Choose a folder… picked, as the core tells it: the folder now
+  // The folder Choose a Folder… picked, as the core tells it: the folder now
   useLayoutEffect(() => {
     if (n.told === told.current) return;
     told.current = n.told;
@@ -72,9 +72,12 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
 
   // A newer form (agents found meanwhile): what's picked stays, unless it can't start and one found now can; one that
   // says nothing can start (over): it closes as Cancel does, the task kept (the core says why)
+  const wasForm = useRef(form);
   useLayoutEffect(() => {
+    const was = wasForm.current;
+    wasForm.current = form;
     if (form.over) cancel();
-    else setSt((x) => followForm(form, x));
+    else setSt((x) => followForm(form, x, was));
   }, [form]);
 
   // The keyboard in the task as it shows, the caret at its end; again once a modal message over it is gone
@@ -328,7 +331,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
-        {claudeless && a.setup ? <div class="nc-control nc-alone"><SetupWays setup={a.setup} onAct={setUp} /></div> : null}
+        {claudeless && a.setup ? <div class="nc-control"><SetupWays setup={a.setup} onAct={setUp} /></div> : null}
 
         <div class="nc-fields" style={claudeless ? { display: "none" } : undefined}>
           <span class="nc-label" id={id("folder-label")}>{WORDS.folder}</span>

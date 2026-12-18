@@ -20,11 +20,11 @@ import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
 import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import {
-  AGENTS_GONE, answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, startable, TALPY_CHAT_ONLY, type NewChatAccount,
-  type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk,
+  AGENTS_GONE, answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, runNote, setupAskOf, startable, TALPY_CHAT_ONLY, type NewChatAccount,
+  type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatSetup, type NewChatSetupAsk,
 } from "../shared/newChat";
 import type { ChatRef, Project } from "../shared/types";
-import { isAcp, registryIdOf } from "../agents";
+import { registryIdOf } from "../agents";
 import type { AuthAction } from "./acp/auth";
 import type { AcpHost } from "./acp/host";
 import type { Consent } from "./acp/consent";
@@ -79,6 +79,12 @@ export interface ClaudeWays {
 
 // The other agents' code (acp/offers.ts), loaded as New Chat… first looks for them
 let offers: typeof import("./acp/offers") | undefined;
+// VS Code's New Chat… where an agent is offered and none can start: one last item in Claude's first pick, which lists
+// those agents with their ways in (run)
+export interface SetUpOther { label: string; description: string; run(): Promise<void> }
+// Claude with no account, where claude isn't installed on this computer: its row's words, and its ways in (pick)
+export interface ClaudeMissing { text: string; pick(): Promise<void> }
+
 const offersCode = () => (offers ??= require("./acp/offers") as typeof import("./acp/offers"));
 
 // The Agent step's words for how an agent stands
@@ -86,29 +92,6 @@ const STATE_WORDS: Record<AgentState, string> = { ready: "", signIn: "sign in fi
 const START = "Start";
 // (a command's path or line as a list shows it: its hidden characters as escapes, cut to a line)
 const commandShown = (command: string) => shortLine(showControls(command), 160);
-
-// The page's ways in it may ask for (dialogSetup)
-const SETUP_ACTS: readonly NewChatSetupAct[] = ["install", "page", "runner", "check"];
-
-/** The page's ask of a way in, checked against the form told (null: one it didn't offer), with the ways it's for */
-export function setupAskOf(raw: unknown, form: NewChatForm): (NewChatSetupAsk & { setup: NewChatSetup }) | null {
-  if (!raw || typeof raw !== "object") return null;
-  const a = raw as Record<string, unknown>;
-  const int = (v: unknown) => typeof v === "number" && Number.isInteger(v);
-  if (!int(a.agent) || !int(a.account) || !SETUP_ACTS.includes(a.act as NewChatSetupAct)) return null;
-  if (a.auto !== undefined && (a.auto !== true || a.act !== "check")) return null;
-  const agent = a.agent as number;
-  const account = a.account as number;
-  const e = form.agents[agent];
-  if (!e || form.fixed) return null;
-  const setup = agent > 0 ? (isAcp(e.agent) ? e.account?.setup : undefined)
-    : account >= 0 ? form.accounts[account]?.setup : account === -1 && !form.accounts.length ? e.setup : undefined;
-  if (!setup) return null;
-  const act = a.act as NewChatSetupAct;
-  const offered = act === "check" || (act === "install" && setup.install === "command") || (act === "page" && setup.install === "page")
-    || (act === "runner" && !!setup.runner);
-  return offered ? { agent, account: agent > 0 ? -1 : account, act, ...(a.auto ? { auto: true } : {}), setup } : null;
-}
 
 export class AgentChats {
   constructor(private readonly p: AgentChatPorts) {}
@@ -175,17 +158,19 @@ export class AgentChats {
   // one is offered (Claude first, greyed with why where it has no account), filled in as the hosts answer; none
   // offered, with Claude: Claude's steps as they are (the hosts' answers kept for the next New Chat…). Nothing to
   // pick at all: said why. "claude": Claude's steps; null: done (another agent's chat, or cancelled)
-  async first(claude: boolean): Promise<"claude" | null> {
+  async first(claude: boolean, noClaude?: ClaudeMissing): Promise<"claude" | SetUpOther | null> {
     const search = this.search();
     try {
       await search.heard("", this.p.lookMs());
       if (this.p.disposed()) return null;
-      if (claude && !search.offers().some((o) => !!o.launch)) return "claude"; // (none can start: Claude's steps, as they were)
-      if (!claude && search.nothingToPick) return this.nothing(search);
-      const picked = await this.pickAgent(search, claude);
+      // (none can start: Claude's steps, as they were; with an agent offered, Set Up Another Agent… after them)
+      if (claude && !search.offers().some((o) => !!o.launch)) return this.setUpOther(search) ?? "claude";
+      if (!claude && !noClaude && search.nothingToPick) return this.nothing(search);
+      const picked = await this.pickAgent(search, claude, noClaude);
       if (picked === "over") return this.nothing(search);
       if (picked === "claude" && !claude) {
-        this.p.fail(NO_ACCOUNT);
+        if (noClaude) await noClaude.pick();
+        else this.p.fail(NO_ACCOUNT);
         return null;
       }
       if (!picked) return null;
@@ -207,6 +192,28 @@ export class AgentChats {
     }
   }
 
+  // Set Up Another Agent…: the agents offered that aren't installed (a few named), listed with their ways in when it's
+  // picked (a search of its own: what this one found is kept); none: undefined
+  private setUpOther(search: AgentSearch): SetUpOther | undefined {
+    const names = [...new Set(search.offers().filter((o) => !!o.setup).map((o) => o.name))];
+    if (!names.length) return undefined;
+    const few = names.length <= 3 ? names : [...names.slice(0, 2), `${names.length - 2} more`];
+    const description = few.length > 1 ? `${few.slice(0, -1).join(", ")} and ${few.at(-1)}` : few[0];
+    return { label: "Set Up Another Agent…", description, run: () => this.others() };
+  }
+
+  private async others(): Promise<void> {
+    const search = this.search();
+    try {
+      await search.heard("", this.p.lookMs());
+      if (this.p.disposed()) return;
+      const picked = await this.pickAgent(search, true, undefined, true);
+      if (picked && picked !== "claude" && picked !== "over") await this.where(search, picked);
+    } finally {
+      search.stop();
+    }
+  }
+
   // No Claude account, and no agent can start anywhere: why. NO_ACCOUNT, then each agent offered, why not
   // (missingText), or that none was found (noneFoundText); from an agent's group (its +): that agent's why not on its
   // machine alone, as VS Code's + says it
@@ -223,20 +230,21 @@ export class AgentChats {
   // The Agent step: Claude, then each agent offered, why where it can't start (not installed, sign in first, still
   // checked); "claude", the agent picked, or "over": nothing left to pick (no Claude account, and every agent offered
   // found nowhere)
-  private async pickAgent(search: AgentSearch, claude: boolean): Promise<string | "claude" | "over" | undefined> {
+  private async pickAgent(search: AgentSearch, claude: boolean, noClaude?: ClaudeMissing, others = false): Promise<string | "claude" | "over" | undefined> {
     type Item = PickItem & { agent?: string /* an offer's id, or "claude" */ };
+    const claudeWhy = claude ? "" : noClaude ? noClaude.text : NO_CLAUDE[0].toLowerCase() + NO_CLAUDE.slice(1);
     const items = () => {
-      const list: Item[] = [{ label: "Claude", ...(claude ? {} : { description: NO_CLAUDE[0].toLowerCase() + NO_CLAUDE.slice(1) }), agent: "claude" }];
-      const missing: Item[] = []; // (installed nowhere: after the others, under their own heading)
+      const list: Item[] = others ? [] : [{ label: "Claude", ...(claudeWhy ? { description: claudeWhy } : {}), agent: "claude" }];
+      const missing: Item[] = []; // (installed nowhere: after the others, under their own heading, which says why)
       for (const o of search.offers()) {
         if (list.some((i) => i.agent === o.id) || missing.some((i) => i.agent === o.id)) continue;
         const state = search.stateOf(o.id);
-        const why = STATE_WORDS[state];
+        const why = state === "missing" ? "" : STATE_WORDS[state];
         (state === "missing" ? missing : list).push({ label: o.name, ...(why ? { description: why } : {}), agent: o.id });
       }
-      if (missing.length) list.push({ label: "Not installed", separator: true }, ...missing);
+      if (missing.length) list.push(...(list.length ? [{ label: "Not installed", separator: true }] : []), ...missing);
       // (Claude's row alone while machines are checked: which, on a line of its own that can't be picked)
-      const checking = list.length === 1 ? search.checkingText() : "";
+      const checking = list.length <= (others ? 0 : 1) ? search.checkingText() : "";
       if (checking) list.push({ label: checking });
       return list;
     };
@@ -245,8 +253,8 @@ export class AgentChats {
       leave: (i: Item) => i.agent === "claude",
       aim: (i: Item) => !!i.agent && i.agent !== "claude" && ["ready", "signIn"].includes(search.stateOf(i.agent)),
     };
-    const picked = await this.livePick(search, { placeHolder: "New chat with which agent?" }, items, (a, b) => a.agent === b.agent && a.label === b.label,
-      () => !claude && search.nothingToPick, (i) => !!i.agent, cursor);
+    const picked = await this.livePick(search, { placeHolder: others ? "Set up which agent?" : "New chat with which agent?" }, items,
+      (a, b) => a.agent === b.agent && a.label === b.label, () => !claude && !noClaude && search.nothingToPick, (i) => !!i.agent, cursor);
     return picked === "over" ? "over" : picked?.agent;
   }
 
@@ -266,12 +274,12 @@ export class AgentChats {
     const items = () => {
       const list: Where[] = [];
       if (task === undefined && mine().some((o) => o.ready))
-        list.push({ label: "$(sparkle) Start with a task…", description: "say what it should do: it starts right away", go: "task" });
+        list.push({ label: "$(sparkle) Start with a Task…", description: "say what it should do: it starts right away", go: "task" });
       for (const o of mine()) {
         if (!o.ready && !o.signIn && !o.looking && !o.setup) continue;
         list.push({ label: o.machine ? hostLabel(o.machine) : "This computer", separator: true });
         if (o.looking) list.push({ label: o.why });
-        else if (o.signIn) list.push({ label: `$(sign-in) Sign in to ${name}…`, go: "signIn", offer: o });
+        else if (o.signIn) list.push({ label: `$(sign-in) Sign In to ${name}…`, go: "signIn", offer: o });
         else if (o.setup) list.push(...this.setupItems(o));
         else list.push(...this.folderItems(o));
         // (the command it starts with there, on a line that can't be picked)
@@ -280,10 +288,16 @@ export class AgentChats {
       return list;
     };
     const same = (a: Where, b: Where) => a.label === b.label && a.go === b.go && a.offer?.machine === b.offer?.machine;
+    // (Run with npx and Check Again run with the list open: what they come to shows in it, Checking… meanwhile)
+    const inPlace = (i: Where) => {
+      if ((i.go !== "runner" && i.go !== "check") || !i.offer) return false;
+      void this.setUp(search, i.offer, i.go);
+      return true;
+    };
     const pick = await this.livePick(search, {
       title: task ? `“${task.length > 60 ? task.slice(0, 59) + "…" : task}” with ${name}` : undefined,
       placeHolder: task ? "Start it in…" : `New chat with ${name} in…`,
-    }, items, same, over, (i) => !!i.go);
+    }, items, same, over, (i) => !!i.go && !inPlace(i));
     if (pick === "over") return this.whyNot(search, agent);
     const o = pick?.offer;
     if (pick?.go === "task") {
@@ -300,11 +314,7 @@ export class AgentChats {
     }
     if (!o || !pick?.go) return;
     if (pick.go === "signIn") return this.signInThere(o);
-    if (pick.go === "install" || pick.go === "page") return this.setUp(search, o, pick.go);
-    if (pick.go === "runner" || pick.go === "check") {
-      await this.setUp(search, o, pick.go);
-      return this.p.disposed() ? undefined : this.where(search, agent, task); // (the list again: ready now, or why not)
-    }
+    if (pick.go === "install" || pick.go === "page" || pick.go === "runner" || pick.go === "check") return this.setUp(search, o, pick.go);
     let folder = pick.folder ?? "";
     const homeDir = this.folders(o.machine).homeDir;
     if (pick.choose === "dialog") {
@@ -330,15 +340,15 @@ export class AgentChats {
     return [
       ...folders.map((f) => ({ label: `$(folder) ${f.short}${open.includes(f.path) ? "  (open here)" : ""}`, go: "start" as const, offer: o, folder: f.path })),
       ...(o.machine && homeDir ? [{ label: "$(home) Home folder (~)", go: "start" as const, offer: o, folder: homeDir }] : []),
-      canBrowse ? { label: "$(folder-opened) Choose folder…", go: "start" as const, offer: o, choose: "dialog" as const }
-                : { label: "$(edit) Type a folder…", go: "start" as const, offer: o, choose: "type" as const },
+      canBrowse ? { label: "$(folder-opened) Choose Folder…", go: "start" as const, offer: o, choose: "dialog" as const }
+                : { label: "$(edit) Type a Folder…", go: "start" as const, offer: o, choose: "type" as const },
     ];
   }
 
   // A machine's lines in the where list, where the agent isn't installed there: why, then its ways in (Install… or
   // Install Page, Run with npx or uvx, Check Again)
   private setupItems(o: AgentOffer): (PickItem & { go?: "install" | "page" | "runner" | "check"; offer: AgentOffer })[] {
-    const s = this.setupOf(o);
+    const s = this.setupWords(o);
     const ways = o.setup!;
     const page = ways.page ? new URL(ways.page).host : "";
     return [
@@ -351,9 +361,9 @@ export class AgentChats {
     ];
   }
 
-  // An agent's ways in, as the dialog and the where list show them (acp/offers.ts setup, in words)
-  setupOf(o: AgentOffer): NewChatSetup {
-    const { notInstalledText, runNote } = require("./acp/setup") as typeof import("./acp/setup");
+  // An agent's ways in, as the dialog and the where list show them: the offer's (acp/offers.ts waysIn), in words
+  setupWords(o: AgentOffer): NewChatSetup {
+    const { notInstalledText } = require("./acp/setup") as typeof import("./acp/setup");
     const { registryAgent } = require("./acp/registry") as typeof import("./acp/registry");
     const s = o.setup!;
     const version = registryAgent(registryIdOf(o.agent))?.version ?? "";
@@ -463,7 +473,8 @@ export class AgentChats {
   // An agent on a machine as the dialog's account list offers it in Claude's place: the machine (its label), its folders
   // (folders), Talpy Chat alone, now alone; why it isn't ready, as an account says why no chat can start there
   entryOf(o: AgentOffer): NewChatAgent {
-    const { folders, open, homeDir, canBrowse } = this.folders(o.machine);
+    // (one not installed there can't start: its machine's folders aren't sent)
+    const { folders, open, homeDir, canBrowse } = o.setup ? { folders: [], open: [], homeDir: "", canBrowse: false } : this.folders(o.machine);
     const label = o.machine ? hostLabel(o.machine) : "This computer";
     const shown = (path: string, short: string, note = ""): NewChatFolder => ({ path, short, talpy: "", background: false, ...(note ? { note } : {}) });
     const account: NewChatAccount = {
@@ -476,7 +487,7 @@ export class AgentChats {
       off: [], blocked: o.why, needsTask: "", limit: "", later: false,
     };
     if (o.setup) {
-      account.setup = this.setupOf(o);
+      account.setup = this.setupWords(o);
       account.blocked = account.setup.text;
     }
     return { agent: o.agent, ...(o.id !== o.agent ? { choice: o.id } : {}), name: o.name, icon: o.icon, machine: o.machine, ready: o.ready, signIn: o.signIn, why: o.why,

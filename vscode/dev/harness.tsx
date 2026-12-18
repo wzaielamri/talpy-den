@@ -10,6 +10,7 @@ import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
 import { CHOSEN_FOLDER, newChatForm } from "./newChatForm";
+import { runNote } from "../../core/src/shared/newChat";
 
 const params = new URLSearchParams(location.search);
 let phase = Number(params.get("phase")) || 0;
@@ -317,6 +318,33 @@ if (params.get("dialog") === "1")
     send({ type: "dialog", dialog: { kind: "message", id: 3, level: "info", text: "Talpy Chat isn't Claude's own panel: a chat runs in the background, and you answer its prompts here.", modal: false, actions: [] } });
     send({ type: "dialog", dialog: { kind: "message", id: 4, level: "error", text: "Couldn't list the Claude accounts on gpu-lab: Connection timed out", modal: false, actions: ["Retry", "Show Log"] } });
     send({ type: "dialog", dialog: { kind: "status", id: 5, text: "$(check) The card is copied: paste it anywhere", ms: 60_000 } });
+  }, 300);
+
+// ?dialog=setup: VS Code's New Chat… where an agent is offered and none can start (core agents/newChat.ts first), as
+// the dialog layer draws a pick list: Claude's first pick, Set Up Another Agent… last (&step=2: the agents it lists;
+// &step=3: one's ways in on this computer). The words are the core's, as its tests pin them; it stays open when the
+// window loses the focus, for pictures of a window that isn't shown
+if (params.get("dialog") === "setup")
+  setTimeout(() => {
+    const step = params.get("step") ?? "1";
+    const items = step === "2" ? [{ label: "Gemini CLI" }, { label: "Codex" }, { label: "goose" }, { label: "GitHub Copilot" }]
+      : step === "3" ? [
+        { label: "This computer", separator: true },
+        { label: "Gemini CLI isn't installed on this computer." },
+        { label: "$(terminal) Install…", description: "opens a terminal with its maker's install command: it runs when you press Enter" },
+        { label: "$(play) Run with npx", description: runNote("Gemini CLI", "0.73.0", "npx") },
+        { label: "$(refresh) Check Again" },
+      ] : [
+        { label: "$(sparkle) Start with a task…", description: "say what Claude should do: it starts right away, also in the background" },
+        { label: "In Talpy Chat", separator: true },
+        { label: "$(folder) ~/projects/webapp", description: "your first message there starts it, in the background" },
+        { label: "$(folder-opened) Choose folder…" },
+        { label: "In a terminal", separator: true },
+        { label: "$(folder) ~/projects/webapp" },
+        { label: "Set Up Another Agent…", description: "Gemini CLI, Codex and 2 more" },
+      ];
+    const placeHolder = step === "2" ? "Set up which agent?" : step === "3" ? "New chat with Gemini CLI in…" : "New chat on work · Max in…";
+    send({ type: "dialog", dialog: { kind: "pick", id: 1, many: false, live: false, version: 1, placeHolder, matchOnDescription: true, ignoreFocusOut: true, items } });
   }, 300);
 
 // ?dialog=find: Find a Chat's list as the core gives it (actions' findChat) for "parser": a machine's

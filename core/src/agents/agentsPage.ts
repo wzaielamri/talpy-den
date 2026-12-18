@@ -6,7 +6,7 @@
 // - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it from New chat, on every machine
 //   (talpyDen.agents, true or false by registry id: the featured agents are offered unless set false, any other only
 //   set true; "*": false offers only those set true). Each writes that agent's entry alone, so an agent featured
-//   later is offered with nothing written; reset clears the setting. Sign in… (its ways, its process started for them
+//   later is offered with nothing written; reset clears the setting. Sign In… (its ways, its process started for them
 //   if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
 //   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
 //   command found, which may be another program (the path the core found, never one the page names); its install
@@ -637,7 +637,7 @@ export class AgentsPage {
       throw e;
     }
     if (ask.key === "" || (moved && key)) {
-      // (its old key: taken out, by Remove key, or once it's kept at the new address)
+      // (its old key: taken out, by Remove Key, or once it's kept at the new address)
       try {
         if (!(await keyring.clear(was.id)) && ask.key === "") return NO_KEY_FOUND;
       } catch (e) {

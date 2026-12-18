@@ -8382,7 +8382,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agents-icon {
   padding: 0;
 }
 
-/* (no folder yet: Choose a folder… stands out, framed in focusBorder) */
+/* (no folder yet: Choose a Folder… stands out, framed in focusBorder) */
 .nc-prominent {
   border-color: var(--vscode-focusBorder, #0078d4);
 }

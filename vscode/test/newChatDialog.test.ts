@@ -6,14 +6,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import {
-  answerOf, claudeAgent, NO_CLAUDE, notReadyNow, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatForm, type NewChatSetup,
+  answerOf, claudeAgent, NO_CLAUDE, notReadyNow, setupAskOf, SIGN_IN_FIRST, type NewChatAccount, type NewChatAgent, type NewChatForm, type NewChatSetup,
 } from "../../core/src/shared/newChat";
-import { setupAskOf } from "../../core/src/agents/newChat";
 import { NEW_CHAT_EFFORTS } from "../../core/src/shared/pane";
 import { Shown } from "../webview/util/dialogState";
 import {
   accountOf, agentChoices, answerFor, chipText, folderLabel, followForm, initialState, laterChoices, machineChoices, menuStep, needsSignIn, placeHint, placeShown, setupAsk,
-  setupOf, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
+  pickedSetup, signInAnswer, startProblem, taskHint, withAccount, withAgent, WORDS,
 } from "../webview/util/newChat";
 
 const places: NewChatAccount["places"] = [
@@ -113,7 +112,7 @@ test("a menu's ↑ ↓ skip the rows that can't be picked, round", () => {
 });
 
 // The layer: the dialog shows as one box at a time, a pick in its place dismisses it (the task typed kept, its answer go
-// false), the folder Choose a folder… picked is taken once, and Start answers once and gives the keyboard back
+// false), the folder Choose a Folder… picked is taken once, and Start answers once and gives the keyboard back
 test("the layer shows it, takes the chosen folder, and answers once", () => {
   const posted: DialogPageMessage[] = [];
   const given: string[] = [];
@@ -250,7 +249,7 @@ test("a newer form: what's picked stays, unless it can't start and the form name
 // An agent not installed on a machine that answered, with its ways in: pickable, listed after those that can start
 // under Not installed; picked, its ways shown (Start held back); a newer form keeps it picked, and once it's found
 // there it can start; Claude with no account where claude isn't installed: its own ways, on its own entry
-const GEMINI_SETUP: NewChatSetup = { text: "Gemini CLI isn't installed on this computer.", install: "command", runner: "npx", runNote: "Starts Gemini CLI 0.73.0 from the npm registry when the chat starts. Nothing is installed." };
+const GEMINI_SETUP: NewChatSetup = { text: "Gemini CLI isn't installed on this computer.", install: "command", runner: "npx", runNote: "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." };
 const missing: NewChatAgent[] = [
   claudeAgent(),
   { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: true, signIn: false, why: "", account: agentHere },
@@ -266,8 +265,8 @@ test("a missing agent with its ways in: picked from Not installed, its ways show
     ["Claude", 0, "", "", false], ["Qwen Code", 1, "", "", false], ["goose", 3, "lab didn't answer", "lab didn't answer", false], ["Gemini CLI", 2, "", "", true],
   ], "can't start, no way in: greyed with why; not installed with a way in: under Not installed, pickable");
   const g = withAgent(f, s, 2);
-  assert.deepEqual([setupOf(f, g), startProblem(f, g), machineChoices(f, g).map((m) => m.problem)], [GEMINI_SETUP, GEMINI_SETUP.text, [""]]);
-  assert.deepEqual([setupOf(f, s), setupAsk(f, s, "check")], [null, null], "Claude here: nothing to set up");
+  assert.deepEqual([pickedSetup(f, g), startProblem(f, g), machineChoices(f, g).map((m) => m.problem)], [GEMINI_SETUP, GEMINI_SETUP.text, [""]]);
+  assert.deepEqual([pickedSetup(f, s), setupAsk(f, s, "check")], [null, null], "Claude here: nothing to set up");
   const ask = setupAsk(f, g, "runner");
   assert.deepEqual(ask, { agent: 2, account: -1, act: "runner" });
   assert.deepEqual(setupAskOf(ask, f)?.setup, GEMINI_SETUP, "the core takes it");
@@ -278,7 +277,7 @@ test("a missing agent with its ways in: picked from Not installed, its ways show
   const newer = form({ agents: missing, agent: 1 });
   assert.equal(followForm(newer, g).agent, 2);
   const found = form({ agents: missing.map((e, i) => (i === 2 ? { ...e, ready: true, why: "", account: agentHere } : e)) });
-  assert.deepEqual([followForm(found, g).agent, startProblem(found, followForm(found, g)), setupOf(found, g)], [2, "", null]);
+  assert.deepEqual([followForm(found, g).agent, startProblem(found, followForm(found, g)), pickedSetup(found, g)], [2, "", null]);
 
   // the layer posts its asks for this dialog
   const posted: DialogPageMessage[] = [];
@@ -293,10 +292,19 @@ test("Claude where claude isn't installed: with no account, its own entry's ways
   const setup: NewChatSetup = { text, install: "command" };
   const none = form({ accounts: [], agents: [claudeAgent(text, setup), missing[1]] });
   const s = initialState(none);
-  assert.deepEqual([setupOf(none, s), startProblem(none, s), agentChoices(none, s)[0].problem], [setup, text, ""], "Claude can be picked back");
+  assert.deepEqual([pickedSetup(none, s), startProblem(none, s), agentChoices(none, s)[0].problem], [setup, text, ""], "Claude can be picked back");
   assert.deepEqual(setupAsk(none, s, "install"), { agent: 0, account: -1, act: "install" });
   assert.equal(setupAskOf({ agent: 0, account: -1, act: "runner" }, none), null, "never npx for Claude");
   const on = form({ accounts: [{ ...here, blocked: "Can't start a chat in a terminal", setup }] });
   assert.deepEqual(setupAsk(on, initialState(on), "check"), { agent: 0, account: 0, act: "check" });
   assert.deepEqual(setupAskOf({ agent: 0, account: 0, act: "check" }, on)?.setup, setup);
+});
+
+test("Claude's accounts told again in another order: the one picked stays picked", () => {
+  const was = form();
+  const s = { ...initialState(was), account: 2 };
+  const now = form({ accounts: [lab, here, { ...here, label: "personal · Pro" }] });
+  assert.equal(followForm(now, s, was).account, 0, "lab, where it is now");
+  assert.equal(followForm(form({ accounts: [here] }), s, was).account, 0, "gone: the first");
+  assert.equal(followForm(was, s, was).account, 2, "the same list: as it was");
 });

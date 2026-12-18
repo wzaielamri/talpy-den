@@ -25,7 +25,7 @@ const ids = (r: AgentRow, host: string | null = null) => agentButtons(r, host, f
 test("an npx agent not installed: Install…, and Run with npx where npx is found, what that starts said under it; once allowed, Don't Run with npx", () => {
   assert.deepEqual(installButtons(GEMINI), ["install", "runner"]);
   assert.deepEqual(ids(GEMINI), ["Add", "Install…", "Run with npx", "Command…"]);
-  assert.deepEqual(agentLines(GEMINI, null, false).note, "Run with npx starts version 0.73.0 from the npm registry when a chat starts. Nothing is installed.");
+  assert.deepEqual(agentLines(GEMINI, null, false).note, "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
   const tips = agentButtons(GEMINI, "lab", false).map((b) => [b.label, b.tip]);
   assert.deepEqual(tips.slice(1), [
     ["Install…", "Opens a terminal on lab with its maker's install command, which runs when you press Enter."],
@@ -49,7 +49,7 @@ test("an agent with no confirmed install command offers its install page", () =>
 test("an agent's lines and buttons: where it is found, signed in or not; Allow… for a command that may be another program", () => {
   const found = { ...GEMINI, found: "/home/me/.local/bin/gemini", ready: true, added: true, signedIn: false };
   assert.deepEqual(agentLines(found, null, false), { title: "Gemini CLI", about: "0.73.0 · Apache-2.0", where: "/home/me/.local/bin/gemini", note: "", signIn: "Not signed in" });
-  assert.deepEqual(ids(found), ["Remove", "Sign in…", "Command…"], "installed: no way in");
+  assert.deepEqual(ids(found), ["Remove", "Sign In…", "Command…"], "installed: no way in");
   const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true };
   assert.deepEqual(ids(generic), ["Add", "Allow…", "Command…"]);
   assert.deepEqual(trustDialog(generic).command, "/usr/bin/goose");

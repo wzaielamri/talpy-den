@@ -8,7 +8,7 @@ This works in the app and in VS Code. The Plasma widget and the GNOME extension 
 
 Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Install OpenCode](#install-opencode)).
 
-**An agent that isn't installed** still shows in New chat under *Not installed*. Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
+**An agent that isn't installed** still shows in the app's New chat under *Not installed*. In VS Code, New Chat…'s Agent step lists it under *Not installed* once an agent can start; while none can, Claude's first list ends with **Set Up Another Agent…**, which lists them. Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter alone there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
 
@@ -35,7 +35,7 @@ What New chat found on a machine is kept for 10 minutes. **Refresh** in Settings
 
 ### Settings → Agents (the app)
 
-The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign in…**, **Install…** or **Install Page**, **Run with npx** (or uvx) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
+The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign In…**, **Install…** or **Install Page**, **Run with npx** (or uvx) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
 
 VS Code has the same settings under **Talpy Den → Agents** in its Settings editor ([In VS Code](vscode.md#agents)), kept apart from the app's. A model server's key is added in the app's Settings → Agents.
 
@@ -43,7 +43,7 @@ VS Code has the same settings under **Talpy Den → Agents** in its Settings edi
 
 Each agent keeps its own login, as it does in a terminal. Talpy Den never stores an agent's login.
 
-When an agent refuses to start a chat until you sign in, New chat says so (*Sign in first*), with a **Sign In…** button. Settings → Agents has **Sign in…** on the agent's row, and says *Signed in* or *Not signed in* where the agent tells (Codex does). An agent offers its own ways to sign in, and Talpy Den shows them by the agent's own names:
+When an agent refuses to start a chat until you sign in, New chat says so (*Sign in first*), with a **Sign In…** button. Settings → Agents has **Sign In…** on the agent's row, and says *Signed in* or *Not signed in* where the agent tells (Codex does). An agent offers its own ways to sign in, and Talpy Den shows them by the agent's own names:
 
 - **The agent signs in by itself**, usually in your browser. On this computer, Talpy Den asks the agent to sign in with the way you pick and waits up to 5 minutes. A link the agent asks to open meanwhile (a device code's page, say) is shown to you first.
 - **In a terminal:** Talpy Den runs the agent's sign-in command (the agent's own command with the arguments it names, such as `opencode acp --login`) in a terminal on that machine. The next chat starts the agent again, so it reads the new login.
@@ -236,7 +236,7 @@ Last checked: —
 ## Your model servers as coding agents
 
 - **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page.
-- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents, when you click **Refresh models** or change anything in that section, and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
+- **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents, when you click **Refresh Models** or change anything in that section, and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
 - **New chat** offers each server as *`<name>` (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
@@ -324,7 +324,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 - **When the keyring is checked:** when Settings → Agents loads, and after a server is added, changed or removed.
   - Talpy Den asks the keyring which `service=talpy-den` items it holds. Through `gdbus`, it reads their attributes only, never a key, and unlocks nothing.
   - It then counts the keys whose server is listed neither in Talpy Den's settings nor in VS Code's user settings.
-- **What you see:** the page says how many there are. **Delete keys…** deletes them after you confirm.
+- **What you see:** the page says how many there are. **Delete Keys…** deletes them after you confirm.
 - **Why they aren't deleted automatically:**
   - A settings file Talpy Den can't read looks like one with no servers.
   - VS Code's settings may list a server whose key is kept here.

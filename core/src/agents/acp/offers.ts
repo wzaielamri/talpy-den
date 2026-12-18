@@ -366,7 +366,7 @@ export class AgentSearch {
   }
 
   // Its ways in on that machine, where it can't start there (setup)
-  private setupOf(k: Known, machine: string): OfferSetup {
+  private waysIn(k: Known, machine: string): OfferSetup {
     const page = installPageOf(k.a) ?? "";
     const pkg = packageLaunches(k.a)[0];
     const runners = pkg && (this.deps.runners ?? runnersKept)(machineOf(machine));
@@ -413,7 +413,7 @@ export class AgentSearch {
       : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
     // (a model server's: the OpenCode it most likely runs, Talpy Den's copy where your own can't be used)
     const command = !launch ? "" : k.server ? openCodeShown(answer ?? [], machineOf(machine)) : launch.kind === "own" ? launch.argv[0] : launch.shown;
-    const setup = !launch && this.settable(k, machine) ? this.setupOf(k, machine) : undefined;
+    const setup = !launch && this.settable(k, machine) ? this.waysIn(k, machine) : undefined;
     return { id: k.id, agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,
              ...(found ? { found } : {}), ...(launch ? { launch } : {}), command, ...(setup ? { setup } : {}) };
   }

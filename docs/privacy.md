@@ -42,7 +42,7 @@ The app and VS Code also run other coding agents, such as Gemini CLI, Codex or G
 
   The agents keep their own chats, logins and settings in their own folders, as they do in a terminal.
 - **What Talpy Den asks over the network itself:**
-  - **A model server's model list** (`GET <address>/models`, with its key), only when the model servers come into view in the app's Settings → Agents, when you click **Refresh models** or change anything in that section, and as one of its chats starts. Model servers on this computer (Ollama, LM Studio, llama.cpp) are looked for only at loopback addresses, at those same times in Settings → Agents; New chat asks your local Ollama for its models when it finds goose on this computer.
+  - **A model server's model list** (`GET <address>/models`, with its key), only when the model servers come into view in the app's Settings → Agents, when you click **Refresh Models** or change anything in that section, and as one of its chats starts. Model servers on this computer (Ollama, LM Studio, llama.cpp) are looked for only at loopback addresses, at those same times in Settings → Agents; New chat asks your local Ollama for its models when it finds goose on this computer.
   - **OpenCode's download** from its GitHub release, only after you confirm **Install OpenCode…**, checked against the sha256 in Talpy Den's snapshot of the ACP registry before it's unpacked.
 
   Nothing else: the ACP registry ships with Talpy Den as a snapshot and is never fetched, and npx or uvx downloads an agent only after you allow it.

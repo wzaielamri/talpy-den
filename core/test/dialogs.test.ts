@@ -458,10 +458,10 @@ test("two dialogs at once: each answer goes to its own caller", async () => {
   two.dispose();
 });
 
-// The app's New chat dialog: shown as a modal box is (over the page you look at), its Choose a folder… asks the folder
+// The app's New chat dialog: shown as a modal box is (over the page you look at), its Choose a Folder… asks the folder
 // dialog while it stays open and tells the page the folder picked (nothing when that's cancelled), and its answer comes
 // back once; a page that goes, as dismissed
-test("newChat: Choose a folder… is told back while it's open; its answer comes back once", async () => {
+test("newChat: Choose a Folder… is told back while it's open; its answer comes back once", async () => {
   const { page, dialogs, asked } = setup();
   const form = { title: "New chat", accounts: [] } as unknown as NewChatForm;
   let folders = ["/srv/new"];

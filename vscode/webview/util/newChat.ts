@@ -5,14 +5,14 @@
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import {
   type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace,
-  type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk, type NewChatWhen, choiceOf, pickable, startable, tildePath, typedPath,
+  type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk, type NewChatWhen, choiceOf, pickable, setupAt, startable, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 import { effortWords } from "../../../core/src/shared/pane";
 
 // What's picked: the agent (its index in the form's agents: Claude's, or another agent's on a machine, whose account
 // that machine is), Claude's account (its index), the task, the folder, where it opens (as picked: shown where the
-// account offers it, placeShown), the model, effort and mode; typed: what's typed in Type a folder…, kept while it's
-// away; chosen: the folder Choose a folder… picked last
+// account offers it, placeShown), the model, effort and mode; typed: what's typed in Type a Folder…, kept while it's
+// away; chosen: the folder Choose a Folder… picked last
 export interface NewChatState {
   agent: number;
   account: number;
@@ -31,8 +31,8 @@ export const WORDS = {
   folder: "Folder",
   openIn: "Open in",
   startsWith: "Starts with",
-  chooseFolder: "Choose a folder…",
-  typeFolder: "Type a folder…",
+  chooseFolder: "Choose a Folder…",
+  typeFolder: "Type a Folder…",
   home: "Home (~)",
   typedHint: "/home/you/project or ~/project",
   typedProblem: "The folder's full path, e.g. /home/you/project or ~/project",
@@ -58,9 +58,9 @@ export const WORDS = {
     panel: "Claude Code's chat tab in VS Code",
   } as Record<NewChatPlace, string>,
   later: {
-    background: ["Start in the background", "No window: it's listed right away"],
-    queue: ["Start after the limit resets", ""],
-    schedule: ["Start later…", "Pick a day and a time next"],
+    background: ["Start in the Background", "No window: it's listed right away"],
+    queue: ["Start After the Limit Resets", ""],
+    schedule: ["Start Later…", "Pick a day and a time next"],
   } as Record<Exclude<NewChatWhen, "now">, [string, string]>,
   needsTaskLater: "Type what Claude should do first: a chat with no window starts with it",
   notTrusted: "Claude doesn't trust this folder yet, and a chat with no window can't ask",
@@ -88,7 +88,7 @@ function noAccount(form: NewChatForm): NewChatAccount {
   };
 }
 
-// The folder an account opens on: its newest one; none known: none (Choose a folder… and Home are offered)
+// The folder an account opens on: its newest one; none known: none (Choose a Folder… and Home are offered)
 export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
   return a.folders.length ? { kind: "listed", index: 0 } : { kind: "none" };
 }
@@ -186,7 +186,13 @@ export function needsSignIn(form: NewChatForm, s: NewChatState): boolean {
 // A newer form (other agents found meanwhile): what's picked stays, unless it can't be picked and the form names an
 // entry that can start (no Claude account: the first agent found); one not installed there, with its ways in, stays
 // (found meanwhile: it starts there)
-export function followForm(form: NewChatForm, s: NewChatState): NewChatState {
+export function followForm(form: NewChatForm, s: NewChatState, was?: NewChatForm): NewChatState {
+  // (Claude's accounts told again, another list: the one picked stays picked where it is now)
+  const before = was && was.accounts !== form.accounts ? was.accounts[s.account] : undefined;
+  if (before) {
+    const at = form.accounts.findIndex((a) => a.label === before.label && a.where === before.where);
+    s = { ...s, account: at >= 0 ? at : 0 };
+  }
   const now = form.agents[s.agent];
   const to = form.agent !== undefined ? form.agents[form.agent] : undefined;
   return to && startable(to) && !(now && (s.agent > 0 ? pickable(now) : startable(now))) ? withAgent(form, s, form.agent!) : s;
@@ -194,17 +200,17 @@ export function followForm(form: NewChatForm, s: NewChatState): NewChatState {
 
 // The ways in of what's picked, where it isn't installed (an agent on its machine, Claude on its account, Claude with
 // none); null: it is
-export function setupOf(form: NewChatForm, s: NewChatState): NewChatSetup | null {
+export function pickedSetup(form: NewChatForm, s: NewChatState): NewChatSetup | null {
   return accountOf(form, s).setup ?? null;
 }
 
 // The ask of one of them for the core (dialogSetup): the agent's entry, else Claude's account (-1: none); auto: Check
 // Again as the window got the focus back. null: nothing picked has them
 export function setupAsk(form: NewChatForm, s: NewChatState, act: NewChatSetupAct, auto = false): NewChatSetupAsk | null {
-  if (!setupOf(form, s)) return null;
   const e = agentOf(form, s);
+  const agent = e ? s.agent : 0;
   const account = e ? -1 : form.accounts[s.account] ? s.account : form.accounts.length ? 0 : -1;
-  return { agent: e ? s.agent : 0, account, act, ...(auto ? { auto: true } : {}) };
+  return setupAt(form, agent, account) ? { agent, account, act, ...(auto ? { auto: true } : {}) } : null;
 }
 
 // The task box's placeholder: Claude's (the core's words), or what the agent picked should do
