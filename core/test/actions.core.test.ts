@@ -1289,7 +1289,7 @@ test("Start with an agent: its host starts the chat there, in the folder picked,
   assert.equal(acp.made(), 4, "made as each starts");
 });
 
-test("Start with an agent whose first message isn't sent: the chat opens, the task kept for the next New Chat…, saying why", async () => {
+test("Start with an agent whose first message isn't sent: the chat opens, the task kept for the next New chat, saying why", async () => {
   const app = setup({ client: "app", groups: [withFolders()] });
   app.fake.values.set("agents", { "*": false, gemini: true });
   agentsOf(app.actions, { unsent: "Gemini CLI didn't answer." });
@@ -1299,7 +1299,7 @@ test("Start with an agent whose first message isn't sent: the chat opens, the ta
   answers.push((form) => answer(form, { agent: "acp:gemini", account: entryOf(form, "acp:gemini", ""), task: "Fix the flaky test", folder: { kind: "listed", index: 1 } }));
   await app.actions.newChat();
   assert.deepEqual(openedChats(app.opened), [["open", "acp||acp:gemini|s1", "acp:gemini", undefined, "chat"]]);
-  assert.deepEqual(app.errors, ["Your message wasn't sent. Gemini CLI didn't answer. It's kept in New Chat…."]);
+  assert.deepEqual(app.errors, ["Your message wasn't sent. Gemini CLI didn't answer. It's kept for the next New chat."]);
   await app.actions.newChat();
   assert.equal(forms[1].task, "Fix the flaky test");
 });

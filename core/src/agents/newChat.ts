@@ -557,8 +557,8 @@ export class AgentChats {
       if ((await this.p.host.message("warning", noLinks(r.message), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
       return;
     }
-    // (it started with it; a first message that wasn't sent is kept for the next New Chat…, and said)
-    if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} It's kept in New Chat….`);
+    // (it started with it; a first message that wasn't sent is kept for the next New chat, and said)
+    if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} It's kept for the next New chat.`);
     else if (task && task === this.p.task.get()) this.p.task.set("");
     const chat = acp.chat(r.key);
     if (!chat || !this.p.talpyChat()) return;
