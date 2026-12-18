@@ -369,6 +369,31 @@ test("a server's chat in a folder with an OpenCode config and a plugin of its ow
   await until(() => !holding(KEY).environ.length);
 });
 
+// The app and a VS Code window may share one core, each with its own talpyDen.modelServers: a start uses the servers of
+// the window it comes from (New chat's offers are that window's too), whatever the other window lists
+test("a server's chat starts with the servers of the window that starts it, not another window's", async () => {
+  const state = join(root, "state-windows");
+  const other: ModelServer = { id: serverId("https://other.example.org/v1"), name: "Other", url: "https://other.example.org/v1" };
+  // (the host's own list: the other window's, which doesn't list the server)
+  const h = new AcpHost({ env: { ...process.env, HOME: root }, backendJson: async () => null, stateDir: state, log: () => undefined,
+    servers: { ...serversDeps(), servers: () => [other] } });
+  hosts.push(h);
+  const agent = serverAgentId(SERVER.id);
+  const w = scenario({ turns: [[]] });
+  const mine = await h.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(w)), servers: [{ ...SERVER, name: "Mine" }] });
+  assert.ok(mine.ok, mine.ok ? "" : mine.message);
+  assert.equal(agentInfo(agent).name, "Mine (OpenCode)", "named as that window names it");
+  h.dispose();
+  // (a window that doesn't list it can't start it, though the host's list does)
+  const listed = new AcpHost({ env: { ...process.env, HOME: root }, backendJson: async () => null, stateDir: state, log: () => undefined, servers: serversDeps() });
+  hosts.push(listed);
+  const refused = await listed.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(scenario({ turns: [[]] }))), servers: [other] });
+  assert.equal(refused.ok, false);
+  assert.match(refused.ok ? "" : refused.message, /This model server isn't in your settings any more\. Add it again in the app's Settings → Agents\./);
+  listed.dispose();
+  await until(() => !holding(KEY).environ.length);
+});
+
 test("a server's chat on a host: the key on the line's input, set in the agent's environment alone there (no other process's, no argv, not ssh's command); its config written there from the input, removed as the agent ends", async () => {
   const s = fakeSsh(join(root, "place-1"));
   const helpers = new Backend(CODE, () => "python3", s.env);

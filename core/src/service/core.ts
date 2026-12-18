@@ -309,7 +309,8 @@ export class CoreService implements Disposable {
   }
 
   // The coding agents' host, made at a window's first use of an agent (the sessions', the tests'): remote.py with the
-  // Python of the newest window's settings, an agent's link opened through that window. undefined once the core stops
+  // Python of the newest window's settings, an agent's link opened through that window, the model servers of every
+  // window. undefined once the core stops
   agentsOf(): AcpHost | undefined {
     if (this.disposed) return undefined;
     if (!this.agents) {
@@ -322,9 +323,11 @@ export class CoreService implements Disposable {
         },
         log: this.options.log,
         openExternal: async (url) => (await newest()?.openExternal(url)) ?? false,
+        // (every window's, the newest's first, each server once: a start passes its own window's; an open, a list or a
+        // sign-in finds it in any window that lists it)
         servers: () => {
-          const host = newest();
-          return host ? settingsOf(host).modelServers() : [];
+          const seen = new Set<string>();
+          return [...this.hosts.values()].reverse().flatMap((host) => settingsOf(host).modelServers()).filter((s) => !seen.has(s.id) && (seen.add(s.id), true));
         },
       });
       this.idle(); // (no window by now: it ends as the others do)

@@ -66,6 +66,7 @@ import { consentIdOf, removeRunConfig, serverIdOf, serverRun, ServerRunError, ty
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
+import type { ModelServer } from "./servers";
 import { sessionFolderOk, startedInOpenVsCode } from "./vscodeCopilot";
 
 export const AGENT_IDLE_MS = 300000;
@@ -191,6 +192,7 @@ export interface StartChat {
   env?: Record<string, string>; // overrides for the agent's process (part of its process's key)
   text?: string; // the first message
   config?: Record<string, string | boolean>; // its session config options, set before the first message
+  servers?: readonly ModelServer[]; // (a model server's agent: the servers of the window that starts it, as its settings list them now)
 }
 
 export type HostDeps = MachineDeps & {
@@ -200,7 +202,8 @@ export type HostDeps = MachineDeps & {
   openExternal?(url: string): Promise<boolean>; // (a link an agent asks to open)
   idleMs?: number; // (AGENT_IDLE_MS; a test's shorter)
   signInTimeoutMs?: number; // (SIGN_IN_TIMEOUT_MS; a test's shorter)
-  servers?: ServerRunDeps; // (your model servers, their keys and model lists: a server's agent's start; none: it can't)
+  servers?: ServerRunDeps; // (your model servers, their keys and model lists: a server's agent's start; none: it can't. Its
+  // servers(): those of every window, for a start no window's list came with: an open, a list, a sign-in)
 };
 
 // (final: it didn't open, and trying again can't help: the agent can't reopen chats)
@@ -360,7 +363,7 @@ export class AcpHost implements Disposable {
     if (refused) return { ok: false, message: refused };
     const name = nameOf(o.agent);
     this.pending++;
-    const proc = this.claim(o.machine, o.agent, o.launch, env);
+    const proc = this.claim(o.machine, o.agent, o.launch, env, o.servers);
     let made: Chat | undefined;
     try {
       let p: AcpProcess;
@@ -893,7 +896,7 @@ export class AcpHost implements Disposable {
 
   // The process for (machine, agent, env): the one starting or running, else one started; in use (not idle) till
   // unclaim
-  private claim(machine: Machine, agent: AcpAgentId, launch: Launch, env: Record<string, string>): Proc {
+  private claim(machine: Machine, agent: AcpAgentId, launch: Launch, env: Record<string, string>, servers?: readonly ModelServer[]): Proc {
     const all = { ...launch.env, ...env };
     const key = processKeyOf(machine, agent, all);
     const there = this.thereOf(machine, agent);
@@ -915,7 +918,7 @@ export class AcpHost implements Disposable {
       // (a model server's agent: its key, its config and its model first; the key not enumerable on what it starts
       // with, so a spec logged or inspected whole never shows it)
       const server = serverIdOf(agent);
-      made.ready = (server ? this.serverRunOf(machine, server) : Promise.resolve(null)).then((run) => {
+      made.ready = (server ? this.serverRunOf(machine, server, servers) : Promise.resolve(null)).then((run) => {
         if (run) {
           made.model = run.model;
           made.configPath = run.configPath;
@@ -955,11 +958,12 @@ export class AcpHost implements Disposable {
     return proc;
   }
 
-  // How a model server's agent starts on the machine (opencode.ts serverRun), or why it can't
-  private serverRunOf(machine: Machine, serverId: string): Promise<ServerRun> {
+  // How a model server's agent starts on the machine (opencode.ts serverRun), or why it can't: the server as servers
+  // has it (the window's that starts it), else as deps.servers() has it
+  private serverRunOf(machine: Machine, serverId: string, servers?: readonly ModelServer[]): Promise<ServerRun> {
     if (!this.deps.servers) return Promise.reject(new ServerRunError("Model servers aren't available here."));
-    nameServerAgents(this.deps.servers.servers());
-    return serverRun(machine, serverId, this.deps.stateDir, this.deps.servers);
+    nameServerAgents(servers ?? this.deps.servers.servers());
+    return serverRun(machine, serverId, this.deps.stateDir, this.deps.servers, servers);
   }
 
   // A model server's agent's config here removed, as its process ended or didn't start (sync: as the host ends, before

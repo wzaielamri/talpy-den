@@ -160,12 +160,13 @@ export interface ServerRunDeps {
   fetchJson(): FetchJson;
 }
 
-/** Ready to start the server's agent on m: the server (your settings'), its key from the keyring (none: it starts
- * without one), its models (asked of the server now: OpenCode lists only those its config names), its config (here
- * written in stateDir), under a name and with a key variable of this start's own. A server that isn't in your
- * settings, a keyring that can't be read, a model list that didn't come: rejects, saying so */
-export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps): Promise<ServerRun> {
-  const s = deps.servers().find((x) => x.id === serverId);
+/** Ready to start the server's agent on m: the server (in servers: the window's that starts it, as its settings list
+ * them now; else deps.servers()), its key from the keyring (none: it starts without one), its models (asked of the
+ * server now: OpenCode lists only those its config names), its config (here written in stateDir), under a name and
+ * with a key variable of this start's own. A server that isn't in those settings, a keyring that can't be read, a
+ * model list that didn't come: rejects, saying so */
+export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps, servers?: readonly ModelServer[]): Promise<ServerRun> {
+  const s = (servers ?? deps.servers()).find((x) => x.id === serverId);
   if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
   let key: string | null;
   try {

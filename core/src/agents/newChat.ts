@@ -421,8 +421,11 @@ export class AgentChats {
     const acp = this.p.agents();
     if (!acp) return this.p.fail(AGENTS_GONE);
     const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
+    const { serverIdOf } = require("./acp/opencode") as typeof import("./acp/opencode");
+    // (a model server's agent: this window's servers, as its settings list them now, which its offer came from)
+    const servers = serverIdOf(o.agent) ? settingsOf(this.p.host).modelServers() : undefined;
     const r = await this.p.host.progress({ where: "window", title: `Starting ${o.name}…` },
-      () => acp.start({ machine: machineOf(o.machine), agent: o.agent, cwd, launch, ...(task ? { text: task } : {}) }));
+      () => acp.start({ machine: machineOf(o.machine), agent: o.agent, cwd, launch, ...(task ? { text: task } : {}), ...(servers ? { servers } : {}) }));
     if (this.p.disposed()) return;
     if (!r.ok) {
       if (!r.signIn?.length) return this.p.failSaying(r.message, `Couldn't start a chat with ${o.name}.`);

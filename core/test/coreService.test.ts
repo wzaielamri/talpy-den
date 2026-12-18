@@ -23,7 +23,10 @@ import { RemoteSession } from "../src/remote/remoteSession";
 import { serveHost } from "../src/remote/serveHost";
 import { servePorts } from "../src/remote/servePorts";
 import { acpId } from "../src/agents";
+import { agentInfo } from "../src/agents/info";
 import { HERE } from "../src/agents/acp/machine";
+import { serverAgentId } from "../src/agents/acp/opencode";
+import { serverId } from "../src/agents/acp/servers";
 import { quitWithAgents, STOP_AND_QUIT } from "../src/app/trayHost";
 import type { Notice, Notices, NoticeShown } from "../src/platform/linux/notifications";
 import { TAKEOVER_MS } from "../src/service/agentNotices";
@@ -303,6 +306,21 @@ test("no window: an agent at work keeps the agents' host till it's done, then it
     }
   }), "its process ended");
   assert.ok(!c.journal.join("\n").includes("PROMPT-WORDS"), "nothing said in the chat in the journal");
+});
+
+// Windows with model servers of their own (talpyDen.modelServers): the agents' host knows every window's, named as the
+// newest window names them, from its start (a chat recorded with a server's agent is named before any New chat); a
+// start passes its own window's (acpOpencode.test.ts)
+test("the agents' host: the model servers of every window sharing the core, named from the start", { timeout: 60000 }, async (t) => {
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" });
+  const a = "https://a.example.org/v1";
+  const b = "https://b.example.org/v1";
+  const w1 = await windowOn(c.socket, { modelServers: [{ name: "Mine", url: a }] });
+  const w2 = await windowOn(c.socket, { modelServers: [{ name: "Theirs", url: b }, { name: "Also mine", url: a }] });
+  assert.ok(c.core.agentsOf());
+  assert.deepEqual([agentInfo(serverAgentId(serverId(a))).name, agentInfo(serverAgentId(serverId(b))).name], ["Also mine (OpenCode)", "Theirs (OpenCode)"]);
+  w1.close();
+  w2.close();
 });
 
 // No window (the app quit with Keep Running): the core tells of its agents' chats on the desktop itself, as a window's

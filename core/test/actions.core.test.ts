@@ -1278,6 +1278,49 @@ test("Start with an agent: its host starts the chat there, in the folder picked,
   assert.equal(acp.made(), 4, "made as each starts");
 });
 
+// The app and a VS Code window may share one core (one agents' host), each with its own talpyDen.modelServers: a model
+// server's chat starts with the servers of the window it's started from, as that window offered it. OpenCode found
+// outside the agents' folders is asked about first, as OpenCode
+test("New chat with a model server: two windows sharing the agents' host, each starting with its own servers", async () => {
+  const home = path.join(agentRoot, "servers-home");
+  const tools = path.join(agentRoot, "servers-tools");
+  fs.mkdirSync(tools, { recursive: true });
+  fs.writeFileSync(path.join(tools, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
+  const a = "https://a.example.org/v1";
+  const b = "https://b.example.org/v1";
+  const { serverAgentId } = await import("../src/agents/acp/opencode");
+  const { serverId } = await import("../src/agents/acp/servers");
+  const app = setup({ client: "app", groups: [withFolders()] });
+  const other = setup({ client: "app", groups: [withFolders()] });
+  const acp = agentsOf(app.actions);
+  other.actions.agents = app.actions.agents;
+  other.actions.agentsIfMade = app.actions.agentsIfMade;
+  for (const [w, server] of [[app, { name: "Mine", url: a }], [other, { name: "Theirs", url: b }]] as const) {
+    w.fake.values.set("agents", { "*": false });
+    w.fake.values.set("modelServers", [server]);
+    w.actions.agentEnv = { PATH: tools, HOME: home };
+  }
+  const start = (w: typeof app, url: string) => {
+    const agent = serverAgentId(serverId(url));
+    w.fake.answer.newChat = onceLooked((form) => {
+      assert.deepEqual(form.agents.filter((x) => x.agent !== "claude-code").map((x) => x.name), [url === a ? "Mine (OpenCode)" : "Theirs (OpenCode)"], "this window's alone");
+      return answer(form, { agent, account: entryOf(form, agent, ""), folder: { kind: "listed", index: 1 } });
+    });
+  };
+  const asked: string[] = [];
+  app.fake.answer.message = (text) => (asked.push(text), "Start");
+  start(app, a);
+  await app.actions.newChat();
+  start(other, b);
+  await other.actions.newChat();
+  assert.deepEqual(acp.started.map((x) => [x.agent, x.servers]), [
+    [serverAgentId(serverId(a)), [{ id: serverId(a), name: "Mine", url: a }]],
+    [serverAgentId(serverId(b)), [{ id: serverId(b), name: "Theirs", url: b }]],
+  ]);
+  assert.deepEqual([asked, app.fake.recorded.messages.at(-1)?.options?.detail], [[`Start Mine (OpenCode) with ${path.join(tools, "opencode")}?`],
+    "It isn't in a folder coding agents are installed in. Start it only if it's OpenCode. Talpy Den doesn't ask again for this command."]);
+});
+
 // An agent not installed starts all the same with your own command (this computer's), or through npx once you allowed
 // its launch and npx is found there: ready in New chat, started that way
 test("New chat: an agent with your own command, or with its npx launch allowed and npx found, is ready", async () => {
