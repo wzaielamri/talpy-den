@@ -23,6 +23,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { alwaysTitle } from "../agents/acp/askNotice";
 import { acpGroups } from "../agents/acp/status";
 import type { AcpHost } from "../agents/acp/host";
 import { machineKey } from "../agents/acp/machine";
@@ -214,7 +215,9 @@ export class AgentNotices implements Disposable {
       this.heldSounds.delete(key);
     } else if (this.held) return (this.held.set(key, n), false);
     else this.waiting.add(key);
-    void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions: choices.map((o) => o.label), expireMs: TOAST_MS[level], key, icon: this.icon(n) })
+    const once = first("allow_once")?.label;
+    const actions = choices.map((o) => (o.kind === "allow_always" ? alwaysTitle(o.label, once) : o.label));
+    void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions, expireMs: TOAST_MS[level], key, icon: this.icon(n) })
       .then((answer) => {
         if (typeof answer !== "number" || !choices[answer] || this.disposed) return;
         this.host.answer(p!.request!, choices[answer].id); // (answered meanwhile, in a window: nothing)

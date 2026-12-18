@@ -27,12 +27,21 @@ export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: Cha
   const first = (kind: string) => p.options?.find((x) => x.kind === kind);
   const choices = [first("allow_once"), first("reject_once"), askHead(p).cut ? undefined : first("allow_always")]
     .filter((x) => x !== undefined);
-  const items: { title: string; option: string | null; open?: true }[] = [...choices.map((x) => ({ title: x.label, option: x.id })), { title: "Open", option: null, open: true }];
+  const once = first("allow_once")?.label;
+  const items: { title: string; option: string | null; open?: true }[] = [
+    ...choices.map((x) => ({ title: x.kind === "allow_always" ? alwaysTitle(x.label, once) : x.label, option: x.id })), { title: "Open", option: null, open: true },
+  ];
   void show(text, ...items).then((item) => {
     if (!item) return;
     if (item.option === null) o.openChat(chat);
     else o.told(chat, answerAgent(o, p, item.option));
   });
+}
+
+/** An agent's choice to always allow, as a notification's button says it (no icon or tone does there): its label, with
+ * " (always)" after it unless it says so itself and isn't the allow-once choice's label too */
+export function alwaysTitle(label: string, once: string | undefined): string {
+  return /always/i.test(label) && label !== once ? label : `${label} (always)`;
 }
 
 // An agent's form: one question with a few choices, a button for each (Other… only where it takes words of your own);

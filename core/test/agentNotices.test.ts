@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { acpId } from "../src/agents";
+import { alwaysTitle } from "../src/agents/acp/askNotice";
 import { applyUpdate, newChatState, type TurnState } from "../src/agents/acp/chat";
 import type { AcpAsk, AcpChatView, AcpHost, HostEvent } from "../src/agents/acp/host";
 import { HERE } from "../src/agents/acp/machine";
@@ -92,6 +93,22 @@ test("the chats that wait as it starts are told once, a moment later, their butt
   // a window comes: the ones still waiting closed (their buttons would answer nothing), its own notifier tells now
   told.dispose();
   assert.deepEqual([closed.slice(1).sort(), ended], [shown.filter((s) => s !== perm && /asks/.test(s.n.summary)).map((s) => s.n.key).sort(), 1]);
+});
+
+// An agent's choice to always allow: said plainly on its button, as no icon or tone says it there
+test("an always choice whose label doesn't say so, or is the allow-once one's: \"(always)\" after it", () => {
+  const events = new Emitter<HostEvent>();
+  const options = (always: string) => [{ id: "yes", label: "Yes", kind: "allow_once" }, { id: "no", label: "No", kind: "reject_once" },
+                                       { id: "always", label: always, kind: "allow_always" }] as AcpAsk["options"];
+  const actions: string[][] = [];
+  for (const always of ["Yes", "Allow for this session", "Always allow", "ALWAYS"]) {
+    const host = { events: events.event, chats: () => [chatOf("perm", "waiting", { options: options(always) })], answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+    const notices: Notices = { show: async (n) => (actions.push(n.actions ?? []), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+    new AgentNotices(host, notices, SETTINGS, Date.now, 0).dispose();
+  }
+  assert.deepEqual(actions.map((a) => a[2]), ["Yes (always)", "Allow for this session (always)", "Always allow", "ALWAYS"]);
+  assert.equal(alwaysTitle("Yes", "Yes"), "Yes (always)");
+  assert.equal(alwaysTitle("Always", "Always"), "Always (always)", "the same as allow once's: told apart");
 });
 
 test("Notify waiting off: the chats that wait aren't told", () => {
