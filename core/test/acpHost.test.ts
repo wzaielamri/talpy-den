@@ -1611,9 +1611,9 @@ test("a chat closed while it's being opened: its session is closed once it's ope
   assert.deepEqual(h.chats(), []);
 });
 
-// An agent that doesn't answer a chat's start or open (session/new, load, resume) within its time: it fails, saying
-// so, and its process ends unless another chat or request uses it; nothing stays busy
-test("a start or an open the agent doesn't answer in time fails, and its process ends unless something else uses it", async () => {
+// An agent that doesn't answer a chat's start or open (session/new, load, resume), or its list of chats (session/list),
+// within its time: it fails, saying so, and its process ends unless another chat or request uses it; nothing stays busy
+test("a start, an open or a list the agent doesn't answer in time fails, and its process ends unless something else uses it", async () => {
   const slowNew = scenario({ newDelayMs: 60000, turns: [[]] });
   const { h } = hostOf({ sessionTimeoutMs: 300 });
   assert.deepEqual(await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(slowNew) }), { ok: false, message: "Gemini CLI didn't answer." });
@@ -1634,6 +1634,12 @@ test("a start or an open the agent doesn't answer in time fails, and its process
   await h.send(key, "there?");
   await until(() => replies(h, key).includes("still here"));
   assert.equal(recordOf(shared.record).pids.length, 1);
+  // (its list of chats, the same: it rejects, and its process ends unless a chat is on it)
+  const slowList = scenario({ list: [{ sessionId: "a1", cwd: "/work" }], listDelayMs: 60000, turns: [[]] });
+  await assert.rejects(h.listSessions(HERE, GEMINI, launchOf(slowList)), { message: "Gemini CLI didn't answer." });
+  assert.equal(h.busy(), false);
+  const [listPid] = recordOf(slowList.record).pids;
+  await until(() => !alive(listPid));
 });
 
 // A Stop the agent doesn't answer (it goes on with its turn, never says it's cancelled): the turn ends here, stopped,

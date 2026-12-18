@@ -700,8 +700,9 @@ export class AcpHost implements Disposable {
   }
 
   /** The chats the agent lists (session/list, every page up to LIST_MAX), in cwd when given; [] when it doesn't offer
-   * a list. One that couldn't be asked (refused, the host disposed, the agent not started, an answer that failed)
-   * rejects, never an empty list: what it listed before stays as it was */
+   * a list. One that couldn't be asked (refused, the host disposed, the agent not started, an answer that failed, or
+   * none within a chat's start's time: its process then ended unless something else uses it) rejects, never an empty
+   * list: what it listed before stays as it was */
   async listSessions(machine: Machine, agent: AcpAgentId, launch: Launch, cwd?: string): Promise<{ sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]> {
     if (this.disposed) throw new Error("The agents have stopped.");
     const refused = this.refusal(machine, agent, launch, {});
@@ -713,7 +714,12 @@ export class AcpHost implements Disposable {
       const out: { sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < LIST_PAGES && out.length < LIST_MAX; page++) {
-        const r = objectOf(await p.agent.request(acp.methods.agent.session.list, { ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) }));
+        const answer = await this.within(p.agent.request(acp.methods.agent.session.list, { ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) }), launch);
+        if (answer === LATE) {
+          this.endUnused(proc);
+          throw new Error(`${nameOf(agent)} didn't answer.`);
+        }
+        const r = objectOf(answer);
         for (const s of Array.isArray(r?.sessions) ? r.sessions : []) {
           const listed = listedOf(s);
           if (listed) out.push(listed);
@@ -1041,8 +1047,8 @@ export class AcpHost implements Disposable {
     this.idleCheck(proc);
   }
 
-  // A chat's start's or open's request (session/new, load, resume), answered within SESSION_TIMEOUT_MS (an npx or uvx
-  // launch's: FIRST_RUN_TIMEOUT_MS), else LATE (its answer, when it comes, dropped)
+  // A chat's start's or open's request (session/new, load, resume) or a list's page (session/list), answered within
+  // SESSION_TIMEOUT_MS (an npx or uvx launch's: FIRST_RUN_TIMEOUT_MS), else LATE (its answer, when it comes, dropped)
   private within<T>(request: Promise<T>, launch: Launch): Promise<T | typeof LATE> {
     request.catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1053,8 +1059,8 @@ export class AcpHost implements Disposable {
     return Promise.race([request, late]).finally(() => clearTimeout(timer));
   }
 
-  // A process a chat's start or open gave up on (it didn't answer): ended, unless another request of the host's is
-  // under way on it (users: that start's or open's own claim aside) or another chat is on it
+  // A process a chat's start or open, or a list, gave up on (it didn't answer): ended, unless another request of the
+  // host's is under way on it (users: that request's own claim aside) or another chat is on it
   private endUnused(proc: Proc, chat?: Chat): void {
     if (proc.status === "gone" || proc.users > 1) return;
     for (const c of this.chatList.values()) if (c.proc === proc && c !== chat) return;
