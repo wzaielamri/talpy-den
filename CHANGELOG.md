@@ -15,9 +15,7 @@
 - **Settings → Agents:** add your own model servers (OpenAI-compatible, online or on this computer); their keys are kept in your desktop keyring.
 - **Your model servers run as coding agents through OpenCode,** here and on SSH hosts; Talpy Den offers to install OpenCode when it's missing.
 - **A model server's chat runs OpenCode with a project's own config and plugins turned off.** OpenCode sends the server's key only to the server's address; the commands the agent runs can see the key.
-- **Your own OpenCode runs your model servers' chats at version 2.5.1 or later, before 3.0;** otherwise Talpy Den's copy does, and Settings → Agents says which one and why.
-- **New chat keeps offering a model server after its start was refused for your OpenCode's version;** the next start checks the version again, so an updated OpenCode is used, and **Refresh** in Settings → Agents forgets the version read.
-- **A model server you rename shows its new name** in its chats' windows and notifications at once.
+- **Your own OpenCode runs your model servers' chats at version 2.5.1 or later, before 3.0;** otherwise Talpy Den's copy does. Its version is checked again at the next start once it changes, and Settings → Agents says which one is used and why.
 - **Settings → Agents says how many of a server's models aren't offered** because their names contain `{` or `}`, which OpenCode reads as placeholders.
 - **New chat offers Goose with each model of your local Ollama** (*Goose · qwen2.5-coder (Ollama)*).
 - **Settings → Agents counts keys of model servers no longer listed** and deletes them from the desktop keyring once you confirm.
