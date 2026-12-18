@@ -189,11 +189,12 @@ export function openCodeNote(several: boolean): string {
 }
 export const INSTALL_OPENCODE = { text: "Install OpenCode…", tip: "Asks first, then downloads OpenCode from its release on GitHub and checks it against its checksum." };
 export const INSTALLING = "Installing OpenCode…";
-export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, checking: boolean): string {
+// (which one it is, and its path: "" for none)
+export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, checking: boolean): { text: string; path: string } {
   const where = host ? hostWhere(host) : "on this computer";
-  if (o?.own) return `Your OpenCode ${where}: ${o.own}`;
-  if (o?.copy) return `Talpy Den's copy ${where}: ${o.copy}`;
-  return !o || checking ? CHECKING : `Not installed ${where}.`;
+  if (o?.own) return { text: `Your OpenCode ${where}`, path: o.own };
+  if (o?.copy) return { text: `Talpy Den's copy ${where}`, path: o.copy };
+  return { text: !o || checking ? CHECKING : `Not installed ${where}.`, path: "" };
 }
 export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
 export const KEY_PLACEHOLDER = "API key (optional)";

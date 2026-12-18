@@ -108,13 +108,14 @@ test("model servers: a key said as the keyring said it, never the key; models li
 
 test("model servers: OpenCode on the machine shown, yours first, else Talpy Den's copy; keys of servers no longer listed counted", () => {
   const none = { own: "", copy: "", installing: false };
-  assert.equal(openCodeLine(none, null, false), "Not installed on this computer.");
-  assert.equal(openCodeLine(none, "lab", false), "Not installed on lab.");
-  assert.equal(openCodeLine(none, null, true), "Checking…");
-  assert.equal(openCodeLine(undefined, null, false), "Checking…");
-  assert.equal(openCodeLine({ ...none, own: "/home/u/.opencode/bin/opencode", copy: "/x" }, null, true), "Your OpenCode on this computer: /home/u/.opencode/bin/opencode");
-  assert.equal(openCodeLine({ ...none, copy: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" }, "lab", false),
-    "Talpy Den's copy on lab: /home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode");
+  assert.deepEqual(openCodeLine(none, null, false), { text: "Not installed on this computer.", path: "" });
+  assert.deepEqual(openCodeLine(none, "lab", false), { text: "Not installed on lab.", path: "" });
+  assert.deepEqual(openCodeLine(none, null, true), { text: "Checking…", path: "" });
+  assert.deepEqual(openCodeLine(undefined, null, false), { text: "Checking…", path: "" });
+  assert.deepEqual(openCodeLine({ ...none, own: "/home/u/.opencode/bin/opencode", copy: "/x" }, null, true),
+    { text: "Your OpenCode on this computer", path: "/home/u/.opencode/bin/opencode" }, "yours first, also while it's checked again");
+  assert.deepEqual(openCodeLine({ ...none, copy: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" }, "lab", false),
+    { text: "Talpy Den's copy on lab", path: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" });
   assert.equal(orphanNote(0), "");
   assert.equal(orphanNote(1), "1 key in the desktop keyring belongs to a model server that's no longer listed.");
   assert.equal(orphanNote(3), "3 keys in the desktop keyring belong to model servers that are no longer listed.");
