@@ -5,7 +5,7 @@
 
 import * as assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -14,7 +14,7 @@ import { after, beforeEach, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { COPY_ID, copyPath, findAgents, forgetFound, OPENCODE_VERSION } from "../src/agents/acp/find";
-import { downloadWith, installOpenCode, platformOf, REDIRECT_HOSTS, TarReader, type InstallDeps } from "../src/agents/acp/install";
+import { DOWNLOAD_MS, downloadWith, installOpenCode, platformOf, REDIRECT_HOSTS, TarReader, type InstallDeps } from "../src/agents/acp/install";
 import { HERE, machineOf } from "../src/agents/acp/machine";
 import { registryAgent } from "../src/agents/acp/registry";
 import { fakeSsh } from "./support/fakeSsh";
@@ -156,6 +156,21 @@ test("two installs at once (two windows, or this computer and a host): each its 
   assert.deepEqual(readdirSync(d.downloads), []);
   assert.equal(readFileSync(copyPath(d.home), "utf8"), OPENCODE);
   assert.deepEqual(readdirSync(join(copyPath(d.home), "..", "..")), [OPENCODE_VERSION]);
+});
+
+// A download a core left as it was ended or crashed midway, older than an install can take: removed as the next install
+// starts; another install's, still under way, and a file of any other name, kept
+test("an install removes the downloads an ended core left, never one still under way nor another name", async () => {
+  const d = depsOf("left", archive());
+  mkdirSync(d.downloads, { recursive: true, mode: 0o700 });
+  const old = (Date.now() - DOWNLOAD_MS - 60_000) / 1000;
+  const left = join(d.downloads, `opencode-${OPENCODE_VERSION}-linux-x86_64-0123456789ab.tar.gz`);
+  const going = join(d.downloads, `opencode-${OPENCODE_VERSION}-linux-x86_64-ba9876543210.tar.gz`);
+  const other = join(d.downloads, "notes.tar.gz");
+  for (const f of [left, going, other]) writeFileSync(f, "x", { mode: 0o600 });
+  for (const f of [left, other]) utimesSync(f, old, old);
+  assert.equal((await installOpenCode(HERE, d)).ok, true);
+  assert.deepEqual(readdirSync(d.downloads).sort(), [going, other].map((f) => f.slice(d.downloads.length + 1)).sort());
 });
 
 test("a platform OpenCode has no build for, or a folder that isn't yours alone: not installed, saying why", async () => {

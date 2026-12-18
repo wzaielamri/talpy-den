@@ -8,7 +8,7 @@
 //   own hosts for release files (REDIRECT_HOSTS), HOPS at most; ARCHIVE_MAX bytes at most; DOWNLOAD_MS in all and
 //   STALL_MS without a byte at most. Into $XDG_CACHE_HOME/talpy-den/downloads (0700), a file made new (0600) under a
 //   name of its own (another install at the same time has another), removed once it's unpacked, or as soon as anything
-//   fails.
+//   fails; one a core left as it ended midway, by the next install as it starts (sweepLeft).
 // - Its sha256 checked against the snapshot's: one that doesn't match is removed ("The download didn't match its
 //   checksum."), never unpacked. It's opened once: what's checked, unpacked or sent is read from that one handle.
 // - Its members checked as it's unpacked (TarReader): plain files and folders only (no link, device, FIFO or other
@@ -87,6 +87,7 @@ export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ 
   let archive: FileHandle | undefined;
   try {
     await ownFolder(downloads);
+    await sweepLeft(downloads, Date.now());
     try {
       await deps.download(entry.archive, file);
     } catch (error) {
@@ -108,6 +109,19 @@ export async function installOpenCode(m: Machine, deps: InstallDeps): Promise<{ 
   } finally {
     await archive?.close().catch(() => undefined);
     await rm(file, { force: true }).catch(() => undefined);
+  }
+}
+
+// The downloads a core left as it ended or crashed midway: Talpy Den's own names alone, each untouched for DOWNLOAD_MS,
+// longer than one still under way can be (written to at least every STALL_MS, DOWNLOAD_MS in all); one whose download
+// ended is read from the handle it was opened with at once, so its name can go
+const LEFT_NAME = /^opencode-.+\.tar\.gz$/;
+async function sweepLeft(downloads: string, now: number): Promise<void> {
+  for (const name of await readdir(downloads).catch(() => [] as string[])) {
+    if (!LEFT_NAME.test(name)) continue;
+    const file = join(downloads, name);
+    const st = await lstat(file).catch(() => null);
+    if (st?.isFile() && now - st.mtimeMs > DOWNLOAD_MS) await rm(file, { force: true }).catch(() => undefined);
   }
 }
 
