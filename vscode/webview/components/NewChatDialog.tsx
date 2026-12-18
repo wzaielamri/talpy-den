@@ -7,9 +7,9 @@
 // those two up front), where it opens (Talpy Chat, Terminal, Claude Code: only those the account offers; another
 // agent's: Talpy Chat), and the model, effort and mode it starts with, for this chat alone (Claude's). Start, or its ▾:
 // a task with no window, now, after the usage limit resets or later (Claude's). An agent that asks you to sign in
-// there: why, and its Sign In…; one not installed there (or Claude where claude isn't): its ways in, and no folder
-// until it can start. The core sent every choice and the words about what happens where; util/newChat.ts
-// keeps what's picked, and the answer goes back once (DialogLayer: Shown).
+// there: why, and its Sign In…; one not installed there (or Claude where claude isn't): its ways in, on a row of their
+// own under Open in (Start held back until it can start). The core sent every choice and the words about what happens
+// where; util/newChat.ts keeps what's picked, and the answer goes back once (DialogLayer: Shown).
 // Keys: the layer hands it every key while it shows (none reaches the page): Enter in the task starts (Shift+Enter: a
 // new line), Escape cancels (a menu open: closes it), Tab goes round task → folder → open in → the chips → Start →
 // Cancel → the agent → the account, ← → pick where it opens, ↓ opens a menu, ↑ ↓ Enter in it. Over the dimmed page, as
