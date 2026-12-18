@@ -4054,6 +4054,12 @@ span.cv-unmarked {
   margin-bottom: 2px;
 }
 
+/* an agent's form's field: its description under its title, where it says something else */
+.ask-question-desc {
+  font-size: 0.9em;
+  margin-bottom: 2px;
+}
+
 /* another agent's own words for its form, apart from the title above */
 .ask-said {
   margin: 4px 0 6px;

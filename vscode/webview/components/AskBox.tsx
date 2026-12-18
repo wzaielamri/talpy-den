@@ -363,6 +363,7 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
             {q.question}
             {q.multiSelect ? <span class="muted"> (choose any)</span> : null}
           </div>
+          {q.description ? <div class="ask-question-desc muted">{q.description}</div> : null}
           {q.options.map((o) => (
             <label key={o.label} class="ask-option" title={compact && o.description ? o.description : undefined}>
               <input

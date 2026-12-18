@@ -13,25 +13,28 @@ const form = (properties: Record<string, unknown>, required?: string[]) => {
   return f;
 };
 
+// Each field's title once, as its question; its description under it only where it says something else (one without
+// a title: its description is its question, else its key)
 test("a form's fields as questions: choices, yes/no, words of your own; their defaults and whether they're required", () => {
   const f = form({
     plan: { type: "string", title: "Plan", description: "Which plan?", oneOf: [{ const: "pro", title: "Pro", description: "More" }, { const: "free", title: "Free" }], default: "pro" },
     region: { type: "string", enum: ["eu", "us"] },
-    agree: { type: "boolean", title: "Agree", default: false },
-    name: { type: "string", title: "Name", default: "Talpa" },
+    agree: { type: "boolean", title: "Agree", description: "Agree", default: false },
+    name: { type: "string", description: "Your name", default: "Talpa" },
   }, ["plan", "name"]);
   assert.deepEqual(f.questions, [
-    { question: "Which plan?", header: "Plan", multiSelect: false, options: [{ label: "Pro", description: "More" }, { label: "Free", description: "" }], other: false, preset: "Pro", required: true },
-    { question: "region", header: "region", multiSelect: false, options: [{ label: "eu", description: "" }, { label: "us", description: "" }], other: false, preset: null, required: false },
-    { question: "Agree", header: "Agree", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: "No", required: false },
-    { question: "Name", header: "Name", multiSelect: false, options: [], other: true, preset: "Talpa", required: true },
+    { question: "Plan", header: "", description: "Which plan?", multiSelect: false, options: [{ label: "Pro", description: "More" }, { label: "Free", description: "" }], other: false, preset: "Pro",
+      required: true },
+    { question: "region", header: "", multiSelect: false, options: [{ label: "eu", description: "" }, { label: "us", description: "" }], other: false, preset: null, required: false },
+    { question: "Agree", header: "", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: "No", required: false },
+    { question: "Your name", header: "", multiSelect: false, options: [], other: true, preset: "Talpa", required: true },
   ]);
-  assert.deepEqual(f.content({ "Which plan?": ["Free"], region: ["us"], Agree: ["Yes"], Name: ["Ada"] }), { content: { plan: "free", region: "us", agree: true, name: "Ada" } });
+  assert.deepEqual(f.content({ Plan: ["Free"], region: ["us"], Agree: ["Yes"], "Your name": ["Ada"] }), { content: { plan: "free", region: "us", agree: true, name: "Ada" } });
   // (one not answered and not required: left out, the agent's own default then)
-  assert.deepEqual(f.content({ "Which plan?": ["Pro"], Name: ["Ada"] }), { content: { plan: "pro", name: "Ada" } });
+  assert.deepEqual(f.content({ Plan: ["Pro"], "Your name": ["Ada"] }), { content: { plan: "pro", name: "Ada" } });
 });
 
-// What you decide on, as a row has it: an agent's question, header, choices, their descriptions and its default each on
+// What you decide on, as a row has it: an agent's question, its description, choices, their descriptions and its default each on
 // one line, what reorders, hides or blanks out text left out; your answer goes back as the agent's own value. Two
 // choices that read the same once cleaned, even with their values: the form can't be shown so
 test("a form's words on one line, without what reorders or hides text; your answer the agent's own value", () => {
@@ -41,11 +44,11 @@ test("a form's words on one line, without what reorders or hides text; your answ
               default: "prod\u202e" },
     note: { type: "string", title: "Note", default: "hi\u202eereh" },
   });
-  assert.deepEqual(f.questions.map((q) => [q.question, q.header, q.options, q.preset]), [
-    ["Deploy where?", "Target", [{ label: "Production", description: "Live site" }, { label: "Test[31m", description: "" }], "Production"],
-    ["Note", "Note", [], "hiereh"],
+  assert.deepEqual(f.questions.map((q) => [q.question, q.description, q.options, q.preset]), [
+    ["Target", "Deploy where?", [{ label: "Production", description: "Live site" }, { label: "Test[31m", description: "" }], "Production"],
+    ["Note", undefined, [], "hiereh"],
   ]);
-  assert.deepEqual(f.content({ "Deploy where?": ["Production"], Note: ["x"] }), { content: { target: "prod\u202e", note: "x" } });
+  assert.deepEqual(f.content({ Target: ["Production"], Note: ["x"] }), { content: { target: "prod\u202e", note: "x" } });
   // (the same words once cleaned: told apart by their values, cleaned too; past that, not shown)
   const two = form({ pick: { type: "string", oneOf: [{ const: "a", title: "Same" }, { const: "b", title: "Sa\u200bme" }] } });
   assert.deepEqual(two.questions[0].options.map((o) => o.label), ["Same", "Same (b)"]);

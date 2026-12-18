@@ -10,7 +10,8 @@
 // - The agent's words, titles and paths are kept as plain text, as it sent them: nothing here reads them as HTML.
 // - A chunk goes on the last entry while it's the same message: the same messageId, or none on either (thinking
 //   after a reply's text starts the next reply, so the chat reads in order). Another messageId, or anything else
-//   between, starts a new one. Your own message (turnStarted) is never added to by the agent's chunks; while it
+//   between (a step, a note, a form you answered, a plan or an ask of the agent's: apart), starts a new one, so the
+//   words after it never run on from the words before. Your own message (turnStarted) is never added to by the agent's chunks; while it
 //   works on it, chunks that only repeat it (an agent echoing the prompt) are dropped.
 // - A step's update changes only what it carries. Its content, as the SDK has it, replaces the step's: its texts
 //   are the step's whole output so far; its diffs replace the step's when it has any (a text after an edit keeps
@@ -26,7 +27,8 @@
 
 import type * as acp from "@agentclientprotocol/sdk";
 import { shortLine, showControls } from "../../shared/model";
-import { type ChatConfigOption, OPTION_NAME_CHARS } from "../../shared/pane";
+import { answerText, type ChatConfigOption, OPTION_NAME_CHARS } from "../../shared/pane";
+import type { Answers, Question } from "../../shared/types";
 
 export type { ChatConfigOption };
 
@@ -65,7 +67,12 @@ export type AcpEntry =
   | { kind: "you"; id: string; text: string; at: number; messageId?: string | null; echo?: string }
   | { kind: "reply"; id: string; text: string; thinking: string; at: number; messageId?: string | null }
   | { kind: "tool"; id: string; at: number } // its step's id; the step itself is in tools
-  | { kind: "note"; id: string; text: string; error?: boolean; at: number };
+  | { kind: "note"; id: string; text: string; error?: boolean; at: number }
+  // a form you answered or declined: its questions with what you picked, and your answer as a message says it
+  | { kind: "form"; id: string; state: "answered" | "declined"; questions: AnsweredQuestion[]; answer: string; at: number };
+
+// A form's question as the chat keeps it once answered: picked, the choices you picked, or the words you typed
+export type AnsweredQuestion = Pick<Question, "question" | "header" | "multiSelect" | "options" | "description"> & { picked: string[] };
 
 export interface AcpChatState {
   sessionId: string;
@@ -85,6 +92,7 @@ export interface AcpChatState {
   usage: { used: number; size: number; cost?: { amount: number; currency: string } } | null;
   startedAt: number;
   lastAt: number;
+  apart: boolean; // a plan or an ask came since the last entry: the agent's next words start an entry of their own
 }
 
 export const MAX_ENTRIES = 2000, MAX_TEXT = 64 * 1024;
@@ -141,6 +149,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     usage: null,
     startedAt: now,
     lastAt: now,
+    apart: false,
   };
 }
 
@@ -162,6 +171,7 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
       break;
     case "plan":
       s.plan = u.entries.slice(0, MAX_LIST).map((e) => ({ content: cut(e.content, LINE_CHARS), status: e.status }));
+      s.apart = true;
       break;
     case "available_commands_update":
       s.commands = commandsOf(u.availableCommands);
@@ -210,6 +220,24 @@ export function turnEnded(s: AcpChatState, stop: acp.StopReason | "error", messa
   s.ended = stop;
   if (s.state !== "stopped" && s.state !== "closed") s.state = "idle";
   s.lastAt = now;
+}
+
+/** A form you answered (answers: as its questions are keyed, checked already) or declined, kept in the chat where it
+ * was asked: its questions, what you picked of each, and your answer's words (none for a declined one) */
+export function formAnswered(s: AcpChatState, questions: readonly Question[], answers: Answers | null, now: number): void {
+  const kept = questions.map((q): AnsweredQuestion => {
+    const picked = (answers && Object.hasOwn(answers, q.question) ? answers[q.question] : []).map((a) => cut(a, LINE_CHARS));
+    const { question, header, multiSelect, options, description } = q;
+    return { question, header, multiSelect, options, ...(description ? { description } : {}), picked };
+  });
+  const answer = answers ? cut(answerText({ questions: kept }, "answer", "", answers)) : "";
+  push(s, { kind: "form", id: nextId(), state: answers ? "answered" : "declined", questions: kept, answer, at: now });
+  s.lastAt = now;
+}
+
+/** An ask of the agent's came (it shows apart from the chat's entries): its next words start an entry of their own */
+export function askCame(s: AcpChatState): void {
+  s.apart = true;
 }
 
 /** A line of the chat's own (Talpy Den's, or the agent's notice) */
@@ -340,6 +368,7 @@ function append(a: string, b: string): string {
 function push(s: AcpChatState, e: AcpEntry): void {
   const list = s.entries;
   list.push(e);
+  s.apart = false;
   if (list.length <= MAX_ENTRIES) return;
   const noted = list[0].kind === "note" && list[0].id === EARLIER_ID;
   const gone = list.splice(noted ? 1 : 0, list.length - MAX_ENTRIES + (noted ? 0 : 1));
@@ -383,7 +412,7 @@ function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentC
     else push(s, { kind: "you", id: nextId(), text: cut(text), at: now, messageId });
     return;
   }
-  let r = last?.kind === "reply" && last.messageId === messageId && (as === "reply" || messageId !== null || !last.text) ? last : null;
+  let r = !s.apart && last?.kind === "reply" && last.messageId === messageId && (as === "reply" || messageId !== null || !last.text) ? last : null;
   if (!r) {
     r = { kind: "reply", id: nextId(), text: "", thinking: "", at: now, messageId };
     push(s, r);

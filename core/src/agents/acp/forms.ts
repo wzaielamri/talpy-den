@@ -10,8 +10,10 @@
 //   web address, a date, a date and time); else why not, and the form stays asked. (A pattern isn't checked, here or
 //   on the page, and doesn't go with its question: no regular expression of an agent's runs in Talpy Den. The agent
 //   checks its own, and says so if your words don't fit.)
-// - Its words as a row has an agent's (shortLine): the question, its header, each choice and its description, the
-//   default, each one line, what reorders, hides or blanks out text left out (a direction override in a choice could
+// - A field's title is its question (the field's description in its place when it has no title, else its key), with
+//   no header above it; its description goes under it (description) only when it says something else. Its words as
+//   a row has an agent's (shortLine): the question, its description, each choice and its description, the default,
+//   each one line, what reorders, hides or blanks out text left out (a direction override in a choice could
 //   show it as another). Your answers are keyed by those words, and a choice goes back as the agent's own value. Two
 //   choices that read the same once so are told apart by their values; still the same: none (it can't be shown).
 
@@ -20,7 +22,6 @@ import { ownAnswer, type Answers, type Question } from "../../shared/types";
 import { cut, LINE_CHARS, MAX_LIST } from "./chat";
 
 export const MAX_QUESTIONS = 4;
-const HEADER_CHARS = 40; // a question's short label
 const SAID_CHARS = 80; // of your words, as a message quotes them
 
 export interface FormQuestion extends Question {
@@ -62,9 +63,11 @@ export function formOf(schema: unknown): Form | null {
       : p?.type === "string" ? choicesOf(p)
       : null;
     if (!p || !choices) return null;
-    let question = shortLine(description || title || key, LINE_CHARS) || shortLine(key, LINE_CHARS);
+    const named = shortLine(title, LINE_CHARS);
+    let question = named || shortLine(description, LINE_CHARS) || shortLine(key, LINE_CHARS);
     if (fields.some((f) => f.question.question === question)) question = shortLine(`${question} (${key})`, LINE_CHARS);
     if (fields.some((f) => f.question.question === question)) return null;
+    const about = named ? shortLine(description, LINE_CHARS) : "";
     const preset =
       choices.length ? (choices.find((c) => c.value === p.default)?.label ?? null)
       : typeof p.default === "string" ? shortLine(p.default, LINE_CHARS)
@@ -74,7 +77,8 @@ export function formOf(schema: unknown): Form | null {
       key,
       question: {
         question,
-        header: shortLine(title || key, HEADER_CHARS),
+        header: "",
+        ...(about && about !== named ? { description: about } : {}),
         multiSelect: false,
         options: choices.map((c) => ({ label: c.label, description: c.description })),
         other: !choices.length,

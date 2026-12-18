@@ -55,7 +55,8 @@ import type { Answers } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
-import { addNote, applyUpdate, configOptionsOf, cut, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
+import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState,
+         type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst } from "./find";
 import { formOf, type FormQuestion } from "./forms";
@@ -1677,12 +1678,16 @@ export class AcpHost implements Disposable {
       const ask: AcpAsk = { ...base, options: [], questions: form.questions };
       return new Promise((resolve) =>
         this.opened(chat, ask, {
+          // (answered or declined, it stays in the chat where it was asked)
           settle: (optionId, answers) => {
             if (optionId === null) resolve({ action: "cancel" });
-            else if (optionId === "decline") resolve({ action: "decline" });
-            else if (optionId === "accept") {
+            else if (optionId === "decline") {
+              formAnswered(chat.state, form.questions, null, this.now());
+              resolve({ action: "decline" });
+            } else if (optionId === "accept") {
               const made = form.content(answers ?? {});
               if ("message" in made) return made.message; // (it stays asked)
+              formAnswered(chat.state, form.questions, answers ?? {}, this.now());
               resolve({ action: "accept", content: made.content });
             } else return NOT_A_CHOICE;
             return null;
@@ -1729,6 +1734,7 @@ export class AcpHost implements Disposable {
     const open: OpenAsk = { ask, chat, ...how };
     this.asks.set(ask.id, open);
     chat.asks.set(ask.id, open);
+    askCame(chat.state);
     if (!chat.prompting) chat.state.ended = null; // (an ask of no turn: its end is no turn's, the last one told already)
     if (chat.state.state === "working" || chat.state.state === "idle") chat.state.state = "waiting";
     this.emitter.fire({ type: "ask", ask });

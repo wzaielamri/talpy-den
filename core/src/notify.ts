@@ -579,7 +579,7 @@ export class Notifier implements Disposable {
 
   // A question answered in your own words (null: you closed the box); an agent's form's: its default in the box
   private async ownWords(s: Session, q: Question): Promise<Answers | null> {
-    const text = await this.host.input({ title: `${s.name}: ${q.header || "your answer"}`, prompt: q.question, ignoreFocusOut: true,
+    const text = await this.host.input({ title: `${s.name}: ${q.header || q.question}`, prompt: q.header ? q.question : q.description ?? "", ignoreFocusOut: true,
                                          ...(q.preset ? { value: q.preset } : {}) });
     return text?.trim() ? answersFrom([[q.question, [text.trim()]]]) : null;
   }
@@ -602,8 +602,8 @@ export class Notifier implements Disposable {
         ...q.options.map((o) => ({ label: o.label, detail: o.description || undefined })),
         ...(!form || q.other ? [{ label: "Other…", description: "answer in your own words", own: true }] : []),
       ];
-      const title = `${s.name}: ${q.header || "question"}${questions.length > 1 ? ` (${i + 1}/${questions.length})` : ""}`;
-      const opts = { title, placeHolder: q.question, ignoreFocusOut: true, matchOnDetail: true };
+      const title = `${s.name}: ${q.header || q.question}${questions.length > 1 ? ` (${i + 1}/${questions.length})` : ""}`;
+      const opts = { title, placeHolder: q.header ? q.question : q.description ?? "", ignoreFocusOut: true, matchOnDetail: true };
       const picked = q.multiSelect
         ? await this.host.pickMany(items, opts)
         : await this.host.pick(items, opts).then((one) => (one ? [one] : undefined));

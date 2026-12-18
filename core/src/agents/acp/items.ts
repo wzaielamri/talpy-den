@@ -1,7 +1,8 @@
 // A coding agent's chat (chat.ts's state) as Talpy Chat's items, and its changes as the Review tab's, file by file.
 // - Your message → "you"; the agent's reply → "claude" (the item's kind keeps its internal name; its name is the
 //   agent's), its thinking an item of its own before it (thinking: true, key "<its reply's>/thinking"); a step →
-//   "tool"; a note → "note". Keys are the entries' ids; a step's is toolKey(its toolCallId), apart from the others
+//   "tool"; a note → "note"; a form you answered → what was asked, as Claude's answered question is ("tool" with
+//   asked), and your answer under it ("you", answered, key "<its>/answer"). Keys are the entries' ids; a step's is toolKey(its toolCallId), apart from the others
 //   whatever id the agent gave it (an ask finds its step through the state's `tools`).
 // - A step's changes are unified diff lines as Claude's edits have theirs (no "---"/"+++" lines, which the chat's diff
 //   draws as a line taken out and one added): each hunk's "@@" line (at the file's line numbers: a long change's kept
@@ -61,6 +62,11 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
       }
       case "note":
         items.push(e.error ? { kind: "note", key: e.id, text: e.text, error: true, at: e.at } : { kind: "note", key: e.id, text: e.text, at: e.at });
+        break;
+      case "form":
+        // (as an answered question of Claude's: its card, your answer right under it)
+        items.push({ kind: "tool", key: e.id, status: "ok", asked: { state: e.state, questions: e.questions }, at: e.at });
+        if (e.answer) items.push({ kind: "you", key: `${e.id}/answer`, text: e.answer, answered: "question", at: e.at });
         break;
     }
   }

@@ -336,6 +336,7 @@ function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; op
             <div class="pane-asked-text">
               {q.header ? <span class="pane-asked-header">{q.header}</span> : null}
               {q.question}
+              {q.description ? <span class="pane-asked-desc">{q.description}</span> : null}
             </div>
             {open ? (
               <ul class="pane-asked-options">

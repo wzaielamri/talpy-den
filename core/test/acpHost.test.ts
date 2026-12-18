@@ -1137,7 +1137,8 @@ test("a form the agent asks for: its questions, answered; one Talpy Den can't sh
     confirm: { type: "boolean", title: "Confirm", description: "Go ahead?" },
     note: { type: "string", title: "Note" },
   };
-  const w = scenario({ turns: [[{ elicit: { message: "A few details", properties, required: ["plan", "confirm"] } }, { say: "thanks" }]] });
+  const w = scenario({ turns: [[{ say: "Before I go on, a few details." }, { elicit: { message: "A few details", properties, required: ["plan", "confirm"] } },
+                                { say: "thanks" }]] });
   const { h, events } = hostOf();
   const key = await started(h, w);
   await h.send(key, "go");
@@ -1146,19 +1147,41 @@ test("a form the agent asks for: its questions, answered; one Talpy Den can't sh
   assert.equal(ask.title, "A few details");
   assert.deepEqual(ask.options, []);
   assert.deepEqual(ask.questions, [
-    { question: "Plan", header: "Plan", multiSelect: false, options: [{ label: "Pro", description: "" }, { label: "Free", description: "" }], other: false, preset: "Free", required: true },
-    { question: "Go ahead?", header: "Confirm", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: null, required: true },
-    { question: "Note", header: "Note", multiSelect: false, options: [], other: true, preset: null, required: false },
+    { question: "Plan", header: "", multiSelect: false, options: [{ label: "Pro", description: "" }, { label: "Free", description: "" }], other: false, preset: "Free", required: true },
+    { question: "Confirm", header: "", description: "Go ahead?", multiSelect: false, options: [{ label: "Yes", description: "" }, { label: "No", description: "" }], other: false, preset: null,
+      required: true },
+    { question: "Note", header: "", multiSelect: false, options: [], other: true, preset: null, required: false },
   ]);
   assert.equal(stateOf(h, key), "waiting");
-  // (answers the form doesn't take are refused, saying why; it stays asked)
-  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Pro"] }), { ok: false, message: 'Answer "Go ahead?" first.' });
-  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Gold"], "Go ahead?": ["Yes"] }), { ok: false, message: '"Gold" isn\'t one of the choices for "Plan".' });
+  // (answers the form doesn't take are refused, saying why; it stays asked, and nothing of it is in the chat yet)
+  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Pro"] }), { ok: false, message: 'Answer "Confirm" first.' });
+  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Gold"], Confirm: ["Yes"] }), { ok: false, message: '"Gold" isn\'t one of the choices for "Plan".' });
   assert.deepEqual(chatOf(h, key).asks, [ask]);
-  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Pro"], "Go ahead?": ["Yes"], Note: ["by Friday"] }), { ok: true, message: "" });
+  assert.equal(chatOf(h, key).state.entries.filter((e) => e.kind === "form").length, 0);
+  assert.deepEqual(h.answer(ask.id, "accept", { Plan: ["Pro"], Confirm: ["Yes"], Note: ["by Friday"] }), { ok: true, message: "" });
   await until(() => recordOf(w.record).answered.length === 1);
   assert.deepEqual(recordOf(w.record).answered, [{ action: "accept", content: { plan: "pro", confirm: true, note: "by Friday" } }]);
   await until(() => stateOf(h, key) === "idle");
+  // (the answered form stays in the chat where it was asked, its questions and your answers, and the agent's words
+  // after it a reply of their own, never run on from those before it)
+  const entries = chatOf(h, key).state.entries;
+  assert.deepEqual(entries.map((e) => e.kind), ["you", "reply", "form", "reply"]);
+  assert.deepEqual(replies(h, key), ["Before I go on, a few details.", "thanks"]);
+  const form = entries[2] as Extract<typeof entries[number], { kind: "form" }>;
+  assert.equal(form.state, "answered");
+  assert.deepEqual(form.questions.map((q) => [q.question, q.picked]), [["Plan", ["Pro"]], ["Confirm", ["Yes"]], ["Note", ["by Friday"]]]);
+  assert.equal(form.answer, "Plan: Pro\nConfirm: Yes\nNote: by Friday");
+  assert.equal(acpGroups(h.chats(), [], new Map(), "", Date.now())[0].sessions[0].detail, "thanks", "its row's line: the words after it alone");
+
+  // (one declined: in the chat, declined, with no answer)
+  const w3 = scenario({ turns: [[{ elicit: { message: "More", properties: { note: { type: "string", title: "Note" } } } }]] });
+  const key3 = await started(h, w3);
+  await h.send(key3, "go");
+  await until(() => asksOf(events).length === 2);
+  assert.deepEqual(h.answer(asksOf(events)[1].id, "decline"), { ok: true, message: "" });
+  await until(() => stateOf(h, key3) === "idle");
+  const declined = chatOf(h, key3).state.entries.find((e) => e.kind === "form");
+  assert.deepEqual(declined && [declined.state, declined.answer], ["declined", ""]);
 
   const five = Object.fromEntries(["a", "b", "c", "d", "e"].map((k) => [k, { type: "string" }]));
   const w2 = scenario({ turns: [[{ elicit: { message: "Too many", properties: five } }]] });
@@ -1168,7 +1191,7 @@ test("a form the agent asks for: its questions, answered; one Talpy Den can't sh
   assert.deepEqual(recordOf(w2.record).answered, [{ action: "decline" }]);
   await until(() => stateOf(h, key2) === "idle");
   assert.ok(notes(h, key2).includes("This agent asked for a form Talpy Den can't show."));
-  assert.equal(asksOf(events).length, 1);
+  assert.equal(asksOf(events).length, 2);
 });
 
 test("a link the agent asks to open: one Open choice, which opens it and accepts", async () => {

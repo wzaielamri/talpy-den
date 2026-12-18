@@ -4,7 +4,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
-import { addNote, applyUpdate, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { addNote, applyUpdate, formAnswered, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
 import { DIFF_CUT, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
@@ -104,6 +104,29 @@ test("a note, and an error note", () => {
   assert.deepEqual(toPaneItems(s, NAME), [
     { kind: "note", key: s.entries[0].id, text: "Context compacted", at: T0 + 1 },
     { kind: "note", key: s.entries[1].id, text: "The agent refused this request.", error: true, at: T0 + 2 },
+  ]);
+});
+
+// (as Claude's answered question shows: its card, picked choices marked, and your answer right under it, as yours)
+test("a form you answered: its questions with what you picked, your answer under it; one declined says so, with no answer", () => {
+  const s = newChatState("sess-1", "/home/u/proj", T0);
+  const questions = [
+    { question: "Branch", header: "", multiSelect: false, options: [{ label: "main", description: "" }, { label: "fix", description: "" }] },
+    { question: "Note", header: "", description: "For the reviewers", multiSelect: false, options: [], other: true, preset: null, required: false },
+  ];
+  formAnswered(s, questions, { Branch: ["fix"], Note: ["Look at the cache"] }, T0 + 1);
+  formAnswered(s, questions, null, T0 + 2);
+  const [answered, declined] = s.entries;
+  assert.deepEqual(toPaneItems(s, NAME), [
+    { kind: "tool", key: answered.id, status: "ok", at: T0 + 1, asked: { state: "answered", questions: [
+      { question: "Branch", header: "", multiSelect: false, options: questions[0].options, picked: ["fix"] },
+      { question: "Note", header: "", description: "For the reviewers", multiSelect: false, options: [], picked: ["Look at the cache"] },
+    ] } },
+    { kind: "you", key: `${answered.id}/answer`, text: "Branch: fix\nNote: Look at the cache", answered: "question", at: T0 + 1 },
+    { kind: "tool", key: declined.id, status: "ok", at: T0 + 2, asked: { state: "declined", questions: [
+      { question: "Branch", header: "", multiSelect: false, options: questions[0].options, picked: [] },
+      { question: "Note", header: "", description: "For the reviewers", multiSelect: false, options: [], picked: [] },
+    ] } },
   ]);
 });
 

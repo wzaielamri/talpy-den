@@ -9,9 +9,11 @@ import {
   ABOUT_CHARS,
   addNote,
   applyUpdate,
+  askCame,
   COMMANDS_CHARS,
   configOptionsOf,
   differing,
+  formAnswered,
   ID_CHARS,
   KIND_CHARS,
   LINE_CHARS,
@@ -92,6 +94,24 @@ test("chunks without a messageId go on the last message while nothing else came 
   assert.equal(s.entries.length, 5);
   const last = s.entries[4];
   assert.ok(last.kind === "reply" && last.thinking === "Anything else?" && last.text === "");
+});
+
+// A plan, an ask or a form you answered between the agent's words: those after it start a reply of their own, never
+// run on from those before ("…a few details.Pushed.")
+test("the agent's words after a plan, an ask or an answered form start a reply of their own", () => {
+  const s = apply(fresh(), chunk("agent_message_chunk", "First the plan."));
+  apply(s, { sessionUpdate: "plan", entries: [{ content: "Push", status: "pending", priority: "medium" }] }, chunk("agent_message_chunk", "Planned."));
+  askCame(s);
+  apply(s, chunk("agent_message_chunk", "Asked."), chunk("agent_message_chunk", " Still asked."));
+  apply(s, chunk("agent_message_chunk", "Before I push, a few details."));
+  formAnswered(s, [{ question: "Branch", header: "", multiSelect: false, options: [{ label: "main", description: "" }] }], { Branch: ["main"] }, s.lastAt + 1);
+  apply(s, chunk("agent_message_chunk", "Pushed."));
+  assert.deepEqual(s.entries.map((e) => [e.kind, e.kind === "reply" ? e.text : ""]), [
+    ["reply", "First the plan."], ["reply", "Planned."], ["reply", "Asked. Still asked.Before I push, a few details."], ["form", ""], ["reply", "Pushed."],
+  ]);
+  const form = s.entries[3];
+  assert.ok(form.kind === "form");
+  assert.deepEqual([form.state, form.questions[0].picked, form.answer], ["answered", ["main"], "main"]);
 });
 
 test("your own message isn't added to by the agent's chunks; while it works, its echo of it is dropped", () => {
