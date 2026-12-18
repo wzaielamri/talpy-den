@@ -433,12 +433,13 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
 }
 
 // OpenCode on the machine shown: yours, Talpy Den's copy, or Install OpenCode… where there's neither (asked first, by
-// the core); Installing… while it runs there, then what it came to
+// the core; off while the machine is checked again, there all the same, so the page doesn't move); Installing… while
+// it runs there, then what it came to
 function OpenCodeItem({ shown, post }: { shown: OpenCodeShown; post: (m: WebviewMessage) => void }) {
   const o = shown.there;
   const line = openCodeLine(o, shown.host, shown.checking);
   const installing = !!o?.installing;
-  const canInstall = !!o && !o.own && !o.copy && (!shown.checking || installing);
+  const canInstall = !!o && !o.own && !o.copy;
   return (
     <div class="setting-item agents-opencode" data-key="agents.opencode">
       <div class="setting-item-title">
@@ -450,7 +451,7 @@ function OpenCodeItem({ shown, post }: { shown: OpenCodeShown; post: (m: Webview
       {line.path ? <div class="agents-where code" title={line.path}>{withEscapes(line.path)}</div> : null}
       {canInstall ? (
         <div class="setting-item-actions">
-          <button type="button" class="btn secondary setting-item-action" disabled={installing} title={INSTALL_OPENCODE.tip}
+          <button type="button" class="btn secondary setting-item-action" disabled={installing || shown.checking} title={INSTALL_OPENCODE.tip}
             onClick={() => post({ type: "agentsPage", act: "installOpenCode", host: shown.host })}>{INSTALL_OPENCODE.text}</button>
         </div>
       ) : null}
