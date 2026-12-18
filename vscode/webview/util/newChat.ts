@@ -5,7 +5,7 @@
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import {
   type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
-  startable, tildePath, typedPath,
+  choiceOf, startable, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 import { effortWords } from "../../../core/src/shared/pane";
 
@@ -138,17 +138,18 @@ function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState): 
 // start there, else where it's ready, else where it asks for a sign-in); why: why it doesn't start there right away
 // ("Sign in first"), or, where it starts nowhere, why not on the machine picked now, else on its first; problem: it
 // can't be picked (that why)
-export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean }[] {
+export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; choice: string; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean }[] {
   const now = form.agents[s.agent] ?? form.agents[0];
   const where = accountOf(form, s)?.where;
   const out: ReturnType<typeof agentChoices> = [];
   form.agents.forEach((e) => {
-    if (out.some((c) => c.agent === e.agent)) return;
-    const mine = form.agents.map((x, i) => ({ x, i })).filter(({ x }) => x.agent === e.agent);
+    const choice = choiceOf(e);
+    if (out.some((c) => c.choice === choice)) return;
+    const mine = form.agents.map((x, i) => ({ x, i })).filter(({ x }) => choiceOf(x) === choice);
     const can = mine.filter(({ x }) => startable(x));
     const to = can.find(({ x }) => x.account?.where === where) ?? can.find(({ x }) => x.ready) ?? can[0] ?? mine[0];
     const why = can.length ? to.x.why : (mine.find(({ x }) => x.account?.where === where)?.x ?? e).why;
-    out.push({ agent: e.agent, index: to.i, name: e.name, icon: e.icon, why, problem: can.length ? "" : why, checked: e.agent === now?.agent });
+    out.push({ agent: e.agent, choice, index: to.i, name: e.name, icon: e.icon, why, problem: can.length ? "" : why, checked: !!now && choice === choiceOf(now) });
   });
   return out;
 }
@@ -159,7 +160,7 @@ export function machineChoices(form: NewChatForm, s: NewChatState): { index: num
   const now = agentOf(form, s);
   if (!now) return [];
   return form.agents.flatMap((e, i) =>
-    e.agent === now.agent && e.account ? [{ index: i, label: e.account.label, why: e.why || e.command || "", problem: startable(e) ? "" : e.why, checked: i === s.agent }] : []);
+    choiceOf(e) === choiceOf(now) && e.account ? [{ index: i, label: e.account.label, why: e.why || e.command || "", problem: startable(e) ? "" : e.why, checked: i === s.agent }] : []);
 }
 
 // The agent picked asks you to sign in on its machine first (Start waits; its Sign In… is offered)

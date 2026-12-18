@@ -8,7 +8,7 @@
 // the machines answer: no list or dialog (one open goes), and why (nothing).
 
 import * as os from "node:os";
-import { registryIdOf, type AcpAgentId } from "../agents";
+import type { AcpAgentId } from "../agents";
 import type { Dashboard } from "../dashboard";
 import { Emitter, type Disposable } from "../events";
 import { folderOf, tildeFolder, typedFolder, windowFolders } from "../folders";
@@ -89,6 +89,11 @@ export class AgentChats {
     const custom = settingsOf(this.p.host).agentCommands();
     const consent = this.consent();
     const pinned = group && { agent: group.agent, machine: group.host };
+    // (your model servers, each an agent through OpenCode; Goose with a local Ollama's models, once Goose is found here)
+    const servers = settingsOf(this.p.host).modelServers();
+    const { nameServerAgents } = require("./info") as typeof import("./info");
+    nameServerAgents(servers);
+    const ollamaAt = settingsOf(this.p.host).localModels().ollama;
     return new code.AgentSearch(agents, pinned, machines, {
       env: this.p.env(),
       backendJson: (argv, ms) => this.p.backend.helperJson(argv, ms),
@@ -97,7 +102,18 @@ export class AgentChats {
       custom: (id) => (Object.hasOwn(custom, id) ? custom[id] : undefined),
       allowed: (a, launch) => consent.allowed(a.id, a.version, launch.kind, Object.keys(launch.env)),
       left: this.left(),
+      servers,
+      stateDir: this.p.stateDir(),
+      ollama: () => this.localOllama(ollamaAt),
     });
+  }
+
+  // A local Ollama at its address (talpyDen.localModels), its models: asked now (1500 ms at most); null: none answers
+  private async localOllama(url: string): Promise<{ url: string; models: string[] } | null> {
+    const { fetchJsonWith, findLocalServers } = require("./acp/servers") as typeof import("./acp/servers");
+    const found = await findLocalServers({ ollama: url, lmstudio: "", llamacpp: "" }, fetchJsonWith());
+    const ollama = found.find((s) => s.local === "ollama");
+    return ollama ? { url: ollama.url, models: ollama.models } : null;
   }
 
   // The agents a connection left on hosts and in containers (left.ts), in Talpy Den's state folder: a search there
@@ -134,7 +150,8 @@ export class AgentChats {
         this.p.fail(NO_ACCOUNT);
         return null;
       }
-      if (!picked || picked === "claude") return picked ?? null;
+      if (!picked) return null;
+      if (picked === "claude") return "claude";
       await this.where(search, picked);
       return null;
     } finally {
@@ -160,7 +177,7 @@ export class AgentChats {
       void this.p.host.message("info", noLinks(search.missingText(group.agent, group.host)));
       return null;
     }
-    const agents = [...new Set(search.offers().map((o) => o.agent))];
+    const agents = [...new Set(search.offers().map((o) => o.id))];
     this.p.fail([NO_ACCOUNT, ...(agents.length ? agents.map((a) => search.missingText(a)) : [search.noneFoundText()])].join(" "));
     return null;
   }
@@ -168,14 +185,14 @@ export class AgentChats {
   // The Agent step: Claude, then each agent offered, why where it can't start (not installed, sign in first, still
   // checked); "claude", the agent picked, or "over": nothing left to pick (no Claude account, and every agent offered
   // found nowhere)
-  private async pickAgent(search: AgentSearch, claude: boolean): Promise<AcpAgentId | "claude" | "over" | undefined> {
-    type Item = PickItem & { agent?: AcpAgentId | "claude" };
+  private async pickAgent(search: AgentSearch, claude: boolean): Promise<string | "claude" | "over" | undefined> {
+    type Item = PickItem & { agent?: string /* an offer's id, or "claude" */ };
     const items = () => {
       const list: Item[] = [{ label: "Claude", ...(claude ? {} : { description: NO_CLAUDE[0].toLowerCase() + NO_CLAUDE.slice(1) }), agent: "claude" }];
       for (const o of search.offers()) {
-        if (list.some((i) => i.agent === o.agent)) continue;
-        const why = STATE_WORDS[search.stateOf(o.agent)];
-        list.push({ label: o.name, ...(why ? { description: why } : {}), agent: o.agent });
+        if (list.some((i) => i.agent === o.id)) continue;
+        const why = STATE_WORDS[search.stateOf(o.id)];
+        list.push({ label: o.name, ...(why ? { description: why } : {}), agent: o.id });
       }
       // (Claude's row alone while machines are checked: which, on a line of its own that can't be picked)
       const checking = list.length === 1 ? search.checkingText() : "";
@@ -197,11 +214,11 @@ export class AgentChats {
   // In… where it wants one, Checking… while that machine is checked; filled in as machines answer. A task to start
   // with first, if you like (asked, then this list again with it). Nothing to pick there, and nothing more to come:
   // said why instead (Sign In… where it wants one)
-  private async where(search: AgentSearch, agent: AcpAgentId, task?: string): Promise<void> {
+  private async where(search: AgentSearch, agent: string /* an offer's id */, task?: string): Promise<void> {
     if (!search.knows(agent)) return this.p.fail("Talpy Den doesn't know that agent.");
     const name = search.nameOf(agent);
     // (its machines in their order, this computer first, whichever answered first: the list is made again each time)
-    const mine = () => search.offers().filter((o) => o.agent === agent).sort((a, b) => search.machines.indexOf(a.machine) - search.machines.indexOf(b.machine));
+    const mine = () => search.offers().filter((o) => o.id === agent).sort((a, b) => search.machines.indexOf(a.machine) - search.machines.indexOf(b.machine));
     const over = () => !mine().some((o) => o.ready || o.looking);
     if (over()) return this.whyNot(search, agent);
     type Where = PickItem & { go?: "task" | "start" | "signIn"; offer?: AgentOffer; folder?: string; choose?: "dialog" | "type" };
@@ -273,8 +290,8 @@ export class AgentChats {
 
   // Why an agent can't start anywhere: where it isn't installed and which machines didn't answer; one that wants a
   // sign-in, with its Sign In…
-  private async whyNot(search: AgentSearch, agent: AcpAgentId): Promise<void> {
-    const o = search.offers().find((x) => x.agent === agent && x.signIn);
+  private async whyNot(search: AgentSearch, agent: string /* an offer's id */): Promise<void> {
+    const o = search.offers().find((x) => x.id === agent && x.signIn);
     return o ? this.signInFirst(o) : void this.p.host.message("info", noLinks(search.missingText(agent)));
   }
 
@@ -354,7 +371,7 @@ export class AgentChats {
       places: [{ place: "talpy", hint: "It starts now, Talpy Chat open on it", task: "It starts now with the task, Talpy Chat open on it" }],
       off: [], blocked: o.why, needsTask: "", limit: "", later: false,
     };
-    return { agent: o.agent, name: o.name, icon: o.icon, machine: o.machine, ready: o.ready, signIn: o.signIn, why: o.why,
+    return { agent: o.agent, ...(o.id !== o.agent ? { choice: o.id } : {}), name: o.name, icon: o.icon, machine: o.machine, ready: o.ready, signIn: o.signIn, why: o.why,
              ...(o.command ? { command: commandShown(o.command) } : {}), account };
   }
 
@@ -370,7 +387,7 @@ export class AgentChats {
   // VS Code's where list says it
   async cantStartNow(search: AgentSearch, o: AgentOffer): Promise<void> {
     if (o.signIn) return this.signInFirst(o);
-    void this.p.host.message("info", noLinks(search.whyNotOn(o.agent, o.machine)));
+    void this.p.host.message("info", noLinks(search.whyNotOn(o.id, o.machine)));
   }
 
   // ---------------------------------------------------------------- both
@@ -424,7 +441,8 @@ export class AgentChats {
   // your yes kept (consent.ts)
   private async commandAllowed(o: AgentOffer, path: string): Promise<boolean> {
     const { askFirst, GENERIC_NAMES } = require("./acp/find") as typeof import("./acp/find");
-    const id = registryIdOf(o.agent);
+    const { consentIdOf } = require("./acp/opencode") as typeof import("./acp/opencode");
+    const id = consentIdOf(o.agent);
     const consent = this.consent();
     if (!askFirst(path) || consent.commandAllowed(id, path)) return true;
     const bin = path.slice(path.lastIndexOf("/") + 1);

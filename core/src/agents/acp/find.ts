@@ -9,9 +9,13 @@
 // of theirs in a folder there that's yours alone: their agent ended, or never started) are forgotten.
 // A command found by a name other programs use too (GENERIC_NAMES), or outside the agents' folders, may be another
 // program: its first start is asked about (askFirst; consent.ts keeps the yes per agent and path).
+// Talpy Den's own copy of OpenCode (install.ts: Install OpenCode, after your yes) is looked for with OpenCode's command,
+// at ~/.local/share/talpy-den/agents/opencode/<the registry's version>/opencode (a runnable file, not a link), here
+// and there (--agent-which --copy). It's found as a Found of its own (COPY_ID), for your model servers' agents alone
+// (openCodeIn): never the agent OpenCode's, which is your own OpenCode or none.
 
 import { constants } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { access, lstat, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
@@ -19,6 +23,8 @@ import type { Launch, RegistryAgent } from "./registry";
 import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machine";
 import type { Machine, MachineDeps } from "./machine";
 import type { LeftThere } from "./left";
+import { configPathOn, serverIdOf, serverLaunch } from "./opencode";
+import { stateDirOf } from "./recordsPath";
 
 export interface Found {
   agentId: string;
@@ -34,6 +40,28 @@ const WHICH_MS = 85000;
 const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 // The package runners an agent's launch may need (registry.ts packageLaunches: npx's, uvx's)
 const RUNNERS: readonly string[] = ["npx", "uvx"];
+
+// Talpy Den's copy of OpenCode: its Found's agentId; its key among a search's commands (no command's name); where it
+// is under a home folder (COPY_DIR/<version>/opencode); the version it's of (the registry's)
+export const COPY_ID = "talpy-den/opencode";
+const COPY_BIN = "talpy-den:opencode";
+export const COPY_DIR: readonly string[] = Object.freeze([".local", "share", "talpy-den", "agents", "opencode"]);
+export const OPENCODE_VERSION: string = registryAgent("opencode")?.version ?? "";
+const COPY_PATH = /\/\.local\/share\/talpy-den\/agents\/opencode\/[0-9][0-9A-Za-z.+-]*\/opencode$/;
+
+/** Talpy Den's copy of OpenCode under home: COPY_DIR/<version>/opencode */
+export function copyPath(home: string, version = OPENCODE_VERSION): string {
+  return join(home, ...COPY_DIR, version, "opencode");
+}
+
+/** OpenCode for your model servers' agents, of what a search found: your own (the agent OpenCode's command), else
+ * Talpy Den's copy; null: neither */
+export function openCodeIn(found: readonly Found[]): { path: string; copy: boolean } | null {
+  const own = found.find((f) => f.agentId === "opencode");
+  if (own) return { path: own.path, copy: false };
+  const copy = found.find((f) => f.agentId === COPY_ID);
+  return copy ? { path: copy.path, copy: true } : null;
+}
 
 // The agents' own command names that other programs use too (seen in the registry: pressly's goose is a database
 // migration tool, kilo a text editor): a command found by one of them may not be the agent
@@ -76,6 +104,7 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
  * is one other programs use too (GENERIC_NAMES), or it isn't in one of the agents' folders (AGENT_DIRS: found on PATH
  * elsewhere, such as /usr/bin, where any program of that name could be) */
 export function askFirst(path: string): boolean {
+  if (COPY_PATH.test(path)) return false; // (Talpy Den's copy of OpenCode: installed after your yes, its checksum checked)
   const slash = path.lastIndexOf("/");
   return GENERIC_NAMES.includes(path.slice(slash + 1)) || !AGENT_DIR_END.test(path.slice(0, Math.max(0, slash)));
 }
@@ -100,11 +129,12 @@ function runnersOf(agents: readonly RegistryAgent[]): string[] {
   return RUNNERS.filter((r) => agents.some((a) => !!a.distribution[r as "npx" | "uvx"]));
 }
 
-// Each of agents' own command, where it has one remote.py takes
+// Each of agents' own command, where it has one remote.py takes; with OpenCode's, Talpy Den's copy of it
 function commandsOf(agents: readonly RegistryAgent[]): { agentId: string; bin: string }[] {
   return agents.flatMap((a) => {
     const own = ownCommand(a);
-    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }] : [];
+    const copy = a.id === "opencode" && OPENCODE_VERSION ? [{ agentId: COPY_ID, bin: COPY_BIN }] : [];
+    return own && COMMAND_NAME.test(own.bin) ? [{ agentId: a.id, bin: own.bin }, ...copy] : copy;
   });
 }
 
@@ -134,6 +164,11 @@ async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Pro
   const out = new Map<string, string>();
   await Promise.all(
     bins.map(async (bin) => {
+      if (bin === COPY_BIN) {
+        const copy = copyPath(homeOf(env));
+        if ((await runnable(copy)) && !(await lstat(copy)).isSymbolicLink()) out.set(bin, copy);
+        return;
+      }
       for (const dir of dirs) {
         const path = join(dir, bin);
         if (await runnable(path)) {
@@ -157,16 +192,20 @@ async function runnable(path: string): Promise<boolean> {
 
 async function searchThere(ident: string, bins: string[], deps: MachineDeps, ends: readonly string[] = [], left?: Pick<LeftThere, "ended">): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  if (!bins.length) return out;
-  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...bins, ...(ends.length ? ["--end", ...ends] : [])], WHICH_MS)) as Record<string, unknown> | null;
+  const copy = bins.includes(COPY_BIN);
+  const names = bins.filter((b) => b !== COPY_BIN);
+  if (!names.length) return out;
+  const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...names, ...(copy ? ["--copy", "opencode", OPENCODE_VERSION] : []),
+    ...(ends.length ? ["--end", ...ends] : [])], WHICH_MS)) as Record<string, unknown> | null;
   const found = r?.found;
   if (!found || typeof found !== "object" || Array.isArray(found)) throw new Error(answerError(r, ident));
   const gone = Array.isArray(r?.gone) ? ends.filter((t) => (r.gone as unknown[]).includes(t)) : [];
   if (gone.length) left?.ended(ident, gone);
-  for (const bin of bins) {
+  for (const bin of names) {
     const path = (found as Record<string, unknown>)[bin];
     if (typeof path === "string" && path.startsWith("/")) out.set(bin, path);
   }
+  if (copy && typeof r?.copy === "string" && COPY_PATH.test(r.copy) && r.copy.startsWith("/")) out.set(COPY_BIN, r.copy);
   return out;
 }
 
@@ -181,10 +220,18 @@ export function launchOf(a: RegistryAgent, found: Found | undefined, custom: str
 }
 
 /** How the agent starts on m as a new chat with it would start it now (launchOf): its own command found there (a
- * search kept as findAgents keeps it); null when it isn't installed there, or the machine can't be asked */
+ * search kept as findAgents keeps it); a model server's agent, OpenCode there (openCodeIn) with its config's path;
+ * null when it isn't installed there, or the machine can't be asked */
 export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDeps): Promise<Launch | null> {
+  const server = serverIdOf(agent);
+  const opencode = registryAgent("opencode");
+  if (server && opencode) {
+    const at = openCodeIn(await findAgents(m, [opencode], deps).catch(() => [] as Found[]));
+    return at && serverLaunch({ id: server, name: "", url: "" }, launch("own", [at.path, ...(ownCommand(opencode)?.args ?? ["acp"])], {}),
+      configPathOn(m, stateDirOf(deps.env), server));
+  }
   const a = registryAgent(registryIdOf(agent));
   if (!a) return null;
-  const found = await findAgents(m, [a], deps).catch(() => [] as Found[]);
-  return found[0] ? launchOf(a, found[0], undefined) : null;
+  const found = (await findAgents(m, [a], deps).catch(() => [] as Found[])).find((f) => f.agentId === a.id);
+  return found ? launchOf(a, found, undefined) : null;
 }

@@ -322,6 +322,10 @@ export class CoreService implements Disposable {
         },
         log: this.options.log,
         openExternal: async (url) => (await newest()?.openExternal(url)) ?? false,
+        servers: () => {
+          const host = newest();
+          return host ? settingsOf(host).modelServers() : [];
+        },
       });
       this.idle(); // (no window by now: it ends as the others do)
       if (this.agents) this.agentsMade.fire(this.agents);

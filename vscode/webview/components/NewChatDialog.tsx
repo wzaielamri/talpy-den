@@ -120,7 +120,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     switch (which) {
       case "agent":
         return choices.map((c) => ({
-          key: c.agent, label: c.name, picture: c.icon, detail: c.why || undefined, problem: c.problem || undefined, checked: c.checked,
+          key: c.choice, label: c.name, picture: c.icon, detail: c.why || undefined, problem: c.problem || undefined, checked: c.checked,
           pick: () => setSt((x) => withAgent(form, x, c.index)),
         }));
       case "account": {

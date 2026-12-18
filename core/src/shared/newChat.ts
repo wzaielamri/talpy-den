@@ -54,6 +54,7 @@ export interface NewChatAccount {
 // none
 export interface NewChatAgent {
   agent: AgentId;
+  choice?: string; // its own place in the Agent menu, where it shares its agent with others (a model server's, Goose with a model): none, its agent's
   name: string;
   icon: string | null; // its icon's data URL (drawn only as an <img>); null: none (Claude's)
   machine: string;
@@ -62,6 +63,11 @@ export interface NewChatAgent {
   why: string;
   command?: string; // the command it starts with there, to show (its found path, else the line it runs: escaped, one line)
   account?: NewChatAccount;
+}
+
+/** The Agent menu's choice an entry is under: its own (choice), else its agent's */
+export function choiceOf(e: Pick<NewChatAgent, "agent" | "choice">): string {
+  return e.choice ?? e.agent;
 }
 
 // An agent's why when it asks you to sign in first (only words: signIn says it)

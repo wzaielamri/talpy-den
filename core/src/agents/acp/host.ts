@@ -51,7 +51,7 @@ import { Emitter, type Disposable, type Event } from "../../events";
 import { hostLabel, shortLine, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
 import type { Answers } from "../../shared/types";
-import { agentInfo } from "../info";
+import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
 import { addNote, applyUpdate, configOptionsOf, cut, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
@@ -61,6 +61,7 @@ import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
+import { consentIdOf, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
@@ -198,6 +199,7 @@ export type HostDeps = MachineDeps & {
   openExternal?(url: string): Promise<boolean>; // (a link an agent asks to open)
   idleMs?: number; // (AGENT_IDLE_MS; a test's shorter)
   signInTimeoutMs?: number; // (SIGN_IN_TIMEOUT_MS; a test's shorter)
+  servers?: ServerRunDeps; // (your model servers, their keys and model lists: a server's agent's start; none: it can't)
 };
 
 // (final: it didn't open, and trying again can't help: the agent can't reopen chats)
@@ -225,6 +227,7 @@ interface Proc {
   earlyChars: number; // (of them all)
   readonly watches: Set<AskWatch>; // (the host's requests under way on it an ask of no chat may be for)
   retired?: boolean; // (its agent's sign-in changed: it ends once nothing at work uses it, shown or not)
+  model?: string; // (a model server's agent: the model its chats start on, as its session's model option names it)
 }
 
 // A request of the host's under way on a process that an ask of no chat (scoped to a request) may be for: a sign-in's
@@ -401,6 +404,7 @@ export class AcpHost implements Disposable {
       this.record(chat, true);
       this.changed(chat);
       for (const [id, value] of Object.entries(o.config ?? {})) await this.setConfig(chat.key, id, value);
+      await this.serverModel(chat, proc, o.config);
       if (o.text) await this.send(chat.key, o.text);
       return { ok: true, key: chat.key };
     } finally {
@@ -868,7 +872,7 @@ export class AcpHost implements Disposable {
   // path; a package runner's launch; the risky names of its environment's, its own and the chat's, whatever the
   // launch), else null
   private refusal(agent: AcpAgentId, launch: Launch, env: Record<string, string>): string | null {
-    const id = registryIdOf(agent);
+    const id = consentIdOf(agent);
     const names = Object.keys({ ...launch.env, ...env });
     this.consentFile ??= new Consent(join(this.deps.stateDir, CONSENT_FILE));
     if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FOUND;
@@ -899,7 +903,14 @@ export class AcpHost implements Disposable {
         authStatus: (n) => this.authSaid(made, n),
       };
       const spec = { machine, agentId: agent, argv: launch.argv, env: all, firstRun: launch.needsYes, ...(profileVars.length ? { profileVars } : {}) };
-      made.ready = AcpProcess.start(spec, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left() }).then(
+      // (a model server's agent: its key, its config and its model first)
+      const server = serverIdOf(agent);
+      made.ready = (server ? this.serverRunOf(machine, server) : Promise.resolve(null)).then((run) => {
+        if (run) made.model = run.model;
+        if (made.abort.signal.aborted) throw new Error("The agent's start was canceled.");
+        const more = run ? { secretEnv: run.secretEnv, ...(run.config ? { config: run.config } : {}) } : {};
+        return AcpProcess.start({ ...spec, ...more }, handlers, { env: this.deps.env, backendJson: this.deps.backendJson, log: this.deps.log, signal: made.abort.signal, left: this.left() });
+      }).then(
         (p) => {
           made.process = p;
           if (this.disposed) {
@@ -926,6 +937,22 @@ export class AcpHost implements Disposable {
     clearTimeout(proc.idleTimer);
     proc.idleTimer = undefined;
     return proc;
+  }
+
+  // How a model server's agent starts on the machine (opencode.ts serverRun), or why it can't
+  private serverRunOf(machine: Machine, serverId: string): Promise<ServerRun> {
+    if (!this.deps.servers) return Promise.reject(new ServerRunError("Model servers aren't available here."));
+    nameServerAgents(this.deps.servers.servers());
+    return serverRun(machine, serverId, this.deps.stateDir, this.deps.servers);
+  }
+
+  // A model server's agent's new chat on the model its process started for (its session's model option, unless the
+  // start set one: OpenCode takes a project's own model over its config's)
+  private async serverModel(chat: Chat, proc: Proc, config: StartChat["config"]): Promise<void> {
+    const model = proc.model;
+    const option = chat.state.config?.find((c) => c.id === "model" || c.category === "model");
+    if (!model || !option || option.type !== "select" || option.value === model || config?.[option.id] !== undefined) return;
+    if (option.options?.some((c) => c.value === model)) await this.setConfig(chat.key, option.id, model);
   }
 
   private unclaim(proc: Proc): void {
@@ -1648,6 +1675,7 @@ function stoppedWhyOf(why: ExitWhy, m: Machine): string {
 
 // Why an agent didn't start, for the UI (an AcpStartError's message, the command and what it printed; never logged)
 function startFailed(error: unknown, name: string): string {
+  if (error instanceof ServerRunError) return `${name} didn't start. ${error.message}`;
   if (!(error instanceof AcpStartError)) return `${name} didn't start.`;
   const lines = [`${name} didn't start. ${error.message}`];
   if (error.why !== "lost" && error.why !== "ended" && error.why !== "broken") lines.push(`Command: ${error.shown}`);

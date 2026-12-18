@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
-import { askFirst, findAgents, forgetFound, GENERIC_NAMES, launchOf, launchThere, runnersKept } from "../src/agents/acp/find";
+import { askFirst, COPY_ID, copyPath, findAgents, forgetFound, GENERIC_NAMES, launchOf, launchThere, openCodeIn, OPENCODE_VERSION, runnersKept } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
 
 const gemini = registryAgent("gemini")!;
@@ -172,6 +172,61 @@ test("agents installed here: the first on PATH, without a shell, then the instal
   assert.equal(d.calls.length, 0);
 });
 
+// Talpy Den's copy of OpenCode (Install OpenCode): found with OpenCode's command, for your model servers' agents alone;
+// the agent OpenCode is your own OpenCode or none
+test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your servers' agents use your own OpenCode, else the copy; here and on a host", async () => {
+  assert.equal(OPENCODE_VERSION, opencode.version);
+  const home = join(tmp, "home");
+  const d = deps({ PATH: join(tmp, "none"), HOME: home });
+  assert.deepEqual(await findAgents(HERE, [opencode], d), []);
+  // the copy alone: OpenCode isn't found; the servers' agents have the copy
+  const copy = put(join(home, ".local", "share", "talpy-den", "agents", "opencode", OPENCODE_VERSION), "opencode");
+  assert.equal(copy, copyPath(home));
+  forgetFound();
+  let found = await findAgents(HERE, [gemini, opencode], d);
+  assert.deepEqual(found, [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: copy }]);
+  assert.deepEqual(openCodeIn(found), { path: copy, copy: true });
+  assert.equal(await launchThere(HERE, "acp:opencode", d), null, "the agent OpenCode isn't there");
+  assert.equal(askFirst(copy), false, "installed after your yes");
+  // (a link there isn't it, nor another version's)
+  rmSync(copy);
+  put(join(home, ".local", "share", "talpy-den", "agents", "opencode", "0.0.1"), "opencode");
+  const { symlinkSync } = await import("node:fs");
+  symlinkSync(join(home, ".local", "share", "talpy-den", "agents", "opencode", "0.0.1", "opencode"), copy);
+  forgetFound();
+  assert.deepEqual(await findAgents(HERE, [opencode], d), []);
+  rmSync(copy);
+  put(join(home, ".local", "share", "talpy-den", "agents", "opencode", OPENCODE_VERSION), "opencode");
+  // your own and the copy: OpenCode is yours, and so are the servers' agents'
+  const own = put(join(home, ".opencode", "bin"), "opencode");
+  forgetFound();
+  found = await findAgents(HERE, [opencode], d);
+  assert.deepEqual(found, [{ agentId: "opencode", bin: "opencode", path: own }, { agentId: COPY_ID, bin: "talpy-den:opencode", path: copy }]);
+  assert.deepEqual(openCodeIn(found), { path: own, copy: false });
+  assert.deepEqual((await launchThere(HERE, "acp:opencode", d))?.argv, [own, "acp"]);
+  // (without OpenCode among the agents searched: no copy looked for)
+  forgetFound();
+  assert.deepEqual(await findAgents(HERE, [gemini], d), []);
+
+  // on a host: --copy, and its answer
+  const there = "/home/u/.local/share/talpy-den/agents/opencode/" + OPENCODE_VERSION + "/opencode";
+  let answer: Record<string, unknown> = { found: { opencode: null }, copy: there };
+  const r = deps({}, () => answer);
+  found = await findAgents(lab, [opencode], r);
+  assert.deepEqual(r.calls[0][0], ["remote.py", "--agent-which", "lab", "opencode", "--copy", "opencode", OPENCODE_VERSION]);
+  assert.deepEqual(found, [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: there }]);
+  assert.equal(await launchThere(lab, "acp:opencode", r), null);
+  answer = { found: { opencode: "/usr/bin/opencode" }, copy: there };
+  forgetFound();
+  assert.deepEqual(openCodeIn(await findAgents(lab, [opencode], r)), { path: "/usr/bin/opencode", copy: false });
+  // (an answer that isn't a copy's path: none)
+  for (const odd of ["/etc/passwd", "relative/.local/share/talpy-den/agents/opencode/1/opencode", 42]) {
+    answer = { found: { opencode: null }, copy: odd };
+    forgetFound();
+    assert.deepEqual(await findAgents(lab, [opencode], r), [], String(odd));
+  }
+});
+
 // How an agent starts to open one of its chats or list them: as New chat would start it, its own command found there;
 // one not installed there, or a host that can't be asked: none (no package runner's launch for it)
 test("how an agent starts to reopen its chats: its command found there, else none", async () => {
@@ -228,7 +283,7 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", goose: null, opencode: "opencode" } }));
   const found = [{ agentId: "gemini", bin: "gemini", path: "/home/u/.local/bin/gemini" }];
   assert.deepEqual(await findAgents(lab, [gemini, goose, opencode, kimi], d), found);
-  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "npx", "opencode"], 85000]]);
+  assert.deepEqual(d.calls, [[["remote.py", "--agent-which", "lab", "gemini", "goose", "npx", "opencode", "--copy", "opencode", OPENCODE_VERSION], 85000]]);
   // the Agents page's list, then a start of one of them: one search; one not searched then: another
   assert.deepEqual(await findAgents(lab, [gemini], d), found);
   assert.deepEqual(await findAgents(lab, [goose, opencode], d), []);
