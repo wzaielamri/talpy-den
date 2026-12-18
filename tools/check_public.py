@@ -18,8 +18,8 @@ Two kinds of rules:
 And in what a commit adds (--staged, --message) and every tracked file
 (--all), never in the history (--history: old commits keep what they hold),
 notes meant for the repository's maintainer rather than its users: planning
-labels (a task's or a question's number, a milestone), the maintainer named as
-such, and their own machine.
+labels (a task's, a decision's or a question's number, a checklist's part, a
+milestone), the maintainer named as such, and their own machine.
 
 Allowed: documentation examples (example.com, 192.0.2.x, /home/alice), the
 identities in tools/public-identities.txt, and any line containing
@@ -82,14 +82,30 @@ SCISSORS = "# ------------------------ >8 ------------------------"  # git commi
 NOTES = [
     ("maintainer's note: names the maintainer", r"\b[Tt]he owner\b(?! of\b)"
      r"|\b[Oo]wner's (?:ask|rule|answer|ruling|desktop|laptop|panel|screenshots|steps|checks)\b"),
-    ("maintainer's note: planning label", r"\bTask [0-9]+[a-z]?\b|\bRuling\b|\bQ[0-9]{1,2}\b|\b[Rr]elease 3[ab]\b"),
+    ("maintainer's note: planning label", r"\bTask [0-9]+[a-z]?\b|\bRuling\b|\bR[0-9]{2,3}\b|\bQ[0-9]{1,2}\b"
+     r"|\b[Rr]elease 3[ab]\b|\b[Cc]hecklist area\b"),
     ("maintainer's note: the maintainer's machine", r"\b[Tt]he laptop\b"),
 ]
 NOTE_RES = [(name, re.compile(rx)) for name, rx in NOTES]
+# A run of base64 (a checksum, a key, a picture's data) this long or longer isn't words: a one-word note's match in
+# one is chance (in a lockfile's integrity hashes, say)
+ENCODED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
+ENCODED_RUN = 20
 
 
 def mask(text):
     return text[:1] + "…"  # CI logs are public: the rule and place say enough
+
+
+def encoded(line, start, end):
+    """Whether line[start:end] lies in a run of ENCODED characters ENCODED_RUN or more long (words apart never do)."""
+    if not set(line[start:end]) <= ENCODED:
+        return False
+    while start > 0 and line[start - 1] in ENCODED:
+        start -= 1
+    while end < len(line) and line[end] in ENCODED:
+        end += 1
+    return end - start >= ENCODED_RUN
 
 
 def public_identities():
@@ -228,7 +244,8 @@ class Checker:
             return
         for name, rx in NOTE_RES:
             for m in rx.finditer(line):
-                self.report(where, name, m.group(0), masked=False)
+                if not encoded(line, m.start(), m.end()):
+                    self.report(where, name, m.group(0), masked=False)
 
     def check_path(self, label):
         self.check_line(label + " (path)", label)
