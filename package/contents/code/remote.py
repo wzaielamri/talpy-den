@@ -1239,7 +1239,9 @@ def agent_login(names=()):
 
 
 AGENT_KILL_AFTER = 3  # s from an agent's SIGTERM to its SIGKILL there (process.ts KILL_AFTER_MS)
-AGENT_END_WAIT = 10  # s a start there waits at most for the agents of before to end (process.ts' line takes 25 s)
+# s a start there waits at most for the agents of before to end (the core adds this and a second, END_WAIT_MS, to the
+# agent's start limit: machine.ts)
+AGENT_END_WAIT = 10
 AGENT_TOKEN = re.compile(r"[0-9a-f]{32}")  # an agent process's there (machine.ts TOKEN)
 AGENT_ENDED_MAX = 16  # tokens a line ends first, at most (machine.ts ENDED_MAX)
 AGENT_TOOLS = ("sh", "cat", "sleep", "rm", "mkdir", "chmod")  # what the sh there needs besides the agent
