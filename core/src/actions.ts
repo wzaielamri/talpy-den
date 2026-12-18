@@ -273,7 +273,7 @@ export class Actions {
   // agent as it starts, calls it; agentsIfMade: the same host once it's made, never making it (what New Chat… reads)
   agents?: () => AcpHost | undefined;
   agentsIfMade?: () => AcpHost | undefined;
-  ownCore = false; // (a VS Code window that runs the core itself, its agents' code the extension's own)
+  ownCore = false; // (a window that runs the core itself: a VS Code window's agents' code is the extension's own)
   // Where an agent's command is looked for here: this process's environment, VS Code's own variables left out, as the
   // agents' host runs them in (a test's own); agentFind: how a machine is searched for them; agentLookMs: how long New
   // Chat… waits for this computer's answer (both a test's own)

@@ -26,7 +26,8 @@ import { FakeHost } from "../../core/test/fakeHost";
 import { coreEnv, coreTestEnvironment, newRuntime, skip, startCore } from "../../core/test/support/coreProcess";
 import { fakePorts } from "../../core/test/support/fakePorts";
 import { until } from "../../core/test/support/modes";
-import { type AppSessionOptions, followDesktopFonts, startAppSession } from "../src/main/session";
+import { Emitter } from "../../core/src/events";
+import { type AppSessionOptions, followDesktopFonts, joinCoreWhenFree, startAppSession } from "../src/main/session";
 
 const environment = coreTestEnvironment();
 delete process.env.TALPY_DEN_CORE; // (each app's environment says what it wants)
@@ -126,6 +127,35 @@ const realCore = (t: TestContext, runtime: string, command?: string[]) =>
   startCore(t, { runtime, env: coreEnv(runtime, GRACE), command: command ?? [process.execPath, CORE] });
 
 // ---------------------------------------------------------------- the tests
+
+// The core service turned on by the first start: joined at once with none of the app's own agents' chats at work; else
+// once none is (joining ends the app's own session, and its agents with it), asked once however often it's called
+test("the core turned on: joined at once, or once the app's own agents' chats aren't at work", async () => {
+  const changed = new Emitter<void>();
+  const source: { view: { agentsAtWork?: true } | undefined; onDidChangeView: typeof changed.event } = { view: {}, onDidChangeView: changed.event };
+  let retries = 0;
+  const log: string[] = [];
+  const joining = joinCoreWhenFree({ view: source, retry: async () => void retries++, log: (m) => void log.push(m) });
+  await joining.join();
+  assert.equal(retries, 1, "none at work: at once");
+  source.view = { agentsAtWork: true };
+  await joining.join();
+  await joining.join();
+  changed.fire();
+  assert.equal(retries, 1, "one at work: not yet");
+  assert.deepEqual(log, ["Talpy Den's core is on: the app joins it once its own agents' chats aren't working or waiting for you"]);
+  source.view = {};
+  changed.fire();
+  changed.fire();
+  assert.equal(retries, 2, "none at work any more: joined, once");
+  // (the app quitting meanwhile: nothing joined)
+  source.view = { agentsAtWork: true };
+  await joining.join();
+  joining.dispose();
+  source.view = {};
+  changed.fire();
+  assert.equal(retries, 2);
+});
 
 test("with the core running, the app connects as an app client", skip, async (t) => {
   const runtime = newRuntime();

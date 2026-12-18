@@ -96,8 +96,8 @@ export interface AppTrayOptions {
   pages: AppPages; // the dashboard
   run: (call: SessionCall, label: string) => void; // the session's (label: the item's, for a failure to name it)
   quit: () => void; // the app's Quit (quitApp; asking first while agents' chats work: trayHost.ts quitWithAgents)
-  // the app quitting as its last window closes (none: quit): nothing to ask in then, so asks nothing (the agents' chats
-  // keep running in the core, as Quit's Keep Running leaves them)
+  // the app quitting as its last window closes (none: quit): asks nothing where the agents' chats keep running in the
+  // core service, as Quit's Keep Running leaves them; asks as Quit does where they'd end with the app (its own core)
   lastQuit?: () => void;
   setUpUsageBars: () => void; // Set Up Plan Usage Bars… (core/src/usageBars.ts)
   openSettings: () => void; // the app's Open Settings (its host's)

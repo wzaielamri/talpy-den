@@ -47,7 +47,7 @@ When an agent refuses to start a chat until you sign in, New chat says so (*Sign
 
 - **The agent signs in by itself**, usually in your browser. On this computer, Talpy Den asks the agent to sign in with the way you pick and waits up to 5 minutes. A link the agent asks to open meanwhile (a device code's page, say) is shown to you first.
 - **In a terminal:** Talpy Den runs the agent's sign-in command (the agent's own command with the arguments it names, such as `opencode acp --login`) in a terminal on that machine. The next chat starts the agent again, so it reads the new login.
-- **With a variable:** the agent reads a key from its environment, and Talpy Den says which one: *Set `NAME` in Talpy Den's environment, then restart Talpy Den's core* (in a VS Code window that runs the core itself: *in VS Code's environment, then restart VS Code*). Keys are never kept in Talpy Den's settings. See [A variable for an agent](#a-variable-for-an-agent).
+- **With a variable:** the agent reads a key from its environment, and Talpy Den says which one: *Set `NAME` in Talpy Den's environment, then restart Talpy Den's core* (in a VS Code window that runs the core itself: *in VS Code's environment, then restart VS Code*; in the app with its core service off: *in the environment Talpy Den starts from, then quit and reopen Talpy Den*). Keys are never kept in Talpy Den's settings. See [A variable for an agent](#a-variable-for-an-agent).
 
 **On an SSH host or in a container**, a browser would open there, not here. So **Sign In…** there is one terminal on that machine (*Sign in on lab in a terminal*) that runs the agent's own command without its ACP arguments, so its own sign-in can ask you there. For an agent whose command is an ACP adapter (Codex, Mistral Vibe, pi ACP), that terminal is a login shell, where you sign in by hand. A sign-in in a terminal works there as here. A variable an agent names in its sign-in is read from your `~/.profile` there: *Set `NAME` in ~/.profile on lab, then start a chat again.*
 
@@ -70,7 +70,7 @@ On this computer, an agent gets the environment of the Talpy Den core that start
   Either way, every service your systemd user manager starts afterwards gets the variable, not only Talpy Den's core (`systemctl --user show-environment` lists it).
 
   Restarting the core ends the agent chats it runs; reopen them from Recent chats afterwards. Quitting and starting the app again doesn't restart the core.
-- **The app with its core service off** runs the core in its own process, with the app's environment: quit the app, then start it from a shell where the variable is set (starting it while it runs only brings up the one that's running).
+- **The app with its core service off** runs the core, and its agents, in its own process, with the app's environment: quit the app, then start it from a shell where the variable is set (starting it while it runs only brings up the one that's running).
 - **A VS Code window that runs the core itself**, where **Talpy Den: Show Log** says *Runs Talpy Den's core in this window*: agents get VS Code's environment. Quit VS Code and start it again from a shell where the variable is set. A window connected to a core service (the app's, or the one `./install.sh --core` installs, of the same build) gives its agents that service's environment, as above.
 
 The core service runs with umask 0077, but an agent it starts on this computer doesn't: it gets your systemd user manager's umask (usually 0022), so the files it writes in your projects get the permissions your other programs give theirs. Under the app's or a VS Code window's own core, it gets theirs.
@@ -101,7 +101,9 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 ### Quitting the app
 
-When agent chats are working or waiting for you, quitting the app asks first (*2 agent chats are working. Stop them, or keep them running in the background?*). **Keep Running** (the default, with the core service on) leaves them to Talpy Den's core, which still tells you on the desktop when one asks for permission (answered from the notification) or finishes. **Stop and Quit** stops them, and **Cancel** keeps the app open. When you open the app or a VS Code window again while the core shows a chat's permission notification, that notification closes and the window shows it again, with the same buttons.
+When agent chats are working or waiting for you, quitting the app asks first (*2 agent chats are working. Stop them, or keep them running in the background?*). **Keep Running** (the default) leaves them to Talpy Den's core service, which still tells you on the desktop when one asks for permission (answered from the notification) or finishes. **Stop and Quit** stops them, and **Cancel** keeps the app open. When you open the app or a VS Code window again while the core shows a chat's permission notification, that notification closes and the window shows it again, with the same buttons.
+
+With the core service off, the app runs its agents itself, and they end when it quits: it asks *2 agent chats are working. Stop them and quit?*, with **Stop and Quit** and **Cancel**. On a desktop with no tray, closing the app's last window asks the same. When the first start (or **Set Up Talpy Den Again…**) turns the core service on while the app's own agent chats work or wait for you, the app moves to the service once none of them does; those chats end then, and open again from Recent chats.
 
 When you quit the app while a VS Code window stays connected to the core, the notification of an agent chat waiting for you closes with the app, and the VS Code window doesn't show it again. The chat's row in that window still shows what it waits for.
 

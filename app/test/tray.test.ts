@@ -409,7 +409,8 @@ test("Quit ends the app and its session; closing the dashboard only hides it", a
 // at work keeps the agents' host"); Stop and Quit:
 // each one at work stopped first (a waiting one's ask answered cancelled with it), then the app quits; Cancel, or the
 // box closed: nothing. None at work, as the window's view says (a Claude-only Quit): no question, nothing asked of the
-// core; the core says none (they ended meanwhile), or doesn't answer: Quit as before. One question at a time
+// core; the core says none (they ended meanwhile), or doesn't answer: Quit as before. One question at a time. The app
+// running the core itself (no core service): its agents end with it, so Stop and Quit or Cancel, no Keep Running
 test("Quit with agents' chats at work asks first: Keep Running, Stop and Quit, Cancel; with none, Quit as before", async () => {
   const cancelled: string[] = [];
   const views: { key: string; state: { state: string }; asks: { id: string }[] }[] = [["w1", "working"], ["w2", "working"], ["a1", "waiting"], ["i1", "idle"]]
@@ -429,8 +430,9 @@ test("Quit with agents' chats at work asks first: Keep Running, Stop and Quit, C
   let busyAsked = 0;
   let busy: () => Promise<{ working: number; waiting: number }> = async () => agentsBusyOf(agents);
   let quits = 0;
+  let kept = true; // (the session is the core service's)
   const quit = quitWithAgents({
-    host, atWork: () => atWork, busy: () => (busyAsked++, busy()), stop: () => stopAgentsOf(agents), quit: () => void quits++, waitMs: 200,
+    host, atWork: () => atWork, busy: () => (busyAsked++, busy()), kept: () => kept, stop: () => stopAgentsOf(agents), quit: () => void quits++, waitMs: 200,
   });
   const ask = async (choice: string | undefined) => {
     const asked = shown.length;
@@ -468,6 +470,19 @@ test("Quit with agents' chats at work asks first: Keep Running, Stop and Quit, C
   views.splice(0, views.length, { key: "a1", state: { state: "waiting" }, asks: [{ id: "ask-a1" }] }, { key: "a2", state: { state: "waiting" }, asks: [{ id: "ask-a2" }] });
   await ask(KEEP_RUNNING);
   assert.equal(shown.at(-1)!.text, "2 agent chats are waiting for you. Stop them, or keep them running in the background?");
+  // the app runs the core itself (no core service): its agents end with it, so no Keep Running; Stop and Quit or Cancel
+  kept = false;
+  const stopped = cancelled.length;
+  await ask(undefined);
+  assert.deepEqual(shown.at(-1), { level: "warning", text: "2 agent chats are waiting for you. Stop them and quit?", options: { modal: true }, actions: [STOP_AND_QUIT] });
+  assert.equal(cancelled.length, stopped, "Cancel: nothing");
+  const quitsBefore = quits;
+  await ask(STOP_AND_QUIT);
+  assert.deepEqual([quits, cancelled.slice(stopped).sort()], [quitsBefore + 1, ["a1", "a2"]], "Stop and Quit: each stopped, then the app quits");
+  views.splice(0, views.length, { key: "w1", state: { state: "working" }, asks: [] });
+  await ask(undefined);
+  assert.equal(shown.at(-1)!.text, "1 agent chat is working. Stop it and quit?");
+  kept = true;
   // the core says none at work now, or doesn't answer in time: Quit as before, no question
   const before = [quits, shown.length];
   views.splice(0, views.length);

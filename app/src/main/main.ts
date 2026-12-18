@@ -20,7 +20,8 @@
 // Every web contents is locked down as it's made (security.ts hardenContents). No crash reporter is started.
 // The app lives in its tray (tray.ts): closing the dashboard hides it, and closing every window quits nothing. Quit
 // (the tray's) ends the session first (its connection closed), then the app, its windows with it. On a desktop with no
-// tray (core/src/app/trayHost.ts), closing the dashboard closes it, and the app quits so with its last window.
+// tray (core/src/app/trayHost.ts), closing the dashboard closes it, and the app quits so with its last window (asking
+// first, as Quit does, while the app runs the core itself and its agents' chats are at work: they end with it).
 // The pages' commands (their command menu, the dashboard's toolbar and … menu) run through the host's runCommand: each
 // the session's call, or the app's action (core's commands.ts), the tray's own where the tray has it (Open Settings,
 // Quit, Set Up Usage Bars).
@@ -91,7 +92,7 @@ import { updatesFetch } from "./updates";
 import { Log, type LogLevel } from "./log";
 import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
-import { startAppSession } from "./session";
+import { joinCoreWhenFree, startAppSession } from "./session";
 import { useActivation } from "./pageWindow";
 import { ElectronShell } from "./shell";
 import { AppShortcut, gnomeShortcutKeys, keepGnomeShortcut, namedShortcuts, shortcutPress } from "./shortcut";
@@ -225,15 +226,20 @@ if (!app.requestSingleInstanceLock()) {
     let session: KeptSession | undefined; // (the tray's commands: once it's started)
     // (what the tray and the pages' commands share: Open Settings, the app's; Quit, the session first, asking first
     // while coding agents' chats work or wait for you (only then is the core asked how many: a Claude-only Quit asks it
-    // nothing); Set Up Usage Bars on the snippet the app carries)
+    // nothing), Keep Running offered only where they outlive the app (the core service's session); Set Up Usage Bars
+    // on the snippet the app carries)
     const quit = () => quitApp(session ?? { dispose: () => undefined });
     const quitAsking = quitWithAgents({
       host,
       atWork: () => !!shellPort.view?.agentsAtWork,
       busy: () => session?.agentsBusy(),
+      kept: () => !!session?.connected,
       stop: () => session?.run({ call: "stopAgents" }),
       quit,
     });
+    // (the core service turned on by the first start: the app joins it, which ends its own session and that session's
+    // agents; while one of them works or waits for you, once none does)
+    const joinCore = joinCoreWhenFree({ view: shellPort, retry: () => session?.retry(), log: say("info") });
     const openSettings = () => host.openSettings("");
     const usageBars = (remove: boolean) => setUpUsageBars(host, () => fs.readFileSync(snippet, "utf8"), settings, { remove });
     // (the first start: once the dashboard has first shown, or again from Set Up Talpy Den Again…, one at a time; its
@@ -248,7 +254,7 @@ if (!app.requestSingleInstanceLock()) {
         planAccount: () => planAccountIn(shellPort.view),
         onSummary: (closed) => void (summary = closed),
       }, again);
-      if (report?.core === "done") await session?.retry();
+      if (report?.core === "done") await joinCore.join();
     }, (level, m) => log.line(level, m));
     // (the window outside its pages: the tray, its items' failures said as the command menu's: host.fromTray; the global
     // shortcut's press too)
@@ -257,7 +263,9 @@ if (!app.requestSingleInstanceLock()) {
       pages: dashboard,
       run: fromTray,
       quit: () => void quitAsking(),
-      lastQuit: quit,
+      // (the last window closed with no tray: the core service's agents keep running there, so nothing asked; the app's
+      // own core's end with it, so asked as Quit asks)
+      lastQuit: () => (session?.connected ? quit() : void quitAsking()),
       setUpUsageBars: () => void usageBars(false),
       openSettings: () => void host.fromTray({ id: "talpyDen.openSettings", label: "Open Settings" }, openSettings),
       watcher: trayWatch,
@@ -336,7 +344,7 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [shortcut, firstShown, startAtLogin, updates, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
+    const made: Disposable[] = [joinCore, shortcut, firstShown, startAtLogin, updates, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       kwin, trayWatch, panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

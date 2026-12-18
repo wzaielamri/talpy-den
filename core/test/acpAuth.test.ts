@@ -453,6 +453,11 @@ test("a terminal's sign-in, or a variable set on a host: the agent's idle proces
   const own = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: join(root, "state-own-window"), log: () => undefined, runsIn: "vscode" });
   assert.deepEqual(await own.signIn(HERE, GEMINI, ways[2]), { ok: true, message: `Set GEMINI_API_KEY in VS Code's environment, then restart VS Code${see}` });
   own.dispose();
+  // (the app's own core, with no core service: the app's environment, read as it starts)
+  const app = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: join(root, "state-own-app"), log: () => undefined, runsIn: "app" });
+  assert.deepEqual(await app.signIn(HERE, GEMINI, ways[2]),
+    { ok: true, message: `Set GEMINI_API_KEY in the environment Talpy Den starts from, then quit and reopen Talpy Den${see}` });
+  app.dispose();
   await sleep(200);
   assert.ok(alive(second), "kept");
   assert.deepEqual(await h.signIn(LAB, GEMINI, { kind: "env", methodId: "k", label: "", vars: ["A_KEY", "B_KEY"] }),

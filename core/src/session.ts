@@ -59,8 +59,8 @@ export interface SessionOptions {
   // notifications, the pets and the tray read; and told as it's made. Only something you do with an agent calls agents
   agentsIfMade?: () => AcpHost | undefined;
   onAgentsMade?: Event<AcpHost>;
-  // The host is this window's own (VS Code's without the core service): its agents' chats are listed in this window
-  // alone, so it notifies of them whether or not it leads the notifications
+  // The host is this window's own (VS Code's or the app's without the core service): its agents' chats are listed in
+  // this window alone, so it notifies of them whether or not it leads the notifications
   agentsOwn?: boolean;
   // The chats (by their notices' key) whose waiting notification the core showed with no window, closed as this window
   // came: this window tells them again, once, with buttons that answer
@@ -481,7 +481,7 @@ export function chatNowOf(dash: Pick<Dashboard, "state" | "moreChat">, ref: Chat
   return session ? chatRefOf(session, ref.host) : recent ? recentRef(recent, ref.host) : null;
 }
 
-// A window's own session (VS Code's without the core service) with its own coding agents' host: made at the first call
+// A window's own session (VS Code's or the app's without the core service) with its own coding agents' host: made at the first call
 // that needs it (agents), as the core service's is, and ended with that session. A window that joins the core later
 // (KeptSession.retry), or closes, leaves none of its agents' processes running where no window shows them.
 // make: the host's maker (agents/agentHost.ts agentHostOf: what it brings is loaded then); start: the session
@@ -510,9 +510,9 @@ export function startOwnSession(make: () => AcpHost, start: (agents: Pick<Sessio
       if (ended) return session.dispose(end);
       ended = true;
       const sent = session.dispose(end); // (first: it reads and drives the agents)
-      // (a turn at work is cut off here with no word: fine as its window closes. As "cut off" (KeptSession.retry: the
-      // window joins the core) it would be as silent; that can't happen today, as only the app asks retry() and its own
-      // session has no agents of its own. A window that ever does: ask first, as the app's Quit does (quitWithAgents))
+      // (a turn at work is cut off here with no word: fine as its window closes, which asks first where it can (the app's
+      // Quit and last window: quitWithAgents). As "cut off" (KeptSession.retry: the window joins the core) it would be
+      // as silent, so the app asks retry() only once none of its own agents' chats is at work: app/src/main/main.ts)
       agents?.dispose();
       made.dispose();
       return sent;

@@ -11,7 +11,8 @@
 //   could come back only by starting the app again, and nothing would quit the app.
 // Started with --hidden (the autostart entry's, firstStart.ts autostartEntry): no window while there's a tray (the app
 // is in it); with none, the dashboard shows as at a plain start: an app with no window and no icon would run unseen.
-// Quit (the tray's, the command menu's) while coding agents' chats work or wait for you asks first (quitWithAgents).
+// Quit (the tray's, the command menu's) while coding agents' chats work or wait for you asks first (quitWithAgents); so
+// does the last window closing with no tray while the app runs the core itself (its agents would end with it).
 
 import type { HostServices } from "../host";
 import { trayShown } from "../platform/linux/trayWatch";
@@ -51,27 +52,30 @@ async function within<T>(p: Promise<T> | T | undefined, ms: number): Promise<T |
   }
 }
 
-// "2 agent chats are working. Stop them, or keep them running in the background?"
-export function agentsQuestion({ working, waiting }: AgentsBusy): string {
+// "2 agent chats are working. Stop them, or keep them running in the background?"; kept false (the app runs the core
+// itself, and its agents end with it): "2 agent chats are working. Stop them and quit?"
+export function agentsQuestion({ working, waiting }: AgentsBusy, kept = true): string {
   const chats = (n: number) => `${n} agent chat${n === 1 ? "" : "s"}`;
   const is = (n: number) => (n === 1 ? "is" : "are");
   const said = !waiting ? `${chats(working)} ${is(working)} working.`
              : !working ? `${chats(waiting)} ${is(waiting)} waiting for you.`
              : `${chats(working)} ${is(working)} working and ${waiting} ${is(waiting)} waiting for you.`;
   const them = working + waiting === 1 ? "it" : "them";
-  return `${said} Stop ${them}, or keep ${them} running in the background?`;
+  return kept ? `${said} Stop ${them}, or keep ${them} running in the background?` : `${said} Stop ${them} and quit?`;
 }
 
 // Quit, asking first while coding agents' chats are at work (atWork: the window's view says so, WindowView.agentsAtWork;
 // none, Quit asks nothing of the core). busy: the core's count of them (QUIT_WAIT_MS at most; none, or no answer: Quit
 // as before). Asked in the app's modal box: Keep Running (the default) quits the app alone, the core keeps the chats
 // and tells of them through the desktop's notifications; Stop and Quit stops each one first (stop: the session's
-// stopAgents), then quits; Cancel, or the box closed, does nothing. One question at a time: a Quit while it's open does
-// nothing
+// stopAgents), then quits; Cancel, or the box closed, does nothing. Keep Running only where the chats outlive the app
+// (kept: the session is Talpy Den's core service's); the app's own core ends with it, so there it asks Stop and Quit
+// or Cancel. One question at a time: a Quit while it's open does nothing
 export function quitWithAgents(o: {
   host: Pick<HostServices, "message">;
   atWork: () => boolean;
   busy: () => Promise<AgentsBusy | undefined> | undefined;
+  kept: () => boolean;
   stop: () => Promise<void> | undefined;
   quit: () => void;
   waitMs?: number;
@@ -85,7 +89,9 @@ export function quitWithAgents(o: {
       const waitMs = o.waitMs ?? QUIT_WAIT_MS;
       const busy = await within(o.busy(), waitMs);
       if (!busy || busy.working + busy.waiting <= 0) return o.quit();
-      const choice = await o.host.message("warning", agentsQuestion(busy), { modal: true }, KEEP_RUNNING, STOP_AND_QUIT);
+      const kept = o.kept();
+      const choice = kept ? await o.host.message("warning", agentsQuestion(busy), { modal: true }, KEEP_RUNNING, STOP_AND_QUIT)
+        : await o.host.message("warning", agentsQuestion(busy, false), { modal: true }, STOP_AND_QUIT);
       if (choice === STOP_AND_QUIT) await within(o.stop(), waitMs);
       if (choice === KEEP_RUNNING || choice === STOP_AND_QUIT) o.quit();
     } finally {

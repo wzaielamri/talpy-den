@@ -197,3 +197,82 @@ step("6. in the chat area, started again: its tile says the chat is closed, and 
   await tile().locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.equal(got("session/load").length, loads + 1);
 });
+
+// The app with no core service (TALPY_DEN_CORE=off: it runs the core itself, as when the service isn't set up or is
+// stopped): its own agents' host, as a VS Code window's own. The Agents section leaves Checking…; a model server added
+// with a key keeps it (a keyring of the test's own: a secret-tool that keeps it in a file); New chat starts Gemini CLI
+// in the app's own core. Quit while that chat waits for you asks Stop and Quit or Cancel, never Keep Running (the
+// chat ends with the app): Cancel keeps it, Stop and Quit stops it and the app quits
+step("7. with no core service: the Agents page leaves Checking…, a key is kept, New chat starts an agent, Quit asks without Keep Running", async () => {
+  const pid = app.process().pid!;
+  await app.close();
+  assert.ok(await until(() => !world!.processes().includes(pid), 30000), "the app ended");
+  const keys = path.join(world!.root, "keyring");
+  fs.writeFileSync(path.join(world!.root, "bin", "secret-tool"), ["#!/bin/sh", `dir='${keys}'`, 'mkdir -p "$dir"', 'act="$1"; shift',
+    '[ "$act" = store ] && shift 2', 'id="$4"', 'case "$act" in', '  store) cat > "$dir/$id" ;;', '  lookup) [ -f "$dir/$id" ] || exit 1; cat "$dir/$id" ;;',
+    '  clear) rm -f "$dir/$id" ;;', "  *) exit 2 ;;", "esac"].join("\n") + "\n", { mode: 0o755 });
+  world!.env.TALPY_DEN_CORE = "off";
+  const journal = world!.core.journal.length;
+  app = await world!.launch();
+  dash = await app.firstWindow();
+  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  // the Agents section: its answers come (none would leave it on Checking…), Gemini CLI found
+  await dash.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
+  const on = dash.locator('.setting-item[data-key="agents.on"]');
+  await on.scrollIntoViewIfNeeded({ timeout: 30000 });
+  await dash.locator(".agents-agent", { hasText: "Gemini CLI" }).first().waitFor({ timeout: 60000 });
+  assert.ok(await until(async () => !(await on.innerText()).includes("Checking…"), 60000), await on.innerText());
+  // a model server with a key: kept in the keyring, said so on its row
+  const form = dash.locator('.setting-item[data-key="agents.servers.add"]');
+  await form.scrollIntoViewIfNeeded();
+  await form.getByRole("textbox", { name: "Name" }).fill("Bench");
+  await form.getByRole("textbox", { name: "Address" }).fill("http://127.0.0.1:9/v1");
+  await form.getByLabel("Key", { exact: true }).fill("sk-bench");
+  await form.getByRole("button", { name: "Add", exact: true }).dispatchEvent("click"); // (the page's header may cover it)
+  const row = dash.locator(".agents-server", { hasText: "Bench" });
+  await row.locator(".setting-item-description", { hasText: "Key: stored in the keyring" }).waitFor({ timeout: 60000 });
+  const kept = fs.readdirSync(keys);
+  assert.equal(kept.length, 1);
+  assert.equal(fs.readFileSync(path.join(keys, kept[0]), "utf8"), "sk-bench");
+  await dash.getByRole("button", { name: "Back", exact: true }).click();
+  // New chat with Gemini CLI: started by the app's own core (the core service never asked)
+  const starts = got("session/new").length;
+  void app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.session.run({ call: "newChat" })).catch(() => undefined);
+  const agent = dash.locator('[data-menu="agent"]');
+  await agent.waitFor({ timeout: 60000 });
+  await agent.click();
+  await dash.locator(".nc-menu-row", { hasText: "Gemini CLI" }).click();
+  await dash.locator(".nc-task").fill("Again, with no core service");
+  await dash.locator(".nc-pick", { hasText: "Home (~)" }).click();
+  const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 60000 });
+  await dash.locator(".nc-start").click();
+  chat = await opened;
+  await chat.locator(".pane-claude", { hasText: "Looking at the flaky test." }).waitFor({ timeout: 60000 });
+  assert.equal(got("session/new").length, starts + 1);
+  assert.ok(!world!.core.journal.slice(journal).some((l) => /Window #\d+ came/.test(l)), "no window came to the core service");
+  // it waits for you (its permission prompt): Quit asks, with no Keep Running
+  await chat.locator('.ask-choices button[data-option="yes"]').waitFor({ timeout: 60000 });
+  // (the command menu's Quit Talpy Den; its question in the dashboard, no other window focused)
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
+  });
+  await dash.keyboard.press("Control+Shift+P");
+  await dash.locator(".command-menu .quick-input-box").fill("quit");
+  await dash.keyboard.press("Enter");
+  const box = dash.locator(".dialog-box[role=alertdialog]");
+  await box.waitFor({ timeout: 30000 });
+  assert.equal(await box.locator(".dialog-message").innerText(), "1 agent chat is waiting for you. Stop it and quit?");
+  assert.deepEqual(await box.locator(".dialog-buttons button").allInnerTexts(), ["Cancel", "Stop and Quit"]); // (VS Code's order on Linux)
+  await box.getByRole("button", { name: "Cancel" }).click();
+  await box.waitFor({ state: "detached", timeout: 10000 });
+  assert.equal(got("session/cancel").length, 1, "Cancel: nothing stopped (the one from step 3)");
+  // Stop and Quit: the chat stopped, the app gone
+  const ended = new Promise<void>((done) => app.process().once("exit", () => done()));
+  await dash.keyboard.press("Control+Shift+P");
+  await dash.locator(".command-menu .quick-input-box").fill("quit");
+  await dash.keyboard.press("Enter");
+  await box.waitFor({ timeout: 30000 });
+  await box.getByRole("button", { name: "Stop and Quit" }).click().catch(() => undefined); // (the page goes with the app)
+  await ended;
+  assert.ok(await until(() => got("session/cancel").length === 2, 10000), "stopped as the app quit");
+});

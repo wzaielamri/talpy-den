@@ -651,6 +651,7 @@ test("Stop and Quit, the agent answering after the app quit: the core tells the 
       (asked.push(text), actions.find((a) => a === STOP_AND_QUIT)) },
     atWork: () => !!w.fakes.window.shown.at(-1)?.agentsAtWork,
     busy: () => w.session.agentsBusy(),
+    kept: () => true,
     stop: () => w.session.run({ call: "stopAgents" }),
     quit: () => {
       quits++;

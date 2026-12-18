@@ -14,23 +14,29 @@
 // (deleted)") is the app's to fix, not the core's: the core is the new build already, so it isn't restarted, and
 // updated() is told, once a run (the app offers to restart itself). No Electron here.
 //
+// The app's own session has coding agents of its own, as a VS Code window's does (startOwnSession): their host made when
+// one is first used, with the app's environment and settings, and ended with that session (the app quitting asks
+// first while they're at work: main.ts). The core joined later (retry) ends them too, so main.ts asks that only once
+// none is at work.
+//
 // The desktop's fonts (Talpy Chat's Terminal font and Interface font) are found in the app's process and answered by its
 // settings file, which a core across the connection hears as a VS Code window's other settings (followDesktopFonts).
 
 import * as fs from "node:fs";
+import { type AcpHost, agentHostOf } from "../../../core/src/agents/agentHost";
 import { runProcess } from "../../../core/src/agents/claudeCode/backend";
 import { WorkerPool } from "../../../core/src/agents/claudeCode/worker";
 import { APP_UNITS } from "../../../core/src/app/firstStart";
 import { SETTINGS } from "../../../core/src/app/schema";
 import { SettingsFile } from "../../../core/src/app/settingsFile";
 import { type KeptSession, keepSession, type Miss } from "../../../core/src/client/coreClient";
-import type { Disposable } from "../../../core/src/events";
+import type { Disposable, Event } from "../../../core/src/events";
 import type { HostServices } from "../../../core/src/host";
 import { DesktopFonts } from "../../../core/src/platform/linux/fonts";
 import type { LockState } from "../../../core/src/platform/linux/lock";
 import type { ViewSurfaces } from "../../../core/src/ports";
 import { BUILD } from "../../../core/src/protocol/version";
-import { type SessionPorts, startSession } from "../../../core/src/session";
+import { type SessionPorts, startOwnSession, startSession } from "../../../core/src/session";
 import { settingsOf } from "../../../core/src/settings";
 
 const UNIT = "talpy-den-core.service";
@@ -49,6 +55,7 @@ export interface AppSessionOptions {
   log: (m: string) => void;
   updated?: () => void; // a core refused the app, which was replaced on disk as it ran: once a run
   replaced?: () => boolean; // whether the app's binary was replaced on disk (a test's; else replacedOnDisk)
+  makeAgents?: () => AcpHost; // the own session's agents' host (a test's; else agentHostOf with the app's settings)
 }
 
 // Was the running binary replaced on disk (an upgrade unpacked a new one over it)? Linux says so in /proc/self/exe
@@ -89,9 +96,15 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
     return false;
   };
   const fonts = followDesktopFonts(o);
+  // (the own session's coding agents: run in the app's environment, remote.py with the Python of its settings, a link
+  // an agent asks to open in your browser, your model servers as its settings list them)
+  const settings = settingsOf(host);
+  const makeAgents = o.makeAgents ?? ((): AcpHost => agentHostOf({
+    codeDir, python: () => settings.python(), log, openExternal: (url) => host.openExternal(url), servers: () => settings.modelServers(), runsIn: "app",
+  }));
   const kept = keepSession({
     env, build: BUILD, client: "app", host, ports, settingKeys: SETTINGS.map((s) => s.key), settingsQuery: "", log,
-    inProcess: () => startSession(host, ports, { codeDir, settingsQuery: "", workers, lock }),
+    inProcess: () => startOwnSession(makeAgents, (agents) => startSession(host, ports, { codeDir, settingsQuery: "", workers, lock, ...agents })),
     waiting: (on) => ports.pages.holdMessages(on),
     afterMiss,
   });
@@ -107,6 +120,31 @@ export function startAppSession(o: AppSessionOptions): KeptSession {
       kept.dispose();
       fonts.dispose();
       workers.dispose(); // (after the session, which runs its checks there)
+    },
+  };
+}
+
+// The core service turned on (the first start): the app joins it (KeptSession.retry), which ends the app's own session
+// and its agents' chats with it; while one of them works or waits for you (the window's view: agentsAtWork), it joins
+// once none does. One wait at a time; dispose: none
+export function joinCoreWhenFree(o: { view: { readonly view: { agentsAtWork?: true } | undefined; readonly onDidChangeView: Event<void> };
+                                      retry: () => Promise<void> | undefined; log: (m: string) => void }): { join(): Promise<void>; dispose(): void } {
+  let waiting: Disposable | undefined;
+  return {
+    async join() {
+      if (!o.view.view?.agentsAtWork) return o.retry();
+      if (waiting) return;
+      o.log("Talpy Den's core is on: the app joins it once its own agents' chats aren't working or waiting for you");
+      waiting = o.view.onDidChangeView(() => {
+        if (o.view.view?.agentsAtWork) return;
+        waiting?.dispose();
+        waiting = undefined;
+        void o.retry();
+      });
+    },
+    dispose() {
+      waiting?.dispose();
+      waiting = undefined;
     },
   };
 }
