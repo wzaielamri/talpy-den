@@ -255,6 +255,9 @@ test("on a host: what it found there; your own command isn't offered there; a se
   keepOwn(machineOf("lab"), "/home/me/.opencode/bin/opencode", "1:2:3", ownOpenCode("1.1.1"));
   const read = lastAgents(await hear({ type: "agentsPage", act: "load", host: "lab" }));
   assert.deepEqual(read.opencode.checked, { version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" });
+  // (Refresh: forgotten, so an OpenCode updated since isn't said to be the old one; the next start there reads it again)
+  const fresh = lastAgents(await hear({ type: "agentsPage", act: "refresh", host: "lab" }));
+  assert.equal(fresh.opencode.checked, undefined);
   const failing = pageOf();
   (failing.page as unknown as { p: AgentsPagePorts }).p.find = async () => { throw new Error("lab: ssh: connect to host lab port 22: No route to host"); };
   const f = lastAgents(await failing.hear({ type: "agentsPage", act: "load", host: "lab" }));

@@ -57,22 +57,22 @@ export function copyPath(home: string, version = OPENCODE_VERSION): string {
   return join(home, ...COPY_DIR, version, "opencode");
 }
 
-/** OpenCode for your model servers' agents, of what a search on m found: your own (the agent OpenCode's command), else
- * Talpy Den's copy; null: neither. Your own one a start there found it can't run them (ownKept: its version) isn't:
- * Talpy Den's copy then, else null */
-export function openCodeIn(found: readonly Found[], m?: Machine): { path: string; copy: boolean } | null {
+/** OpenCode for your model servers' agents, of what a search found: your own (the agent OpenCode's command), else
+ * Talpy Den's copy; null: neither. Your own whatever its version a start found: a start checks it again (ownOpenCode.ts:
+ * the file changed since, or a version it didn't say) and takes Talpy Den's copy in its place where it can't be used */
+export function openCodeIn(found: readonly Found[]): { path: string; copy: boolean } | null {
   const own = found.find((f) => f.agentId === "opencode");
+  if (own) return { path: own.path, copy: false };
   const copy = found.find((f) => f.agentId === COPY_ID);
-  if (own && (!m || ownKept(m, own.path)?.usable !== false)) return { path: own.path, copy: false };
   return copy ? { path: copy.path, copy: true } : null;
 }
 
-/** Your own OpenCode a search on m found, when a start there found it can't run your model servers' chats and Talpy Den's
- * copy isn't there: what its check said; else null */
-export function ownRefused(found: readonly Found[], m: Machine): OwnOpenCode | null {
-  const own = found.find((f) => f.agentId === "opencode");
-  const checked = own && ownKept(m, own.path);
-  return checked && !checked.usable && !found.some((f) => f.agentId === COPY_ID) ? checked : null;
+/** The OpenCode a model server's chat on m most likely runs, to show: Talpy Den's copy where the last start there found
+ * your own can't run it (ownKept), else openCodeIn's */
+export function openCodeShown(found: readonly Found[], m: Machine): string {
+  const at = openCodeIn(found);
+  const copy = found.find((f) => f.agentId === COPY_ID);
+  return at && !at.copy && copy && ownKept(m, at.path)?.usable === false ? copy.path : at?.path ?? "";
 }
 
 // Your own OpenCode's version as its last check at a start said (ownOpenCode.ts), per machine and path: the file as it
@@ -99,6 +99,12 @@ export function ownStampKept(m: Machine, path: string): string {
 /** What a check of your own OpenCode at path on m said, the file being as stamp says */
 export function keepOwn(m: Machine, path: string, stamp: string, checked: OwnOpenCode): void {
   owns.set(`${machineKey(m)}\0${path}`, { stamp, checked });
+}
+
+/** Forget what checks of your own OpenCode on m said (the Agents page's Refresh): the next start there asks again */
+export function forgetOwn(m: Machine): void {
+  const key = `${machineKey(m)}\0`;
+  for (const k of [...owns.keys()]) if (k.startsWith(key)) owns.delete(k);
 }
 
 // The agents' own command names that other programs use too (seen in the registry: pressly's goose is a database
@@ -275,7 +281,7 @@ export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDe
   const server = serverIdOf(agent);
   const opencode = registryAgent("opencode");
   if (server && opencode) {
-    const at = openCodeIn(await findAgents(m, [opencode], deps).catch(() => [] as Found[]), m);
+    const at = openCodeIn(await findAgents(m, [opencode], deps).catch(() => [] as Found[]));
     return at && serverLaunch(launch("own", [at.path, ...(ownCommand(opencode)?.args ?? ["acp"])], {}));
   }
   const a = registryAgent(registryIdOf(agent));

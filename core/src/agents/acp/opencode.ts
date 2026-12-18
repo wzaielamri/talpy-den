@@ -238,15 +238,17 @@ export async function removeConfig(stateDir: string, serverId: string): Promise<
 
 // ------------------------------------------------------------------ your own OpenCode's version
 
-// What `opencode --version` prints: its version ("2.5.1"; v2.5.1, "opencode 2.5.1" and a pre-release's or build's
-// suffix read too)
+// What `opencode --version` prints: its version (2.5.1 prints "opencode v2.5.1"; "2.5.1", "v2.5.1", "opencode 2.5.1" and
+// a pre-release's or build's suffix read too); a colour's codes (SGR: OpenCode colours it where FORCE_COLOR asks, though
+// it's run with colour off) taken out first
 const VERSION_LINE = /^(?:opencode\s+)?v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})((?:-[0-9A-Za-z.-]{1,64})?(?:\+[0-9A-Za-z.-]{1,64})?)$/i;
 const VERSION_CHARS = 200;
+const COLOUR = /\x1b\[[0-9;]*m/g;
 
 /** The version in what `opencode --version` printed: its first line with text, as a version; null for anything else
  * (nothing, another program's words, a line over VERSION_CHARS) */
 export function versionIn(out: string): string | null {
-  const line = out.split(/\r?\n/).map((l) => l.trim()).find((l) => l) ?? "";
+  const line = out.replace(COLOUR, "").split(/\r?\n/).map((l) => l.trim()).find((l) => l) ?? "";
   const m = line.length <= VERSION_CHARS ? VERSION_LINE.exec(line) : null;
   return m ? `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}${m[4]}` : null;
 }
@@ -265,20 +267,22 @@ const BEFORE_SHORT = OPENCODE_BEFORE.replace(/\.0$/, ""); // ("3.0")
  * chats: at OPENCODE_FLOOR or later, before OPENCODE_BEFORE (a pre-release of the floor is before it; any of the
  * ceiling's is past it); and why not, in words */
 export function ownOpenCode(version: string | null): OwnOpenCode {
-  if (!version) return { version: "", usable: false, why: "your OpenCode didn't say which version it is" };
+  if (!version) return { version: "", usable: false, why: "your OpenCode didn't report a version" };
   const v = numbers(version);
   const floor = compared(v, numbers(OPENCODE_FLOOR));
   if (floor < 0 || (floor === 0 && version.split("+")[0].includes("-"))) {
     return { version, usable: false, why: `your OpenCode ${version} is older than ${OPENCODE_FLOOR}` };
   }
-  if (compared(v, numbers(OPENCODE_BEFORE)) >= 0) return { version, usable: false, why: `your OpenCode ${version} is ${BEFORE_SHORT} or later` };
+  if (compared(v, numbers(OPENCODE_BEFORE)) >= 0) {
+    return { version, usable: false, why: `your OpenCode ${version} is newer than the versions Talpy Den supports (before ${BEFORE_SHORT})` };
+  }
   return { version, usable: true, why: "" };
 }
 
 /** Why a model server's chat can't start where (on lab, on this computer): your own OpenCode there can't run it (o) and
  * Talpy Den's copy isn't installed there */
 export function ownRefusal(where: string, o: OwnOpenCode): string {
-  return `${o.version ? `Your OpenCode ${where} is ${o.version}.` : `Your OpenCode ${where} didn't say which version it is.`} Your model ` +
+  return `${o.version ? `Your OpenCode ${where} is ${o.version}.` : `Your OpenCode ${where} didn't report a version.`} Your model ` +
     `servers' chats need OpenCode ${OPENCODE_FLOOR} or later, before ${BEFORE_SHORT}. Install Talpy Den's copy in the app's Settings → Agents.`;
 }
 

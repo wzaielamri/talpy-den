@@ -18,9 +18,9 @@ import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
 import { SIGN_IN_FIRST } from "../../shared/newChat";
 import { agentInfo } from "../info";
-import { findAgents, foundKept, launchOf, openCodeIn, ownRefused, runnersKept, type Found } from "./find";
+import { findAgents, foundKept, launchOf, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
-import { gooseOllamaEnv, ownRefusal, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
+import { gooseOllamaEnv, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
 import { chosenAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 import type { ModelServer } from "./servers";
 
@@ -178,12 +178,7 @@ export class AgentSearch {
     const k = this.known.find((x) => x.id === id);
     const name = this.nameOf(id);
     if (!k) return `Talpy Den doesn't know ${name}.`;
-    if (k.server) {
-      // (your own OpenCode there, of a version a start there found can't run it, and no copy of Talpy Den's)
-      const refused = (on === undefined ? this.machines : [on]).find((m) => this.refusedOn(m));
-      if (refused !== undefined) return this.refusedOn(refused);
-      return this.notFound(on === undefined ? this.machines : [on], (found) => !openCodeIn(found), "OpenCode isn't installed", name);
-    }
+    if (k.server) return this.notFound(on === undefined ? this.machines : [on], (found) => !openCodeIn(found), "OpenCode isn't installed", name);
     return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, name);
   }
 
@@ -225,15 +220,8 @@ export class AgentSearch {
       : o.signIn ? `Sign in to ${name} ${where} first.`
       : answer === undefined ? `${name} can't start ${where} yet: ${label} hasn't answered.`
       : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
-      : k.server ? this.refusedOn(machine) || `OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`
+      : k.server ? `OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`
       : `${name} isn't installed ${where}.`;
-  }
-
-  // Why your model servers' agents can't start on that machine though OpenCode is there: your own, of a version a start
-  // there found can't run them, and no copy of Talpy Den's there (opencode.ts ownRefusal); "" for none
-  private refusedOn(machine: string): string {
-    const refused = ownRefused(this.answers.get(machine) ?? [], machineOf(machine));
-    return refused ? ownRefusal(machine ? hostWhere(machine) : "on this computer", refused) : "";
   }
 
   // The machines still searched, in a line ("Checking lab and box for other coding agents…"); "": none
@@ -303,8 +291,9 @@ export class AgentSearch {
   // found there, else its npx or uvx launch your yes covers, once that runner is found there; none: it can't (yet)
   private launchOn(k: Known, machine: string): { launch: Launch | null; found?: Found } {
     if (k.server) {
-      // (OpenCode there: your own, unless a start there found its version can't run it, else Talpy Den's copy)
-      const at = openCodeIn(this.answers.get(machine) ?? [], machineOf(machine));
+      // (OpenCode there: your own, else Talpy Den's copy; which one runs, by your own's version, a start decides:
+      // ownOpenCode.ts, which checks it again when its file changed or it didn't say a version)
+      const at = openCodeIn(this.answers.get(machine) ?? []);
       if (!at) return { launch: null };
       const opencode = launch("own", [at.path, ...(ownCommand(k.a)?.args ?? ["acp"])], {});
       return { launch: serverLaunch(opencode) };
@@ -333,7 +322,8 @@ export class AgentSearch {
       : answer === null ? `${machine ? label : "This computer"} didn't answer`
       : k.server ? `OpenCode isn't installed ${machine ? hostWhere(machine) : "on this computer"}`
       : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
-    const command = !launch ? "" : launch.kind === "own" ? launch.argv[0] : launch.shown;
+    // (a model server's: the OpenCode it most likely runs, Talpy Den's copy where your own can't be used)
+    const command = !launch ? "" : k.server ? openCodeShown(answer ?? [], machineOf(machine)) : launch.kind === "own" ? launch.argv[0] : launch.shown;
     return { id: k.id, agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,
              ...(found ? { found } : {}), ...(launch ? { launch } : {}), command };
   }

@@ -39,7 +39,7 @@ import { AGENT_KEY, settingsOf } from "../settings";
 import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, COPY_ID, findAgents, forgetFound, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
+import { askFirst, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, type Keyring } from "./acp/keyring";
@@ -219,7 +219,9 @@ export class AgentsPage {
     }
     if (ask.act === "load" || ask.act === "refresh") {
       if (ask.act === "refresh" && !this.searching.has(machine)) {
+        // (what a start read of your own OpenCode's version there too: the next start reads it again)
         forgetFound(machineOf(machine));
+        forgetOwn(machineOf(machine));
         this.found.delete(machine);
       }
       const search = this.search(machine);

@@ -5,10 +5,12 @@
 // Its version is asked as a chat's start there runs (host.ts: after its command was allowed, beside the server's
 // model list), never in a search, where a command found may not be OpenCode before your yes:
 // - here `<path> --version`, run without a shell, VERSION_MS at most, its output capped, in Talpy Den's state folder,
-//   with a project's OpenCode config off; Talpy Den's copy looked for under your home folder;
+//   in the environment an agent gets (machine.ts runLine: none of Talpy Den's or VS Code's variables), with a
+//   project's OpenCode config off and colour off; Talpy Den's copy looked for under your home folder;
 // - there remote.py --agent-version's line, which says Talpy Den's copy there too.
-// What it said is kept per machine and path with the file's stamp (find.ts keepOwn): the same file isn't asked again
-// while the core runs. One that didn't say a version is asked again at the next start.
+// What it said is kept per machine and path with the file's stamp (find.ts keepOwn; a link's is the program's behind
+// it): the same file isn't asked again while the core runs. One that didn't say a version is asked again at the next
+// start. New chat offers your model servers wherever your own OpenCode is found, whatever was kept: a start decides.
 
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
@@ -16,7 +18,7 @@ import { access, lstat, mkdir, stat } from "node:fs/promises";
 import { hostWhere } from "../../shared/model";
 import type { OwnOpenCode } from "../../shared/types";
 import { COPY_DIR, copyPath, isCopyOn, keepOwn, ownKeptAt, ownStampKept, OPENCODE_VERSION } from "./find";
-import { answerError, homeOf, HERE, type Machine, type MachineDeps } from "./machine";
+import { answerError, homeOf, HERE, runLine, type Machine, type MachineDeps } from "./machine";
 import { NO_PROJECT_CONFIG, ownOpenCode, ownRefusal, ServerRunError, versionIn } from "./opencode";
 
 export const VERSION_MS = 5000;
@@ -48,7 +50,10 @@ async function checkHere(path: string, deps: OpenCodeDeps): Promise<{ checked: O
   let checked = ownKeptAt(HERE, path, stamp);
   if (!checked) {
     await mkdir(deps.stateDir, { recursive: true, mode: 0o700 }).catch(() => undefined);
-    const out = await (deps.versionOf ?? versionHere)(path, { ...deps.env, ...NO_PROJECT_CONFIG }, deps.stateDir).catch(() => "");
+    // (as an agent's process gets it, colour off: OpenCode colours its version where FORCE_COLOR asks, even with no terminal)
+    const { env } = await runLine(HERE, [path, "--version"], { ...NO_PROJECT_CONFIG, NO_COLOR: "1" }, deps);
+    delete env.FORCE_COLOR;
+    const out = await (deps.versionOf ?? versionHere)(path, env, deps.stateDir).catch(() => "");
     checked = ownOpenCode(versionIn(out));
     keepOwn(HERE, path, checked.version ? stamp : "", checked);
   }

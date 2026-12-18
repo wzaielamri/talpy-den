@@ -492,7 +492,9 @@ test("New chat: Goose with each model of a local Ollama, \"Goose · <model> (Oll
 
 test("your own OpenCode's version: what --version printed read as a version (its first line with text), anything else none; 2.5.1 or later, before 3.0, may run a server's chat; Talpy Den's copy within that", () => {
   for (const [out, version] of [
-    ["2.5.1\n", "2.5.1"], ["opencode 2.6.3", "2.6.3"], ["v2.5.1\r\n", "2.5.1"], ["\n  2.5.10  \nmore\n", "2.5.10"], ["02.05.01", "2.5.1"],
+    ["opencode v2.5.1\n", "2.5.1"], ["2.5.1\n", "2.5.1"], ["opencode 2.6.3", "2.6.3"], ["v2.5.1\r\n", "2.5.1"],
+    // (as OpenCode 2.5.1 prints it where FORCE_COLOR asks for colour)
+    ["\x1b[1mopencode\x1b[0m \x1b[2mv\x1b[0m\x1b[1m2.5.1\x1b[0m\n", "2.5.1"], ["\n  2.5.10  \nmore\n", "2.5.10"], ["02.05.01", "2.5.1"],
     ["2.5.1-beta.2", "2.5.1-beta.2"], ["2.6.0+build.7", "2.6.0+build.7"], ["OpenCode 3.0.0", "3.0.0"],
   ] as const) assert.equal(versionIn(out), version, out);
   for (const out of ["", "\n\n", "hello", "2.5", "2.5.1.x", "Error: unknown option --version\n2.5.1", "2.5.1 (dev)", "2.5.1\rjunk",
@@ -501,10 +503,10 @@ test("your own OpenCode's version: what --version printed read as a version (its
   assert.deepEqual(["2.5.1", "2.5.2", "2.6.3", "2.99.0", "2.6.0-rc.1", "2.5.1+b"].map(usable), [true, true, true, true, true, true]);
   assert.deepEqual(["1.1.1", "1.0.0", "2.5.0", "2.5.1-rc.1", "2.0.0", "3.0.0", "3.0.0-rc.1", "3.1.0", "10.0.0", null].map(usable), Array(10).fill(false));
   assert.deepEqual(ownOpenCode("1.1.1"), { version: "1.1.1", usable: false, why: "your OpenCode 1.1.1 is older than 2.5.1" });
-  assert.deepEqual(ownOpenCode("3.0.0"), { version: "3.0.0", usable: false, why: "your OpenCode 3.0.0 is 3.0 or later" });
-  assert.deepEqual(ownOpenCode(null), { version: "", usable: false, why: "your OpenCode didn't say which version it is" });
+  assert.deepEqual(ownOpenCode("3.0.0"), { version: "3.0.0", usable: false, why: "your OpenCode 3.0.0 is newer than the versions Talpy Den supports (before 3.0)" });
+  assert.deepEqual(ownOpenCode(null), { version: "", usable: false, why: "your OpenCode didn't report a version" });
   assert.equal(ownRefusal("on lab", ownOpenCode("1.0.12")), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
-  assert.equal(ownRefusal("on this computer", ownOpenCode(null)), "Your OpenCode on this computer didn't say which version it is. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
+  assert.equal(ownRefusal("on this computer", ownOpenCode(null)), "Your OpenCode on this computer didn't report a version. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
   assert.deepEqual([OPENCODE_FLOOR, OPENCODE_BEFORE], ["2.5.1", "3.0.0"]);
   assert.ok(ownOpenCode(OPENCODE_VERSION).usable, `Talpy Den's copy, ${OPENCODE_VERSION}, within the range`);
 });
@@ -518,7 +520,8 @@ function ownOpenCodeIn(home: string, prints: string, then = "", where = join(hom
   const log = join(home, "asked.log");
   mkdirSync(where, { recursive: true });
   writeFileSync(path, `#!/bin/sh\nif [ "$1" = "--version" ]; then\n` +
-    `  echo "$PWD|\${OPENCODE_CONFIG_PROJECT_DISABLE-}|\${OPENCODE_DISABLE_PROJECT_CONFIG-}|$(env | grep -c '^${KEY_ENV_PREFIX}')" >> '${log}'\n` +
+    `  echo "$PWD|\${OPENCODE_CONFIG_PROJECT_DISABLE-}|\${OPENCODE_DISABLE_PROJECT_CONFIG-}|\${NO_COLOR-}|\${FORCE_COLOR-unset}|$(env | grep -c -e '^TALPY_' -e '^VSCODE_')" >> '${log}'\n` +
+    `  if [ -n "\${FORCE_COLOR-}" ] && [ -z "\${NO_COLOR-}" ]; then printf '\\033[1m'; fi\n` +
     `  printf '%s' '${prints}'\n${then}  exit 0\nfi\nWHICH=own exec '${process.execPath}' '${FAKE}' "$@"\n`);
   chmodSync(path, 0o755);
   return { path, asked: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []) };
@@ -539,7 +542,9 @@ function ownHost(): { h: AcpHost; home: string; state: string } {
   const home = join(root, `own-home-${++homes}`);
   const state = join(home, "state");
   mkdirSync(home, { recursive: true });
-  const h = new AcpHost({ env: { ...process.env, HOME: home }, backendJson: async () => null, stateDir: state, log: () => undefined, servers: serversDeps() });
+  // (a session that asks for colour, and has Talpy Den's and VS Code's own variables: none of them for the version's run)
+  const h = new AcpHost({ env: { ...process.env, HOME: home, FORCE_COLOR: "1", TALPY_DEN_CORE: "1", VSCODE_PORTABLE: "/x" }, backendJson: async () => null,
+    stateDir: state, log: () => undefined, servers: serversDeps() });
   hosts.push(h);
   return { h, home, state };
 }
@@ -551,7 +556,7 @@ test("a server's chat with your own OpenCode here at 2.5.1 or later, before 3.0:
   assert.ok(first.r.ok, first.r.ok ? "" : first.r.message);
   await until(() => !!first.which());
   assert.equal(first.which(), "own");
-  assert.deepEqual(own.asked(), [`${state}|1|1|0`]);
+  assert.deepEqual(own.asked(), [`${state}|1|1|1|unset|0`]);
   assert.deepEqual(ownKept(HERE, own.path), { version: "2.5.1", usable: true, why: "" });
   const second = await ownStart(h, own.path);
   assert.ok(second.r.ok);
@@ -566,15 +571,15 @@ test("a server's chat with your own OpenCode here at 2.5.1 or later, before 3.0:
   await until(() => !holding(KEY).environ.length);
 });
 
-test("a server's chat with your own OpenCode here older than 2.5.1, 3.0 or later, or not saying its version: Talpy Den's copy runs it where it's installed, the page told why; else it doesn't start, saying so, nothing left of its config", async () => {
-  const NOT_SAID = "your OpenCode didn't say which version it is";
+test("a server's chat with your own OpenCode here older than 2.5.1, 3.0 or later, or not reporting its version: Talpy Den's copy runs it where it's installed, the page told why; else it doesn't start, saying so, nothing left of its config", async () => {
+  const NOT_SAID = "your OpenCode didn't report a version";
   for (const [prints, then, why, said] of [
     ["1.1.1\n", "", "your OpenCode 1.1.1 is older than 2.5.1", "is 1.1.1."],
-    ["opencode 3.0.0\n", "", "your OpenCode 3.0.0 is 3.0 or later", "is 3.0.0."],
-    ["", "", NOT_SAID, "didn't say which version it is."],
-    ["Usage: opencode [command]\n", "", NOT_SAID, "didn't say which version it is."],
-    ["2.5.1\n", "  exit 1\n", NOT_SAID, "didn't say which version it is."],
-    ["9".repeat(300), "", NOT_SAID, "didn't say which version it is."],
+    ["opencode 3.0.0\n", "", "your OpenCode 3.0.0 is newer than the versions Talpy Den supports (before 3.0)", "is 3.0.0."],
+    ["", "", NOT_SAID, "didn't report a version."],
+    ["Usage: opencode [command]\n", "", NOT_SAID, "didn't report a version."],
+    ["2.5.1\n", "  exit 1\n", NOT_SAID, "didn't report a version."],
+    ["9".repeat(300), "", NOT_SAID, "didn't report a version."],
   ] as const) {
     const { h, home, state } = ownHost();
     const own = ownOpenCodeIn(home, prints, then);
@@ -606,6 +611,7 @@ test("a server's chat with an OpenCode of yours outside the agents' folders: not
 
 test("a server's chat with your own OpenCode on a host: its version and Talpy Den's copy there asked in one line beside the server's models, the stamp kept: not asked again while the file is the same; older without the copy: refused, saying so", async () => {
   const s = fakeSsh(join(root, "place-own"));
+  s.env.FAKE_REMOTE_ENV = "FORCE_COLOR=1"; // (a login there that asks for colour)
   const helpers = new Backend(CODE, () => "python3", s.env);
   const h = new AcpHost({ env: s.env, backendJson: (argv, ms) => helpers.helperJson(argv, ms), stateDir: join(root, "state-own-lab"), log: () => undefined, servers: serversDeps() });
   hosts.push(h);
@@ -615,7 +621,7 @@ test("a server's chat with your own OpenCode on a host: its version and Talpy De
   const refused = await ownStart(h, own.path, lab, "/srv/app");
   assert.equal(refused.r.ok ? "" : refused.r.message, "Lab models (OpenCode) didn't start. Your OpenCode on lab is 1.1.1. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
   assert.equal(versionLines(), 1);
-  assert.deepEqual(own.asked(), [`${s.home}|1|1|0`], "in the home folder there, a project's config off, no key");
+  assert.deepEqual(own.asked(), [`${s.home}|1|1|1|unset|0`], "in the home folder there, a project's config off, colour off, no key");
   copyIn(s.home);
   const copied = await ownStart(h, own.path, lab, "/srv/app");
   assert.ok(copied.r.ok, copied.r.ok ? "" : copied.r.message);
@@ -635,7 +641,7 @@ test("a server's chat with your own OpenCode on a host: its version and Talpy De
   await until(() => !holding(KEY).environ.length);
 });
 
-test("New chat: your own OpenCode a start found can't run a server's chat: Talpy Den's copy offered in its place; without it, not ready, saying why", async () => {
+test("New chat: your model servers offered wherever your own OpenCode is found, whatever a start found of its version (the next start checks it again); shown with Talpy Den's copy where that's what runs", async () => {
   const own = "/home/u/.npm-global/bin/opencode";
   const copy = "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode";
   keepOwn(machineOf("lab"), own, "1:2:3", ownOpenCode("1.1.1"));
@@ -645,10 +651,46 @@ test("New chat: your own OpenCode a start found can't run a server's chat: Talpy
     box: [{ agentId: "opencode", bin: "opencode", path: own }],
   }, { servers: [SERVER] });
   await until(() => !search.busy);
-  const of = search.offers().filter((o) => o.id === serverAgentId(SERVER.id)).map((o) => [o.machine, o.ready, o.launch?.argv]);
-  assert.deepEqual(of.filter(([m]) => m === "lab"), [["lab", true, [copy, "acp"]]]);
-  assert.ok(of.every(([m, ready]) => m !== "box" || !ready), JSON.stringify(of));
-  assert.equal(search.whyNotOn(serverAgentId(SERVER.id), "box"), "Your OpenCode on box is 1.1.1. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Install Talpy Den's copy in the app's Settings → Agents.");
+  const of = search.offers().filter((o) => o.id === serverAgentId(SERVER.id)).map((o) => [o.machine, o.ready, o.launch?.argv, o.command, o.why]);
+  assert.deepEqual(of, [["lab", true, [own, "acp"], copy, ""], ["box", true, [own, "acp"], own, ""]]);
   // (the agent OpenCode itself: yours, whatever its version)
   assert.deepEqual(search.offers().filter((o) => o.id === "acp:opencode").map((o) => o.machine), ["lab", "box"]);
+});
+
+test("a server's chat refused for your own OpenCode's version: once it's updated, New chat offers it and its start runs it; one that didn't report a version is asked again at the next start", async () => {
+  const agent = serverAgentId(SERVER.id);
+  const offered = async (path: string) => {
+    const search = searchOf(["acp:opencode"], [""], { "": [{ agentId: "opencode", bin: "opencode", path }] }, { servers: [SERVER] });
+    await until(() => !search.busy);
+    const o = search.offers().find((x) => x.id === agent);
+    return [o?.ready, o?.launch?.argv];
+  };
+  // (updated)
+  const { h, home } = ownHost();
+  const own = ownOpenCodeIn(home, "1.1.1\n");
+  const old = await ownStart(h, own.path);
+  assert.match(old.r.ok ? "" : old.r.message, /Your OpenCode on this computer is 1\.1\.1\./);
+  assert.deepEqual(await offered(own.path), [true, [own.path, "acp"]]);
+  ownOpenCodeIn(home, "opencode v2.6.3\n");
+  const updated = await ownStart(h, own.path);
+  assert.ok(updated.r.ok, updated.r.ok ? "" : updated.r.message);
+  await until(() => !!updated.which());
+  assert.equal(updated.which(), "own");
+  assert.equal(own.asked().length, 2);
+  assert.deepEqual(ownKept(HERE, own.path), { version: "2.6.3", usable: true, why: "" });
+  // (no version the first time, a one-off: the same file asked again)
+  const two = ownHost();
+  const mark = join(two.home, "answered-once");
+  const once = ownOpenCodeIn(two.home, "", `  if [ -f '${mark}' ]; then echo 'opencode v2.5.1'; else : > '${mark}'; fi\n`);
+  const none = await ownStart(two.h, once.path);
+  assert.match(none.r.ok ? "" : none.r.message, /Your OpenCode on this computer didn't report a version\./);
+  assert.deepEqual(await offered(once.path), [true, [once.path, "acp"]]);
+  const asked = await ownStart(two.h, once.path);
+  assert.ok(asked.r.ok, asked.r.ok ? "" : asked.r.message);
+  await until(() => !!asked.which());
+  assert.equal(asked.which(), "own");
+  assert.equal(once.asked().length, 2);
+  h.dispose();
+  two.h.dispose();
+  await until(() => !holding(KEY).environ.length);
 });
