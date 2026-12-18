@@ -37,6 +37,7 @@ export interface FakeScenario {
   history?: FakeStep[]; // what session/load replays, as updates, before it answers
   loadDelayMs?: number; // how long session/load takes
   loadFails?: string; // session/load answers with this error (after loadDelayMs): an open that fails, the agent still running
+  loadAsk?: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] }; // a permission ask session/load sends before it answers (not waited for), its answer recorded as {answered}
   resume?: boolean;
   close?: boolean; // offers session/close
   image?: boolean; // takes pictures (promptCapabilities.image)
@@ -178,6 +179,11 @@ function main(): void {
       for (const step of scenario.history ?? []) {
         const u = updateOf(step);
         if (u) await client.notify(acp.methods.client.session.update, { sessionId: params.sessionId, update: u });
+      }
+      if (scenario.loadAsk) {
+        const { toolCallId, options } = scenario.loadAsk;
+        void client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] })
+          .then((r) => record({ answered: r.outcome }));
       }
       return {};
     });

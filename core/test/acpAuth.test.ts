@@ -402,6 +402,20 @@ test("a sign-in that times out while a chat works on its process: kept, its link
   showing.dispose();
 });
 
+// (a start or a list under way on its process keeps it too: its request isn't cut off)
+test("a sign-in that times out while a start is under way on its process: kept, the start answered", async () => {
+  const w = scenario({ authMethods: [OAUTH], authHangs: true, newDelayMs: 600, turns: [[]] });
+  const { h } = hostOf({ signInTimeoutMs: 300 });
+  await h.signInWays(HERE, GEMINI, launchOf(w));
+  const oauth: AuthAction = { kind: "agent", methodId: "oauth", label: "" };
+  const start = h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w) });
+  await until(() => recordOf(w.record).got.some((m) => m.method === "session/new"));
+  assert.deepEqual(await h.signIn(HERE, GEMINI, oauth), { ok: false, message: "Signing in to Gemini CLI timed out." });
+  const r = await start;
+  assert.equal(r.ok ? "" : r.message, "");
+  assert.equal(recordOf(w.record).pids.length, 1);
+});
+
 test("a start the agent refused for a sign-in before one worked doesn't say signed out over it", async () => {
   const w = scenario({ needsAuth: true, authMethods: [OAUTH], newDelayMs: 500, turns: [[]] });
   const { h } = hostOf();

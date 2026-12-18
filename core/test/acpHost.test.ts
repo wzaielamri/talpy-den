@@ -1101,6 +1101,19 @@ test("an idle process ends a while after its last chat went idle; not while a wi
   assert.equal(recordOf(w.record).pids.length, 2);
 });
 
+// An idle end is told as it's made (the chat's process gone), not when the process exits: one that ignores SIGTERM
+// takes KILL_AFTER_MS more
+test("an idle end is told at once, before its process exits", async () => {
+  const w = scenario({ ignoreTerm: true, turns: [[]] });
+  const { h, events } = hostOf({ idleMs: 50 });
+  const key = await started(h, w);
+  const [pid] = recordOf(w.record).pids;
+  const at = events.length;
+  await until(() => events.slice(at).some((e) => e.type === "changed" && e.chatKey === key) && chatOf(h, key).process === "gone", 2000);
+  assert.equal(alive(pid), true, "told before it exits");
+  await until(() => !alive(pid), 10000);
+});
+
 test("a form the agent asks for: its questions, answered; one Talpy Den can't show is declined with a note", async () => {
   const properties = {
     plan: { type: "string", title: "Plan", oneOf: [{ const: "pro", title: "Pro" }, { const: "free", title: "Free" }], default: "free" },
@@ -1576,6 +1589,75 @@ test("a chat closed while it's being opened: its session is closed once it's ope
   const closes = recordOf(w.record).got.filter((m) => m.method === "session/close");
   assert.deepEqual(closes.map((m) => m.params.sessionId), ["sess-closing"]);
   assert.deepEqual(h.chats(), []);
+});
+
+// An agent that doesn't answer a chat's start or open (session/new, load, resume) within its time: it fails, saying
+// so, and its process ends unless another chat or request uses it; nothing stays busy
+test("a start or an open the agent doesn't answer in time fails, and its process ends unless something else uses it", async () => {
+  const slowNew = scenario({ newDelayMs: 60000, turns: [[]] });
+  const { h } = hostOf({ sessionTimeoutMs: 300 });
+  assert.deepEqual(await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(slowNew) }), { ok: false, message: "Gemini CLI didn't answer." });
+  assert.equal(h.busy(), false);
+  const [pid] = recordOf(slowNew.record).pids;
+  await until(() => !alive(pid));
+  const slowLoad = scenario({ loadSession: true, loadDelayMs: 60000, turns: [[]] });
+  assert.deepEqual(await h.open(HERE, GEMINI, "sess-slow", root, launchOf(slowLoad)), { ok: false, message: "Gemini CLI didn't answer.", replayed: false });
+  assert.deepEqual(h.chats(), []);
+  assert.equal(h.busy(), false);
+  const [loadPid] = recordOf(slowLoad.record).pids;
+  await until(() => !alive(loadPid));
+  // (a process another chat is on: kept, that chat as it was)
+  const shared = scenario({ loadSession: true, loadDelayMs: 60000, turns: [[{ say: "still here" }]] });
+  const key = await started(h, shared);
+  assert.deepEqual(await h.open(HERE, GEMINI, "sess-slow-2", root, launchOf(shared)), { ok: false, message: "Gemini CLI didn't answer.", replayed: false });
+  assert.equal(chatOf(h, key).process, "running");
+  await h.send(key, "there?");
+  await until(() => replies(h, key).includes("still here"));
+  assert.equal(recordOf(shared.record).pids.length, 1);
+});
+
+// A Stop the agent doesn't answer (it goes on with its turn, never says it's cancelled): the turn ends here, stopped,
+// saying so; a message sent after the Stop is handed back; the agent's late answer changes nothing; busy() doesn't
+// count the chat; a next message works as before
+test("a Stop the agent doesn't answer ends the turn here after its time; its late answer is ignored", async () => {
+  const go = join(root, `go-${made + 1}`);
+  const go2 = join(root, `go2-${made + 1}`);
+  const w = scenario({ turns: [[{ untilFile: go }], [{ untilFile: go2 }, { say: "two" }]] });
+  const { h } = hostOf({ stopTimeoutMs: 300 });
+  const key = await started(h, w);
+  const told = toldOf(h);
+  await h.send(key, "fix it");
+  await until(() => stateOf(h, key) === "working");
+  await h.cancel(key);
+  assert.equal(h.busy(), true, "till its time is up");
+  assert.deepEqual(await h.send(key, "after the Stop"), { ok: true, queued: true, message: "Queued: it goes when the agent's turn ends." });
+  await until(() => stateOf(h, key) === "idle");
+  assert.deepEqual(notes(h, key).slice(-2), ["Stopped.", "Gemini CLI didn't answer the Stop."]);
+  assert.equal(h.busy(), false);
+  assert.deepEqual(h.takeBack(key), ["after the Stop"], "handed back: it doesn't go to an agent that didn't answer");
+  // (a next message: a turn of its own, which the stopped turn's late end doesn't end)
+  await h.send(key, "again");
+  await until(() => prompts(w).length === 2 && stateOf(h, key) === "working");
+  writeFileSync(go, "");
+  await sleep(300); // (the stopped turn's late answer comes meanwhile)
+  assert.equal(stateOf(h, key), "working");
+  assert.deepEqual(told.map((n) => n.title), ["fix it was stopped"], "its late end: nothing told");
+  writeFileSync(go2, "");
+  await until(() => replies(h, key).includes("two") && stateOf(h, key) === "idle");
+  assert.deepEqual(told.map((n) => n.title), ["fix it was stopped", "fix it finished"]);
+});
+
+// An ask the agent sends while the chat opens (session/load): the chat waits for you once it's open, not idle
+test("an ask sent as a chat opens leaves it waiting", async () => {
+  const w = scenario({ loadSession: true, loadAsk: { toolCallId: "t1", options: [ALLOW, REJECT] }, turns: [[]] });
+  const { h, events } = hostOf();
+  const r = await h.open(HERE, GEMINI, "sess-asks", root, launchOf(w));
+  assert.equal(r.ok, true, r.message);
+  await until(() => asksOf(events).length === 1);
+  assert.equal(stateOf(h, r.key!), "waiting");
+  assert.equal(h.busy(), true);
+  h.answer(asksOf(events)[0].id, "allow");
+  assert.equal(stateOf(h, r.key!), "idle");
 });
 
 test("an agent that crashes mid-turn: the chat says so; what it printed on stderr isn't logged", async () => {

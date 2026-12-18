@@ -30,9 +30,9 @@
 //   ran (or a variable is to be set on a host), its processes there are retired: one nothing at work uses ends now (a
 //   chat shown keeps none), one at work once it's done, and the next start gets a new one, which reads the new
 //   sign-in. What it says of its sign-in (auth/status after initialize where it offers that, and auth/status_update)
-//   is kept for display (authState); its account's label never reaches the log. An ask of no chat is for the request its requestId names (else the process's sign-in, else its starts):
-//   any but a sign-in's link is declined, and that request's failure says the agent asked for something it couldn't
-//   show.
+//   is kept for display (authState); its account's label never reaches the log. An ask of no chat is for the request
+//   its requestId names (else the process's sign-in, else its starts): any but a sign-in's link is declined, and that
+//   request's failure says the agent asked for something it couldn't show.
 // - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when a turn ends
 //   (at most once a minute a chat) and when it closes, never per update; what wasn't written yet, once more as the
 //   host ends.
@@ -64,7 +64,7 @@ import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { consentIdOf, removeRunConfig, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { openCodeFor } from "./ownOpenCode";
-import { AcpProcess, AcpStartError, type ClientHandlers, type ExitWhy } from "./process";
+import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
 import { registryAgent, type Launch } from "./registry";
 import type { ModelServer } from "./servers";
@@ -87,6 +87,12 @@ export const SIGN_IN_TIMEOUT_MS = 300000; // an agent's own sign-in (authenticat
 // How long a request that failed because the connection went waits for its process's end (which says how it ended):
 // process.ts sees the exit, then reads what's left of its output, PIPE_GRACE_MS each
 const ENDING_MS = 5000;
+// How long a chat's start or open (session/new, load, resume) waits for the agent's answer (an npx or uvx launch's:
+// FIRST_RUN_TIMEOUT_MS, as its first run may still be setting up), and how long a Stop waits for the turn's end
+export const SESSION_TIMEOUT_MS = 90000;
+export const STOP_TIMEOUT_MS = 20000;
+const LATE = Symbol("late"); // (a request not answered in time)
+class Late extends Error {} // (an open's: its load or resume not answered in time)
 
 const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
@@ -203,6 +209,8 @@ export type HostDeps = MachineDeps & {
   openExternal?(url: string): Promise<boolean>; // (a link an agent asks to open)
   idleMs?: number; // (AGENT_IDLE_MS; a test's shorter)
   signInTimeoutMs?: number; // (SIGN_IN_TIMEOUT_MS; a test's shorter)
+  sessionTimeoutMs?: number; // (SESSION_TIMEOUT_MS; a test's shorter)
+  stopTimeoutMs?: number; // (STOP_TIMEOUT_MS; a test's shorter)
   servers?: ServerRunDeps; // (your model servers, their keys and model lists: a server's agent's start; none: it can't. Its
   // servers(): those of every window, for a start no window's list came with: an open, a list, a sign-in)
 };
@@ -289,6 +297,8 @@ interface Chat {
   prompting: boolean; // a session/prompt in flight
   turns: number; // the session/prompts sent (a Stop is for the turn it was asked in)
   stopping: boolean; // its turn was asked to stop (session/cancel): it ends stopped, whatever the agent answers
+  stopTimer?: ReturnType<typeof setTimeout>; // (a Stop's deadline: the turn ends here, stopped, after STOP_TIMEOUT_MS)
+  unanswered?: true; // (a Stop it didn't answer in time: busy() leaves it out till the agent ends a turn of its again)
   // its last ask of no turn answered: what's queued goes in a moment, once the answer is written (goOnSoon's)
   goingOn: ReturnType<typeof setImmediate> | null;
   opening?: Promise<OpenResult>;
@@ -302,7 +312,8 @@ interface Chat {
 
 // Whether a message of the chat's queue goes by itself: with a turn on its way to its end, the chat opening for it, or
 // its last ask of no turn just answered while its agent runs (one sent while that ask waits: the chat waits meanwhile,
-// at work, then goes on). What a Stop, a failed turn, the agent's end or a failed open met isn't queued: it's handed back
+// at work, then goes on). What a Stop, a failed turn, the agent's end or a failed open met isn't queued: it's handed
+// back
 function toGo(chat: Chat): boolean {
   return (chat.prompting || !!chat.opening || (!!chat.goingOn && chat.proc?.status === "running")) && chat.queue.length > 0;
 }
@@ -379,7 +390,11 @@ export class AcpHost implements Disposable {
       const signIns = this.there.get(thereKey(o.machine, o.agent))?.signIns;
       proc.watches.add(watch);
       try {
-        r = await p.agent.request(acp.methods.agent.session.new, params);
+        r = await this.within(p.agent.request(acp.methods.agent.session.new, params), o.launch);
+        if (r === LATE) {
+          this.endUnused(proc);
+          return { ok: false, message: `${name} didn't answer.` };
+        }
       } catch (error) {
         if (!again && this.keysLeftOut(proc, error)) {
           this.restart(o.machine, o.agent);
@@ -389,7 +404,7 @@ export class AcpHost implements Disposable {
         const unshown = watch.unshown ? `\n${unshownOf(name, ways)}` : "";
         if (error instanceof acp.RequestError && error.code === AUTH_REQUIRED) {
           // (not over a sign-in under way, or one that worked since this asked: what that says is newer)
-          if (!signingIn(proc) && this.there.get(thereKey(o.machine, o.agent))?.signIns === signIns)
+          if (!signingIn(proc) && !proc.retired && this.there.get(thereKey(o.machine, o.agent))?.signIns === signIns)
             this.setAuth(o.machine, o.agent, { signedIn: false, label: null });
           return { ok: false, message: `Sign in to ${name} first.${unshown}`, signIn: ways };
         }
@@ -510,7 +525,10 @@ export class AcpHost implements Disposable {
     const { turns, prompting } = chat;
     const back = chat.queue.length;
     this.handBack(chat);
-    if (prompting) chat.stopping = true;
+    if (prompting) {
+      chat.stopping = true;
+      this.stopDeadline(chat, turns);
+    }
     for (const open of [...chat.asks.values()]) {
       open.settle(null);
       this.closeAsk(open, "cancelled");
@@ -647,6 +665,8 @@ export class AcpHost implements Disposable {
     const p = chat.opening ? undefined : this.running(chat); // (one being opened: its open closes it, reopen)
     const working = chat.prompting;
     chat.closed = true;
+    clearTimeout(chat.stopTimer);
+    chat.stopTimer = undefined;
     this.handBack(chat);
     chat.queue.length = 0;
     if (chat.handedBack.length) this.leftBack.set(key, [...(this.leftBack.get(key) ?? []), ...chat.handedBack.splice(0)]); // (moved: kept once)
@@ -742,8 +762,9 @@ export class AcpHost implements Disposable {
       });
       try {
         if (!(await Promise.race([p.agent.request(acp.methods.agent.authenticate, params).then(() => true), late]))) {
-          // (a chat at work on it keeps it: its lock goes, so a retry authenticates again there; else it ends)
-          if (!this.atWorkOn(proc)) this.endNow(proc);
+          // (a chat at work on it, or a start or list under way on it, keeps it: its lock goes, so a retry authenticates
+          // again there; else it ends)
+          if (!this.atWorkOn(proc) && proc.users <= 1) this.endNow(proc);
           return { ok: false, message: `Signing in to ${name} timed out.` };
         }
       } catch (error) {
@@ -811,10 +832,10 @@ export class AcpHost implements Disposable {
   }
 
   /** A chat working, waiting or starting, or with a queued message on its way (toGo: not one handed back); a start
-   * under way */
+   * under way. Not a chat whose agent didn't answer a Stop (till it ends a turn of its again) */
   busy(): boolean {
     if (this.pending > 0) return true;
-    for (const c of this.chatList.values()) if (c.prompting || toGo(c) || AT_WORK.has(c.state.state)) return true;
+    for (const c of this.chatList.values()) if (!c.unanswered && (c.prompting || toGo(c) || AT_WORK.has(c.state.state))) return true;
     return false;
   }
 
@@ -823,6 +844,7 @@ export class AcpHost implements Disposable {
     if (this.disposed) return;
     this.disposed = true;
     if (this.recordsFile) for (const c of this.chatList.values()) if (c.unrecorded) this.record(c, true);
+    for (const c of this.chatList.values()) clearTimeout(c.stopTimer);
     for (const open of this.asks.values()) open.drop();
     this.asks.clear();
     for (const proc of [...this.procs.values(), ...this.retired]) {
@@ -1005,6 +1027,53 @@ export class AcpHost implements Disposable {
     this.idleCheck(proc);
   }
 
+  // A chat's start's or open's request (session/new, load, resume), answered within SESSION_TIMEOUT_MS (an npx or uvx
+  // launch's: FIRST_RUN_TIMEOUT_MS), else LATE (its answer, when it comes, dropped)
+  private within<T>(request: Promise<T>, launch: Launch): Promise<T | typeof LATE> {
+    request.catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<typeof LATE>((done) => {
+      timer = setTimeout(() => done(LATE), this.deps.sessionTimeoutMs ?? (launch.needsYes ? FIRST_RUN_TIMEOUT_MS : SESSION_TIMEOUT_MS));
+      timer.unref?.();
+    });
+    return Promise.race([request, late]).finally(() => clearTimeout(timer));
+  }
+
+  // A process a chat's start or open gave up on (it didn't answer): ended, unless another request of the host's is
+  // under way on it (users: that start's or open's own claim aside) or another chat is on it
+  private endUnused(proc: Proc, chat?: Chat): void {
+    if (proc.status === "gone" || proc.users > 1) return;
+    for (const c of this.chatList.values()) if (c.proc === proc && c !== chat) return;
+    this.endNow(proc);
+  }
+
+  // A Stop the agent doesn't answer (the turn not ended STOP_TIMEOUT_MS on): the turn ends here, stopped, its asks
+  // answered cancelled and what was queued handed back (it doesn't go to an agent that didn't answer); its answer, when
+  // it comes, is ignored (turns), and busy() leaves the chat out till the agent ends a turn of its again
+  private stopDeadline(chat: Chat, turn: number): void {
+    if (chat.stopTimer) return;
+    chat.stopTimer = setTimeout(() => {
+      chat.stopTimer = undefined;
+      if (this.disposed || chat.closed || chat.turns !== turn || !chat.prompting) return;
+      const now = this.now();
+      chat.prompting = false;
+      chat.stopping = false;
+      chat.turns++;
+      chat.unanswered = true;
+      turnEnded(chat.state, "cancelled", null, now);
+      addNote(chat.state, `${nameOf(chat.agent)} didn't answer the Stop.`, false, now);
+      for (const open of [...chat.asks.values()]) {
+        open.settle(null);
+        this.closeAsk(open, "cancelled");
+      }
+      this.record(chat, false);
+      this.handBack(chat);
+      this.changed(chat);
+      this.idleCheck(chat.proc);
+    }, this.deps.stopTimeoutMs ?? STOP_TIMEOUT_MS);
+    chat.stopTimer.unref?.();
+  }
+
   // Its idle end: on its way when nothing uses it (no request of the host's in flight, none of its chats at work, with
   // an ask, or shown), else not; a retired one's at once (after what's under way now: a turn's end sends the next
   // queued message first)
@@ -1036,6 +1105,10 @@ export class AcpHost implements Disposable {
     proc.status = "gone";
     this.forget(proc);
     proc.process?.dispose();
+    // (told now, not as it exits, up to KILL_AFTER_MS on)
+    if (this.disposed) return;
+    for (const c of this.chatList.values()) if (c.proc === proc) this.changed(c);
+    this.emitter.fire({ type: "agents" });
   }
 
   // A process out of the host's lists (it ended, or its start failed)
@@ -1141,6 +1214,8 @@ export class AcpHost implements Disposable {
       }
       chat.prompting = false;
       chat.stopping = false;
+      clearTimeout(chat.stopTimer);
+      chat.stopTimer = undefined;
       if (chat.goingOn) clearImmediate(chat.goingOn);
       chat.goingOn = null;
       this.handBack(chat);
@@ -1164,8 +1239,8 @@ export class AcpHost implements Disposable {
     const prompt: acp.ContentBlock[] = [{ type: "text", text }, ...pictures.map((x) => ({ type: "image" as const, mimeType: x.mime, data: x.data }))];
     const turn = chat.turns;
     p.agent.request(acp.methods.agent.session.prompt, { sessionId: chat.sessionId, prompt }).then(
-      (r) => this.turnDone(chat, proc, stopOf(r), null),
-      (error) => this.endOf(proc, error).then(() => this.turnDone(chat, proc, "error", messageOf(error), error instanceof acp.RequestError)),
+      (r) => this.turnDone(chat, proc, turn, stopOf(r), null),
+      (error) => this.endOf(proc, error).then(() => this.turnDone(chat, proc, turn, "error", messageOf(error), error instanceof acp.RequestError)),
     ).catch(() => this.turnBroke(chat, proc, turn));
   }
 
@@ -1176,6 +1251,8 @@ export class AcpHost implements Disposable {
     if (this.disposed || chat.closed || chat.proc !== proc || chat.turns !== turn) return;
     chat.prompting = false;
     chat.stopping = false;
+    clearTimeout(chat.stopTimer);
+    chat.stopTimer = undefined;
     for (const open of [...chat.asks.values()]) {
       open.drop();
       this.closeAsk(open, "cancelled");
@@ -1207,10 +1284,13 @@ export class AcpHost implements Disposable {
   // A turn's end: what's still asked is answered cancelled (an ask the agent sent after a Stop: ACP wants each
   // answered); the queue goes on after a turn that ended as the agent meant it to, and after one you stopped (what was
   // queued before the Stop was handed back then); after one that failed, or that the agent cancelled itself, it's
-  // handed back. own: an error answer the agent sent itself
-  private turnDone(chat: Chat, proc: Proc, stop: acp.StopReason | "error", message: string | null, own = false): void {
-    if (this.disposed || chat.proc !== proc || !chat.prompting) return; // (its agent ended meanwhile: said then)
+  // handed back. own: an error answer the agent sent itself. (A turn its Stop ended here already: its answer ignored)
+  private turnDone(chat: Chat, proc: Proc, turn: number, stop: acp.StopReason | "error", message: string | null, own = false): void {
+    if (this.disposed || chat.proc !== proc || !chat.prompting || chat.turns !== turn) return; // (its agent ended meanwhile: said then)
     chat.prompting = false;
+    clearTimeout(chat.stopTimer);
+    chat.stopTimer = undefined;
+    delete chat.unanswered;
     // (you stopped it: whatever the agent says, its own error too (an aborted call); a lost connection failed)
     const stopped = chat.stopping;
     if (stopped && (stop !== "error" || (own && proc.status === "running"))) stop = "cancelled";
@@ -1298,8 +1378,8 @@ export class AcpHost implements Disposable {
 
   // The chat opened with its agent (started first, if it isn't running): loaded, else resumed. A new one that can't be
   // leaves the list; one that was there stops, saying why. A Copilot CLI chat VS Code started, while VS Code runs
-  // (vscodeCopilot.ts; on a host or in a container, remote.py's look there, and one it can't tell there: VS_CODE_UNSURE):
-  // asked first (how.ask), before its agent starts; no, or no way to ask: not opened. A host or container that couldn't
+  // (vscodeCopilot.ts; on a host or in a container, remote.py's look there, and one it can't tell there:
+  // VS_CODE_UNSURE): asked first (how.ask), before its agent starts; no, or no way to ask: not opened. A host or container that couldn't
   // be asked: not opened, with why (its agent couldn't start there either). Refused for a sign-in on a host or in a
   // container: once more with its own keys there (keysLeftOut)
   private async reopen(chat: Chat, fresh: boolean, how: OpenHow, again = false): Promise<OpenResult> {
@@ -1332,6 +1412,8 @@ export class AcpHost implements Disposable {
       }
       chat.offers = proc.offers ?? null;
       const offers = proc.offers!;
+      // (closed as its agent started: nothing to open)
+      if (chat.closed && !this.disposed) return { ok: false, message: GONE, replayed: false };
       const params = { sessionId: chat.sessionId, cwd: chat.state.cwd, mcpServers: [] };
       earlyOf(proc, chat.sessionId);
       let loaded = false;
@@ -1341,10 +1423,12 @@ export class AcpHost implements Disposable {
         chat.state.state = "starting";
         chat.state.title = kept.title;
         try {
-          setUp(chat.state, await p.agent.request(acp.methods.agent.session.load, params));
+          const answer = await this.within(p.agent.request(acp.methods.agent.session.load, params), chat.launch);
+          if (answer === LATE) throw new Late();
+          setUp(chat.state, answer);
           loaded = replayed = true;
         } catch (error) {
-          if (!offers.resume || chat.proc !== proc) throw error;
+          if (error instanceof Late || !offers.resume || chat.proc !== proc) throw error;
           chat.state = kept;
         }
       }
@@ -1354,15 +1438,25 @@ export class AcpHost implements Disposable {
           final = true;
           throw new Error(CANT_REOPEN);
         }
-        setUp(chat.state, await p.agent.request(acp.methods.agent.session.resume, params));
+        const answer = await this.within(p.agent.request(acp.methods.agent.session.resume, params), chat.launch);
+        if (answer === LATE) throw new Late();
+        setUp(chat.state, answer);
         if (!chat.state.entries.length) addNote(chat.state, `Earlier messages are in ${name}'s own history.`, false, this.now());
       }
       if (chat.closed && !this.disposed) {
-        // (closed while it opened: its session closed now)
+        // (closed while it opened: its session closed now, and what the agent sent of it meanwhile, no chat's, dropped)
+        earlyOf(proc, chat.sessionId);
         if (offers.close) await p.agent.request(acp.methods.agent.session.close, { sessionId: chat.sessionId }).catch(() => undefined);
+        earlyOf(proc, chat.sessionId);
         return { ok: false, message: GONE, replayed: false };
       }
     } catch (error) {
+      if (error instanceof Late) {
+        // (not answered: as it was before this open, and its process ended unless another chat or request uses it)
+        chat.state = kept;
+        message = `${name} didn't answer.`;
+        this.endUnused(proc, chat);
+      }
       if (!again && message === null && !this.disposed && !chat.closed && this.keysLeftOut(proc, error)) {
         retry = true;
       } else {
@@ -1385,7 +1479,8 @@ export class AcpHost implements Disposable {
     }
     if (this.disposed || chat.closed) return { ok: false, message: GONE, replayed: false }; // (closed meanwhile)
     chat.replayed = replayed;
-    if (chat.state.state === "starting" || chat.state.state === "stopped") chat.state.state = "idle";
+    // (an ask the agent sent as it opened: it waits for you)
+    if (chat.state.state === "starting" || chat.state.state === "stopped") chat.state.state = chat.asks.size ? "waiting" : "idle";
     chat.state.stoppedWhy = null;
     this.record(chat, true);
     this.changed(chat);
@@ -1396,8 +1491,8 @@ export class AcpHost implements Disposable {
   // Whether VS Code has this Copilot CLI chat open (it started it, and its agent host runs): here, as vscodeCopilot.ts
   // reads it; on a host or in a container, as remote.py's --copilot-vscode does there (only whether its
   // vscode.metadata.json is there and each agent host's pid runs). null: it can't be told there (VS Code started it,
-  // and no agent host of VS Code's says whether it runs; or remote.py gave no answer: one that got there and said nothing
-  // in time); a string: why nothing gets there (ssh couldn't connect, a container that's stopped), remote.py's words
+  // and no agent host of VS Code's says whether it runs; or remote.py gave no answer: one that got there and said
+  // nothing in time); a string: why nothing gets there (ssh couldn't connect, a container that's stopped), remote.py's words
   private async vsCodeHas(chat: Chat): Promise<boolean | null | string> {
     if (chat.machine.kind === "here") return startedInOpenVsCode(chat.sessionId, this.deps.env);
     if (!sessionFolderOk(chat.sessionId)) return false;
