@@ -15,7 +15,7 @@
 // - Goose with a local Ollama (gooseOllamaEnv): Goose's own command, told the provider, the model and Ollama's address
 //   by its environment (none of them a secret).
 
-import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../../agents";
 import { tempOf } from "../../app/stateFile";
@@ -152,6 +152,7 @@ async function writeConfig(file: string, text: string): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const d = await lstat(dir);
   if (!d.isDirectory() || (process.getuid && d.uid !== process.getuid())) throw new Error("Talpy Den's state folder for agents isn't a folder only you can change.");
+  if ((d.mode & 0o777) !== 0o700) await chmod(dir, 0o700);
   const temp = tempOf(file);
   try {
     await writeFile(temp, text, { mode: 0o600, flag: "wx" });
