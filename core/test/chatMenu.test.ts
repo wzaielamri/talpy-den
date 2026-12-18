@@ -411,6 +411,9 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
   const old = chatMenu(chatMenuFacts({ recent: recent({ profileDir: "acp:gemini", openCommand: null }) }, gemini, undefined, v), "row", "app", NOW);
   for (const id of ["keepGoing", "goOn", "rename", "moveAccount", "terminal", "claudeCode", "place", "delete"] as const)
     assert.equal(item(old, id), undefined, `recent: ${id}`);
+  // (its row while it's open in Talpy Chat with no process: no Delete either)
+  const notRunning = chatMenu(chatMenuFacts({ session: { ...s, state: "idle", notRunning: true } }, gemini, undefined, v), "row", "app", NOW);
+  assert.equal(item(notRunning, "delete"), undefined);
 });
 
 // A claude-acp chat has the id of the Claude chat it is: its colour and Notify me are its own (marked under its profile

@@ -167,6 +167,7 @@ export const OTHER_BUILD = "TALPY_DEN_OTHER_BUILD";
 export const AGENTS_UPDATED = "Talpy Den was updated. Quit and reopen it to use other coding agents.";
 export const AGENTS_UPDATED_VS_CODE = "Talpy Den was updated. Quit and reopen the Talpy Den app to use other coding agents here.";
 const CLAUDE_INSTALL_FAILED = "Claude Code's install couldn't be opened here.";
+export const CLAUDE_ONLY_DELETE = "Delete is available for Claude Code chats only.";
 
 // The agent of an agent's group (its id: "acp:gemini@lab", the agent and its machine), else null (a Claude account's)
 function groupAgent(groupId: string | undefined): AcpAgentId | null {
@@ -759,6 +760,8 @@ export class Actions {
   // host's). The view asks first, on its line: describeDelete says what goes
   // and on which accounts (the backend's --describe), or why it can't
   private deleteRun(kind: "chat" | "plan" | "memory", id: string, profileDir: string, host: string | undefined, describe: boolean): Promise<Answer> {
+    // (another coding agent's chat: the agent keeps it in its own history, never deleted from here)
+    if (kind === "chat" && isAcp(profileDir as AgentId)) return Promise.resolve({ ok: false, message: CLAUDE_ONLY_DELETE });
     return this.backend.action(host ? "remote.py" : "jump.py", [
       ...(host ? [`--delete-${kind}`, host, id, ...(profileDir && kind !== "memory" ? [profileDir] : [])]
         : [`--delete-${kind}`, id, ...(profileDir && kind !== "memory" ? ["--profile", profileDir] : [])]),

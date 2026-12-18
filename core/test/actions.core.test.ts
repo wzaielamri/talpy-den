@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import type { AccountSwitch } from "../src/accountSwitch";
-import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, OTHER_BUILD } from "../src/actions";
+import { Actions, AGENTS_FAILED, AGENTS_UPDATED, AGENTS_UPDATED_VS_CODE, CLAUDE_ONLY_DELETE, OTHER_BUILD } from "../src/actions";
 import { CLAUDE_CODE } from "../src/agents";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { newChatState } from "../src/agents/acp/chat";
@@ -195,6 +195,10 @@ test("a Delete only asks its question (the view's), deleting nothing; Keep Only 
   assert.deepEqual(await actions.describeDelete("chat", "c1", ".claude-work"), { ok: true, question, message: "" });
   assert.deepEqual(helpers, [["jump.py", ["--delete-chat", "c1", "--profile", ".claude-work", "--describe"]]], "only what it would delete");
   assert.equal(fake.recorded.messages.length, 0, "the question is the view's, not a dialog of its own");
+  // (another coding agent's chat: never deleted from here, nothing run)
+  assert.deepEqual(await actions.describeDelete("chat", "c1", "acp:claude-acp"), { ok: false, question: "", message: CLAUDE_ONLY_DELETE });
+  assert.equal(await actions.delete("chat", "c1", "acp:gemini", "lab"), false);
+  assert.equal(helpers.length, 1);
 
   const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", kind: "chat", pid: null, shared: true } as ChatRef;
   const personal = { ...work(), id: "p", title: "personal", profileKeys: [".claude-personal"], shareProfile: "personal" };
