@@ -68,6 +68,12 @@ export function keeperName(session: string, pid: number, client: ClientKind = "v
   return session ? `${client}:${session}` : `${client}:${pid}`;
 }
 
+// The agents' rows' code (agents/acp/rows.ts), loaded as first used: a require() of the agents' own file, read only when
+// it's called, as the agents' other code is (agents/agentHost.ts)
+function agentsRows(): typeof import("./agents/acp/rows") {
+  return require("./agents/acp/rows") as typeof import("./agents/acp/rows");
+}
+
 export class Dashboard implements Disposable {
   private status: Status | null = null;
   private errorText = "";
@@ -117,6 +123,8 @@ export class Dashboard implements Disposable {
   // The agents' rows (agents/acp/rows.ts: their records, their own lists of their chats), made as the first agent's
   // chat or record is there to show: its code is the agents', loaded then
   private agentRows?: AgentRows;
+  private rowsRefused = false; // (their code couldn't be loaded: tried once, said once)
+  rowsCode?: () => typeof import("./agents/acp/rows"); // (how the agents' rows' code is loaded: a test's own)
   // How an agent starts on a machine, to ask it for its list or open one of its chats (sessionId): as that chat
   // started (its record's), else as the agents' host last started it there, else as a new chat with it would start
   // (agents/acp/rows.ts launchOf). A test's own
@@ -1805,13 +1813,29 @@ export class Dashboard implements Disposable {
     const choices = this.settings.agents();
     const added = Object.keys(choices).some((id) => id !== "*" && choices[id]);
     if (!host && !added && !this.agentRows && !fs.existsSync(recordsPath(process.env))) return new Map();
-    return this.rows().made(host, machines, now);
+    return this.loadedRows()?.made(host, machines, now) ?? new Map();
+  }
+
+  // The agents' rows, as rows() makes them; null when their code can't be loaded (its file of another build, refused:
+  // Talpy Den was updated as this core ran): the dashboard goes on with Claude Code's chats alone, said once in the log
+  private loadedRows(): AgentRows | null {
+    if (this.agentRows) return this.agentRows;
+    if (this.rowsRefused) return null;
+    let code: typeof import("./agents/acp/rows");
+    try {
+      code = (this.rowsCode ?? agentsRows)();
+    } catch (error) {
+      this.rowsRefused = true;
+      this.host.log.warn(`The other coding agents' code couldn't be loaded: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+    return this.rows(code);
   }
 
   // The agents' rows, made now if they aren't yet (their code loaded now)
-  private rows(): AgentRows {
+  private rows(code?: typeof import("./agents/acp/rows")): AgentRows {
     if (this.agentRows) return this.agentRows;
-    const { AgentRows: Rows } = require("./agents/acp/rows") as typeof import("./agents/acp/rows");
+    const { AgentRows: Rows } = code ?? (this.rowsCode ?? agentsRows)();
     return (this.agentRows = new Rows({
       settings: this.settings, backend: this.backend, status: () => this.status, peek: () => this.acpPeek?.(),
       launch: (machine, agent) => this.agentLaunch(machine, agent), disposed: () => this.disposed, update: () => this.acpUpdate(),

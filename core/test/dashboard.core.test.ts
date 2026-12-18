@@ -19,6 +19,7 @@ import { agentInfo } from "../src/agents/info";
 import type { Launch } from "../src/agents/acp/registry";
 import { Backend } from "../src/agents/claudeCode/backend";
 import { WorkerPool } from "../src/agents/claudeCode/worker";
+import { OTHER_BUILD } from "../src/actions";
 import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
@@ -1197,6 +1198,33 @@ test("no agent used, none added, no record of a chat: no group of theirs, a feat
     assert.deepEqual([groups[2].name, groups[2].sessions, groups[2].recent], ["Cline", [], []], "an agent added: its group, empty");
   } finally {
     fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+// The agents' code refused as the dashboard first loads it (its file of another build: Talpy Den updated as this core
+// ran): a window's session and its refresh go on with Claude Code's groups alone, said once in the log
+test("the agents' code refused as the dashboard first loads it: the window's session and refresh go on, with no agent rows", async () => {
+  const { fake, editor, notifier } = setup();
+  const backend = { status: async () => ({ status: structuredClone(demoState(NOW).status!) }) } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  let loads = 0;
+  dash.rowsCode = () => {
+    loads++;
+    throw Object.assign(new Error("talpy-den-core-agents.js is of another build"), { code: OTHER_BUILD });
+  };
+  try {
+    fake.set("agents", { cline: true });
+    dash.useAgents(() => undefined);
+    await dash.refresh();
+    await dash.refresh();
+    const groups = dash.state().status!.groups;
+    assert.ok(groups.length > 0);
+    assert.deepEqual([...new Set(groups.map((g) => g.agent))], ["claude-code"]);
+    assert.equal(loads, 1, "tried once");
+    assert.deepEqual(fake.recorded.logs.filter((m) => m.includes("coding agents")),
+      ["warn The other coding agents' code couldn't be loaded: talpy-den-core-agents.js is of another build"]);
+  } finally {
     dash.dispose();
   }
 });
