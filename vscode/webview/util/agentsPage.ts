@@ -22,6 +22,14 @@ export const MORE_AGENTS = "More agents";
 export const SERVERS_TITLE = "Model servers";
 export const LOCAL_TITLE = "Local servers";
 
+// A machine's word as the section shows it (stale: its word from before you picked it, till its answer to the pick
+// comes): that one as being checked, without what an act came to, what was running or why a search failed then
+export function toldShown(kept: AgentsTold | undefined, stale: AgentsTold | undefined): AgentsTold | undefined {
+  if (!kept || kept !== stale) return kept;
+  const { said: _said, saidOn: _saidOn, problem: _problem, ...rest } = kept;
+  return { ...rest, checking: true, busy: null };
+}
+
 // The first row: whose agents, and what an agent is here
 export function agentsTitle(host: string | null): string {
   return host ? `Agents on ${hostLabel(host)}` : "Agents on this computer";

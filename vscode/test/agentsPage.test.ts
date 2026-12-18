@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
   agentButtons, agentLines, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
-  canInstallOpenCode, openCodeNote, registryLine, serverLines, trustDialog,
+  canInstallOpenCode, openCodeNote, registryLine, serverLines, toldShown, trustDialog, type AgentsTold,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -164,4 +164,21 @@ test("the section's other words: the machines offered, the registry, a search th
   assert.equal(agentsMatch("gemini"), true);
   assert.equal(agentsMatch("ollama key"), true);
   assert.equal(agentsMatch("font"), false);
+});
+
+// A machine picked again (or the section asked again as the page shows): its last word shows as being checked till its
+// answer comes, never as what's true now
+test("a machine picked again: its last word as being checked, without what an act came to, till its answer comes", () => {
+  const was: AgentsTold = {
+    type: "agentsPage", host: "lab", on: [{ host: null, label: "This computer", container: false }], agents: [agent("gemini", { added: true, ready: true })], agentsSet: "default", checking: false,
+    busy: "gemini", registry: { version: "1", date: "2026-12-01" }, said: "Done.", saidOn: "gemini", problem: "Couldn't check lab.",
+    opencode: { own: "", copy: "", installing: false },
+  };
+  const shown = toldShown(was, was)!;
+  assert.deepEqual([shown.checking, shown.busy, "said" in shown, "saidOn" in shown, "problem" in shown], [true, null, false, false, false]);
+  assert.deepEqual(shown.agents, was.agents, "its rows stay drawn, as the core's first answer has them: no flicker");
+  const answer = { ...was, busy: null };
+  assert.equal(toldShown(answer, was), answer, "its answer: as told");
+  assert.equal(toldShown(undefined, undefined), undefined);
+  assert.equal(toldShown(was, undefined), was, "none from before: as told");
 });

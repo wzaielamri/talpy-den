@@ -24,13 +24,13 @@
 // command, a path and an address with their hidden characters as escapes; an icon only as an <img> of its SVG data URL.
 
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
   AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, buttonAsk, COMMAND_NOTE, commandWords, DELETE_KEYS,
   canInstallOpenCode, INSTALL_OPENCODE, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
-  openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog,
-  WORKING,
+  openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, toldShown,
+  trustDialog, WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
 import { holdFocus, tabRound } from "./DialogLayer";
@@ -80,7 +80,13 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     give();
   }, [open]);
 
-  const now = told[host ?? ""];
+  // (a machine picked again, or the section asked again as the page shows: its last word shown as being checked, till
+  // its answer to that comes)
+  const [stale, setStale] = useState<AgentsTold | undefined>(undefined);
+  const toldNow = useRef(told);
+  toldNow.current = told;
+  const kept = told[host ?? ""];
+  const now = useMemo(() => toldShown(kept, stale), [kept, stale]);
   const on = machines(told, host);
   const rows = now?.agents ?? [];
   // (talpyDen.agents is the same on every machine: its last word, while this one's is to come)
@@ -96,6 +102,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
       if (!entries.some((e) => e.isIntersecting)) return;
       seen.disconnect();
       asked.current = shown.at;
+      setStale(toldNow.current[picked.current ?? ""]);
       load(picked.current);
     });
     seen.observe(el);
@@ -113,6 +120,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
   }, [on.map((o) => o.host).join("\n")]);
 
   const pick = (h: string | null) => {
+    setStale(told[h ?? ""]);
     setHost(h);
     setActing(null);
     load(h);
