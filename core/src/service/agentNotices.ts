@@ -97,6 +97,12 @@ export class AgentNotices implements Disposable {
     }
   }
 
+  /** The chats whose waiting notification is shown (by its key), for a window coming to tell them again: this one
+   * closes them as it ends */
+  waitingShown(): string[] {
+    return this.disposed ? [] : [...this.waiting];
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

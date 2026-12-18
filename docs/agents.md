@@ -99,7 +99,7 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 ### Quitting the app
 
-When agent chats are working or waiting for you, quitting the app asks first (*2 agent chats are working. Stop them, or keep them running in the background?*). **Keep Running** (the default, with the core service on) leaves them to Talpy Den's core, which still tells you on the desktop when one asks for permission (answered from the notification) or finishes. **Stop and Quit** stops them, and **Cancel** keeps the app open.
+When agent chats are working or waiting for you, quitting the app asks first (*2 agent chats are working. Stop them, or keep them running in the background?*). **Keep Running** (the default, with the core service on) leaves them to Talpy Den's core, which still tells you on the desktop when one asks for permission (answered from the notification) or finishes. **Stop and Quit** stops them, and **Cancel** keeps the app open. When you open the app or a VS Code window again while the core shows a chat's permission notification, that notification closes and the window shows it again, with the same buttons.
 
 When you quit the app while a VS Code window stays connected to the core, the notification of an agent chat waiting for you closes with the app, and the VS Code window doesn't show it again. The chat's row in that window still shows what it waits for.
 

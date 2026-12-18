@@ -26,6 +26,21 @@ test("the first poll only learns; later changes notify", () => {
   assert.deepEqual(done.petEvents.map((e) => e.kind), ["done"]);
 });
 
+// Chats another told of (the core's waiting notifications, closed as a window comes): told again at their next track,
+// though it's their source's first; the others only learnt
+test("a chat told again: its wait notified at its source's first track; the others only learnt, and it only once", () => {
+  const waiting = oneChat("waiting", NOW);
+  const both: Group[] = [{ ...waiting[0], sessions: [...waiting[0].sessions, { ...waiting[0].sessions[0], key: "chat-2", sessionId: "s-2", chatId: "s-2", name: "Other" }] }];
+  const t = new TransitionTracker();
+  t.tellAgain([petKeyOf(both[0].sessions[0])]);
+  const first = t.track("", both, NOW, undefined, OPTS);
+  assert.deepEqual(first.notices.map((n) => [n.kind, n.session.key]), [["waiting", "chat-1"]]);
+  assert.equal(t.track("", both, NOW + 1000, undefined, OPTS).notices.length, 0);
+  // (one tracked already: told again too)
+  t.tellAgain([petKeyOf(both[0].sessions[1])]);
+  assert.deepEqual(t.track("", both, NOW + 120000, undefined, OPTS).notices.map((n) => n.session.key), ["chat-2"]);
+});
+
 test("a short turn makes the pet happy but sends no notification", () => {
   const t = new TransitionTracker();
   t.track("", oneChat("working", NOW), NOW, undefined, OPTS);

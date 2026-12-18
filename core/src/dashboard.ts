@@ -1734,8 +1734,9 @@ export class Dashboard implements Disposable {
 
   // The coding agents' host as the session has it (peek: the host once a window used an agent, never made here; made:
   // told as one is made): its chats are listed with Claude Code's from then on, as its events say
-  useAgents(peek: () => AcpHost | undefined, made?: Event<AcpHost>): void {
+  useAgents(peek: () => AcpHost | undefined, made?: Event<AcpHost>, tellAgain: readonly string[] = []): void {
     this.acpPeek = peek;
+    this.tracker.tellAgain(tellAgain); // (before the first track, which learns all else)
     if (made) this.disposables.push(made(() => this.acpUpdate()));
     this.acpUpdate();
   }

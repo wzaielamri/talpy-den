@@ -226,7 +226,9 @@ export class CoreService implements Disposable {
       this.idleTimer = undefined;
       this.agentsKept?.dispose();
       this.agentsKept = undefined;
-      this.agentNotices?.dispose(); // (the window's notifier tells of them now)
+      // (the window's notifier tells of them now: those that wait, told again there, their notifications here closed)
+      const agentsWaiting = this.agentNotices?.waitingShown() ?? [];
+      this.agentNotices?.dispose();
       this.agentNotices = undefined;
       this.agentsWatch?.dispose();
       this.agentsWatch = undefined;
@@ -235,7 +237,7 @@ export class CoreService implements Disposable {
       session = (this.options.start ?? startSession)(host, ports, {
         codeDir: this.options.codeDir, settingsQuery: hello.settingsQuery, workers: this.pool, lock,
         journal: (m) => log(`Window #${number}: ${m}`), agents: () => this.agentsOf(),
-        agentsIfMade: () => this.agents, onAgentsMade: this.agentsMade.event,
+        agentsIfMade: () => this.agents, onAgentsMade: this.agentsMade.event, ...(agentsWaiting.length ? { agentsWaiting } : {}),
       });
       parts.push(session); // (before serveSession: one that throws still disposes it)
       parts.push(serveSession(conn, session));
@@ -364,6 +366,9 @@ export class CoreService implements Disposable {
     this.agentsKept = undefined;
     this.agentsWatch?.dispose();
     this.agentsWatch = undefined;
+    // (no notice can come from a host that ended: what it told of a chat that finished stays on the desktop)
+    this.agentNotices?.dispose();
+    this.agentNotices = undefined;
     this.agents = undefined;
     agents.dispose();
   }

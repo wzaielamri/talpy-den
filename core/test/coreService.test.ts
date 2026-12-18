@@ -387,13 +387,15 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   assert.ok(await until(() => shown.length === 3), "its turn's end told");
   assert.deepEqual([shown[2].n.actions, closed], [[], [taken.key, ask.key]], "the ask's notification withdrawn once answered");
   assert.ok(await until(() => c.core.agentHost === undefined), "the host ended once it was done");
+  assert.ok(await until(() => ended === 2), "its notices end with it (the finished one stays on the desktop)");
   assert.deepEqual(shown.map((s) => s.n.summary), ["PROMPT-WORDS asks for a permission", "PROMPT-WORDS asks for a permission", "PROMPT-WORDS finished"],
                    "the window's words (the chat named by its prompt)");
   assert.deepEqual(shown.map((s) => path.basename(s.n.icon ?? "")), ["notify-oncall.svg", "notify-oncall.svg", "notify-trophy.svg"], "Talpy's poses");
   assert.deepEqual(c.played, [["waiting.oga", 40], ["done.oga", 40]], "the window's sounds, at its volume; none for the one taken over");
   assert.ok(!c.journal.join("\n").includes("PROMPT-WORDS"), "nothing said in the chat in the journal");
   await windowOn(c.socket);
-  assert.ok(await until(() => ended === 2), "a window came: the core no longer tells");
+  await sleep(100);
+  assert.equal(ended, 2, "a window came: nothing more to end");
 });
 
 // The last window leaves: the chats' marks its session had (Dashboard.agentNoticeMarks) go to the core's own notices,
@@ -531,6 +533,46 @@ test("no window, an agent's ask after it left: the core tells of it from then on
   assert.ok(fs.readFileSync(record, "utf8").includes('"optionId":"yes"'));
   await sleep(100);
   assert.equal(made, 1, "once");
+});
+
+// No window, an agent waiting for you, told by the core; then a window comes: the core's notification closed, and the
+// window's session told of that chat, to tell it again with buttons that answer; a window after that, nothing
+test("a window comes while the core tells of an agent's chat that waits: that window tells it again", { timeout: 60000 }, async (t) => {
+  const shown: Notice[] = [];
+  const closed: string[] = [];
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: (key) => void closed.push(key), inlineReply: async () => false, dispose: () => undefined };
+  const handed: (readonly string[] | undefined)[] = [];
+  const start: CoreOptions["start"] = (host, ports, options) => (handed.push(options.agentsWaiting), startSession(host, ports, options));
+  const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => notices, start);
+  const w = await windowOn(c.socket);
+  const agents = c.core.agentsOf()!;
+  const scenario = path.join(c.dir, "agent.json");
+  const record = path.join(c.dir, "agent.jsonl");
+  const options = [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" }];
+  fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ ask: { toolCallId: "t1", options } }, { say: "Done." }]] }));
+  t.after(() => {
+    try {
+      process.kill(Number(JSON.parse(fs.readFileSync(record, "utf8").split("\n")[0]).pid), "SIGKILL");
+    } catch {
+      // (gone, or never started)
+    }
+  });
+  const launch = { kind: "custom" as const, argv: [process.execPath, path.join(__dirname, "fake-acp-agent.js")], env: { FAKE_ACP_SCENARIO: scenario }, needsYes: false, shown: "fake" };
+  const r = await agents.start({ machine: HERE, agent: acpId("gemini"), cwd: c.dir, launch });
+  assert.ok(r.ok, r.ok ? "" : r.message);
+  void agents.send(r.key, "PROMPT-WORDS");
+  assert.ok(await until(() => agents.chat(r.key)?.asks.length === 1), "it asks");
+  w.close();
+  assert.ok(await until(() => shown.length === 1), "the core tells of it");
+  const key = shown[0].key!;
+  const w2 = await windowOn(c.socket);
+  assert.deepEqual([handed, closed], [[undefined, [key]], [key]]);
+  const told = () => w2.fake.recorded.messages.filter((m) => m.text.startsWith("PROMPT-WORDS asks for a permission"));
+  assert.ok(await until(() => told().length === 1), "the window tells it");
+  assert.deepEqual(told()[0].actions.slice(0, 2), ["Allow", "Deny"]);
+  await windowOn(c.socket);
+  assert.deepEqual(handed.at(-1), undefined, "once");
+  await agents.cancel(r.key);
 });
 
 // No window, an agent at work, so the core tells of its chats; then a window whose session doesn't start (it throws, or

@@ -129,9 +129,21 @@ export class TransitionTracker {
   private lastWindows = new Map<string, number>();
   private toldAsks = new Map<string, AskShown>(); // chats told about with Allow / Deny buttons while they wait: the prompt told
   private snoozedTill = new Map<string, number>(); // chats snoozed as last tracked: when their snooze ends
+  private unlearned = new Set<string>(); // chats told as new at their next track, their source's first too (tellAgain)
 
   // now: the clock its owner goes by (a snooze's end is judged by it too, as by the status's time)
   constructor(private readonly now: () => number = Date.now) {}
+
+  /** Chats (their keys) another told of, which tells no more (the core's notices of agents' chats with no window, as a
+   * window comes): told again at their next track, as a chat that begins to wait is, though it's their source's first */
+  tellAgain(keys: Iterable<string>): void {
+    for (const key of keys) {
+      this.unlearned.add(key);
+      for (const states of this.lastStates.values()) states.delete(key);
+      this.toldAsks.delete(key);
+      this.lastWaitingAlert.delete(key);
+    }
+  }
 
   track(source: string, groups: Group[], nowMs: number, host: string | undefined, opts: NotifyOptions): Changes {
     const changes: Changes = { notices: [], petEvents: [], sound: "", finished: [] };
@@ -167,7 +179,8 @@ export class TransitionTracker {
         else this.snoozedTill.delete(sid);
         if (!s.held && snoozedTill !== undefined && snoozedTill <= Math.max(nowMs, this.now())) this.toldAsks.delete(sid);
         if (s.held && s.state === "waiting" && answersHere(s.permission)) this.toldAsks.set(sid, shownAsk(s.permission)!);
-        if (!primed) continue;
+        if (!primed && !this.unlearned.has(sid)) continue;
+        this.unlearned.delete(sid);
         const stop = stopOf(s);
         const endedTurn = ended.get(sid);
         if (stop && endedTurn) {
