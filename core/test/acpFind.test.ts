@@ -187,7 +187,11 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
   assert.deepEqual(found, [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: copy }]);
   assert.deepEqual(openCodeIn(found), { path: copy, copy: true });
   assert.equal(await launchThere(HERE, "acp:opencode", d), null, "the agent OpenCode isn't there");
-  assert.equal(askFirst(copy), false, "installed after your yes");
+  assert.equal(askFirst(copy, HERE, d.env), false, "installed after your yes");
+  // (a path of that shape under another folder than this computer's home is asked about like any other)
+  for (const elsewhere of [join(tmp, "other", ".local", "share", "talpy-den", "agents", "opencode", OPENCODE_VERSION, "opencode"),
+                           `/tmp/x/.local/share/talpy-den/agents/opencode/${OPENCODE_VERSION}/opencode`])
+    assert.equal(askFirst(elsewhere, HERE, d.env), true, elsewhere);
   // (a link there isn't it, nor another version's)
   rmSync(copy);
   put(join(home, ".local", "share", "talpy-den", "agents", "opencode", "0.0.1"), "opencode");
@@ -215,6 +219,10 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
   found = await findAgents(lab, [opencode], r);
   assert.deepEqual(r.calls[0][0], ["remote.py", "--agent-which", "lab", "opencode", "--copy", "opencode", OPENCODE_VERSION]);
   assert.deepEqual(found, [{ agentId: COPY_ID, bin: "talpy-den:opencode", path: there }]);
+  // (there: the copy that host's search found, under its home folder; not another host's, nor another path of that shape)
+  assert.equal(askFirst(there, lab, {}), false);
+  assert.equal(askFirst(there, machineOf("box"), {}), true);
+  assert.equal(askFirst("/srv/x/.local/share/talpy-den/agents/opencode/" + OPENCODE_VERSION + "/opencode", lab, {}), true);
   assert.equal(await launchThere(lab, "acp:opencode", r), null);
   answer = { found: { opencode: "/usr/bin/opencode" }, copy: there };
   forgetFound();
@@ -370,10 +378,10 @@ test("a found command is asked about first when its name is generic or it's outs
   assert.deepEqual([...GENERIC_NAMES], ["goose", "kilo", "muse", "cortex", "devin", "junie", "harn"]);
   for (const path of ["/home/u/.local/bin/goose", "/home/u/.opencode/bin/kilo", "/usr/bin/junie", "/usr/local/bin/gemini", "/opt/tools/opencode",
                       "/usr/bin/copilot", "/home/u/bin/gemini", "/home/u/.nvm/versions/node/bin/gemini"])
-    assert.equal(askFirst(path), true, path);
+    assert.equal(askFirst(path, HERE, { HOME: "/home/u" }), true, path);
   for (const path of ["/home/u/.local/bin/gemini", "/home/u/.npm-global/bin/copilot", "/home/u/.bun/bin/qwen", "/home/u/.opencode/bin/opencode",
                       "/home/u/.volta/bin/gemini", "/home/u/.local/share/fnm/aliases/default/bin/codex-acp", "/root/.nvm/versions/node/v20.11.0/bin/pi-acp"])
-    assert.equal(askFirst(path), false, path);
+    assert.equal(askFirst(path, HERE, { HOME: "/home/u" }), false, path);
 });
 
 test("how an agent starts: your command, else the one installed, else npx/uvx, else none", () => {

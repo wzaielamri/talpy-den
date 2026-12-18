@@ -295,7 +295,7 @@ export class AgentsPage {
         description: shortLine(a.description, 300), featured,
         added: agentOffered(choices, a.id),
         found: f ? showControls(f.path) : "",
-        ask: !!f && askFirst(f.path) && !consent.commandAllowed(a.id, f.path),
+        ask: !!f && askFirst(f.path, m, this.p.env()) && !consent.commandAllowed(a.id, f.path),
         command: own ? showControls(own.shown) : "",
         own: own && !own.argv.some((w) => /[\r\n]/.test(w)) ? [...own.argv] : [],
         // (its line as found and command are: a line break or tab written as an escape, so a wrap never passes for one)
@@ -369,7 +369,7 @@ export class AgentsPage {
   private async signIn(a: RegistryAgent, name: string, machine: string, where: string): Promise<string> {
     const launch = this.launchOn(a, machine);
     if (!launch) return `${name} isn't installed ${where}.`;
-    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consent().commandAllowed(a.id, launch.argv[0] ?? "")) {
+    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "", machineOf(machine), this.p.env()) && !this.consent().commandAllowed(a.id, launch.argv[0] ?? "")) {
       return `Allow ${name}'s command first.`;
     }
     const acp = this.p.agents();

@@ -354,7 +354,7 @@ export class AcpHost implements Disposable {
   private async startOnce(o: StartChat, again: boolean): Promise<{ ok: true; key: string } | { ok: false; message: string; signIn?: AuthAction[] } | typeof AGAIN> {
     if (this.disposed) return { ok: false, message: GONE };
     const env = { ...o.env };
-    const refused = this.refusal(o.agent, o.launch, env);
+    const refused = this.refusal(o.machine, o.agent, o.launch, env);
     if (refused) return { ok: false, message: refused };
     const name = nameOf(o.agent);
     this.pending++;
@@ -663,7 +663,7 @@ export class AcpHost implements Disposable {
    * rejects, never an empty list: what it listed before stays as it was */
   async listSessions(machine: Machine, agent: AcpAgentId, launch: Launch, cwd?: string): Promise<{ sessionId: string; cwd: string; title: string | null; updatedAt: number | null }[]> {
     if (this.disposed) throw new Error("The agents have stopped.");
-    const refused = this.refusal(agent, launch, {});
+    const refused = this.refusal(machine, agent, launch, {});
     if (refused) throw new Error(refused);
     const proc = this.claim(machine, agent, launch, {});
     try {
@@ -710,7 +710,7 @@ export class AcpHost implements Disposable {
     }
     const there = this.there.get(thereKey(machine, agent));
     if (!there) return { ok: false, message: `Start a chat with ${name} first.` };
-    const refused = this.refusal(agent, there.launch, there.env);
+    const refused = this.refusal(machine, agent, there.launch, there.env);
     if (refused) return { ok: false, message: refused };
     const proc = this.claim(machine, agent, there.launch, there.env);
     if (signingIn(proc)) {
@@ -773,7 +773,7 @@ export class AcpHost implements Disposable {
     if (this.disposed) return { ok: false, message: "The agents have stopped." };
     const known = this.signInActions(machine, agent);
     if (known.length) return { ok: true, ways: known };
-    const refused = this.refusal(agent, launch, {});
+    const refused = this.refusal(machine, agent, launch, {});
     if (refused) return { ok: false, message: `${refused}.` };
     const proc = this.claim(machine, agent, launch, {});
     try {
@@ -873,11 +873,11 @@ export class AcpHost implements Disposable {
   // What to allow before the launch may run with these overrides (Consent: a found command asked about first, at its
   // path; a package runner's launch; the risky names of its environment's, its own and the chat's, whatever the
   // launch), else null
-  private refusal(agent: AcpAgentId, launch: Launch, env: Record<string, string>): string | null {
+  private refusal(machine: Machine, agent: AcpAgentId, launch: Launch, env: Record<string, string>): string | null {
     const id = consentIdOf(agent);
     const names = Object.keys({ ...launch.env, ...env });
     this.consentFile ??= new Consent(join(this.deps.stateDir, CONSENT_FILE));
-    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "") && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FOUND;
+    if (launch.kind === "own" && askFirst(launch.argv[0] ?? "", machine, this.deps.env) && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FOUND;
     if (this.consentFile.allowed(id, registryAgent(id)?.version ?? "", launch.kind, names)) return null;
     const risky = names.filter((k) => RISKY_ENV.test(k)).sort().join(", ");
     if (!risky) return ALLOW_FIRST;
@@ -1225,7 +1225,7 @@ export class AcpHost implements Disposable {
     const was = this.chatList.get(key);
     if (was?.opening) return was.opening;
     if (was?.proc?.status === "running") return Promise.resolve({ ok: true, key, message: "", replayed: was.replayed });
-    const refused = this.refusal(agent, launch, was?.env ?? env);
+    const refused = this.refusal(machine, agent, launch, was?.env ?? env);
     if (refused) return Promise.resolve({ ok: false, message: refused, replayed: false });
     const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env,
       this.records().bySessionId(machineKey(machine), agent, sessionId)?.startedAt ?? this.now());

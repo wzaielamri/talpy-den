@@ -48,6 +48,7 @@ const COPY_BIN = "talpy-den:opencode";
 export const COPY_DIR: readonly string[] = Object.freeze([".local", "share", "talpy-den", "agents", "opencode"]);
 export const OPENCODE_VERSION: string = registryAgent("opencode")?.version ?? "";
 const COPY_PATH = /\/\.local\/share\/talpy-den\/agents\/opencode\/[0-9][0-9A-Za-z.+-]*\/opencode$/;
+const COPY_TAIL = /^[0-9][0-9A-Za-z.+-]*\/opencode$/; // (under COPY_DIR: <version>/opencode)
 
 /** Talpy Den's copy of OpenCode under home: COPY_DIR/<version>/opencode */
 export function copyPath(home: string, version = OPENCODE_VERSION): string {
@@ -100,11 +101,22 @@ export async function findAgents(m: Machine, agents: readonly RegistryAgent[], d
   return foundIn(wanted, await entry.found);
 }
 
-/** Whether a command found at path (an absolute path on its machine) is asked about before its first start: its name
- * is one other programs use too (GENERIC_NAMES), or it isn't in one of the agents' folders (AGENT_DIRS: found on PATH
- * elsewhere, such as /usr/bin, where any program of that name could be) */
-export function askFirst(path: string): boolean {
-  if (COPY_PATH.test(path)) return false; // (Talpy Den's copy of OpenCode: installed after your yes, its checksum checked)
+/** Whether path is Talpy Den's copy of OpenCode on m: here under this computer's home folder (env's HOME); there the
+ * copy the last search there found (remote.py's, under the home folder there) */
+export function isCopyOn(m: Machine, path: string, env: Readonly<NodeJS.ProcessEnv>): boolean {
+  if (m.kind === "here") {
+    const dir = join(homeOf(env), ...COPY_DIR) + "/";
+    return path.startsWith(dir) && COPY_TAIL.test(path.slice(dir.length));
+  }
+  return answered.get(machineKey(m))?.paths.get(COPY_BIN) === path;
+}
+
+/** Whether a command found at path (an absolute path on m) is asked about before its first start: its name is one
+ * other programs use too (GENERIC_NAMES), or it isn't in one of the agents' folders (AGENT_DIRS: found on PATH
+ * elsewhere, such as /usr/bin, where any program of that name could be). Talpy Den's copy of OpenCode there isn't
+ * (isCopyOn: installed after your yes, its checksum checked) */
+export function askFirst(path: string, m: Machine, env: Readonly<NodeJS.ProcessEnv>): boolean {
+  if (isCopyOn(m, path, env)) return false;
   const slash = path.lastIndexOf("/");
   return GENERIC_NAMES.includes(path.slice(slash + 1)) || !AGENT_DIR_END.test(path.slice(0, Math.max(0, slash)));
 }
