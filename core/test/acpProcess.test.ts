@@ -60,11 +60,16 @@ function recordOf(file: string): { pid: number; got: Record<string, any>[]; answ
   return { pid: lines.find((l) => "pid" in l)?.pid, got: of("got"), answered: of("answered") };
 }
 
+// The pids a test saw end: never signaled again, nor said to run (another process may have the number by then)
+const ended = new Set<number>();
+
 function alive(pid: number): boolean {
+  if (ended.has(pid)) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch {
+    ended.add(pid);
     return false;
   }
 }
@@ -414,13 +419,14 @@ test("an agent here leads a process group of its own: its end reaches what it st
   }
 });
 
-// A process a test started ended as it's done, whatever failed before (gone already: nothing)
+// A process a test started ended as it's done, whatever failed before; not one the test saw end (alive: its number
+// may be another process's by then), nor one gone already
 function killAfter(t: { after(fn: () => void): void }, pid: () => number): void {
   t.after(() => {
     try {
-      process.kill(pid(), "SIGKILL");
+      if (alive(pid())) process.kill(pid(), "SIGKILL");
     } catch {
-      // (gone, or never started)
+      // (gone between the two)
     }
   });
 }
