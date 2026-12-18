@@ -7,10 +7,10 @@
 //
 // Per agent it keeps only what Talpy Den reads (core/src/agents/acp/registry.ts: RegistryAgent), and drops the
 // registry's legacy alias opencode-v2. An agent whose fields aren't of the shapes it reads is left out, and a
-// repository or website that isn't an https URL, each named on stderr. Each icon is kept as a
-// data:image/svg+xml;base64 URL when its answer (over https, from its URL itself: no redirect is followed) is an SVG
-// of 1 byte to 16 KB, else null; an icon that can't be fetched this time (an HTTP error, a redirect, the network)
-// stays as the snapshot had it. A registry that can't be fetched or read ends the run with a line saying so, nothing
+// repository or website that isn't an https URL, each named on stderr. An agent's icon is shipped only when its
+// maker's terms allow it (ICONS_SHIPPED), kept as a data:image/svg+xml;base64 URL when its answer (over https, from its
+// URL itself: no redirect is followed) is an SVG of 1 byte to 16 KB, else null; an icon that can't be fetched this
+// time (an HTTP error, a redirect, the network) stays as the snapshot had it. The others' icons are null: not fetched. A registry that can't be fetched or read ends the run with a line saying so, nothing
 // written. Node 18 or newer (its fetch); no dependencies.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,6 +22,11 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), "..", "core", "src", "
 // (core/src/agents/acp/registry.ts's FEATURED, in its order: core/test/acpRegistry.test.ts keeps the two equal)
 const FEATURED = ["gemini", "codex-acp", "opencode", "goose", "github-copilot-cli", "qwen-code", "mistral-vibe", "kimi-code", "pi-acp"];
 const DROPPED = new Set(["opencode-v2"]);
+// The agents whose icon Talpy Den ships, by id: none. An icon is its maker's logo, their mark: the registry's licence
+// (Apache-2.0) grants no right to it (its section 6), and neither the registry nor the makers say it may be shipped. An
+// agent goes here once its maker's terms allow it; until then the pages draw no icon for it (core/src/shared/pane.ts
+// agentIconSrc: none)
+const ICONS_SHIPPED = new Set([]);
 const ICON_MAX = 16 * 1024;
 const DATA = "data:image/svg+xml;base64,";
 const TIMEOUT = 30_000;
@@ -140,10 +145,10 @@ async function fetchIcon(url) {
   return DATA + body.toString("base64");
 }
 
-// An agent's icon as a data URL; null when the registry has none or it isn't one to keep; when it can't be fetched
-// this time, the one the snapshot had (before), null for an agent new to it. Why on stderr.
+// An agent's icon as a data URL; null when the registry has none, it isn't one Talpy Den ships or isn't one to keep;
+// when it can't be fetched this time, the one the snapshot had (before), null for an agent new to it. Why on stderr.
 async function icon(id, url, before) {
-  if (!url) return null;
+  if (!url || !ICONS_SHIPPED.has(id)) return null;
   try {
     return await fetchIcon(url);
   } catch (e) {

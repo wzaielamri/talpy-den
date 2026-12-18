@@ -87,9 +87,10 @@ const homeOf = (machine: string): string | null => (machine ? null : homedir());
  * is idle, failed, saying why (detail): a turn it broke off reads as failed, never as finished, and one that wasn't at
  * work raises nothing (the tracker sees idle stay idle). A turn you stopped (Stop, the app's Stop and Quit: it ended
  * cancelled) is idle, stopped, as a Claude chat that was stopped: the tracker says it was stopped, never finished; one
- * the agent answered with an error is idle, failed, as a Claude chat that failed. Those hold till its next turn, or an
- * ask of no turn (chat.ts ended). A turn that ended with its ask open goes from waiting to idle: turnEnd says it ended
- * (an ask of no turn answered does too, and is none) */
+ * the agent answered with an error is idle, failed, as a Claude chat that failed, saying the agent's error (detail,
+ * which its notification says too). Those hold till its next turn, or an ask of no turn (chat.ts ended). A turn that
+ * ended with its ask open goes from waiting to idle: turnEnd says it ended (an ask of no turn answered does too, and is
+ * none) */
 export function sessionOf(c: AcpChatView, now: number): Session {
   const st = c.state;
   const info = agentInfo(c.agent);
@@ -116,7 +117,7 @@ export function sessionOf(c: AcpChatView, now: number): Session {
     state,
     reason: state === "waiting" ? (asksYou ? "question" : "permission") : stopped || st.ended === "error" ? "failed" : st.ended === "cancelled" ? "stopped" : "",
     waitingFor: state === "waiting" ? (asksYou ? "question" : "permission prompt") : "",
-    detail: (stopped && rowText(st.stoppedWhy)) || detailOf(st),
+    detail: (stopped && rowText(st.stoppedWhy)) || (st.ended === "error" && errorOf(st)) || detailOf(st),
     since: sinceOf(c, state, now),
     startedAt: st.startedAt,
     context: st.usage && st.usage.size > 0 ? Math.min(100, Math.max(0, Math.round((st.usage.used / st.usage.size) * 100))) : null,
@@ -167,6 +168,16 @@ function detailOf(st: State): string {
     if (e.kind === "you") break;
     const line = e.kind === "tool" ? rowText(st.tools.get(e.id)?.title) : e.kind === "reply" ? lastLine(e.text) : "";
     if (line) return line;
+  }
+  return "";
+}
+
+// Why its last turn failed: the agent's error, as the turn's end noted it (chat.ts turnEnded), as a row's words
+function errorOf(st: State): string {
+  for (let i = st.entries.length - 1; i >= 0; i--) {
+    const e = st.entries[i];
+    if (e.kind === "you") break;
+    if (e.kind === "note" && e.error) return rowText(e.text);
   }
   return "";
 }

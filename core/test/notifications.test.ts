@@ -11,7 +11,7 @@ import { mock, test } from "node:test";
 import { Emitter } from "../src/events";
 import { type BusMessage, type BusVariant, type SignalMatch, SessionBus, type WireValue } from "../src/platform/linux/dbus";
 import { appIcon, DesktopNotifications, gvariantString, type Notice, type NoticeShown } from "../src/platform/linux/notifications";
-import { callsOf, closeCalls, notifyCalls, type Stub, stubGdbus } from "./support/gdbusStub";
+import { callsOf, closeCalls, closesDone, notifyCalls, type Stub, stubGdbus } from "./support/gdbusStub";
 import { helpers, sleep, testEnvironment, until } from "./support/modes";
 import { noDbusDaemon, privateBus } from "./support/privateBus";
 
@@ -559,6 +559,42 @@ test("close(key) closes it, and it answers null", linuxOnly, async () => {
     assert.equal(inside(notes).open.size, 0);
   } finally {
     notes.dispose();
+  }
+});
+
+// The notifications' end (a window coming for the core's own, the app quitting) cuts off nothing of a close: an expired
+// one closed as its key's next comes, just then, still goes from the desktop's history; a waiting one closed while its
+// Notify was on its way is closed once its id comes, after the end too
+test("the end cuts off no close: an expired one its next replaces, one closed on its way", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const notes = new DesktopNotifications(stub.env, () => undefined);
+  let ended = false;
+  try {
+    const expired = notes.show(notice({ key: "fix-auth" }));
+    assert.ok(await until(() => inside(notes).open.has(7), 10000));
+    fs.appendFileSync(stub.signals, closed(7, 1));
+    assert.ok(await until(() => expiredOf(notes, 7) > 0, 10000), "expired into the history");
+    fs.writeFileSync(path.join(stub.bin, "slow-close"), "");
+    fs.writeFileSync(path.join(stub.bin, "hold-8"), ""); // (the next one's Notify on its way)
+    void notes.show(notice({ key: "fix-auth", summary: "fix-auth failed" }));
+    assert.equal(await awaited(expired), null);
+    assert.ok(await until(() => closeCalls(stub).length === 1 && notifyCalls(stub).length === 2, 10000), "its close on its way, the next one's Notify too");
+    // a waiting one closed on its way (AgentNotices.dispose), then the end, both Notify calls still on their way
+    fs.writeFileSync(path.join(stub.bin, "hold-9"), "");
+    const waiting = notes.show(notice({ key: "fix-tests" }));
+    assert.ok(await until(() => notifyCalls(stub).length === 3, 10000));
+    notes.close("fix-tests", true);
+    notes.dispose();
+    ended = true;
+    assert.ok(await until(() => closesDone(stub).includes("uint32 7"), 10000), "the expired one's close went to its end");
+    for (const id of [8, 9]) fs.rmSync(path.join(stub.bin, `hold-${id}`));
+    assert.equal(await awaited(waiting), null);
+    assert.ok(await until(() => closesDone(stub).includes("uint32 9"), 10000), "the waiting one, closed once its id came");
+    await sleep(300);
+    assert.deepEqual(closesDone(stub).sort(), ["uint32 7", "uint32 9"], "nothing else closed: the next one of fix-auth stays");
+  } finally {
+    if (!ended) notes.dispose();
+    for (const id of [8, 9]) fs.rmSync(path.join(stub.bin, `hold-${id}`), { force: true });
   }
 });
 

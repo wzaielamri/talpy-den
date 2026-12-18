@@ -11,8 +11,10 @@ export interface Stub { bin: string; signals: string; calls(): string[][]; env: 
 // A gdbus that notes each run's arguments (one line each, \x1f between them); its Notify calls answer ids 7, 8, 9…
 // (one that replaces an id: that id, as the spec says), unless the test wrote a failure (half a second late while the
 // test wrote slow, and id n's only once it removed hold-n); GetCapabilities answers a server's list, with inline-reply
-// once the test wrote inline; CloseNotification answers nothing. Its monitor notes its pid, says what gdbus monitor
-// says first, then follows signals (and ends with its parent). env: the test environment with this bin first on PATH.
+// once the test wrote inline; CloseNotification answers nothing, and notes the id it closed as it's done (half a second
+// late while the test wrote slow-close: a close cut off on its way notes none). Its monitor notes its pid, says what
+// gdbus monitor says first, then follows signals (and ends with its parent). env: the test environment with this bin
+// first on PATH.
 // One run at a time notes its arguments and takes its id (flock), so the calls' ids follow their order, as a server
 // never gives two calls one id: two Notify calls on their way at once, under load, once read the same id, and every id
 // the test named after them was off by one
@@ -31,7 +33,7 @@ export function stubGdbus(): Stub {
     '        case "$8" in',
     `          *.GetCapabilities) exec 9>&-; if [ -f '${bin}/inline' ]; then echo "(['actions', 'body', 'body-markup', 'inline-reply', 'persistence'],)";`,
     "                             else echo \"(['actions', 'body', 'body-markup', 'persistence'],)\"; fi; exit 0 ;;",
-    "          *.CloseNotification) exec 9>&-; echo '()'; exit 0 ;;",
+    `          *.CloseNotification) exec 9>&-; if [ -f '${bin}/slow-close' ]; then sleep 0.5; fi; printf '%s\\n' "$9" >> '${bin}/closed'; echo '()'; exit 0 ;;`,
     "        esac",
     '        r=${10#uint32 }',
     `        if [ "$r" != 0 ]; then n=$r; else n=$(cat '${bin}/id' 2>/dev/null || echo 6); n=$((n + 1)); echo "$n" > '${bin}/id'; fi; exec 9>&-`,
@@ -52,3 +54,11 @@ export function stubGdbus(): Stub {
 export const callsOf = (stub: Stub, method: string) => stub.calls().filter((args) => args[0] === "call" && args[7] === `org.freedesktop.Notifications.${method}`);
 export const notifyCalls = (stub: Stub) => callsOf(stub, "Notify");
 export const closeCalls = (stub: Stub) => callsOf(stub, "CloseNotification").map((args) => args[8]);
+// (the closes done: each to its end, none cut off on its way)
+export const closesDone = (stub: Stub): string[] => {
+  try {
+    return fs.readFileSync(path.join(stub.bin, "closed"), "utf8").split("\n").filter(Boolean);
+  } catch {
+    return [];
+  }
+};

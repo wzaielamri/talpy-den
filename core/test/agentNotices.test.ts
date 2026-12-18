@@ -19,7 +19,7 @@ import { DesktopNotifications, type Notice, type Notices, type NoticeShown } fro
 import { AgentNotices, TAKEOVER_MS } from "../src/service/agentNotices";
 import { holdAsk, holdSaid, markIdOf } from "../src/shared/model";
 import { closeCalls, notifyCalls, stubGdbus } from "./support/gdbusStub";
-import { until } from "./support/modes";
+import { testEnvironment, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
 const SETTINGS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0 };
@@ -310,7 +310,8 @@ test("a snooze ending in 40 days: the core checks again in 24.8 days, not every 
 
 // A chat snoozed while it waits (its mark, as the last window had it): not told while the snooze holds; told once it
 // ends, as a window's notifier tells it then, though nothing changed in the chat
-test("a chat snoozed as the window closed: told once its snooze ends", (t) => {
+// (quietly, as a window tells it: no sound, nothing changed in the chat)
+test("a chat snoozed as the window closed: told once its snooze ends, with no sound", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let clock = 1_800_000_000_000;
   const events = new Emitter<HostEvent>();
@@ -320,7 +321,10 @@ test("a chat snoozed as the window closed: told once its snooze ends", (t) => {
   const hold = { kind: "snooze" as const, at: clock, until: clock + 60_000, said: holdSaid(row), ask: holdAsk(row.permission) };
   const shown: Notice[] = [];
   const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
-  const told = new AgentNotices(host, notices, { ...SETTINGS, marks: [{ chat: markIdOf(row), hold }] }, () => clock, 0);
+  const played: string[] = [];
+  const sounds = { waiting: "waiting.oga", done: "done.oga", failed: "failed.oga", volume: 70 };
+  const told = new AgentNotices(host, notices, { ...SETTINGS, sounds, marks: [{ chat: markIdOf(row), hold }] }, () => clock, 0,
+                                { play: (file) => void played.push(file), pets: "/nonexistent" });
   try {
     assert.equal(shown.length, 0, "snoozed: not told");
     clock += 30_000;
@@ -329,7 +333,55 @@ test("a chat snoozed as the window closed: told once its snooze ends", (t) => {
     clock += 30_000;
     t.mock.timers.tick(30_000 + 100);
     assert.deepEqual(shown.map((n) => n.summary), ["perm asks for a permission"], "its snooze ended: told");
+    assert.deepEqual(played, [], "quietly");
   } finally {
     told.dispose();
   }
+});
+
+// The window's sounds and Talpy's poses, as its notifier has them (notify.ts): with Notify sound on, each change's
+// most urgent notice plays its sound once (a chat that waits, else one that failed or was stopped, else one that
+// finished), at the window's volume, as the window's notifier plays it (the tracker's, transitions.ts); one taken over
+// from the window that left plays none (the window played it). With
+// Show pet on, each notification has Talpy in its kind's pose (beside the core's code: pets/notify-<pose>.svg), else the
+// app's icon
+test("the window's sounds, once a change, and Talpy in each notice's pose", () => {
+  const events = new Emitter<HostEvent>();
+  const views = [chatOf("perm", "waiting", {}), chatOf("busy", "working"), chatOf("hard", "working")];
+  const host = { events: events.event, chats: () => views, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const pets = fs.mkdtempSync(path.join(testEnvironment().root, "pets-"));
+  for (const pose of ["oncall", "trophy", "sad", "error"]) fs.writeFileSync(path.join(pets, `notify-${pose}.svg`), "<svg/>");
+  const shown: Notice[] = [];
+  const played: [string, number][] = [];
+  const notices: Notices = { show: async (n) => (shown.push(n), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
+  const sounds = { waiting: "waiting.oga", done: "done.oga", failed: "failed.oga", volume: 70 };
+  const desktop = { play: (file: string, volume: number) => void played.push([file, volume]), pets };
+  const told = new AgentNotices(host, notices, { ...SETTINGS, sounds, showPet: true }, Date.now, 0, desktop);
+  assert.deepEqual(shown.map((n) => [n.summary, n.icon]), [["perm asks for a permission", path.join(pets, "notify-oncall.svg")]]);
+  assert.deepEqual(played, [], "taken over: the window played its sound");
+  // one finished, one failed, at once: the more urgent sound, once
+  views[1] = { ...views[1], state: { ...views[1].state, state: "idle", ended: "end_turn" } };
+  views[2] = { ...views[2], state: { ...views[2].state, state: "idle", ended: "error" } };
+  events.fire({ type: "changed", chatKey: "busy" });
+  assert.deepEqual(shown.slice(1).map((n) => [n.summary, n.icon]).sort(), [
+    ["busy finished", path.join(pets, "notify-trophy.svg")], ["hard failed", path.join(pets, "notify-sad.svg")],
+  ]);
+  assert.deepEqual(played, [["failed.oga", 70]]);
+  // a new wait: its sound
+  views[1] = { ...views[1], asks: [{ ...chatOf("busy", "waiting", {}).asks[0], id: "ask-busy-2" }], state: { ...views[1].state, state: "waiting" } };
+  events.fire({ type: "changed", chatKey: "busy" });
+  assert.deepEqual(played, [["failed.oga", 70], ["waiting.oga", 70]]);
+  told.dispose();
+  // Notify sound and Show pet off: no sound, the app's icon
+  const quiet = [chatOf("q", "working")];
+  const qEvents = new Emitter<HostEvent>();
+  const qHost = { events: qEvents.event, chats: () => quiet, answer: () => ({ ok: true, message: "" }) } as unknown as AcpHost;
+  const qShown: Notice[] = [];
+  const qTold = new AgentNotices(qHost, { ...notices, show: async (n) => (qShown.push(n), null) }, { ...SETTINGS, sounds: null, showPet: false }, Date.now, 0, desktop);
+  quiet[0] = { ...quiet[0], state: { ...quiet[0].state, state: "idle", ended: "end_turn" } };
+  qEvents.fire({ type: "changed", chatKey: "q" });
+  assert.deepEqual(qShown.map((n) => [n.summary, n.icon]), [["q finished", undefined]]);
+  assert.equal(played.length, 2, "no sound");
+  qTold.dispose();
+  fs.rmSync(pets, { recursive: true, force: true });
 });

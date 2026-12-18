@@ -153,7 +153,7 @@ function whoOf(s: Session): string {
 
 // The sound of notices told without the lead (another agent's chats: a window's own, the core's), or another agent's
 // told at once while you're away: the most urgent one's, as the tracker's
-function soundOf(notices: readonly Notice[]): SoundKind {
+export function soundOf(notices: readonly Notice[]): SoundKind {
   if (notices.some((n) => n.kind === "waiting")) return "waiting";
   if (notices.some((n) => n.kind === "stopped" || n.session.reason === "failed")) return "failed";
   return notices.some((n) => n.kind === "done") ? "done" : "";

@@ -270,7 +270,7 @@ The extension is the `vscode/` folder of the [Talpy Den repository](https://gith
 
 ```sh
 npm ci
-npm run build          # dist/: the extension and the webview
+npm run build          # dist/: the extension (the other coding agents' code in a file of its own) and the webview; THIRD-PARTY-NOTICES.txt
 npm run check          # type-check the extension and its webview (with the ../core code they use)
 npm test               # the extension's tests (vscode/test), and the backend on made-up homes
 npm run watch          # rebuild on change; F5 in VS Code starts a test window

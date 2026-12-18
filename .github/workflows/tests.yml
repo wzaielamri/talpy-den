@@ -104,6 +104,9 @@ jobs:
         run: |
           mkdir vsix
           unzip -q ./*.vsix -d vsix
+          # (its third-party notices are the bundled packages' own licence texts, with their authors' addresses, as the
+          # app's licences folder is: left out of the check)
+          rm vsix/extension/THIRD-PARTY-NOTICES.txt
           python3 ../tools/check_public.py vsix
 
   # The app (app/): type check and tests; its smoke tests drive real Electron, offscreen, on a private Xvfb. It builds

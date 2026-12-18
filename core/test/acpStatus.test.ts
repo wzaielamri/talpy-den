@@ -359,6 +359,33 @@ test("an agent's turn that ends with its ask open is told once, as it ended; an 
   assert.deepEqual(track(NOW + 2000, chatOf({ sessionId: "f", build: idle })).notices, [], "answered: no turn ended");
 });
 
+// A turn the agent answered with an error: its row and its notification say the agent's error (one line, its control
+// and reordering characters taken out, cut as a row's words are), not its last reply or step
+test("an agent's failed turn says its error, as a row's words, not its last reply", () => {
+  const t = new TransitionTracker();
+  const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0 };
+  const track = (at: number, c: AcpChatView) => t.track("acp:", acpGroups([c], [], new Map(), "", at), at, undefined, OPTS);
+  const replied = (st: AcpChatState) => {
+    turnStarted(st, "fix it", NOW);
+    applyUpdate(st, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Looking at the parser now" } }, NOW + 500);
+  };
+  track(NOW, chatOf({ sessionId: "g", build: replied }));
+  const error = "Rate limit\u202e reached\u0007 for\nthis model: " + "x".repeat(300);
+  const failed = track(NOW + 60_000, chatOf({ sessionId: "g", build: (st) => (replied(st), turnEnded(st, "error", error, NOW + 60_000)) }));
+  const [notice] = failed.notices;
+  assert.equal(notice?.title, "fix it failed");
+  const said = notice.body.split(" · ")[0];
+  assert.match(said, /^Rate limit reached for this model: x+…$/, "the agent's error, one line, its hidden characters gone");
+  assert.equal([...said].length, 120, "cut as a row's words are");
+  assert.equal(notice.session.detail, said, "the row says it too");
+  // (one with no words of its own: Talpy Den's)
+  const t2 = new TransitionTracker();
+  t2.track("acp:", acpGroups([chatOf({ sessionId: "h", build: replied })], [], new Map(), "", NOW), NOW, undefined, OPTS);
+  const plain = t2.track("acp:", acpGroups([chatOf({ sessionId: "h", build: (st) => (replied(st), turnEnded(st, "error", null, NOW + 60_000)) })], [], new Map(), "", NOW + 60_000),
+                         NOW + 60_000, undefined, OPTS);
+  assert.match(plain.notices[0].body, /^The agent's turn ended with an error\. · /);
+});
+
 // An agent can ask twice about one step (its tool call): each ask is its own (by its id), told as it comes
 test("an agent's second ask about the same step is told too", () => {
   const t = new TransitionTracker();

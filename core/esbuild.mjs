@@ -10,6 +10,7 @@ import * as esbuild from "esbuild";
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSplit } from "./build/agentsSplit.mjs";
 import { buildId } from "./build/buildId.mjs";
 
 // Paths below hold from any cwd
@@ -37,10 +38,11 @@ const common = {
   target: "node18",
 };
 
-// The core as a process, as outdir/talpy-den-core.js, with the backend beside it in outdir/code (made anew: a
-// script removed from the backend doesn't stay)
+// The core as a process, as outdir/talpy-den-core.js and the other coding agents' code beside it in
+// outdir/talpy-den-core-agents.js (build/agentsSplit.mjs: loaded when a window first uses an agent), with the backend
+// beside them in outdir/code (made anew: a script removed from the backend doesn't stay)
 async function buildCore(outdir, build) {
-  await esbuild.build({ ...common, define: buildDefine(build), entryPoints: { "talpy-den-core": "src/service/main.ts" }, outdir });
+  await buildSplit(esbuild, { ...common, define: buildDefine(build) }, { entry: "src/service/main.ts", outdir, name: "talpy-den-core" });
   const code = join(outdir, "code");
   rmSync(code, { recursive: true, force: true });
   mkdirSync(code, { recursive: true });

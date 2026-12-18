@@ -65,7 +65,7 @@ test("agentInfo: Claude Code, a registry agent, an unknown one", () => {
   const gemini = agentInfo("acp:gemini");
   assert.equal(gemini.id, "acp:gemini");
   assert.equal(gemini.name, "Gemini CLI");
-  assert.match(gemini.icon ?? "", /^data:image\/svg\+xml;base64,/);
+  assert.equal(gemini.icon, null, "(its maker's logo isn't shipped)");
   assert.deepEqual(gemini.capabilities, ACP_CAPABILITIES);
   assert.deepEqual(agentInfo("acp:nobody"), { id: "acp:nobody", name: "nobody", icon: null, capabilities: ACP_CAPABILITIES });
 });

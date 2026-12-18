@@ -11,30 +11,49 @@
 // those of the last window that closed (Notify waiting, Notify done and its minimum seconds), and so are the chats'
 // marks (Dashboard.agentNoticeMarks): one with Notify me off is never told, one put aside (Mark as done, Snooze) isn't
 // while that holds, as the window's notifier has them (holds.ts; a snooze that ends tells it then). A form's questions
-// and a link to open need a window: told with no buttons. No sound (the notification server's own, if it plays one). A
+// and a link to open need a window: told with no buttons. Its sounds and pictures are the window's too (Notify sound:
+// each change's most urgent sound, as the window's tracker has it, played once: none for a snooze's end, nor for one
+// taken over, whose window played it; Show pet: Talpy in its kind's pose, notify.ts poseOf), through desktop (the
+// core's: each sound played as a window's backend plays it, the pictures beside the core's code; none: neither). A
 // window coming ends it (its notifier tells from then on): what it showed stays on the desktop, but a waiting one's
 // buttons would answer nothing then, so those are closed. Every close here goes through a gdbus of its own: the
 // notifications' end (a window coming, maybe while a close is on its way) would cut a close of theirs off.
-// Loaded only once the agents' host is there (core.ts requires it then).
+// Loaded only once the agents' host is there (core.ts requires it then), and so are the desktop's notifications
+// (desktopNotices).
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { acpGroups } from "../agents/acp/status";
 import type { AcpHost } from "../agents/acp/host";
 import { machineKey } from "../agents/acp/machine";
 import type { Disposable } from "../events";
 import { applyHolds } from "../holds";
-import { noLinks } from "../notify";
-import type { Notices } from "../platform/linux/notifications";
+import type { NoticePose } from "../host";
+import { noLinks, poseOf, soundOf } from "../notify";
+import { DesktopNotifications, type Notices } from "../platform/linux/notifications";
 import { TOAST_MS } from "../shared/dialogs";
 import { chatMark, trackKey } from "../shared/model";
 import type { ChatMark } from "../shared/types";
 import { questionsOf } from "../shared/pane";
-import { askHead, type Notice, type NotifyOptions, TransitionTracker } from "../transitions";
+import { askHead, type Notice, type NotifyOptions, type SoundKind, TransitionTracker } from "../transitions";
 
-// marks: the chats' marks the window had (Notify me off, a hold), by their chat's mark id and machine
-export type AgentNoticeSettings = Pick<NotifyOptions, "notifyWaiting" | "notifyDone" | "notifyDoneMinSeconds"> & { marks?: readonly ChatMark[] };
+// marks: the chats' marks the window had (Notify me off, a hold), by their chat's mark id and machine; sounds: the
+// window's sounds and their volume (none: Notify sound off; a sound "": none for its kind); showPet: Talpy in a pose
+export type AgentNoticeSettings = Pick<NotifyOptions, "notifyWaiting" | "notifyDone" | "notifyDoneMinSeconds"> & {
+  marks?: readonly ChatMark[]; sounds?: { waiting: string; done: string; failed: string; volume: number } | null; showPet?: boolean;
+};
+// What plays a sound (a theme's name or a file's path, at a volume of 0–100) and the folder of Talpy's pictures
+// (notify-<pose>.svg)
+export interface NoticeDesktop { play(sound: string, volume: number): void; pets: string }
+
+// The desktop's notifications (DesktopNotifications), made here, with what the agents bring, for the core that tells
+export function desktopNotices(log: (m: string) => void): Notices {
+  return new DesktopNotifications(process.env, log);
+}
 const NONE_CLEARED: ReadonlySet<string> = new Set();
 
 export const TAKEOVER_MS = 2000; // (the moment a window that reloads is back within)
+const SOUNDS: readonly SoundKind[] = ["", "done", "failed", "waiting"]; // (the least urgent first: transitions.ts's)
 
 export class AgentNotices implements Disposable {
   private readonly tracker = new TransitionTracker(() => this.now()); // (its clock: this one's)
@@ -47,10 +66,11 @@ export class AgentNotices implements Disposable {
   private waitingNow = new Set<string>(); // (the chats that wait, by a notice's key, as last checked)
   private tracked = new Set<string>(); // (the machines tracked last: one whose chats all closed is tracked once more)
   private seen = ""; // (the chats' states and asks as last tracked: a reply as it comes changes neither)
+  private readonly poses = new Map<NoticePose, string | undefined>(); // (each pose's picture, once looked for)
   private disposed = false;
 
   constructor(private readonly host: AcpHost, private readonly notices: Notices, private readonly settings: AgentNoticeSettings,
-              private readonly now: () => number = Date.now, momentMs = TAKEOVER_MS) {
+              private readonly now: () => number = Date.now, momentMs = TAKEOVER_MS, private readonly desktop?: NoticeDesktop) {
     this.check(true); // (learns what's so now; the chats that wait, told: held for the moment)
     // (each change at once, as the host tells it: a turn's end can let the host go in the next microtask)
     this.listener = host.events(() => this.check());
@@ -87,6 +107,7 @@ export class AgentNotices implements Disposable {
     const { marks } = this.settings;
     const marked = { marks: marks ? [...marks] : [] }; // (as this computer's status has them: chatMark)
     let next: number | null = null;
+    let sound: SoundKind = "";
     for (const m of new Set([...machines, ...this.tracked])) {
       const groups = acpGroups(chats, [], new Map(), m, now);
       // (the holds on their rows, as the window's: none cleared here, the window clears them as it comes)
@@ -97,8 +118,13 @@ export class AgentNotices implements Disposable {
       // (taking over: learnt without the chats that wait, so they're told now, as a chat that begins to wait is)
       if (takeOver) this.tracker.track("acp:" + m, groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => s.state !== "waiting") })), now, m || undefined, options);
       const changes = this.tracker.track("acp:" + m, groups, now, m || undefined, options);
-      for (const n of changes.notices) this.show(n);
+      // (the tracker's sound, as a window that leads plays it, none for a snooze's end; at most the most urgent of those
+      // shown now: none for one held for the moment's end)
+      const told = changes.notices.filter((n) => this.show(n));
+      const its = SOUNDS[Math.min(SOUNDS.indexOf(changes.sound), SOUNDS.indexOf(soundOf(told)))];
+      if (SOUNDS.indexOf(its) > SOUNDS.indexOf(sound)) sound = its;
     }
+    this.play(sound);
     clearTimeout(this.holdTimer);
     // (at most what a timer holds, 24.8 days: Node runs a longer one at once; a further end is checked again then)
     this.holdTimer = next === null ? undefined : setTimeout(() => this.check(false, true), Math.min(2 ** 31 - 1, Math.max(0, next - now) + 50));
@@ -120,7 +146,26 @@ export class AgentNotices implements Disposable {
     for (const [key, n] of held) if (this.waitingNow.has(key)) this.show(n);
   }
 
-  private show(n: Notice): void {
+  // A kind's sound, at the window's volume: none with Notify sound off, or no sound for that kind
+  private play(kind: SoundKind): void {
+    const sounds = this.settings.sounds;
+    const file = kind && sounds?.[kind];
+    if (file) this.desktop?.play(file, sounds!.volume);
+  }
+
+  // Talpy in the pose for n, if its picture is there (each looked for once); none with Show pet off: the app's icon
+  private icon(n: Notice): string | undefined {
+    if (!this.settings.showPet || !this.desktop) return undefined;
+    const pose = poseOf(n.kind, n.session);
+    if (!this.poses.has(pose)) {
+      const file = path.join(this.desktop.pets, `notify-${pose}.svg`);
+      this.poses.set(pose, fs.existsSync(file) ? file : undefined);
+    }
+    return this.poses.get(pose);
+  }
+
+  // (false: held for the moment's end)
+  private show(n: Notice): boolean {
     const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
     const p = n.kind === "waiting" ? n.session.permission : null;
     const first = (kind: string) => p?.options?.find((o) => o.kind === kind);
@@ -133,12 +178,13 @@ export class AgentNotices implements Disposable {
       // (its chat doesn't wait now: this one, in the wait's place, isn't withdrawn as the wait's would be)
       this.waiting.delete(key);
       this.held?.delete(key);
-    } else if (this.held) return void this.held.set(key, n);
+    } else if (this.held) return (this.held.set(key, n), false);
     else this.waiting.add(key);
-    void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions: choices.map((o) => o.label), expireMs: TOAST_MS[level], key })
+    void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions: choices.map((o) => o.label), expireMs: TOAST_MS[level], key, icon: this.icon(n) })
       .then((answer) => {
         if (typeof answer !== "number" || !choices[answer] || this.disposed) return;
         this.host.answer(p!.request!, choices[answer].id); // (answered meanwhile, in a window: nothing)
       }, () => undefined);
+    return true;
   }
 }

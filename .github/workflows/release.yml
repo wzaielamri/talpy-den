@@ -104,6 +104,9 @@ jobs:
           mv "vscode/talpy-den-$VERSION.vsix" dist/
           mkdir vsix
           unzip -q "dist/talpy-den-$VERSION.vsix" -d vsix
+          # (its third-party notices are the bundled packages' own licence texts, with their authors' addresses, as the
+          # app's licences folder is: left out of the check)
+          rm vsix/extension/THIRD-PARTY-NOTICES.txt
           python3 tools/check_public.py vsix
       # The app's rpm and deb (app/: npm run rpm, npm run deb; electron-builder fetches its fpm and Electron's zip as it
       # builds; the rpm needs rpmbuild, Ubuntu's rpm package, the deb ar, binutils', and the rpm's checks rpm2cpio and

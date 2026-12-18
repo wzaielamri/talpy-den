@@ -18,6 +18,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
+import { asarFiles } from "./support/asar";
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
@@ -366,6 +367,7 @@ test("the deb carries the app, the core, its units and the AppArmor profile, in 
     "/opt/talpy-den/resources/app.asar",
     "/opt/talpy-den/resources/apparmor-profile",
     "/opt/talpy-den/resources/core/talpy-den-core.js",
+    "/opt/talpy-den/resources/core/talpy-den-core-agents.js",
     "/opt/talpy-den/resources/core/statusline-snippet.sh",
     "/opt/talpy-den/resources/core/pets/notify-oncall.svg",
     "/opt/talpy-den/resources/licenses/LICENSE",
@@ -384,6 +386,9 @@ test("the deb carries the app, the core, its units and the AppArmor profile, in 
     assert.ok(files.includes(file), `the deb has ${file}`);
   }
   assert.equal(read(path.join(payload(deb), "usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml")), read(path.join(METAINFO, "org.wzaielamri.talpyden.app.metainfo.xml")), "its AppStream file is the build's");
+  // the main process and its agents' code in the asar
+  const asar = asarFiles(path.join(payload(deb), "opt/talpy-den/resources/app.asar"));
+  for (const file of ["/dist/main.js", "/dist/main-agents.js"]) assert.ok(asar.includes(file), `the asar has ${file}`);
   // root's, and readable by every user (the app, its core and its units run as the user), whatever the checkout's modes
   assert.deepEqual(entries.filter((e) => e.owner !== "0/0" || !/^[-d]r..r..r..$/.test(e.mode)).map((e) => `${e.mode} ${e.owner} ${e.file}`), []);
   // and writable by root alone: a checkout made with umask 002 must not give the group or everyone a root-run file

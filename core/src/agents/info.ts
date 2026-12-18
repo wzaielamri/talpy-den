@@ -1,8 +1,10 @@
 // An agent's name, icon and capabilities, for the core to put on its groups and chats. Core only: it reads the
-// registry, which the pages must never bundle (core/src/shared/* and agents.ts don't import this file).
+// registry, which the pages must never bundle (core/src/shared/* and agents.ts don't import this file), and loads it
+// only for an agent other than Claude Code (with the rest of their code: core/build/agentsSplit.mjs).
 
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type AgentInfo } from "../agents";
-import { registryAgent } from "./acp/registry";
+
+const registryAgent = (id: string) => (require("./acp/registry") as typeof import("./acp/registry")).registryAgent(id);
 
 // A model server's agent (acp:server-<the server's id>, acp/opencode.ts: not loaded here): its server's name, as the
 // servers were last read (nameServerAgents)

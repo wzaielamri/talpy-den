@@ -122,6 +122,34 @@ test("under socket activation a window gets a welcome and a session", skip, asyn
   privateJournal(core.journal);
 });
 
+// The other coding agents' code is a file of its own beside the core's (core/build/agentsSplit.mjs): a window that uses
+// Claude Code alone never has it loaded (Node's module log, NODE_DEBUG=module, names each file it loads); New Chat…,
+// which offers the other agents, loads it, once, and works
+test("a window with Claude Code alone never loads the agents' code; New Chat… does, once", skip, async (t) => {
+  const runtime = newRuntime();
+  const core = await startCore(t, { runtime, env: coreEnv(runtime, { NODE_DEBUG: "module" }) });
+  const agentsFile = path.join(path.dirname(CORE), "talpy-den-core-agents.js");
+  assert.ok(fs.existsSync(agentsFile), agentsFile);
+  const loads = () => core.journal.filter((l) => /^MODULE \d+: load /.test(l) && l.includes(agentsFile));
+  const w = await windowOn(core.socket, withPage);
+  try {
+    assert.ok(await chatsListed(w), "its session checked the made-up chats");
+    await w.session.run({ call: "refresh" });
+    assert.ok(await chatsListed(w));
+    assert.deepEqual(loads(), [], "not loaded for Claude Code");
+    // (each New Chat… waits on its pick, which nothing answers here: the window's close ends them)
+    void w.session.run({ call: "newChat" });
+    assert.ok(await until(() => loads().length > 0, 10000), "New Chat… loads it");
+    assert.ok(await until(() => w.fake.recorded.quickPicks.length + w.fake.recorded.picks.length > 0, 10000), "and goes on to ask");
+    void w.session.run({ call: "newChat" });
+    assert.ok(await until(() => w.fake.recorded.quickPicks.length + w.fake.recorded.picks.length > 1, 10000), "again");
+    assert.equal(new Set(loads().map((l) => l.replace(/^MODULE \d+: /, ""))).size, 1, "once");
+    assert.ok(!w.fake.recorded.messages.some((m) => /couldn't be loaded/.test(m.text)), JSON.stringify(w.fake.recorded.messages));
+  } finally {
+    w.close();
+  }
+});
+
 test("another build is refused, naming both builds", skip, async (t) => {
   const core = await startCore(t);
   const s = await connected(core.socket);

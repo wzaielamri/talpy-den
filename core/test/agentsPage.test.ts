@@ -112,7 +112,7 @@ test("the agents on a machine: the featured first, in their order, then the rest
   const gemini = row(t, "gemini");
   assert.deepEqual([gemini.name, gemini.version, gemini.license, gemini.found, gemini.ask, gemini.ready, gemini.added, gemini.featured],
     ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, true, true], "found in ~/.local/bin: ready, offered as a featured one");
-  assert.match(gemini.icon ?? "", /^data:image\/svg\+xml;base64,/);
+  assert.equal(gemini.icon, null, "no icon: its maker's logo isn't shipped");
   assert.deepEqual([row(t, "codex-acp").found, row(t, "codex-acp").ready, row(t, "codex-acp").added], ["", false, true], "featured: offered where it can start");
   assert.deepEqual([row(t, "cline").added, t.agentsSet], [false, "default"], "talpyDen.agents not set: the featured ones alone");
 });

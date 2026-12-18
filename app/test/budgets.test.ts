@@ -2,7 +2,7 @@
 // and area tests drive it: every window offscreen, compositing in software, --disable-gpu), its dashboard's window with
 // ten tiles (fake_chats.py --extra 10: "Bench tile chat 1" to 10, their layout kept in ui.area as the app keeps it, two
 // rows of five), each budget a test. Every one runs only under TALPY_DEN_BUDGETS=1, alone (no other
-// Electron world beside it):
+// Electron world beside it), but the files' sizes, which every npm test checks:
 //   iso env TALPY_DEN_BUDGETS=1 bash -c 'cd app && node esbuild.mjs && node esbuild.mjs --tests \
 //     && node --test --test-concurrency=1 out/test/budgets.test.js'
 // Each asserts a bound CI can hold and says its number (t.diagnostic); the targets are a machine's with GPU
@@ -33,6 +33,31 @@ const EXTRA = Array.from({ length: 10 }, (_, k) => `b0000000-0000-4000-8000-0000
 const AREA_SIZE = { width: 2000, height: 1000 }; // (the area alone: ten tiles of 400 × 500)
 const BOTH_SIZE = { width: 2440, height: 1000 }; // (beside the dashboard's 440)
 const CLK_TCK = Number(spawnSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).stdout.trim()) || 100;
+
+// The bundles the app's build writes (npm test's: its own not minified; the rpm's and the deb's are), each
+// within its budget: its size measured when the other coding agents came, plus 10 %. The agents' code is a file of its
+// own beside main.js and beside the core (each loaded when an agent is first used: core/build/agentsSplit.mjs, whose
+// build stops at any of it in the first). For comparison, 1.32.0's build wrote dist/main.js at 1,132,917 bytes and
+// dist/core/talpy-den-core.js at 793,200. A file with no budget here fails too: give it one
+const SIZES: Record<string, number> = {
+  "main.js": 1_374_000, // (1,249,684)
+  "main-agents.js": 329_000, // (299,823)
+  "preload.js": 3_300, // (3,070)
+  "core/talpy-den-core.js": 1_009_000, // (917,386)
+  "core/talpy-den-core-agents.js": 876_000, // (796,378)
+  "ui/webview.js": 926_000, // (842,034)
+  "ui/chat.js": 402_000, // (366,102)
+};
+test("the app's bundles stay within their sizes", (t) => {
+  const dist = path.resolve(__dirname, "..", "..", "dist");
+  const files = ["", "core", "ui"].flatMap((dir) => fs.readdirSync(path.join(dist, dir)).filter((f) => f.endsWith(".js")).map((f) => path.posix.join(dir, f)));
+  assert.deepEqual(files.sort(), Object.keys(SIZES).sort(), "a budget for each file");
+  for (const name of files) {
+    const bytes = fs.statSync(path.join(dist, name)).size;
+    t.diagnostic(`dist/${name}: ${bytes} bytes (budget ${SIZES[name]})`);
+    assert.ok(bytes <= SIZES[name], `dist/${name}: ${bytes} bytes, over its budget of ${SIZES[name]}`);
+  }
+});
 
 test("this file drives the real Electron", () => {
   // (esbuild.mjs's ELECTRON_TESTS keep electron and playwright-core out of its bundle; every other test gets the stub)

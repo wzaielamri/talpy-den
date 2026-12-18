@@ -1,7 +1,9 @@
-# Only dist/, media/, the vendored backend, README, CHANGELOG and LICENSE go into the .vsix (README images load from
-# GitHub; Talpy, the pet, is bundled into dist/webview.js)
+# Only dist/, media/, the vendored backend, README, CHANGELOG, LICENSE and THIRD-PARTY-NOTICES.txt (the bundled
+# packages' licences, which the build writes) go into the .vsix (README images load from GitHub; Talpy, the pet, is
+# bundled into dist/webview.js)
 **
 !dist/extension.js
+!dist/extension-agents.js
 !dist/webview.js
 !dist/chat.js
 !dist/doc.js
@@ -14,4 +16,5 @@
 !README.md
 !CHANGELOG.md
 !LICENSE
+!THIRD-PARTY-NOTICES.txt
 !package.json

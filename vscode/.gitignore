@@ -36,3 +36,6 @@ CLAUDE.local.md
 
 # Dev harness bundles
 dev/out/
+
+# The third-party notices the extension's build writes (esbuild.mjs), which the .vsix ships
+/THIRD-PARTY-NOTICES.txt

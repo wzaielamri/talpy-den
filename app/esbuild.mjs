@@ -1,6 +1,8 @@
 // Builds the app (Electron). With no flag:
 // - dist/main.js, the main process (Node, CommonJS, electron external), and dist/preload.js, the pages' preload (one
-//   CommonJS file, electron external: a sandboxed preload can require nothing else);
+//   CommonJS file, electron external: a sandboxed preload can require nothing else); the other coding agents' code
+//   beside main.js and the core's (main-agents.js, talpy-den-core-agents.js), each loaded when an agent is first used
+//   (core/build/agentsSplit.mjs);
 // - dist/core/: Talpy Den's core as a process (talpy-den-core.js, core/src/service/main.ts), the Python backend in
 //   code/ (package/contents/code/*.py, never a __pycache__), Talpy's poses for the desktop notifications in pets/
 //   (package/contents/pets/notify-*.svg) and statusline-snippet.sh beside it (main.ts reads it at
@@ -23,10 +25,11 @@
 //   format, from LICENSE); and build/metainfo/, the AppStream file GNOME Software and Discover read
 //   (/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml), build/metainfo.xml with CHANGELOG.md's latest
 //   releases (each one's Highlights as its notes) and the screenshots of this version's tag (main before it's released);
-// - dist/licenses/: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt, each package bundled into the app's files (its
-//   main process, preload and core, and VS Code's page bundles: an esbuild pass over their entries as
-//   vscode/esbuild.mjs builds them, for its metafile) with its version, licence and licence text from its node_modules
-//   folder; a package with no licence file there stops the build (electron-builder.yml: resources/licenses).
+// - dist/licenses/: Talpy Den's LICENSE, and THIRD-PARTY-NOTICES.txt (tools/notices.mjs), each package bundled into
+//   the app's files (its main process, preload and core, and VS Code's page bundles: an esbuild pass over their entries
+//   as vscode/esbuild.mjs builds them, for its metafile) with its version, licence and licence text (and NOTICE) from
+//   its node_modules folder, and the ACP agent registry's snapshot; a package with no licence file there stops the
+//   build (electron-builder.yml: resources/licenses).
 // --production (npm run rpm) also minifies the app's bundles (the pages' are VS Code's production ones either way).
 // All three bundles are of one build (core/src/protocol/version.ts's BUILD, which the hello compares): buildId("..")
 // (core/build/buildId.mjs), so the app and its core always match.
@@ -46,7 +49,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSplit } from "../core/build/agentsSplit.mjs";
 import { buildCommit, buildId } from "../core/build/buildId.mjs";
+import { writeNotices } from "../tools/notices.mjs";
 
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
@@ -192,48 +197,36 @@ if (themes) {
   process.exit(written.status ?? 1);
 }
 
-// The packages a bundle's metafile names (a node_modules folder in an input's path): their folders
-function packagesOf(metafile, cwd) {
-  const found = new Set();
-  for (const input of Object.keys(metafile.inputs)) {
-    const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input.replace(/\\/g, "/"));
-    if (m) found.add(resolve(cwd, m[1]));
-  }
-  return found;
-}
-
-// dist/licenses (see above): metafiles, the app's own bundles' (their cwd: app/)
+// dist/licenses (see above, and tools/notices.mjs, which the extension's build shares): metafiles, the app's own
+// bundles' (their cwd: app/)
 async function licenses(metafiles) {
-  const folders = new Set(metafiles.flatMap((m) => [...packagesOf(m, process.cwd())]));
   // (VS Code's pages, as vscode/esbuild.mjs bundles them: webview.js, chat.js, their styles)
   const pages = await esbuild.build({
     absWorkingDir: resolve("..", "vscode"), bundle: true, write: false, metafile: true, logLevel: "warning", outdir: "out",
     entryPoints: { webview: "webview/main.tsx", chat: "webview/chat.tsx", "webview-style": "webview/styles.css" },
     loader: { ".svg": "dataurl" }, platform: "browser", format: "iife", target: "chrome114", jsx: "automatic", jsxImportSource: "preact",
   });
-  for (const f of packagesOf(pages.metafile, resolve("..", "vscode"))) folders.add(f);
-  const notices = [...folders].map((folder) => {
-    const pkg = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
-    const file = readdirSync(folder).find((f) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(f));
-    if (!file) throw new Error(`${folder}: no licence file to ship with it`);
-    const license = typeof pkg.license === "string" ? pkg.license : pkg.license?.type ?? "see its licence";
-    return { name: pkg.name, text: `${pkg.name} ${pkg.version} (${license})\n${"-".repeat(72)}\n${readFileSync(join(folder, file), "utf8").trim()}\n` };
-  }).sort((a, b) => a.name.localeCompare(b.name));
   rmSync(join("dist", "licenses"), { recursive: true, force: true });
   mkdirSync(join("dist", "licenses"), { recursive: true });
   copyFileSync(join("..", "LICENSE"), join("dist", "licenses", "LICENSE"));
-  writeFileSync(join("dist", "licenses", "THIRD-PARTY-NOTICES.txt"),
-    "Talpy Den bundles these packages into its files, each with its version, its licence and its licence's text as the\n" +
-    "package ships it. Electron's and Chromium's licences are LICENSE.electron.txt and LICENSES.chromium.html, beside the app.\n\n" +
-    notices.map((n) => n.text).join(`\n${"=".repeat(72)}\n\n`));
+  writeNotices(join("dist", "licenses", "THIRD-PARTY-NOTICES.txt"), [
+    ...metafiles.map((metafile) => ({ metafile, cwd: process.cwd() })),
+    { metafile: pages.metafile, cwd: resolve("..", "vscode") },
+  ], NOTICES_INTRO);
 }
 
+const NOTICES_INTRO = `
+Talpy Den bundles these packages into its files, each with its version, its licence and its licence's text as the
+package ships it (then its NOTICE file's, where it has one), and a snapshot of the ACP agent registry, last.
+Electron's and Chromium's licences are LICENSE.electron.txt and LICENSES.chromium.html, beside the app.`;
+
 if (!tests) {
-  const bundles = await Promise.all([
-    esbuild.build({ ...node, metafile: true, entryPoints: { main: "src/main/main.ts" }, outdir: "dist", external: ["electron"] }),
+  const [main, preload, core] = await Promise.all([
+    buildSplit(esbuild, { ...node, external: ["electron"] }, { entry: "src/main/main.ts", outdir: "dist", name: "main" }),
     esbuild.build({ ...node, metafile: true, entryPoints: { preload: "src/preload/preload.ts" }, outdir: "dist", platform: "browser", target: "chrome140", external: ["electron"] }),
-    esbuild.build({ ...node, metafile: true, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "dist/core" }),
+    buildSplit(esbuild, node, { entry: "../core/src/service/main.ts", outdir: "dist/core", name: "talpy-den-core" }),
   ]);
+  const bundles = [main.main, main.agents, preload.metafile, core.main, core.agents];
   backend("dist/core");
   copyFileSync(join("..", "statusline-snippet.sh"), join("dist", "core", "statusline-snippet.sh"));
   // VS Code's pages, built as its package builds them, in a folder of the app's
@@ -243,7 +236,7 @@ if (!tests) {
   if (vscode.status !== 0) process.exit(vscode.status ?? 1);
   // (the notices after the pages' build: it copies the widget's files into vscode/vendor, which the pages import and a
   // fresh clone doesn't have yet)
-  await licenses(bundles.map((b) => b.metafile));
+  await licenses(bundles);
   rmSync("dist/ui", { recursive: true, force: true });
   mkdirSync("dist/ui", { recursive: true });
   for (const name of ["webview.js", "chat.js", "webview-style.css"]) copyFileSync(join(built, name), join("dist", "ui", name));
@@ -263,7 +256,7 @@ if (tests) {
   await Promise.all([
     esbuild.build({ ...node, entryPoints: files.filter((f) => !ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
     esbuild.build({ ...node, entryPoints: files.filter((f) => ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
-    esbuild.build({ ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") }, entryPoints: { "talpy-den-core": "../core/src/service/main.ts" }, outdir: "out/test/other-core" }),
+    buildSplit(esbuild, { ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") } }, { entry: "../core/src/service/main.ts", outdir: "out/test/other-core", name: "talpy-den-core" }),
     esbuild.build({ ...node, entryPoints: { "fake-acp-agent": "../core/test/support/fakeAcpAgent.ts" }, outdir: "out/test" }),
   ]);
 }

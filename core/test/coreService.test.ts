@@ -80,7 +80,9 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs
   ].join("\n") + "\n");
   const journal: string[] = [];
   const locked = new Emitter<boolean>();
-  const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event }, idleGraceMs, notices, start });
+  const played: [string, number][] = []; // (the sounds of the core's own notifications)
+  const core = new CoreService({ codeDir: code, build: BUILD, log: (m) => void journal.push(m), lock: { locked: false, onDidChange: locked.event }, idleGraceMs, notices, start,
+                                 sound: (sound, volume) => void played.push([sound, volume]) });
   const socket = path.join(run, "talpy-den", "core.sock");
   const server = net.createServer((s) => core.accept(s));
   server.listen(socket);
@@ -97,7 +99,7 @@ async function coreOf(t: TestContext, chat: Record<string, unknown>, idleGraceMs
   });
   const sends = () => (fs.existsSync(path.join(dir, "pane.log")) ? fs.readFileSync(path.join(dir, "pane.log"), "utf8").split("\n").filter(Boolean) : [])
     .map((l) => JSON.parse(l) as [string[], Record<string, string>]).filter(([argv]) => argv.includes("--send"));
-  return { dir, core, server, socket, journal, row, sends, flag: (name: string) => fs.writeFileSync(path.join(dir, name), "") };
+  return { dir, core, server, socket, journal, row, sends, played, flag: (name: string) => fs.writeFileSync(path.join(dir, name), "") };
 }
 
 // The pane.py stubs of code still running (by pid: the core's own children, this process's)
@@ -327,7 +329,8 @@ test("the agents' host: the model servers of every window sharing the core, name
 // notifier would, with the last window's settings: a chat that waits as the window leaves, taken over a moment later
 // (told again here, once, its buttons answering: the window's toast is gone with it; a window back within the moment,
 // VS Code's reloading, and nothing is shown); a permission ask after, with the agent's choices; each answered from its
-// notification and withdrawn once answered; the turn's end. A window coming ends it
+// notification and withdrawn once answered; the turn's end. Its sounds and Talpy's poses, the window's (none for the
+// one taken over: the window played it). A window coming ends it
 test("no window: the core tells of its agents' chats on the desktop, a permission answered there", { timeout: 60000 }, async (t) => {
   const shown: { n: Notice; answer: (a: NoticeShown) => void }[] = [];
   const closed: string[] = [];
@@ -339,10 +342,14 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
     dispose: () => void ended++,
   };
   const c = await coreOf(t, { pid: null, kind: "interactive", tmux: false, state: "idle" }, 50, () => notices);
-  const w = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  const settings = { notifyDoneMinSeconds: 0, soundWaiting: "waiting.oga", soundDone: "done.oga", soundVolume: 40 };
+  const w = await windowOn(c.socket, settings);
   const agents = c.core.agentsOf()!;
   const scenario = path.join(c.dir, "agent.json");
   const record = path.join(c.dir, "agent.jsonl");
+  const pets = path.join(c.dir, "pets"); // (beside the core's code, as its build puts them)
+  fs.mkdirSync(pets);
+  for (const pose of ["oncall", "trophy"]) fs.writeFileSync(path.join(pets, `notify-${pose}.svg`), "<svg/>");
   const options = [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Deny", kind: "reject_once" },
                    { optionId: "always", name: "Always allow", kind: "allow_always" }];
   fs.writeFileSync(scenario, JSON.stringify({ record, turns: [[{ ask: { toolCallId: "t1", options } }, { ask: { toolCallId: "t2", options } }, { say: "Done." }]] }));
@@ -360,7 +367,7 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   assert.ok(await until(() => agents.chat(r.key)?.asks.length === 1), "it asks");
   w.close();
   assert.ok(await until(() => c.journal.some((l) => / left: 0 open$/.test(l))), c.journal.join("\n"));
-  const reloaded = await windowOn(c.socket, { notifyDoneMinSeconds: 0 });
+  const reloaded = await windowOn(c.socket, settings);
   await sleep(TAKEOVER_MS + 500);
   assert.deepEqual([shown.length, ended], [0, 1], "a window back within the moment: nothing shown");
   reloaded.close();
@@ -380,6 +387,8 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   assert.ok(await until(() => c.core.agentHost === undefined), "the host ended once it was done");
   assert.deepEqual(shown.map((s) => s.n.summary), ["PROMPT-WORDS asks for a permission", "PROMPT-WORDS asks for a permission", "PROMPT-WORDS finished"],
                    "the window's words (the chat named by its prompt)");
+  assert.deepEqual(shown.map((s) => path.basename(s.n.icon ?? "")), ["notify-oncall.svg", "notify-oncall.svg", "notify-trophy.svg"], "Talpy's poses");
+  assert.deepEqual(c.played, [["waiting.oga", 40], ["done.oga", 40]], "the window's sounds, at its volume; none for the one taken over");
   assert.ok(!c.journal.join("\n").includes("PROMPT-WORDS"), "nothing said in the chat in the journal");
   await windowOn(c.socket);
   assert.ok(await until(() => ended === 2), "a window came: the core no longer tells");

@@ -328,6 +328,7 @@ class InstallTests(unittest.TestCase):
                           '  if [ -n "$STUB_BUILD_FAILS" ]; then exit 1; fi\n'
                           '  if [ -n "$STUB_BUILD_NOOP" ]; then exit 0; fi\n'
                           '  mkdir -p "$TALPY_DEN_CORE_DIST/code" && echo "// built $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/talpy-den-core.js"\n'
+                          '  if [ -z "$STUB_NO_AGENTS" ]; then echo "// agents $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/talpy-den-core-agents.js"; fi\n'
                           '  if [ -z "$STUB_NO_PETS" ]; then mkdir -p "$TALPY_DEN_CORE_DIST/pets" && echo "<svg/>" > "$TALPY_DEN_CORE_DIST/pets/notify-oncall.svg"; fi\n'
                           '  echo "# $STUB_BUILD" > "$TALPY_DEN_CORE_DIST/code/pane.py";; esac\n')
         return {"STUB_NODE_MAJOR": major, "STUB_BUILD": "one", "TALPY_DEN_CORE_DIST": str(self.dist),
@@ -343,6 +344,8 @@ class InstallTests(unittest.TestCase):
         out = self.install("--core", env=env)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        # (the other coding agents' code beside it, which it loads when a window first uses an agent)
+        self.assertEqual((self.core / "talpy-den-core-agents.js").read_text(), "// agents one\n")
         self.assertEqual((self.core / "code/pane.py").read_text(), "# one\n")
         # (Talpy's poses for the app's desktop notifications, beside code/ where the core finds them)
         self.assertEqual((self.core / "pets/notify-oncall.svg").read_text(), "<svg/>\n")
@@ -410,6 +413,7 @@ class InstallTests(unittest.TestCase):
         out = self.install(env={**env, "STUB_BUILD": "two", "STUB_NO_PETS": "1"})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built two\n")
+        self.assertEqual((self.core / "talpy-den-core-agents.js").read_text(), "// agents two\n")
         self.assertEqual((self.core / "code/pane.py").read_text(), "# two\n")
         self.assertFalse((self.core / "pets").exists())
         self.assertEqual(self.calls("systemctl --user"),
@@ -681,12 +685,21 @@ class InstallTests(unittest.TestCase):
         self.install("--core", env=env)
         (self.dist / "code").mkdir(parents=True, exist_ok=True)  # (what an earlier build left)
         (self.dist / "talpy-den-core.js").write_text("// stale\n")
+        (self.dist / "talpy-den-core-agents.js").write_text("// stale\n")
         out = self.install("--core", env={**env, "STUB_BUILD_NOOP": "1"})
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("core was not installed or upgraded: the build (it made no bundle) failed.", out.stderr)
         self.assertIn("The installed core stays as it was.", out.stderr)
         self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertEqual((self.core / "talpy-den-core-agents.js").read_text(), "// agents one\n")
         self.assertNotIn("try-restart", self.log.read_text())
+        # (a build that made the core but not its agents' file: not installed either, the stale one isn't taken)
+        (self.dist / "talpy-den-core-agents.js").write_text("// stale\n")
+        out = self.install("--core", env={**env, "STUB_BUILD": "two", "STUB_NO_AGENTS": "1"})
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("core was not installed or upgraded: the build (it made no bundle) failed.", out.stderr)
+        self.assertEqual((self.core / "talpy-den-core.js").read_text(), "// built one\n")
+        self.assertEqual((self.core / "talpy-den-core-agents.js").read_text(), "// agents one\n")
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "needs systemd-analyze")
     def test_the_units_pass_systemd_analyze_verify(self):

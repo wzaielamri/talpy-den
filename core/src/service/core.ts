@@ -30,9 +30,12 @@
 
 import { randomUUID } from "node:crypto";
 import type * as net from "node:net";
+import * as path from "node:path";
 import { type AcpHost, agentHostOf } from "../agents/agentHost";
+import { Backend, helperEnv } from "../agents/claudeCode/backend";
 import { WorkerPool } from "../agents/claudeCode/worker";
 import { type Disposable, Emitter } from "../events";
+import { gnomeSoundTheme } from "../platform/linux/desktop";
 import { allEnded } from "../platform/linux/leftAtExit";
 import { type LockState, LockWatch } from "../platform/linux/lock";
 import type { Notices } from "../platform/linux/notifications";
@@ -68,6 +71,7 @@ export interface CoreOptions {
   helloTimeoutMs?: number;
   idleGraceMs?: number; // (IDLE_GRACE_MS)
   notices?: () => Notices; // the desktop's notifications, for the agents' chats with no window (none: DesktopNotifications)
+  sound?: (sound: string, volume: number) => void; // their sounds (none: played as a window's backend plays them)
   start?: typeof startSession; // a window's session's start (none: startSession; the tests')
 }
 
@@ -112,7 +116,7 @@ export class CoreService implements Disposable {
   private agentsKept?: Disposable; // (no window, an agent at work: its host ends once none is)
   private agentNotices?: AgentNotices; // (no window: the agents' chats told on the desktop by the core)
   private agentsWatch?: Disposable; // (no window, none at work: the change that puts an agent at work starts agentNotices)
-  private noticeSettings?: AgentNoticeSettings; // (the last window's that closed)
+  private noticeSettings?: NoticeSettings; // (the last window's that closed)
   private readonly hosts = new Map<Connection, RemoteHost>(); // (the windows', the newest last: the agents' Python and links)
   private idleTimer?: ReturnType<typeof setTimeout>; // (no window: the pool, the lock watch and the agents' host end when it fires)
   private accepted = 0;
@@ -295,10 +299,16 @@ export class CoreService implements Disposable {
     }
     this.agentsWatch?.dispose();
     this.agentsWatch = undefined;
-    const { AgentNotices: Told } = require("./agentNotices") as typeof import("./agentNotices");
-    const { DesktopNotifications } = require("../platform/linux/notifications") as typeof import("../platform/linux/notifications");
-    const notices = this.options.notices?.() ?? new DesktopNotifications(process.env, this.options.log);
-    this.agentNotices = new Told(agents, notices, this.noticeSettings ?? { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 });
+    const { AgentNotices: Told, desktopNotices, TAKEOVER_MS } = require("./agentNotices") as typeof import("./agentNotices");
+    const notices = this.options.notices?.() ?? desktopNotices(this.options.log);
+    const settings = this.noticeSettings ?? { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30, python: "python3" };
+    const { codeDir } = this.options;
+    // (with that window's Python, in the core's environment, as agentHost.ts runs the backend's helpers)
+    const play = this.options.sound ?? ((sound: string, volume: number) => {
+      const env = helperEnv(process.env);
+      void gnomeSoundTheme(env).then((theme) => new Backend(codeDir, () => settings.python, env).sound(sound, volume, theme));
+    });
+    this.agentNotices = new Told(agents, notices, settings, Date.now, TAKEOVER_MS, { play, pets: path.join(codeDir, "..", "pets") });
   }
 
   // What the windows of a kind of client keep, shared by them (made with the first of them)
@@ -385,8 +395,14 @@ export class CoreService implements Disposable {
   }
 }
 
-// The notification settings of a window (its host's): the last one's that closed are the core's with no window
-function noticeSettingsOf(host: RemoteHost): AgentNoticeSettings {
+// The notification settings of a window (its host's): the last one's that closed are the core's with no window, with
+// the Python its sounds play through
+type NoticeSettings = AgentNoticeSettings & { python: string };
+function noticeSettingsOf(host: RemoteHost): NoticeSettings {
   const settings = settingsOf(host);
-  return { notifyWaiting: settings.notifyWaiting(), notifyDone: settings.notifyDone(), notifyDoneMinSeconds: settings.notifyDoneMinSeconds() };
+  const sounds = settings.notifySound()
+    ? { waiting: settings.soundWaiting(), done: settings.soundDone(), failed: settings.soundFailed(), volume: settings.soundVolume() }
+    : null;
+  return { notifyWaiting: settings.notifyWaiting(), notifyDone: settings.notifyDone(), notifyDoneMinSeconds: settings.notifyDoneMinSeconds(),
+           sounds, showPet: settings.showPet(), python: settings.python() };
 }

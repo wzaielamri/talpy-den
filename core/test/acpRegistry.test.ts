@@ -45,9 +45,15 @@ test("the snapshot can't be changed through what it hands out", () => {
   assert.ok(Object.isFrozen(registryAgents()[0]));
 });
 
-test("the legacy alias is gone; icons are data URLs or null", () => {
+// (an icon is its maker's logo: shipped only for the agents the tool names, whose makers' terms allow it; none yet)
+test("the legacy alias is gone; icons are data URLs, only the ones whose terms allow shipping them, else null", () => {
   assert.equal(registryAgent("opencode-v2"), undefined);
-  for (const a of registryAgents()) assert.ok(a.icon === null || /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(a.icon), a.id);
+  const src = readFileSync(join(__dirname, "../../../tools/acp-registry.mjs"), "utf8");
+  const shipped = new Set<string>(JSON.parse(/const ICONS_SHIPPED = new Set\((\[[^\]]*\])\)/.exec(src)![1]));
+  for (const a of registryAgents()) {
+    assert.ok(a.icon === null || /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/.test(a.icon), a.id);
+    assert.ok(a.icon === null || shipped.has(a.id), `${a.id}: an icon whose terms aren't known`);
+  }
 });
 
 test("the tool's featured list is the core's", () => {

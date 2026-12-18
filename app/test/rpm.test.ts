@@ -18,6 +18,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
 import { engineStubs } from "../../core/test/support/engines";
+import { asarFiles } from "./support/asar";
 import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
@@ -101,6 +102,7 @@ function execStart(service: string): string[] {
 }
 
 const read = (file: string) => fs.readFileSync(file, "utf8");
+
 const sharedVersion = () => JSON.parse(read(path.join(ROOT, "package", "metadata.json"))).KPlugin.Version as string;
 
 test("the core's service runs the app's Electron as Node on the app's core", () => {
@@ -114,6 +116,9 @@ test("the core's service runs the app's Electron as Node on the app's core", () 
   assert.match(text, /^extraResources:\n {2}- from: dist\/core\n {4}to: core\n/m);
   assert.match(text, /^files:\n {2}- dist\/\*\*\n {2}- package\.json\n {2}- "!dist\/core\/\*\*"\n/m);
   assert.ok(fs.existsSync(path.join(APP, "dist", "core", "talpy-den-core.js")), "the build made dist/core/talpy-den-core.js");
+  // (and the other coding agents' code beside it and beside main.js, each loaded when an agent is first used: in
+  // resources/core, and in the asar with dist/**)
+  for (const file of [["core", "talpy-den-core-agents.js"], ["main-agents.js"]]) assert.ok(fs.existsSync(path.join(APP, "dist", ...file)), `the build made dist/${file.join("/")}`);
 });
 
 // Talpy's poses for the desktop notifications, where the core looks for them (notify.ts: codeDir/../pets): with the
@@ -250,6 +255,7 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
     "/opt/talpy-den/chrome-sandbox",
     "/opt/talpy-den/resources/app.asar",
     "/opt/talpy-den/resources/core/talpy-den-core.js",
+    "/opt/talpy-den/resources/core/talpy-den-core-agents.js",
     "/opt/talpy-den/resources/core/statusline-snippet.sh",
     "/opt/talpy-den/resources/core/pets/notify-oncall.svg",
     ...backend.map((f) => `/opt/talpy-den/resources/core/code/${f}`),
@@ -264,6 +270,9 @@ test("the rpm carries the app, the core and its units, and nothing of the widget
   ]) {
     assert.ok(files.includes(file), `the rpm has ${file}`);
   }
+  // the main process and its agents' code in the asar
+  const asar = asarFiles(path.join(payload(rpm), "opt/talpy-den/resources/app.asar"));
+  for (const file of ["/dist/main.js", "/dist/main-agents.js"]) assert.ok(asar.includes(file), `the asar has ${file}`);
   // its AppStream file is the app's build's
   assert.equal(fileOf("/usr/share/metainfo/org.wzaielamri.talpyden.app.metainfo.xml"), read(path.join(APP, "build", "metainfo", "org.wzaielamri.talpyden.app.metainfo.xml")));
   // its units are the app's build's, and ExecStart's paths are the rpm's own files
@@ -380,6 +389,18 @@ test("the build writes Talpy Den's licence and each bundled package's, for the r
   const preact = JSON.parse(read(path.join(ROOT, "vscode", "node_modules", "preact", "package.json")));
   assert.match(notices, new RegExp(`^preact ${preact.version.replace(/\./g, "\\.")} \\(MIT\\)$`, "m"));
   assert.ok(notices.includes(read(path.join(ROOT, "vscode", "node_modules", "preact", "LICENSE")).trim()), "Preact's licence text");
+  // the other coding agents' packages (in the core's and main's agents' files): the ACP SDK, zod and jsdiff, each with
+  // its licence's text; and the registry's snapshot they bundle, with where it's from and when
+  const core = (name: string) => path.join(ROOT, "core", "node_modules", name);
+  assert.match(notices, /^@agentclientprotocol\/sdk 2\.15\.0 \(Apache-2\.0\)$/m);
+  for (const [name, license] of [["zod", "MIT"], ["diff", "BSD-3-Clause"]]) {
+    const version = JSON.parse(read(path.join(core(name), "package.json"))).version as string;
+    assert.ok(notices.split("\n").includes(`${name} ${version} (${license})`), `${name} ${version} (${license})`);
+  }
+  for (const name of ["@agentclientprotocol/sdk", "zod", "diff"]) assert.ok(notices.includes(read(path.join(core(name), "LICENSE")).trim()), `${name}'s licence text`);
+  const registry = JSON.parse(read(path.join(ROOT, "core", "src", "agents", "acp", "registry.json"))) as { version: string; fetchedAt: string };
+  assert.ok(notices.split("\n").includes(`ACP agent registry ${registry.version}, snapshot of ${registry.fetchedAt} (Apache-2.0)`), "the registry's snapshot");
+  assert.ok(notices.includes("https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"), "where it's from");
 });
 
 test("the rpm carries the licences and its after-install marks the core for restart", { skip: RPM ? false : NO_RPM }, () => {

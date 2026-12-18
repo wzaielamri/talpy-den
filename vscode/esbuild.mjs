@@ -1,5 +1,6 @@
-// Builds the extension (Node, for VS Code's local extension host) and the
-// webview (browser). --production minifies and leaves out source maps;
+// Builds the extension (Node, for VS Code's local extension host: dist/extension.js, and the other coding agents'
+// code in dist/extension-agents.js, which it loads when the window first uses an agent: core/build/agentsSplit.mjs)
+// and the webview (browser). --production minifies and leaves out source maps;
 // --webview builds only the webview's bundles (the app's build takes them:
 // app/esbuild.mjs, into a folder of its own with --outdir <absolute path>, so
 // dist/ stays VS Code's); --tests bundles test/*.test.ts into out/test for `node --test`; --harness
@@ -10,17 +11,22 @@
 // this repository) that the extension ships or bundles: the Python backend,
 // Talpy (the pet), codeview.mjs, ansi.mjs (a command's colours), the icon table (icons.mjs), Talpy Chat's keys (keys.mjs), its search and folding (find.mjs), its New since … line (newsince.mjs) and the status-line snippet. They are changed
 // where they are, never in vendor/, which isn't committed. --vendor only
-// copies; --watch copies again when one of them changes.
+// copies; --watch copies again when one of them changes. The extension's build writes THIRD-PARTY-NOTICES.txt
+// beside package.json (the .vsix ships it); --notices FILE writes only that, to FILE; --sizes FILE only the sizes of
+// the files it would write, in bytes by path, as JSON (with --production, the .vsix's: test/budgets.test.ts).
 //
 // The extension and the tests are of this build (core/src/protocol/version.ts's BUILD, which the hello with
 // Talpy Den's core compares): buildId("..") (core/build/buildId.mjs), never "dev". The tests build also bundles
-// the core as a process (core/src/service/main.ts) as out/test/talpy-den-core.js, of the same build, with the
-// Python backend beside it in out/test/code (as core/esbuild.mjs does): coreClient.test.ts connects to it.
+// the core as a process (core/src/service/main.ts) as out/test/talpy-den-core.js (and its agents' code beside it), of
+// the same build, with the Python backend beside it in out/test/code (as core/esbuild.mjs does): coreClient.test.ts
+// connects to it.
 import * as esbuild from "esbuild";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFolder, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSplit } from "../core/build/agentsSplit.mjs";
 import { buildId } from "../core/build/buildId.mjs";
+import { writeNotices } from "../tools/notices.mjs";
 
 // Paths below hold from any cwd
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
@@ -33,6 +39,20 @@ if (tests) rmSync("out/test", { recursive: true, force: true });
 const harness = process.argv.includes("--harness");
 const onlyVendor = process.argv.includes("--vendor");
 const onlyWebview = process.argv.includes("--webview");
+// (--notices FILE: only THIRD-PARTY-NOTICES.txt, written to FILE, an absolute path)
+const noticesAt = process.argv.indexOf("--notices");
+const noticesTo = noticesAt >= 0 ? process.argv[noticesAt + 1] : undefined;
+if (noticesAt >= 0 && !path.isAbsolute(noticesTo ?? "")) {
+  console.error("vscode/esbuild.mjs: --notices takes an absolute path");
+  process.exit(1);
+}
+// (--sizes FILE: the same, the files' sizes)
+const sizesAt = process.argv.indexOf("--sizes");
+const sizesTo = sizesAt >= 0 ? process.argv[sizesAt + 1] : undefined;
+if (sizesAt >= 0 && !path.isAbsolute(sizesTo ?? "")) {
+  console.error("vscode/esbuild.mjs: --sizes takes an absolute path");
+  process.exit(1);
+}
 const outdirAt = process.argv.indexOf("--outdir");
 const webviewOut = onlyWebview && outdirAt >= 0 ? process.argv[outdirAt + 1] : "dist";
 // (--harness --outdir DIR: the dev pages' bundles there, not in dev/out: a test bundling them for itself, beside another
@@ -135,8 +155,7 @@ const builds = onlyWebview
       ...common,
       sourcemap: false,
       define: buildDefine,
-      entryPoints: { "talpy-den-core": "../core/src/service/main.ts" },
-      outdir: "out/test",
+      split: { entry: "../core/src/service/main.ts", outdir: "out/test", name: "talpy-den-core" },
       platform: "node",
       format: "cjs",
       target: "node18",
@@ -144,8 +163,9 @@ const builds = onlyWebview
   : [
       {
         ...common,
-        entryPoints: ["src/extension.ts"],
-        outfile: "dist/extension.js",
+        // (the other coding agents' code in dist/extension-agents.js, loaded when the window first uses an agent:
+        // core/build/agentsSplit.mjs; one file under --watch)
+        split: { entry: "src/extension.ts", outdir: "dist", name: "extension" },
         define: buildDefine,
         platform: "node",
         format: "cjs",
@@ -154,6 +174,13 @@ const builds = onlyWebview
       },
       webview,
     ];
+
+// An esbuild build, or a split one (split: buildSplit's entry, outdir and name)
+function build({ split, ...options }) {
+  return split ? buildSplit(esbuild, options, split) : esbuild.build(options);
+}
+// (watched: one file, as esbuild watches one build)
+const watched = ({ split, ...options }) => (split ? { ...options, entryPoints: { [split.name]: split.entry }, outdir: split.outdir } : options);
 
 // A watched build whose BUILD is the id of what it's built from now: a rebuild after which the id changed (the core's
 // sources, the backend or the shared .mjs changed) starts again with the new one, so a window F5 starts connects
@@ -194,14 +221,34 @@ function coreCode() {
   }
 }
 
+// THIRD-PARTY-NOTICES.txt (tools/notices.mjs, which the app's build shares), in the .vsix beside package.json: each
+// package the extension's files bundle (its own and the pages': results, their builds' metafiles) with its licence,
+// and the ACP agent registry's snapshot
+const NOTICES_INTRO = `
+Talpy Den bundles these packages into its files, each with its version, its licence and its licence's text as the
+package ships it (then its NOTICE file's, where it has one), and a snapshot of the ACP agent registry, last.`;
+function notices(results, file) {
+  writeNotices(file, results.flatMap((r) => (r.main ? [r.main, r.agents] : [r.metafile])).map((metafile) => ({ metafile, cwd: process.cwd() })), NOTICES_INTRO);
+}
+
 vendor();
 if (onlyVendor) {
   // copied, nothing to build
+} else if (noticesTo || sizesTo) {
+  // (the notices or the sizes alone, written to an absolute path: the extension and the pages built only for their
+  // metafiles)
+  const results = await Promise.all(builds.map((options) => build({ ...options, write: false, metafile: true, logLevel: "warning" })));
+  if (noticesTo) notices(results, noticesTo);
+  if (sizesTo) {
+    const outputs = results.flatMap((r) => (r.main ? [r.main, r.agents] : [r.metafile])).flatMap((m) => Object.entries(m.outputs));
+    writeFileSync(sizesTo, JSON.stringify(Object.fromEntries(outputs.map(([file, o]) => [file, o.bytes]))) + "\n");
+  }
 } else if (watch) {
   let again;
   for (const [from] of VENDOR) watchFolder(from, () => { clearTimeout(again); again = setTimeout(vendor, 100); });
-  for (const options of builds) await (options.define ? watchWithBuildId(options) : (await esbuild.context(options)).watch());
+  for (const options of builds.map(watched)) await (options.define ? watchWithBuildId(options) : (await esbuild.context(options)).watch());
 } else {
-  await Promise.all(builds.map((options) => esbuild.build(options)));
+  const results = await Promise.all(builds.map((options) => build({ ...options, metafile: true })));
   if (tests) coreCode();
+  else if (!onlyWebview && !harness) notices(results, "THIRD-PARTY-NOTICES.txt");
 }

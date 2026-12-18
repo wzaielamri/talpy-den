@@ -110,8 +110,8 @@ interface NewChatOffer {
   talpy: boolean; talpyOff: { title: string; why: string } | null;
 }
 
-// New Chat… with another coding agent (agents/newChat.ts), loaded as first used: a require() esbuild bundles but runs
-// only when it's called, as the agents' other code (agents/agentHost.ts)
+// New Chat… with another coding agent (agents/newChat.ts), loaded as first used: a require() of the agents' own file,
+// read only when it's called, as the agents' other code is (agents/agentHost.ts)
 function agentsNewChat(): typeof import("./agents/newChat") {
   return require("./agents/newChat") as typeof import("./agents/newChat");
 }

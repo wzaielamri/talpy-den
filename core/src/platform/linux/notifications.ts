@@ -19,10 +19,12 @@
 //   (Plasma replaces one in its history there, with no popup: a chat's next notification would go unseen). One still on
 //   its way when a newer one of its key (or close) came is closed as soon as Notify gives its id. The signals of an id
 //   replaced or closed so are the older one's, ignored till a Notify gives that id again.
-// - close(key): the notification of key closed (CloseNotification), its answer null. As the app quits, or as these
-//   notifications end right after (dispose ends every gdbus call of theirs still on its way: the core's agentNotices.ts
-//   as a window comes) (atExit), through a gdbus of its own that neither ends (detached), so the close still reaches
-//   the server.
+// - close(key): the notification of key closed (CloseNotification), its answer null. As the app quits (atExit), or
+//   once these notifications ended, through a gdbus of its own that the process's end doesn't end (detached), so the
+//   close still reaches the server. Their end (dispose: the app quitting, the core's agentNotices.ts as a window comes)
+//   cuts off no Notify and no close on its way: a close goes to its end (an expired one closed as its key's next came
+//   too), and a Notify that gives its id after the end has that notification closed if it was closed meanwhile (a
+//   waiting one, as agentNotices.ts ends: its buttons would answer nothing).
 // - KDE's reply field (Notice.reply): where the server says it has inline-reply (GetCapabilities, asked once it's
 //   first wanted, and again only after a call that failed), the notification has an inline-reply action ("Reply") with
 //   the field's placeholder and its button's text and icon as hints, in place of the action it stands in for (instead);
@@ -293,6 +295,11 @@ export class DesktopNotifications implements Notices {
     } finally {
       this.calling--;
     }
+    if (this.disposed) {
+      // (shown as they ended: closed now its id came, if it was closed meanwhile)
+      if (shown !== null && shown !== "unshown" && keyed.dropped) this.closeId(shown.id, true);
+      return null;
+    }
     if (shown === null || shown === "unshown") {
       if (n.key !== undefined && this.keyed.get(n.key) === keyed) this.keyed.delete(n.key);
       if (!this.calling) this.forgetEarly();
@@ -391,11 +398,10 @@ export class DesktopNotifications implements Notices {
     return 0;
   }
 
-  // CloseNotification for id, its signals the closed one's from now on
+  // CloseNotification for id, its signals the closed one's from now on; to its end, whatever ends meanwhile (see the top)
   private closeId(id: number, atExit = false): void {
     this.void(id);
-    if (this.disposed) return;
-    if (atExit) {
+    if (atExit || this.disposed) {
       try {
         const child = spawn(this.gdbus, [...METHOD("CloseNotification"), `uint32 ${id}`], { env: helperEnv(this.env), stdio: "ignore", detached: true });
         child.on("error", () => undefined); // (no gdbus: nothing was shown through it)
@@ -405,10 +411,7 @@ export class DesktopNotifications implements Notices {
       }
       return;
     }
-    const abort = new AbortController();
-    this.aborts.add(abort);
-    void runProcess(this.gdbus, [...METHOD("CloseNotification"), `uint32 ${id}`], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal })
-      .then(() => this.aborts.delete(abort));
+    void runProcess(this.gdbus, [...METHOD("CloseNotification"), `uint32 ${id}`], { env: this.env, timeoutMs: CALL_MS });
   }
 
   // (the newest EARLY_MAX kept)
@@ -436,8 +439,8 @@ export class DesktopNotifications implements Notices {
   }
 
   // Notify called once the answers are followed: the notification's id and the way it was shown, "unshown", or null
-  // (disposed meanwhile). With a reply field the server has: through the app's own connection; else gdbus, once the
-  // monitor follows the answers
+  // (disposed before Notify was called, or as it failed). With a reply field the server has: through the app's own
+  // connection; else gdbus, once the monitor follows the answers. A Notify on its way isn't ended by dispose (see the top)
   private async notify(n: Notice, replaces: number): Promise<{ id: number; via: Via } | "unshown" | null> {
     const channel = n.reply && (await this.inlineReply()) ? await this.replyBus() : null;
     if (this.disposed) return null;
@@ -452,17 +455,14 @@ export class DesktopNotifications implements Notices {
     const call = notifyCall(n, icon, replaces, !!channel);
     if (channel) {
       const id = await channel.notify(call);
-      if (this.disposed) return null;
+      if (this.disposed) return id === null ? null : { id, via: "bus" };
       return id === null ? this.unshown("no notification server answered") : { id, via: "bus" };
     }
-    const abort = new AbortController();
-    this.aborts.add(abort);
-    const r = await runProcess(this.gdbus, [...METHOD("Notify"), ...gdbusArgs(call)], { env: this.env, timeoutMs: CALL_MS, signal: abort.signal });
-    this.aborts.delete(abort);
-    if (this.disposed) return null;
+    const r = await runProcess(this.gdbus, [...METHOD("Notify"), ...gdbusArgs(call)], { env: this.env, timeoutMs: CALL_MS });
+    const answer = r.code === 0 && !r.spawnError ? ID.exec(r.stdout.trim()) : null;
+    if (this.disposed) return answer ? { id: Number(answer[1]), via: "gdbus" } : null;
     if (r.spawnError) return this.unshown(r.spawnError.code === "ENOENT" ? "no gdbus" : "gdbus didn't start");
-    const answer = ID.exec(r.stdout.trim());
-    if (r.code !== 0 || !answer) return this.unshown(r.timedOut ? "the notification server didn't answer" : "no notification server answered");
+    if (!answer) return this.unshown(r.timedOut ? "the notification server didn't answer" : "no notification server answered");
     return { id: Number(answer[1]), via: "gdbus" };
   }
 

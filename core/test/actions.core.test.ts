@@ -1003,7 +1003,7 @@ test("New chat's agents: Claude first, then each offered on the machines where i
     "as it opens: this computer's answer, no host's waited for, nothing listed where it can't start");
   assert.deepEqual(rows(last!), [["claude-code", "", true, ""], ["acp:gemini", "", true, ""], ["acp:goose", "lab", true, ""]],
     "lab's once it answered, after those listed before; box didn't answer: nothing there");
-  assert.deepEqual([last!.agents[0].icon, last!.agents[0].account, last!.agents[1].icon?.startsWith("data:image/svg+xml;base64,")], [null, undefined, true]);
+  assert.deepEqual([last!.agents[0].icon, last!.agents[0].account, last!.agents[1].icon], [null, undefined, null], "(no agent's logo is shipped)");
   assert.deepEqual(last!.agents.map((a) => a.signIn), [false, false, false]);
   assert.equal(last!.agent, undefined, "it opens on Claude");
   // an agent's machine, as the account list offers it: its folders (Claude's there), Talpy Chat alone, now alone; why

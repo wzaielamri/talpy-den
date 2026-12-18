@@ -27,7 +27,10 @@
   too, or outside the folders agents are installed in, is asked about once before it starts. While machines are still
   checked, the Agent step says which.
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
-  notification) or finishes.
+  notification) or finishes, with your notification sounds and Talpy's poses.
+- A failed agent turn says the agent's error in its notification and on its chat's row, not its last reply.
+- The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
+  licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - Agents run on SSH hosts and in containers too.
 - Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts. Their keys
   come from your desktop keyring. A server's chat runs OpenCode with a project's own config and plugins turned off;

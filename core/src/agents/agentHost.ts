@@ -1,7 +1,8 @@
 // The coding agents' host (acp/host.ts) as a core makes it: the core service's, shared by its windows, or a VS Code
 // window's own. A core makes it when a window first uses an agent, and only then loads it, with what it alone
-// brings (the ACP SDK, zod, diff, the agents' registry): a require() esbuild bundles but runs only when it's called,
-// so a core whose windows use only Claude Code never loads them (and starts as fast as before they were there).
+// brings (the ACP SDK, zod, diff, the agents' registry): a require() that the build turns into a file of its own
+// (core/build/agentsSplit.mjs: <bundle>-agents.js beside the bundle), read only when it's called, so a core whose
+// windows use only Claude Code never reads it (and starts nearly as fast as before they were there).
 
 import { dirname } from "node:path";
 import type { AcpHost } from "./acp/host";
