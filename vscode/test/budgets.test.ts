@@ -1,8 +1,9 @@
 // The .vsix's bundles, each within its budget: its size as esbuild.mjs --production --sizes says it (the files it would
 // write, nothing written), measured when the other coding agents came, plus 10 %; dist/extension.js, which every window
 // loads with Claude Code alone, plus 3 %. The agents' code is a file of its own (dist/extension-agents.js, loaded when
-// a window first uses an agent: core/build/agentsSplit.mjs, whose build stops at any of it in dist/extension.js). For comparison, 1.32.0's .vsix was 1,241,089 bytes, its dist/extension.js 483,340
-// and its pages' dist/webview.js 793,213 and dist/chat.js 344,198. A file with no budget here fails too: give it one.
+// a window first uses an agent: core/build/agentsSplit.mjs, whose build stops at any of it in dist/extension.js). For
+// comparison, 1.32.0's .vsix was 1,241,089 bytes, its dist/extension.js 483,340 and its pages' dist/webview.js 793,213
+// and dist/chat.js 344,198. A file with no budget here fails too: give it one.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

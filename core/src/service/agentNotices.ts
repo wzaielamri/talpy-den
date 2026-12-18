@@ -13,11 +13,12 @@
 // while that holds, as the window's notifier has them (holds.ts; a snooze that ends tells it then). A form's questions
 // and a link to open need a window: told with no buttons. Its sounds and pictures are the window's too (Notify sound:
 // each change's most urgent sound, as the window's tracker has it, played once: none for a snooze's end, nor for one
-// taken over, whose window played it; one that began to wait within the moment, as it's shown; Show pet: Talpy in its kind's pose, notify.ts poseOf), through desktop (the
-// core's: each sound played as a window's backend plays it, the pictures beside the core's code; none: neither). A
-// window coming ends it (its notifier tells from then on): what it showed stays on the desktop, but a waiting one's
-// buttons would answer nothing then, so those are closed. Every close here goes through a gdbus of its own: the
-// notifications' end (a window coming, maybe while a close is on its way) would cut a close of theirs off.
+// taken over, whose window played it; one that began to wait within the moment, as it's shown; Show pet: Talpy in its
+// kind's pose, notify.ts poseOf), through desktop (the core's: each sound played as a window's backend plays it, the
+// pictures beside the core's code; none: neither). A window coming ends it (its notifier tells from then on): what it
+// showed stays on the desktop, but a waiting one's buttons would answer nothing then, so those are closed. Every close
+// here goes through a gdbus of its own: the notifications' end (a window coming, maybe while a close is on its way)
+// would cut a close of theirs off.
 // Loaded only once the agents' host is there (core.ts requires it then), and so are the desktop's notifications
 // (desktopNotices).
 
