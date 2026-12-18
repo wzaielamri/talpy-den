@@ -248,24 +248,42 @@ test("agents on a host: remote.py --agent-which, kept as here", async () => {
   assert.equal(failing.calls.length, 2);
 });
 
-// A host where agents a connection left may run (left.ts): searched again each time, the search asking their watchers
-// there to end them; kept again once none is left
-test("agents on a host where a connection left agents: searched again each time, with their tokens after --end", async () => {
-  const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", npx: null } }));
+// A host where agents a connection left may run (left.ts): searched again for those the answer kept didn't ask about,
+// the search asking their watchers there to end them; those it says are gone forgotten
+test("agents on a host where a connection left agents: searched again for each one not asked about yet, its token after --end; those gone there forgotten", async () => {
   const t = (n: number) => n.toString(16).padStart(32, "0");
+  let gone: string[] = [];
+  const d = deps({}, () => ({ found: { gemini: "/home/u/.local/bin/gemini", npx: null }, gone }));
   let left: string[] = [];
-  const withLeft = { ...d, left: { of: (ident: string) => (ident === "lab" ? left : []) } };
+  const forgot: [string, string[]][] = [];
+  const withLeft = { ...d, left: { of: (ident: string) => (ident === "lab" ? left : []), ended: (ident: string, tokens: readonly string[]) => void forgot.push([ident, [...tokens]]) } };
+  const which = (...end: string[]) => ["remote.py", "--agent-which", "lab", "gemini", "npx", ...(end.length ? ["--end", ...end] : [])];
   forgetFound();
   await findAgents(lab, [gemini], withLeft);
   await findAgents(lab, [gemini], withLeft);
-  assert.deepEqual(d.calls.map(([argv]) => argv), [["remote.py", "--agent-which", "lab", "gemini", "npx"]], "none left: kept");
+  assert.deepEqual(d.calls.map(([argv]) => argv), [which()], "none left: kept");
   left = [t(1), t(2)];
   await findAgents(lab, [gemini], withLeft);
   await findAgents(lab, [gemini], withLeft);
-  assert.deepEqual(d.calls.slice(1).map(([argv]) => argv), [1, 2].map(() => ["remote.py", "--agent-which", "lab", "gemini", "npx", "--end", t(1), t(2)]));
+  assert.deepEqual(d.calls.slice(1).map(([argv]) => argv), [which(t(1), t(2))], "asked once: kept then");
+  assert.deepEqual(forgot, [], "none gone there yet (their watchers end them)");
+  // one more left (a phantom: a line that never reached there): searched again, with all; those gone forgotten
+  left = [t(1), t(2), t(3)];
+  gone = [t(2), t(3), t(9)];
+  await findAgents(lab, [gemini], withLeft);
+  assert.deepEqual(d.calls.at(-1)![0], which(t(1), t(2), t(3)));
+  assert.deepEqual(forgot, [["lab", [t(2), t(3)]]], "only those it asked about");
+  left = [t(1)];
+  await findAgents(lab, [gemini], withLeft);
+  assert.equal(d.calls.length, 3, "asked about already: kept");
+  // the answer older than 10 minutes (or forgotten): asked again
+  forgetFound(lab);
+  gone = [t(1)];
+  await findAgents(lab, [gemini], withLeft);
+  assert.deepEqual([d.calls.at(-1)![0], forgot.at(-1)], [which(t(1)), ["lab", [t(1)]]]);
   left = [];
   await findAgents(lab, [gemini], withLeft);
-  assert.equal(d.calls.length, 3, "none left: the last answer kept");
+  assert.equal(d.calls.length, 4, "none left: kept");
   await findAgents(machineOf("docker:web@lab"), [gemini], withLeft);
   assert.deepEqual(d.calls.at(-1)![0], ["remote.py", "--agent-which", "docker:web@lab", "gemini", "npx"], "another machine's: none");
 });

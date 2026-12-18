@@ -11,7 +11,8 @@
 //   name) and when; never a key: a token is no secret (it shows in ps here and there).
 // - A line's token is written before its line starts (begin), as this core's and in flight; it's lost once its ssh
 //   (or engine) exits 255 or by a signal (its end there wasn't seen), and goes once it exits with the remote's own
-//   status (done), or once a start that named it worked (ended).
+//   status (done), or once a start that named it worked, or a search there found no record of it in a folder that's
+//   yours alone (ended).
 // - Ended by the next start on its machine (of): any core's lost ones; those in flight whose core no longer runs (it
 //   crashed or was killed); this core's own in flight whose process here is gone. Never one in flight of another
 //   core that runs: that core's line may still work. A core it can't tell about (another computer's, another pid
@@ -194,7 +195,7 @@ export class LeftThere {
     this.forget(ident, [token]);
   }
 
-  /** Those ended there: a start that named them worked */
+  /** Those ended there: a start that named them worked, or a search there found no record of theirs */
   ended(ident: string, tokens: readonly string[]): void {
     this.forget(ident, tokens);
   }

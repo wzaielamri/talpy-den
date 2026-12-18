@@ -400,7 +400,7 @@ test("an agent a connection left on a host is ended by the next start there afte
   assert.equal(linesThere().some((l) => l.token === token), false, "forgotten once ended");
 });
 
-test("an agent a connection that went without a word left on a host is ended by New Chat…'s search there, before any message: its watcher asked to; the next start names it again", async () => {
+test("an agent a connection that went without a word left on a host is ended by New Chat…'s search there, before any message: its watcher asked to, once; a later search finds it gone and forgets it, and a phantom's", async () => {
   const { h, s } = hostOn();
   // (it ignores SIGTERM and its input's end: its watcher's SIGKILL ends it)
   const w = scenario({ sessionId: "lab-search", ignoreTerm: true, loadSession: true, history: [{ you: "Hi" }, { say: "Hi." }], turns: [[{ say: "Hi." }]] });
@@ -420,6 +420,7 @@ test("an agent a connection that went without a word left on a host is ended by 
   process.kill(ssh, "SIGUSR2");
   await until(() => h.chat(r.key)!.process === "gone");
   assert.ok(running(first), "nothing there noticed: it runs on");
+  assert.ok(existsSync(join(s.home, ".cache/talpy-den/agents", token)), "its record there");
   // New Chat… opened: lab searched again, its watcher asked to end it
   const search = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
   await until(() => !search.busy);
@@ -427,13 +428,28 @@ test("an agent a connection that went without a word left on a host is ended by 
   assert.match(s.calls()[2][1], new RegExp(`for td_e in ${token};`));
   await until(() => !running(first), 10000);
   assert.equal(recordOf(w.record).pids.length, 1, "before any message");
-  assert.deepEqual(left.of("lab"), [token], "kept till a start that names it works");
-  // the next message: its start names it again (it ended: nothing to wait for), then forgets it
+  assert.deepEqual(left.of("lab"), [token], "its record was there: kept");
+  // New Chat… again, after the end: asked about already, not searched again
+  const again = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
+  await until(() => !again.busy);
+  assert.equal(s.calls().length, 3, "not searched again");
+  // a phantom (a line that never reached there, as a connection that failed leaves): searched once more, both said
+  // gone there (no record: the watcher removed its own, a second on at most), both forgotten
+  await until(() => !existsSync(join(s.home, ".cache/talpy-den/agents", token)), 5000);
+  const phantom = "f".repeat(32);
+  left.lost("lab", phantom);
+  const third = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
+  await until(() => !third.busy);
+  assert.equal(s.calls().length, 4);
+  assert.match(s.calls()[3][1], new RegExp(`for td_e in ${token} ${phantom};`));
+  assert.deepEqual([left.of("lab"), new LeftThere(join(root, `state-${places}`, LEFT_DIR)).lines("lab")], [[], []]);
+  const fourth = new AgentSearch([GEMINI], undefined, ["lab"], { ...deps, signedOut: () => false });
+  await until(() => !fourth.busy);
+  assert.equal(s.calls().length, 4, "none left: kept");
+  // the next message: it starts, one runs
   const sent = await h.send(r.key, "Again");
   assert.equal(sent.ok, true, sent.message);
   await until(() => recordOf(w.record).pids.length === 2);
-  assert.match(s.calls()[3][1], new RegExp(`for td_e in ${token};`));
-  await until(() => left.of("lab").length === 0);
   assert.deepEqual(recordOf(w.record).pids.filter(running), [recordOf(w.record).pids[1]]);
 });
 

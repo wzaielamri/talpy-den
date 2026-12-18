@@ -44,8 +44,9 @@ export interface SearchDeps extends MachineDeps {
   allowed?(a: RegistryAgent, launch: Launch): boolean;
   // the package runners found on m (find.ts runnersKept, unless a test's own)
   runners?(m: Machine): ReadonlySet<string> | undefined;
-  // the agents a connection left on a host or in a container (left.ts): its search asks them to end
-  left?: Pick<import("./left").LeftThere, "of">;
+  // the agents a connection left on a host or in a container (left.ts): its search asks them to end, and forgets
+  // those it says are gone
+  left?: Pick<import("./left").LeftThere, "of" | "ended">;
 }
 
 /** The agents New Chat… offers: those talpyDen.agents' choices offer (registry.ts agentOffered), the featured ones

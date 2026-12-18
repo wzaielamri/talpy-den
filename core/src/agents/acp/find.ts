@@ -4,8 +4,9 @@
 // --agent-which (one sh there, on the same). The package runners the agents can start with (npx, uvx) are looked for
 // in the same search (runnersKept). An answer is kept 10 minutes per machine; the Agents page's Refresh forgets it. A
 // host or a container where agents a connection left may run (left.ts: tokens whose end there wasn't seen) is searched
-// again each time, its search asking their watchers there to end them (--agent-which's --end: no wait; the next start
-// there names them again).
+// again for any of them the answer kept didn't ask about, its search asking their watchers there to end them
+// (--agent-which's --end: no wait; the next start there names them again). Those its answer says are gone (no record
+// of theirs in a folder there that's yours alone: their agent ended, or never started) are forgotten.
 // A command found by a name other programs use too (GENERIC_NAMES), or outside the agents' folders, may be another
 // program: its first start is asked about (askFirst; consent.ts keeps the yes per agent and path).
 
@@ -42,23 +43,24 @@ export const GENERIC_NAMES: readonly string[] = Object.freeze(["goose", "kilo", 
 const AGENT_DIR_END = new RegExp(`/(?:${AGENT_DIRS.map((d) => d.split("/").map((part) => (part === "*" ? "[^/]+" : part.replace(/[.+]/g, "\\$&"))).join("/")).join("|")})$`);
 
 // per machine (machineKey): when it was searched, for which commands, and what it found (command -> path)
-const kept = new Map<string, { at: number; bins: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
+// (asked: the left tokens it asked to end)
+const kept = new Map<string, { at: number; bins: ReadonlySet<string>; asked: ReadonlySet<string>; found: Promise<Map<string, string>> }>();
 // per machine: its last answer (foundKept), kept while a newer search runs and after one that failed
 const answered = new Map<string, { bins: ReadonlySet<string>; paths: ReadonlyMap<string, string> }>();
 
 /** The agents of `agents` installed on m (kept 10 minutes per machine, and used for any of the commands searched
  * then: the Agents page's list, then a start of one, is one search; two asking at once share it). A host or a
  * container that can't be asked rejects, with remote.py's message, and isn't kept. */
-export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps & { left?: Pick<LeftThere, "of"> }): Promise<Found[]> {
+export async function findAgents(m: Machine, agents: readonly RegistryAgent[], deps: MachineDeps & { left?: Pick<LeftThere, "of" | "ended"> }): Promise<Found[]> {
   const wanted = commandsOf(agents);
   const bins = [...new Set([...wanted.map((w) => w.bin), ...runnersOf(agents)])].sort();
   const key = machineKey(m);
   const was = kept.get(key);
   const ends = m.kind === "remote" ? deps.left?.of(m.ident) ?? [] : [];
-  let entry = !ends.length && was && Date.now() - was.at < KEPT_MS && bins.every((b) => was.bins.has(b)) ? was : undefined;
+  let entry = was && Date.now() - was.at < KEPT_MS && bins.every((b) => was.bins.has(b)) && ends.every((t) => was.asked.has(t)) ? was : undefined;
   if (!entry) {
-    const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps, ends);
-    const mine = { at: Date.now(), bins: new Set(bins), found };
+    const found = m.kind === "here" ? searchHere(bins, deps.env) : searchThere(m.ident, bins, deps, ends, deps.left);
+    const mine = { at: Date.now(), bins: new Set(bins), asked: new Set(ends), found };
     kept.set(key, mine);
     found.then((paths) => {
       if (kept.get(key) === mine) answered.set(key, { bins: mine.bins, paths });
@@ -153,12 +155,14 @@ async function runnable(path: string): Promise<boolean> {
   }
 }
 
-async function searchThere(ident: string, bins: string[], deps: MachineDeps, ends: readonly string[] = []): Promise<Map<string, string>> {
+async function searchThere(ident: string, bins: string[], deps: MachineDeps, ends: readonly string[] = [], left?: Pick<LeftThere, "ended">): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!bins.length) return out;
   const r = (await deps.backendJson(["remote.py", "--agent-which", ident, ...bins, ...(ends.length ? ["--end", ...ends] : [])], WHICH_MS)) as Record<string, unknown> | null;
   const found = r?.found;
   if (!found || typeof found !== "object" || Array.isArray(found)) throw new Error(answerError(r, ident));
+  const gone = Array.isArray(r?.gone) ? ends.filter((t) => (r.gone as unknown[]).includes(t)) : [];
+  if (gone.length) left?.ended(ident, gone);
   for (const bin of bins) {
     const path = (found as Record<string, unknown>)[bin];
     if (typeof path === "string" && path.startsWith("/")) out.set(bin, path);
