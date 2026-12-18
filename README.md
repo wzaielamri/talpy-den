@@ -81,6 +81,7 @@ Then start **Talpy Den** from your apps menu. Its first start asks a few things,
 - [Sharing chats between accounts](docs/sharing.md)
 - [On GNOME](docs/gnome.md): the GNOME extension (1.24.1)
 - [In VS Code](docs/vscode.md): the extension's view, its settings and commands
+- [Agents and your model servers](docs/agents.md): your servers through OpenCode, Install OpenCode, their keys
 - [Privacy](docs/privacy.md): it reads Claude Code's files, calls no Anthropic API itself and sends nothing anywhere
 - [How it works](docs/how-it-works.md)
 - [Troubleshooting and limitations](docs/troubleshooting.md)

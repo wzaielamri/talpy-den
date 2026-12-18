@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import { AgentsPage, agentsAsk, serversAsk, type AgentsPagePorts, type AgentsTold, type ServersTold } from "../src/agents/agentsPage";
 import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE } from "../src/agents/acp/consent";
-import { forgetFound, type Found } from "../src/agents/acp/find";
+import { COPY_ID, forgetFound, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
 import type { AcpHost } from "../src/agents/acp/host";
 import { NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
@@ -24,7 +24,7 @@ let dirs = 0;
 const KEY = "sk-test-SECRET-1234";
 
 // A keyring kept in memory: what it holds, and what it was asked (never the key itself, which a test looks for)
-function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?: boolean; locked?: boolean } = {}) {
+function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?: boolean; locked?: boolean; listed?: string[] | null } = {}) {
   const held = new Map<string, string>();
   const asked: string[] = [];
   const keyring: Keyring = {
@@ -42,17 +42,20 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
       held.delete(id);
       return true;
     },
+    list: async () => (asked.push("list"), o.listed !== undefined ? o.listed : [...held.keys()]),
   };
   return { keyring, held, asked };
 }
 
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
-function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[] } = {}) {
+function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
+                     install?: AgentsPagePorts["install"] } = {}) {
   forgetFound();
   const fake = new FakeHost({ client: "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
-  const stateDir = path.join(root, `state-${dirs++}`);
+  const stateDir = path.join(root, `state-${dirs}`);
+  const config = path.join(root, `config-${dirs++}`); // (its XDG_CONFIG_HOME: VS Code's user settings there)
   const told: (AgentsTold | ServersTold)[] = [];
   const fetched: { url: string; auth: boolean }[] = [];
   const signIns: string[][] = [];
@@ -66,7 +69,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     host: fake,
     state: () => ({ hosts: [{ name: "lab", ok: true, result: { groups: [] } } as unknown as HostState] }),
     backendJson: async () => null,
-    env: () => ({ PATH: "", HOME: root }),
+    env: () => ({ PATH: "", HOME: root, XDG_CONFIG_HOME: config }),
     stateDir: () => stateDir,
     agents: () => o.acp as AcpHost | undefined,
     agentsIfMade: () => o.acp as AcpHost | undefined,
@@ -75,6 +78,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     fetchJson: () => fetchJson,
     find: async (m) => (m.kind === "here" ? o.found ?? [] : o.labFound ?? []),
     runners: () => new Set(o.runners ?? []),
+    ...(o.install ? { install: o.install } : {}),
   };
   const page = new AgentsPage(ports);
   const hear = async (m: unknown) => {
@@ -83,7 +87,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     return told.slice(before);
   };
   const consent = new Consent(path.join(stateDir, CONSENT_FILE));
-  return { fake, page, hear, told, fetched, signIns, consent, stateDir };
+  return { fake, page, hear, told, fetched, signIns, consent, stateDir, config };
 }
 
 const lastAgents = (told: (AgentsTold | ServersTold)[]) => told.filter((t): t is AgentsTold => t.type === "agentsPage").at(-1)!;
@@ -363,4 +367,129 @@ test("model servers: an address checked as the setting keeps it; the local ones 
     { type: "agentServers", act: "local", local: { ollama: "http://127.0.0.1:1", lmstudio: "http://127.0.0.1:2" } },
     { type: "agentServers", act: "local", local: { ollama: "a", lmstudio: "b", llamacpp: "c", other: "d" } },
   ]) assert.equal(serversAsk(m), null, JSON.stringify(m).slice(0, 60));
+});
+
+// Keys of servers no longer listed (one taken out of the settings file by hand, an old key an edit couldn't remove):
+// found as the section loads or after a remove (the keyring's list: whose keys it holds, never a key), counted, and
+// deleted only after you say yes. A server VS Code's own settings list counts as listed (its key is the same keyring's);
+// when whose keys they are can't be told (the keyring's list, entries that aren't servers, VS Code's settings that
+// can't be read), none is counted
+test("model servers: keys of servers no longer listed, counted as the section loads, deleted only after a yes; listed servers' and VS Code's kept", async () => {
+  const [a, b, c] = ["a", "b", "c"].map((n) => `https://${n}.example.org/v1`);
+  const k = spyKeyring();
+  const { hear, fake, config } = pageOf({ keyring: k.keyring });
+  for (const url of [a, b, c]) k.held.set(serverId(url), KEY);
+  fake.values.set("modelServers", [{ name: "A", url: a }]);
+  fs.mkdirSync(path.join(config, "Code", "User"), { recursive: true });
+  fs.writeFileSync(path.join(config, "Code", "User", "settings.json"), `// VS Code's\n{ "talpyDen.modelServers": [{ "name": "C", "url": "${c}" }], }\n`);
+  let s = lastServers(await hear({ type: "agentServers", act: "load" }));
+  assert.equal(s.orphans, 1, "B's: neither Talpy Den's settings nor VS Code's list it");
+  fake.answer.message = () => undefined;
+  s = lastServers(await hear({ type: "agentServers", act: "sweep" }));
+  assert.deepEqual([[...k.held.keys()].length, s.orphans], [3, 1], "Cancel: nothing deleted");
+  assert.deepEqual(fake.recorded.messages.at(-1), { level: "warning", text: "Delete 1 key from the desktop keyring?", actions: ["Delete"],
+    options: { modal: true, detail: "It belongs to a model server that's no longer listed in Talpy Den's settings or VS Code's. This can't be undone." } });
+  fake.answer.message = (_text, actions) => (actions.includes("Delete") ? "Delete" : undefined);
+  k.asked.length = 0;
+  s = lastServers(await hear({ type: "agentServers", act: "sweep" }));
+  assert.deepEqual([[...k.held.keys()], s.orphans, s.said], [[serverId(a), serverId(c)], 0, undefined]);
+  assert.deepEqual(k.asked.filter((x) => x.startsWith("clear")), [`clear ${serverId(b).slice(0, 8)}`], "B's alone");
+  // two at once, said as two
+  k.held.set(serverId("https://d.example.org/v1"), KEY);
+  k.held.set(serverId("https://e.example.org/v1"), KEY);
+  fake.values.set("modelServers", [{ name: "A", url: a }]);
+  assert.equal(lastServers(await hear({ type: "agentServers", act: "load" })).orphans, 2);
+  await hear({ type: "agentServers", act: "sweep" });
+  assert.equal(fake.recorded.messages.at(-1)?.text, "Delete 2 keys from the desktop keyring?");
+  assert.equal(fake.recorded.messages.at(-1)?.options?.detail, "They belong to model servers that are no longer listed in Talpy Den's settings or VS Code's. This can't be undone.");
+  assert.deepEqual([...k.held.keys()], [serverId(a), serverId(c)]);
+  assert.ok(!JSON.stringify([fake.recorded, [...fake.values]]).includes(KEY), "no key anywhere");
+});
+
+test("model servers: no key counted when whose keys they are can't be told; a server removed takes its OpenCode settings file with it", async () => {
+  const [a, b] = ["a", "b"].map((n) => `https://${n}.example.org/v1`);
+  const keysOf = () => {
+    const k = spyKeyring();
+    for (const url of [a, b]) k.held.set(serverId(url), KEY);
+    return k;
+  };
+  const orphans = async (o: { keyring: Keyring; servers: unknown[]; vscode?: string }) => {
+    const p = pageOf({ keyring: o.keyring });
+    p.fake.values.set("modelServers", o.servers);
+    if (o.vscode !== undefined) {
+      fs.mkdirSync(path.join(p.config, "VSCodium", "User"), { recursive: true });
+      fs.writeFileSync(path.join(p.config, "VSCodium", "User", "settings.json"), o.vscode);
+    }
+    return lastServers(await p.hear({ type: "agentServers", act: "load" })).orphans;
+  };
+  assert.equal(await orphans({ keyring: keysOf().keyring, servers: [{ name: "A", url: a }] }), 1);
+  assert.equal(await orphans({ keyring: spyKeyring({ listed: null }).keyring, servers: [{ name: "A", url: a }] }), 0, "the keyring's list: can't be told");
+  assert.equal(await orphans({ keyring: keysOf().keyring, servers: [{ name: "A", url: a }, "not a server"] }), 0, "an entry that isn't a server");
+  assert.equal(await orphans({ keyring: keysOf().keyring, servers: [{ name: "A", url: a }], vscode: "{ not json" }), 0, "VS Code's settings that can't be read");
+  assert.equal(await orphans({ keyring: Object.assign(keysOf().keyring, { available: async () => false }), servers: [{ name: "A", url: a }] }), 0, "no keyring");
+  // (a sweep asked when there's none: nothing asked, nothing deleted)
+  const none = pageOf({ keyring: spyKeyring({ listed: null }).keyring });
+  const s = lastServers(await none.hear({ type: "agentServers", act: "sweep" }));
+  assert.deepEqual([s.said, none.fake.recorded.messages.length], [undefined, 0]);
+  // Remove: the server's OpenCode settings file here (stateDir/agents/opencode-<id>.json) goes too
+  const k = keysOf();
+  const p = pageOf({ keyring: k.keyring });
+  p.fake.values.set("modelServers", [{ name: "A", url: a }, { name: "B", url: b }]);
+  const file = path.join(p.stateDir, "agents", `opencode-${serverId(a)}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "{}");
+  await p.hear({ type: "agentServers", act: "remove", id: serverId(a) });
+  assert.deepEqual([fs.existsSync(file), [...k.held.keys()]], [false, [serverId(b)]]);
+  assert.ok(k.asked.includes("list"), "the keys looked at again once it's removed");
+});
+
+// Install OpenCode (the Model servers part, for the machine its agents are shown on): asked first, with where it comes
+// from and where it goes; while it runs, told so (one at a time on a machine); then the machine searched again, Talpy
+// Den's copy shown; what went wrong said. Never your own OpenCode's row: that's the agent OpenCode
+test("Install OpenCode: asked first, run on the machine shown, told while it runs, its copy shown after; what went wrong said", async () => {
+  const copy = path.join(root, ".local", "share", "talpy-den", "agents", "opencode", OPENCODE_VERSION, "opencode");
+  const installs: string[] = [];
+  let result: { ok: true; path: string } | { ok: false; message: string } = { ok: true, path: copy };
+  let release = () => undefined as void;
+  const found: Found[] = [];
+  const { hear, fake } = pageOf({
+    found,
+    install: async (m) => {
+      installs.push(m.kind === "here" ? "here" : m.ident);
+      await new Promise<void>((r) => (release = r));
+      if (result.ok) found.push({ agentId: COPY_ID, bin: "talpy-den:opencode", path: copy });
+      return result;
+    },
+  });
+  let t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
+  assert.deepEqual(t.opencode, { own: "", copy: "", installing: false });
+  fake.answer.message = () => undefined;
+  t = lastAgents(await hear({ type: "agentsPage", act: "installOpenCode", host: null }));
+  assert.deepEqual([installs, t.opencode.installing], [[], false], "Cancel: nothing");
+  assert.deepEqual(fake.recorded.messages.at(-1), { level: "info", text: "Install OpenCode on this computer?", actions: ["Install"],
+    options: { modal: true, detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den ` +
+      "has for it, and puts it in ~/.local/share/talpy-den/agents/opencode. Your model servers' chats use it where your own OpenCode isn't installed." } });
+  fake.answer.message = (_text, actions) => (actions.includes("Install") ? "Install" : undefined);
+  const told: AgentsTold[] = [];
+  const running = hear({ type: "agentsPage", act: "installOpenCode", host: null });
+  await new Promise((r) => setTimeout(r, 20));
+  const again = lastAgents(await hear({ type: "agentsPage", act: "installOpenCode", host: null }));
+  assert.deepEqual([again.opencode.installing, installs], [true, ["here"]], "one at a time: told the one running");
+  release();
+  for (const x of await running) if (x.type === "agentsPage") told.push(x);
+  assert.deepEqual([told[0].opencode.installing, told.at(-1)!.opencode.installing], [true, false], "told at once, then once done");
+  assert.deepEqual(told.at(-1)!.opencode, { own: "", copy, installing: false });
+  assert.equal(told.at(-1)!.said, undefined);
+  assert.equal(row(told.at(-1)!, "opencode").found, "", "the agent OpenCode: still not found");
+  // on lab, and failing
+  result = { ok: false, message: "The download didn't match its checksum." };
+  const onLab = hear({ type: "agentsPage", act: "installOpenCode", host: "lab" });
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+  t = lastAgents(await onLab);
+  assert.deepEqual([installs, t.host, t.opencode.installing, t.opencode.said], [["here", "lab"], "lab", false, "The download didn't match its checksum."]);
+  assert.equal(fake.recorded.messages.at(-1)?.text, "Install OpenCode on lab?");
+  assert.match(fake.recorded.messages.at(-1)?.options?.detail ?? "", /puts it in ~\/\.local\/share\/talpy-den\/agents\/opencode on lab\./);
+  assert.deepEqual(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: null }), { type: "agentsPage", act: "installOpenCode", host: null });
+  assert.equal(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: 3 }), null);
 });

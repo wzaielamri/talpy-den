@@ -1443,14 +1443,18 @@ export type WebviewMessage =
   // (the app's settings page's Agents section, on this computer (host null) or a host or container shown: load, the
   // agents there as last found, then found again; refresh, found again now; reset, talpyDen.agents cleared (the featured
   // agents offered); an act on one agent, by its registry id; command, your own command for it (this computer's; []
-  // none). VS Code's page never posts it: core/src/agents/agentsPage.ts)
+  // none); installOpenCode, Talpy Den's copy of OpenCode installed there for your model servers (asked first). VS Code's
+  // page never posts it: core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; act: "load" | "refresh" | "reset"; host: string | null }
+  | { type: "agentsPage"; act: "installOpenCode"; host: string | null }
   | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }
   | { type: "agentsPage"; act: "command"; host: null; agent: string; argv: string[] }
   // (its model servers: load, yours and the local ones found, with their models; refresh, their models again; add,
   // edit (key: a new one; null: the one kept; "": none) and remove one of yours (by its id); local, where the local
-  // ones answer. A key is only ever sent this way, never back)
+  // ones answer; sweep, the keys of servers no longer listed deleted from the keyring (asked first). A key is only ever
+  // sent this way, never back)
   | { type: "agentServers"; act: "load" | "refresh" }
+  | { type: "agentServers"; act: "sweep" }
   | { type: "agentServers"; act: "add"; name: string; url: string; key: string }
   | { type: "agentServers"; act: "edit"; id: string; name: string; url: string; key: string | null }
   | { type: "agentServers"; act: "remove"; id: string }
@@ -1515,6 +1519,10 @@ export interface AgentRow {
 // Where the local model servers answer (talpyDen.localModels)
 export interface LocalAddresses { ollama: string; lmstudio: string; llamacpp: string }
 
+// OpenCode on a machine, as the Agents section's Model servers part shows it: your own OpenCode's path (shown as found),
+// Talpy Den's copy's ("" for none), Install OpenCode running there, and what it last came to
+export interface OpenCodeThere { own: string; copy: string; installing: boolean; said?: string }
+
 // A model server as the Agents section lists it: yours (talpyDen.modelServers: its id, the sha256 of its address) or
 // a local one found (local: which; no id). key: "stored" once the keyring gave one, "none" for a local one, else what
 // the keyring said (NO_KEY_FOUND, or why it couldn't be read); models: its model ids (null: not asked, or the list
@@ -1561,13 +1569,15 @@ export type HostMessage =
   // registry's others by name), how talpyDen.agents is set (agentsSet: not at all, the featured agents offered;
   // changed, some added or removed; only, "*": false, only those added), still checked there (checking), an act under
   // way (busy: its agent's id; "*", reset), the registry snapshot's version and date, what
-  // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem):
-  // core/src/agents/agentsPage.ts)
+  // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);
+  // OpenCode there for your model servers (opencode: your own's path, else Talpy Den's copy's, as found; installing:
+  // Install OpenCode runs there; said: what it came to): core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; agentsSet: "default" | "changed" | "only"; checking: boolean; busy: string | null;
-      registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string }
+      registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string; opencode: OpenCodeThere }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; kept: entries of the setting that aren't
-  // servers, kept as they are; said: what the last edit came to)
+  // servers, kept as they are; orphans: keys in the keyring of servers no longer listed, as last counted; said: what the
+  // last edit came to)
   | { type: "agentServers"; servers: ServerRow[]; local: ServerRow[]; addresses: LocalAddresses; keyring: boolean; checking: boolean;
-      busy: boolean; kept: number; said?: string }
+      busy: boolean; kept: number; orphans: number; said?: string }
   | DialogHostMessage; // (a dialog to draw, for a host with none of its own: shared/dialogs.ts)

@@ -142,6 +142,7 @@ function serversDeps(asked: string[] = []) {
     store: async () => assert.fail("never stored"),
     lookup: async (id) => (asked.push(id), id === SERVER.id ? KEY : null),
     clear: async () => assert.fail("never cleared"),
+    list: async () => assert.fail("never listed"),
   };
   const fetchJson: FetchJson = async (url, init) => {
     assert.equal(url, `${URL_}/models`);

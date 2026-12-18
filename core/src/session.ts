@@ -240,6 +240,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
       agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
       signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
       keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith(),
+      log: (m) => (options.journal ? options.journal(m) : host.log.info(m)),
     }));
   };
   const pages = new DashboardPages(host, viewSurfaces, dash, actions, window, options.settingsQuery, options.lock,

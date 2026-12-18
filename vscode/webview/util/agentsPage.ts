@@ -4,7 +4,7 @@
 // shows it (its settings editor edits the same settings), so its words are the app's.
 
 import { hostLabel, hostWhere } from "../../../core/src/shared/model";
-import type { AccountsOn, AgentRow, HostMessage, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
+import type { AccountsOn, AgentRow, HostMessage, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
@@ -161,7 +161,7 @@ export const COMMAND_NOTE = "Enter the program and each argument on its own line
 // Whether a search finds the section (each word somewhere in its title or what it's about)
 const ABOUT = "agents: coding agents on this computer or a host, add, remove, sign in, install command, npx, uvx, install page, " +
   "command, gemini, codex, opencode, goose, copilot, qwen, mistral, kimi, model servers, openai, key, keyring, ollama, lm studio, llama.cpp, " +
-  "local models, refresh";
+  "local models, refresh, install opencode, delete keys";
 export function agentsMatch(query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return words.every((word) => ABOUT.includes(word));
@@ -169,8 +169,32 @@ export function agentsMatch(query: string): boolean {
 
 // ---------------------------------------------------------------- model servers
 
-export const SERVERS_NOTE = "Your own OpenAI-compatible model servers, online or on this computer. Their keys are kept in your desktop " +
-  "keyring, never in the settings file.";
+export const SERVERS_NOTE = "Your own OpenAI-compatible model servers, online or on this computer. New chat offers each one as a coding " +
+  "agent that runs through OpenCode. Their keys are kept in your desktop keyring, never in the settings file.";
+export const DELETE_KEYS = { text: "Delete keys…", tip: "Asks first, then deletes these keys from the desktop keyring." };
+
+// Under your servers: keys in the keyring of servers no longer listed (taken out of the settings file by hand)
+export function orphanNote(n: number): string {
+  if (!n) return "";
+  return n === 1 ? "1 key in the desktop keyring belongs to a model server that's no longer listed."
+    : `${n} keys in the desktop keyring belong to model servers that are no longer listed.`;
+}
+
+// OpenCode, which your model servers' chats run through, on the machine shown
+export const OPENCODE_TITLE = "OpenCode";
+// (several: there are hosts or containers to pick from, under Agents)
+export function openCodeNote(several: boolean): string {
+  return "Your model servers' chats run through OpenCode: your own where it's installed, else a copy Talpy Den installs." +
+    (several ? " Shown for the machine picked above." : "");
+}
+export const INSTALL_OPENCODE = { text: "Install OpenCode…", tip: "Asks first, then downloads OpenCode from its release on GitHub and checks it against its checksum." };
+export const INSTALLING = "Installing OpenCode…";
+export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, checking: boolean): string {
+  const where = host ? hostWhere(host) : "on this computer";
+  if (o?.own) return `Your OpenCode ${where}: ${o.own}`;
+  if (o?.copy) return `Talpy Den's copy ${where}: ${o.copy}`;
+  return !o || checking ? CHECKING : `Not installed ${where}.`;
+}
 export const NO_KEYRING = "The desktop keyring can't be reached, so a key can't be kept.";
 export const KEY_PLACEHOLDER = "API key (optional)";
 export const KEY_KEEP = "Leave empty to keep the current key";

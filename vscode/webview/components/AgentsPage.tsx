@@ -12,7 +12,9 @@
 //   agent with a binary alone), Command… (your own, on this computer);
 // - the registry's version and date;
 // - the model servers: yours (each its address, its key as the keyring said it, never the key, its models; Edit… and
-//   Remove…, which the core asks about first), the local ones found, where those are looked for, and the form to add one (its key a password field).
+//   Remove…, which the core asks about first), keys of servers no longer listed (Delete keys…, asked first), OpenCode
+//   on the machine shown (yours, Talpy Den's copy, or Install OpenCode…, asked first), the local ones found, where those
+//   are looked for, and the form to add one (its key a password field).
 // Everything it shows is the window's session's (agentsPage and agentServers, to the page that asked: core/src/agents/
 // agentsPage.ts), every button an ask the session checks again. It asks as it comes into view, once each time the
 // page is shown, and as a machine is picked or Refresh is pressed: never on a timer. The model servers ask as they
@@ -23,11 +25,12 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { AgentRow, LocalAddresses, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
+import type { AgentRow, LocalAddresses, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, dialogAsk, installDialog,
-  KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL, REFRESH, registryLine, RESET, RESETTING, serverLines,
-  SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog, WORKING,
+  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, COMMAND_NOTE, commandWords, DELETE_KEYS, dialogAsk,
+  INSTALL_OPENCODE, installDialog, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
+  openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, trustDialog,
+  WORKING,
 } from "../util/agentsPage";
 import { withEscapes } from "../util/escapes";
 import { I, Icon } from "../util/icons";
@@ -165,7 +168,8 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
       ) : null}
       {more ? others.map(row) : null}
       {now ? <div class="setting-item-said agents-registry">{registryLine(now.registry)}</div> : null}
-      <ServersPart shown={shown} told={servers} post={post} fileBroken={fileBroken} />
+      <ServersPart shown={shown} told={servers} post={post} fileBroken={fileBroken}
+        openCode={{ host, there: now?.opencode, checking: !now || !!now.checking, several: on.length > 1 }} />
       {open ? <AgentDialog open={open} host={host} onClose={() => setOpen(null)} onAsk={(m) => ask(m, open.agent.id)} /> : null}
     </section>
   );
@@ -278,9 +282,13 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
 // (your own command as the dialog's box shows it: a word a line)
 const commandText = (r: AgentRow) => r.own.join("\n");
 
-// The model servers: yours, the local ones found, where those are looked for, and the form to add or edit one
-function ServersPart({ shown, told, post, fileBroken }:
-  { shown: { at: number } | null; told: ServersTold | null; post: (m: WebviewMessage) => void; fileBroken: boolean }) {
+// OpenCode on the machine the agents are shown for (host): as last found there, still checked there, other machines to pick
+type OpenCodeShown = { host: string | null; there: OpenCodeThere | undefined; checking: boolean; several: boolean };
+
+// The model servers: yours, keys of servers no longer listed, OpenCode on the machine shown, the local ones found, where
+// those are looked for, and the form to add or edit one
+function ServersPart({ shown, told, post, fileBroken, openCode }:
+  { shown: { at: number } | null; told: ServersTold | null; post: (m: WebviewMessage) => void; fileBroken: boolean; openCode: OpenCodeShown }) {
   const [editing, setEditing] = useState<ServerRow | null>(null);
   const head = useRef<HTMLDivElement>(null);
   const asked = useRef<number | null>(null);
@@ -347,7 +355,17 @@ function ServersPart({ shown, told, post, fileBroken }:
         {told && !told.keyring ? <div class="setting-item-validation-message" role="alert">{NO_KEYRING}</div> : null}
         {told?.said ? <div class="setting-item-said" aria-live="polite">{told.said}</div> : null}
         {keptNote(told?.kept ?? 0) ? <div class="setting-item-said">{keptNote(told?.kept ?? 0)}</div> : null}
+        {!fileBroken && told?.orphans ? (
+          <>
+            <div class="setting-item-said">{orphanNote(told.orphans)}</div>
+            <div class="setting-item-actions">
+              <button type="button" class="btn secondary setting-item-action" disabled={checking || busy} title={DELETE_KEYS.tip}
+                onClick={() => post({ type: "agentServers", act: "sweep" })}>{DELETE_KEYS.text}</button>
+            </div>
+          </>
+        ) : null}
       </div>
+      <OpenCodeItem shown={openCode} post={post} />
       {servers.map((s) => (
         <ServerItem key={s.id} server={s} checking={checking}>
           <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => edit(s)}>Edit…</button>
@@ -411,6 +429,33 @@ function ServersPart({ shown, told, post, fileBroken }:
       </div>
       {found.map((s) => <ServerItem key={s.local} server={s} checking={checking} />)}
     </>
+  );
+}
+
+// OpenCode on the machine shown: yours, Talpy Den's copy, or Install OpenCode… where there's neither (asked first, by
+// the core); Installing… while it runs there, then what it came to
+function OpenCodeItem({ shown, post }: { shown: OpenCodeShown; post: (m: WebviewMessage) => void }) {
+  const o = shown.there;
+  const line = openCodeLine(o, shown.host, shown.checking);
+  const installing = !!o?.installing;
+  const canInstall = !!o && !o.own && !o.copy && (!shown.checking || installing);
+  return (
+    <div class="setting-item agents-opencode" data-key="agents.opencode">
+      <div class="setting-item-title">
+        <span class="setting-item-category">{SERVERS_TITLE}: </span>
+        <span class="setting-item-label">{OPENCODE_TITLE}</span>
+      </div>
+      <div class="setting-item-description">{openCodeNote(shown.several)}</div>
+      <div class={"agents-where" + (o?.own || o?.copy ? " code" : "")} title={line}>{withEscapes(line)}</div>
+      {canInstall ? (
+        <div class="setting-item-actions">
+          <button type="button" class="btn secondary setting-item-action" disabled={installing} title={INSTALL_OPENCODE.tip}
+            onClick={() => post({ type: "agentsPage", act: "installOpenCode", host: shown.host })}>{INSTALL_OPENCODE.text}</button>
+        </div>
+      ) : null}
+      {installing ? <div class="setting-item-said" aria-live="polite">{INSTALLING}</div> : null}
+      {o?.said && !installing ? <div class="setting-item-validation-message" role="alert">{o.said}</div> : null}
+    </div>
   );
 }
 

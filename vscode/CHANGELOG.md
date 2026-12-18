@@ -29,6 +29,10 @@
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification) or finishes.
 - Agents run on SSH hosts and in containers too.
+- Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here and on SSH hosts. Their keys
+  come from your desktop keyring.
+- New chat offers Goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
+- An agent on this computer that's stopped ends with everything it started, such as the program npx or uvx runs.
 - A host or container that isn't answering keeps its agents' chats listed, and says so on them.
 
 ### Fixed

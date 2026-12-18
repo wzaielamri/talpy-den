@@ -150,6 +150,44 @@ test("clear: looked up first, then secret-tool clear with the server's attribute
   assert.match(NO_KEY_FOUND, /^No key found in the keyring \(it may be locked\)\.$/);
 });
 
+// list: the Secret Service's own search (gdbus: SearchItems on {service: talpy-den}), then each item's attributes
+// (Properties.Get Attributes), never its secret; gdbus prints an array of object paths with its type first, or @ao [] for
+// none. An item locked, an answer that isn't one, gdbus missing or failing: null, whose keys can't be told
+test("list: the servers whose keys the keyring holds, from its search and each item's attributes, never a secret; a locked item or a failure is null", async () => {
+  const ID2 = "fedcba9876543210".repeat(4);
+  const [P1, P2, P3] = ["12", "13", "14"].map((n) => `/org/freedesktop/secrets/collection/login/${n}`);
+  let search = `([objectpath '${P1}', '${P2}', '${P3}'], @ao [])\n`;
+  let attributes: Record<string, Answer> = {
+    [P1]: { code: 0, stdout: `(<{'server': '${ID}', 'service': 'talpy-den', 'xdg:schema': 'org.freedesktop.Secret.Generic'}>,)\n` },
+    [P2]: { code: 0, stdout: `(<{'service': 'talpy-den', 'server': '${ID2}'}>,)\n` },
+    [P3]: { code: 0, stdout: `(<{'service': 'talpy-den', 'server': 'not-an-id'}>,)\n` }, // (not one of Talpy Den's: left out)
+  };
+  const { run, calls } = spy((c) => (c.args.includes("org.freedesktop.Secret.Service.SearchItems") ? { code: 0, stdout: search }
+    : attributes[c.args[c.args.indexOf("--object-path") + 1]] ?? { code: 1, stdout: "" }));
+  const keyring = secretToolKeyring({ run, env });
+  assert.deepEqual(await keyring.list(), [ID, ID2]);
+  const call = ["call", "--session", "--timeout", "10", "--dest", "org.freedesktop.secrets", "--object-path"];
+  assert.deepEqual(calls.map((c) => [c.file, ...c.args]), [
+    ["gdbus", ...call, "/org/freedesktop/secrets", "--method", "org.freedesktop.Secret.Service.SearchItems", "{'service': 'talpy-den'}"],
+    ...[P1, P2, P3].map((p) => ["gdbus", ...call, p, "--method", "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Item", "Attributes"]),
+  ]);
+  assert.ok(!calls.some((c) => c.args.some((a) => /GetSecret|Unlock|Prompt/i.test(a))), "no secret read, nothing unlocked");
+  search = "(@ao [], @ao [])\n";
+  assert.deepEqual(await keyring.list(), [], "none");
+  search = `(@ao [], [objectpath '${P1}'])\n`;
+  assert.equal(await keyring.list(), null, "one locked: whose it is can't be told");
+  search = `([objectpath '${P1}'], @ao [])\n`;
+  attributes = {};
+  assert.equal(await keyring.list(), null, "an item's attributes that couldn't be read");
+  for (const answer of [{ code: NOT_RUN, stdout: "" }, { code: 1, stdout: "", said: true }, { code: 0, stdout: "not an answer" }]) {
+    const other = spy(() => answer);
+    assert.equal(await secretToolKeyring({ run: other.run, env }).list(), null, JSON.stringify(answer));
+  }
+  const noBus = spy();
+  assert.equal(await secretToolKeyring({ run: noBus.run, env: { PATH: tmp } }).list(), null);
+  assert.equal(noBus.calls.length, 0, "no bus: nothing runs");
+});
+
 // A stand-in secret-tool that does what libsecret does with a locked keyring (the real one is never on this PATH):
 // lookup asks to unlock it (unlocked if this test says the password is typed, else dismissed: exit 1, nothing said);
 // clear removes only unlocked items (a locked one stays: exit 1, nothing said)

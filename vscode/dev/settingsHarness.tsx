@@ -12,8 +12,9 @@
 // agents, each with its registry icon (Gemini CLI found and signed in, goose found by a name other programs use too,
 // here and on build-server, Codex and Copilot not installed, OpenCode on build-server; Install page says what it came to
 // under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add, Remove and Reset to Default
-// change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here). What the page
-// posts is kept in window.hostPosts.
+// change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here; OpenCode not
+// installed here, so Install OpenCode… shows, which is told running, then Talpy Den's copy found; ?orphans=N: keys of
+// servers no longer listed). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
@@ -104,14 +105,17 @@ const agentsOn = (host: string | null): AgentRow[] => [
   agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
   agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
 ].map((r) => ({ ...r, added: offered(r) }));
-const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }): AgentsTold => ({
+let copied = false; // (Install OpenCode done here)
+const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }, installing = false): AgentsTold => ({
   type: "agentsPage", host, on: machines, agents: agentsOn(host), agentsSet: agentsSet(), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
+  opencode: host ? { own: "/home/alice/.opencode/bin/opencode", copy: "", installing: false }
+    : { own: "", copy: copied ? "/home/alice/.local/share/talpy-den/agents/opencode/2.5.1/opencode" : "", installing },
 });
 const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
   id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,
 });
 const serversAnswer = (busy: boolean): ServersTold => ({
-  type: "agentServers", keyring: true, checking: false, busy, kept: 0,
+  type: "agentServers", keyring: true, checking: false, busy, kept: 0, orphans: Number(params.get("orphans")) || 0,
   servers: [
     server("Work models", "https://models.example.com/v1", { models: ["coder-large", "coder-small", "embed-1"] }),
     server("Lab box", "https://lab.example.org/v1", { key: "No key found in the keyring (it may be locked).", models: null, problem: "Lab box answered HTTP 401." }),
@@ -138,7 +142,10 @@ posts.push = (...ms: unknown[]) => {
     if (ask.type === "agentsPage") {
       const host = ask.host ?? null;
       if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(agentsAnswer(host, null)), 20);
-      else {
+      else if (ask.act === "installOpenCode") {
+        setTimeout(() => send(agentsAnswer(host, null, undefined, true)), 20);
+        if (params.get("acting") !== "1") setTimeout(() => (copied = true, send(agentsAnswer(host, null))), 400);
+      } else {
         const agent = ask.act === "reset" ? "*" : (m as { agent: string }).agent;
         setTimeout(() => send(agentsAnswer(host, agent)), 20);
         // (Install page: what it came to, under its row)

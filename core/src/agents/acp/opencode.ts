@@ -89,8 +89,7 @@ export function serverConfig(s: ModelServer, models: string[], model: string): s
 }
 
 /** The server's agent's launch: OpenCode's (its argv as it is), its config named by OPENCODE_CONFIG */
-export function serverLaunch(s: ModelServer, opencode: Launch, configPath: string): Launch {
-  void s;
+export function serverLaunch(_s: ModelServer, opencode: Launch, configPath: string): Launch {
   return launch(opencode.kind, [...opencode.argv], { ...opencode.env, [CONFIG_ENV]: configPath });
 }
 

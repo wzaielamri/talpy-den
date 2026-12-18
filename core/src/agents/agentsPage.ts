@@ -15,23 +15,36 @@
 // - Your model servers (talpyDen.modelServers) and the local ones found at their addresses (talpyDen.localModels),
 //   with their models, asked for as the section loads and on Refresh. A server's key is kept in the desktop keyring
 //   (keyring.ts) and never leaves the core: the page is told "stored", or what the keyring said (NO_KEY_FOUND, never
-//   that none is stored). Remove asks first: its key can't be got back. Entries of the setting that aren't servers (written by hand) are kept as they are.
+//   that none is stored). Remove asks first: its key can't be got back (its OpenCode settings file here goes too).
+//   Entries of the setting that aren't servers (written by hand) are kept as they are.
+// - Keys of servers no longer listed (one taken out of the settings file by hand, an old key an edit couldn't remove):
+//   counted as the section loads and after an edit (the keyring's list: whose keys it holds, never a key), deleted only
+//   after you say yes (sweep). Never on their own: the core can't tell a settings file it couldn't read (read as no
+//   servers) from one with none, and VS Code's own settings may list a server whose key is here (counted as listed).
+//   None is counted when whose keys they are can't be told (the keyring's list, entries that aren't servers, VS Code's
+//   settings that can't be read).
+// - OpenCode for your model servers on the machine shown: your own, else Talpy Den's copy (find.ts), and Install
+//   OpenCode (install.ts), asked first, one at a time on a machine, the machine searched again once it's done.
 // Every message from the page is checked first (agentsAsk, serversAsk): ids, hosts, sizes, argv; one that isn't one
 // does nothing but say so (the page's buttons, off while it waits, come on again), as an act asked while another runs
 // on that machine is answered with the one running.
 
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../agents";
+import { stripJsonc, vscodeFiles } from "../app/importSettings";
 import { problemWith, specOf } from "../app/schema";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
 import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
-import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, ServerRow, ViewState, WebviewMessage } from "../shared/types";
+import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, findAgents, forgetFound, foundKept, launchOf, runnersKept, type Found } from "./acp/find";
+import { askFirst, COPY_ID, findAgents, forgetFound, foundKept, launchOf, OPENCODE_VERSION, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
+import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
+import { removeConfig } from "./acp/opencode";
 import { agentOffered, FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { checkUrl, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
 
@@ -57,7 +70,8 @@ const RESETTING = "*"; // (busy: the setting cleared, no agent's act)
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
 // (agents: made for a sign-in; agentsIfMade: read, never made), an agent's sign-in run as New chat's runs it
-// (signIn), the desktop keyring and the model servers' fetch, and how a machine is searched (find: a test's own)
+// (signIn), the desktop keyring and the model servers' fetch, how a machine is searched (find: a test's own), how
+// OpenCode is installed on one (install: install.ts's, unless a test's own), and the log (an install's line)
 export interface AgentsPagePorts {
   host: HostServices;
   state(): Pick<ViewState, "hosts">;
@@ -71,6 +85,8 @@ export interface AgentsPagePorts {
   fetchJson(): FetchJson;
   find?: typeof findAgents;
   runners?(m: Machine): ReadonlySet<string> | undefined; // (the package runners found there: find.ts runnersKept, unless a test's own)
+  install?(m: Machine): Promise<{ ok: true; path: string } | { ok: false; message: string }>;
+  log?(m: string): void;
 }
 
 /** A page's agentsPage, as one the core takes (a machine: null, or a host's id; a registry agent's id; your own command
@@ -82,6 +98,7 @@ export function agentsAsk(m: unknown): AgentsAsk | null {
   const host = r.host === null ? null : typeof r.host === "string" && r.host && r.host.length <= HOST_MAX ? r.host : undefined;
   if (host === undefined) return null;
   if (r.act === "load" || r.act === "refresh" || r.act === "reset") return { type: "agentsPage", act: r.act, host };
+  if (r.act === "installOpenCode") return { type: "agentsPage", act: r.act, host };
   const agent = typeof r.agent === "string" && AGENT_KEY.test(r.agent) && registryAgent(r.agent) ? r.agent : null;
   if (!agent) return null;
   if (r.act === "command") {
@@ -103,6 +120,8 @@ export function serversAsk(m: unknown): ServersAsk | null {
     case "load":
     case "refresh":
       return { type: "agentServers", act: r.act };
+    case "sweep":
+      return { type: "agentServers", act: "sweep" };
     case "add":
       return text(r.name, NAME_MAX) && text(r.url, URL_MAX) && text(r.key, KEY_MAX)
         ? { type: "agentServers", act: "add", name: r.name as string, url: r.url as string, key: r.key as string } : null;
@@ -153,9 +172,12 @@ export class AgentsPage {
   private readonly found = new Map<string, Found[]>(); // (machine -> what its last search found)
   private readonly problems = new Map<string, string>(); // (machine -> why its last search failed)
   private readonly acting = new Map<string, string>(); // (machine -> the agent an act runs on)
+  private readonly installing = new Set<string>(); // (machines Install OpenCode runs on, or asks about)
+  private readonly installed = new Map<string, string>(); // (machine -> what Install OpenCode last came to there)
   private servers: ServerRow[] = [];
   private local: ServerRow[] = [];
   private kept = 0;
+  private orphans = 0;
   private keyringThere = true;
   private reading?: Promise<void>;
   private editing = false;
@@ -185,7 +207,7 @@ export class AgentsPage {
       type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), agentsSet: setOf(settingsOf(this.p.host).agents()),
       checking: this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
-      ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}),
+      ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}), opencode: this.openCodeOn(machine),
     };
   }
 
@@ -205,8 +227,9 @@ export class AgentsPage {
       await search;
       return tell(answer());
     }
+    if (ask.act === "installOpenCode") return this.install(ask.host, tell);
     if (this.acting.has(machine)) return tell(answer()); // (one act at a time on a machine: told the one running)
-    const act = ask.act === "reset" ? null : (ask as Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" }>);
+    const act = ask.act === "reset" ? null : (ask as Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" | "installOpenCode" }>);
     const agent = act?.agent ?? RESETTING;
     this.acting.set(machine, agent);
     let said = "";
@@ -285,7 +308,7 @@ export class AgentsPage {
   }
 
   // An act on an agent there: what it came to, in a sentence ("" for nothing to say)
-  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" }>, machine: string): Promise<string> {
+  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" | "installOpenCode" }>, machine: string): Promise<string> {
     const a = registryAgent(ask.agent)!;
     const name = shortLine(a.name, 80) || a.id;
     const where = machine ? hostWhere(machine) : "on this computer";
@@ -395,6 +418,51 @@ export class AgentsPage {
     return "";
   }
 
+  // OpenCode for your model servers there, as last found: your own (the agent OpenCode's command), Talpy Den's copy
+  private openCodeOn(machine: string): OpenCodeThere {
+    const found = this.foundOn(machine);
+    const pathOf = (id: string) => showControls(found.find((f) => f.agentId === id)?.path ?? "");
+    const said = this.installed.get(machine);
+    return { own: pathOf("opencode"), copy: pathOf(COPY_ID), installing: this.installing.has(machine), ...(said ? { said } : {}) };
+  }
+
+  // Install OpenCode on the machine shown: asked first (where it comes from, where it goes), then installed (one at a
+  // time there: an ask while it runs, or while it's asked about, is told the one running), then the machine searched
+  // again, its copy found
+  private async install(host: string | null, tell: (told: AgentsTold) => void): Promise<void> {
+    const machine = host ?? "";
+    if (this.installing.has(machine)) return tell(this.agentsTold(host));
+    this.installing.add(machine);
+    let asked = false;
+    try {
+      const where = machine ? hostWhere(machine) : "on this computer";
+      const sure = await this.p.host.message("info", `Install OpenCode ${where}?`, {
+        modal: true,
+        detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
+          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Your model servers' chats use it where your own OpenCode isn't installed.`,
+      }, "Install");
+      if (sure !== "Install") return;
+      asked = true;
+      this.installed.delete(machine);
+      tell(this.agentsTold(host));
+      const m = machineOf(machine);
+      const r = await (this.p.install ? this.p.install(m) : installOpenCode(m, {
+        env: this.p.env(), backendJson: (argv, ms) => this.p.backendJson(argv, ms), stateDir: this.p.stateDir(), download: downloadWith(),
+        log: (line) => this.p.log?.(line),
+      })).catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
+      if (!r.ok) this.installed.set(machine, shortLine(r.message, 400));
+    } finally {
+      this.installing.delete(machine);
+      if (!asked) tell(this.agentsTold(host));
+    }
+    // (searched again once a search running is done: its copy found)
+    await this.searching.get(machine);
+    forgetFound(machineOf(machine));
+    this.found.delete(machine);
+    await this.search(machine);
+    tell(this.agentsTold(host));
+  }
+
   private consent(): Consent {
     return new Consent(join(this.p.stateDir(), CONSENT_FILE));
   }
@@ -414,7 +482,7 @@ export class AgentsPage {
   private serversTold(said?: string): ServersTold {
     return {
       type: "agentServers", servers: this.servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
-      checking: !!this.reading, busy: this.editing, kept: this.kept, ...(said ? { said } : {}),
+      checking: !!this.reading, busy: this.editing, kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),
     };
   }
 
@@ -477,6 +545,8 @@ export class AgentsPage {
         const list = await listModels(s, keys[i].key, fetchJson);
         return this.shown(s, keys[i].said, list.ok ? list.models : null, list.ok ? "" : list.message);
       }));
+      // (the keyring's list after the lookups: a locked keyring is unlocked by then, or can't be told)
+      this.orphans = this.keyringThere ? (await this.orphanIds(keyring).catch(() => [])).length : 0;
       const local = await locals;
       this.servers = servers;
       this.local = local.map((s) => this.shown(s, "none", s.models, ""));
@@ -498,6 +568,7 @@ export class AgentsPage {
   private async edit(ask: Exclude<ServersAsk, { act: "load" | "refresh" }>): Promise<string> {
     const keyring = this.p.keyring();
     if (ask.act === "local") return this.localAddresses(ask.local);
+    if (ask.act === "sweep") return this.sweep(keyring);
     const mine = settingsOf(this.p.host).modelServers();
     if (ask.act === "remove") {
       const s = mine.find((x) => x.id === ask.id);
@@ -513,6 +584,7 @@ export class AgentsPage {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
+      await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
       return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
     }
     const name = ask.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -558,6 +630,43 @@ export class AgentsPage {
     return moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "";
   }
 
+  // Keys the keyring holds for servers listed neither in Talpy Den's settings nor in VS Code's; none when whose they are
+  // can't be told: an entry of the setting that isn't a server (written by hand: it may be one whose key is there),
+  // VS Code's settings that can't be read, the keyring's list
+  private async orphanIds(keyring: Keyring): Promise<string[]> {
+    const mine = settingsOf(this.p.host).modelServers();
+    const raw = this.p.host.settings.inspect("modelServers")?.global;
+    if (raw !== undefined && (!Array.isArray(raw) || raw.length !== mine.length)) return [];
+    const vscode = await vscodeServers(this.p.env());
+    const held = vscode && (await keyring.list());
+    if (!vscode || !held) return [];
+    const listed = new Set([...mine.map((s) => s.id), ...vscode]);
+    return held.filter((id) => SERVER_ID.test(id) && !listed.has(id));
+  }
+
+  // The keys of servers no longer listed deleted, after your yes; counted again then (a server listed since keeps its key)
+  private async sweep(keyring: Keyring): Promise<string> {
+    if (!(await keyring.available().catch(() => false))) return "";
+    const ids = await this.orphanIds(keyring);
+    if (!ids.length) return "";
+    const one = ids.length === 1;
+    const sure = await this.p.host.message("warning", `Delete ${one ? "1 key" : `${ids.length} keys`} from the desktop keyring?`, {
+      modal: true,
+      detail: `${one ? "It belongs to a model server that's" : "They belong to model servers that are"} no longer listed in Talpy Den's settings or VS Code's. ` +
+        "This can't be undone.",
+    }, "Delete");
+    if (sure !== "Delete") return "";
+    const now = new Set(await this.orphanIds(keyring));
+    for (const id of ids.filter((x) => now.has(x))) {
+      try {
+        await keyring.clear(id);
+      } catch (e) {
+        return `${e instanceof Error ? e.message : String(e)} Keys of servers no longer listed are still in the keyring.`;
+      }
+    }
+    return "";
+  }
+
   // talpyDen.modelServers changed (change): its entries as the settings file has them, those that aren't servers kept
   // as they are (written by hand: the settings file gives the servers alone, so they're never shown, never dropped);
   // the servers checked (schema.ts problemWith) before it's written
@@ -581,6 +690,27 @@ export class AgentsPage {
     await this.write("localModels", next);
     return "";
   }
+}
+
+// The servers' ids VS Code's user settings list (talpyDen.modelServers, in each edition's settings.json: importSettings
+// reads the same files), or null when one of those is there and can't be read
+async function vscodeServers(env: Readonly<NodeJS.ProcessEnv>): Promise<string[] | null> {
+  const ids: string[] = [];
+  for (const file of vscodeFiles(env)) {
+    const text = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? "" : null));
+    if (text === null) return null;
+    if (!text) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(stripJsonc(text.replace(/^\uFEFF/, "")));
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const list = (parsed as Record<string, unknown>)["talpyDen.modelServers"];
+    ids.push(...serversOf(Array.isArray(list) ? list : []).map((s) => s.id));
+  }
+  return ids;
 }
 
 // A setting's entry's server id (its address as checkUrl keeps it), or "" for one that isn't a server

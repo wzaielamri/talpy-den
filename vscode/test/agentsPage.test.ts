@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, offeredTag, registryLine, serverLines,
-  trustDialog,
+  agentButtons, agentLines, agentsMatch, agentsNote, commandWords, dialogAsk, installButtons, installDialog, keptNote, machines, offeredTag, openCodeLine, orphanNote,
+  registryLine, serverLines, trustDialog,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -104,6 +104,21 @@ test("model servers: a key said as the keyring said it, never the key; models li
   assert.equal(keptNote(0), "");
   assert.equal(keptNote(2), "2 entries in talpyDen.modelServers aren't model servers. They're kept as they are.");
   assert.equal(keptNote(1), "1 entry in talpyDen.modelServers isn't a model server. It's kept as it is.");
+});
+
+test("model servers: OpenCode on the machine shown, yours first, else Talpy Den's copy; keys of servers no longer listed counted", () => {
+  const none = { own: "", copy: "", installing: false };
+  assert.equal(openCodeLine(none, null, false), "Not installed on this computer.");
+  assert.equal(openCodeLine(none, "lab", false), "Not installed on lab.");
+  assert.equal(openCodeLine(none, null, true), "Checking…");
+  assert.equal(openCodeLine(undefined, null, false), "Checking…");
+  assert.equal(openCodeLine({ ...none, own: "/home/u/.opencode/bin/opencode", copy: "/x" }, null, true), "Your OpenCode on this computer: /home/u/.opencode/bin/opencode");
+  assert.equal(openCodeLine({ ...none, copy: "/home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode" }, "lab", false),
+    "Talpy Den's copy on lab: /home/u/.local/share/talpy-den/agents/opencode/2.5.1/opencode");
+  assert.equal(orphanNote(0), "");
+  assert.equal(orphanNote(1), "1 key in the desktop keyring belongs to a model server that's no longer listed.");
+  assert.equal(orphanNote(3), "3 keys in the desktop keyring belong to model servers that are no longer listed.");
+  assert.equal(agentsMatch("opencode install"), true);
 });
 
 test("the section's other words: the machines offered, the registry, a search that finds it", () => {

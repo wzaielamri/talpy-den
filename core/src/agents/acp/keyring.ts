@@ -11,6 +11,9 @@
 //   ends as for none, exit 1 with nothing said, when the key is locked), then `secret-tool clear service talpy-den
 //   server <id>` once a key was found; any end but 0 then is a failure (the key is still there). None found (a server
 //   added with no key, or a keyring left locked) removes nothing and says so: NO_KEY_FOUND, never removed
+// - list: whose keys the keyring holds, never a key: the Secret Service's own search for {service: "talpy-den"}, then
+//   each item's attributes, through gdbus (secret-tool's search prints every secret it finds). Items found locked, or
+//   an answer that isn't one, or gdbus missing: null, whose keys they are can't be told; nothing is unlocked for it
 // - available: secret-tool on PATH and a session bus to reach the keyring through, looked for without running anything.
 //   secret-tool reaches the bus as GLib does: DBUS_SESSION_BUS_ADDRESS, else $XDG_RUNTIME_DIR/bus when it's there
 //   (the core's service has both from the user's systemd; a window's environment has them from the desktop). With
@@ -31,10 +34,16 @@ export const SERVICE = "talpy-den";
 // unlock prompt was dismissed finds none too), so never that none is stored, nor that one was removed
 export const NO_KEY_FOUND = "No key found in the keyring (it may be locked).";
 export const SECRET_TOOL = "secret-tool";
+export const GDBUS = "gdbus";
 export const NOT_RUN = 127; // run's code for a program that couldn't start (the shell's)
 export const TIMED_OUT = 124; // run's code for one that took too long (timeout(1)'s); one ended by a signal: 128 + its number
 const RUN_MS = 120_000; // (a keyring that's locked asks you to unlock it first: time to type a password)
 const KILL_MS = 2000; // (after SIGTERM, SIGKILL if it's still there)
+const LIST_MAX = 500; // (items looked at, at most)
+// The Secret Service's search answer: its unlocked items, then its locked ones (gdbus: an array of object paths, its type
+// before its first, or @ao [] for none); an object path's characters
+const SEARCHED = /^\((?:@ao )?\[([^\]]*)\], (?:@ao )?\[([^\]]*)\]\)$/;
+const ITEM = /'(\/[A-Za-z0-9_/]*)'/g;
 
 export interface Keyring {
   available(): Promise<boolean>;
@@ -45,6 +54,9 @@ export interface Keyring {
   /** Whether the key was removed: true once it was; false when lookup found none (nothing removed: a caller says
    * NO_KEY_FOUND, never that it was removed); a failure, a key found and not removed included, rejects */
   clear(serverId: string): Promise<boolean>;
+  /** The servers' ids whose keys the keyring holds (its items {service: talpy-den} with a server's id), never a key;
+   * null when that can't be told (an item locked, the Secret Service not answering) */
+  list(): Promise<string[] | null>;
 }
 
 /** A run's end: its exit code (NOT_RUN, TIMED_OUT, 128 + a signal's number), its stdout, and whether it said anything
@@ -93,6 +105,24 @@ export function secretToolKeyring(deps: KeyringDeps = {}): Keyring {
       const r = await run("clear", serverId);
       if (r.code !== 0 && had) throw new Error(failed("didn't remove the key", r.code));
       return had;
+    },
+    async list() {
+      if (!(await hasSessionBus(env))) return null;
+      const call = (path: string, ...method: string[]) =>
+        exec(GDBUS, ["call", "--session", "--timeout", "10", "--dest", "org.freedesktop.secrets", "--object-path", path, "--method", ...method]);
+      const found = await call("/org/freedesktop/secrets", "org.freedesktop.Secret.Service.SearchItems", `{'service': '${SERVICE}'}`);
+      const items = found.code === 0 ? SEARCHED.exec(found.stdout.trim()) : null;
+      if (!items) return null;
+      const paths = (text: string) => [...text.matchAll(ITEM)].map((m) => m[1]);
+      if (paths(items[2]).length) return null; // (one locked: whose it is can't be told till it's unlocked)
+      const ids: string[] = [];
+      for (const path of paths(items[1]).slice(0, LIST_MAX)) {
+        const r = await call(path, "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Item", "Attributes");
+        if (r.code !== 0) return null;
+        const id = /'server': '([0-9a-f]{64})'/.exec(r.stdout)?.[1];
+        if (id && !ids.includes(id)) ids.push(id);
+      }
+      return ids;
     },
   };
   return keyring;
