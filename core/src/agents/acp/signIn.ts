@@ -14,6 +14,7 @@ import type { SignInLink } from "./auth";
 import { RISKY_ENV } from "./consent";
 import type { AcpHost } from "./host";
 import { AGENT_PATH, type Machine } from "./machine";
+import { forClient } from "./opencode";
 
 // What a sign-in asks of the window's actions: the window, its dashboard's line; where a machine's terminal runs
 // (place) and its command line for an SSH host's (sshLine: terminal.ts terminalLine's); this window's terminals (the
@@ -90,7 +91,7 @@ export class AgentSignIns {
     }
     const r = await acp.signIn(machine, id, a, a.kind === "agent" ? (l) => this.signInLink(name, l) : undefined);
     if (this.p.disposed()) return r; // (the window's gone)
-    if (!r.ok) this.p.failSaying(r.message, `Signing in to ${name} didn't work.`);
+    if (!r.ok) this.p.failSaying(forClient(r.message, this.p.host.environment.client), `Signing in to ${name} didn't work.`);
     else if (a.kind === "agent") this.p.dash.setActionInfo(`Signed in to ${name}.`);
     else {
       this.p.dash.setActionInfo(r.message);

@@ -263,7 +263,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   driverOf(chat: ChatRef): ChatDriver | undefined {
     if (!this.agentsDriven && isAgentChat(chat)) {
       this.agentsDriven = true;
-      this.drivers.register(isAgentChat, acpDriver().acpDriverOf(this.agents?.(), { ask: (q) => this.askFirst(q) }));
+      this.drivers.register(isAgentChat, acpDriver().acpDriverOf(this.agents?.(), { ask: (q) => this.askFirst(q), client: this.host.environment.client }));
     }
     return this.drivers.of(chat);
   }
@@ -275,7 +275,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
 
   // Another agent's chats' opens (agents/acp/panes.ts), made now if they aren't yet
   private opens(): AgentOpens {
-    return (this.agentOpens ??= new (acpPanes().AgentOpens)({ dash: this.dash, ask: (q) => this.askFirst(q) }));
+    return (this.agentOpens ??= new (acpPanes().AgentOpens)({ dash: this.dash, ask: (q) => this.askFirst(q), client: this.host.environment.client }));
   }
 
   // Another agent's chat you opened (its row in Recent chats, Find a Chat, the Recap, a notification) that the agents'

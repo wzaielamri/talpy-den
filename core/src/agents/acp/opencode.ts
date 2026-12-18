@@ -26,6 +26,7 @@ import { chmod, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/pro
 import { join } from "node:path";
 import { acpId, type AcpAgentId } from "../../agents";
 import { OPENCODE_BEFORE, OPENCODE_FLOOR, type OwnOpenCode } from "../../shared/types";
+import type { ClientKind } from "../../protocol/hello";
 import { tempOf } from "../../app/stateFile";
 import type { Keyring } from "./keyring";
 import { HERE, type Machine } from "./machine";
@@ -154,6 +155,20 @@ export interface ServerRun {
 }
 
 /** Why a server's agent can't start, in Talpy Den's own words (the server's name, an HTTP status: never a key) */
+const APP_PAGE_TOO = / or in the app's Settings → Agents/g;
+const SERVER_AGAIN = /Add it again in the app's Settings → Agents\./g;
+const APP_PAGE = /the app's Settings → Agents/g;
+
+/** A message of the agents' (a server's run, a start's yes to give: host.ts) as a window of this client says it: the
+ * app's name its Settings → Agents, which VS Code doesn't have. There New chat alone, where it does the same; your
+ * model servers in VS Code's settings; what only the app does (a model server's key, Talpy Den's copy of OpenCode), in
+ * the Talpy Den app's */
+export function forClient(text: string, client: ClientKind | undefined): string {
+  if (client !== "vscode") return text;
+  return text.replace(APP_PAGE_TOO, "").replace(SERVER_AGAIN, "Add it again in VS Code's settings, under Talpy Den → Agents.")
+    .replace(APP_PAGE, "the Talpy Den app's Settings → Agents");
+}
+
 export class ServerRunError extends Error {
   override name = "ServerRunError";
 }

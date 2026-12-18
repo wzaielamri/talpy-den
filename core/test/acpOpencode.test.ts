@@ -19,7 +19,7 @@ import type { Keyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
-  ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
+  forClient, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
 import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
 import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
@@ -414,6 +414,8 @@ test("a server's chat starts with the servers of the window that starts it, not 
   const refused = await listed.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(scenario({ turns: [[]] }))), servers: [other] });
   assert.equal(refused.ok, false);
   assert.match(refused.ok ? "" : refused.message, /This model server isn't in your settings any more\. Add it again in the app's Settings → Agents\./);
+  const vs = await listed.start({ machine: HERE, agent, cwd: root, launch: serverLaunch(fakeLaunch(scenario({ turns: [[]] }))), servers: [other], client: "vscode" });
+  assert.match(vs.ok ? "" : vs.message, /This model server isn't in your settings any more\. Add it again in VS Code's settings, under Talpy Den → Agents\.$/);
   listed.dispose();
   await until(() => !holding(KEY).environ.length);
 });
@@ -480,6 +482,10 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   ]);
   assert.deepEqual(of(serverAgentId(other.id)).map(([m]) => m), ["", "lab"]);
   assert.equal(search.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it in the app's Settings → Agents.");
+  // (a VS Code window's: only the app installs Talpy Den's copy)
+  const vs = searchOf(["acp:opencode"], ["box"], { box: [] }, { servers: [SERVER], client: "vscode" });
+  await until(() => !vs.busy);
+  assert.equal(vs.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it in the Talpy Den app's Settings → Agents.");
   assert.equal(search.stateOf(serverAgentId(SERVER.id)), "ready");
   // (no servers: none offered, OpenCode's command looked for only as the agent OpenCode is)
   const none = searchOf(["acp:gemini"], [""], { "": [] });
@@ -533,6 +539,11 @@ test("your own OpenCode's version: what --version printed read as a version (its
   assert.deepEqual(ownOpenCode(null), { version: "", usable: false, why: "your OpenCode didn't report a version" });
   assert.equal(ownRefusal("on lab", ownOpenCode("1.0.12")), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.equal(ownRefusal("on this computer", ownOpenCode(null)), "Your OpenCode on this computer didn't report a version. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents.");
+  // (in a VS Code window: only the app installs Talpy Den's copy and keeps a server's key; app's words as they are)
+  assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "vscode"), "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the Talpy Den app's Settings → Agents.");
+  assert.equal(forClient("The key kept for Lab isn't one line of text. Enter it again in the app's Settings → Agents.", "vscode"),
+    "The key kept for Lab isn't one line of text. Enter it again in the Talpy Den app's Settings → Agents.");
+  assert.equal(forClient(ownRefusal("on lab", ownOpenCode("1.0.12")), "app"), ownRefusal("on lab", ownOpenCode("1.0.12")));
   assert.equal(ownRefusal("on lab", ownOpenCode("3.0.0")), "Your OpenCode on lab is 3.0.0. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Use a version before 3.0, or install Talpy Den's copy in the app's Settings → Agents.");
   assert.deepEqual([OPENCODE_FLOOR, OPENCODE_BEFORE], ["2.5.1", "3.0.0"]);
   assert.ok(ownOpenCode(OPENCODE_VERSION).usable, `Talpy Den's copy, ${OPENCODE_VERSION}, within the range`);

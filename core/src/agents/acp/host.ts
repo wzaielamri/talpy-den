@@ -52,6 +52,7 @@ import { Emitter, type Disposable, type Event } from "../../events";
 import { hostLabel, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
 import type { Answers } from "../../shared/types";
+import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
 import { addNote, applyUpdate, configOptionsOf, cut, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState, type TurnState } from "./chat";
@@ -62,7 +63,7 @@ import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
-import { consentIdOf, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
+import { consentIdOf, forClient, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
@@ -101,9 +102,10 @@ const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
 const GONE = "This chat isn't open any more.";
 // (where each yes is given: a command found that may be another program, in New chat as it starts the agent or with
-// Allow… in the app's Settings → Agents; an npx or uvx launch, with Run with npx in New chat or there)
+// Allow… in the app's Settings → Agents; an npx or uvx launch, with Run with npx (uvx) in New chat or there. A VS Code
+// window has no such page: opencode.ts forClient)
 const ALLOW_FOUND = "Allow this command first, in New chat or in the app's Settings → Agents";
-const ALLOW_FIRST = "Allow this command first, in the app's Settings → Agents";
+const allowFirst = (kind: string): string => `Allow this command first, with Run with ${kind} in New chat or in the app's Settings → Agents`;
 const CANT_REOPEN = "This agent can't reopen chats.";
 const FORM_NOTE = "This agent asked for a form Talpy Den can't show.";
 const ANSWERED = "Already answered";
@@ -203,6 +205,7 @@ export interface StartChat {
   text?: string; // the first message
   config?: Record<string, string | boolean>; // its session config options, set before the first message
   servers?: readonly ModelServer[]; // (a model server's agent: the servers of the window that starts it, as its settings list them now)
+  client?: ClientKind; // (the window's: a message why it didn't start is worded for it, opencode.ts forClient)
 }
 
 // A start's answer: the chat's key (unsent: why its first message wasn't sent nor queued), or why it didn't start
@@ -228,8 +231,8 @@ type OpenResult = { ok: boolean; key?: string; message: string; replayed: boolea
 /** A question for you before a chat opens, in the window that opens it (a modal message: go, or Cancel) */
 export interface SharedQuestion { text: string; detail: string; go: string }
 /** How a chat opens (open, and a send that opens it again): ask, the window's way to ask you first; with none, what
- * needs your answer doesn't open */
-export interface OpenHow { ask?: (q: SharedQuestion) => Promise<boolean> }
+ * needs your answer doesn't open; client, the window's, which a message why it didn't is worded for (opencode.ts forClient) */
+export interface OpenHow { ask?: (q: SharedQuestion) => Promise<boolean>; client?: ClientKind }
 
 interface Proc {
   readonly key: string;
@@ -370,10 +373,10 @@ export class AcpHost implements Disposable {
    * sign-in says so, with the ways to (signIn); on a host or in a container, once its process there started again
    * with its own keys from ~/.profile there, when it hadn't (keysLeftOut) */
   async start(o: StartChat): Promise<Started> {
-    const r = await this.startOnce(o, false);
-    if (r !== AGAIN) return r;
-    const again = await this.startOnce(o, true);
-    return again === AGAIN ? { ok: false, message: GONE } : again; // (never: once only)
+    let r = await this.startOnce(o, false);
+    if (r === AGAIN) r = await this.startOnce(o, true);
+    if (r === AGAIN) return { ok: false, message: GONE }; // (never: once only)
+    return r.ok ? r : { ...r, message: forClient(r.message, o.client) };
   }
 
   private async startOnce(o: StartChat, again: boolean): Promise<Started | typeof AGAIN> {
@@ -454,7 +457,7 @@ export class AcpHost implements Disposable {
    * overrides. A Copilot CLI chat VS Code started, while VS Code runs: only once you said so (how.ask), before its
    * agent starts */
   open(machine: Machine, agent: AcpAgentId, sessionId: string, cwd: string, launch: Launch, how: OpenHow = {}): Promise<OpenResult> {
-    return this.openChat(machine, agent, sessionId, cwd, launch, {}, how);
+    return this.openChat(machine, agent, sessionId, cwd, launch, {}, how).then((r) => (r.ok ? r : { ...r, message: forClient(r.message, how.client) }));
   }
 
   /** Whether a process of the agent starts or runs on the machine */
@@ -498,7 +501,7 @@ export class AcpHost implements Disposable {
         if (at >= 0) chat.queue.splice(at, 1);
         this.handBack(chat);
         this.changed(chat);
-        return { ok: false, queued: false, message: r.message };
+        return { ok: false, queued: false, message: forClient(r.message, how.client) };
       }
       if (chat.closed || this.disposed) return { ok: false, queued: false, message: GONE };
       if (mine.stopped) return { ok: false, queued: false, message: STOPPED_FIRST }; // (Stop and Quit as it opened: no turn starts)
@@ -923,7 +926,7 @@ export class AcpHost implements Disposable {
     if (launch.kind === "own" && askFirst(launch.argv[0] ?? "", machine, this.deps.env) && !this.consentFile.commandAllowed(id, launch.argv[0] ?? "")) return ALLOW_FOUND;
     if (this.consentFile.allowed(id, registryAgent(id)?.version ?? "", launch.kind, names)) return null;
     const risky = names.filter((k) => RISKY_ENV.test(k)).sort().join(", ");
-    if (!risky) return ALLOW_FIRST;
+    if (!risky) return allowFirst(launch.kind);
     return launch.kind === "npx" || launch.kind === "uvx" ? `Allow this command and ${risky} first` : `Allow ${risky} for this agent first`;
   }
 

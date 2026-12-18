@@ -21,12 +21,13 @@ import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
 import { SIGN_IN_FIRST } from "../../shared/newChat";
+import type { ClientKind } from "../../protocol/hello";
 import { agentInfo } from "../info";
 import { COPY_ID, findAgents, foundKept, launchOf, lookAgain, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
 import { installCommandOf, installPageOf } from "./installs";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
 import { lookedText } from "./setup";
-import { gooseOllamaEnv, LOCAL_ADDRESS, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
+import { forClient, gooseOllamaEnv, LOCAL_ADDRESS, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
 import { chosenAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 import { addressIsLocal, type ModelServer } from "./servers";
 
@@ -88,6 +89,8 @@ export interface SearchDeps extends MachineDeps {
   stateDir?: string;
   // a local Ollama's address and its models (asked once this computer's answer found Goose), or null: none answers
   ollama?(): Promise<{ url: string; models: string[] } | null>;
+  // the window's client, which why an agent can't start is worded for (opencode.ts forClient)
+  client?: ClientKind;
 }
 
 // An agent the search offers: its choice (id), the registry's agent it's looked for as (a: a server's, OpenCode), its
@@ -296,7 +299,7 @@ export class AgentSearch {
       : o.signIn ? `Sign in to ${name} ${where} first.`
       : answer === undefined ? `${name} can't start ${where} yet: ${label} hasn't answered.`
       : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
-      : k.server ? `OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`
+      : k.server ? forClient(`OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`, this.deps.client)
       : `${name} isn't installed ${where}.`;
   }
 

@@ -6,6 +6,7 @@ import * as path from "node:path";
 import type { AcpAgentId } from "../../agents";
 import type { ChatDriver, Picture } from "../../chatDriver";
 import type { Dashboard } from "../../dashboard";
+import type { ClientKind } from "../../protocol/hello";
 import { hostWhere } from "../../shared/model";
 import { oneLine, picturesIn, type PaneChat, type SendHow, type SendResult } from "../../shared/pane";
 import type { Answers, AskShown, ChatRef, Decision } from "../../shared/types";
@@ -32,7 +33,7 @@ export class AgentOpens {
   // Another agent's chats being opened again, by their key in the agents' host: what came of each
   private readonly opening = new Map<string, Promise<Opened>>();
 
-  constructor(private readonly p: { dash: Pick<Dashboard, "agentChatOf" | "agentLaunch">; ask(q: SharedQuestion): Promise<boolean> }) {}
+  constructor(private readonly p: { dash: Pick<Dashboard, "agentChatOf" | "agentLaunch">; ask(q: SharedQuestion): Promise<boolean>; client?: ClientKind }) {}
 
   // Another agent's chat as Talpy Den knows it (AgentChat): by its row's key (an agent's names its session id), else the
   // host's chat of its id, else the one of that id the dashboard knows (its record, the agent's own list: a Recap's or a
@@ -67,7 +68,7 @@ export class AgentOpens {
   private async openAgentChat(host: AcpHost, c: AgentChat): Promise<Opened> {
     const launch = await this.p.dash.agentLaunch(c.machine, c.agent, c.sessionId);
     if (!launch) return { ok: false, message: `${agentInfo(c.agent).name} isn't installed ${c.machine ? hostWhere(c.machine) : "on this computer"}.` };
-    const r = await host.open(machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.p.ask(q) });
+    const r = await host.open(machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.p.ask(q), client: this.p.client });
     return { ok: r.ok, message: r.message, ...(r.final ? { final: true } : {}) };
   }
 }
