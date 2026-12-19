@@ -3011,9 +3011,9 @@ describe("the frame and the card, on a page of their own", () => {
     assert.equal(fits, true, "nothing of it under its fold");
   });
 
-  // The bar names the chat's machine after its state, dimmed; its host's watcher out of reach, in the caution colour,
-  // its tooltip saying why (the tag the view's own header had); where the bar is narrow, it isn't named (the folder's
-  // line under it names it) but then
+  // The bar names the chat's machine after its state, dimmed; its host's watcher out of reach, in the caution colour
+  // as words are (readable on its pill), its tooltip saying why (the tag the view's own header had); where the bar is
+  // narrow, it isn't named (the folder's line under it names it) but then
   test("the frame names the chat's machine, dimmed, and in the caution colour while its watcher can't reach it", hskip, async () => {
     await fresh(1000, 600);
     await hp.evaluate(() => {
@@ -3030,7 +3030,7 @@ describe("the frame and the card, on a page of their own", () => {
       t.chat(t.HOST_CHAT, { watchTrouble: "check" });
     });
     await frameEl().locator(".area-frame-host.caution").waitFor({ timeout: 5000 });
-    assert.equal(await host.evaluate((e) => getComputedStyle(e).color), await colorOf("--td-usage-medium"));
+    assert.equal(await host.evaluate((e) => getComputedStyle(e).color), await colorOf("--td-waiting-text"));
     assert.match((await host.getAttribute("title"))!, /can't watch build-server right now \(it couldn't be reached\)/);
     assert.equal(await tileEl().locator(".chat-view .tag.caution").count(), 0, "said once, in the bar");
     await fresh(400, 500);
