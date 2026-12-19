@@ -686,18 +686,18 @@ describe("another coding agent's chat", () => {
     await show("theme=dark&agent=acp:gemini&ask=form");
     await listen();
     // (words its pattern wouldn't match: sent as typed, and taken)
-    assert.deepEqual((await formSend("Fix Week 53", 1))["Which branch should the fix go on?"], ["Fix Week 53"]);
+    assert.deepEqual((await formSend("Fix Week 53", 1))["Branch"], ["Fix Week 53"]);
     await awhile(800);
     assert.equal(await page.locator(".pane-info").count(), 0);
     // (words longer than it takes: the core's check says so, and they stay to change)
     const long = "fix/week-53-for-the-long-years-of-the-iso-calendar";
-    assert.deepEqual((await formSend(long, 2))["Which branch should the fix go on?"], [long]);
+    assert.deepEqual((await formSend(long, 2))["Branch"], [long]);
     assert.ok(await until(async () => (await page.locator(".pane-info").count()) > 0, 3000));
-    assert.equal((await page.locator(".pane-info").innerText()).trim(), "\"Which branch should the fix go on?\" takes at most 40 characters.");
+    assert.equal((await page.locator(".pane-info").innerText()).trim(), "\"Branch\" takes at most 40 characters.");
     assert.equal(await page.locator(".ask-own").first().inputValue(), long);
     assert.equal(await page.locator(".ask-buttons button", { hasText: "Send Answers" }).isEnabled(), true);
     // (a required field its schema lets go empty, no minLength: emptied, it goes empty, as the core takes it)
-    assert.deepEqual((await formSend("", 3))["Which branch should the fix go on?"], [""]);
+    assert.deepEqual((await formSend("", 3))["Branch"], [""]);
   });
 
   test("its form: its own words for it under the title, drawn as text; Claude's questions have none", skip, async () => {
@@ -744,7 +744,7 @@ describe("another coding agent's chat", () => {
     await own.nth(2).fill("b");
     await formSend("Fix Week 53", 1);
     assert.equal(await page.evaluate(() => JSON.stringify((window as unknown as { posts: { type: string; answers?: unknown }[] }).posts.find((p) => p.type === "answer")?.answers)),
-                 '{"Which branch should the fix go on?":["Fix Week 53"],"__proto__":["b"]}');
+                 '{"Branch":["Fix Week 53"],"__proto__":["b"]}');
   });
 
   test("a note whose answer didn't go stays in its box, to send again", skip, async () => {

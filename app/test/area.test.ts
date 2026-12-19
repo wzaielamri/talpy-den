@@ -1486,6 +1486,16 @@ describe("the frame and the card", () => {
     probe.remove();
     return c;
   }, name);
+  // (a state's colour as its pill draws it, read on the pill's tint: mixed toward the theme's text, Talpy Chat's bar's)
+  const onPill = (name: string) => dash.evaluate((v) => {
+    const light = document.body.matches(".vscode-light, .vscode-high-contrast-light");
+    const probe = document.createElement("span");
+    probe.style.color = light ? `color-mix(in srgb, var(${v}) 60%, #000)` : `color-mix(in srgb, var(${v}) 80%, #fff)`;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, name);
   const view = async (want: string) => {
     for (let i = 0; i < 3 && (await shownView()) !== want; i++) await dash.keyboard.press("Control+B");
     assert.ok(await until(async () => (await shownView()) === want, 10000), await shownView());
@@ -1542,7 +1552,7 @@ describe("the frame and the card", () => {
     assert.deepEqual([await style(state, "background-color"), await style(state, "color")], [await color("--td-waiting"), await color("--vscode-editor-background")]);
     assert.ok(await until(async () => /^Working.* · \d+[smhd]/.test(await frame(LONG).locator(".area-frame-state").innerText()), 30000),
       await frame(LONG).locator(".area-frame-state").innerText());
-    assert.equal(await style(frame(LONG).locator(".area-frame-state"), "color"), await color("--td-working"));
+    assert.equal(await style(frame(LONG).locator(".area-frame-state"), "color"), await onPill("--td-working"));
     assert.equal(await f.locator(".area-frame-host").count(), 0);
     // one bar: the chat's tools in it, the view draws no header of its own (its name, state, tools or ⋯), and nothing
     // of the bar is on a second row
@@ -1758,7 +1768,7 @@ describe("the frame and the card", () => {
     await ready({ [LONG]: "full", [TURN]: "full" });
     await live(LONG, "end");
     const state = frame(LONG).locator(".area-frame-state");
-    assert.equal(await style(state, "color"), await color("--td-idle"), "its row's done colour");
+    assert.equal(await style(state, "color"), await onPill("--td-idle"), "its row's done colour, readable on its pill");
     assert.equal(await tile(LONG).count(), 1, "the tile stays");
     assert.ok(await until(async () => (await tile(LONG).locator(".pane-working").count()) === 0, 10000), "no working line");
     assert.equal(await tile(LONG).locator(".pane-you").count() > 0, true, "its conversation still there");

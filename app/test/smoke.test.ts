@@ -558,8 +558,10 @@ test("the settings page's last section clicked stays shown and marked while a se
     const w = window as unknown as Seen;
     if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.sectionsTold = { ...w.sectionsTold, [e.data.type]: e.data };
   }));
+  // (tall enough that the local servers' addresses, above the OpenCode line at the Agents section's end, show with
+  // Accounts at the page's end)
   try {
-    await size(1000, 780);
+    await size(1000, 900);
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
@@ -638,8 +640,10 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
     const w = window as unknown as Seen;
     if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.sectionsTold = { ...w.sectionsTold, [e.data.type]: e.data };
   }));
+  // (tall enough that the local servers' addresses, above the OpenCode line at the Agents section's end, show with
+  // Accounts at the page's end)
   try {
-    await size(1000, 780);
+    await size(1000, 900);
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
@@ -695,8 +699,10 @@ test("the settings page: an edit above the section clicked stays where it is", s
   const marked = () => page.locator(".settings-toc-entry.selected").innerText();
   const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const top = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().top);
+  // (tall enough that the local servers' addresses, above the OpenCode line at the Agents section's end, show with
+  // Accounts at the page's end)
   try {
-    await size(1000, 780);
+    await size(1000, 900);
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
@@ -710,7 +716,7 @@ test("the settings page: an edit above the section clicked stays where it is", s
     assert.equal(await marked(), "Accounts");
     const header = await page.locator(".settings-header").evaluate((e) => e.getBoundingClientRect().bottom);
     const at = await top(ollama);
-    assert.ok(at > header && at < 780 - 30, `the address in view: ${at}`);
+    assert.ok(at > header && at < 900 - 30, `the address in view: ${at}`);
     await ollama.click();
     await page.keyboard.press("End");
     await page.keyboard.type("0");
