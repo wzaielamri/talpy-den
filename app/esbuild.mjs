@@ -41,9 +41,10 @@
 // --tests bundles test/*.test.ts into out/test for `node --test`, electron replaced by test/electron-stub.ts, except
 // the tests that drive real Electron, listed once in ELECTRON_TESTS (electron and playwright-core stay external:
 // require("electron") is then the npm module that gives the binary's path, and Playwright isn't bundled); for
-// session.test.ts, a core of another build (out/test/other-core/talpy-den-core.js), which refuses the app; and the
+// session.test.ts, a core of another build (out/test/other-core/talpy-den-core.js), which refuses the app; the
 // fake coding agent (core/test/support/fakeAcpAgent.ts, as out/test/fake-acp-agent.js), the test world's gemini
-// command (test/support/world.ts).
+// command (test/support/world.ts); and a world its process leaves (test/support/worldLeft.ts, as
+// out/test/world-left.js), for smoke.test.ts.
 import * as esbuild from "esbuild";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -255,7 +256,8 @@ if (tests) {
   const entry = (f) => ({ in: `test/${f}`, out: f.replace(/\.ts$/, "") });
   await Promise.all([
     esbuild.build({ ...node, entryPoints: files.filter((f) => !ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", alias: { electron: "./test/electron-stub.ts" } }),
-    esbuild.build({ ...node, entryPoints: files.filter((f) => ELECTRON_TESTS.includes(f)).map(entry), outdir: "out/test", external: ["electron", "playwright-core"] }),
+    esbuild.build({ ...node, entryPoints: [...files.filter((f) => ELECTRON_TESTS.includes(f)).map(entry), { in: "test/support/worldLeft.ts", out: "world-left" }], outdir: "out/test",
+                    external: ["electron", "playwright-core"] }),
     buildSplit(esbuild, { ...node, define: { TALPY_DEN_BUILD: JSON.stringify("another build") } }, { entry: "../core/src/service/main.ts", outdir: "out/test/other-core", name: "talpy-den-core" }),
     esbuild.build({ ...node, entryPoints: { "fake-acp-agent": "../core/test/support/fakeAcpAgent.ts" }, outdir: "out/test" }),
   ]);

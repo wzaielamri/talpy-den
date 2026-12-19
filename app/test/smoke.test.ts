@@ -6,12 +6,13 @@
 // (one app at a time); last, "end to end": the app from its start at login to its Quit, in one world.
 
 import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
 import { LISTINGS } from "../../core/test/support/engines";
-import { display, makeWorld, running, until, type World } from "./support/world";
+import { display, makeWorld, processesOf, running, until, type World } from "./support/world";
 
 const shown = display();
 const skip = { skip: "skip" in shown ? shown.skip : false };
@@ -128,6 +129,62 @@ test("a test world that can't be made leaves no folder", async () => {
   } finally {
     if (saved === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = saved;
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+});
+
+// A world its process leaves without dispose() (support/worldLeft.ts), its core started: one by process.exit, whose
+// world's exit hook ends its processes (a live chat's sleep too, which nothing else ends); one killed, whose activate.py
+// ends with it, and its core with it. Either way none of them runs on (the sleep, Xvfb, activate.py, the core, any other
+// with its HOME or its socket), and activate.py ended as on SIGTERM: its socket is gone
+test("a test world whose process exits or is killed without dispose() leaves no process running", skip, async () => {
+  if ("skip" in shown) return;
+  const os = require("node:os") as typeof import("node:os");
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-world-left-")); // (the worlds' folders, removed after)
+  const children: ChildProcess[] = [];
+  const lefts: { home: string; socket: string; pids: number[] }[] = [];
+  // (the processes that have arg on their command line)
+  const withArg = (arg: string) => fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).map(Number).filter((pid) => {
+    if (pid === process.pid || !running(pid)) return false;
+    try {
+      return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(arg);
+    } catch {
+      return false;
+    }
+  });
+  const left = (l: (typeof lefts)[number]) => [...new Set([...l.pids.filter(running), ...processesOf(l.home), ...withArg(l.socket)])];
+  const leave = async (kind: "xvfb" | "headless", end: "exit" | "killed") => {
+    const child = spawn(process.execPath, [path.join(__dirname, "world-left.js"), kind, end], { env: { ...process.env, TMPDIR: own }, stdio: ["ignore", "pipe", "pipe"] });
+    children.push(child);
+    let said = "";
+    let journal = "";
+    child.stdout.on("data", (chunk: Buffer) => void (said += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk: Buffer) => void (journal += chunk.toString("utf8")));
+    const exited = new Promise<void>((done) => child.once("exit", () => done()));
+    assert.ok(await until(() => said.includes("\n") || child.exitCode !== null, 30000), `${end}: ${journal}`);
+    assert.ok(said.includes("\n"), `${end}: ${journal}`);
+    const world = JSON.parse(said) as (typeof lefts)[number];
+    lefts.push(world);
+    assert.ok(world.pids.length >= (end === "exit" ? 3 : 2) + (kind === "xvfb" ? 1 : 0), `${end}: the sleep, Xvfb, activate.py and the core: ${world.pids.join(" ")}`);
+    if (end === "killed") child.kill("SIGKILL");
+    await exited;
+    assert.ok(await until(() => !left(world).length, 10000), `${end}: still running: ${left(world).join(" ")}`);
+    assert.equal(fs.existsSync(world.socket), false, `${end}: activate.py ended as on SIGTERM, its socket removed`);
+  };
+  try {
+    for (const done of await Promise.allSettled([leave(shown.kind, "exit"), leave("headless", "killed")])) if (done.status === "rejected") throw done.reason;
+  } finally {
+    // (should one fail: none of its processes left running, its folder gone)
+    for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    for (const world of lefts) {
+      for (const pid of left(world)) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // (gone)
+        }
+      }
+    }
     fs.rmSync(own, { recursive: true, force: true });
   }
 });

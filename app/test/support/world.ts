@@ -36,7 +36,9 @@
 // The app, the second one a test starts, Xvfb, activate.py and its core are ended by pid (or app.quit()); then what's
 // left of the world's own processes (every one with its HOME: the app's, its core's and what the core started, one that
 // outlived the core too, as a check under way when it ended) is waited for a moment and ended by pid; then the folder is
-// removed, so nothing writes into it once it's gone.
+// removed, so nothing writes into it once it's gone. A world its process leaves without dispose() ends with it all the
+// same: as the process exits (a script's process.exit, Playwright's on SIGINT), each of its processes gets SIGTERM by
+// pid; killed, activate.py ends with it (its --parent), and its core with it.
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -76,7 +78,7 @@ export function running(pid: number): boolean {
 }
 
 // The processes that run with home as their HOME, by pid (this user's, as /proc shows them)
-function processesOf(home: string): number[] {
+export function processesOf(home: string): number[] {
   const mark = `HOME=${home}`;
   return fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).map(Number).filter((pid) => {
     if (pid === process.pid || !running(pid)) return false;
@@ -114,6 +116,27 @@ async function startXvfb(): Promise<{ display: string; process: ChildProcess }> 
     xvfb.once("exit", (code) => reject(new Error(`Xvfb exited (${code})`)));
   });
   return { display: `:${number}`, process: xvfb };
+}
+
+// The worlds not disposed yet, each with what ends its processes there and then: run as this process exits, they get
+// SIGTERM by pid (activate.py's ends its core), nothing waited for and nothing thrown
+const undisposed = new Set<() => void>();
+let hooked = false;
+function endAtExit(end: () => void): () => void {
+  if (!hooked) {
+    hooked = true;
+    process.once("exit", () => {
+      for (const each of undisposed) {
+        try {
+          each();
+        } catch {
+          // (the others all the same)
+        }
+      }
+    });
+  }
+  undisposed.add(end);
+  return () => void undisposed.delete(end);
 }
 
 // A made-up chat running (fake_chats.py's id), working or waiting for a permission; ask: its permission hook's request
@@ -201,6 +224,32 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
       tool: "Bash", input: { command: `npm test -- --grep live-${n + 1}`, description: `Run the tests (${n + 1})` }, suggestions: [], toolUse: null,
     }), { mode: 0o600 });
   };
+  // (should this process exit without dispose(): the world's processes ended there and then, its own by pid, then every
+  // other one with its HOME, each once)
+  const own: ChildProcess[] = []; // (Xvfb and activate.py)
+  const apps: ElectronApplication[] = [];
+  const started: ChildProcess[] = [];
+  const forget = endAtExit(() => {
+    const ended = new Set<number>();
+    const end = (pid: number | undefined) => {
+      if (pid === undefined || ended.has(pid)) return;
+      ended.add(pid);
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // (gone)
+      }
+    };
+    for (const child of [...own, ...lives.values(), ...started]) if (child.exitCode === null && child.signalCode === null) end(child.pid);
+    for (const app of apps) {
+      try {
+        end(app.process().pid);
+      } catch {
+        // (closed already)
+      }
+    }
+    for (const pid of processesOf(home)) end(pid);
+  });
   try {
     for (const chat of o.live ?? []) {
       if (!o.chats) throw new Error("live chats are some of the made-up ones: chats: true");
@@ -220,6 +269,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   } catch (error) {
     // (nothing left of it: its sleeps ended by pid, its folder gone)
     for (const sleep of lives.values()) sleep.kill("SIGKILL");
+    forget();
     fs.rmSync(root, { recursive: true, force: true });
     throw error;
   }
@@ -323,6 +373,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   const failed = async (error: unknown): Promise<never> => {
     for (const sleep of lives.values()) await endByPid(sleep, "SIGKILL");
     for (const end of ended) await end();
+    forget();
     fs.rmSync(root, { recursive: true, force: true });
     throw error;
   };
@@ -331,6 +382,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     xvfb = await startXvfb().catch(failed);
     env.DISPLAY = xvfb.display;
     const x = xvfb.process;
+    own.push(x);
     ended.push(() => endByPid(x));
   }
   const args = [APP, kind === "xvfb" ? "--ozone-platform=x11" : "--ozone-platform=headless", "--disable-gpu"];
@@ -338,8 +390,10 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
   // the app's core, under activate.py
   const out: string[] = [];
   const journal: string[] = [];
-  const activate = spawn("python3", ["-I", ACTIVATE, path.join(runtime, "talpy-den", "core.sock"), "--", process.execPath, CORE],
+  // (--parent: it ends with this process, should that be killed)
+  const activate = spawn("python3", ["-I", ACTIVATE, path.join(runtime, "talpy-den", "core.sock"), "--parent", String(process.pid), "--", process.execPath, CORE],
     { env, stdio: ["ignore", "pipe", "pipe"] });
+  own.push(activate);
   const lines = (into: string[]) => {
     let rest = "";
     return (chunk: Buffer) => {
@@ -356,8 +410,6 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     await failed(new Error(`activate.py: ${journal.join(" | ")}`));
   }
 
-  const apps: ElectronApplication[] = [];
-  const started: ChildProcess[] = [];
   return {
     kind, root, env, args, networkLog, agentRecord, ranLog, enginesLog, core: { out, journal },
     processes: () => processesOf(home),
@@ -422,6 +474,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
         }
       }
       await until(() => !processesOf(home).length, 5000);
+      forget();
       fs.rmSync(root, { recursive: true, force: true });
     },
   };

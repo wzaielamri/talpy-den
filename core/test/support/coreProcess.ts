@@ -123,8 +123,9 @@ export async function startCore(t: TestContext, options: { runtime?: string; soc
   const runtime = options.runtime ?? newRuntime();
   const socket = options.socket ?? path.join(runtime, "talpy-den", "core.sock");
   const folder = path.dirname(socket);
-  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, ...(options.mode ? ["--mode", options.mode] : []), "--", ...(options.command ?? [process.execPath, CORE])],
-    { env: options.env ?? coreEnv(runtime), stdio: ["ignore", "pipe", "pipe"] });
+  // (--parent: it ends with this process, should that exit or be killed before the test is done)
+  const proc: ChildProcess = spawn("python3", ["-I", ACTIVATE, socket, ...(options.mode ? ["--mode", options.mode] : []), "--parent", String(process.pid), "--",
+    ...(options.command ?? [process.execPath, CORE])], { env: options.env ?? coreEnv(runtime), stdio: ["ignore", "pipe", "pipe"] });
   const out: string[] = [];
   const journal: string[] = [];
   const lines = (into: string[]) => {

@@ -3,7 +3,7 @@
 the core's tests (and VS Code's) start Talpy Den's core this way, never
 through the user's systemd. Run as
 
-    python3 activate.py <socket> [--mode 0755] -- <command...>
+    python3 activate.py <socket> [--mode 0755] [--parent <pid>] -- <command...>
 
 - The socket's folder is made, and set to mode 0700 (or --mode).
 - A socket file there that refuses connections (left by a process that
@@ -32,7 +32,12 @@ through the user's systemd. Run as
     listening, the connections waiting are closed, the socket file is
     removed (RemoveOnStop), exit 3.
 - SIGTERM or SIGINT: the child gets SIGTERM (SIGKILL 5 s on), the socket
-  file is removed, exit 0.
+  file is removed, exit 0. A second one meanwhile changes nothing.
+- It ends with its parent (--parent: that pid, the one that started it; else
+  the parent it has as it starts), as on SIGTERM: Linux's PR_SET_PDEATHSIG
+  sends it SIGTERM as the parent ends, so a test process that exits or is
+  killed without stopping it leaves neither it nor its child running. A
+  parent that ended before that was set: exit 0, nothing started.
 
 Lines go to stdout, flushed, one per event; the child's own output goes where
 this one's does.
@@ -49,6 +54,7 @@ import time
 IN_USE = 98
 LIMIT_HIT = 3
 KILL_GRACE = 5.0
+PR_SET_PDEATHSIG = 1
 UNIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "systemd", "talpy-den-core.service")
 CLEAN_SIGNALS = {signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGPIPE}  # (systemd's: not a failure)
 
@@ -84,17 +90,39 @@ class Stop(Exception):
     """SIGTERM or SIGINT came."""
 
 
+STOPPING = False
+
+
 def stop(_signum, _frame):
-    raise Stop()
+    global STOPPING
+    if not STOPPING:  # (once: a second signal while it ends, as its parent's end and the parent's own, changes nothing)
+        STOPPING = True
+        raise Stop()
 
 
 def say(line):
-    sys.stdout.write(line + "\n")
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        pass  # (its parent gone: the SIGTERM its end sends ends this one, and its child)
+
+
+def end_with(parent):
+    """SIGTERM to this process as parent ends (PR_SET_PDEATHSIG). Set only
+    now, after the fork that started it, so parent may have ended already:
+    False then (this one's parent is another)."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    zero = ctypes.c_ulong(0)
+    if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGTERM), zero, zero, zero) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, "prctl(PR_SET_PDEATHSIG): %s" % os.strerror(err))
+    return os.getppid() == parent
 
 
 def usage(message):
-    sys.stderr.write("activate.py: %s\nusage: python3 activate.py <socket> [--mode 0755] -- <command...>\n" % message)
+    sys.stderr.write("activate.py: %s\nusage: python3 activate.py <socket> [--mode 0755] [--parent <pid>] -- <command...>\n" % message)
     sys.exit(2)
 
 
@@ -106,6 +134,7 @@ def parse(argv):
     if not command:
         usage("no command (after --)")
     mode = 0o700
+    parent = None
     path = None
     i = 0
     while i < len(options):
@@ -115,6 +144,11 @@ def parse(argv):
             except ValueError:
                 usage("--mode takes an octal mode")
             i += 2
+        elif options[i] == "--parent" and i + 1 < len(options):
+            if not options[i + 1].isdigit():
+                usage("--parent takes a pid")
+            parent = int(options[i + 1])
+            i += 2
         elif path is None and not options[i].startswith("-"):
             path = options[i]
             i += 1
@@ -122,7 +156,7 @@ def parse(argv):
             usage("unknown option %s" % options[i])
     if path is None:
         usage("no socket")
-    return os.path.abspath(path), mode, command
+    return os.path.abspath(path), mode, parent, command
 
 
 def in_use(path):
@@ -238,8 +272,12 @@ def end_child(pid):
 
 
 def main(argv):
-    path, mode, command = parse(argv)
+    started_by = os.getppid()
+    path, mode, parent, command = parse(argv)
     unit = unit_settings()
+    # (before the handlers: a parent that ends meanwhile ends this one at once, nothing started yet)
+    if not end_with(started_by if parent is None else parent):
+        return 0
     signals = {signal.SIGTERM, signal.SIGINT}
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
