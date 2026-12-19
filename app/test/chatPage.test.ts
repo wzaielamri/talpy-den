@@ -1241,16 +1241,19 @@ describe("a chat's changes: ±N opens its Review tab", () => {
   // (or the most urgent alone), never cut; its words still its tooltip's
   test("the dashboard's summary: its words where they fit, its counts with their dots where they don't, never cut", skip, async () => {
     const seen = () => page.locator("header .summary").evaluate((s) => {
-      const shown = [...s.children].find((c) => getComputedStyle(c).visibility !== "hidden" && getComputedStyle(c).position !== "absolute") as HTMLElement;
-      return { fit: [...s.classList].find((c) => c.startsWith("fit-")), fits: shown.getBoundingClientRect().width <= s.clientWidth + 0.5, words: s.querySelector(".summary-long")!.textContent };
+      const shown = [...s.children].find((c) => getComputedStyle(c).visibility !== "hidden" && getComputedStyle(c).position !== "absolute") as HTMLElement | undefined;
+      const count = shown?.querySelector(".summary-count:not(:is(.summary-count + .summary-count))");
+      const cut = !!count && count.getBoundingClientRect().width > s.clientWidth + 0.5;
+      return { fit: [...s.classList].find((c) => c.startsWith("fit-")), fits: !shown || (shown.getBoundingClientRect().width <= s.clientWidth + 0.5 && !cut), words: s.querySelector(".summary-long")!.textContent };
     });
-    for (const [width, fit] of [[900, "fit-words"], [420, "fit-dots"], [380, "fit-one"]] as const) {
+    // (the narrowest: the dashboard beside the chat area, its tabs icons: no room for even one count, none shown)
+    for (const [width, fit] of [[900, "fit-words"], [420, "fit-dots"], [380, "fit-one"], [170, "fit-none"]] as const) {
       await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w + 20, 900), width);
       await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=${width}&theme=dark&banner=0&tab=perms`);
       await page.locator("header .summary").waitFor({ state: "attached", timeout: 20000 });
       const s = await seen();
       assert.ok(s.fits && /need/.test(s.words ?? ""), `${width}: ${JSON.stringify(s)}`);
-      assert.ok(width === 900 ? s.fit === fit : s.fit !== "fit-words", `${width}: ${JSON.stringify(s)}`);
+      assert.ok(width === 900 || width === 170 ? s.fit === fit : s.fit !== "fit-words", `${width}: ${JSON.stringify(s)}`);
     }
   });
 

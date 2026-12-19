@@ -81,8 +81,8 @@
 - Talpy Chat's state in its header reads clearly in every theme: *Idle*'s green was pale on a light theme's white,
   and *Working*'s blue dark on a dark theme.
 - The dashboard's header counts chats in a narrow view too: where its words don't fit, each count shows with its
-  state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, its words in the
-  tooltip; it was cut to *3 ne…*.
+  state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
+  short, its words in the tooltip; it was cut to *3 ne…*.
 - Send Answers is in Title Case, as the buttons beside it are.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.

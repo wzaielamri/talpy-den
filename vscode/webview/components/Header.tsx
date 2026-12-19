@@ -157,9 +157,10 @@ function ColorFilter({ colors }: { colors: readonly ChatColor[] }) {
 }
 
 // The summary in the room the tabs leave: its words where they fit; else each count with its state's dot, as the rows'
-// (3 orange, 2 blue); else the most urgent one's alone. Its words stay its tooltip's and a screen reader's. (Each form
-// is measured where it isn't shown, as the room or the words change: before it's drawn, so it never shows cut first)
-type Fit = "words" | "dots" | "one";
+// (3 orange, 2 blue); else the most urgent one's alone; else none, never a cut one. Its words stay its tooltip's and a
+// screen reader's. (Each form is measured where it isn't shown, as the room or the words change: before it's drawn, so
+// it never shows cut first)
+type Fit = "words" | "dots" | "one" | "none";
 function Summary({ text, parts, title }: { text: string; parts: ReturnType<typeof summaryParts>; title: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const [fit, setFit] = useState<Fit>("words");
@@ -173,7 +174,8 @@ function Summary({ text, parts, title }: { text: string; parts: ReturnType<typeo
       const counts = [...el.querySelectorAll(".summary-count")];
       const gap = counts.length > 1 ? parseFloat(getComputedStyle(counts[0].parentElement!).columnGap) || 0 : 0;
       const dots = counts.reduce((w, c) => w + c.getBoundingClientRect().width, 0) + gap * (counts.length - 1);
-      setFit(!parts.length || words <= room + 0.5 ? "words" : dots <= room + 0.5 ? "dots" : "one");
+      const one = counts[0]?.getBoundingClientRect().width ?? 0;
+      setFit(!parts.length || words <= room + 0.5 ? "words" : dots <= room + 0.5 ? "dots" : one <= room + 0.5 ? "one" : "none");
     };
     measure();
     const sized = new ResizeObserver(measure);
