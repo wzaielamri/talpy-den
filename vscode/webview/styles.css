@@ -51,6 +51,22 @@ body.vscode-light {
   --td-waiting-text: color-mix(in srgb, var(--td-waiting) 60%, #000);
 }
 
+/* The working blue and the failed red as words (a chat's "▸ what it's doing", an error): in a light theme, darkened
+   only as far as it must be to read on the list's grounds, hovered too (WCAG AA, 4.5:1), as a mix with black would,
+   its hue kept: its luminance at most 0.13 (--td-darken: the share of each channel kept, by a 2.2 gamma). One
+   already that dark is kept, as Light Modern's blue and Light 2026's red are; High Contrast's and a dark theme's are
+   their own */
+body {
+  --td-working-text: var(--td-working);
+  --td-failed-text: var(--td-failed);
+}
+
+body.vscode-light {
+  --td-darken: min(1, pow(0.13 / (0.2126 * pow(r, 2.2) + 0.7152 * pow(g, 2.2) + 0.0722 * pow(b, 2.2)), 0.4545));
+  --td-working-text: color(from var(--td-working) srgb calc(r * var(--td-darken)) calc(g * var(--td-darken)) calc(b * var(--td-darken)));
+  --td-failed-text: color(from var(--td-failed) srgb calc(r * var(--td-darken)) calc(g * var(--td-darken)) calc(b * var(--td-darken)));
+}
+
 html,
 body {
   margin: 0;
@@ -317,7 +333,7 @@ code {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--td-working);
+  color: var(--td-working-text);
 }
 
 .ticker:hover .ticker-text {
@@ -336,7 +352,7 @@ code {
 }
 
 .msg.error {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
   border-left-color: var(--td-failed);
   background: color-mix(in srgb, var(--td-failed) 8%, transparent);
 }
@@ -530,7 +546,7 @@ button:focus-visible {
 
 .tag.warning {
   border-color: var(--td-failed);
-  color: var(--td-failed);
+  color: var(--td-failed-text);
   opacity: 1;
 }
 
@@ -604,6 +620,7 @@ button:focus-visible {
 
 .lvl-high {
   --lvl: var(--td-usage-high);
+  --lvl-text: var(--td-failed-text);
 }
 
 .lvl-medium {
@@ -613,6 +630,7 @@ button:focus-visible {
 
 .lvl-low {
   --lvl: var(--td-usage-low);
+  --lvl-text: var(--td-working-text);
 }
 
 /* Talpy Chat's "Context 31% used": a tag with a small bar, outlined and written in its level's colour */
@@ -900,7 +918,7 @@ button.pane-ctx[aria-expanded="true"] {
 .session.stopped > .session-main .state-text,
 .session.freed > .session-main .state-text {
   font-weight: 600;
-  color: var(--st);
+  color: var(--td-failed-text);
 }
 
 /* the limit reset: it can go on */
@@ -909,7 +927,7 @@ button.pane-ctx[aria-expanded="true"] {
 }
 
 .pk-stopped {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .session.freed .pk-stopped {
@@ -960,7 +978,7 @@ button.pane-ctx[aria-expanded="true"] {
 
 .queued-item.failed .queued-when,
 .queued-error {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .queued-error,
@@ -1061,7 +1079,7 @@ button.pane-ctx[aria-expanded="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--td-working);
+  color: var(--td-working-text);
 }
 
 /* (a long list scrolls: the conversation keeps most of the tab; its chat view's height, .chat-view) */
@@ -1507,7 +1525,7 @@ button.wf-phase-line:hover {
 }
 
 .pk-activity {
-  color: var(--td-working);
+  color: var(--td-working-text);
   opacity: 1;
 }
 
@@ -1602,7 +1620,7 @@ button.wf-phase-line:hover {
 
 .task-in_progress .task-mark,
 .task-in_progress .task-subject {
-  color: var(--td-working);
+  color: var(--td-working-text);
 }
 
 .task-completed .task-mark {
@@ -1925,7 +1943,7 @@ button.wf-phase-line:hover {
 /* A running agent's call, in the working color as a chat's "▸ what it's
    doing", apart from its task above it */
 .agent-activity.doing {
-  color: var(--td-working);
+  color: var(--td-working-text);
 }
 
 .agent-context {
@@ -2355,7 +2373,7 @@ body.vscode-high-contrast .top.scrolled {
 
 /* a subagent that ended on an API error (e.g. a usage limit) */
 .agent-status.failed {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 /* ---------------------------------------------------------------------------
@@ -3247,7 +3265,7 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .week-bar-value.over {
-  color: var(--td-usage-high);
+  color: var(--td-failed-text);
 }
 
 /* Your plan: per account its name (two or more), its line, and today its
@@ -3573,7 +3591,7 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .week-section .error {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 /* Delete?: under the line that asks (DeleteAsk), as every question (.confirm);
@@ -3596,7 +3614,7 @@ body.vscode-high-contrast .top.scrolled {
 
 .delete-ask-no .error {
   flex: 1 1 14em;
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 /* ---------------------------------------------------------------------------
@@ -3641,7 +3659,7 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .bad {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .add {
@@ -3649,7 +3667,7 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .del {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .ask-box {
@@ -3780,7 +3798,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 }
 
 .cv-row.del .cv-mark {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .cv-code {
@@ -3923,7 +3941,7 @@ span.cv-unmarked {
 }
 
 .cv-out.bad {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .ask-buttons {
@@ -4250,6 +4268,7 @@ body.chat-page {
   /* bold, as Claude's terminal draws it: the terminal's bright blue */
   --pane-strong: var(--vscode-terminal-ansiBrightBlue, var(--vscode-textLink-foreground, #3daee9));
   --pane-you: var(--td-working);
+  --pane-you-text: var(--td-working-text);
   --pane-gutter: 1.6em;
   /* a bookmarked message's ribbon (icons.tsx bookmarkFull), in place of its dot or ›: its gutter painted through it (webview/util/ribbons.ts) */
   --pane-ribbon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='3.5 1.5 9 13'%3E%3Cpath d='M4.25 2.25h7.5v11.5L8 10.75l-3.75 3z' fill='%23000' stroke='%23000' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -4711,7 +4730,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-info.bad {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .pane-list {
@@ -4827,7 +4846,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 .pane-you .pane-gutter {
   --pane-mark: var(--pane-you); /* (its ribbon once it's bookmarked: webview/util/ribbons.ts) */
   width: calc(var(--pane-gutter) - 3px);
-  color: var(--pane-you);
+  color: var(--pane-you-text, var(--pane-you));
 }
 
 .pane-you-text {
@@ -5099,7 +5118,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-tool.error .pane-tool-summary {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .pane-tool.asking .pane-tool-summary {
@@ -5261,7 +5280,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-note.bad {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 .pane-note.bad::before,
@@ -5328,7 +5347,7 @@ body.vscode-light .chat-bar-state.st-waiting {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--pane-you);
+  color: var(--pane-you-text, var(--pane-you));
   white-space: nowrap;
 }
 
@@ -6108,7 +6127,7 @@ button.pane-side-from:hover {
 }
 
 .pane-agent-when.failed {
-  color: var(--td-failed);
+  color: var(--td-failed-text);
 }
 
 /* (above its task, the main chat's words and its report: muted and small, as a row's Task: and Report:) */
@@ -6132,6 +6151,7 @@ button.pane-side-from:hover {
 .pane-agent-label.task + .pane-you,
 .pane-agent-label.main + .pane-you {
   --pane-you: var(--pane-claude);
+  --pane-you-text: var(--pane-claude);
 }
 
 .pane-agent-earlier,
@@ -6245,7 +6265,7 @@ button.pane-side-from:hover {
 /* While it works: Talpy thinking and what it's doing, in the working color */
 .pane-working {
   margin-top: 0.8em;
-  color: var(--td-working);
+  color: var(--td-working-text);
 }
 
 .pane-working .talpy-icon {
@@ -6265,6 +6285,11 @@ button.pane-side-from:hover {
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* (a light theme's blue at three quarters is too pale to read on its white: there, at full strength) */
+body.vscode-light .pane-working .pane-working-meta {
+  opacity: 1;
 }
 
 .pane-working .pane-stop {
@@ -6500,7 +6525,7 @@ button.pane-side-from:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--td-working);
+  color: var(--td-working-text);
 }
 
 .pane-queued span {
@@ -6534,7 +6559,7 @@ button.pane-side-from:hover {
 }
 
 .pane-replybox:focus-within .pane-prompt {
-  color: var(--pane-you);
+  color: var(--pane-you-text, var(--pane-you));
 }
 
 /* (the reply box draws its frame and focus around it; the Review tab's commit message keeps its own.
@@ -7422,7 +7447,7 @@ button.pane-side-from:hover {
 }
 
 .pane-chip.btn.secondary.asked {
-  color: var(--pane-you);
+  color: var(--pane-you-text, var(--pane-you));
   border-color: color-mix(in srgb, var(--pane-you) 55%, transparent);
 }
 
@@ -10301,7 +10326,7 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
 .card-you-mark {
   flex: none;
   width: 12px;
-  color: var(--pane-you);
+  color: var(--pane-you-text, var(--pane-you));
   font-weight: 700;
   text-align: center;
 }

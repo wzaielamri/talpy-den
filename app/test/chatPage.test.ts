@@ -1593,11 +1593,20 @@ test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle,
   assert.deepEqual(low, []);
 });
 
-// Words in the waiting colour on the ground under them: a waiting row's state (Needs input · permission) and what it
-// asks for, hovered too, the pace's warning, Talpy's line, the Focus view's heading, and in Talpy Chat the caution
-// colour's (a host out of reach, the context near its compaction). Readable at their size in every palette (WCAG AA,
-// 4.5:1), the ground each one's backgrounds laid over the page's; High Contrast's own orange, a dark theme's as it was
-test("the waiting colour's words read at 4.5:1 or more on their ground in every palette, rows hovered too", skip, async () => {
+// Words in the state colours on the ground under them, readable at their size (WCAG AA, 4.5:1), the ground each one's
+// backgrounds laid over the page's:
+// - the waiting colour's, in every palette: a waiting row's state (Needs input · permission) and what it asks for,
+//   hovered too, the pace's warning, Talpy's line, the Focus view's heading, and in Talpy Chat the caution colour's (a
+//   host out of reach, the context near its compaction)
+// - the working blue's and the failed red's, in a light theme: a working row's line and the ticker, a stopped row's
+//   state and the Same files tag, a host's error, hovered too; Talpy Chat's working line and its time, your messages'
+//   mark and the context tag at its low and high levels, hovered too. Darkened only where they must be: Light
+//   Modern's blue and Light 2026's red are as the theme has them, and High Contrast's and a dark theme's are their own
+test("the state colours' words read at 4.5:1 or more on their ground: waiting's in every palette, working's and failed's in a light theme", skip, async () => {
+  const rgba = (c: string): number[] => {
+    const n = (c.match(/[\d.]+/g) ?? []).map(Number);
+    return c.startsWith("color(") ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1];
+  };
   const contrastOf = (selector: string) => page.evaluate((sel) => {
     const el = document.querySelector<HTMLElement>(sel);
     if (!el) return null;
@@ -1623,7 +1632,20 @@ test("the waiting colour's words read at 4.5:1 or more on their ground in every 
     const a = lum(over([fg[0], fg[1], fg[2], fg[3] * opacity], ground)), b = lum(ground);
     return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10;
   }, selector);
+  // (an element's words' colour, and a colour of the page's, each as the page computes it)
+  const colorOf = (selector: string) => page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    return el ? getComputedStyle(el).color : null;
+  }, selector);
+  const pageColor = (value: string) => page.evaluate((v) => {
+    const probe = document.body.appendChild(document.createElement("span"));
+    probe.style.color = v;
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, value);
   const low: string[] = [];
+  const changed: string[] = [];
   // (each one as it settles: a view fading in as it's drawn reads lower for a moment)
   const measure = async (theme: string, what: Record<string, string>) => {
     for (const [name, selector] of Object.entries(what)) {
@@ -1632,24 +1654,67 @@ test("the waiting colour's words read at 4.5:1 or more on their ground in every 
       if (c === null || c < 4.5) low.push(`${theme} ${name}: ${c ?? "not shown"}`);
     }
   };
-  const row = ".session.st-waiting";
+  // (its words in the theme's own colour, as before: the same to within a rounding)
+  const unchanged = async (theme: string, own: string, what: Record<string, string>) => {
+    const want = rgba(await pageColor(`var(${own})`));
+    for (const [name, selector] of Object.entries(what)) {
+      const got = await colorOf(selector);
+      if (!got || rgba(got).some((v, i) => Math.abs(v - want[i]) > 0.6)) changed.push(`${theme} ${name}: ${got ?? "not shown"}, the theme's ${want.join(" ")}`);
+    }
+  };
   const board = async (theme: string, query = "") => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 1200));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=${theme}&banner=0${query}`);
+    await page.locator(".session").first().waitFor({ timeout: 20000 });
   };
-  for (const theme of ["dark", "light", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc", "hcl"]) {
+  const waiting = ".session.st-waiting", working = ".session.st-working", stopped = ".session.stopped";
+  const blueRow = { "working row's line": `${working} .pk-activity`, ticker: ".ticker-text" };
+  const redRow = { "host's error": ".msg.error" };
+  const redStopped = { "stopped row's state": `${stopped} > .session-main .state-text`, "Same files tag": ".tag.warning" };
+  const blueChat = { "working line": ".pane-working .grow", "its time": ".pane-working-meta", "your mark": ".pane-you .pane-gutter" };
+  for (const theme of ["dark", "light", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc", "hcl", "dark-2026", "light-2026"]) {
+    const light = theme.startsWith("light");
+    // (a light theme whose blue or red already read: kept as the theme has them)
+    const keepBlue = !light || theme === "light", keepRed = !light || theme === "light-2026";
     await board(theme);
-    await page.locator(`${row} .pk-needs`).first().waitFor({ timeout: 20000 });
-    await measure(theme, { "row state": `${row} > .session-main .state-text`, "row needs": `${row} .pk-needs`, "pace warning": ".usage-warning",
+    await page.locator(`${waiting} .pk-needs`).first().waitFor({ timeout: 20000 });
+    await measure(theme, { "row state": `${waiting} > .session-main .state-text`, "row needs": `${waiting} .pk-needs`, "pace warning": ".usage-warning",
                            "Talpy's line": ".td-hero-headline.td-calling" });
-    await page.locator(row).first().hover();
-    await measure(`${theme} hovered`, { "row state": `${row} > .session-main .state-text`, "row needs": `${row} .pk-needs` });
+    if (light) await measure(theme, { ...blueRow, ...redRow });
+    if (keepBlue) await unchanged(theme, "--td-working", blueRow);
+    if (keepRed) await unchanged(theme, "--td-failed", redRow);
+    await page.locator(waiting).first().hover();
+    await measure(`${theme} hovered`, { "row state": `${waiting} > .session-main .state-text`, "row needs": `${waiting} .pk-needs` });
+    if (light) {
+      await page.locator(working).first().hover();
+      await measure(`${theme} hovered`, { "working row's line": `${working} .pk-activity` });
+    }
+    await board(theme, "&stopped=1&tags=1");
+    if (light) {
+      await measure(theme, redStopped);
+      await page.locator(stopped).first().hover();
+      await measure(`${theme} hovered`, redStopped);
+    }
+    if (keepRed) await unchanged(theme, "--td-failed", redStopped);
     await board(theme, "&focus=1");
     await page.locator(".focus-title.needs").waitFor({ timeout: 20000 });
     await measure(theme, { "Focus heading": ".focus-title.needs" });
     await page.mouse.move(0, 0);   // (off the rows: none hovered)
     await show(`theme=${theme}&ask=hook&context=80&host=lab&watch=fail`);
     await measure(theme, { "host out of reach": ".chat-bar-host.caution", "context tag": ".pane-ctx.lvl-medium" });
+    // Talpy Chat at work, the context low; then near its compaction (high), the tag hovered too
+    for (const [query, level, words] of [["idle=0&context=20", "low", blueChat], ["context=95", "high", {}]] as const) {
+      await page.mouse.move(0, 0);
+      await show(`theme=${theme}&${query}`);
+      const tag = { [`context tag, ${level}`]: `.pane-ctx.lvl-${level}` };
+      if (light) {
+        await measure(theme, { ...words, ...tag });
+        await page.locator(`.pane-ctx.lvl-${level}`).first().hover();
+        await measure(`${theme} hovered`, tag);
+      }
+      if (level === "low" ? keepBlue : keepRed) await unchanged(theme, level === "low" ? "--td-working" : "--td-failed", { ...words, ...tag });
+    }
   }
   assert.deepEqual(low, []);
+  assert.deepEqual(changed, []);
 });
