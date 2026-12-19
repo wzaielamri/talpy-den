@@ -2365,7 +2365,8 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 /* (Header.tsx Summary: its words, else its counts with their states' dots, else the first count, else none; the form
-   not shown kept out of sight where it can be measured) */
+   not shown kept out of sight where it can be measured, its words still read by a screen reader: clipped to nothing,
+   never hidden) */
 .summary-short {
   display: inline-flex;
   gap: 6px;
@@ -2379,11 +2380,16 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .summary.fit-words .summary-short,
-.summary:not(.fit-words) .summary-long,
 .summary.fit-one .summary-count + .summary-count,
 .summary.fit-none .summary-short {
   position: absolute;
   visibility: hidden;
+  pointer-events: none;
+}
+
+.summary:not(.fit-words) .summary-long {
+  position: absolute;
+  clip-path: inset(50%);
   pointer-events: none;
 }
 

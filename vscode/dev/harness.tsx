@@ -232,6 +232,10 @@ function sendState(): void {
       state.live = { [working.sessionId]: { sessionId: working.sessionId, pid: working.pid, state: "working", doing: "Edit: parser.py", at,
         steps: [{ id: "t1", tool: "Edit", text: "Edit: parser.py", at, end: at, ok: true, add: 12, del: 3 }], agents: [] } };
   }
+  // ?quiet=1: no chat running anywhere (No chats running); ?unavailable=1: no status yet, and why (Status unavailable)
+  if (params.get("quiet") === "1")
+    for (const g of [...groups, ...state.hosts.flatMap((h) => h.result?.groups ?? [])]) g.sessions = [];
+  if (params.get("unavailable") === "1") Object.assign(state, { status: null, hosts: [], errorText: "Couldn't read this computer's chats." });
   send({ type: "state", state });
 }
 

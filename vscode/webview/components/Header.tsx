@@ -46,8 +46,11 @@ export function Header(props: {
   const { overall, counts, groups, hosts } = props;
   const containers = props.containers !== false;
   // "No chats running" only once something answered; until then the list
-  // says it's looking
-  const summary = props.answered ? summaryText(counts) : props.unavailable ? "Status unavailable" : "";
+  // says it's looking. Its tooltip's first line the same words
+  const unavailable = !props.answered && props.unavailable;
+  const summary = props.answered ? summaryText(counts) : unavailable ? "Status unavailable" : "";
+  const tip = tooltipLines(groups, counts, hosts);
+  if (unavailable) tip[0] = summary;
 
   return (
     <>
@@ -66,7 +69,7 @@ export function Header(props: {
         <div class="tabs" role="tablist">
           {TAB_ORDER.map((t) => [t, ...TABS[t]] as const).map(([t, name, icon]) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} aria-label={name} class={"tab-btn" + (tab === t ? " on" : "")}
-              title={t === "chats" ? tooltipLines(groups, counts, hosts).join("\n") : name}
+              title={t === "chats" ? tip.join("\n") : name}
               onClick={() => setTab(t)}>
               <Icon name={icon} class="tab-icon" />
               <span class="tab-name">{name}</span>
@@ -74,7 +77,7 @@ export function Header(props: {
           ))}
         </div>
         <Summary text={props.heroShown && tab === "chats" ? "" : summary} parts={props.answered ? summaryParts(counts) : []}
-          title={tooltipLines(groups, counts, hosts).join("\n")} />
+          none={unavailable ? "failed" : "not-running"} title={tip.join("\n")} />
         {tab === "chats" ? (
           <IconButton
             icon={I.focus}
@@ -157,14 +160,16 @@ function ColorFilter({ colors }: { colors: readonly ChatColor[] }) {
 }
 
 // The summary in the room the tabs leave: its words where they fit; else each count with its state's dot, as the rows'
-// (3 orange, 2 blue); else the most urgent one's alone; else none, never a cut one. Its words stay its tooltip's and a
-// screen reader's. (Each form is measured where it isn't shown, as the room or the words change: before it's drawn, so
-// it never shows cut first)
+// (3 orange, 2 blue), or with no count a dot alone (none: No chats running's grey, Status unavailable's red); else the
+// most urgent one's alone; else none, never a cut one. Its words stay its tooltip's and a screen reader's at every width.
+// (Each form is measured where it isn't shown, as the room or the words change: before it's drawn, so it never shows
+// cut first)
 type Fit = "words" | "dots" | "one" | "none";
-function Summary({ text, parts, title }: { text: string; parts: ReturnType<typeof summaryParts>; title: string }) {
+function Summary({ text, parts, none, title }: { text: string; parts: ReturnType<typeof summaryParts>; none: "not-running" | "failed"; title: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const [fit, setFit] = useState<Fit>("words");
-  const key = parts.map((p) => `${p.state}${p.n}`).join(" ");
+  const marks = parts.length ? parts.map((p) => ({ state: p.state as string, n: String(p.n) })) : [{ state: none, n: "" }];
+  const key = marks.map((p) => `${p.state}${p.n}`).join(" ");
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return undefined;
@@ -175,7 +180,7 @@ function Summary({ text, parts, title }: { text: string; parts: ReturnType<typeo
       const gap = counts.length > 1 ? parseFloat(getComputedStyle(counts[0].parentElement!).columnGap) || 0 : 0;
       const dots = counts.reduce((w, c) => w + c.getBoundingClientRect().width, 0) + gap * (counts.length - 1);
       const one = counts[0]?.getBoundingClientRect().width ?? 0;
-      setFit(!parts.length || words <= room + 0.5 ? "words" : dots <= room + 0.5 ? "dots" : one <= room + 0.5 ? "one" : "none");
+      setFit(words <= room + 0.5 ? "words" : dots <= room + 0.5 ? "dots" : one <= room + 0.5 ? "one" : "none");
     };
     measure();
     const sized = new ResizeObserver(measure);
@@ -185,9 +190,9 @@ function Summary({ text, parts, title }: { text: string; parts: ReturnType<typeo
   return (
     <span ref={box} class={"summary fit-" + fit} title={title}>
       <span class="summary-long">{text}</span>
-      {text && parts.length ? (
+      {text ? (
         <span class="summary-short" aria-hidden="true">
-          {parts.map((p) => <span key={p.state} class={`summary-count st-${p.state}`}><span class="focus-dot" />{p.n}</span>)}
+          {marks.map((p) => <span key={p.state} class={`summary-count st-${p.state}`}><span class="focus-dot" />{p.n}</span>)}
         </span>
       ) : null}
     </span>

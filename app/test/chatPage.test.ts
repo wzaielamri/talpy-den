@@ -1238,23 +1238,37 @@ describe("a chat's changes: ±N opens its Review tab", () => {
   });
 
   // The header's summary in the room the tabs leave: its words where they fit; narrow, each count with its state's dot
-  // (or the most urgent alone), never cut; its words still its tooltip's
-  test("the dashboard's summary: its words where they fit, its counts with their dots where they don't, never cut", skip, async () => {
-    const seen = () => page.locator("header .summary").evaluate((s) => {
+  // (or the most urgent alone), never cut; No chats running and Status unavailable a dot of their own (grey, red); its
+  // words still its tooltip's, and read out to a screen reader at every width
+  test("the dashboard's summary: its words where they fit, its counts with their dots where they don't, never cut, always read out", skip, async () => {
+    const summary = page.locator("header .summary");
+    const seen = () => summary.evaluate((s) => {
       const shown = [...s.children].find((c) => getComputedStyle(c).visibility !== "hidden" && getComputedStyle(c).position !== "absolute") as HTMLElement | undefined;
       const count = shown?.querySelector(".summary-count:not(:is(.summary-count + .summary-count))");
       const cut = !!count && count.getBoundingClientRect().width > s.clientWidth + 0.5;
-      return { fit: [...s.classList].find((c) => c.startsWith("fit-")), fits: !shown || (shown.getBoundingClientRect().width <= s.clientWidth + 0.5 && !cut), words: s.querySelector(".summary-long")!.textContent };
+      return { fit: [...s.classList].find((c) => c.startsWith("fit-")), fits: !shown || (shown.getBoundingClientRect().width <= s.clientWidth + 0.5 && !cut),
+               words: s.querySelector(".summary-long")!.textContent, dot: count?.className ?? "", tip: (s as HTMLElement).title.split("\n")[0] };
     });
+    const show = async (width: number, query = "") => {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w + 20, 900), width);
+      await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=${width}&theme=dark&banner=0&tab=perms${query}`);
+      await summary.waitFor({ state: "attached", timeout: 20000 });
+    };
     // (the narrowest: the dashboard beside the chat area, its tabs icons: no room for even one count, none shown)
     for (const [width, fit] of [[900, "fit-words"], [420, "fit-dots"], [380, "fit-one"], [170, "fit-none"]] as const) {
-      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w + 20, 900), width);
-      await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=${width}&theme=dark&banner=0&tab=perms`);
-      await page.locator("header .summary").waitFor({ state: "attached", timeout: 20000 });
+      await show(width);
       const s = await seen();
       assert.ok(s.fits && /need/.test(s.words ?? ""), `${width}: ${JSON.stringify(s)}`);
       assert.ok(width === 900 || width === 170 ? s.fit === fit : s.fit !== "fit-words", `${width}: ${JSON.stringify(s)}`);
+      assert.ok((await summary.ariaSnapshot()).includes(s.words!), `${width}: read out: ${await summary.ariaSnapshot()}`);
     }
+    for (const [query, words, dot] of [["&quiet=1", "No chats running", "st-not-running"], ["&unavailable=1", "Status unavailable", "st-failed"]] as const)
+      for (const [width, fit] of [[900, "fit-words"], [380, "fit-dots"], [170, "fit-none"]] as const) {
+        await show(width, query);
+        const s = await seen();
+        assert.deepEqual(s, { fit, fits: true, words, dot: fit === "fit-dots" ? `summary-count ${dot}` : "", tip: words }, `${query} ${width}`);
+        assert.ok((await summary.ariaSnapshot()).includes(words), `${query} ${width}: read out: ${await summary.ariaSnapshot()}`);
+      }
   });
 
   // This Computer hidden: its running chats with no heading over them, an agent's saying whose it is (Gemini CLI), as

@@ -82,7 +82,8 @@
   and *Working*'s blue dark on a dark theme.
 - The dashboard's header counts chats in a narrow view too: where its words don't fit, each count shows with its
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
-  short, its words in the tooltip; it was cut to *3 ne…*.
+  short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a
+  screen reader still reads them. It was cut to *3 ne…* and *No…*.
 - Send Answers is in Title Case, as the buttons beside it are.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
