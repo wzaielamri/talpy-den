@@ -1430,7 +1430,8 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
     await toast.getByRole("button", { name: "Clear Notification" }).click();
     await toast.waitFor({ state: "detached", timeout: 5000 });
     // its source whole beside its buttons, on one line where both fit; with more buttons than fit beside it (a
-    // permission's five), they go under it, right-aligned, none cut, never its source cut to "Source: Talpy D…"
+    // permission's five), they go under it, right-aligned, none cut, never its source cut to "Source: Talpy D…"; in a
+    // window too narrow for them on one line (about 380 px), on two, each label whole, inside the toast
     const sourceAndButtons = async (id: number, actions: string[]) => {
       await drawDialog({ kind: "message", id, level: "warning", modal: false, text: "fix-auth needs your input — Bash: npm test", actions });
       const shown = page.locator(".dialog-toast", { hasText: "fix-auth needs your input" });
@@ -1440,15 +1441,19 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
         const buttons = [...row.querySelectorAll<HTMLElement>("button")];
         return { source: source.scrollWidth <= source.clientWidth, buttons: buttons.every((b) => b.scrollWidth <= b.clientWidth) && row.scrollWidth <= row.clientWidth,
                  under: row.getBoundingClientRect().top >= source.getBoundingClientRect().bottom,
-                 right: Math.round(e.getBoundingClientRect().right - row.getBoundingClientRect().right) };
+                 right: Math.round(e.getBoundingClientRect().right - row.getBoundingClientRect().right),
+                 lines: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
+                 inside: buttons.every((b) => b.getBoundingClientRect().right <= e.getBoundingClientRect().right && b.getBoundingClientRect().left >= e.getBoundingClientRect().left) };
       });
       await shown.getByRole("button", { name: "Clear Notification" }).click();
       await shown.waitFor({ state: "detached", timeout: 5000 });
       return seen;
     };
-    assert.deepEqual(await sourceAndButtons(900005, ["Allow once", "Deny", "Open"]), { source: true, buttons: true, under: false, right: 3 });
-    assert.deepEqual(await sourceAndButtons(900006, ["Allow once", "Always allow", "Deny", "Deny with a note…", "Open"]),
-      { source: true, buttons: true, under: true, right: 3 });
+    const five = ["Allow once", "Always allow", "Deny", "Deny with a note…", "Open"];
+    assert.deepEqual(await sourceAndButtons(900005, ["Allow once", "Deny", "Open"]), { source: true, buttons: true, under: false, right: 3, lines: 1, inside: true });
+    assert.deepEqual(await sourceAndButtons(900006, five), { source: true, buttons: true, under: true, right: 3, lines: 1, inside: true });
+    await dashTo(380, 800);
+    assert.deepEqual(await sourceAndButtons(900007, five), { source: true, buttons: true, under: true, right: 3, lines: 2, inside: true });
   } finally {
     if (await page.locator(".dialog-box").count()) await page.keyboard.press("Escape");
     await page.evaluate((t) => void (t === undefined ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = t)), theme);
