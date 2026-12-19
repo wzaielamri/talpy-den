@@ -5,7 +5,7 @@
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import {
   type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace,
-  type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk, type NewChatWhen, choiceOf, pickable, setupAt, startable, tildePath, typedPath,
+  type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk, type NewChatWhen, choiceOf, pickable, setupAt, startable, taskWho, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 import { effortWords } from "../../../core/src/shared/pane";
 
@@ -220,7 +220,7 @@ export function setupAsk(form: NewChatForm, s: NewChatState, act: NewChatSetupAc
 // The task box's placeholder: Claude's (the core's words), or what the agent picked should do
 export function taskHint(form: NewChatForm, s: NewChatState): string {
   const e = agentOf(form, s);
-  return e ? `What should ${e.name} do? (optional)` : form.taskHint;
+  return e ? `What should ${taskWho(e.agent, e.name)} do? (optional)` : form.taskHint;
 }
 
 // The folder picked, as the account lists it (chosen or typed: as the account takes those); null: none, or a typed one

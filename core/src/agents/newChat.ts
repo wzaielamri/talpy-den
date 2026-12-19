@@ -20,7 +20,7 @@ import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
 import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import {
-  AGENTS_GONE, answerOf, claudeAgent, commandQuestion, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, runNote, setupAskOf, startable, TALPY_CHAT_ONLY, type NewChatAccount,
+  AGENTS_GONE, answerOf, claudeAgent, commandQuestion, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, runNote, setupAskOf, startable, TALPY_CHAT_ONLY, taskWho, type NewChatAccount,
   type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatSetup, type NewChatSetupAsk,
 } from "../shared/newChat";
 import type { ChatRef, Project } from "../shared/types";
@@ -308,7 +308,7 @@ export class AgentChats {
     if (pick?.go === "task") {
       const text = await this.p.host.input({
         title: `New chat with ${name}`,
-        prompt: `What should ${name} do? The chat starts with it.`,
+        prompt: `What should ${taskWho(agent, name)} do? The chat starts with it.`,
         placeHolder: "e.g. Fix the flaky test in tests/test_parser.py",
         value: this.p.task.get(),
         ignoreFocusOut: true,

@@ -182,6 +182,9 @@ test("an agent picked: its machines in the account list's place, Talpy Chat alon
   assert.deepEqual([placeShown(accountOf(f, gemini), gemini), laterChoices(f, gemini), startProblem(f, gemini), startProblem(f, gemini, "background")],
     ["talpy", [], "", WORDS.noPlace]);
   assert.deepEqual([placeHint(f, gemini).hint, taskHint(f, gemini), taskHint(f, s)], ["now", "What should Gemini CLI do? (optional)", f.taskHint]);
+  // (a model server's: the server's own name)
+  const server = form({ agents: [claudeAgent(), { agent: "acp:server-0123456789abcdef", name: "Work models (OpenCode)", icon: null, machine: "", ready: true, signIn: false, why: "", account: agentHere }] });
+  assert.equal(taskHint(server, withAgent(server, initialState(server), 1)), "What should Work models do? (optional)");
   assert.deepEqual(machineChoices(f, gemini).map((m) => [m.label, m.index, m.problem, m.checked]), [["This computer", 1, "", true], ["lab", 2, "", false]]);
   assert.deepEqual(machineChoices(f, s), [], "Claude's are its accounts");
   const go = answerFor(f, { ...gemini, task: "Fix it" }, true);

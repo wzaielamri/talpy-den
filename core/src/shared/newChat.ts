@@ -289,3 +289,9 @@ export function commandQuestion(name: string, program: string, command: string, 
     detail: `${why} Start it only if it's ${program}. Talpy Den doesn't ask again for this command.`,
   };
 }
+
+// Who a new chat's task is asked of: the agent's name; a model server's, the server's own, without the "(OpenCode)" its
+// entry has in lists (acp/opencode.ts serverAgentName)
+export function taskWho(agent: string, name: string): string {
+  return agent.startsWith("acp:server-") ? name.replace(/ \(OpenCode\)$/, "") : name;
+}
