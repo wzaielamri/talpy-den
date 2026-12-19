@@ -211,7 +211,7 @@ test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? fal
 
 // ---------------------------------------------------------------- a built rpm
 
-// The rpm's units, its desktop file, its AppStream file, its Electron and its licences, taken out of its payload once (into a folder of the
+// The rpm's units, its desktop file, its AppStream file, its Electron, its asar and its licences, taken out of its payload once (into a folder of the
 // test's: path.join(it, file))
 let unpacked: string | undefined;
 function payload(rpm: string): string {
@@ -219,7 +219,7 @@ function payload(rpm: string): string {
   const into = path.join(temp, "payload");
   fs.rmSync(into, { recursive: true, force: true }); // (a try that failed: the next test's says why again)
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" "./usr/share/metainfo/*" ./opt/talpy-den/talpy-den "./opt/talpy-den/resources/licenses/*"',
+  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" "./usr/share/metainfo/*" ./opt/talpy-den/talpy-den ./opt/talpy-den/resources/app.asar "./opt/talpy-den/resources/licenses/*"',
     "sh", into, rpm]);
   return (unpacked = into);
 }
