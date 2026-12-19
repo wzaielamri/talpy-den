@@ -73,6 +73,8 @@
   asks to change, a reply's code, a step's arguments and a tool's output, so a line can't read differently from what it
   does (a reply, file, diff or step marks the first 200, those that reorder text first, and says how many more). Copied
   text keeps them all; a tool's output leaves out its colour codes.
+- A notification of several questions puts a · between them: Claude's questions ran together in one line, with
+  nothing between one and the next.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.

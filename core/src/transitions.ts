@@ -61,13 +61,13 @@ export interface NotifyOptions {
 
 const SOUND_RANK: Record<SoundKind, number> = { "": 0, done: 1, failed: 2, waiting: 3 };
 
-// What a chat waiting for a permission asks, in a line (Claude's questions: one after the other)
+// What a chat waiting for a permission asks, in a line (its questions: one after the other, a · between)
 export function askText(s: Session): string {
   const p = s.permission;
   if (!p) return "";
   if (p.plan) return p.plan.title || "Approve it to start, or keep planning.";
   const questions = p.questions ?? [];
-  if (questions.length) return questions.map((q) => q.question).join(" ");
+  if (questions.length) return questions.map((q) => q.question).join(" · ");
   const head = askHead(p);
   return p.command ? head.text : p.file ? `Change ${p.file}` : [p.line, ...(head.text ? [head.text] : [])].join(" · ");
 }
