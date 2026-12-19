@@ -31,8 +31,9 @@ through the user's systemd. Run as
     systemd's socket unit does when its service hits the limit: it stops
     listening, the connections waiting are closed, the socket file is
     removed (RemoveOnStop), exit 3.
-- SIGTERM or SIGINT: the child gets SIGTERM (SIGKILL 5 s on), the socket
-  file is removed, exit 0. A second one meanwhile changes nothing.
+- SIGTERM or SIGINT, whenever it comes (as the socket is bound, or as a
+  child's exit is reaped, too): the child gets SIGTERM (SIGKILL 5 s on), the
+  socket file is removed, exit 0. A second one meanwhile changes nothing.
 - It ends with its parent (--parent: that pid, the one that started it; else
   the parent it has as it starts), as on SIGTERM: Linux's PR_SET_PDEATHSIG
   sends it SIGTERM as the parent ends, so a test process that exits or is
@@ -174,7 +175,8 @@ def in_use(path):
         probe.close()
 
 
-def listen(path, mode):
+def make_way(path, mode):
+    """The socket's folder made (mode), and a stale socket file there removed."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     os.chmod(folder, mode)
@@ -190,6 +192,10 @@ def listen(path, mode):
             sys.stderr.write("activate.py: %s is in use\n" % path)
             sys.exit(IN_USE)
         os.unlink(path)  # (stale: nothing listens on it)
+
+
+def listen(path):
+    """The socket bound and listening, and its file's inode (the file it removes as it ends)."""
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     old = os.umask(0o177)
     try:
@@ -279,16 +285,26 @@ def main(argv):
     if not end_with(started_by if parent is None else parent):
         return 0
     signals = {signal.SIGTERM, signal.SIGINT}
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    listener, inode = listen(path, mode)
-    say("listening")
+    listener = None
+    inode = None  # (its socket file's, once it's bound)
     child = None
     restart_at = None  # (a failed child's restart: when it's due)
     window = None  # (the start limit's window: when its first start was)
     starts = 0  # (in that window)
     code = 0
     try:
+        # (all in the try from here on: a Stop raised anywhere ends it on the one path below)
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        make_way(path, mode)
+        # (no signal between binding the socket file and knowing its inode: one that comes meanwhile is taken once
+        # both are known, so the file is removed)
+        signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+        try:
+            listener, inode = listen(path)
+        finally:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+        say("listening")
         while True:
             if child is None:
                 if restart_at is not None:
@@ -313,19 +329,30 @@ def main(argv):
                     signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
                 say("started %d" % child)
             else:
-                _, status = os.waitpid(child, 0)
-                child = None
+                # (its exit waited for without reaping it, then reaped with no signal between that and child = None:
+                # till then the pid is its child's still, so a Stop never signals a pid that may be another's)
+                os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+                signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+                try:
+                    _, status = os.waitpid(child, 0)
+                    child = None
+                finally:
+                    signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
                 say("exited %s" % exit_code(status))
                 if restarts(status, unit):
                     restart_at = time.monotonic() + unit["restart_sec"]
     except Stop:
         pass
-    signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    try:
+        signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    except Stop:
+        pass  # (one that came as the start limit ended the loop: Python runs the handler once the mask is set)
     if child is not None:
         end_child(child)
-    listener.close()
+    if listener is not None:
+        listener.close()
     try:
-        if os.stat(path).st_ino == inode:
+        if inode is not None and os.stat(path).st_ino == inode:
             os.unlink(path)
     except FileNotFoundError:
         pass

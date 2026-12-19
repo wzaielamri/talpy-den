@@ -9,7 +9,7 @@
 // its core) when the test is done.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -411,6 +411,68 @@ test("a stale socket file from a crashed core is replaced", skip, async (t) => {
   const w = await windowOn(core.socket);
   assert.equal(w.welcome.build, BUILD);
   w.close();
+});
+
+// activate.py run with a SIGTERM sent to it at one point of its own, there and then: "bound", the moment its socket
+// file is bound; "reaped", the moment a child's exit is reaped. It notes on stderr a signal sent to a child of its own
+// that was reaped already (that pid may be another process's by then).
+const SIGTERM_AT = [
+  "import importlib.util, os, signal, socket, sys",
+  "at, script = sys.argv[1], sys.argv[2]",
+  "spec = importlib.util.spec_from_file_location('activate', script)",
+  "activate = importlib.util.module_from_spec(spec)",
+  "spec.loader.exec_module(activate)",
+  "bind, waitpid, kill, reaped = socket.socket.bind, os.waitpid, os.kill, set()",
+  "def bound(self, address):",
+  "    bind(self, address)",
+  "    if at == 'bound': os.kill(os.getpid(), signal.SIGTERM)",
+  "def waited(pid, options):",
+  "    got = waitpid(pid, options)",
+  "    if got[0]:",
+  "        reaped.add(got[0])",
+  "        if at == 'reaped': os.kill(os.getpid(), signal.SIGTERM)",
+  "    return got",
+  "def killed(pid, sig):",
+  "    if pid in reaped: sys.stderr.write('signalled %d, reaped already\\n' % pid)",
+  "    return kill(pid, sig)",
+  "socket.socket.bind, os.waitpid, os.kill = bound, waited, killed",
+  "sys.exit(activate.main(sys.argv[3:]))",
+].join("\n");
+
+test("activate.py SIGTERMed as it binds its socket ends as on any SIGTERM: exit 0, its socket removed", skip, () => {
+  const runtime = newRuntime();
+  const socket = path.join(runtime, "talpy-den", "core.sock");
+  const run = spawnSync("python3", ["-I", "-c", SIGTERM_AT, "bound", ACTIVATE, socket, "--", "true"], { env: coreEnv(runtime), encoding: "utf8", timeout: 20000 });
+  assert.equal(run.stderr, "");
+  assert.equal(run.status, 0);
+  assert.equal(fs.existsSync(socket), false, "its socket removed");
+});
+
+test("activate.py SIGTERMed as it reaps its child signals no pid it no longer has, and ends as on any SIGTERM", skip, async () => {
+  const runtime = newRuntime();
+  const socket = path.join(runtime, "talpy-den", "core.sock");
+  const proc = spawn("python3", ["-I", "-c", SIGTERM_AT, "reaped", ACTIVATE, socket, "--", "true"], { env: coreEnv(runtime), stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  let err = "";
+  proc.stdout.on("data", (chunk: Buffer) => void (out += chunk.toString("utf8")));
+  proc.stderr.on("data", (chunk: Buffer) => void (err += chunk.toString("utf8")));
+  const closed = once(proc, "close");
+  let window: net.Socket | undefined;
+  try {
+    assert.ok(await until(() => out.includes("listening\n") || proc.exitCode !== null, 10000), err);
+    // (a connection starts its child, which exits at once)
+    window = net.connect(socket);
+    window.on("error", () => undefined);
+    assert.ok(await until(() => proc.exitCode !== null || proc.signalCode !== null, 10000), `still running: ${out}${err}`);
+    await closed;
+    assert.match(out, /^started \d+$/m, "its child started (and was reaped)");
+    assert.equal(err, "");
+    assert.equal(proc.exitCode, 0);
+    assert.equal(fs.existsSync(socket), false, "its socket removed");
+  } finally {
+    window?.destroy();
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+  }
 });
 
 test("the core comes back 1 s after it crashed, and serves the next connection", skip, async (t) => {
