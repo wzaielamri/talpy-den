@@ -23,12 +23,13 @@
 - **A key answers only the prompt shown, once:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press, and one Alt+Y on Claude's questions could send the answers twice.
 - **The app closes a waiting chat's notice in its window once the chat no longer waits:** answered in the chat, its row or elsewhere, the notice in the window you look at (or on the dashboard, also where the desktop can't show notifications) kept its buttons; it now closes, as the desktop's notification does.
 - **New chat's menus stay inside a narrow window:** the account menu could run past the window's right edge by a scroll bar's width, or more once a machine's line came in, and scroll the window sideways.
+- **New chat's controls keep their place:** with its *Starts with* row hidden (Open in set to Claude Code, or an account that can't start a chat), they moved to the left.
 - **A notification of several questions puts a · between them:** Claude's questions ran together in one line, with nothing between one and the next.
 - **A chat's row says its context the one way, *32% used*:** a chat whose compaction point wasn't known said *ctx 32%*.
 - **Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour:** its header and its tile said *not running · 40m ago* in green, the colour of a finished chat.
 - **Talpy Chat's state in its header reads clearly in every theme:** *Idle*'s green was pale on a light theme's white, and *Working*'s blue dark on a dark theme.
 - **The dashboard's header counts chats in a narrow window too:** where its words don't fit, each count shows with its state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a screen reader still reads them. It was cut to *3 ne…* and *No…*.
-- **Send Answers is in Title Case,** as the buttons beside it are.
+- **Send Answers is in Title Case in the app and VS Code,** in Talpy Chat and on the dashboard, as the buttons beside it are.
 - **A notification's reply field takes the place of Talpy Den's own Reply… only:** on KDE, a choice of Claude's question named *Reply…* became the reply field.
 - **The Recap opens a chat of every account:** a chat of an account whose folder's name has a space or another unusual character in it (*Claude Work*) didn't open from the Recap, nor did a chat it shows with no account, which now opens on this computer's own.
 - **Programs Talpy Den starts by name never come from the working folder:** with an empty or relative entry in PATH (a trailing `:`), a `python3`, `git` or `claude` that Talpy Den itself started could be one in the folder VS Code was started in, not the installed one.

@@ -84,7 +84,7 @@
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a
   screen reader still reads them. It was cut to *3 ne…* and *No…*.
-- Send Answers is in Title Case, as the buttons beside it are.
+- Send Answers is in Title Case in Talpy Chat and on the dashboard, as the buttons beside it are.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.
