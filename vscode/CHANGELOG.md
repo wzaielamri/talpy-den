@@ -34,7 +34,7 @@
   chat runs OpenCode with a project's own config and plugins turned off, and OpenCode sends the key only to the server's
   address, though the commands the agent runs can see it. Your own OpenCode runs these chats at version 2.5.1 or later,
   before 3.0 (its version checked again at the next start once it changes); otherwise Talpy Den's copy does.
-- New chat offers goose with each model of your local Ollama (*Goose · qwen2.5-coder (Ollama)*).
+- New chat offers goose with each model of your local Ollama (*goose · qwen2.5-coder (Ollama)*).
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification), finishes, or fails with the agent's error, with your notification sounds and Talpy's poses.
 - An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,

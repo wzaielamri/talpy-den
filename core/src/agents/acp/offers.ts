@@ -9,7 +9,7 @@
 // come after.
 // Your model servers (talpyDen.modelServers) are offered too, each as an agent of its own ("<name> (OpenCode)",
 // opencode.ts) on each machine where OpenCode is found: your own, else Talpy Den's copy (find.ts openCodeIn; OpenCode's
-// command is looked for with the others). And Goose with a model of a local Ollama, "Goose · <model> (Ollama)", on this
+// command is looked for with the others). And goose with a model of a local Ollama, "goose · <model> (Ollama)", on this
 // computer where Goose is found: Ollama is asked for its models once this computer's answer found Goose (ollama:
 // never before, nor when Goose isn't offered). An offer's id names its choice: its agent's, or one of its own.
 // An agent isn't installed on a machine that answered: it's listed there too, with its ways in (setup: Install…, Install
@@ -56,7 +56,8 @@ export interface OfferSetup {
   looked?: string;
 }
 
-// Goose's models of a local Ollama offered at most (Goose · <model> (Ollama)), in Ollama's order
+// Goose's models of a local Ollama offered at most (goose · <model> (Ollama), its name as the registry writes it), in
+// Ollama's order
 export const OLLAMA_MODELS_MAX = 20;
 
 // talpyDen.agents set to offer none ("*": false, none set true that the registry has)
@@ -345,7 +346,7 @@ export class AgentSearch {
     this.deps.ollama().catch(() => null).then((local) => {
       this.ollamaAsking = false;
       for (const model of (local?.models ?? []).slice(0, OLLAMA_MODELS_MAX)) {
-        this.known.push({ ...goose, id: `${goose.agent}#ollama:${model}`, name: `Goose · ${model} (Ollama)`, custom: null, yes: [],
+        this.known.push({ ...goose, id: `${goose.agent}#ollama:${model}`, name: `${goose.name} · ${model} (Ollama)`, custom: null, yes: [],
                           ollama: gooseOllamaEnv(model, local!.url) });
       }
       if (this.stopped) return;

@@ -493,7 +493,7 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   assert.deepEqual(none.offers().map((o) => o.id), ["acp:gemini"], "the agent alone (not installed: its ways in)");
 });
 
-test("New chat: Goose with each model of a local Ollama, \"Goose · <model> (Ollama)\", on this computer where Goose is found: its command, and GOOSE_PROVIDER, GOOSE_MODEL and OLLAMA_HOST alone; Ollama asked only once Goose is found", async () => {
+test("New chat: Goose with each model of a local Ollama, \"goose · <model> (Ollama)\", on this computer where Goose is found: its command, and GOOSE_PROVIDER, GOOSE_MODEL and OLLAMA_HOST alone; Ollama asked only once Goose is found", async () => {
   const goose: Found = { agentId: "goose", bin: "goose", path: "/home/u/.local/bin/goose" };
   let asked = 0;
   const models = Array.from({ length: OLLAMA_MODELS_MAX + 5 }, (_, i) => `model-${i}`);
@@ -505,7 +505,7 @@ test("New chat: Goose with each model of a local Ollama, \"Goose · <model> (Oll
   const variants = search.offers().filter((o) => o.id !== "acp:goose");
   assert.equal(variants.length, OLLAMA_MODELS_MAX);
   const first = variants[0];
-  assert.deepEqual([first.id, first.agent, first.name, first.machine, first.ready], ["acp:goose#ollama:qwen2.5-coder:7b", "acp:goose", "Goose · qwen2.5-coder:7b (Ollama)", "", true]);
+  assert.deepEqual([first.id, first.agent, first.name, first.machine, first.ready], ["acp:goose#ollama:qwen2.5-coder:7b", "acp:goose", "goose · qwen2.5-coder:7b (Ollama)", "", true]);
   assert.deepEqual(first.launch?.argv, ["/home/u/.local/bin/goose", "acp"]);
   assert.deepEqual(first.launch?.env, { GOOSE_PROVIDER: "ollama", GOOSE_MODEL: "qwen2.5-coder:7b", OLLAMA_HOST: "http://127.0.0.1:11434" });
   assert.ok(variants.every((o) => o.machine === ""), "this computer's alone");

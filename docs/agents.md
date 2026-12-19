@@ -347,4 +347,4 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 
 ## Goose with a local Ollama
 
-When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, New chat offers goose with each of its models, up to 20: *Goose · `<model>` (Ollama)*. Such a chat starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.
+When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, New chat offers goose with each of its models, up to 20: *goose · `<model>` (Ollama)*. Such a chat starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.
