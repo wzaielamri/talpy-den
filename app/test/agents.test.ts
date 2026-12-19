@@ -58,7 +58,8 @@ before(async () => {
     agent: {
       loadSession: true,
       list: [{ sessionId: "terminal-1", cwd: "/work/site", title: TERMINAL, updatedAt: "2026-01-02T10:00:00Z" }],
-      history: [{ title: TASK }, { you: TASK }, { say: "The flaky test is fixed." }],
+      history: [{ title: TASK }, { you: TASK }, { plan: [{ content: "Find the flaky test", status: "completed" }, { content: "Fix it", status: "completed" }] },
+                { say: "The flaky test is fixed." }],
       turns: [
         [{ title: TASK }, { say: "Looking at the flaky test." }, { untilFile: go },
          { ask: { toolCallId: "t1", options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] } },
@@ -164,12 +165,14 @@ step("4. the app and its core started again: the chat reopened from Recent chats
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.deepEqual(await chat.locator(".pane-you-text").allInnerTexts(), [TASK]);
   assert.deepEqual(got("session/load").map((m) => m.params.sessionId), [got("session/prompt")[0].params.sessionId], "the chat started, loaded");
-  // its row under Gemini CLI's heading: no tag naming the agent or Talpy Chat; its peek names Gemini CLI
+  // its row under Gemini CLI's heading: no tag naming the agent or Talpy Chat; its peek line (its plan, replayed) says
+  // it unfolds the tasks, all an agent's chat has there: no prompt or reply of Claude's
   const row = group.locator(".session", { hasText: TASK }).first();
   await row.waitFor({ timeout: 60000 });
   assert.deepEqual(await row.locator(".session-line").first().locator(".tag").allInnerTexts(), []);
   const peek = row.locator(".peek-line");
-  if (await peek.count()) assert.match((await peek.getAttribute("title")) ?? "", /your last prompt and Gemini CLI's reply/);
+  await peek.waitFor({ timeout: 60000 });
+  assert.match((await peek.getAttribute("title")) ?? "", /^Tasks: 2 of 2 done\n✓ Find the flaky test\n✓ Fix it\n\nClick to show the tasks\.$/);
 });
 
 step("5. started again with its Recent chats open: the agent asked for its list once the window shows, with no click", async () => {

@@ -12,6 +12,7 @@ import {
   hasPeek,
   nextChatIndex,
   peekLine,
+  peekTitle,
   tasksTitle,
   trackKey,
 } from "../src/shared/model";
@@ -41,6 +42,20 @@ test("the peek line says what a chat does, needs or said last", () => {
   assert.equal(hasPeek(chat({ peek })), true);
   assert.equal(hasPeek(chat({ peek: { ...peek, prompt: "", reply: "" } })), false);
   assert.equal(hasPeek(chat({ changes: { count: 1, files: ["a.ts"] } })), true);
+});
+
+// (what a click on the line shows or hides: what the peek holds, your last prompt and its reply only where it has
+// them, as an agent's chat with its plan alone has the tasks only)
+test("the peek line's tooltip names what it unfolds, the reply as the chat's agent's", () => {
+  const tasks = { done: 1, total: 2, current: "Fix", items: [{ subject: "Find", status: "completed" }, { subject: "Fix", status: "in_progress" }] };
+  const changes = { count: 2, files: ["a.ts", "b.ts"] };
+  assert.equal(peekTitle(chat({ peek }), "Claude", false), "Click to show your last prompt and Claude's reply.");
+  assert.equal(peekTitle(chat({ peek, tasks }), "Claude", true), "Click to hide your last prompt and Claude's reply, the tasks.");
+  assert.equal(peekTitle(chat({ peek, tasks, changes }), "Claude", false), "Click to show your last prompt and Claude's reply, the tasks and the changed files.");
+  assert.equal(peekTitle(chat({ peek, changes }), "Claude", false), "Click to show your last prompt and Claude's reply and the changed files.");
+  assert.equal(peekTitle(chat({ tasks }), "Gemini CLI", false), "Click to show the tasks.");
+  assert.equal(peekTitle(chat({ tasks, changes }), "Gemini CLI", false), "Click to show the tasks and the changed files.");
+  assert.equal(peekTitle(chat({ peek: { ...peek, prompt: "", reply: "" }, changes }), "Claude", false), "Click to show the changed files.");
 });
 
 test("task and changed-file tooltips list them", () => {

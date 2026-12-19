@@ -1382,6 +1382,16 @@ export function hasPeek(s: Pick<Session, "peek" | "tasks" | "changes"> & { stats
   return !!(s.peek && (s.peek.prompt || s.peek.reply || s.peek.recap)) || !!s.tasks?.items.length || !!s.changes || !!s.stats;
 }
 
+// The peek line's tooltip: what a click on it shows or hides (open: shown now), as the row unfolds it (PeekPanel.tsx):
+// your last prompt and who's reply where the chat has them (another agent's has its plan only), the tasks, the changed
+// files; else its numbers
+export function peekTitle(s: Pick<Session, "peek" | "tasks" | "changes">, who: string, open: boolean): string {
+  const said = !!(s.peek && (s.peek.prompt || s.peek.reply || s.peek.recap));
+  const what = said ? `your last prompt and ${who}'s reply${s.tasks ? ", the tasks" : ""}${s.changes ? " and the changed files" : ""}`
+    : [s.tasks ? "the tasks" : "", s.changes ? "the changed files" : ""].filter(Boolean).join(" and ") || "the chat's numbers";
+  return `Click to ${open ? "hide" : "show"} ${what}.`;
+}
+
 // ---------------------------------------------------------------- what stopped a chat
 
 // The line under a chat that something stopped. The network: Cloudflare in front of Anthropic's API refused the network

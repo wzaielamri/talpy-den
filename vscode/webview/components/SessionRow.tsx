@@ -17,6 +17,7 @@ import {
   overlapText,
   liveMatch,
   peekLine,
+  peekTitle,
   movedText,
   NOT_RUNNING_TIP,
   NOT_RUNNING_WHERE,
@@ -318,7 +319,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               type="button"
               class={`session-detail small peek-line pk-${line ? line.kind : "tasks"}`}
               aria-expanded={showPeek}
-              title={`${line ? lineTitle(line.kind) + line.text + "\n\n" : ""}${tasks ? tasksTitle(tasks) + "\n\n" : ""}Click to ${showPeek ? "hide" : "show"} your last prompt and ${agent || "Claude"}'s reply${tasks ? ", the tasks" : ""}${changes ? " and the changed files" : ""}.`}
+              title={`${line ? lineTitle(line.kind) + line.text + "\n\n" : ""}${tasks ? tasksTitle(tasks) + "\n\n" : ""}${peekTitle(s, agent || "Claude", showPeek)}`}
               onClick={() => togglePeek(rowKey)}
             >
               {tasks ? <TaskProgress done={tasks.done} total={tasks.total} /> : null}
