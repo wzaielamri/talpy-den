@@ -35,7 +35,7 @@ import {
 import { withEscapes } from "../util/escapes";
 import { holdFocus, tabRound } from "./DialogLayer";
 import { AGENT_ICON, I, Icon } from "../util/icons";
-import { CODICONS } from "../util/dialogs";
+import { CODICONS, WORDS } from "../util/dialogs";
 import { createStore, useStore } from "../util/store";
 import { Tag } from "./Tag";
 
@@ -111,7 +111,8 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
   }, [shown]);
 
   // An act done (the session told the machine's list again, nothing running): its buttons on again, the keyboard back
-  // on the one it was on, else on its row (Add moves one from More agents to the top list, Remove one back)
+  // on the one it was on, else on its row (Add moves one from More agents to the top list, Remove one back: there, with
+  // More agents folded, on More agents)
   const after = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (now && !now.busy && acting !== null) setActing(null);
@@ -135,12 +136,15 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     load(h);
   };
   const rowOf = (id: string) => () => section.current?.querySelector<HTMLElement>(`.agents-agent[data-agent="${CSS.escape(id)}"]`) ?? null;
+  // (its row, else, not drawn, More agents it went under, else the list's first row: never the page)
+  const landing = (id: string) => () => rowOf(id)() ?? section.current?.querySelector<HTMLElement>(".agents-more-toggle")
+    ?? section.current?.querySelector<HTMLElement>(".agents-agent") ?? null;
   const act = (agent: AgentRow, id: AgentButtonId) => {
     if (id === "trust" || id === "command") {
-      back.current = holdFocus(null, rowOf(agent.id));
+      back.current = holdFocus(null, landing(agent.id));
       return setOpen({ kind: id, agent });
     }
-    after.current = holdFocus(null, rowOf(agent.id));
+    after.current = holdFocus(null, landing(agent.id));
     setActing(agent.id);
     post(buttonAsk(id, agent, host));
   };
@@ -239,9 +243,10 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
 }
 
 // The section's dialog over the page, VS Code's modal look: its words (Allow…'s: the command in them, its hidden
-// characters as escapes, with a warning), Cancel then its buttons, each asking for the machine shown (host); Escape or
-// Cancel closes it, asking nothing. Modal as the page's other boxes are (DialogLayer): Tab and Shift+Tab go round its
-// controls, and the keyboard goes back where it was as it closes (AgentsPage)
+// characters as escapes, with a warning, read out with its question as New chat's are), Cancel then its buttons, each
+// asking for the machine shown (host); Escape, × or Cancel closes it, asking nothing. Modal as the page's other boxes are
+// (DialogLayer): Tab and Shift+Tab go round its controls (× isn't one, as there), and the keyboard goes back where it was
+// as it closes (AgentsPage)
 function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; host: string | null; onClose(): void; onAsk(m: WebviewMessage): void }) {
   const r = open.agent;
   const first = useRef<HTMLButtonElement | HTMLTextAreaElement | null>(null);
@@ -253,7 +258,7 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
     const key = (e: KeyboardEvent) => {
       if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && box.current) {
         e.stopPropagation();
-        return tabRound(e, box.current, "textarea, button");
+        return tabRound(e, box.current, "textarea, button:not([tabindex='-1'])");
       }
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -270,7 +275,7 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
   if (open.kind === "trust") {
     const d = trustDialog(r, host);
     title = d.title;
-    body = <div class="dialog-message-detail">{d.text}</div>;
+    body = <div class="dialog-message-detail" id="agents-dialog-detail">{d.text}</div>;
     buttons = [{ label: d.button, primary: true, go: () => onAsk(buttonAsk("trust", r, host)) }];
   } else {
     title = `Command for ${r.name}`;
@@ -289,7 +294,13 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
     <div class="dialog-layer with-modal agents-dialog">
       <div class="dialog-modal-block">
         <div class="dialog-shadow">
-          <div ref={box} class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
+          <div ref={box} class="dialog-box" role={open.kind === "trust" ? "alertdialog" : "dialog"} aria-modal="true" aria-labelledby="agents-dialog-title"
+            aria-describedby={open.kind === "trust" ? "agents-dialog-detail" : undefined}>
+            <div class="dialog-toolbar-row">
+              <button type="button" class="dialog-tool" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={onClose}>
+                <Icon name={I.close} />
+              </button>
+            </div>
             <div class="dialog-message-row">
               {open.kind === "trust" ? <span class="dialog-icon warning"><Icon name={CODICONS.warning} /></span> : null}
               <div class="dialog-message-container">

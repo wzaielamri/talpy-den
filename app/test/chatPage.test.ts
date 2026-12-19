@@ -3,7 +3,7 @@
 // in a window never shown: what needs Chromium's own layout and scrolling, which no stub has. Show earlier keeps what
 // you read where it is on the screen. What a working chat draws: its window's frames, counted as the offscreen
 // window's paints (each a frame the page drew). And the dashboard's page (vscode/dev/harness.html), built beside it: what
-// its spinners draw.
+// its spinners draw; and the settings page's (vscode/dev/settings.html): its Agents section's dialog and keyboard.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -30,7 +30,7 @@ before(async () => {
     const built = spawnSync(process.execPath, [path.join(VSCODE, "esbuild.mjs"), ...args], { cwd: VSCODE, encoding: "utf8" });
     assert.equal(built.status, 0, built.stderr);
   }
-  for (const html of ["chat.html", "harness.html"])
+  for (const html of ["chat.html", "harness.html", "settings.html"])
     fs.writeFileSync(path.join(root, "dev", html), fs.readFileSync(path.join(VSCODE, "dev", html), "utf8")
       .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "chat-page", main: "main.js" }));
@@ -1299,6 +1299,53 @@ describe("a chat's changes: ±N opens its Review tab", () => {
     await page.locator(".review-file").first().getByRole("button", { name: "Diff", exact: true }).click();
     assert.deepEqual((await posted("diff")).map((m) => (m as unknown as { path: string }).path).slice(0, 1), ["*"]);
     assert.equal((await posted("diff")).length, 2, "each file's Diff too");
+  });
+});
+
+// Settings → Agents (settings.html, its made-up agents: goose found by a name other programs use too, Cline added from
+// More agents): Allow… asks as New chat does, its warning read out with its question, and closes from its × too, the
+// keyboard back on Allow…; Remove of an agent you added moves it back under More agents, folded, and the keyboard goes
+// to More agents, never to the page
+describe("Settings → Agents", () => {
+  test("Allow…'s question reads out its warning and closes from its ×; after Remove, the keyboard is on More agents", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 900));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "settings.html")).href}?theme=dark-plus&offers=changed`);
+    const goose = page.locator('.agents-agent[data-agent="goose"]');
+    await page.locator(".agents-page").scrollIntoViewIfNeeded({ timeout: 20000 });
+    await goose.waitFor({ timeout: 20000 });
+    await goose.scrollIntoViewIfNeeded();
+    const allow = goose.getByRole("button", { name: "Allow…" });
+    await allow.click();
+    const box = page.locator(".agents-dialog .dialog-box");
+    await box.waitFor({ timeout: 10000 });
+    const said = await box.evaluate((b) => ({
+      role: b.getAttribute("role"),
+      question: document.getElementById(b.getAttribute("aria-labelledby") ?? "")?.textContent ?? "",
+      warning: document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent ?? "",
+    }));
+    assert.equal(said.role, "alertdialog");
+    assert.match(said.question, /^Start goose with /);
+    assert.match(said.warning, /Other programs are also called goose/);
+    // (× isn't a Tab stop, as on the app's other boxes: Tab goes round Cancel and Allow)
+    const at = () => page.evaluate(() => document.activeElement?.textContent ?? "");
+    const round: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press("Tab");
+      round.push(await at());
+    }
+    assert.deepEqual(round, ["Cancel", "Allow"]);
+    await box.getByRole("button", { name: "Close Dialog" }).click();
+    await box.waitFor({ state: "detached", timeout: 10000 });
+    assert.equal(await allow.evaluate((b) => b === document.activeElement), true, "the keyboard back on Allow…");
+    // Remove of one you added: under More agents again, folded; the keyboard there
+    const cline = page.locator('.agents-agent[data-agent="cline"]');
+    await cline.getByRole("button", { name: "Remove" }).focus();
+    await page.keyboard.press("Enter");
+    await cline.waitFor({ state: "detached", timeout: 10000 });
+    const more = page.locator(".agents-more-toggle");
+    assert.ok(await until(() => more.evaluate((b) => b === document.activeElement), 5000),
+      `the keyboard on More agents, not on ${await page.evaluate(() => document.activeElement?.className || document.activeElement?.tagName)}`);
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
   });
 });
 
