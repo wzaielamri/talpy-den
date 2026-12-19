@@ -264,6 +264,35 @@ test("withdrawn: a waiting chat's notice on the dashboard in the desktop's place
   }
 });
 
+// The desktop still trying a chat's notice when a window of the app takes the focus and a newer notice of that chat
+// shows there: once the desktop says it can't, the older one never shows on the dashboard. One toast, the newer
+test("replaced in a window while the desktop was still being tried: only the newer notice shows, never the older on the dashboard", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    const ask = (key: string, text: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text,
+                                                             actions: ["Allow once", "Reject…", "Open"], icon: null, agent: true });
+    const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
+    let unshown = (_: "unshown") => undefined as void;
+    notices.answer = () => new Promise((done) => void (unshown = done));
+    const older = ask("gemini/a", "gemini/a asks — rm -rf build/");
+    await turns();
+    assert.equal(notices.shown.length, 1, "the desktop asked");
+    shell.focus(shell.chat);
+    const newer = ask("gemini/a", "gemini/a asks — git push --force");
+    await turns();
+    unshown("unshown");
+    assert.deepEqual(await within(older), null, "the older one answered as dismissed");
+    await turns();
+    assert.deepEqual(shell.dashboard.dialogs("message").length, 0, "nothing on the dashboard");
+    const [toast, ...more] = shell.chat.dialogs("message");
+    assert.deepEqual([toast.text, more.length], ["gemini/a asks — git push --force", 0], "the newer one alone, in the window");
+    shell.chat.say({ type: "dialogAnswer", id: toast.id, index: 0 });
+    assert.deepEqual(await newer, { action: 0 });
+  } finally {
+    dispose();
+  }
+});
+
 // Another agent's chat's waiting notification still open on the desktop as the app quits: closed then, by a close that
 // outlives the app (its buttons would answer nothing; the core tells of that chat itself from then on,
 // service/agentNotices.ts). Claude's chat's, and an agent's one answered or withdrawn, are left as they are

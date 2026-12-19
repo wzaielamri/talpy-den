@@ -337,6 +337,7 @@ export class AppHost implements HostServices, Disposable {
     };
     const inWindow = this.focusedPage() ? this.here : this.shell.focused ? this.quiet : undefined;
     if (inWindow) {
+      this.onDesktop.delete(n.key); // (replaced: one the desktop is still asked for never shows on the dashboard)
       this.notifications.close(n.key);
       return picked(await this.closableNotice(inWindow, n, options, items));
     }
