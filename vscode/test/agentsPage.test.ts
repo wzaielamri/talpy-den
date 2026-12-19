@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
   agentButtons, agentLines, agentLists, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
-  canInstallOpenCode, openCodeNote, registryLine, serverLines, localEdited, toldShown, trustDialog, type AgentsTold,
+  canInstallOpenCode, localNote, openCodeNote, registryLine, serverLines, localEdited, toldShown, trustDialog, type AgentsTold,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -206,4 +206,13 @@ test("the local servers' addresses: Save while they differ from what's saved, no
   assert.equal(localEdited(typed, saved), typed);
   assert.equal(localEdited({ ...saved }, saved), null);
   assert.deepEqual(localEdited({ ...saved }, undefined), saved, "nothing told yet: kept to save");
+});
+
+// The local servers' line: which answered and which didn't, by name; Checking… till one does; none at all
+test("the local servers' line names those that answered and those that didn't", () => {
+  const at = (local: ServerRow["local"]): ServerRow => ({ id: "", name: "", url: "", local, key: "none", models: [], problem: "" });
+  assert.equal(localNote([at("ollama")], false), "Ollama answered. LM Studio and llama.cpp didn't.");
+  assert.equal(localNote([at("llamacpp"), at("ollama")], true), "Ollama and llama.cpp answered. LM Studio didn't.");
+  assert.equal(localNote([at("ollama"), at("lmstudio"), at("llamacpp")], false), "Ollama, LM Studio and llama.cpp answered.");
+  assert.deepEqual([localNote([], true), localNote([], false)], ["Checking…", "None answered at these addresses on this computer."]);
 });

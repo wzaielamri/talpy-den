@@ -28,7 +28,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { AgentRow, LocalAddresses, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
   AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentLists, agentsTitle, type AgentsTold, CHECKING, buttonAsk, COMMAND_NOTE, commandWords, DELETE_KEYS,
-  canInstallOpenCode, INSTALL_OPENCODE, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localEdited, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
+  canInstallOpenCode, INSTALL_OPENCODE, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_NAMES, LOCAL_TITLE, localEdited, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
   openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, toldShown,
   trustDialog, WORKING,
 } from "../util/agentsPage";
@@ -448,12 +448,12 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
           <span class="setting-item-category">{SERVERS_TITLE}: </span>
           <span class="setting-item-label">{LOCAL_TITLE}</span>
         </div>
-        <div class="setting-item-description">{localNote(found.length, checking)}</div>
+        <div class="setting-item-description">{localNote(found, checking)}</div>
         {addresses ? (
           <div class="agents-server-fields">
             {(["ollama", "lmstudio", "llamacpp"] as const).map((k) => (
               <label key={k} class="agents-local-field">
-                <span>{({ ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp" })[k]}</span>
+                <span>{LOCAL_NAMES[k]}</span>
                 <input type="text" class="setting-text-input" value={addresses[k]} spellcheck={false} maxLength={2048} disabled={busy}
                   onInput={(e) => setLocal(localEdited({ ...addresses, [k]: e.currentTarget.value }, told?.addresses))} />
               </label>

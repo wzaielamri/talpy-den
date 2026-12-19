@@ -259,7 +259,16 @@ export function keptNote(kept: number): string {
     : `${kept} entries in talpyDen.modelServers aren't model servers. They're kept as they are.`;
 }
 
-// The local servers' line when none answered
-export function localNote(found: number, checking: boolean): string {
-  return found ? "Found at these addresses on this computer." : checking ? CHECKING : "None answered at these addresses on this computer.";
+// The local servers, by their names, in their fields' order
+export const LOCAL_NAMES: Readonly<Record<keyof LocalAddresses, string>> = { ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp" };
+
+// The local servers' line: which answered at their addresses and which didn't (found: those that did), Checking… till
+// one does, or that none did
+export function localNote(found: readonly ServerRow[], checking: boolean): string {
+  const all = Object.keys(LOCAL_NAMES) as (keyof LocalAddresses)[];
+  const did = all.filter((k) => found.some((s) => s.local === k));
+  if (!did.length) return checking ? CHECKING : "None answered at these addresses on this computer.";
+  const named = (ks: (keyof LocalAddresses)[]) => ks.length > 1 ? `${ks.slice(0, -1).map((k) => LOCAL_NAMES[k]).join(", ")} and ${LOCAL_NAMES[ks.at(-1)!]}` : LOCAL_NAMES[ks[0]];
+  const didnt = all.filter((k) => !did.includes(k));
+  return `${named(did)} answered.${didnt.length ? ` ${named(didnt)} didn't.` : ""}`;
 }
