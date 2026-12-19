@@ -1557,9 +1557,9 @@ describe("a chat open in VS Code's Claude panel", () => {
   });
 });
 
-// Its state in the bar: readable on the pill in every palette, light and dark, idle and working (WCAG AA for its size,
-// 4.5:1, the colour as the page computes it)
-test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle and working", skip, async () => {
+// Its state in the bar: readable on the pill in every palette, light and dark, idle, working and waiting (WCAG AA for
+// its size, 4.5:1, the colour as the page computes it; waiting, the pill filled with its colour)
+test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle, working and waiting", skip, async () => {
   const contrast = () => page.evaluate(() => {
     const el = document.querySelector<HTMLElement>(".chat-bar-state")!;
     const rgb = (c: string): number[] => {
@@ -1575,10 +1575,10 @@ test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle 
   });
   const low: string[] = [];
   for (const theme of ["dark", "light", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc", "hcl"])
-    for (const idle of ["1", "0"]) {
-      await show(`theme=${theme}&idle=${idle}`);
+    for (const [state, query] of [["idle", "idle=1"], ["working", "idle=0"], ["waiting", "ask=hook"]]) {
+      await show(`theme=${theme}&${query}`);
       const c = await contrast();
-      if (c < 4.5) low.push(`${theme} ${idle === "1" ? "idle" : "working"}: ${c}`);
+      if (c < 4.5) low.push(`${theme} ${state}: ${c}`);
     }
   assert.deepEqual(low, []);
 });

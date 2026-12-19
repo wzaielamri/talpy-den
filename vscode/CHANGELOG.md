@@ -79,7 +79,7 @@
 - Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour: its
   header said *not running · 40m ago* in green, the colour of a finished chat.
 - Talpy Chat's state in its header reads clearly in every theme: *Idle*'s green was pale on a light theme's white,
-  and *Working*'s blue dark on a dark theme.
+  *Working*'s blue dark on a dark theme, and *Needs input*'s white words pale on its orange in a light theme.
 - The dashboard's header counts chats in a narrow view too: where its words don't fit, each count shows with its
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a

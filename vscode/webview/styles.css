@@ -4423,6 +4423,12 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   font-weight: 600;
 }
 
+/* (a light theme's white words are pale on the waiting orange: there, a near black of the orange, as a dark theme's
+   words on it are) */
+body.vscode-light .chat-bar-state.st-waiting {
+  color: color-mix(in srgb, var(--td-waiting) 20%, #000);
+}
+
 /* The machine it runs on (an SSH host, a container); its watcher out of reach, in the caution colour */
 .chat-bar-host {
   flex: 0 3 auto;
