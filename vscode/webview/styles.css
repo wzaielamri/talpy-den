@@ -40,31 +40,94 @@ body.vscode-high-contrast-light {
   --td-working: var(--vscode-charts-blue, #0063d3);
 }
 
-/* The waiting colour as words (a row's Needs input and what it asks for, a warning): a light theme's orange is pale
-   on its white (about 2.9:1), so there a darker orange, readable at their size on the list's grounds, hovered too
-   (WCAG AA, 4.5:1). Set on body, where High Contrast's own orange is, which it keeps; a dark theme's is its orange */
+/* The state colours as words (a row's Needs input, a working chat's "▸ what it's doing", an error, a done task's ✓):
+   readable at their size on every ground they're drawn on, hovered too (WCAG AA, 4.5:1), each moved only as far as it
+   must be. --td-ink takes a colour there: in a dark theme its luminance at least --td-floor, in a light one at most
+   --td-cap. It scales the colour's channels in linear light, which keeps its hue: darker, as a mix with black; lighter,
+   as far as its brightest channel allows, then mixed with white for the rest. A colour already that light or dark is
+   kept as it is (a dark theme's green, Light Modern's blue, Light 2026's red), and High Contrast's state colours are
+   its own. Talpy Chat's own colours (bold, code, Claude's orange) go through --td-ink-own, which in High Contrast moves
+   them too where they read less than that (--td-own-floor, --td-own-cap). A light theme's orange starts from a mix
+   with black (on its white it reads about 2.9:1). Worked out on body, for the list's grounds, and again on each ground
+   lighter (dark theme) or darker (light theme) than those, the list below */
 body {
-  --td-waiting-text: var(--td-waiting);
+  --td-waiting-start: var(--td-waiting);
 }
 
 body.vscode-light {
-  --td-waiting-text: color-mix(in srgb, var(--td-waiting) 60%, #000);
+  --td-cap: 0.118;
+  --td-cap-lit: 0.085;
+  --td-own-cap: 0.105;
+  --td-waiting-start: color-mix(in srgb, var(--td-waiting) 60%, #000);
 }
 
-/* The working blue and the failed red as words (a chat's "▸ what it's doing", an error): in a light theme, darkened
-   only as far as it must be to read on the list's grounds, hovered too (WCAG AA, 4.5:1), as a mix with black would,
-   its hue kept: its luminance at most 0.13 (--td-darken: the share of each channel kept, by a 2.2 gamma). One
-   already that dark is kept, as Light Modern's blue and Light 2026's red are; High Contrast's and a dark theme's are
-   their own */
-body {
-  --td-working-text: var(--td-working);
-  --td-failed-text: var(--td-failed);
+body.vscode-dark {
+  --td-floor: 0.365;
+  --td-floor-lit: 0.48;
+  --td-own-floor: 0.3;
 }
 
-body.vscode-light {
-  --td-darken: min(1, pow(0.13 / (0.2126 * pow(r, 2.2) + 0.7152 * pow(g, 2.2) + 0.0722 * pow(b, 2.2)), 0.4545));
-  --td-working-text: color(from var(--td-working) srgb calc(r * var(--td-darken)) calc(g * var(--td-darken)) calc(b * var(--td-darken)));
-  --td-failed-text: color(from var(--td-failed) srgb calc(r * var(--td-darken)) calc(g * var(--td-darken)) calc(b * var(--td-darken)));
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+  --td-own-floor: 0.235;
+}
+
+body.vscode-high-contrast-light {
+  --td-own-cap: 0.105;
+  --td-cap-lit: 0.085;
+}
+
+/* (--td-s: the channels' scale, --td-t: then the share of white; the luminance as WCAG's, from linear channels) */
+body,
+.session:hover,
+.session .tag.clickable:hover,
+.session button.wf-phase-line:hover,
+.agent-head:hover,
+.pane-chip.asked,
+.pane-replybox:focus-within,
+.cv-row:is(.add, .del),
+.cv-half:is(.add, .del),
+.td-stage--hero {
+  --td-y: (0.2126 * r + 0.7152 * g + 0.0722 * b);
+  --td-s: min(max(1, var(--td-floor, 0) / var(--td-y)), var(--td-cap, 1) / var(--td-y), 1 / max(r, g, b));
+  --td-t: max(0, (var(--td-floor, 0) - var(--td-y) * var(--td-s)) / (1 - var(--td-y) * var(--td-s)));
+  --td-ink: srgb-linear calc(r * var(--td-s) + (1 - r * var(--td-s)) * var(--td-t))
+    calc(g * var(--td-s) + (1 - g * var(--td-s)) * var(--td-t)) calc(b * var(--td-s) + (1 - b * var(--td-s)) * var(--td-t)) / 1;
+  --td-s-own: min(max(1, var(--td-own-floor, var(--td-floor, 0)) / var(--td-y)), var(--td-own-cap, var(--td-cap, 1)) / var(--td-y), 1 / max(r, g, b));
+  --td-t-own: max(0, (var(--td-own-floor, var(--td-floor, 0)) - var(--td-y) * var(--td-s-own)) / (1 - var(--td-y) * var(--td-s-own)));
+  --td-ink-own: srgb-linear calc(r * var(--td-s-own) + (1 - r * var(--td-s-own)) * var(--td-t-own))
+    calc(g * var(--td-s-own) + (1 - g * var(--td-s-own)) * var(--td-t-own))
+    calc(b * var(--td-s-own) + (1 - b * var(--td-s-own)) * var(--td-t-own)) / 1;
+  --td-waiting-text: color(from var(--td-waiting-start) var(--td-ink));
+  --td-working-text: color(from var(--td-working) var(--td-ink));
+  --td-failed-text: color(from var(--td-failed) var(--td-ink));
+  --td-idle-text: color(from var(--td-idle) var(--td-ink));
+}
+
+/* The grounds lighter (dark theme) or darker (light theme) than the list's: what a click works on in a row, under the
+   pointer (a shade over the row's own); a question's answers; the reply box while it has the focus; a change's added
+   and removed lines; the hero */
+.session .tag.clickable:hover,
+.session button.wf-phase-line:hover,
+.agent-head:hover,
+.pane-chip.asked,
+.pane-replybox:focus-within,
+.cv-row:is(.add, .del),
+.cv-half:is(.add, .del),
+.td-stage--hero {
+  --td-floor: var(--td-floor-lit);
+  --td-cap: var(--td-cap-lit);
+  --td-own-cap: var(--td-cap-lit);
+  --pane-you-text: var(--td-working-text);
+}
+
+/* (High Contrast's own colours where they don't read: under the pointer over a row, High Contrast Light's on the row's
+   shade, High Contrast Dark's on what a click works on in it) */
+body.vscode-high-contrast-light .session:hover {
+  --td-cap: 0.118;
+}
+
+body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.session .tag.clickable:hover, .session button.wf-phase-line:hover, .agent-head:hover) {
+  --td-floor: 0.41;
 }
 
 html,
@@ -710,8 +773,9 @@ button.pane-ctx[aria-expanded="true"] {
   cursor: default;
 }
 
-/* "Context 92% used · Compact now…" under the box, once it's close */
-.pane-ctx-near {
+/* "Context 92% used · Compact now…" under the box, once it's close: in its level's colour, not the muted hint's */
+.pane-ctx-near,
+.pane-hint.pane-ctx-near {
   color: var(--lvl-text, var(--lvl));
 }
 
@@ -923,7 +987,7 @@ button.pane-ctx[aria-expanded="true"] {
 
 /* the limit reset: it can go on */
 .session.freed > .session-main .state-text {
-  color: var(--td-idle);
+  color: var(--td-idle-text);
 }
 
 .pk-stopped {
@@ -931,7 +995,7 @@ button.pane-ctx[aria-expanded="true"] {
 }
 
 .session.freed .pk-stopped {
-  color: var(--td-idle);
+  color: var(--td-idle-text);
 }
 
 /* Tasks waiting for the usage limit */
@@ -1624,7 +1688,7 @@ button.wf-phase-line:hover {
 }
 
 .task-completed .task-mark {
-  color: var(--td-idle);
+  color: var(--td-idle-text);
 }
 
 .task-completed .task-subject {
@@ -3663,7 +3727,7 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .add {
-  color: var(--td-idle);
+  color: var(--td-idle-text);
 }
 
 .del {
@@ -3771,6 +3835,12 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
   background: var(--cv-add);
 }
 
+/* (a changed line's code in the text's colour, as the editor's; only its + and − in the added and removed colours) */
+.cv-row:is(.add, .del),
+.cv-half:is(.add, .del) {
+  color: inherit;
+}
+
 .cv-row.del,
 .cv-half.del {
   background: var(--cv-del);
@@ -3794,7 +3864,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .cv {
 }
 
 .cv-row.add .cv-mark {
-  color: var(--td-idle);
+  color: var(--td-idle-text);
 }
 
 .cv-row.del .cv-mark {
@@ -4264,9 +4334,11 @@ body.chat-page {
 .pane-side,
 .pane-popups {
   --pane-claude: #d97757;
-  --pane-code: #b1b9f9;
+  /* (its words: headings, a list's numbers, Claude's own messages' ›; bold and code too, through --td-ink-own) */
+  --pane-claude-text: color(from var(--pane-claude) var(--td-ink-own));
+  --pane-code: color(from #b1b9f9 var(--td-ink-own));
   /* bold, as Claude's terminal draws it: the terminal's bright blue */
-  --pane-strong: var(--vscode-terminal-ansiBrightBlue, var(--vscode-textLink-foreground, #3daee9));
+  --pane-strong: color(from var(--vscode-terminal-ansiBrightBlue, var(--vscode-textLink-foreground, #3daee9)) var(--td-ink-own));
   --pane-you: var(--td-working);
   --pane-you-text: var(--td-working-text);
   --pane-gutter: 1.6em;
@@ -4329,7 +4401,7 @@ body.vscode-high-contrast-light .pane-side,
 body.vscode-light .pane-popups,
 body.vscode-high-contrast-light .pane-popups {
   --pane-claude: #c15f3c;
-  --pane-code: #5769f7;
+  --pane-code: color(from #5769f7 var(--td-ink-own));
   --pane-block-bg: color-mix(in srgb, var(--td-fg) 5%, var(--td-bg));
 }
 
@@ -4469,11 +4541,17 @@ body.vscode-light .chat-bar-state.st-waiting {
   text-overflow: ellipsis;
 }
 
+/* (a pill on the editor's ground, as its state is, so the caution colour reads whatever the bar's colour) */
 .chat-bar-host.caution {
   flex-shrink: 1;
   min-width: 3em;
+  box-sizing: border-box;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--vscode-editor-background, var(--td-bg));
   color: var(--td-waiting-text);
   font-weight: 600;
+  line-height: 18px;
   opacity: 1;
 }
 
@@ -4726,7 +4804,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-info {
-  color: var(--td-idle);
+  color: var(--td-idle-text);
 }
 
 .pane-info.bad {
@@ -4897,7 +4975,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-command-out.bad {
-  color: var(--td-failed, var(--vscode-errorForeground));
+  color: var(--td-failed-text);
 }
 
 /* Yours, queued (sent while Claude works): grey, as Claude's terminal shows it */
@@ -5151,7 +5229,7 @@ body.vscode-light .chat-bar-state.st-waiting {
   padding: 0 5px;
   border: 1px solid var(--td-tag-border);
   border-radius: 4px;
-  color: var(--pane-claude);
+  color: var(--pane-claude-text);
   font-size: 0.8em;
   line-height: 1.45;
   vertical-align: 0.1em;
@@ -5867,7 +5945,7 @@ html.td-side-resizing * {
 .pane-side-error {
   align-items: center;
   gap: 8px;
-  color: var(--td-failed, var(--vscode-errorForeground));
+  color: var(--td-failed-text);
 }
 
 .pane-side-error .grow {
@@ -6151,7 +6229,7 @@ button.pane-side-from:hover {
 .pane-agent-label.task + .pane-you,
 .pane-agent-label.main + .pane-you {
   --pane-you: var(--pane-claude);
-  --pane-you-text: var(--pane-claude);
+  --pane-you-text: var(--pane-claude-text);
 }
 
 .pane-agent-earlier,
@@ -6287,8 +6365,14 @@ button.pane-side-from:hover {
   white-space: nowrap;
 }
 
-/* (a light theme's blue at three quarters is too pale to read on its white: there, at full strength) */
-body.vscode-light .pane-working .pane-working-meta {
+/* (dimmed as far as it still reads, 4.5:1: a dark theme's blue at 85 %; a light theme's blue, High Contrast Light's
+   too, is too pale to read on its white below full strength) */
+body.vscode-dark .pane-working .pane-working-meta {
+  opacity: 0.85;
+}
+
+body.vscode-light .pane-working .pane-working-meta,
+body.vscode-high-contrast-light .pane-working .pane-working-meta {
   opacity: 1;
 }
 
@@ -6379,7 +6463,7 @@ body.vscode-light .pane-working .pane-working-meta {
 }
 
 .md li::marker {
-  color: var(--pane-claude, inherit);
+  color: var(--pane-claude-text, inherit);
 }
 
 .md strong,
@@ -6390,7 +6474,7 @@ body.vscode-light .pane-working .pane-working-meta {
 
 .md-heading {
   margin: 0;
-  color: var(--pane-claude, inherit);
+  color: var(--pane-claude-text, inherit);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -6814,7 +6898,7 @@ body.vscode-light .pane-working .pane-working-meta {
 }
 
 .focus-title.calm {
-  color: var(--vscode-testing-iconPassed, #73c991);
+  color: var(--td-idle-text);
 }
 
 .focus-line {
@@ -8574,7 +8658,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 }
 
 .nc-note.problem {
-  color: var(--vscode-errorForeground, #f14c4c);
+  color: color(from var(--vscode-errorForeground, #f14c4c) var(--td-ink));
 }
 
 /* The model, effort and mode: chips, each a menu */
@@ -10410,6 +10494,7 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
 
 .card-now.working {
   --card-now: var(--td-working);
+  --card-now-text: var(--td-working-text);
 }
 
 .card-now.waiting {

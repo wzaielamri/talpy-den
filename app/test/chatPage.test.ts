@@ -30,7 +30,7 @@ before(async () => {
     const built = spawnSync(process.execPath, [path.join(VSCODE, "esbuild.mjs"), ...args], { cwd: VSCODE, encoding: "utf8" });
     assert.equal(built.status, 0, built.stderr);
   }
-  for (const html of ["chat.html", "harness.html", "settings.html"])
+  for (const html of ["chat.html", "harness.html", "settings.html", "tileHarness.html"])
     fs.writeFileSync(path.join(root, "dev", html), fs.readFileSync(path.join(VSCODE, "dev", html), "utf8")
       .replace('href="../webview/theme.css"', `href="${pathToFileURL(path.join(VSCODE, "webview", "theme.css")).href}"`));
   fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "chat-page", main: "main.js" }));
@@ -1593,128 +1593,245 @@ test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle,
   assert.deepEqual(low, []);
 });
 
-// Words in the state colours on the ground under them, readable at their size (WCAG AA, 4.5:1), the ground each one's
-// backgrounds laid over the page's:
-// - the waiting colour's, in every palette: a waiting row's state (Needs input · permission) and what it asks for,
-//   hovered too, the pace's warning, Talpy's line, the Focus view's heading, and in Talpy Chat the caution colour's (a
-//   host out of reach, the context near its compaction)
-// - the working blue's and the failed red's, in a light theme: a working row's line and the ticker, a stopped row's
-//   state and the Same files tag, a host's error, hovered too; Talpy Chat's working line and its time, your messages'
-//   mark and the context tag at its low and high levels, hovered too. Darkened only where they must be: Light
-//   Modern's blue and Light 2026's red are as the theme has them, and High Contrast's and a dark theme's are their own
-test("the state colours' words read at 4.5:1 or more on their ground: waiting's in every palette, working's and failed's in a light theme", skip, async () => {
-  const rgba = (c: string): number[] => {
-    const n = (c.match(/[\d.]+/g) ?? []).map(Number);
-    return c.startsWith("color(") ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1];
-  };
-  const contrastOf = (selector: string) => page.evaluate((sel) => {
-    const el = document.querySelector<HTMLElement>(sel);
-    if (!el) return null;
-    const rgba = (c: string): number[] => {
-      const n = (c.match(/[\d.]+/g) ?? []).map(Number);
-      return c.startsWith("color(") ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1];
+// Words in a state colour, or in one made from it (a row's Needs input and what it asks for, a working chat's line and
+// its time, a stopped chat's state, Same files, a done task's ✓, a change's +N and its + and −, the context tag's levels,
+// Talpy's line, an error), and in Talpy Chat's own (bold, code, Claude's orange): readable at their size on the ground
+// under them (WCAG AA: 4.5:1, 3:1 for large words), in all ten palettes, the pointer over them too. Each element's words
+// in its colour as the page computes it (its opacity with its ancestors'), over the pixels the page draws under them
+// without them: a chat's colour, the hero's light at its brightest, the shade under the pointer; the 2nd percentile of
+// the contrast over the pixels its letters cover. The rows in the chat colour hardest to read on: White in a dark theme,
+// Magenta in a light one. A colour that already read is kept as the theme has it: a dark theme's green, Dark 2026's red,
+// Light Modern's blue, Light 2026's red, High Contrast's own, and Talpy Chat's own where they read (a dark theme's code,
+// High Contrast's). Code's syntax colours, a command's own colours and the theme's link colour aren't swept.
+test("words in the state colours read at 4.5:1 or more on their ground in all ten palettes, hovered too; one that already read is kept", skip, async () => {
+  type Words = { rects: number[][]; K: number[]; a: number; o: number; large: boolean; what: string };
+  const palettes = ["dark", "dark-plus", "dark-vs", "dark-2026", "hc-black", "light", "light-plus", "light-vs", "light-2026", "hc-light"];
+  const lightKind = (theme: string) => theme.startsWith("light") || theme === "hc-light";
+  // (the palette as VS Code gives a webview its theme: html's variables, the body's classes; the page keeps its own)
+  const palette = (theme: string) => page.evaluate((t) => {
+    document.documentElement.dataset.theme = t;
+    const b = document.body.classList;
+    b.remove("vscode-light", "vscode-dark", "vscode-high-contrast", "vscode-high-contrast-light");
+    b.add(...(t.startsWith("light") ? ["vscode-light"] : t === "hc-black" ? ["vscode-high-contrast"]
+      : t === "hc-light" ? ["vscode-high-contrast", "vscode-high-contrast-light"] : ["vscode-dark"]));
+  }, theme);
+  // (in the page: each element whose own words are drawn in a colour, not a grey, where nothing covers them: their
+  // boxes, their colour over black and its alpha, their opacity; marked, so they can be hidden)
+  const words = () => page.evaluate(() => {
+    const not = ".cv-kw, .cv-fn, .cv-lit, .cv-str, .cv-com, .cv-num, .cv-key, .cv-no, a, .link, .pane-command-out [style], svg, script, style";
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 1;
+    const cx = cv.getContext("2d", { willReadFrequently: true })!;
+    const paint = (c: string, under: string) => {
+      cx.fillStyle = under;
+      cx.fillRect(0, 0, 1, 1);
+      cx.fillStyle = c;
+      cx.fillRect(0, 0, 1, 1);
+      return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3);
     };
-    const over = (top: number[], under: number[]) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
-    const lum = (c: number[]) => {
-      const [r, g, b] = c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    let ground = over(rgba(getComputedStyle(document.documentElement).backgroundColor), [255, 255, 255, 1]);
-    let opacity = 1;
-    const chain: HTMLElement[] = [];
-    for (let e: HTMLElement | null = el; e && e !== document.documentElement; e = e.parentElement) chain.unshift(e);
-    for (const e of chain) {
-      const s = getComputedStyle(e);
-      opacity *= Number(s.opacity);
-      ground = over(rgba(s.backgroundColor), ground);
+    document.querySelectorAll("[data-word]").forEach((e) => e.removeAttribute("data-word"));
+    const out: { rects: number[][]; K: number[]; a: number; o: number; large: boolean; what: string }[] = [];
+    for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+      const texts = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent!.trim());
+      if (!texts.length || el.closest(not)) continue;
+      const s = getComputedStyle(el);
+      if (s.visibility !== "visible") continue;
+      const K = paint(s.color, "#000"), W = paint(s.color, "#fff");
+      const a = 1 - (W[0] - K[0] + W[1] - K[1] + W[2] - K[2]) / 765;
+      const own = K.map((v) => v / Math.max(a, 0.01));
+      if (a < 0.05 || Math.max(...own) - Math.min(...own) < 25) continue;
+      let o = 1, masked = false;
+      for (let e: Element | null = el; e && e !== document.documentElement; e = e.parentElement) {
+        const es = getComputedStyle(e);
+        o *= Number(es.opacity);
+        // (drawn through a mask, a bookmark's ribbon: what shows isn't its colour)
+        if ((es.getPropertyValue("-webkit-mask-image") || "none") !== "none") masked = true;
+      }
+      if (masked) continue;
+      const rects: number[][] = [];
+      for (const t of texts) {
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        for (const r of range.getClientRects()) {
+          const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
+          // (where its words show: the topmost there is it or in it, or, for words the pointer passes through, holds
+          // it; not words scrolled out of their list's view, under what's drawn there instead)
+          const top = x1 - x0 >= 1 && y1 - y0 >= 1 ? document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2) : null;
+          if (top && (top === el || el.contains(top) || (top.contains(el) && s.pointerEvents === "none"))) rects.push([x0, y0, x1, y1]);
+        }
+      }
+      if (!rects.length) continue;
+      el.setAttribute("data-word", "");
+      const size = parseFloat(s.fontSize);
+      const where = el.tagName.toLowerCase() + [...el.classList].map((c) => `.${c}`).join("");
+      out.push({ rects, K, a, o, large: size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700),
+                 what: `"${texts.map((t) => t.textContent).join("").trim().slice(0, 32)}" (${where}, ${s.color})` });
     }
-    const fg = rgba(getComputedStyle(el).color);
-    const a = lum(over([fg[0], fg[1], fg[2], fg[3] * opacity], ground)), b = lum(ground);
-    return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10;
-  }, selector);
-  // (an element's words' colour, and a colour of the page's, each as the page computes it)
-  const colorOf = (selector: string) => page.evaluate((sel) => {
-    const el = document.querySelector<HTMLElement>(sel);
-    return el ? getComputedStyle(el).color : null;
-  }, selector);
-  const pageColor = (value: string) => page.evaluate((v) => {
-    const probe = document.body.appendChild(document.createElement("span"));
-    probe.style.color = v;
-    const c = getComputedStyle(probe).color;
-    probe.remove();
-    return c;
-  }, value);
+    return out;
+  });
+  // (the window as drawn, kept in the main process under a name)
+  const shot = (name: string) => app.evaluate(async ({ BrowserWindow }, n) => {
+    const img = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+    (globalThis as unknown as Record<string, unknown>)[n] = { px: img.toBitmap(), ...img.getSize() };
+  }, name);
+  const drawn = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 20)))));
+  const hidden = (on: boolean) => page.evaluate((h) => document.documentElement.toggleAttribute("data-words-hidden", h), on);
+  // Each one's contrast: drawn with its words, without, and with again (a pixel that changed meanwhile, a pet's or a
+  // spinner's, isn't its ground); its letters, the pixels that change as they're hidden (all of its boxes where they
+  // barely do, words nearly the colour of their ground)
+  const contrasts = async (items: Words[]) => {
+    await drawn();
+    await shot("shown");
+    await hidden(true);
+    await drawn();
+    await shot("bare");
+    await hidden(false);
+    await drawn();
+    await shot("again");
+    return app.evaluate((_e, all) => {
+      type Shot = { px: Buffer; width: number; height: number };
+      const g = globalThis as unknown as Record<string, Shot>;
+      const { width, height } = g.bare, bare = g.bare.px, shown = g.shown.px, again = g.again.px;
+      const lin = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      const lum = (c: number[]) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+      const apart = (p: Buffer, q: Buffer, i: number) => Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+      return all.map(({ rects, K, a, o }) => {
+        const letters: number[] = [], boxes: number[] = [];
+        for (const [x0, y0, x1, y1] of rects)
+          for (let y = Math.floor(y0); y < Math.min(height, Math.ceil(y1)); y++)
+            for (let x = Math.floor(x0); x < Math.min(width, Math.ceil(x1)); x++) {
+              const i = (y * width + x) * 4;
+              if (apart(shown, again, i) > 6) continue;
+              const ground = [bare[i + 2], bare[i + 1], bare[i]];
+              const l1 = lum([0, 1, 2].map((c) => o * K[c] + (1 - o * a) * ground[c])), l2 = lum(ground);
+              const cr = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+              boxes.push(cr);
+              if (apart(shown, bare, i) >= 12) letters.push(cr);
+            }
+        const over = letters.length >= boxes.length * 0.08 ? letters : boxes;
+        over.sort((p, q) => p - q);
+        return over.length ? Math.round(over[Math.floor(over.length * 0.02)] * 100) / 100 : null;
+      });
+    }, items);
+  };
+  // Every word swept, the pointer where it is: the lows, read again a moment later while there are any (a ticker's line
+  // fading in, a frame not drawn yet)
+  const sweep = async (where: string) => {
+    let low: string[] = [];
+    for (let tries = 0; tries < 3; tries++) {
+      if (tries) await awhile(300);
+      const items = await words();
+      const got = await contrasts(items);
+      low = items.flatMap((w, i) => (got[i] !== null && got[i]! < (w.large ? 3 : 4.5) ? [`${where}: ${w.what} ${got[i]}`] : []));
+      if (!low.length) break;
+    }
+    return low;
+  };
+  // (the theme's own colours, and those Talpy Chat's are made from, where they read already: the words' colour as the
+  // page paints it, the same to within a rounding, on body and in Talpy Chat; Light's orange as a darker orange it was)
+  const kept = (theme: string) => page.evaluate((t) => {
+    const keep: Record<string, [string, string][]> = {
+      dark: [["--td-idle-text", "--td-idle"]], "dark-plus": [["--td-idle-text", "--td-idle"]], "dark-vs": [["--td-idle-text", "--td-idle"]],
+      "dark-2026": [["--td-idle-text", "--td-idle"], ["--td-failed-text", "--td-failed"]],
+      "hc-black": [["--td-waiting-text", "--td-waiting"], ["--td-working-text", "--td-working"], ["--td-failed-text", "--td-failed"], ["--td-idle-text", "--td-idle"]],
+      light: [["--td-working-text", "--td-working"]], "light-2026": [["--td-failed-text", "--td-failed"]],
+      "hc-light": [["--td-waiting-text", "--td-waiting"], ["--td-working-text", "--td-working"], ["--td-failed-text", "--td-failed"], ["--td-idle-text", "--td-idle"]],
+    };
+    const own: Record<string, [string, string][]> = {
+      dark: [["--pane-code", "#b1b9f9"]], "dark-plus": [["--pane-code", "#b1b9f9"]], "dark-vs": [["--pane-code", "#b1b9f9"]], "dark-2026": [["--pane-code", "#b1b9f9"]],
+      "hc-black": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "hc-light": [["--pane-strong", "var(--vscode-terminal-ansiBrightBlue)"]],
+    };
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 1;
+    const cx = cv.getContext("2d", { willReadFrequently: true })!;
+    const pane = document.body.appendChild(document.createElement("div"));
+    pane.className = "pane";
+    const painted = (at: HTMLElement, value: string) => {
+      const probe = at.appendChild(document.createElement("span"));
+      probe.style.color = value;
+      cx.fillStyle = "#808080";
+      cx.fillRect(0, 0, 1, 1);
+      cx.fillStyle = getComputedStyle(probe).color;
+      cx.fillRect(0, 0, 1, 1);
+      probe.remove();
+      return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const changed: string[] = [];
+    for (const [at, list] of [[document.body, keep[t] ?? []], [pane, [...(keep[t] ?? []), ...(own[t] ?? [])]]] as const)
+      for (const [text, from] of list) {
+        const got = painted(at, `var(${text})`), want = painted(at, from.startsWith("--") ? `var(${from})` : from);
+        if (got.some((v, i) => Math.abs(v - want[i]) > 1)) changed.push(`${t} ${text}${at === pane ? " in Talpy Chat" : ""}: ${got.join(" ")}, the theme's ${want.join(" ")}`);
+      }
+    if (t.startsWith("light")) {
+      const got = painted(document.body, "var(--td-waiting-text)"), want = painted(document.body, "color-mix(in srgb, var(--td-waiting) 60%, #000)");
+      if (got.some((v, i) => Math.abs(v - want[i]) > 1)) changed.push(`${t} --td-waiting-text: ${got.join(" ")}, the darker orange ${want.join(" ")}`);
+    }
+    pane.remove();
+    return changed;
+  }, theme);
+
+  type Scene = { name: string; page: string; query: string; width: number; height: number; ready: string; hover?: string[]; tiles?: boolean };
+  const colors = (kind: string) => Array(5).fill(kind).join(",");
+  const scenes = (kind: "white" | "magenta"): Scene[] => [
+    { name: "the dashboard", page: "harness.html", query: `width=440&banner=0&still=1&stopped=1&tags=1&open=1&agents=1&colors=${colors(kind)}`, width: 460, height: 1500,
+      ready: ".session", hover: [".session.st-waiting", ".session.st-working", ".session .tag.warning", ".agent-head"] },
+    { name: "the dashboard, its queue", page: "harness.html", query: `width=440&banner=0&still=1&live=1&digest=1&unseen=1&colors=${colors(kind)}`, width: 460, height: 1200,
+      ready: ".session" },
+    { name: "the Focus view", page: "harness.html", query: "width=440&banner=0&still=1&focus=1", width: 460, height: 900, ready: ".focus-title" },
+    { name: "the Recap", page: "harness.html", query: "width=440&banner=0&still=1&week=1&span=all&limits=1&stopped=1", width: 460, height: 1600, ready: "main" },
+    { name: "Talpy Chat at work", page: "chat.html", query: "width=700&idle=0&context=20&tasks=open&agents=open&commands=1", width: 720, height: 1300,
+      ready: ".pane-list [data-key]", hover: [".pane-ctx"] },
+    { name: "Talpy Chat, a permission near its compaction", page: "chat.html", query: "width=700&agents=0&tasks=0&ask=hook&context=95&host=lab&watch=fail",
+      width: 720, height: 1100, ready: ".pane-ctx-near", hover: [".pane-ctx"] },
+    { name: "Talpy Chat's context at its middle level", page: "chat.html", query: "width=700&agents=0&tasks=0&context=80", width: 720, height: 600, ready: ".pane-ctx.lvl-medium" },
+    { name: "Talpy Chat's answers", page: "chat.html", query: "width=700&agents=0&tasks=0&chips=options", width: 720, height: 1000, ready: ".pane-chip.asked", hover: [".pane-chip.asked"] },
+    { name: "Talpy Chat's Review tab", page: "chat.html", query: "width=700&agents=0&tasks=0&review=1", width: 720, height: 1300, ready: ".pane" },
+    { name: "an agent's chat", page: "chat.html", query: "width=1100&agentpanel=a2", width: 1120, height: 1100, ready: ".pane-list [data-key]", hover: [".pane-agent .pane-tool-line"] },
+    { name: "a side question that failed", page: "chat.html", query: "width=1100&agents=0&tasks=0&sides=1&side=open&sideask=Why%20UTC&sidefail=1&sidewait=100",
+      width: 1120, height: 900, ready: ".pane-side-error" },
+    { name: "a coloured chat's bar", page: "chat.html", query: `width=700&agents=0&tasks=0&color=${kind}&host=lab&watch=fail`, width: 720, height: 700, ready: ".chat-bar-host.caution" },
+    { name: "a tile's card", page: "tileHarness.html", query: "", width: 1200, height: 800, ready: ".chat-view.card", tiles: true },
+  ];
   const low: string[] = [];
   const changed: string[] = [];
-  // (each one as it settles: a view fading in as it's drawn reads lower for a moment)
-  const measure = async (theme: string, what: Record<string, string>) => {
-    for (const [name, selector] of Object.entries(what)) {
-      let c: number | null = null;
-      await until(async () => (c = await contrastOf(selector)) !== null && c >= 4.5, 2000);
-      if (c === null || c < 4.5) low.push(`${theme} ${name}: ${c ?? "not shown"}`);
-    }
-  };
-  // (its words in the theme's own colour, as before: the same to within a rounding)
-  const unchanged = async (theme: string, own: string, what: Record<string, string>) => {
-    const want = rgba(await pageColor(`var(${own})`));
-    for (const [name, selector] of Object.entries(what)) {
-      const got = await colorOf(selector);
-      if (!got || rgba(got).some((v, i) => Math.abs(v - want[i]) > 0.6)) changed.push(`${theme} ${name}: ${got ?? "not shown"}, the theme's ${want.join(" ")}`);
-    }
-  };
-  const board = async (theme: string, query = "") => {
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 1200));
-    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=${theme}&banner=0${query}`);
-    await page.locator(".session").first().waitFor({ timeout: 20000 });
-  };
-  const waiting = ".session.st-waiting", working = ".session.st-working", stopped = ".session.stopped";
-  const blueRow = { "working row's line": `${working} .pk-activity`, ticker: ".ticker-text" };
-  const redRow = { "host's error": ".msg.error" };
-  const redStopped = { "stopped row's state": `${stopped} > .session-main .state-text`, "Same files tag": ".tag.warning" };
-  const blueChat = { "working line": ".pane-working .grow", "its time": ".pane-working-meta", "your mark": ".pane-you .pane-gutter" };
-  for (const theme of ["dark", "light", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc", "hcl", "dark-2026", "light-2026"]) {
-    const light = theme.startsWith("light");
-    // (a light theme whose blue or red already read: kept as the theme has them)
-    const keepBlue = !light || theme === "light", keepRed = !light || theme === "light-2026";
-    await board(theme);
-    await page.locator(`${waiting} .pk-needs`).first().waitFor({ timeout: 20000 });
-    await measure(theme, { "row state": `${waiting} > .session-main .state-text`, "row needs": `${waiting} .pk-needs`, "pace warning": ".usage-warning",
-                           "Talpy's line": ".td-hero-headline.td-calling" });
-    if (light) await measure(theme, { ...blueRow, ...redRow });
-    if (keepBlue) await unchanged(theme, "--td-working", blueRow);
-    if (keepRed) await unchanged(theme, "--td-failed", redRow);
-    await page.locator(waiting).first().hover();
-    await measure(`${theme} hovered`, { "row state": `${waiting} > .session-main .state-text`, "row needs": `${waiting} .pk-needs` });
-    if (light) {
-      await page.locator(working).first().hover();
-      await measure(`${theme} hovered`, { "working row's line": `${working} .pk-activity` });
-    }
-    await board(theme, "&stopped=1&tags=1");
-    if (light) {
-      await measure(theme, redStopped);
-      await page.locator(stopped).first().hover();
-      await measure(`${theme} hovered`, redStopped);
-    }
-    if (keepRed) await unchanged(theme, "--td-failed", redStopped);
-    await board(theme, "&focus=1");
-    await page.locator(".focus-title.needs").waitFor({ timeout: 20000 });
-    await measure(theme, { "Focus heading": ".focus-title.needs" });
-    await page.mouse.move(0, 0);   // (off the rows: none hovered)
-    await show(`theme=${theme}&ask=hook&context=80&host=lab&watch=fail`);
-    await measure(theme, { "host out of reach": ".chat-bar-host.caution", "context tag": ".pane-ctx.lvl-medium" });
-    // Talpy Chat at work, the context low; then near its compaction (high), the tag hovered too
-    for (const [query, level, words] of [["idle=0&context=20", "low", blueChat], ["context=95", "high", {}]] as const) {
+  for (const kind of ["white", "magenta"] as const)
+    for (const scene of scenes(kind)) {
+      const firstScene = scene.name === "the dashboard";
+      const first = palettes.find((p) => lightKind(p) === (kind === "magenta"))!;
+      await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height), scene);
+      await page.goto(`${pathToFileURL(path.join(root, "dev", scene.page)).href}?theme=${first}&${scene.query}`);
+      await page.waitForFunction((s) => innerWidth === s.width && innerHeight === s.height, scene);
+      if (scene.tiles)
+        await page.evaluate(() => {
+          const t = (window as unknown as { tiles: { LOCAL_CHATS: unknown[]; HOST_CHAT: unknown; start(o: unknown): void; open(chat: unknown, o: unknown): void } }).tiles;
+          const [one, two] = t.LOCAL_CHATS;
+          t.start({ tiles: [{ chat: one, card: true }, { chat: two, card: true }, { chat: t.HOST_CHAT, card: true }] });
+          t.open(one, { state: "working", stateText: "Working · 6m", busy: true, atWork: true, activity: "Running the parser tests" });
+          t.open(two, { state: "waiting", stateText: "Needs input", busy: true, permission: { tool: "Bash", line: "Bash: npm test", command: "npm test", file: "", diff: [], always: "", request: "1-abcdef01", answer: "hook" } });
+          t.open(t.HOST_CHAT, { state: "working", stateText: "Working · 6m", busy: true, atWork: true, watchTrouble: "check" });
+        });
+      await page.locator(scene.ready).first().waitFor({ timeout: 20000 });
+      // (the hero's light at its brightest; nothing eased, the pets and stars out of the way: they move over it)
+      await page.addStyleTag({ content: ".td-stage-light { --td-glow: 1 !important; } .td-stage-pets, .td-stage-stars { visibility: hidden !important; }"
+        + " *, *::before, *::after { transition: none !important; }"
+        + " html[data-words-hidden] [data-word] { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; }" });
       await page.mouse.move(0, 0);
-      await show(`theme=${theme}&${query}`);
-      const tag = { [`context tag, ${level}`]: `.pane-ctx.lvl-${level}` };
-      if (light) {
-        await measure(theme, { ...words, ...tag });
-        await page.locator(`.pane-ctx.lvl-${level}`).first().hover();
-        await measure(`${theme} hovered`, tag);
+      await awhile(200);
+      for (const theme of palettes.filter((p) => lightKind(p) === (kind === "magenta"))) {
+        await palette(theme);
+        if (firstScene) changed.push(...await kept(theme));
+        low.push(...await sweep(`${theme}, ${scene.name}`));
+        for (const target of scene.hover ?? []) {
+          const at = page.locator(target).first();
+          if (!(await at.count())) {
+            low.push(`${theme}, ${scene.name}: no ${target} to point at`);
+            continue;
+          }
+          await at.hover();
+          low.push(...await sweep(`${theme}, ${scene.name}, ${target} under the pointer`));
+        }
+        await page.mouse.move(0, 0);
       }
-      if (level === "low" ? keepBlue : keepRed) await unchanged(theme, level === "low" ? "--td-working" : "--td-failed", { ...words, ...tag });
     }
-  }
-  assert.deepEqual(low, []);
-  assert.deepEqual(changed, []);
+  assert.deepEqual({ low, changed }, { low: [], changed: [] });
 });

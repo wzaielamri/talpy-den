@@ -280,10 +280,12 @@ setTimeout(() => {
   if (scroll) setTimeout(() => window.scrollTo(0, scroll), 300);
 }, 0);
 
-setInterval(() => {
-  phase += 1;
-  sendState();
-}, 4000);
+// (?still=1: the demo stays as it starts, its chats' states never moving on)
+if (params.get("still") !== "1")
+  setInterval(() => {
+    phase += 1;
+    sendState();
+  }, 4000);
 
 setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
 
