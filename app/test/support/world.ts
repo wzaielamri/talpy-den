@@ -121,23 +121,27 @@ export function display(): { kind: "xvfb" | "headless" } | { skip: string } {
 }
 
 // A private Xvfb: its display (":<n>", as -displayfd says once it's ready), listening on no TCP port; its screen as big
-// as the biggest window a test asks for (budgets.test.ts's 2440 × 1000: Chromium keeps a window to its screen)
-async function startXvfb(): Promise<{ display: string; process: ChildProcess }> {
+// as the biggest window a test asks for (budgets.test.ts's 2440 × 1000: Chromium keeps a window to its screen). Its
+// process comes at once, its display once it's said, so the world ends it from its start, one that never says it too
+function startXvfb(): { display: Promise<string>; process: ChildProcess } {
   const argv = underPdeathsig(["Xvfb", "-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "2560x1600x24"], process.env.PATH ?? "");
   const xvfb = spawn(argv[0], argv.slice(1), { stdio: ["ignore", "ignore", "pipe", "pipe"] });
-  const number = await new Promise<string>((resolve, reject) => {
+  const display = new Promise<string>((resolve, reject) => {
     let said = "";
     const timer = setTimeout(() => reject(new Error("Xvfb didn't say its display in 10 s")), 10000);
     (xvfb.stdio[3] as NodeJS.ReadableStream).on("data", (chunk: Buffer) => {
       said += chunk.toString("utf8");
       if (said.includes("\n")) {
         clearTimeout(timer);
-        resolve(said.trim());
+        resolve(`:${said.trim()}`);
       }
     });
-    xvfb.once("exit", (code) => reject(new Error(`Xvfb exited (${code})`)));
+    xvfb.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Xvfb exited (${code})`));
+    });
   });
-  return { display: `:${number}`, process: xvfb };
+  return { display, process: xvfb };
 }
 
 // The worlds not disposed yet, each with what ends its processes there and then: run as this process exits, they get
@@ -402,13 +406,12 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     fs.rmSync(root, { recursive: true, force: true });
     throw error;
   };
-  let xvfb: { display: string; process: ChildProcess } | undefined;
   if (kind === "xvfb") {
-    xvfb = await startXvfb().catch(failed);
-    env.DISPLAY = xvfb.display;
+    const xvfb = startXvfb();
     const x = xvfb.process;
     own.push(x);
     ended.push(() => endByPid(x));
+    env.DISPLAY = await xvfb.display.catch(failed);
   }
   const args = [APP, kind === "xvfb" ? "--ozone-platform=x11" : "--ozone-platform=headless", "--disable-gpu"];
 
@@ -472,17 +475,18 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
       for (const child of started) await endByPid(child);
       for (const sleep of lives.values()) await endByPid(sleep);
       for (const app of apps) {
-        let pid: number | undefined;
+        let child: ChildProcess;
         try {
-          pid = app.process().pid;
+          child = app.process();
         } catch {
           continue; // (closed already: a test that started the app again closed it)
         }
         const closed = app.close().catch(() => undefined); // (app.quit() in its main process)
         const done = await Promise.race([closed.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 15000))]);
-        if (!done && pid) {
+        // (by its pid only while it's the app's still, not reaped: that pid may be another process's since)
+        if (!done && child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
           try {
-            process.kill(pid, "SIGKILL");
+            process.kill(child.pid, "SIGKILL");
           } catch {
             // (gone)
           }

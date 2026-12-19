@@ -133,6 +133,37 @@ test("a test world that can't be made leaves no folder", async () => {
   }
 });
 
+// An Xvfb that never says its display (first on PATH: one that notes its pid, then sleeps in its place): the world
+// can't be made, and that Xvfb is ended with it
+test("a test world whose Xvfb never says its display ends it, and leaves no folder", skip, async () => {
+  const os = require("node:os") as typeof import("node:os");
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-world-check-"));
+  const worlds = path.join(own, "worlds");
+  const bin = path.join(own, "bin");
+  const noted = path.join(own, "xvfb.pid");
+  fs.mkdirSync(worlds);
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "Xvfb"), `#!/bin/sh\necho $$ > '${noted}'\nexec sleep 3600\n`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR };
+  process.env.PATH = [bin, saved.PATH ?? ""].join(path.delimiter);
+  process.env.TMPDIR = worlds;
+  let xvfb: [number, string | undefined] | undefined;
+  try {
+    await assert.rejects(makeWorld("xvfb"), /Xvfb didn't say its display/);
+    const pid = Number(fs.readFileSync(noted, "utf8"));
+    xvfb = [pid, startOf(pid)];
+    assert.ok(await until(() => !running(pid), 5000), "its Xvfb ended");
+    assert.deepEqual(fs.readdirSync(worlds), []);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    if (xvfb && xvfb[1] !== undefined && running(xvfb[0]) && startOf(xvfb[0]) === xvfb[1]) process.kill(xvfb[0], "SIGKILL");
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+});
+
 // A world its process leaves without dispose() (support/worldLeft.ts), its core started:
 // - exit: by process.exit, whose world's exit hook ends its processes (one of the world's with its HOME too, which
 //   nothing else ends);
@@ -193,8 +224,17 @@ test("a test world whose process exits, is killed or loses its parent without di
     const ways = [leave(shown.kind, "exit"), leave(tied ? shown.kind : "headless", "killed"), leave("headless", "orphaned")];
     for (const done of await Promise.allSettled(ways)) if (done.status === "rejected") throw done.reason;
   } finally {
-    // (should one fail: none of its processes left running, its folder gone)
-    for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    // (should one fail: none of its processes left running, its folder gone. A helper still there ends as its stdin
+    // does, so its world's exit hook ends what it has made so far, one it hasn't said too; the orphaned case's parent,
+    // which has no such pipe, is killed, which ends its helper's stdin; and what's still there 5 s on, killed)
+    const runs = (child: ChildProcess) => child.exitCode === null && child.signalCode === null;
+    const still = children.filter(runs);
+    for (const child of still) {
+      if (child.stdin) child.stdin.end();
+      else child.kill("SIGKILL");
+    }
+    await until(() => !still.some(runs), 5000);
+    for (const child of still) if (runs(child)) child.kill("SIGKILL");
     for (const world of lefts) {
       for (const pid of left(world)) {
         try {
