@@ -46,24 +46,24 @@ body.vscode-high-contrast-light {
    --td-cap. It scales the colour's channels in linear light, which keeps its hue: darker, as a mix with black; lighter,
    as far as its brightest channel allows, then mixed with white for the rest. A colour already that light or dark is
    kept as it is (a dark theme's green, Light Modern's blue, Light 2026's red), and High Contrast's state colours are
-   its own. Talpy Chat's own colours (bold, code, Claude's orange) go through --td-ink-own, which in High Contrast moves
-   them too where they read less than that (--td-own-floor, --td-own-cap). A light theme's orange starts from a mix
-   with black (on its white it reads about 2.9:1). Worked out on body, for the list's grounds, and again on each ground
-   lighter (dark theme) or darker (light theme) than those, the list below */
+   its own. Talpy Chat's own colours (bold, code, Claude's orange where it doesn't read as it is) go through
+   --td-ink-own, which in High Contrast moves them too where they read less than that (--td-own-floor, --td-own-cap).
+   A light theme's orange starts from a mix with black (on its white it reads about 2.9:1). Worked out on body, for the
+   list's grounds, and again on each ground where that isn't enough, the list below */
 body {
   --td-waiting-start: var(--td-waiting);
 }
 
 body.vscode-light {
   --td-cap: 0.118;
-  --td-cap-lit: 0.085;
+  --td-cap-lit: 0.088;
   --td-own-cap: 0.105;
   --td-waiting-start: color-mix(in srgb, var(--td-waiting) 60%, #000);
 }
 
 body.vscode-dark {
   --td-floor: 0.365;
-  --td-floor-lit: 0.48;
+  --td-floor-lit: 0.474;
   --td-own-floor: 0.3;
 }
 
@@ -73,7 +73,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 
 body.vscode-high-contrast-light {
   --td-own-cap: 0.105;
-  --td-cap-lit: 0.085;
+  --td-cap-lit: 0.097;
 }
 
 /* (--td-s: the channels' scale, --td-t: then the share of white; the luminance as WCAG's, from linear channels) */
@@ -84,9 +84,9 @@ body,
 .agent-head:hover,
 .pane-chip.asked,
 .pane-replybox:focus-within,
-.cv-row:is(.add, .del),
-.cv-half:is(.add, .del),
-.td-stage--hero {
+.cv-row.del,
+.cv-half.del,
+.td-hero-headline {
   --td-y: (0.2126 * r + 0.7152 * g + 0.0722 * b);
   --td-s: min(max(1, var(--td-floor, 0) / var(--td-y)), var(--td-cap, 1) / var(--td-y), 1 / max(r, g, b));
   --td-t: max(0, (var(--td-floor, 0) - var(--td-y) * var(--td-s)) / (1 - var(--td-y) * var(--td-s)));
@@ -103,31 +103,31 @@ body,
   --td-idle-text: color(from var(--td-idle) var(--td-ink));
 }
 
-/* The grounds lighter (dark theme) or darker (light theme) than the list's: what a click works on in a row, under the
-   pointer (a shade over the row's own); a question's answers; the reply box while it has the focus; a change's added
-   and removed lines; the hero */
+/* The grounds lighter (dark theme) or darker (light theme) than the list's, where words in a state colour need more
+   than the list's level: what a click works on in a row, under the pointer (a shade over the row's own); in a dark
+   theme, the reply box while it has the focus and Talpy's line on the hero's light; in a light theme, a question's
+   asked answers and a change's removed lines; in High Contrast Light, the answers and Talpy's line. Elsewhere a
+   colour keeps the list's level, so one that reads there stays as it is (a change's added lines too) */
 .session .tag.clickable:hover,
 .session button.wf-phase-line:hover,
 .agent-head:hover,
-.pane-chip.asked,
-.pane-replybox:focus-within,
-.cv-row:is(.add, .del),
-.cv-half:is(.add, .del),
-.td-stage--hero {
+body.vscode-dark :is(.pane-replybox:focus-within, .td-hero-headline),
+body.vscode-light :is(.pane-chip.asked, .cv-row.del, .cv-half.del),
+body.vscode-high-contrast-light :is(.pane-chip.asked, .td-hero-headline) {
   --td-floor: var(--td-floor-lit);
   --td-cap: var(--td-cap-lit);
   --td-own-cap: var(--td-cap-lit);
   --pane-you-text: var(--td-working-text);
 }
 
-/* (High Contrast's own colours where they don't read: under the pointer over a row, High Contrast Light's on the row's
-   shade, High Contrast Dark's on what a click works on in it) */
+/* (High Contrast's own colours where they don't read: High Contrast Light's on a row's shade under the pointer, High
+   Contrast Dark's red on a row's tag under the pointer) */
 body.vscode-high-contrast-light .session:hover {
-  --td-cap: 0.118;
+  --td-cap: 0.127;
 }
 
-body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.session .tag.clickable:hover, .session button.wf-phase-line:hover, .agent-head:hover) {
-  --td-floor: 0.41;
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .session .tag.clickable:hover {
+  --td-floor: 0.395;
 }
 
 html,
@@ -4334,8 +4334,9 @@ body.chat-page {
 .pane-side,
 .pane-popups {
   --pane-claude: #d97757;
-  /* (its words: headings, a list's numbers, Claude's own messages' ›; bold and code too, through --td-ink-own) */
-  --pane-claude-text: color(from var(--pane-claude) var(--td-ink-own));
+  /* (its words: headings, a list's numbers, the asked question's header; as it is on a dark theme's grounds, where
+     it reads; in a light theme through --td-ink-own, as bold and code are in every theme) */
+  --pane-claude-text: var(--pane-claude);
   --pane-code: color(from #b1b9f9 var(--td-ink-own));
   /* bold, as Claude's terminal draws it: the terminal's bright blue */
   --pane-strong: color(from var(--vscode-terminal-ansiBrightBlue, var(--vscode-textLink-foreground, #3daee9)) var(--td-ink-own));
@@ -4401,6 +4402,7 @@ body.vscode-high-contrast-light .pane-side,
 body.vscode-light .pane-popups,
 body.vscode-high-contrast-light .pane-popups {
   --pane-claude: #c15f3c;
+  --pane-claude-text: color(from var(--pane-claude) var(--td-ink-own));
   --pane-code: color(from #5769f7 var(--td-ink-own));
   --pane-block-bg: color-mix(in srgb, var(--td-fg) 5%, var(--td-bg));
 }
@@ -6225,11 +6227,12 @@ button.pane-side-from:hover {
   margin-top: 0;
 }
 
-/* (its task and the main chat's words are the main chat's: in Claude's colour, never your accent) */
+/* (its task and the main chat's words are the main chat's: in Claude's colour, never your accent; their › on its
+   tint, lighter in a dark theme too, through --td-ink-own) */
 .pane-agent-label.task + .pane-you,
 .pane-agent-label.main + .pane-you {
   --pane-you: var(--pane-claude);
-  --pane-you-text: var(--pane-claude-text);
+  --pane-you-text: color(from var(--pane-claude) var(--td-ink-own));
 }
 
 .pane-agent-earlier,

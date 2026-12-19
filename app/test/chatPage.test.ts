@@ -1601,8 +1601,9 @@ test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle,
 // without them: a chat's colour, the hero's light at its brightest, the shade under the pointer; the 2nd percentile of
 // the contrast over the pixels its letters cover. The rows in the chat colour hardest to read on: White in a dark theme,
 // Magenta in a light one. A colour that already read is kept as the theme has it: a dark theme's green, Dark 2026's red,
-// Light Modern's blue, Light 2026's red, High Contrast's own, and Talpy Chat's own where they read (a dark theme's code,
-// High Contrast's). Code's syntax colours, a command's own colours and the theme's link colour aren't swept.
+// Light Modern's blue, Light 2026's red, High Contrast's own, and Talpy Chat's own where they read (a dark theme's code
+// and Claude's orange, High Contrast's). Code's syntax colours, a command's own colours and the theme's link colour
+// aren't swept.
 test("words in the state colours read at 4.5:1 or more on their ground in all ten palettes, hovered too; one that already read is kept", skip, async () => {
   type Words = { rects: number[][]; K: number[]; a: number; o: number; large: boolean; what: string };
   const palettes = ["dark", "dark-plus", "dark-vs", "dark-2026", "hc-black", "light", "light-plus", "light-vs", "light-2026", "hc-light"];
@@ -1728,7 +1729,9 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
     return low;
   };
   // (the theme's own colours, and those Talpy Chat's are made from, where they read already: the words' colour as the
-  // page paints it, the same to within a rounding, on body and in Talpy Chat; Light's orange as a darker orange it was)
+  // page paints it, the same to within a rounding, on body, in Talpy Chat and on a ground lighter or darker than the
+  // list's that they read on as they are: Talpy's line in a light theme, a change's removed line in the others; Light's
+  // orange as a darker orange it was)
   const kept = (theme: string) => page.evaluate((t) => {
     const keep: Record<string, [string, string][]> = {
       dark: [["--td-idle-text", "--td-idle"]], "dark-plus": [["--td-idle-text", "--td-idle"]], "dark-vs": [["--td-idle-text", "--td-idle"]],
@@ -1738,7 +1741,8 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
       "hc-light": [["--td-waiting-text", "--td-waiting"], ["--td-working-text", "--td-working"], ["--td-failed-text", "--td-failed"], ["--td-idle-text", "--td-idle"]],
     };
     const own: Record<string, [string, string][]> = {
-      dark: [["--pane-code", "#b1b9f9"]], "dark-plus": [["--pane-code", "#b1b9f9"]], "dark-vs": [["--pane-code", "#b1b9f9"]], "dark-2026": [["--pane-code", "#b1b9f9"]],
+      dark: [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "dark-plus": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]],
+      "dark-vs": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "dark-2026": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]],
       "hc-black": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "hc-light": [["--pane-strong", "var(--vscode-terminal-ansiBrightBlue)"]],
     };
     const cv = document.createElement("canvas");
@@ -1746,6 +1750,8 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
     const cx = cv.getContext("2d", { willReadFrequently: true })!;
     const pane = document.body.appendChild(document.createElement("div"));
     pane.className = "pane";
+    const lit = document.body.appendChild(document.createElement("div"));
+    lit.className = t.startsWith("light") ? "td-hero-headline" : "cv-row del";
     const painted = (at: HTMLElement, value: string) => {
       const probe = at.appendChild(document.createElement("span"));
       probe.style.color = value;
@@ -1757,16 +1763,19 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
       return [...cx.getImageData(0, 0, 1, 1).data].slice(0, 3);
     };
     const changed: string[] = [];
-    for (const [at, list] of [[document.body, keep[t] ?? []], [pane, [...(keep[t] ?? []), ...(own[t] ?? [])]]] as const)
+    const where = (at: HTMLElement) => (at === pane ? " in Talpy Chat" : at === lit ? ` on .${lit.className.replace(" ", ".")}` : "");
+    for (const [at, list] of [[document.body, keep[t] ?? []], [pane, [...(keep[t] ?? []), ...(own[t] ?? [])]], [lit, keep[t] ?? []]] as const)
       for (const [text, from] of list) {
         const got = painted(at, `var(${text})`), want = painted(at, from.startsWith("--") ? `var(${from})` : from);
-        if (got.some((v, i) => Math.abs(v - want[i]) > 1)) changed.push(`${t} ${text}${at === pane ? " in Talpy Chat" : ""}: ${got.join(" ")}, the theme's ${want.join(" ")}`);
+        if (got.some((v, i) => Math.abs(v - want[i]) > 1)) changed.push(`${t} ${text}${where(at)}: ${got.join(" ")}, the theme's ${want.join(" ")}`);
       }
-    if (t.startsWith("light")) {
-      const got = painted(document.body, "var(--td-waiting-text)"), want = painted(document.body, "color-mix(in srgb, var(--td-waiting) 60%, #000)");
-      if (got.some((v, i) => Math.abs(v - want[i]) > 1)) changed.push(`${t} --td-waiting-text: ${got.join(" ")}, the darker orange ${want.join(" ")}`);
-    }
+    if (t.startsWith("light"))
+      for (const at of [document.body, lit]) {
+        const got = painted(at, "var(--td-waiting-text)"), want = painted(at, "color-mix(in srgb, var(--td-waiting) 60%, #000)");
+        if (got.some((v, i) => Math.abs(v - want[i]) > 1)) changed.push(`${t} --td-waiting-text${where(at)}: ${got.join(" ")}, the darker orange ${want.join(" ")}`);
+      }
     pane.remove();
+    lit.remove();
     return changed;
   }, theme);
 
