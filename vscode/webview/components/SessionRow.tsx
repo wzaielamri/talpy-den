@@ -100,7 +100,7 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 // Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
 // at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same). In the app a dashboard row
 // drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (GroupSection's listKeys);
-// mixed: a row among other accounts' and agents' (the focus view), not under its own account's heading
+// mixed: a row among other accounts' and agents' (the focus view, This Computer hidden), not under its own account's heading
 export function SessionRow({ session: s, group, host, showProfile, where: place = "row", flip, mixed = false }:
     { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card"; flip?: string; mixed?: boolean }) {
   const view = useView();

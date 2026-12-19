@@ -1,4 +1,5 @@
 import { useRef } from "preact/hooks";
+import { isAcp } from "../../../core/src/agents";
 import { onItsRow, queuedFor } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
@@ -46,12 +47,14 @@ export function ThisComputerHead({ machine, hidden, lead, demo }: { machine: str
 // going chat waiting for its reset, an expired login…), a row each as under its account, then its queued tasks (the
 // failed ones first, with Start now and Cancel), with nothing else of it (no account's head, pets, usage or lists).
 // groups: every account of this computer (dashboardState keeps them), so a row says its account where there are two
-// or more, whichever of them have chats now
+// or more, whichever of them have chats now; and its agents', each chat saying whose it is, with no agent's heading
+// over it (mixed), never as an account
 export function HereRunning({ groups }: { groups: Group[] }) {
   const view = useView();
   const rowsRef = useRef<HTMLDivElement>(null);
   useFlip(rowsRef); // (a chat that moves slides there)
   const rows = groups.flatMap((g) => g.sessions.map((session) => ({ session, group: g })));
+  const accounts = groups.filter((g) => !isAcp(g.agent)).length;
   const keys = listKeys(rows.map((r) => r.session));
   const queued = groups.filter((g) => queuedFor(view.status, g).some((t) => !onItsRow(t, g, view.status)));
   return (
@@ -59,7 +62,7 @@ export function HereRunning({ groups }: { groups: Group[] }) {
       <div class="sessions" ref={rowsRef}>
         {rows.map(({ session, group }, i) => (
           <SessionRow key={keys[i].key} flip={keys[i].flip} session={session} group={group}
-            showProfile={groups.length > 1 || group.profiles.length > 1} />
+            showProfile={!isAcp(group.agent) && (accounts > 1 || group.profiles.length > 1)} mixed />
         ))}
         {rows.length === 0 && queued.length === 0 ? <div class="no-sessions muted">No running chats</div> : null}
       </div>

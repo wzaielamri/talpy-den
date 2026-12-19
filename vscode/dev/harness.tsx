@@ -4,6 +4,7 @@
 import "../webview/main";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
 import { limitsAsked } from "../webview/util/stores";
+import type { AgentId } from "../../core/src/agents";
 import type { ChatColor, HostMessage } from "../../core/src/shared/types";
 import { projectKey, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
@@ -210,6 +211,18 @@ function sendState(): void {
       ...(working ? [kept(working.chatId || working.sessionId)] : []),
       ...(other ? [kept(other.chatId || other.sessionId, "Gave up after 5 tries: it didn't go on")] : []),
     ];
+  }
+  // ?hereHidden=1: This Computer hidden (Hide This Computer): of this computer only its chats that run or wait for you,
+  // as dashboardState sends them, a Gemini CLI chat at work among them
+  if (params.get("hereHidden") === "1" && state.status && first) {
+    const working = groups.flatMap((g) => g.sessions).find((s) => s.state === "working");
+    const agent: AgentId = "acp:gemini";
+    if (working)
+      state.status.groups.push({ ...first, id: `${agent}@`, agent, agentName: "Gemini CLI", name: "Gemini CLI", title: "Gemini CLI", plan: null, profiles: [],
+        profileKeys: [], limits: null, sessions: [{ ...working, key: "gemini-1", sessionId: "gemini-1", chatId: "gemini-1", agent, agentName: "Gemini CLI",
+          profile: "Gemini CLI", profileDir: agent, name: "Fix the login redirect", pid: null, peek: null, agents: null, workflows: null, changes: null, tasks: null }] });
+    state.status.groups = state.status.groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => s.state === "working" || s.state === "waiting") }));
+    state.thisComputerHidden = true;
   }
   // ?live=1: live mode: the first chat at work does a step (an edit, with its lines)
   if (params.get("live") === "1") {
