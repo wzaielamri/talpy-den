@@ -2360,7 +2360,30 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .header .summary {
+  position: relative;
   flex-basis: 0; /* (only the room the rest leaves: the tabs never shrink for it) */
+}
+
+/* (Header.tsx Summary: its words, else its counts with their states' dots, else the first count; the form not shown
+   kept out of sight where it can be measured) */
+.summary-short {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.summary-count {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.summary.fit-words .summary-short,
+.summary:not(.fit-words) .summary-long,
+.summary.fit-one .summary-count + .summary-count {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .tab-btn {

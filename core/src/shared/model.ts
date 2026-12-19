@@ -761,14 +761,21 @@ export function headlineText(state: Pick<ViewState, "status" | "errorText">, cou
   return "All quiet";
 }
 
+// How many chats are in each state, the most urgent first: in words ("3 need input"), and the state each count's dot
+// has where the header is narrow (a usage limit's: failed, as its rows' dots)
+export function summaryParts(counts: Counts): { state: "waiting" | "working" | "idle" | "failed" | "done"; n: number; text: string }[] {
+  const parts: ReturnType<typeof summaryParts> = [];
+  if (counts.waiting) parts.push({ state: "waiting", n: counts.waiting, text: plural(counts.waiting, "%1 needs input", "%1 need input") });
+  if (counts.working) parts.push({ state: "working", n: counts.working, text: `${counts.working} working` });
+  if (counts.idle) parts.push({ state: "idle", n: counts.idle, text: `${counts.idle} idle` });
+  if (counts.limit) parts.push({ state: "failed", n: counts.limit, text: `${counts.limit} at the usage limit` });
+  if (counts.done) parts.push({ state: "done", n: counts.done, text: `${counts.done} done` });
+  return parts;
+}
+
 export function summaryText(counts: Counts): string {
-  const parts: string[] = [];
-  if (counts.waiting) parts.push(plural(counts.waiting, "%1 needs input", "%1 need input"));
-  if (counts.working) parts.push(`${counts.working} working`);
-  if (counts.idle) parts.push(`${counts.idle} idle`);
-  if (counts.limit) parts.push(`${counts.limit} at the usage limit`);
-  if (counts.done) parts.push(`${counts.done} done`);
-  return parts.length ? parts.join(" · ") : "No chats running";
+  const parts = summaryParts(counts);
+  return parts.length ? parts.map((p) => p.text).join(" · ") : "No chats running";
 }
 
 // The subagents at work: a chat's own, and its workflows' (apart: none counted twice)

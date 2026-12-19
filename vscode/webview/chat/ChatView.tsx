@@ -352,7 +352,7 @@ const TILE_WHAT: Record<string, string> = {
 // it takes pictures, Claude's name its; and the keys of its own choices when it asks
 const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNow", "sendBackground", "bookmark", "bookmarks", "bookmarkSteps", "openWindow"]);
 const AGENT_KEY_WHAT: Record<string, string> = {
-  allow: "Its first Allow Once choice, if it offers one (questions: Send answers)",
+  allow: "Its first Allow Once choice, if it offers one (questions: Send Answers)",
   always: "Its first Always Allow choice, if it offers one",
   deny: "Its first Reject choice, with a note, if it offers one (questions: Decline…)",
 };
@@ -3506,7 +3506,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         Copy and open its terminal
       </button>
     ) : null}
-    {/* (another agent's: its Send goes once its turn ends too, so it has this one only while Send answers what it asks) */}
+    {/* (another agent's: its Send goes once its turn ends too, so it has this one only while Send Answers what it asks) */}
     {chat?.busy && (!acp || asks) ? (
       <button
         type="button"

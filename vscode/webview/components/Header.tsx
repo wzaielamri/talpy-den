@@ -1,5 +1,5 @@
-import { useRef, useState } from "preact/hooks";
-import { colorName, colorVar, hostLabel, summaryText, tooltipLines } from "../../../core/src/shared/model";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { colorName, colorVar, hostLabel, summaryParts, summaryText, tooltipLines } from "../../../core/src/shared/model";
 import { CHAT_COLORS, type ChatColor, type Counts, type Group, type HostState, type Overall } from "../../../core/src/shared/types";
 import { editorTab, post, postApp } from "../env";
 import { CODICONS } from "../util/dialogs";
@@ -73,9 +73,8 @@ export function Header(props: {
             </button>
           ))}
         </div>
-        <span class="summary" title={tooltipLines(groups, counts, hosts).join("\n")}>
-          {props.heroShown && tab === "chats" ? "" : summary}
-        </span>
+        <Summary text={props.heroShown && tab === "chats" ? "" : summary} parts={props.answered ? summaryParts(counts) : []}
+          title={tooltipLines(groups, counts, hosts).join("\n")} />
         {tab === "chats" ? (
           <IconButton
             icon={I.focus}
@@ -154,5 +153,41 @@ function ColorFilter({ colors }: { colors: readonly ChatColor[] }) {
           ]} />
       ) : null}
     </>
+  );
+}
+
+// The summary in the room the tabs leave: its words where they fit; else each count with its state's dot, as the rows'
+// (3 orange, 2 blue); else the most urgent one's alone. Its words stay its tooltip's and a screen reader's. (Each form
+// is measured where it isn't shown, as the room or the words change: before it's drawn, so it never shows cut first)
+type Fit = "words" | "dots" | "one";
+function Summary({ text, parts, title }: { text: string; parts: ReturnType<typeof summaryParts>; title: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<Fit>("words");
+  const key = parts.map((p) => `${p.state}${p.n}`).join(" ");
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const room = el.clientWidth;
+      const words = el.querySelector(".summary-long")?.getBoundingClientRect().width ?? 0;
+      const counts = [...el.querySelectorAll(".summary-count")];
+      const gap = counts.length > 1 ? parseFloat(getComputedStyle(counts[0].parentElement!).columnGap) || 0 : 0;
+      const dots = counts.reduce((w, c) => w + c.getBoundingClientRect().width, 0) + gap * (counts.length - 1);
+      setFit(!parts.length || words <= room + 0.5 ? "words" : dots <= room + 0.5 ? "dots" : "one");
+    };
+    measure();
+    const sized = new ResizeObserver(measure);
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, [text, key]);
+  return (
+    <span ref={box} class={"summary fit-" + fit} title={title}>
+      <span class="summary-long">{text}</span>
+      {text && parts.length ? (
+        <span class="summary-short" aria-hidden="true">
+          {parts.map((p) => <span key={p.state} class={`summary-count st-${p.state}`}><span class="focus-dot" />{p.n}</span>)}
+        </span>
+      ) : null}
+    </span>
   );
 }

@@ -70,7 +70,7 @@ const ARG_ROWS = 3;
 const SAID_CHARS = 120;
 
 // What a waiting chat asks, with Allow once / Always allow / Deny (a note);
-// Claude's questions: each with its options, Send answers / Decline (a note)
+// Claude's questions: each with its options, Send Answers / Decline (a note)
 export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
   ask: PermissionAsk;
   // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow once / Always allow / Deny… (a plan: Approve /
@@ -307,7 +307,7 @@ interface Chosen {
 
 // Claude's questions (AskUserQuestion): each with its options, one to pick
 // (or any, for a multiSelect one), and a field to answer in your own words
-// instead (as "Type something." in Claude's dialog); then Send answers. An
+// instead (as "Type something." in Claude's dialog); then Send Answers. An
 // agent's form's: words of your own only where its field takes them (other),
 // its defaults picked or typed first (preset), only its required ones needed,
 // your words sent as typed: Talpy Den's core checks what's required, lengths
@@ -320,7 +320,7 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
   compact: boolean;
   onSend: (answers: Answers) => void;
   onDecline: () => void;
-  sendKey: number; // Alt+Y pressed (its time): Send answers, once each one has an answer
+  sendKey: number; // Alt+Y pressed (its time): Send Answers, once each one has an answer
 }) {
   const [chosen, setChosen] = useState<Record<number, Chosen>>(() => Object.fromEntries(questions.flatMap((q, i) => {
     if (!q.preset) return [];
@@ -392,7 +392,7 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
       ))}
       {buttons ? (
         <div class="ask-buttons">
-          <button type="button" class="btn secondary" disabled={!enabled || !complete} onClick={send}><Icon name={I.send} />Send answers</button>
+          <button type="button" class="btn secondary" disabled={!enabled || !complete} onClick={send}><Icon name={I.send} />Send Answers</button>
           <button type="button" class="btn secondary" disabled={!enabled} onClick={onDecline}><Icon name={I.deny} tone={T.deny} />Decline…</button>
         </div>
       ) : null}

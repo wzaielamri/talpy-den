@@ -69,6 +69,7 @@ import {
   shellQuote,
   toLocalClock,
   stateText,
+  summaryParts,
   summaryText,
   usageBarsWanted,
   usageCameIn,
@@ -96,6 +97,8 @@ test("counts, overall state, headline and mood follow the most urgent chat", () 
   assert.equal(heroMood(s, "waiting", groups), "needs");
   assert.equal(heroMood(s, "working", groups), "agents"); // a demo chat runs subagents
   assert.equal(summaryText(counts), "1 needs input · 2 working · 1 at the usage limit · 1 done");
+  // (narrow: each count with its state's dot, the most urgent first; a usage limit's red, as its rows')
+  assert.deepEqual(summaryParts(counts).map((p) => [p.state, p.n]), [["waiting", 1], ["working", 2], ["failed", 1], ["done", 1]]);
   assert.equal(heroMood({ status: null, errorText: "" }, "none", []), "loading");
   assert.equal(heroMood({ status: null, errorText: "broken" }, "none", []), "error");
 });

@@ -678,7 +678,7 @@ describe("another coding agent's chat", () => {
   // 40 characters; your answers as the core takes them, forms.ts)
   const formSend = async (words: string, n: number) => {
     await page.locator(".ask-own").first().fill(words);
-    await page.locator(".ask-buttons button", { hasText: "Send answers" }).click();
+    await page.locator(".ask-buttons button", { hasText: "Send Answers" }).click();
     assert.ok(await until(async () => (await posted("answer")).length === n, 3000));
     return ((await posted("answer"))[n - 1] as unknown as { answers: Record<string, string[]> }).answers;
   };
@@ -695,7 +695,7 @@ describe("another coding agent's chat", () => {
     assert.ok(await until(async () => (await page.locator(".pane-info").count()) > 0, 3000));
     assert.equal((await page.locator(".pane-info").innerText()).trim(), "\"Which branch should the fix go on?\" takes at most 40 characters.");
     assert.equal(await page.locator(".ask-own").first().inputValue(), long);
-    assert.equal(await page.locator(".ask-buttons button", { hasText: "Send answers" }).isEnabled(), true);
+    assert.equal(await page.locator(".ask-buttons button", { hasText: "Send Answers" }).isEnabled(), true);
     // (a required field its schema lets go empty, no minLength: emptied, it goes empty, as the core takes it)
     assert.deepEqual((await formSend("", 3))["Which branch should the fix go on?"], [""]);
   });
@@ -730,7 +730,7 @@ describe("another coding agent's chat", () => {
     await listen();
     await page.locator(".ask-option", { hasText: "ISO weeks only" }).click();
     await page.locator(".ask-option", { hasText: "Parser tests" }).click();
-    await page.locator(".ask-buttons button", { hasText: "Send answers" }).click();
+    await page.locator(".ask-buttons button", { hasText: "Send Answers" }).click();
     assert.ok(await until(async () => (await posted("answer")).length === 1, 3000));
     assert.ok(await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("rm -rf build"), 5000));
     assert.equal(await page.locator(".ask-option input:checked").count(), 0);
@@ -804,7 +804,7 @@ describe("a key pressed for a prompt", () => {
   test("Alt+Y once: one answer, Claude's questions with the next asked after them", skip, async () => {
     await show("theme=dark&ask=question&next=1");
     await listen();
-    await page.locator(".ask-buttons button", { hasText: "Send answers" }).waitFor({ timeout: 10000 });
+    await page.locator(".ask-buttons button", { hasText: "Send Answers" }).waitFor({ timeout: 10000 });
     await page.locator(".ask-option", { hasText: "ISO weeks only" }).click();
     await page.locator(".ask-option", { hasText: "Parser tests" }).click();
     await altY();
@@ -1235,6 +1235,23 @@ describe("a chat's changes: ±N opens its Review tab", () => {
     assert.deepEqual((await posted("openPane")).map((m) => (m as unknown as { tab?: string }).tab), ["review"]);
     assert.deepEqual(await posted("compareChanges"), [], "not VS Code's changes view");
     for (const gone of ["To review", "Not tested"]) assert.equal(await page.getByText(gone, { exact: true }).count(), 0, gone);
+  });
+
+  // The header's summary in the room the tabs leave: its words where they fit; narrow, each count with its state's dot
+  // (or the most urgent alone), never cut; its words still its tooltip's
+  test("the dashboard's summary: its words where they fit, its counts with their dots where they don't, never cut", skip, async () => {
+    const seen = () => page.locator("header .summary").evaluate((s) => {
+      const shown = [...s.children].find((c) => getComputedStyle(c).visibility !== "hidden" && getComputedStyle(c).position !== "absolute") as HTMLElement;
+      return { fit: [...s.classList].find((c) => c.startsWith("fit-")), fits: shown.getBoundingClientRect().width <= s.clientWidth + 0.5, words: s.querySelector(".summary-long")!.textContent };
+    });
+    for (const [width, fit] of [[900, "fit-words"], [420, "fit-dots"], [380, "fit-one"]] as const) {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w + 20, 900), width);
+      await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=${width}&theme=dark&banner=0&tab=perms`);
+      await page.locator("header .summary").waitFor({ state: "attached", timeout: 20000 });
+      const s = await seen();
+      assert.ok(s.fits && /need/.test(s.words ?? ""), `${width}: ${JSON.stringify(s)}`);
+      assert.ok(width === 900 ? s.fit === fit : s.fit !== "fit-words", `${width}: ${JSON.stringify(s)}`);
+    }
   });
 
   test("the Review tab: Open all in VS Code at its top, every file at once; a host's chat's too, in VS Code connected to it", skip, async () => {

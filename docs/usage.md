@@ -68,7 +68,7 @@
 | ↑ / ↓ | Your earlier messages (↑ in an empty box: a waiting one back first) |
 | Tab or → | The grey rest of your usual reply |
 | Alt+1 … Alt+4 | A suggested reply (with Shift: in the box first) |
-| Alt+Y / Alt+A / Alt+N | Allow once / Always allow / Deny… what it asks (a plan: Approve / Approve, accept edits / Keep planning…; questions: Send answers / – / Decline…) |
+| Alt+Y / Alt+A / Alt+N | Allow once / Always allow / Deny… what it asks (a plan: Approve / Approve, accept edits / Keep planning…; questions: Send Answers / – / Decline…) |
 | PageUp / PageDown | Scroll the conversation a page, from the box too |
 | Ctrl+↑ / Ctrl+↓ | Your previous / next message (past the last: the end) |
 | Ctrl+D | Bookmark the message under the pointer (else Claude's last reply, or the message at the top of what you read); again, the bookmark goes |
