@@ -246,6 +246,11 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   await form.getByRole("button", { name: "Add", exact: true }).dispatchEvent("click"); // (the page's header may cover it)
   const row = dash.locator(".agents-server", { hasText: "Bench" });
   await row.locator(".setting-item-description", { hasText: "Key: stored in the keyring" }).waitFor({ timeout: 60000 });
+  // (its row right under the Model servers heading, the OpenCode line after the servers)
+  const part = await dash.locator('.setting-item[data-key^="agents.servers"], .agents-server, .setting-item[data-key="agents.opencode"]')
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.key ?? "row"));
+  assert.deepEqual(part.slice(0, 3), ["agents.servers", "row", "agents.servers.add"], part.join(", "));
+  assert.equal(part.at(-1), "agents.opencode", part.join(", "));
   const kept = fs.readdirSync(keys);
   assert.equal(kept.length, 1);
   assert.equal(fs.readFileSync(path.join(keys, kept[0]), "utf8"), "sk-bench");

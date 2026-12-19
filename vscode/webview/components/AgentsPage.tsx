@@ -306,8 +306,8 @@ const commandText = (r: AgentRow) => r.own.join("\n");
 // OpenCode on the machine the agents are shown for (host): as last found there, still checked there, other machines to pick
 type OpenCodeShown = { host: string | null; there: OpenCodeThere | undefined; checking: boolean; several: boolean };
 
-// The model servers: yours, keys of servers no longer listed, OpenCode on the machine shown, the local ones found, where
-// those are looked for, and the form to add or edit one
+// The model servers: keys of servers no longer listed, yours (right under the heading), the form to add or edit one,
+// the local ones found and where those are looked for, then OpenCode on the machine shown, which runs them
 function ServersPart({ shown, told, post, fileBroken, openCode }:
   { shown: { at: number } | null; told: ServersTold | null; post: (m: WebviewMessage) => void; fileBroken: boolean; openCode: OpenCodeShown }) {
   const [editing, setEditing] = useState<ServerRow | null>(null);
@@ -390,7 +390,6 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
           </>
         ) : null}
       </div>
-      <OpenCodeItem shown={openCode} post={post} />
       {servers.map((s) => (
         <ServerItem key={s.id} server={s} checking={checking}>
           <button type="button" class="btn secondary setting-item-action" disabled={busy} onClick={() => edit(s)}>Edit…</button>
@@ -456,6 +455,7 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
         ) : null}
       </div>
       {found.map((s) => <ServerItem key={s.local} server={s} checking={checking} />)}
+      <OpenCodeItem shown={openCode} post={post} />
     </>
   );
 }
