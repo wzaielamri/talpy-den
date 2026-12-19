@@ -1549,7 +1549,16 @@ describe("the frame and the card", () => {
     const state = f.locator(".area-frame-state");
     assert.match(await state.innerText(), /^Needs input/);
     assert.equal(await state.evaluate((e) => e.classList.contains("st-waiting")), true);
-    assert.deepEqual([await style(state, "background-color"), await style(state, "color")], [await color("--td-waiting"), await color("--vscode-editor-background")]);
+    // (its words the editor's ground on it; in a light theme, a near black of the orange, readable on it)
+    const waitingWords = await dash.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = document.body.matches(".vscode-light") ? "color-mix(in srgb, var(--td-waiting) 20%, #000)" : "var(--vscode-editor-background)";
+      document.body.append(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    });
+    assert.deepEqual([await style(state, "background-color"), await style(state, "color")], [await color("--td-waiting"), waitingWords]);
     assert.ok(await until(async () => /^Working.* · \d+[smhd]/.test(await frame(LONG).locator(".area-frame-state").innerText()), 30000),
       await frame(LONG).locator(".area-frame-state").innerText());
     assert.equal(await style(frame(LONG).locator(".area-frame-state"), "color"), await onPill("--td-working"));
