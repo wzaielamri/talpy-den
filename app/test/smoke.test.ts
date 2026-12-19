@@ -1429,6 +1429,26 @@ test("a modal message and a toast are VS Code 1.147's modern dialog and notifica
       { "border-radius": "8px", "box-shadow": "rgba(0, 0, 0, 0.14) 0px 0px 12px 0px", "border-top-color": await themeColor(page, "--vscode-notificationToast-border") });
     await toast.getByRole("button", { name: "Clear Notification" }).click();
     await toast.waitFor({ state: "detached", timeout: 5000 });
+    // its source whole beside its buttons, on one line where both fit; with more buttons than fit beside it (a
+    // permission's five), they go under it, right-aligned, none cut, never its source cut to "Source: Talpy D…"
+    const sourceAndButtons = async (id: number, actions: string[]) => {
+      await drawDialog({ kind: "message", id, level: "warning", modal: false, text: "fix-auth needs your input — Bash: npm test", actions });
+      const shown = page.locator(".dialog-toast", { hasText: "fix-auth needs your input" });
+      await shown.waitFor({ timeout: 10000 });
+      const seen = await shown.evaluate((e) => {
+        const source = e.querySelector<HTMLElement>(".dialog-toast-source")!, row = e.querySelector<HTMLElement>(".dialog-toast-buttons")!;
+        const buttons = [...row.querySelectorAll<HTMLElement>("button")];
+        return { source: source.scrollWidth <= source.clientWidth, buttons: buttons.every((b) => b.scrollWidth <= b.clientWidth) && row.scrollWidth <= row.clientWidth,
+                 under: row.getBoundingClientRect().top >= source.getBoundingClientRect().bottom,
+                 right: Math.round(e.getBoundingClientRect().right - row.getBoundingClientRect().right) };
+      });
+      await shown.getByRole("button", { name: "Clear Notification" }).click();
+      await shown.waitFor({ state: "detached", timeout: 5000 });
+      return seen;
+    };
+    assert.deepEqual(await sourceAndButtons(900005, ["Allow once", "Deny", "Open"]), { source: true, buttons: true, under: false, right: 3 });
+    assert.deepEqual(await sourceAndButtons(900006, ["Allow once", "Always allow", "Deny", "Deny with a note…", "Open"]),
+      { source: true, buttons: true, under: true, right: 3 });
   } finally {
     if (await page.locator(".dialog-box").count()) await page.keyboard.press("Escape");
     await page.evaluate((t) => void (t === undefined ? delete document.documentElement.dataset.theme : (document.documentElement.dataset.theme = t)), theme);

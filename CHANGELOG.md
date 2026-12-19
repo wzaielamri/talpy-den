@@ -24,6 +24,7 @@
 - **The app closes a waiting chat's notice in its window once the chat no longer waits:** answered in the chat, its row or elsewhere, the notice in the window you look at (or on the dashboard, also where the desktop can't show notifications) kept its buttons; it now closes, as the desktop's notification does.
 - **New chat's menus stay inside a narrow window:** the account menu could run past the window's right edge by a scroll bar's width, or more once a machine's line came in, and scroll the window sideways.
 - **New chat's controls keep their place:** with its *Starts with* row hidden (Open in set to Claude Code, or an account that can't start a chat), they moved to the left.
+- **A notice in the app's window shows its source whole:** with more buttons than fit beside it (a permission's five), they go on a line under it; it was cut to *Source: Talpy D…*.
 - **A notification of several questions puts a · between them:** Claude's questions ran together in one line, with nothing between one and the next.
 - **A chat's row says its context the one way, *32% used*:** a chat whose compaction point wasn't known said *ctx 32%*.
 - **Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour:** its header and its tile said *not running · 40m ago* in green, the colour of a finished chat.
