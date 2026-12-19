@@ -66,7 +66,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     // (as the core sends one not installed there: its machine's folders, why it can't start there yet)
     return { ...agentHere, blocked: text, setup: { text, ...setup, ...(params.get("looked") === "1" ? { looked: LOOKED } : {}) } };
   };
-  const codexRun = params.get("npx") === "0" ? {} : { runner: "npx" as const, runNote: "Starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." };
+  const codexRun = params.get("npx") === "0" ? {} : { runner: "npx" as const, runNote: "Run with npx starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." };
   const claudeEntry = claude ? claudeAgent() : noCli ? claudeAgent(claudeSetup.text, claudeSetup) : claudeAgent(NO_CLAUDE);
   const agents: NewChatAgent[] = params.get("agents") === "1" ? [
     claudeEntry,

@@ -249,7 +249,7 @@ test("a newer form: what's picked stays, unless it can't start and the form name
 // An agent not installed on a machine that answered, with its ways in: pickable, listed after those that can start
 // under Not installed; picked, its ways shown (Start held back); a newer form keeps it picked, and once it's found
 // there it can start; Claude with no account where claude isn't installed: its own ways, on its own entry
-const GEMINI_SETUP: NewChatSetup = { text: "Gemini CLI isn't installed on this computer.", install: "command", runner: "npx", runNote: "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." };
+const GEMINI_SETUP: NewChatSetup = { text: "Gemini CLI isn't installed on this computer.", install: "command", runner: "npx", runNote: "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." };
 const missing: NewChatAgent[] = [
   claudeAgent(),
   { agent: "acp:qwen-code", name: "Qwen Code", icon: null, machine: "", ready: true, signIn: false, why: "", account: agentHere },

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
+  agentButtons, agentLines, agentLists, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
   canInstallOpenCode, openCodeNote, registryLine, serverLines, localEdited, toldShown, trustDialog, type AgentsTold,
 } from "../webview/util/agentsPage";
 
@@ -25,7 +25,7 @@ const ids = (r: AgentRow, host: string | null = null) => agentButtons(r, host, f
 test("an npx agent not installed: Install…, and Run with npx where npx is found, what that starts said under it; once allowed, Don't Run with npx", () => {
   assert.deepEqual(installButtons(GEMINI), ["install", "runner"]);
   assert.deepEqual(ids(GEMINI), ["Add", "Install…", "Run with npx", "Command…"]);
-  assert.deepEqual(agentLines(GEMINI, null, false).note, "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
+  assert.deepEqual(agentLines(GEMINI, null, false).note, "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
   const tips = agentButtons(GEMINI, "lab", false).map((b) => [b.label, b.tip]);
   assert.deepEqual(tips.slice(1), [
     ["Install…", "Opens a terminal on lab with its maker's install command, which runs when you press Enter."],
@@ -76,13 +76,25 @@ test("what New chat offers, said as talpyDen.agents is: not set, the featured on
   assert.equal(remove({ ...GEMINI, featured: false }).tip, "New chat stops offering it on every machine.");
 });
 
-test("an agent New chat offers: In New chat where it can start on the machine shown, else Added; none for one not added", () => {
+test("an agent New chat offers: In New chat on the machine shown, installed or not; Didn't answer where its check failed; none for one not added", () => {
   const added = { ...GEMINI, added: true };
   assert.equal(offeredTag(GEMINI, null), null);
   assert.deepEqual(offeredTag({ ...added, found: "/home/me/.local/bin/gemini", ready: true }, null), { text: "In New chat", tip: "New chat offers it on this computer." });
   assert.deepEqual(offeredTag({ ...added, ready: true }, "lab"), { text: "In New chat", tip: "New chat offers it on lab." });
-  assert.deepEqual(offeredTag(added, "lab"), { text: "Added", tip: "New chat offers it on each machine where it can start." }, "not installed there: not listed there");
-  assert.equal(agentButtons(GEMINI, null, false)[0].tip, offeredTag(added, null)!.tip, "Add's tip: what Added means");
+  assert.deepEqual(offeredTag(added, "lab"), { text: "In New chat", tip: "New chat lists it on lab, with why it can't start there yet." }, "not installed there: listed with its ways in");
+  assert.deepEqual(offeredTag({ ...added, ready: false }, "lab", true),
+    { text: "Didn't answer", tip: "lab didn't answer the last check: New chat can't start it there until it does." }, "as New chat says it there");
+  assert.equal(agentButtons(GEMINI, null, false)[0].tip, "Adds it to New chat, on every machine.");
+});
+
+// Featured agents and those you added on top (one added from More agents among them), the registry's others under
+// More agents, which say what Run with npx would start only once added
+test("the lists: featured and added on top, the rest under More agents, the npx note on top only", () => {
+  const cursor = { ...GEMINI, id: "cursor", name: "Cursor", featured: false, added: true };
+  const other = { ...GEMINI, id: "other", name: "Other", featured: false };
+  const { top, more } = agentLists([GEMINI, other, cursor]);
+  assert.deepEqual([top.map((r) => r.id), more.map((r) => r.id)], [["gemini", "cursor"], ["other"]]);
+  assert.equal(agentLines(other, null, false, true).note, "", "under More agents: no npx note");
 });
 
 test("your own command, a word a line: the program first, never an option", () => {

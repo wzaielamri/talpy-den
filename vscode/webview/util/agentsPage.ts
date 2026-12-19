@@ -47,13 +47,20 @@ export function agentsNote(set: AgentsTold["agentsSet"], added: number | null): 
   if (set === "changed") return `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`;
   return `${what} New chat offers the featured agents, each on the machines where it can start. Add other agents to offer them too.`;
 }
-const OFFERED = "New chat offers it on each machine where it can start.";
-// An agent New chat offers (talpyDen.agents, the same on every machine): its tag, true of the machine shown: In New chat
-// where it can start there (New chat lists it there), else Added (listed on the machines where it can start, not this
-// one now: its line says why); none for one not added
-export function offeredTag(r: AgentRow, host: string | null): { text: string; tip: string } | null {
+// An agent New chat offers (talpyDen.agents, the same on every machine): its tag, true of the machine shown: In New chat,
+// as New chat lists it there, installed or not (one that can't start there yet: with why, and its ways in where it
+// has them); where that machine's last check failed (failed), New chat lists it greyed, saying it didn't answer: so
+// does its tag. None for one not added
+export function offeredTag(r: AgentRow, host: string | null, failed = false): { text: string; tip: string } | null {
   if (!r.added) return null;
-  return r.ready ? { text: "In New chat", tip: `New chat offers it ${host ? hostWhere(host) : "on this computer"}.` } : { text: "Added", tip: OFFERED };
+  const there = host ? hostWhere(host) : "on this computer";
+  if (failed) return { text: "Didn't answer", tip: `${host ? hostLabel(host) : "This computer"} didn't answer the last check: New chat can't start it there until it does.` };
+  return { text: "In New chat", tip: r.ready ? `New chat offers it ${there}.` : `New chat lists it ${there}, with why it can't start there yet.` };
+}
+
+// The agents' two lists: those New chat offers or that are featured on top, the registry's others under More agents
+export function agentLists(rows: readonly AgentRow[]): { top: AgentRow[]; more: AgentRow[] } {
+  return { top: rows.filter((r) => r.featured || r.added), more: rows.filter((r) => !r.featured && !r.added) };
 }
 // Back to the featured agents: talpyDen.agents cleared (busy while it's done: RESETTING, as the core tells it)
 export const RESETTING = "*";
@@ -70,9 +77,10 @@ export function machines(told: Record<string, AgentsTold>, host: string | null):
 }
 
 // An agent's lines: its name; its version and licence; where it is (the path found, your own command, its runner) or
-// why it isn't; what Run with npx (or uvx) would start, where it's offered; its sign-in as it last said
+// why it isn't; what Run with npx (or uvx) would start, where it's offered on the top list (inMore: one of More
+// agents', which says it only once added); its sign-in as it last said
 export interface AgentLines { title: string; about: string; where: string; note: string; signIn: string }
-export function agentLines(r: AgentRow, host: string | null, checking: boolean): AgentLines {
+export function agentLines(r: AgentRow, host: string | null, checking: boolean, inMore = false): AgentLines {
   const there = host ? hostWhere(host) : "on this computer";
   const runner = r.runner;
   const where = r.command ? `Your command: ${r.command}`
@@ -84,7 +92,7 @@ export function agentLines(r: AgentRow, host: string | null, checking: boolean):
     title: r.name,
     about: [r.version, r.license].filter(Boolean).join(" · "),
     where,
-    note: canRun(r) ? runNote(r.name, r.version, r.runner!.kind) : "",
+    note: canRun(r) && !inMore ? runNote(r.name, r.version, r.runner!.kind) : "",
     signIn: r.signedIn === true ? "Signed in" : r.signedIn === false ? "Not signed in" : "",
   };
 }
@@ -116,7 +124,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
   const out: AgentButton[] = [
     r.added
       ? { id: "remove", label: "Remove", enabled: on, tip: "New chat stops offering it on every machine." }
-      : { id: "add", label: "Add", enabled: on, tip: OFFERED },
+      : { id: "add", label: "Add", enabled: on, tip: "Adds it to New chat, on every machine." },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
   if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign In…", enabled: on, tip: "Shows the agent's ways to sign in." });

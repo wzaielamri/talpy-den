@@ -64,11 +64,12 @@ export interface NewChatSetup {
 }
 export type NewChatSetupAct = "install" | "page" | "runner" | "check";
 
-/** What Run with npx (or uvx) starts, as New chat and the Agents page say it: "Starts Gemini CLI 0.73.0 from the npm
- * registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." */
+/** What Run with npx (or uvx) would start, as New chat and the Agents page say it before it's chosen: "Run with npx
+ * starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is
+ * installed." */
 export function runNote(name: string, version: string, kind: string): string {
   const runner = kind === "uvx" ? "uvx" : "npx";
-  return `Starts ${name}${version ? ` ${version}` : ""} from ${runner === "uvx" ? "PyPI" : "the npm registry"} when a chat starts. ` +
+  return `Run with ${runner} starts ${name}${version ? ` ${version}` : ""} from ${runner === "uvx" ? "PyPI" : "the npm registry"} when a chat starts. ` +
     `${runner} keeps a copy in its cache; nothing else is installed.`;
 }
 // The page's ask of a way in (dialogSetup): the entry's (agent: its place in agents; Claude's, 0, on account: its place

@@ -105,8 +105,8 @@ test("the words of a missing agent's ways in", () => {
   assert.equal(notInstalledText("Gemini CLI", ""), "Gemini CLI isn't installed on this computer.");
   assert.equal(notInstalledText("Gemini CLI", "lab"), "Gemini CLI isn't installed on lab.");
   assert.equal(notInstalledText("Goose", "docker:web@lab"), "Goose isn't installed in web on lab.");
-  assert.equal(runNote("Gemini CLI", "0.73.0", "npx"), "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
-  assert.equal(runNote("Mistral Vibe", "2.0.0", "uvx"), "Starts Mistral Vibe 2.0.0 from PyPI when a chat starts. uvx keeps a copy in its cache; nothing else is installed.");
+  assert.equal(runNote("Gemini CLI", "0.73.0", "npx"), "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
+  assert.equal(runNote("Mistral Vibe", "2.0.0", "uvx"), "Run with uvx starts Mistral Vibe 2.0.0 from PyPI when a chat starts. uvx keeps a copy in its cache; nothing else is installed.");
   assert.equal(lookedText("gemini", ""), "Not found: Talpy Den looked for gemini on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, " +
     "~/.opencode/bin, ~/.volta/bin and the Node folders of fnm and nvm.");
   assert.match(lookedText("gemini", "lab"), /^Not found on lab: Talpy Den looked for gemini on the PATH ~\/\.profile sets there, in ~\/\.local\/bin, /);

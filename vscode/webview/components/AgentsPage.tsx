@@ -27,7 +27,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AgentRow, LocalAddresses, OpenCodeThere, ServerRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentsTitle, type AgentsTold, CHECKING, buttonAsk, COMMAND_NOTE, commandWords, DELETE_KEYS,
+  AGENTS_SECTION, agentButtons, agentsNote, type AgentButtonId, agentLines, agentLists, agentsTitle, type AgentsTold, CHECKING, buttonAsk, COMMAND_NOTE, commandWords, DELETE_KEYS,
   canInstallOpenCode, INSTALL_OPENCODE, INSTALLING, KEY_KEEP, KEY_PLACEHOLDER, keptNote, LOCAL_TITLE, localEdited, localNote, machines, MORE_AGENTS, NO_KEYRING, offeredTag, ON_LABEL,
   openCodeLine, openCodeNote, OPENCODE_TITLE, orphanNote, REFRESH, registryLine, RESET, RESETTING, serverLines, SERVERS_NOTE, SERVERS_TITLE, type ServersTold, toldShown,
   trustDialog, WORKING,
@@ -109,10 +109,18 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     return () => seen.disconnect();
   }, [shown]);
 
-  // An act done (the session told the machine's list again, nothing running): its buttons on again
+  // An act done (the session told the machine's list again, nothing running): its buttons on again, the keyboard back
+  // on the one it was on, else on its row (Add moves one from More agents to the top list, Remove one back)
+  const after = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (now && !now.busy && acting !== null) setActing(null);
   }, [now]);
+  useLayoutEffect(() => {
+    if (acting !== null || !after.current) return;
+    const give = after.current;
+    after.current = null;
+    give();
+  }, [acting]);
 
   // A machine picked that isn't one shown any more: this computer's
   useEffect(() => {
@@ -125,11 +133,13 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     setActing(null);
     load(h);
   };
+  const rowOf = (id: string) => () => section.current?.querySelector<HTMLElement>(`.agents-agent[data-agent="${CSS.escape(id)}"]`) ?? null;
   const act = (agent: AgentRow, id: AgentButtonId) => {
     if (id === "trust" || id === "command") {
-      back.current = holdFocus(null, () => section.current?.querySelector<HTMLElement>(`.agents-agent[data-agent="${CSS.escape(agent.id)}"]`) ?? null);
+      back.current = holdFocus(null, rowOf(agent.id));
       return setOpen({ kind: id, agent });
     }
+    after.current = holdFocus(null, rowOf(agent.id));
     setActing(agent.id);
     post(buttonAsk(id, agent, host));
   };
@@ -139,14 +149,14 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
     post(m);
   };
 
-  const featured = rows.filter((r) => r.featured);
-  const others = rows.filter((r) => !r.featured);
+  const { top, more: others } = agentLists(rows);
   // (what an act came to: under its agent's row, when that row is drawn; else under the first row)
-  const drawn = [...featured, ...(more ? others : [])];
+  const drawn = [...top, ...(more ? others : [])];
   const saidOn = now?.said && now.saidOn && drawn.some((r) => r.id === now.saidOn) ? now.saidOn : null;
-  const row = (r: AgentRow) => (
-    <AgentItem key={r.id} agent={r} host={host} checking={!!now?.checking} busy={busy} fileBroken={fileBroken} working={acting === r.id || now?.busy === r.id}
-      said={saidOn === r.id && !(acting === r.id || now?.busy === r.id) ? now?.said : undefined} onAct={(id) => act(r, id)} />
+  const row = (inMore: boolean) => (r: AgentRow) => (
+    <AgentItem key={r.id} agent={r} host={host} checking={!!now?.checking} failed={!!now?.problem} inMore={inMore} busy={busy} fileBroken={fileBroken}
+      working={acting === r.id || now?.busy === r.id} said={saidOn === r.id && !(acting === r.id || now?.busy === r.id) ? now?.said : undefined}
+      onAct={(id) => act(r, id)} />
   );
   return (
     <section ref={section} class="settings-group agents-page" data-section={AGENTS_SECTION} hidden={hidden}>
@@ -176,7 +186,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
           : !now || now.checking ? <div class="setting-item-said" aria-live="polite">{CHECKING}</div> : null}
         {now?.said && !saidOn ? <div class="setting-item-said" aria-live="polite">{now.said}</div> : null}
       </div>
-      {featured.map(row)}
+      {top.map(row(false))}
       {others.length ? (
         <div class="setting-item agents-more" data-key="agents.more">
           <button type="button" class="agents-more-toggle" aria-expanded={more} onClick={() => setMore(!more)}>
@@ -185,7 +195,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
           </button>
         </div>
       ) : null}
-      {more ? others.map(row) : null}
+      {more ? others.map(row(true)) : null}
       {now ? <div class="setting-item-said agents-registry">{registryLine(now.registry)}</div> : null}
       <ServersPart shown={shown} told={servers} post={post} fileBroken={fileBroken}
         openCode={{ host, there: now?.opencode, checking: !now || !!now.checking, several: on.length > 1 }} />
@@ -195,11 +205,12 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
 }
 
 // An agent, as a setting's row: its icon and name, its version and licence; where it is; its sign-in; its buttons
-function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean; busy: boolean; fileBroken: boolean; working: boolean; said?: string;
-                        onAct(id: AgentButtonId): void }) {
+// (failed: the machine's last check failed; inMore: listed under More agents)
+function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean; failed: boolean; inMore: boolean; busy: boolean; fileBroken: boolean;
+                        working: boolean; said?: string; onAct(id: AgentButtonId): void }) {
   const r = p.agent;
-  const lines = agentLines(r, p.host, p.checking);
-  const tag = offeredTag(r, p.host);
+  const lines = agentLines(r, p.host, p.checking, p.inMore);
+  const tag = offeredTag(r, p.host, p.failed);
   const icon = iconOf(r.icon);
   const id = `agent-${r.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   return (

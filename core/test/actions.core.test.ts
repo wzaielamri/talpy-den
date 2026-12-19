@@ -1814,7 +1814,7 @@ test("New chat: a missing agent picked offers Install…, Run with npx and Check
   const text = "Gemini CLI isn't installed on this computer.";
   const e = forms[0].agents[1];
   assert.deepEqual([e.agent, e.ready, e.why, e.account?.blocked, e.account?.setup], ["acp:gemini", false, "Not installed on this computer", text, {
-    text, install: "command", runner: "npx", runNote: "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.",
+    text, install: "command", runner: "npx", runNote: "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.",
   }]);
   assert.deepEqual([e.account?.folders.map((f) => f.short), e.account?.home?.short], [["~/app", "~/notes"], "~"], "not installed there: its machine's folders all the same");
   assert.equal(here.consent().allowed("gemini", registryAgent("gemini")!.version, "npx", []), true, "the yes the Agents page keeps");
@@ -2116,7 +2116,7 @@ test("VS Code's New chat: a missing agent under Not installed; picked, each mach
     ["This computer", ""],
     ["Gemini CLI isn't installed on this computer.", ""],
     ["$(terminal) Install…", "Opens a terminal with its maker's install command, which runs when you press Enter."],
-    ["$(play) Run with npx", "Starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."],
+    ["$(play) Run with npx", "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."],
     ["$(refresh) Check Again", ""],
   ]);
   where.accept(labelled(where, "$(play) Run with npx"));

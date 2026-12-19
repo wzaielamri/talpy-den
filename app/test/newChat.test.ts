@@ -219,7 +219,7 @@ test("a missing agent: its ways in, in plain words; each asks the core; the focu
   const ways = () => page.locator(".nc-ways .nc-pick").allTextContents();
   assert.deepEqual([await ways(), await page.locator(".nc-note.problem").count(), await page.locator(".nc-start").isDisabled()], [["Install…", "Run with npx", "Check Again"], 0, true]);
   assert.deepEqual(await page.locator(".nc-control .nc-hint").allTextContents(),
-    ["Codex isn't installed on this computer.", "Starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."]);
+    ["Codex isn't installed on this computer.", "Run with npx starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."]);
   for (const way of ["Install…", "Run with npx", "Check Again"]) await page.locator(".nc-ways .nc-pick", { hasText: way }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const asked = async () => (await seen()).posts.filter((m) => m.type === "dialogSetup").map((m) => (m as unknown as { setup: unknown }).setup);
