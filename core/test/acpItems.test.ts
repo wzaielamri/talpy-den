@@ -5,7 +5,7 @@ import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { addNote, applyUpdate, formAnswered, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { DIFF_CUT, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
+import { DIFF_CUT, formLead, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
 const NAME = "Gemini CLI";
@@ -107,27 +107,30 @@ test("a note, and an error note", () => {
   ]);
 });
 
-// (as Claude's answered question shows: its card, picked choices marked, and your answer right under it, as yours)
-test("a form you answered: its questions with what you picked, your answer under it; one declined says so, with no answer", () => {
+// (as Claude's answered question shows: its card, picked choices marked, and your answer right under it, as yours; the
+// card starts with the form's own words, else who asked, so its first question never reads as the agent's words)
+test("a form you answered: its words, its questions with what you picked, your answer under it; one declined says so, with no answer", () => {
   const s = newChatState("sess-1", "/home/u/proj", T0);
   const questions = [
     { question: "Branch", header: "", multiSelect: false, options: [{ label: "main", description: "" }, { label: "fix", description: "" }] },
     { question: "Note", header: "", description: "For the reviewers", multiSelect: false, options: [], other: true, preset: null, required: false },
   ];
-  formAnswered(s, questions, { Branch: ["fix"], Note: ["Look at the cache"] }, T0 + 1);
+  formAnswered(s, questions, { Branch: ["fix"], Note: ["Look at the cache"] }, T0 + 1, "Where should I push\nthe fix?");
   formAnswered(s, questions, null, T0 + 2);
   const [answered, declined] = s.entries;
   assert.deepEqual(toPaneItems(s, NAME), [
-    { kind: "tool", key: answered.id, status: "ok", at: T0 + 1, asked: { state: "answered", questions: [
+    { kind: "tool", key: answered.id, status: "ok", at: T0 + 1, asked: { state: "answered", title: "Where should I push the fix?", questions: [
       { question: "Branch", header: "", multiSelect: false, options: questions[0].options, picked: ["fix"] },
       { question: "Note", header: "", description: "For the reviewers", multiSelect: false, options: [], picked: ["Look at the cache"] },
     ] } },
     { kind: "you", key: `${answered.id}/answer`, text: "Branch: fix\nNote: Look at the cache", answered: "question", at: T0 + 1 },
-    { kind: "tool", key: declined.id, status: "ok", at: T0 + 2, asked: { state: "declined", questions: [
+    { kind: "tool", key: declined.id, status: "ok", at: T0 + 2, asked: { state: "declined", title: `${NAME} asked you 2 questions:`, questions: [
       { question: "Branch", header: "", multiSelect: false, options: questions[0].options, picked: [] },
       { question: "Note", header: "", description: "For the reviewers", multiSelect: false, options: [], picked: [] },
     ] } },
   ]);
+  // (its words its one question's own: who asked, then the question, as it waited)
+  assert.equal(formLead("Branch", questions.slice(0, 1), NAME), `${NAME} asked you:`);
 });
 
 // (as Claude's edits show theirs: hunks, no "---"/"+++" lines, which the chat's diff would draw as a line taken out

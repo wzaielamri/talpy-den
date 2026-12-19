@@ -1682,12 +1682,12 @@ export class AcpHost implements Disposable {
           settle: (optionId, answers) => {
             if (optionId === null) resolve({ action: "cancel" });
             else if (optionId === "decline") {
-              formAnswered(chat.state, form.questions, null, this.now());
+              formAnswered(chat.state, form.questions, null, this.now(), ask.title);
               resolve({ action: "decline" });
             } else if (optionId === "accept") {
               const made = form.content(answers ?? {});
               if ("message" in made) return made.message; // (it stays asked)
-              formAnswered(chat.state, form.questions, answers ?? {}, this.now());
+              formAnswered(chat.state, form.questions, answers ?? {}, this.now(), ask.title);
               resolve({ action: "accept", content: made.content });
             } else return NOT_A_CHOICE;
             return null;

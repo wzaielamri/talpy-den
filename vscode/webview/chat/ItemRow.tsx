@@ -321,7 +321,8 @@ function ToolLine({ item, open, outWhole, onOut, onToggle, asking, going, gap, s
 // What Claude asked, as Claude's (a question, or its plan), once you answered
 // it: the header and the question, its options folded (the ones you picked
 // marked ✓); a plan's title, the plan folded. Your answer comes under it, as
-// yours; a question you declined, or chose to chat about, says so here
+// yours; a question you declined, or chose to chat about, says so here. Another
+// agent's form starts with its own words (its title: items.ts formLead)
 function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; open: boolean; onToggle: () => void; gap: string; copyCode: (code: string) => void }) {
   const a = item.asked!;
   const state = a.state === "declined" ? "Declined" : a.state === "chat" ? "Chat about this" : "";
@@ -331,6 +332,7 @@ function AskedCard({ item, open, onToggle, gap, copyCode }: { item: PaneItem; op
         <span class="pane-dot" />
       </span>
       <div class="pane-body">
+        {a.questions && a.title ? <div class="pane-asked-text pane-asked-lead">{a.title}</div> : null}
         {a.questions ? a.questions.map((q, i) => (
           <div key={i} class="pane-asked-q">
             <div class="pane-asked-text">

@@ -5105,7 +5105,8 @@ body.vscode-light .chat-bar-state.st-waiting {
 /* What Claude asked (a question, its plan), once you answered: as Claude's,
    its header a small tag before the question, its options folded (the ones
    you picked ✓, the others muted) */
-.pane-asked-q + .pane-asked-q {
+.pane-asked-q + .pane-asked-q,
+.pane-asked-lead + .pane-asked-q {
   margin-top: 0.45em;
 }
 

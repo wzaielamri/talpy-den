@@ -44,6 +44,13 @@ const STATUS = { pending: "open", in_progress: "open", completed: "ok", failed: 
 const STEP_LINES = new WeakMap<AcpDiff[], string[]>();
 const INPUT_TEXT = new WeakMap<object, string>();
 
+/** An answered form's first line, so its first question never reads as the agent's words: the message it came with,
+ * else (none, or one of its questions' own words) who asked, as its title said while it waited */
+export function formLead(said: string, questions: readonly { question: string }[], agentName: string): string {
+  if (said && !questions.some((q) => q.question === said)) return said;
+  return questions.length > 1 ? `${agentName} asked you ${questions.length} questions:` : `${agentName} asked you:`;
+}
+
 export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
   const items: PaneItem[] = [];
   for (const e of s.entries) {
@@ -64,8 +71,8 @@ export function toPaneItems(s: AcpChatState, agentName: string): PaneItem[] {
         items.push(e.error ? { kind: "note", key: e.id, text: e.text, error: true, at: e.at } : { kind: "note", key: e.id, text: e.text, at: e.at });
         break;
       case "form":
-        // (as an answered question of Claude's: its card, your answer right under it)
-        items.push({ kind: "tool", key: e.id, status: "ok", asked: { state: e.state, questions: e.questions }, at: e.at });
+        // (as an answered question of Claude's: its card, the form's own words first (formLead), your answer right under it)
+        items.push({ kind: "tool", key: e.id, status: "ok", asked: { state: e.state, questions: e.questions, title: formLead(e.said, e.questions, agentName) }, at: e.at });
         if (e.answer) items.push({ kind: "you", key: `${e.id}/answer`, text: e.answer, answered: "question", at: e.at });
         break;
     }

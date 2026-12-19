@@ -68,8 +68,9 @@ export type AcpEntry =
   | { kind: "reply"; id: string; text: string; thinking: string; at: number; messageId?: string | null }
   | { kind: "tool"; id: string; at: number } // its step's id; the step itself is in tools
   | { kind: "note"; id: string; text: string; error?: boolean; at: number }
-  // a form you answered or declined: its questions with what you picked, and your answer as a message says it
-  | { kind: "form"; id: string; state: "answered" | "declined"; questions: AnsweredQuestion[]; answer: string; at: number };
+  // a form you answered or declined: its own words (said: its message, "" for none), its questions with what you
+  // picked, and your answer as a message says it
+  | { kind: "form"; id: string; state: "answered" | "declined"; said: string; questions: AnsweredQuestion[]; answer: string; at: number };
 
 // A form's question as the chat keeps it once answered: picked, the choices you picked, or the words you typed
 export type AnsweredQuestion = Pick<Question, "question" | "header" | "multiSelect" | "options" | "description"> & { picked: string[] };
@@ -223,15 +224,16 @@ export function turnEnded(s: AcpChatState, stop: acp.StopReason | "error", messa
 }
 
 /** A form you answered (answers: as its questions are keyed, checked already) or declined, kept in the chat where it
- * was asked: its questions, what you picked of each, and your answer's words (none for a declined one) */
-export function formAnswered(s: AcpChatState, questions: readonly Question[], answers: Answers | null, now: number): void {
+ * was asked: its own words (said, the message it came with, one line), its questions, what you picked of each, and your
+ * answer's words (none for a declined one) */
+export function formAnswered(s: AcpChatState, questions: readonly Question[], answers: Answers | null, now: number, said = ""): void {
   const kept = questions.map((q): AnsweredQuestion => {
     const picked = (answers && Object.hasOwn(answers, q.question) ? answers[q.question] : []).map((a) => cut(a, LINE_CHARS));
     const { question, header, multiSelect, options, description } = q;
     return { question, header, multiSelect, options, ...(description ? { description } : {}), picked };
   });
   const answer = answers ? cut(answerText({ questions: kept }, "answer", "", answers)) : "";
-  push(s, { kind: "form", id: nextId(), state: answers ? "answered" : "declined", questions: kept, answer, at: now });
+  push(s, { kind: "form", id: nextId(), state: answers ? "answered" : "declined", said: shortLine(said, LINE_CHARS), questions: kept, answer, at: now });
   s.lastAt = now;
 }
 
