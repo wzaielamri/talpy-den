@@ -40,6 +40,17 @@ body.vscode-high-contrast-light {
   --td-working: var(--vscode-charts-blue, #0063d3);
 }
 
+/* The waiting colour as words (a row's Needs input and what it asks for, a warning): a light theme's orange is pale
+   on its white (about 2.9:1), so there a darker orange, readable at their size on the list's grounds, hovered too
+   (WCAG AA, 4.5:1). Set on body, where High Contrast's own orange is, which it keeps; a dark theme's is its orange */
+body {
+  --td-waiting-text: var(--td-waiting);
+}
+
+body.vscode-light {
+  --td-waiting-text: color-mix(in srgb, var(--td-waiting) 60%, #000);
+}
+
 html,
 body {
   margin: 0;
@@ -525,7 +536,7 @@ button:focus-visible {
 
 .tag.caution {
   border-color: var(--td-usage-medium);
-  color: var(--td-usage-medium);
+  color: var(--td-waiting-text);
   opacity: 1;
 }
 
@@ -597,6 +608,7 @@ button:focus-visible {
 
 .lvl-medium {
   --lvl: var(--td-usage-medium);
+  --lvl-text: var(--td-waiting-text);
 }
 
 .lvl-low {
@@ -611,7 +623,7 @@ button:focus-visible {
   padding: 0 6px;
   border: 1px solid var(--lvl);
   border-radius: 4px;
-  color: var(--lvl);
+  color: var(--lvl-text, var(--lvl));
   font-size: 0.85em;
   white-space: nowrap;
 }
@@ -637,7 +649,7 @@ button:focus-visible {
 }
 
 .pane-info.caution {
-  color: var(--td-usage-medium);
+  color: var(--td-waiting-text);
 }
 
 button.pane-ctx {
@@ -682,7 +694,7 @@ button.pane-ctx[aria-expanded="true"] {
 
 /* "Context 92% used · Compact now…" under the box, once it's close */
 .pane-ctx-near {
-  color: var(--lvl);
+  color: var(--lvl-text, var(--lvl));
 }
 
 .pane-ctx-near .linklike {
@@ -816,7 +828,7 @@ button.pane-ctx[aria-expanded="true"] {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.85em;
-  color: var(--td-waiting);
+  color: var(--td-waiting-text);
 }
 
 .no-usage {
@@ -1441,7 +1453,7 @@ button.wf-phase-line:hover {
    dot carries every state's color */
 .st-waiting > .session-main .state-text {
   font-weight: 600;
-  color: var(--st);
+  color: var(--td-waiting-text);
 }
 
 /* A chat you put aside while it needed you (SessionRow: its menu's Snooze, Mark as done): it says so in words, no
@@ -1501,7 +1513,7 @@ button.wf-phase-line:hover {
 
 /* what a waiting chat needs: orange, as its state */
 .pk-needs {
-  color: var(--td-waiting);
+  color: var(--td-waiting-text);
   opacity: 1;
 }
 
@@ -4441,7 +4453,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 .chat-bar-host.caution {
   flex-shrink: 1;
   min-width: 3em;
-  color: var(--td-usage-medium);
+  color: var(--td-waiting-text);
   font-weight: 600;
   opacity: 1;
 }
@@ -5091,7 +5103,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-tool.asking .pane-tool-summary {
-  color: var(--td-waiting);
+  color: var(--td-waiting-text);
 }
 
 .pane-tool-detail {
@@ -6698,7 +6710,7 @@ button.pane-side-from:hover {
 
 .confirm {
   margin: 4px 0;
-  color: var(--td-waiting);
+  color: var(--td-waiting-text);
 }
 
 .confirm span {
@@ -6773,7 +6785,7 @@ button.pane-side-from:hover {
 }
 
 .focus-title.needs {
-  color: var(--td-waiting);
+  color: var(--td-waiting-text);
 }
 
 .focus-title.calm {
@@ -7350,7 +7362,7 @@ button.pane-side-from:hover {
 }
 
 .move-warn {
-  color: var(--td-waiting);
+  color: var(--td-waiting-text);
 }
 
 .move-buttons {
@@ -10373,11 +10385,12 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
 
 .card-now.waiting {
   --card-now: var(--td-waiting);
+  --card-now-text: var(--td-waiting-text);
 }
 
 .card-now-label {
   flex: none;
-  color: var(--card-now);
+  color: var(--card-now-text, var(--card-now));
   font-weight: 600;
   white-space: nowrap;
 }

@@ -208,7 +208,7 @@
 }
 
 .td-hero-headline.td-calling {
-  color: var(--td-waiting);
+  color: var(--td-waiting-text, var(--td-waiting));
 }
 
 .td-hero-headline.td-clickable {

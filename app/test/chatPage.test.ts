@@ -1592,3 +1592,64 @@ test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle,
     }
   assert.deepEqual(low, []);
 });
+
+// Words in the waiting colour on the ground under them: a waiting row's state (Needs input · permission) and what it
+// asks for, hovered too, the pace's warning, Talpy's line, the Focus view's heading, and in Talpy Chat the caution
+// colour's (a host out of reach, the context near its compaction). Readable at their size in every palette (WCAG AA,
+// 4.5:1), the ground each one's backgrounds laid over the page's; High Contrast's own orange, a dark theme's as it was
+test("the waiting colour's words read at 4.5:1 or more on their ground in every palette, rows hovered too", skip, async () => {
+  const contrastOf = (selector: string) => page.evaluate((sel) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) return null;
+    const rgba = (c: string): number[] => {
+      const n = (c.match(/[\d.]+/g) ?? []).map(Number);
+      return c.startsWith("color(") ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1];
+    };
+    const over = (top: number[], under: number[]) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+    const lum = (c: number[]) => {
+      const [r, g, b] = c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    let ground = over(rgba(getComputedStyle(document.documentElement).backgroundColor), [255, 255, 255, 1]);
+    let opacity = 1;
+    const chain: HTMLElement[] = [];
+    for (let e: HTMLElement | null = el; e && e !== document.documentElement; e = e.parentElement) chain.unshift(e);
+    for (const e of chain) {
+      const s = getComputedStyle(e);
+      opacity *= Number(s.opacity);
+      ground = over(rgba(s.backgroundColor), ground);
+    }
+    const fg = rgba(getComputedStyle(el).color);
+    const a = lum(over([fg[0], fg[1], fg[2], fg[3] * opacity], ground)), b = lum(ground);
+    return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10;
+  }, selector);
+  const low: string[] = [];
+  // (each one as it settles: a view fading in as it's drawn reads lower for a moment)
+  const measure = async (theme: string, what: Record<string, string>) => {
+    for (const [name, selector] of Object.entries(what)) {
+      let c: number | null = null;
+      await until(async () => (c = await contrastOf(selector)) !== null && c >= 4.5, 2000);
+      if (c === null || c < 4.5) low.push(`${theme} ${name}: ${c ?? "not shown"}`);
+    }
+  };
+  const row = ".session.st-waiting";
+  const board = async (theme: string, query = "") => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 1200));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=${theme}&banner=0${query}`);
+  };
+  for (const theme of ["dark", "light", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc", "hcl"]) {
+    await board(theme);
+    await page.locator(`${row} .pk-needs`).first().waitFor({ timeout: 20000 });
+    await measure(theme, { "row state": `${row} > .session-main .state-text`, "row needs": `${row} .pk-needs`, "pace warning": ".usage-warning",
+                           "Talpy's line": ".td-hero-headline.td-calling" });
+    await page.locator(row).first().hover();
+    await measure(`${theme} hovered`, { "row state": `${row} > .session-main .state-text`, "row needs": `${row} .pk-needs` });
+    await board(theme, "&focus=1");
+    await page.locator(".focus-title.needs").waitFor({ timeout: 20000 });
+    await measure(theme, { "Focus heading": ".focus-title.needs" });
+    await page.mouse.move(0, 0);   // (off the rows: none hovered)
+    await show(`theme=${theme}&ask=hook&context=80&host=lab&watch=fail`);
+    await measure(theme, { "host out of reach": ".chat-bar-host.caution", "context tag": ".pane-ctx.lvl-medium" });
+  }
+  assert.deepEqual(low, []);
+});
