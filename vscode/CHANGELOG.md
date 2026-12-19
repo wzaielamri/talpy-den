@@ -76,6 +76,8 @@
 - A notification of several questions puts a · between them: Claude's questions ran together in one line, with
   nothing between one and the next.
 - A chat's row says its context the one way, *32% used*: a chat whose compaction point wasn't known said *ctx 32%*.
+- Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour: its
+  header said *not running · 40m ago* in green, the colour of a finished chat.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.

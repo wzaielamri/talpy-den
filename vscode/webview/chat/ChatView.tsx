@@ -3717,7 +3717,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         {...barColor(chat?.menu?.color ?? null)} {...(barMenu ? chatMenuOn(barMenu) : {})} {...(titled ? { onContextMenu: barRightClick } : {})}>
         {/* (while the working line says the turn's own time, the bar doesn't say a second one) */}
         <BarTitle name={chat?.name ?? ""} heading legacy="pane" host={chat?.host || undefined} trouble={chat?.watchTrouble || ""} icon={agent.icon} agent={agent.acp}
-          tone={chat?.reason === "failed" ? "st-failed" : `st-${headState}`} short={starting && chat?.fresh ? undefined : chat?.stateShort}
+          tone={chat?.reason === "failed" ? "st-failed" : chat?.notRunning && !starting ? "st-not-running" : `st-${headState}`} short={starting && chat?.fresh ? undefined : chat?.stateShort}
           state={starting && chat?.fresh ? "starting" : soFar.turn && chat?.state === "working" && chat.stateShort ? chat.stateShort
             : (chat?.stateText ?? "") + (chat?.ago ? ` · ${chat.ago}` : "")} />
         <div class="chat-bar-actions" role="toolbar" aria-label={chat?.name || "Talpy Chat"} ref={pageBar.ref} {...pageBar.props}>

@@ -40,7 +40,7 @@ import { isComparison } from "./comparisons";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { ago, chatRefOf, doingText, findPaneRow, hostLabel, liveOf, modeSwitch, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -1399,9 +1399,11 @@ class Pane implements Disposable, ReadPlace {
       state: session?.state ?? "done",
       ...(session?.held ? { shown: shownState(session) } : {}),
       reason: session?.reason ?? "",
-      stateText: session ? stateText(session, state.now) : starting ? "starting" : this.fresh ? "new" : "not running",
+      // (one no Claude runs: Not running, and how long since it was last active, as its row says it, muted as its row)
+      stateText: session ? stateText(session, state.now) : starting ? "starting" : this.fresh ? "new" : NOT_RUNNING,
+      ...(!session && !starting && !this.fresh ? { notRunning: true } : {}),
       stateShort: session ? stateText({ ...session, since: null }, state.now) : "",
-      ago: !session && recent ? ago(state.now - recent.lastActive) : "",
+      ago: !session && recent ? duration(state.now - recent.lastActive) : "",
       route: this.terminalHere ? "vscodeTerminal" : (session?.reply ?? "background"),
       busy: session?.state === "working" || session?.state === "waiting",
       atWork: session?.state === "working" && session.reason !== "background shell",

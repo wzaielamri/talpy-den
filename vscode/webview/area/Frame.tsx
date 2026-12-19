@@ -1,8 +1,8 @@
 // A tile's frame: one bar over the tile (not a tab's look: tiles don't stack), Talpy Chat's bar (chat/ChatBar.tsx), the
 // chat page's header the same:
 // - What it says: Talpy Chat's icon, the chat's name, its state in its row's words with the time its state gives
-//   (PaneChat.stateText; one no Claude runs, "not running" and when it was last active, as its dashboard line words it:
-//   PaneChat.ago) in a pill of its row's colour (SessionRow's stateClass), and the machine it runs on (hostLabel: an SSH
+//   (PaneChat.stateText; one no Claude runs, Not running and how long since it was last active, as its Not running row
+//   says it: PaneChat.ago) in a pill of its row's colour (SessionRow's stateClass), and the machine it runs on (hostLabel: an SSH
 //   host, a container; its watcher out of reach: in the caution colour, its tooltip says why).
 // - Then the chat's tools, which its view draws into the bar (its slot, BAR_TOOLS: ChatView.tsx), and the tile's buttons:
 //   Show as a Card / Show in Full, Maximize Tile (Unmaximize Tile, checked, while it is), Open in its own
@@ -62,7 +62,7 @@ export function Frame(p: {
   const name = tileName(tile, chat);
   const onFrame = (e: Event) => !(e.target as Element | null)?.closest?.("button");
   const color = chat?.menu?.color ?? null;
-  const tone = chat ? stateClass(chat.shown ?? chat.state, chat.reason ?? "") : "";
+  const tone = chat ? (chat.notRunning ? "st-not-running" : stateClass(chat.shown ?? chat.state, chat.reason ?? "")) : "";
   const maximize = maximized ? UNMAXIMIZE_TITLE : MAXIMIZE_TITLE;
   const card = tile.card ? FULL_TITLE : CARD_TITLE;
   const said = chat ? chat.stateText + (chat.ago ? ` · ${chat.ago}` : "") : "";

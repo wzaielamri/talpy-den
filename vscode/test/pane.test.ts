@@ -21,7 +21,7 @@ import { settingNames } from "../src/legacySettings";
 import { VsCodeEditor } from "../src/vscodeEditor";
 import { VsCodeHost } from "../src/vscodeHost";
 import { demoState } from "../../core/src/shared/demo";
-import { ago, chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
+import { chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
 import { boxAfterSend } from "../../core/src/shared/pane";
@@ -385,7 +385,7 @@ test("a chat waiting for a permission is told with its question, once more when 
     { question: "Which crust?", header: "", multiSelect: false, options: [] }, { question: "Which toppings?", header: "", multiSelect: true, options: [] }] };
   t2.track("", row("working", null), NOW, undefined, opts);
   const asked = t2.track("", row("waiting", question), NOW + 2000, undefined, opts);
-  assert.deepEqual(asked.notices.map((n) => [n.title, n.body.split(" · ")[0]]), [["k asks you", "Which crust? Which toppings?"]]);
+  assert.deepEqual(asked.notices.map((n) => [n.title, n.body.split(" · ").slice(0, 2).join(" · ")]), [["k asks you", "Which crust? · Which toppings?"]]);
 });
 
 test("the tests badge, a queued reply and how a reply goes", () => {
@@ -558,8 +558,8 @@ test("Show earlier goes up to the most the newest part shows, then on in the pas
 });
 
 // What a tile's frame says of its chat: a running chat's state and its row's reason (a failed one in the
-// failed colour, as its row), none of when it was last active; a chat no Claude runs (a recent one): "not running"
-// and when it was last active, as its dashboard line words it (ago)
+// failed colour, as its row), none of when it was last active; a chat no Claude runs (a recent one): Not running
+// and how long since it was last active, as its Not running row says it (ago), muted as that row
 test("a pane's chat says its row's reason, and when a chat no Claude runs was last active", async () => {
   const state = demoState(NOW);
   const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.reason)!;
@@ -574,16 +574,15 @@ test("a pane's chat says its row's reason, and when a chat no Claude runs was la
     panel.show(true);
     panel.receive({ type: "ready" });
     await tick();
-    const said = panel.sent.filter((m) => (m as { type: string }).type === "chat").at(-1) as { chat: { reason?: string; stateText: string; ago?: string } };
+    const said = panel.sent.filter((m) => (m as { type: string }).type === "chat").at(-1) as { chat: { reason?: string; stateText: string; ago?: string; notRunning?: boolean } };
     panel.dispose();
     return said.chat;
   };
   try {
     const running = await chatOf(chatRefOf(row));
-    assert.deepEqual([running.reason, running.ago], [row.reason, ""]);
+    assert.deepEqual([running.reason, running.ago, running.notRunning], [row.reason, "", undefined]);
     const old = await chatOf(recentRef(recent));
-    assert.deepEqual([old.stateText, old.ago], ["not running", ago(NOW - recent.lastActive)]);
-    assert.equal(old.ago, "5h 0m ago");
+    assert.deepEqual([old.stateText, old.ago, old.notRunning], ["Not running", "5h 0m", true]);
   } finally {
     p.dispose();
   }

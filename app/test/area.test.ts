@@ -1697,16 +1697,18 @@ describe("the frame and the card", () => {
     assert.equal(await menu().getByRole("menuitem", { name: "Open in", exact: true }).count(), 0, "it's there");
     await dash.keyboard.press("Escape");
     await menu().waitFor({ state: "detached", timeout: 5000 });
-    // a recent chat's card: its dashboard line, its ⋯; its frame says when it was last active, as that line does (on the
-    // dashboard, open here, it's a Not running row of its own, out of Recent chats)
+    // a recent chat's card: its dashboard line, its ⋯; its frame says it's not running and since when, as its row does
+    // (on the dashboard, open here, it's a Not running row of its own, out of Recent chats), muted as that row
     const line = tile(TURN).locator(".card-row li.recent-item");
     assert.equal((await line.locator("button.recent-name").innerText()).trim(), "Bench turn chat");
     const ago = (await line.locator(".recent-ago").innerText()).trim();
     assert.equal(await recentLine("Bench turn chat").count(), 0, "not in Recent chats while it's open");
-    assert.match(await dash.locator("#root div.session", { has: dash.locator("button.session-name", { hasText: "Bench turn chat" }) })
-      .locator(".state-text").innerText(), /^Not running/);
+    const said = await dash.locator("#root div.session", { has: dash.locator("button.session-name", { hasText: "Bench turn chat" }) })
+      .locator(".state-text").innerText();
+    assert.match(said, /^Not running · \d/);
     assert.match(ago, /ago$/);
-    assert.equal(await frame(TURN).locator(".area-frame-state").innerText(), `not running · ${ago}`);
+    assert.equal(await frame(TURN).locator(".area-frame-state").innerText(), said);
+    assert.match((await frame(TURN).locator(".area-frame-state").getAttribute("class")) ?? "", /\bst-not-running\b/);
     await line.hover();
     await line.getByRole("button", { name: "More Actions...", exact: true }).click();
     await menu().waitFor({ timeout: 10000 });

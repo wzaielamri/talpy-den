@@ -67,7 +67,7 @@ export function CardRow({ tileKey, channel }: { tileKey: string; channel: ChatCh
   const said = chat.stateText + (chat.ago ? ` · ${chat.ago}` : "");
   return (
     <div class="sessions card-row">
-      <RowShell tone={stateClass(chat.state, chat.reason ?? "")} menu={menu}
+      <RowShell tone={chat.notRunning ? "st-not-running" : stateClass(chat.state, chat.reason ?? "")} menu={menu}
         stop={stop && chat.state === "working" ? { label: stop, onClick: () => channel.post({ type: "chatAct", act: { act: "stop" } }) } : null}>
         <div class="session-line">
           <span class="session-name">{chat.name}</span>
