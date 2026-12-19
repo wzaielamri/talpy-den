@@ -84,8 +84,8 @@
   shade under the pointer too: darker in a light theme, lighter in a dark one, each only as far as it must be, such as a
   row's *Needs input*, a working chat's *▸ what it's doing* and its time, *Same files*, a done task's *✓*, the context
   tag, Talpy's *1 chat needs you* and a question's answers. High Contrast keeps its own where they read. Talpy Chat's
-  bold words, code and headings read clearly too, a change's lines show their code in the text's colour (only their +
-  and − in green and red), and *Context 95% used · Compact now…* is in the tag's colour, not grey.
+  bold words, inline code and headings read clearly too, a change's lines show their code in the text's colour (only
+  their + and − in green and red), and *Context 95% used · Compact now…* is in the tag's colour, not grey.
 - The dashboard's header counts chats in a narrow view too: where its words don't fit, each count shows with its
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a
