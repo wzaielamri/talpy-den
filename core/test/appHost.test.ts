@@ -232,6 +232,38 @@ test("withdrawn: a waiting chat's notice in a window closes too, the desktop's o
   }
 });
 
+// No notification server: a waiting chat's notice shows on the dashboard in the desktop's place, and is withdrawn as
+// one in a window is. Withdrawn while the desktop was still being tried, it never shows there
+test("withdrawn: a waiting chat's notice on the dashboard in the desktop's place closes too, and one withdrawn before it showed never shows", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    const ask = (key: string) => host.notice({ key, kind: "waiting", level: "warning", title: `${key} asks for a permission`, text: `${key} asks — rm -rf build/`,
+                                               actions: ["Allow once", "Always allow", "Reject…", "Open"], icon: null, agent: true });
+    const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
+    notices.answer = () => "unshown";
+    const asked = ask("gemini/a");
+    await turns();
+    const toast = shell.dashboard.last("message");
+    assert.deepEqual(toast.actions, ["Allow once", "Always allow", "Reject…", "Open"]);
+    host.withdraw("gemini/a");
+    assert.deepEqual(await within(asked), null, "answered as dismissed");
+    assert.ok(shell.dashboard.posts.some((m) => m.type === "dialogClose" && m.id === toast.id), "the dashboard told to close it");
+    // (the desktop still trying: withdrawn meanwhile, nothing shows once it says it can't)
+    let unshown = (_: "unshown") => undefined as void;
+    notices.answer = () => new Promise((done) => void (unshown = done));
+    const late = ask("gemini/b");
+    await turns();
+    const before = shell.dashboard.dialogs("message").length;
+    host.withdraw("gemini/b");
+    unshown("unshown");
+    assert.deepEqual(await within(late), null);
+    await turns();
+    assert.equal(shell.dashboard.dialogs("message").length, before, "no toast for it");
+  } finally {
+    dispose();
+  }
+});
+
 // Another agent's chat's waiting notification still open on the desktop as the app quits: closed then, by a close that
 // outlives the app (its buttons would answer nothing; the core tells of that chat itself from then on,
 // service/agentNotices.ts). Claude's chat's, and an agent's one answered or withdrawn, are left as they are

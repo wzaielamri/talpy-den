@@ -21,7 +21,7 @@
 - **Third-party notices cover the agents' packages:** the app's and, new, the VS Code extension's `THIRD-PARTY-NOTICES.txt` list each bundled package (the ACP SDK, zod and jsdiff among them) with its licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - **Talpy Chat's Show more and Show less point where they go:** ⌄ to show more of a long text, a question's options or a plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
 - **A key answers only the prompt shown, once:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press, and one Alt+Y on Claude's questions could send the answers twice.
-- **The app closes a waiting chat's notice in its window once the chat no longer waits:** answered in the chat, its row or elsewhere, the notice in the window you look at (or on the dashboard) kept its buttons; it now closes, as the desktop's notification does.
+- **The app closes a waiting chat's notice in its window once the chat no longer waits:** answered in the chat, its row or elsewhere, the notice in the window you look at (or on the dashboard, also where the desktop can't show notifications) kept its buttons; it now closes, as the desktop's notification does.
 - **New chat's menus stay inside a narrow window:** the account menu could run past the window's right edge by a scroll bar's width, or more once a machine's line came in, and scroll the window sideways.
 - **A notification of several questions puts a · between them:** Claude's questions ran together in one line, with nothing between one and the next.
 - **A chat's row says its context the one way, *32% used*:** a chat whose compaction point wasn't known said *ctx 32%*.
