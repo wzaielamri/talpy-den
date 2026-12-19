@@ -275,8 +275,8 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   const settings = JSON.parse(fs.readFileSync(path.join(world!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json"), "utf8")) as Record<string, unknown>;
   assert.deepEqual(settings.modelServers, [{ name: "Bench", url: "http://127.0.0.1:9/v1" }], "the saved address kept");
   await form.getByRole("button", { name: "Cancel", exact: true }).dispatchEvent("click");
-  // the Command… dialog: the keyboard in its box, Tab and Shift+Tab round its controls (Save, Cancel, its box again:
-  // never the page under it); Escape gives the keyboard back to Command…
+  // the Command… dialog: the keyboard in its box, Tab and Shift+Tab round its controls (Cancel, Save, as the app's
+  // other questions order them, its box again: never the page under it); Escape gives the keyboard back to Command…
   const command = gemini.getByRole("button", { name: "Command…" });
   await command.focus();
   await dash.keyboard.press("Enter");
@@ -294,7 +294,7 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   }
   await dash.keyboard.press("Shift+Tab");
   round.push((await focused()).what);
-  assert.deepEqual(round, ["Save", "Cancel", "box", "Cancel"]);
+  assert.deepEqual(round, ["Cancel", "Save", "box", "Save"]);
   await dash.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached", timeout: 10000 });
   assert.equal(await command.evaluate((b) => b === document.activeElement), true, "the keyboard back on Command…");

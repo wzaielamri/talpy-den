@@ -1508,7 +1508,7 @@ export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust
 // icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it where it can start
 // (talpyDen.agents: a featured one unless set false, any other set true); found: the path of its own command there ("" none), its
 // hidden characters escaped; ask: found, but its name or folder says it may be another program, and you haven't
-// trusted it; command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
+// trusted it (askWhy: which, in a sentence); command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
 // where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
 // line it runs as the registry has it (its hidden characters, line breaks and tabs too, written as escapes), whether you
 // allowed it and whether that runner is found there; install: how it's installed, its maker's install command
@@ -1516,7 +1516,7 @@ export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust
 // there (null: not known); ready: New chat can start it there
 export interface AgentRow {
   id: string; name: string; icon: string | null; version: string; license: string; description: string; featured: boolean;
-  added: boolean; found: string; ask: boolean; command: string; own: string[];
+  added: boolean; found: string; ask: boolean; askWhy?: string; command: string; own: string[];
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
   install: "command" | "page" | null; signedIn: boolean | null; ready: boolean;
 }

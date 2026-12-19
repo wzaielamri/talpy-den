@@ -52,7 +52,11 @@ test("an agent's lines and buttons: where it is found, signed in or not; Allow�
   assert.deepEqual(ids(found), ["Remove", "Sign In…", "Command…"], "installed: no way in");
   const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true };
   assert.deepEqual(ids(generic), ["Add", "Allow…", "Command…"]);
-  assert.deepEqual(trustDialog(generic).command, "/usr/bin/goose");
+  // (its Allow…: New chat's question before goose's first start there, word for word)
+  const asked = { ...generic, askWhy: "Other programs are also called goose." };
+  assert.deepEqual(trustDialog(asked, null), { title: "Start goose with /usr/bin/goose?", button: "Allow",
+    text: "Other programs are also called goose. Start it only if it's goose. Talpy Den doesn't ask again for this command." });
+  assert.equal(trustDialog(asked, "lab").title, "Start goose with /usr/bin/goose on lab?");
   assert.equal(agentLines(GOOSE, null, true).where, "Checking…");
   assert.equal(agentLines(GOOSE, null, false).where, "Not installed");
   assert.equal(agentLines({ ...GOOSE, command: "/opt/goose acp", ready: true }, null, false).where, "Your command: /opt/goose acp");

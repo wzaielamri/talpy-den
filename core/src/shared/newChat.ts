@@ -278,3 +278,13 @@ export function folderPath(account: NewChatAccount, f: NewChatFolderAnswer): str
       return null;
   }
 }
+
+// The question before an agent starts with a command found that may be another program, as New chat asks it and
+// Settings → Agents' Allow… does: name, the agent; program, what the command must be (OpenCode, for a model server's);
+// command, as shown; where, its machine's words ("" here); why, what makes it ask (askWhy)
+export function commandQuestion(name: string, program: string, command: string, where: string, why: string): { text: string; detail: string } {
+  return {
+    text: `Start ${name} with ${command}${where ? ` ${where}` : ""}?`,
+    detail: `${why} Start it only if it's ${program}. Talpy Den doesn't ask again for this command.`,
+  };
+}

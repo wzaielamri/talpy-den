@@ -226,9 +226,9 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
   );
 }
 
-// The section's dialog over the page, VS Code's modal look: its words, the command in a code box (its hidden
-// characters as escapes, its lines wrapped), its buttons, each asking for the machine shown (host); Escape or Cancel
-// closes it, asking nothing. Modal as the page's other boxes are (DialogLayer): Tab and Shift+Tab go round its
+// The section's dialog over the page, VS Code's modal look: its words (Allow…'s: the command in them, its hidden
+// characters as escapes, with a warning), Cancel then its buttons, each asking for the machine shown (host); Escape or
+// Cancel closes it, asking nothing. Modal as the page's other boxes are (DialogLayer): Tab and Shift+Tab go round its
 // controls, and the keyboard goes back where it was as it closes (AgentsPage)
 function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; host: string | null; onClose(): void; onAsk(m: WebviewMessage): void }) {
   const r = open.agent;
@@ -256,9 +256,9 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
   let body: ComponentChildren;
   let buttons: { label: string; primary?: boolean; disabled?: boolean; go(): void }[];
   if (open.kind === "trust") {
-    const d = trustDialog(r);
+    const d = trustDialog(r, host);
     title = d.title;
-    body = <><div class="dialog-message-detail">{d.text}</div><pre class="agents-command">{withEscapes(d.command)}</pre></>;
+    body = <div class="dialog-message-detail">{d.text}</div>;
     buttons = [{ label: d.button, primary: true, go: () => onAsk(buttonAsk("trust", r, host)) }];
   } else {
     title = `Command for ${r.name}`;
@@ -279,18 +279,20 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
         <div class="dialog-shadow">
           <div ref={box} class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
             <div class="dialog-message-row">
+              {open.kind === "trust" ? <span class="dialog-icon warning"><Icon name="warning" /></span> : null}
               <div class="dialog-message-container">
-                <div class="dialog-message" id="agents-dialog-title">{title}</div>
+                <div class="dialog-message" id="agents-dialog-title">{withEscapes(title)}</div>
                 {body}
               </div>
             </div>
             <div class="dialog-buttons-row">
+              {/* (in the order of the app's other questions, VS Code's on Linux: Cancel first, the main button last) */}
               <div class="dialog-buttons">
+                <button type="button" class="btn secondary" onClick={onClose}>Cancel</button>
                 {buttons.map((b, i) => (
                   <button key={b.label} type="button" class={b.primary ? "btn" : "btn secondary"} disabled={b.disabled}
                     ref={i === 0 && open.kind !== "command" ? (el) => void (first.current = el) : undefined} onClick={b.go}>{b.label}</button>
                 ))}
-                <button type="button" class="btn secondary" onClick={onClose}>Cancel</button>
               </div>
             </div>
           </div>

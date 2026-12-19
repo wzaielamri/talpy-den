@@ -178,9 +178,9 @@ test("a command found by a name other programs use too: it asks; Allow keeps you
   const goose = "/usr/bin/goose";
   const { hear, consent } = pageOf({ found: [{ agentId: "goose", bin: "goose", path: goose }] });
   let t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
-  assert.deepEqual([row(t, "goose").found, row(t, "goose").ask], [goose, true]);
+  assert.deepEqual([row(t, "goose").found, row(t, "goose").ask, row(t, "goose").askWhy], [goose, true, "Other programs are also called goose."]);
   t = lastAgents(await hear({ type: "agentsPage", act: "trust", host: null, agent: "goose" }));
-  assert.deepEqual([consent.commandAllowed("goose", goose), row(t, "goose").ask], [true, false]);
+  assert.deepEqual([consent.commandAllowed("goose", goose), row(t, "goose").ask, row(t, "goose").askWhy], [true, false, undefined]);
   t = lastAgents(await hear({ type: "agentsPage", act: "trust", host: null, agent: "opencode" }));
   assert.deepEqual([t.said, t.saidOn], ["OpenCode isn't installed on this computer.", "opencode"], "said with the agent it's about, for its row");
 });

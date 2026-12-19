@@ -4,7 +4,7 @@
 // shows it (its settings editor edits the same settings), so its words are the app's.
 
 import { hostLabel, hostWhere } from "../../../core/src/shared/model";
-import { runNote } from "../../../core/src/shared/newChat";
+import { commandQuestion, runNote } from "../../../core/src/shared/newChat";
 import { OPENCODE_BEFORE, OPENCODE_FLOOR, type AccountsOn, type AgentRow, type HostMessage, type LocalAddresses, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
@@ -141,14 +141,11 @@ export function buttonAsk(id: Exclude<AgentButtonId, "command">, r: AgentRow, ho
 }
 
 // The Allow… dialog, for a command found that may be another program (a name other programs use too, or a folder
-// agents aren't installed in)
-export function trustDialog(r: AgentRow): { title: string; text: string; command: string; button: string } {
-  return {
-    title: `Allow this command for ${r.name}?`,
-    text: `Talpy Den found it by its name, but it may be another program. Allow it only if it's ${r.name}.`,
-    command: r.found,
-    button: "Allow",
-  };
+// agents aren't installed in), on the machine shown (host): New chat's question before its first start there, word
+// for word, its warning too
+export function trustDialog(r: AgentRow, host: string | null): { title: string; text: string; button: string } {
+  const q = commandQuestion(r.name, r.name, r.found, host ? hostWhere(host) : "", r.askWhy ?? "");
+  return { title: q.text, text: q.detail, button: "Allow" };
 }
 
 // Your own command, as the Command… dialog's box has it: one word a line, the program first. The words (trailing empty

@@ -9130,8 +9130,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   user-select: text;
 }
 
-.agents-where.code,
-.agents-command {
+.agents-where.code {
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: var(--vscode-editor-font-size, 12px);
   overflow-wrap: anywhere;
@@ -9176,17 +9175,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 
 .agents-registry {
   padding: 4px 14px 12px 38px;
-}
-
-.agents-command {
-  max-height: 40vh;
-  margin: 10px 0 0;
-  padding: 6px 8px;
-  overflow: auto;
-  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
-  border-radius: var(--vscode-cornerRadius-small, 4px);
-  background: var(--vscode-textCodeBlock-background, var(--vscode-input-background, rgba(127, 127, 127, 0.1)));
-  color: var(--vscode-foreground, inherit);
 }
 
 .agents-dialog {

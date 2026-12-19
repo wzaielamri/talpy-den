@@ -165,6 +165,12 @@ export function askFirst(path: string, m: Machine, env: Readonly<NodeJS.ProcessE
   return GENERIC_NAMES.includes(path.slice(slash + 1)) || !AGENT_DIR_END.test(path.slice(0, Math.max(0, slash)));
 }
 
+/** Why a command askFirst asks about may be another program, in a sentence (a name it gives is one of GENERIC_NAMES) */
+export function askWhy(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return GENERIC_NAMES.includes(name) ? `Other programs are also called ${name}.` : "It isn't in a folder coding agents are installed in.";
+}
+
 /** The package runners (npx, uvx) the last search on m found, of those it looked for (an agent's that can start with
  * one); undefined when none answered */
 export function runnersKept(m: Machine): Set<string> | undefined {

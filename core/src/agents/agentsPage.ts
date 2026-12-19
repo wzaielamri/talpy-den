@@ -39,7 +39,7 @@ import { AGENT_KEY, settingsOf } from "../settings";
 import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { askFirst, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
+import { askFirst, askWhy, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
@@ -303,7 +303,7 @@ export class AgentsPage {
         description: shortLine(a.description, 300), featured,
         added: agentOffered(choices, a.id),
         found: f ? showControls(f.path) : "",
-        ask: !!f && askFirst(f.path, m, this.p.env()) && !consent.commandAllowed(a.id, f.path),
+        ...(f && askFirst(f.path, m, this.p.env()) && !consent.commandAllowed(a.id, f.path) ? { ask: true, askWhy: askWhy(f.path) } : { ask: false }),
         command: own ? showControls(own.shown) : "",
         own: own && !own.argv.some((w) => /[\r\n]/.test(w)) ? [...own.argv] : [],
         // (its line as found and command are: a line break or tab written as an escape, so a wrap never passes for one)

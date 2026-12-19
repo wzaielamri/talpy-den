@@ -20,7 +20,7 @@ import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
 import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import {
-  AGENTS_GONE, answerOf, claudeAgent, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, runNote, setupAskOf, startable, TALPY_CHAT_ONLY, type NewChatAccount,
+  AGENTS_GONE, answerOf, claudeAgent, commandQuestion, folderPath, NO_ACCOUNT, NO_CLAUDE, notReadyNow, runNote, setupAskOf, startable, TALPY_CHAT_ONLY, type NewChatAccount,
   type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatSetup, type NewChatSetupAsk,
 } from "../shared/newChat";
 import type { ChatRef, Project } from "../shared/types";
@@ -570,19 +570,16 @@ export class AgentChats {
   // programs use too, or a folder agents aren't installed in) and you haven't said yes to it there; else asked now,
   // your yes kept (consent.ts)
   private async commandAllowed(o: AgentOffer, path: string): Promise<boolean> {
-    const { askFirst, GENERIC_NAMES } = require("./acp/find") as typeof import("./acp/find");
+    const { askFirst, askWhy } = require("./acp/find") as typeof import("./acp/find");
     const { consentIdOf, serverIdOf } = require("./acp/opencode") as typeof import("./acp/opencode");
     const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
     const id = consentIdOf(o.agent);
     const consent = this.consent();
     if (!askFirst(path, machineOf(o.machine), this.p.env()) || consent.commandAllowed(id, path)) return true;
-    const bin = path.slice(path.lastIndexOf("/") + 1);
-    const why = GENERIC_NAMES.includes(bin) ? `Other programs are also called ${commandShown(bin)}.` : "It isn't in a folder coding agents are installed in.";
     // (a model server's agent runs OpenCode: that's the program the command must be)
     const program = serverIdOf(o.agent) ? "OpenCode" : o.name;
-    const said = await this.p.host.message("warning", noLinks(`Start ${o.name} with ${commandShown(path)}${o.machine ? ` ${hostWhere(o.machine)}` : ""}?`), {
-      modal: true, detail: noLinks(`${why} Start it only if it's ${program}. Talpy Den doesn't ask again for this command.`),
-    }, START);
+    const q = commandQuestion(o.name, program, commandShown(path), o.machine ? hostWhere(o.machine) : "", askWhy(path));
+    const said = await this.p.host.message("warning", noLinks(q.text), { modal: true, detail: noLinks(q.detail) }, START);
     if (said !== START) return false;
     try {
       consent.allowCommand(id, path);
