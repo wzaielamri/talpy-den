@@ -35,6 +35,7 @@ import {
 import { withEscapes } from "../util/escapes";
 import { holdFocus, tabRound } from "./DialogLayer";
 import { AGENT_ICON, I, Icon } from "../util/icons";
+import { CODICONS } from "../util/dialogs";
 import { createStore, useStore } from "../util/store";
 import { Tag } from "./Tag";
 
@@ -290,7 +291,7 @@ function AgentDialog({ open, host, onClose, onAsk }: { open: NonNullable<Open>; 
         <div class="dialog-shadow">
           <div ref={box} class="dialog-box" role="dialog" aria-modal="true" aria-labelledby="agents-dialog-title">
             <div class="dialog-message-row">
-              {open.kind === "trust" ? <span class="dialog-icon warning"><Icon name="warning" /></span> : null}
+              {open.kind === "trust" ? <span class="dialog-icon warning"><Icon name={CODICONS.warning} /></span> : null}
               <div class="dialog-message-container">
                 <div class="dialog-message" id="agents-dialog-title">{withEscapes(title)}</div>
                 {body}
