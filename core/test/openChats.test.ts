@@ -91,7 +91,7 @@ test("a claude-acp chat open in Talpy Chat is its agent's row, never the Claude 
   const groups = [claude, agent];
   const acpOpen = opened("twin", { key: "acp||acp:claude-acp|twin/open", profileDir: "acp:claude-acp" });
   assert.deepEqual(openRows([acpOpen], groups, claude, undefined), [], "not the Claude chat's row");
-  assert.deepEqual(openRows([acpOpen], groups, agent, undefined).map((s) => [s.chatId, s.profileDir, s.key]), [["twin", "acp:claude-acp", "acp||acp:claude-acp|twin/recent"]]);
+  assert.deepEqual(openRows([acpOpen], groups, agent, undefined).map((s) => [s.chatId, s.profileDir, s.key, s.agent]), [["twin", "acp:claude-acp", "acp||acp:claude-acp|twin/recent", "acp:claude-acp"]], "its agent's, as a running one's row is");
   const listed = openListed([acpOpen], groups, undefined);
   assert.deepEqual(withoutListed(claude, null, listed).group.recent.map((c) => c.sessionId), ["twin", "other"], "Claude's line stays");
   assert.deepEqual(withoutListed(agent, null, listed).group.recent.map((c) => c.sessionId), [], "the agent's goes: its row lists it");

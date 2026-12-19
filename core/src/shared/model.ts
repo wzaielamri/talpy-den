@@ -1920,10 +1920,11 @@ function openUnlisted(open: readonly OpenChat[] | undefined, groups: readonly Gr
 
 // group's rows for the chats Talpy Chat has open that Claude doesn't run (openUnlisted), after its own: made from its
 // Recent or Starred line (its key, so the core knows it by that), else from what Talpy Chat knows of it (its key
-// "…/open", OpenChat's)
+// "…/open", OpenChat's). Another agent's chat is that agent's row, as its running row is
 export function openRows(open: readonly OpenChat[] | undefined, groups: readonly Group[], group: Group, host: string | undefined): Session[] {
   return openUnlisted(open, groups, host).filter((x) => x.g.id === group.id).map(({ o, line: c }) => ({
     key: c?.key ?? o.key, profileDir: c?.profileDir ?? o.profileDir, sessionId: o.chatId, chatId: o.chatId,
+    ...(isAcp(o.profileDir as AgentId) ? { agent: o.profileDir as AgentId } : {}),
     ...(c?.starred ? { starred: true } : {}),
     pid: null, name: c?.name || o.name || o.chatId.slice(0, 8), cwd: c?.cwd ?? o.cwd, cwdShort: c?.cwdShort ?? o.cwdShort,
     profile: c?.profile ?? "", kind: "chat", entrypoint: "", state: "idle", reason: "", waitingFor: "", detail: "",
