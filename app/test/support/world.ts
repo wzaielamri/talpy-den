@@ -2,7 +2,8 @@
 // - a display of the tests' own: a private Xvfb (-displayfd, no TCP) when one is installed, with --ozone-platform=x11;
 //   else Chromium's headless Ozone platform (--ozone-platform=headless: Electron 45.4.1 has it, checked with this
 //   pinned version); never your own X server or Wayland compositor (DISPLAY, WAYLAND_DISPLAY and XAUTHORITY are
-//   never passed on: a tray icon there would show in the real panel, and the clipboard would be yours);
+//   never passed on: a tray icon there would show in the real panel, and the clipboard would be yours); xvfbWait: how
+//   long the world waits for Xvfb to say its display (10 s unless said), else it can't be made;
 // - an environment of its own, built from nothing (none of the test runner's variables): an empty HOME (so the
 //   dashboard is the empty one), its own XDG folders and TMPDIR, a runtime folder (0700), a session bus that isn't
 //   there, no CLAUDE_CONFIG_DIR, TALPY_DEN_APP_OFFSCREEN=1 (every window offscreen and never shown), and first on PATH
@@ -123,12 +124,12 @@ export function display(): { kind: "xvfb" | "headless" } | { skip: string } {
 // A private Xvfb: its display (":<n>", as -displayfd says once it's ready), listening on no TCP port; its screen as big
 // as the biggest window a test asks for (budgets.test.ts's 2440 × 1000: Chromium keeps a window to its screen). Its
 // process comes at once, its display once it's said, so the world ends it from its start, one that never says it too
-function startXvfb(): { display: Promise<string>; process: ChildProcess } {
+function startXvfb(wait: number): { display: Promise<string>; process: ChildProcess } {
   const argv = underPdeathsig(["Xvfb", "-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "2560x1600x24"], process.env.PATH ?? "");
   const xvfb = spawn(argv[0], argv.slice(1), { stdio: ["ignore", "ignore", "pipe", "pipe"] });
   const display = new Promise<string>((resolve, reject) => {
     let said = "";
-    const timer = setTimeout(() => reject(new Error("Xvfb didn't say its display in 10 s")), 10000);
+    const timer = setTimeout(() => reject(new Error(`Xvfb didn't say its display in ${wait / 1000} s`)), wait);
     (xvfb.stdio[3] as NodeJS.ReadableStream).on("data", (chunk: Buffer) => {
       said += chunk.toString("utf8");
       if (said.includes("\n")) {
@@ -202,7 +203,8 @@ export interface World {
 }
 
 export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean; extra?: number; settings?: Record<string, unknown>; setUp?: boolean; tray?: boolean;
-                                                                 notifications?: boolean; live?: LiveChat[]; agent?: Record<string, unknown> } = {}): Promise<World> {
+                                                                 notifications?: boolean; live?: LiveChat[]; agent?: Record<string, unknown>;
+                                                                 xvfbWait?: number } = {}): Promise<World> {
   if (o.extra && !o.chats) throw new Error("extra chats are more of the made-up ones: chats: true"); // (before its folder is made)
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-smoke-")));
   const home = path.join(root, "home");
@@ -407,7 +409,7 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
     throw error;
   };
   if (kind === "xvfb") {
-    const xvfb = startXvfb();
+    const xvfb = startXvfb(o.xvfbWait ?? 10000);
     const x = xvfb.process;
     own.push(x);
     ended.push(() => endByPid(x));

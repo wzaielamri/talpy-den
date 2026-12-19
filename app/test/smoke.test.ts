@@ -133,8 +133,8 @@ test("a test world that can't be made leaves no folder", async () => {
   }
 });
 
-// An Xvfb that never says its display (first on PATH: one that notes its pid, then sleeps in its place): the world
-// can't be made, and that Xvfb is ended with it
+// An Xvfb that never says its display (first on PATH: one that notes its pid, then sleeps in its place; the world waits
+// 1 s for it): the world can't be made, and that Xvfb is ended with it
 test("a test world whose Xvfb never says its display ends it, and leaves no folder", skip, async () => {
   const os = require("node:os") as typeof import("node:os");
   const own = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-world-check-"));
@@ -149,7 +149,7 @@ test("a test world whose Xvfb never says its display ends it, and leaves no fold
   process.env.TMPDIR = worlds;
   let xvfb: [number, string | undefined] | undefined;
   try {
-    await assert.rejects(makeWorld("xvfb"), /Xvfb didn't say its display/);
+    await assert.rejects(makeWorld("xvfb", { xvfbWait: 1000 }), /Xvfb didn't say its display in 1 s/);
     const pid = Number(fs.readFileSync(noted, "utf8"));
     xvfb = [pid, startOf(pid)];
     assert.ok(await until(() => !running(pid), 5000), "its Xvfb ended");
