@@ -50,9 +50,9 @@ test("the peek line's tooltip names what it unfolds, the reply as the chat's age
   const tasks = { done: 1, total: 2, current: "Fix", items: [{ subject: "Find", status: "completed" }, { subject: "Fix", status: "in_progress" }] };
   const changes = { count: 2, files: ["a.ts", "b.ts"] };
   assert.equal(peekTitle(chat({ peek }), "Claude", false), "Click to show your last prompt and Claude's reply.");
-  assert.equal(peekTitle(chat({ peek, tasks }), "Claude", true), "Click to hide your last prompt and Claude's reply, the tasks.");
-  assert.equal(peekTitle(chat({ peek, tasks, changes }), "Claude", false), "Click to show your last prompt and Claude's reply, the tasks and the changed files.");
-  assert.equal(peekTitle(chat({ peek, changes }), "Claude", false), "Click to show your last prompt and Claude's reply and the changed files.");
+  assert.equal(peekTitle(chat({ peek, tasks }), "Claude", true), "Click to hide your last prompt, Claude's reply and the tasks.");
+  assert.equal(peekTitle(chat({ peek, tasks, changes }), "Claude", false), "Click to show your last prompt, Claude's reply, the tasks and the changed files.");
+  assert.equal(peekTitle(chat({ peek, changes }), "Claude", false), "Click to show your last prompt, Claude's reply and the changed files.");
   assert.equal(peekTitle(chat({ tasks }), "Gemini CLI", false), "Click to show the tasks.");
   assert.equal(peekTitle(chat({ tasks, changes }), "Gemini CLI", false), "Click to show the tasks and the changed files.");
   assert.equal(peekTitle(chat({ peek: { ...peek, prompt: "", reply: "" }, changes }), "Claude", false), "Click to show the changed files.");

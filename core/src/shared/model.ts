@@ -1387,8 +1387,8 @@ export function hasPeek(s: Pick<Session, "peek" | "tasks" | "changes"> & { stats
 // files; else its numbers
 export function peekTitle(s: Pick<Session, "peek" | "tasks" | "changes">, who: string, open: boolean): string {
   const said = !!(s.peek && (s.peek.prompt || s.peek.reply || s.peek.recap));
-  const what = said ? `your last prompt and ${who}'s reply${s.tasks ? ", the tasks" : ""}${s.changes ? " and the changed files" : ""}`
-    : [s.tasks ? "the tasks" : "", s.changes ? "the changed files" : ""].filter(Boolean).join(" and ") || "the chat's numbers";
+  const parts = [...(said ? ["your last prompt", `${who}'s reply`] : []), ...(s.tasks ? ["the tasks"] : []), ...(s.changes ? ["the changed files"] : [])];
+  const what = parts.length ? parts.slice(0, -1).join(", ") + (parts.length > 1 ? " and " : "") + parts[parts.length - 1] : "the chat's numbers";
   return `Click to ${open ? "hide" : "show"} ${what}.`;
 }
 
