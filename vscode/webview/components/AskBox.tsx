@@ -379,9 +379,11 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
             </label>
           ))}
           {q.other !== false ? (
+            // (named by its question for a screen reader: a placeholder alone isn't a name)
             <input
               type="text"
               class="ask-note ask-own"
+              aria-label={q.question}
               placeholder={q.options.length ? "Or answer in your own words…" : "Your answer…"}
               disabled={!enabled}
               value={stateOf(i).text}

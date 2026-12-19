@@ -85,6 +85,8 @@
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a
   screen reader still reads them. It was cut to *3 ne…* and *No…*.
 - Send Answers is in Title Case in Talpy Chat and on the dashboard, as the buttons beside it are.
+- A question's field for your own words is named by its question for a screen reader, in Talpy Chat and on the
+  dashboard; it had only its placeholder, *Or answer in your own words…*.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.

@@ -713,6 +713,16 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator(".ask-said").count(), 0);
   });
 
+  test("a question's field for your own words is named by its question for a screen reader, not only by its placeholder", skip, async () => {
+    for (const [query, questions] of [["agent=acp:gemini&ask=form", ["Branch"]],
+                                      ["ask=question", ["Which weeks should the fix cover?", "Which tests should run after the fix?"]]] as const) {
+      await show(`theme=dark&${query}`);
+      await page.locator(".ask-own").first().waitFor({ timeout: 10000 });
+      assert.equal(await page.locator(".ask-own").count(), questions.length, query);
+      for (const q of questions) assert.equal(await page.getByRole("textbox", { name: q, exact: true }).count(), 1, `${query}: ${q}`);
+    }
+  });
+
   // (what its form's fields start with: its branch's words, and the Pull request choice picked)
   const formShows = async () => [await page.locator(".ask-own").first().inputValue(),
     ...(await page.locator(".ask-option input:checked").evaluateAll((all) => all.map((e) => (e.parentElement as HTMLElement).innerText.trim())))];
