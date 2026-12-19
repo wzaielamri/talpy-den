@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
 import { LISTINGS } from "../../core/test/support/engines";
-import { display, makeWorld, processesOf, running, until, type World } from "./support/world";
+import { display, endWithParent, makeWorld, processesOf, running, startOf, until, type World } from "./support/world";
 
 const shown = display();
 const skip = { skip: "skip" in shown ? shown.skip : false };
@@ -133,16 +133,25 @@ test("a test world that can't be made leaves no folder", async () => {
   }
 });
 
-// A world its process leaves without dispose() (support/worldLeft.ts), its core started: one by process.exit, whose
-// world's exit hook ends its processes (a live chat's sleep too, which nothing else ends); one killed, whose activate.py
-// ends with it, and its core with it. Either way none of them runs on (the sleep, Xvfb, activate.py, the core, any other
-// with its HOME or its socket), and activate.py ended as on SIGTERM: its socket is gone
-test("a test world whose process exits or is killed without dispose() leaves no process running", skip, async () => {
+// A world its process leaves without dispose() (support/worldLeft.ts), its core started:
+// - exit: by process.exit, whose world's exit hook ends its processes (one of the world's with its HOME too, which
+//   nothing else ends);
+// - killed: by SIGKILL, so no hook runs: activate.py ends with it, and its core with it, and so do Xvfb and a live
+//   chat's sleep where they're tied to it (endWithParent; else it's headless, with no live chat);
+// - orphaned: its parent killed before it was (as this test's process could be, between reading its line and killing
+//   it): it exits, and its world's exit hook ends its processes.
+// Each way none of them runs on (itself, the sleeps, Xvfb, activate.py, the core, any other with its HOME or its socket),
+// and activate.py ended as on SIGTERM: its socket is gone
+test("a test world whose process exits, is killed or loses its parent without dispose() leaves no process running", skip, async () => {
   if ("skip" in shown) return;
   const os = require("node:os") as typeof import("node:os");
   const own = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-world-left-")); // (the worlds' folders, removed after)
+  const script = path.join(__dirname, "world-left.js");
+  // (orphaned: its parent, which starts it with its stdin a pipe of its own and waits)
+  const parent = "require('node:child_process').spawn(process.execPath, process.argv.slice(1), { stdio: ['pipe', 'inherit', 'inherit'] }); setInterval(() => undefined, 60000);";
+  const tied = endWithParent();
   const children: ChildProcess[] = [];
-  const lefts: { home: string; socket: string; pids: number[] }[] = [];
+  const lefts: { home: string; socket: string; pids: [number, string | null][] }[] = [];
   // (the processes that have arg on their command line)
   const withArg = (arg: string) => fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).map(Number).filter((pid) => {
     if (pid === process.pid || !running(pid)) return false;
@@ -152,9 +161,14 @@ test("a test world whose process exits or is killed without dispose() leaves no 
       return false;
     }
   });
-  const left = (l: (typeof lefts)[number]) => [...new Set([...l.pids.filter(running), ...processesOf(l.home), ...withArg(l.socket)])];
-  const leave = async (kind: "xvfb" | "headless", end: "exit" | "killed") => {
-    const child = spawn(process.execPath, [path.join(__dirname, "world-left.js"), kind, end], { env: { ...process.env, TMPDIR: own }, stdio: ["ignore", "pipe", "pipe"] });
+  // (a pid it said is one of its world's only while it's the process it was then: that pid may be another's since)
+  const same = ([pid, start]: [number, string | null]) => start !== null && running(pid) && startOf(pid) === start;
+  const left = (l: (typeof lefts)[number]) => [...new Set([...l.pids.filter(same).map(([pid]) => pid), ...processesOf(l.home), ...withArg(l.socket)])];
+  const leave = async (kind: "xvfb" | "headless", end: "exit" | "killed" | "orphaned") => {
+    const env = { ...process.env, TMPDIR: own };
+    const child = end === "orphaned"
+      ? spawn(process.execPath, ["-e", parent, script, kind, end], { env, stdio: ["ignore", "pipe", "pipe"] })
+      : spawn(process.execPath, [script, kind, end], { env, stdio: ["pipe", "pipe", "pipe"] });
     children.push(child);
     let said = "";
     let journal = "";
@@ -165,14 +179,19 @@ test("a test world whose process exits or is killed without dispose() leaves no 
     assert.ok(said.includes("\n"), `${end}: ${journal}`);
     const world = JSON.parse(said) as (typeof lefts)[number];
     lefts.push(world);
-    assert.ok(world.pids.length >= (end === "exit" ? 3 : 2) + (kind === "xvfb" ? 1 : 0), `${end}: the sleep, Xvfb, activate.py and the core: ${world.pids.join(" ")}`);
-    if (end === "killed") child.kill("SIGKILL");
+    // (itself, activate.py and the core; the sleeps; Xvfb)
+    const least = 3 + { exit: 2, killed: tied ? 1 : 0, orphaned: 1 }[end] + (kind === "xvfb" ? 1 : 0);
+    assert.ok(world.pids.length >= least && world.pids.every(([, start]) => start !== null), `${end}: itself, the sleeps, Xvfb, activate.py and the core: ${JSON.stringify(world.pids)}`);
+    if (end !== "exit") child.kill("SIGKILL"); // (killed: it; orphaned: its parent)
     await exited;
+    if (end === "exit") assert.equal(child.exitCode, 0, `${end}: ${journal}`);
+    else assert.equal(child.signalCode, "SIGKILL", `${end}: it ran till it was killed: ${journal}`);
     assert.ok(await until(() => !left(world).length, 10000), `${end}: still running: ${left(world).join(" ")}`);
     assert.equal(fs.existsSync(world.socket), false, `${end}: activate.py ended as on SIGTERM, its socket removed`);
   };
   try {
-    for (const done of await Promise.allSettled([leave(shown.kind, "exit"), leave("headless", "killed")])) if (done.status === "rejected") throw done.reason;
+    const ways = [leave(shown.kind, "exit"), leave(tied ? shown.kind : "headless", "killed"), leave("headless", "orphaned")];
+    for (const done of await Promise.allSettled(ways)) if (done.status === "rejected") throw done.reason;
   } finally {
     // (should one fail: none of its processes left running, its folder gone)
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");

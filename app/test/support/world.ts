@@ -38,13 +38,15 @@
 // outlived the core too, as a check under way when it ended) is waited for a moment and ended by pid; then the folder is
 // removed, so nothing writes into it once it's gone. A world its process leaves without dispose() ends with it all the
 // same: as the process exits (a script's process.exit, Playwright's on SIGINT), each of its processes gets SIGTERM by
-// pid; killed, activate.py ends with it (its --parent), and its core with it.
+// pid; killed, activate.py ends with it (its --parent), and its core with it, and so do Xvfb and the live chats' sleeps
+// where setpriv ties them to it (endWithParent).
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { _electron, type ElectronApplication } from "playwright-core";
+import { underPdeathsig } from "../../../core/src/platform/linux/pdeathsig";
 import { engineStubs } from "../../../core/test/support/engines";
 
 export const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
@@ -67,6 +69,14 @@ export async function until(what: () => boolean | Promise<boolean>, ms = 20000):
 
 const has = (command: string) => spawnSync("sh", ["-c", `command -v ${command}`], { stdio: "ignore" }).status === 0;
 
+// (the live chats' sleeps' PATH)
+const SYSTEM_PATH = "/usr/local/bin:/usr/bin:/bin";
+
+// Whether a world's Xvfb and live chats' sleeps end with the process that made the world, even when that's killed: they
+// run under util-linux's setpriv --pdeathsig TERM where there's one that takes it, as the core runs gdbus (else
+// themselves, and only the world's exit hook ends them: as that process exits, not when it's killed)
+export const endWithParent = (): boolean => underPdeathsig(["sleep"], SYSTEM_PATH)[0] !== "sleep";
+
 // Whether pid is a process that runs (not gone, not a zombie waiting to be reaped)
 export function running(pid: number): boolean {
   try {
@@ -74,6 +84,17 @@ export function running(pid: number): boolean {
     return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
   } catch {
     return false;
+  }
+}
+
+// When pid's process started (in clock ticks since boot; undefined: no process has that pid): with its pid, it names that
+// process and no later one
+export function startOf(pid: number): string | undefined {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+  } catch {
+    return undefined;
   }
 }
 
@@ -102,7 +123,8 @@ export function display(): { kind: "xvfb" | "headless" } | { skip: string } {
 // A private Xvfb: its display (":<n>", as -displayfd says once it's ready), listening on no TCP port; its screen as big
 // as the biggest window a test asks for (budgets.test.ts's 2440 × 1000: Chromium keeps a window to its screen)
 async function startXvfb(): Promise<{ display: string; process: ChildProcess }> {
-  const xvfb = spawn("Xvfb", ["-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "2560x1600x24"], { stdio: ["ignore", "ignore", "pipe", "pipe"] });
+  const argv = underPdeathsig(["Xvfb", "-displayfd", "3", "-nolisten", "tcp", "-screen", "0", "2560x1600x24"], process.env.PATH ?? "");
+  const xvfb = spawn(argv[0], argv.slice(1), { stdio: ["ignore", "ignore", "pipe", "pipe"] });
   const number = await new Promise<string>((resolve, reject) => {
     let said = "";
     const timer = setTimeout(() => reject(new Error("Xvfb didn't say its display in 10 s")), 10000);
@@ -240,20 +262,23 @@ export async function makeWorld(kind: "xvfb" | "headless", o: { chats?: boolean;
         // (gone)
       }
     };
-    for (const child of [...own, ...lives.values(), ...started]) if (child.exitCode === null && child.signalCode === null) end(child.pid);
+    // (a child by its pid only while it's this one's still, not reaped: that pid may be another process's since)
+    const children: ChildProcess[] = [...own, ...lives.values(), ...started];
     for (const app of apps) {
       try {
-        end(app.process().pid);
+        children.push(app.process());
       } catch {
         // (closed already)
       }
     }
+    for (const child of children) if (child.exitCode === null && child.signalCode === null) end(child.pid);
     for (const pid of processesOf(home)) end(pid);
   });
   try {
     for (const chat of o.live ?? []) {
       if (!o.chats) throw new Error("live chats are some of the made-up ones: chats: true");
-      const sleep = spawn("sleep", ["3600"], { env: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: home }, stdio: "ignore" });
+      const argv = underPdeathsig(["sleep", "3600"], SYSTEM_PATH);
+      const sleep = spawn(argv[0], argv.slice(1), { env: { PATH: SYSTEM_PATH, HOME: home }, stdio: "ignore" });
       lives.set(chat.id, sleep);
       // (Popen returns before exec has set the new environment: /proc/<pid>/environ reads empty till it has)
       await until(() => {
