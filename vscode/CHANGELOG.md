@@ -78,6 +78,8 @@
 - A chat's row says its context the one way, *32% used*: a chat whose compaction point wasn't known said *ctx 32%*.
 - Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour: its
   header said *not running · 40m ago* in green, the colour of a finished chat.
+- Talpy Chat's state in its header reads clearly in every theme: *Idle*'s green was pale on a light theme's white,
+  and *Working*'s blue dark on a dark theme.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.

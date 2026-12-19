@@ -1464,3 +1464,29 @@ describe("a chat open in VS Code's Claude panel", () => {
     assert.deepEqual((await posted("send")).slice(1).map((m) => [m.how, m.afterTurn]), [["takeover", true]]);
   });
 });
+
+// Its state in the bar: readable on the pill in every palette, light and dark, idle and working (WCAG AA for its size,
+// 4.5:1, the colour as the page computes it)
+test("the bar's state reads at 4.5:1 or more on its pill in every palette, idle and working", skip, async () => {
+  const contrast = () => page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".chat-bar-state")!;
+    const rgb = (c: string): number[] => {
+      const n = (c.match(/[\d.]+/g) ?? []).map(Number);
+      return c.startsWith("color(") ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3);
+    };
+    const lum = (c: number[]) => {
+      const [r, g, b] = c.map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const s = getComputedStyle(el), a = lum(rgb(s.color)), b = lum(rgb(s.backgroundColor));
+    return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 10) / 10;
+  });
+  const low: string[] = [];
+  for (const theme of ["dark", "light", "dark-plus", "light-plus", "dark-vs", "light-vs", "hc", "hcl"])
+    for (const idle of ["1", "0"]) {
+      await show(`theme=${theme}&idle=${idle}`);
+      const c = await contrast();
+      if (c < 4.5) low.push(`${theme} ${idle === "1" ? "idle" : "working"}: ${c}`);
+    }
+  assert.deepEqual(low, []);
+});

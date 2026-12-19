@@ -26,6 +26,7 @@
 - **A notification of several questions puts a · between them:** Claude's questions ran together in one line, with nothing between one and the next.
 - **A chat's row says its context the one way, *32% used*:** a chat whose compaction point wasn't known said *ctx 32%*.
 - **Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour:** its header and its tile said *not running · 40m ago* in green, the colour of a finished chat.
+- **Talpy Chat's state in its header reads clearly in every theme:** *Idle*'s green was pale on a light theme's white, and *Working*'s blue dark on a dark theme.
 - **A notification's reply field takes the place of Talpy Den's own Reply… only:** on KDE, a choice of Claude's question named *Reply…* became the reply field.
 - **The Recap opens a chat of every account:** a chat of an account whose folder's name has a space or another unusual character in it (*Claude Work*) didn't open from the Recap, nor did a chat it shows with no account, which now opens on this computer's own.
 - **Programs Talpy Den starts by name never come from the working folder:** with an empty or relative entry in PATH (a trailing `:`), a `python3`, `git` or `claude` that Talpy Den itself started could be one in the folder VS Code was started in, not the installed one.

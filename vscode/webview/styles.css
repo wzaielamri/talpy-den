@@ -4366,7 +4366,9 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
 }
 
 /* Its state in its row's words and colour, with the time its state gives: a pill on the editor's ground, so its colour
-   reads as on its row whatever the bar's colour; waiting for you, filled with the waiting colour */
+   reads as on its row whatever the bar's colour; waiting for you, filled with the waiting colour. Its words readable on
+   that ground in every theme (WCAG AA for their size, 4.5:1): its colour a little lighter on a dark theme, darker on a
+   light one, where it alone can be too dark (Working's blue) or too pale (Idle's green on white) */
 .chat-bar-state {
   flex: 0 2 auto;
   min-width: 2em;
@@ -4375,10 +4377,14 @@ body.vscode-high-contrast-light .chat-bar[data-bar-color="white"] {
   overflow: hidden;
   border-radius: 9px;
   background: var(--vscode-editor-background, var(--td-bg));
-  color: var(--st, var(--td-muted));
+  color: color-mix(in srgb, var(--st, var(--td-muted)) 80%, #fff);
   font-size: 0.9em;
   line-height: 18px;
   text-overflow: ellipsis;
+}
+
+:is(body.vscode-light, body.vscode-high-contrast-light) .chat-bar-state:not(.st-waiting) {
+  color: color-mix(in srgb, var(--st, var(--td-muted)) 60%, #000);
 }
 
 .chat-bar-state.st-waiting {
