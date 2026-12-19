@@ -30,6 +30,7 @@
 - **Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour:** its header and its tile said *not running · 40m ago* in green, the colour of a finished chat.
 - **Talpy Chat's state in its header reads clearly in every theme:** *Idle*'s green was pale on a light theme's white, *Working*'s blue dark on a dark theme, and *Needs input*'s white words pale on its orange in a light theme.
 - **The dashboard's header counts chats in a narrow window too:** where its words don't fit, each count shows with its state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a screen reader still reads them. It was cut to *3 ne…* and *No…*.
+- **A chat's peek line names in its tooltip only what a click shows:** it said *your last prompt and Claude's reply* where the chat had neither, such as one with only its changed files, and *the tasks* where it had no task listed.
 - **Send Answers is in Title Case in the app and VS Code,** in Talpy Chat and on the dashboard, as the buttons beside it are.
 - **A question's field for your own words is named by its question for a screen reader,** in Talpy Chat and on the dashboard; it had only its placeholder, *Or answer in your own words…*.
 - **A notification's reply field takes the place of Talpy Den's own Reply… only:** on KDE, a choice of Claude's question named *Reply…* became the reply field.

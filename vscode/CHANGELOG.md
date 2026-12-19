@@ -84,6 +84,8 @@
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a
   screen reader still reads them. It was cut to *3 ne…* and *No…*.
+- A chat's peek line names in its tooltip only what a click shows: it said *your last prompt and Claude's reply*
+  where the chat had neither, such as one with only its changed files, and *the tasks* where it had no task listed.
 - Send Answers is in Title Case in Talpy Chat and on the dashboard, as the buttons beside it are.
 - A question's field for your own words is named by its question for a screen reader, in Talpy Chat and on the
   dashboard; it had only its placeholder, *Or answer in your own words…*.

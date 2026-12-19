@@ -56,6 +56,18 @@ test("the peek line's tooltip names what it unfolds, the reply as the chat's age
   assert.equal(peekTitle(chat({ tasks }), "Gemini CLI", false), "Click to show the tasks.");
   assert.equal(peekTitle(chat({ tasks, changes }), "Gemini CLI", false), "Click to show the tasks and the changed files.");
   assert.equal(peekTitle(chat({ peek: { ...peek, prompt: "", reply: "" }, changes }), "Claude", false), "Click to show the changed files.");
+  // (each part only where the panel shows it: a recap as Claude's recap, a prompt without its reply, a task list
+  // with no items left out)
+  const recap = { text: "Fixed the flaky test.", at: NOW };
+  assert.equal(peekTitle(chat({ peek: { ...peek, prompt: "", reply: "", recap } }), "Claude", false), "Click to show Claude's recap.");
+  assert.equal(peekTitle(chat({ peek: { ...peek, prompt: "", reply: "", recap }, changes }), "Claude", true), "Click to hide Claude's recap and the changed files.");
+  assert.equal(peekTitle(chat({ peek: { ...peek, recap } }), "Claude", false), "Click to show Claude's recap, your last prompt and Claude's reply.");
+  assert.equal(peekTitle(chat({ peek: { ...peek, reply: "" } }), "Claude", false), "Click to show your last prompt.");
+  assert.equal(peekTitle(chat({ peek: { ...peek, prompt: "" } }), "Gemini CLI", false), "Click to show Gemini CLI's reply.");
+  const none = { done: 0, total: 2, current: "", items: [] };
+  assert.equal(peekTitle(chat({ peek, tasks: none }), "Claude", false), "Click to show your last prompt and Claude's reply.");
+  assert.equal(peekTitle(chat({ tasks: none, changes }), "Claude", false), "Click to show the changed files.");
+  assert.equal(peekTitle(chat({ tasks: none }), "Claude", false), "Click to show the chat's numbers.");
 });
 
 test("task and changed-file tooltips list them", () => {

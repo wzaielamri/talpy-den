@@ -1382,12 +1382,18 @@ export function hasPeek(s: Pick<Session, "peek" | "tasks" | "changes"> & { stats
   return !!(s.peek && (s.peek.prompt || s.peek.reply || s.peek.recap)) || !!s.tasks?.items.length || !!s.changes || !!s.stats;
 }
 
-// The peek line's tooltip: what a click on it shows or hides (open: shown now), as the row unfolds it (PeekPanel.tsx):
-// your last prompt and who's reply where the chat has them (another agent's has its plan only), the tasks, the changed
-// files; else its numbers
+// The peek line's tooltip: what a click on it shows or hides (open: shown now), each part only where the row unfolds
+// it (PeekPanel.tsx): Claude's recap, your last prompt, who's reply (another agent's chat has its plan only), the
+// tasks while the list has items, the changed files; else its numbers
 export function peekTitle(s: Pick<Session, "peek" | "tasks" | "changes">, who: string, open: boolean): string {
-  const said = !!(s.peek && (s.peek.prompt || s.peek.reply || s.peek.recap));
-  const parts = [...(said ? ["your last prompt", `${who}'s reply`] : []), ...(s.tasks ? ["the tasks"] : []), ...(s.changes ? ["the changed files"] : [])];
+  const p = s.peek;
+  const parts = [
+    ...(p?.recap?.text ? ["Claude's recap"] : []),
+    ...(p?.prompt ? ["your last prompt"] : []),
+    ...(p?.reply ? [`${who}'s reply`] : []),
+    ...(s.tasks?.items.length ? ["the tasks"] : []),
+    ...(s.changes ? ["the changed files"] : []),
+  ];
   const what = parts.length ? parts.slice(0, -1).join(", ") + (parts.length > 1 ? " and " : "") + parts[parts.length - 1] : "the chat's numbers";
   return `Click to ${open ? "hide" : "show"} ${what}.`;
 }
