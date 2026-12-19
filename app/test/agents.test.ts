@@ -164,6 +164,12 @@ step("4. the app and its core started again: the chat reopened from Recent chats
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.deepEqual(await chat.locator(".pane-you-text").allInnerTexts(), [TASK]);
   assert.deepEqual(got("session/load").map((m) => m.params.sessionId), [got("session/prompt")[0].params.sessionId], "the chat started, loaded");
+  // its row under Gemini CLI's heading: no tag naming the agent or Talpy Chat; its peek names Gemini CLI
+  const row = group.locator(".session", { hasText: TASK }).first();
+  await row.waitFor({ timeout: 60000 });
+  assert.deepEqual(await row.locator(".session-line").first().locator(".tag").allInnerTexts(), []);
+  const peek = row.locator(".peek-line");
+  if (await peek.count()) assert.match((await peek.getAttribute("title")) ?? "", /your last prompt and Gemini CLI's reply/);
 });
 
 step("5. started again with its Recent chats open: the agent asked for its list once the window shows, with no click", async () => {

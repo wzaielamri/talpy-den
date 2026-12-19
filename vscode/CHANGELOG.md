@@ -75,6 +75,7 @@
   text keeps them all; a tool's output leaves out its colour codes.
 - A notification of several questions puts a · between them: Claude's questions ran together in one line, with
   nothing between one and the next.
+- A chat's row says its context the one way, *32% used*: a chat whose compaction point wasn't known said *ctx 32%*.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
   dashboard every millisecond.
 - A snoozed chat's permission prompt is told again when the snooze ends, quietly, with no sound; it wasn't before.

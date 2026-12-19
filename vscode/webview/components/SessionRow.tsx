@@ -99,9 +99,10 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 // subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
 // Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
 // at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same). In the app a dashboard row
-// drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (GroupSection's listKeys)
-export function SessionRow({ session: s, group, host, showProfile, where: place = "row", flip }:
-    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card"; flip?: string }) {
+// drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (GroupSection's listKeys);
+// mixed: a row among other accounts' and agents' (the focus view), not under its own account's heading
+export function SessionRow({ session: s, group, host, showProfile, where: place = "row", flip, mixed = false }:
+    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card"; flip?: string; mixed?: boolean }) {
   const view = useView();
   const ui = useStore(uiState);
   const now = view.now;
@@ -115,9 +116,11 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const showWorkflows = !!workflows && !!ui.workflows[rowKey];
   // where it runs, in the chat tab's words (whereTag)
   // (Talpy Chat, for one listed because it has it open: Claude doesn't run it, model.ts openRows)
-  // (another coding agent's chat: whose it is, as Talpy Chat's header says; it opens there only)
+  // (another coding agent's chat: whose it is, as Talpy Chat's header says, where it isn't under its agent's heading;
+  // there, none: its heading says it, and it opens in Talpy Chat only, running or not)
   const agent = isAcp(s.agent) ? agentNameOf(s) : "";
-  const where = s.notRunning ? NOT_RUNNING_WHERE : agent ? agentTag(agent) : whereTag(chatWhere(s, false), s.terminalApp ?? "");
+  const where = agent ? (place === "row" && !mixed ? null : agentTag(agent))
+    : s.notRunning ? NOT_RUNNING_WHERE : whereTag(chatWhere(s, false), s.terminalApp ?? "");
   const line = peekLine(s, liveMatch(s, useLiveView(s.sessionId, !host && !!s.pid)));
   const canPeek = hasPeek(s);
   const showPeek = canPeek && !!ui.peek[rowKey];
@@ -189,7 +192,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             </button>
           ) : null}
           {showProfile && s.profile ? <Tag text={s.profile} title="The Claude profile (config folder) this chat runs in" /> : null}
-          <Tag text={where.tag} title={movedText(s) + where.title} />
+          {where ? <Tag text={where.tag} title={movedText(s) + where.title} /> : null}
           {isBackground(s) && attachedTag(s.attached) ? (
             <Tag text={attachedTag(s.attached)!.tag} title={attachedTag(s.attached)!.title} />
           ) : null}
@@ -302,7 +305,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               <span class="muted nowrap ctx-pct"
                 title={s.contextLeft != null ? "How much of the chat's context is used, up to where Claude compacts it on its own (/compact: you choose what it keeps)"
                   : "How full the chat's context window is"}>
-                {s.contextLeft != null ? `${100 - s.contextLeft}% used` : `ctx ${Math.round(s.context!)}%`}
+                {`${Math.round(ctxFill)}% used`}
               </span>
             </>
           ) : null}
@@ -315,7 +318,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               type="button"
               class={`session-detail small peek-line pk-${line ? line.kind : "tasks"}`}
               aria-expanded={showPeek}
-              title={`${line ? lineTitle(line.kind) + line.text + "\n\n" : ""}${tasks ? tasksTitle(tasks) + "\n\n" : ""}Click to ${showPeek ? "hide" : "show"} your last prompt and Claude's reply${tasks ? ", the tasks" : ""}${changes ? " and the changed files" : ""}.`}
+              title={`${line ? lineTitle(line.kind) + line.text + "\n\n" : ""}${tasks ? tasksTitle(tasks) + "\n\n" : ""}Click to ${showPeek ? "hide" : "show"} your last prompt and ${agent || "Claude"}'s reply${tasks ? ", the tasks" : ""}${changes ? " and the changed files" : ""}.`}
               onClick={() => togglePeek(rowKey)}
             >
               {tasks ? <TaskProgress done={tasks.done} total={tasks.total} /> : null}

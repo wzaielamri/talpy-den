@@ -39,7 +39,7 @@ export function FocusView({ groups }: { groups: Group[] }) {
       <div class="sessions">
         {lists.needs.map((i) => (
           <SessionRow key={i.session.key} session={i.session} group={i.group} host={i.group.host}
-            showProfile={(i.group.profiles ?? []).length > 1} />
+            showProfile={(i.group.profiles ?? []).length > 1} mixed />
         ))}
       </div>
       {lists.finished.map((i) => <FocusLine key={i.key} item={i} finished />)}
