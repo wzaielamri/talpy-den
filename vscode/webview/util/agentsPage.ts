@@ -48,14 +48,16 @@ export function agentsNote(set: AgentsTold["agentsSet"], added: number | null): 
   return `${what} New chat offers the featured agents, each on the machines where it can start. Add other agents to offer them too.`;
 }
 // An agent New chat offers (talpyDen.agents, the same on every machine): its tag, true of the machine shown: In New chat,
-// as New chat lists it there, installed or not (one that can't start there yet: with why, and its ways in where it
-// has them); where that machine's last check failed (failed), New chat lists it greyed, saying it didn't answer: so
-// does its tag. None for one not added
+// as New chat lists it there, installed or not (one that can't start there yet: why, as New chat says it with its ways
+// in); where that machine's last check failed (failed), New chat lists it greyed, saying it didn't answer: so does its
+// tag. None for one not added
 export function offeredTag(r: AgentRow, host: string | null, failed = false): { text: string; tip: string } | null {
   if (!r.added) return null;
   const there = host ? hostWhere(host) : "on this computer";
   if (failed) return { text: "Didn't answer", tip: `${host ? hostLabel(host) : "This computer"} didn't answer the last check: New chat can't start it there until it does.` };
-  return { text: "In New chat", tip: r.ready ? `New chat offers it ${there}.` : `New chat lists it ${there}, with why it can't start there yet.` };
+  if (r.ready) return { text: "In New chat", tip: `New chat offers it ${there}.` };
+  const why = r.runner?.allowed && !r.runner.found ? `${r.runner.kind} isn't found` : "it isn't installed";
+  return { text: "In New chat", tip: `New chat lists it ${there} but can't start it yet: ${why}.` };
 }
 
 // The agents' two lists: those New chat offers or that are featured on top, the registry's others under More agents

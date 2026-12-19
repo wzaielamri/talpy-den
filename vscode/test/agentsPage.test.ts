@@ -81,7 +81,11 @@ test("an agent New chat offers: In New chat on the machine shown, installed or n
   assert.equal(offeredTag(GEMINI, null), null);
   assert.deepEqual(offeredTag({ ...added, found: "/home/me/.local/bin/gemini", ready: true }, null), { text: "In New chat", tip: "New chat offers it on this computer." });
   assert.deepEqual(offeredTag({ ...added, ready: true }, "lab"), { text: "In New chat", tip: "New chat offers it on lab." });
-  assert.deepEqual(offeredTag(added, "lab"), { text: "In New chat", tip: "New chat lists it on lab, with why it can't start there yet." }, "not installed there: listed with its ways in");
+  assert.deepEqual(offeredTag(added, "lab"), { text: "In New chat", tip: "New chat lists it on lab but can't start it yet: it isn't installed." },
+    "not installed there: listed with its ways in");
+  const npx = { kind: "npx" as const, shown: "npx @google/gemini-cli@0.73.0 --acp", allowed: true, found: false };
+  assert.deepEqual(offeredTag({ ...added, runner: npx }, null),
+    { text: "In New chat", tip: "New chat lists it on this computer but can't start it yet: npx isn't found." }, "Run with npx allowed, npx missing");
   assert.deepEqual(offeredTag({ ...added, ready: false }, "lab", true),
     { text: "Didn't answer", tip: "lab didn't answer the last check: New chat can't start it there until it does." }, "as New chat says it there");
   assert.equal(agentButtons(GEMINI, null, false)[0].tip, "Adds it to New chat, on every machine.");
