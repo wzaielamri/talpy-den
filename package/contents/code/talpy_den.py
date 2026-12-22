@@ -899,12 +899,14 @@ def snapshot_paths(snapshot_root, profile, ids):
 
 # ---------------------------------------------------------------- context left
 
-# The context window of each model Claude Code knows (its own table, 2.1.318), by the name a
-# transcript gives it ("claude-opus-5-5"; a date, a provider's prefix or "[1m]" around it: model_key)
+# The context window of each model Claude Code knows (its own table, 2.1.318; the 5.6 models: Anthropic's list
+# of models), by the name a transcript gives it ("claude-opus-5-5"; a date, a provider's prefix or "[1m]"
+# around it: model_key)
 CONTEXT_1M = 1000000
 CONTEXT_WINDOWS = dict(
-    {m: CONTEXT_1M for m in ("claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5",
-                             "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2")},
+    {m: CONTEXT_1M for m in ("claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6",
+                             "claude-sonnet-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5",
+                             "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2")},
     # (200k, or 1M where it's chosen: "sonnet[1m]")
     **{m: 200000 for m in ("claude-opus-4", "claude-opus-4-1", "claude-opus-4-5", "claude-opus-4-6", "claude-sonnet-4",
                            "claude-sonnet-4-5", "claude-sonnet-4-6", "claude-haiku-4-5")})

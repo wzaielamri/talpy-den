@@ -355,7 +355,7 @@ export class Accounts {
       {
         title: `Add a Claude Account${this.where(host)} (2/3): settings`,
         placeHolder:
-          "Shared: settings.json (your status line), CLAUDE.md, keybindings, your own skills, agents and commands are linked. The login, MCP servers, plugins stay per account.",
+          "Shared: settings.json (your status line), CLAUDE.md, keybindings, your own skills, agents, commands and rules are linked. The login, MCP servers, plugins stay per account.",
       },
     );
     if (!share) return;

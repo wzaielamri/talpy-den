@@ -79,6 +79,9 @@
   Out… as it fits.
 - Plan usage stands once at the top, a line for each account, and folds to one line. An account on several machines
   shows once: `talpyDen.sshUsage` no longer has `all`.
+- Opus 5.6 and Sonnet 5.6: their chats show how much context is left, and the Recap counts them at their own prices.
+- A new Claude account shares your rules too, beside your skills, agents, commands and output styles: Claude Code reads
+  them only from the account's own folder since 2.1.347.
 - GitHub Copilot's plan usage (its AI credits, or premium requests) shows with your accounts' limits and in its chats'
   headers, where GitHub's `gh` command is signed in.
 - **Keep only on …** is in a shared chat's ⋯ menu, also while the chat runs.

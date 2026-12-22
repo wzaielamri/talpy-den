@@ -23,7 +23,7 @@ extension](#vs-code-extension) · [Wording](#wording) · [SSH hosts and containe
   2.1.346, "with no clients" and "Note: The user's next message may contain" are only there).
 - The native binary (Bun bytecode) holds names and strings but no code, so the greps for a piece of code
   (`MY(` and `inFlight`'s count in the background-work item, Remote Control's `immediate:!0`) find nothing
-  there, as on 2.1.345 and 2.1.346: check those items live.
+  there, as on 2.1.345, 2.1.346 and 2.1.354 to 2.1.356: check those items live.
 - Next, do the items that need a throwaway chat. Start with the ones that touch what the release notes
   mention.
 - `python3 -I $TD/talpy_den.py | jq .errors` names every status, kind or job state Claude Code writes that
@@ -358,7 +358,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     SearchResults.qml, main.qml; gnome/extension/logic.js, notifier.js, ui/pets.js, ui/sessionRow.js.
   - Check: start a throwaway background chat with 'run sleep 5, then say done'. Run
     `watch -n0.5 "jq -c '{state,tempo,needs,detail,updatedAt}' $C/jobs/$SHORT/state.json"` and compare with
-    `claude agents --all` at each step. After `claude stop $SHORT` the state should be `stopped`; one started
+    `claude agents --json --all` at each step. After `claude stop $SHORT` the state should be `stopped`; one started
     with `--model no-such-model` should end `failed`. Then `python3 -I $TD/talpy_den.py | jq .errors`.
   - Breaks: background chats show as working forever, done while waiting for you, failed when settled, or
     hidden. Failed and stopped ones show as plain Done: no red dot, sad pose, sound or notification.
@@ -661,9 +661,9 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   own size. `BROWSER` is dropped while attached. Live-checked on 2.1.318 only; allowed from 2.1.318 up to 2.2.
   - Used in: talpy_den.py esc_through_attach, interrupt_background, stop_turn, bg_stop_known, BG_STOP_FROM,
     BG_STOP_BEFORE, BG_STOP_CAPS; jump.py interrupt; pane.py interrupt.
-  - Check: on a new version Stop stays off until `BG_STOP_BEFORE` is raised, so check first.
-    `has attachId workerCliVersion colorLevel`, then read the attach code:
-    `LC_ALL=C grep -a -o '.\{80\}workerCliVersion.\{200\}' "$B" | head`. Start a throwaway background chat
+  - Check: Stop is on for every version from `BG_STOP_FROM` up to `BG_STOP_BEFORE`, a new 2.1.x included, so
+    check soon after an update. `has attachId workerCliVersion colorLevel` (1 each on 2.1.356) shows the names
+    only: the native binary holds no attach code to read. Start a throwaway background chat
     with 'count slowly to 300', open `claude attach $SHORT` in a terminal, widen the version range in your working
     copy, and run `python3 -I $TD/pane.py --interrupt $ID`. The transcript should get
     `[Request interrupted by user]`, the attached terminal should keep its size, and no rewind menu should
@@ -828,7 +828,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   The front ends pass a host's `chatId` in full too.
   - Used in: talpy_den.py start_background, go_on_with, continue_chat; chatpick.py set_now; pane.py
     go_on_in_background, send_now, start_chat; jump.py resume; remote.py chats_with_ids.
-  - Check: `has 'pass its full session id'` (2 on 2.1.318 and 2.1.322). Live: stop a throwaway background
+  - Check: `has 'pass its full session id'` (1 on 2.1.356; 2 on 2.1.318 and 2.1.322). Live: stop a throwaway background
     chat, then `claude --bg --resume $ID 'hi' 2>&1 | grep '^note:'` should say `woke session`.
   - Breaks: if Claude wants another form (mixed case, or the short id), every wake and go-on becomes a copy
     without its options.
@@ -1200,8 +1200,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: side.py ask, command, request, read_answer, cut_at, part_of, part_size, write_part; talpy_den.py
     ask_side, finish_side, side_history, SIDE_WAIT_S, SIDE_COPY_PREFIX, side_copy; pane.py side_question,
     side_part, --side-question.
-  - Check: `strings ~/.local/share/claude/versions/<new> | grep -c 'subtype==="side_question"'` (should print
-    1 or more) and the flags in `claude --help`; ask a throwaway `claude -p --model haiku` chat a side question
+  - Check: `has side_question` (9 on 2.1.356; the native binary holds the name, not the code) and the flags in
+    `claude --help`; ask a throwaway `claude -p --model haiku` chat a side question
     (pane.py --side-question) and look that no new transcript appears in its project folder.
   - Breaks: no answer ("side_question is not supported in this context", "Claude ended without answering"), a
     copy saved as a chat of its own (a new transcript), or hooks running for it (a short-lived extra row); a
@@ -1365,9 +1365,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: pane.py conversation_items; replies.py TurnEnd.assistant, REPLY_WORDS; turns.py
     TurnSoFar.assistant; talpy_den.py stopped_by, last_turn, kept_step, model_label, transcript_model,
     last_model, agent_end, finished_reply; week.py take_reply.
-  - Check: `has isApiErrorMessage`.
-    `LC_ALL=C grep -a -o '.\{40\}No response requested\..\{40\}' "$B" | head -1` should show it next to
-    `<synthetic>`.
+  - Check: `has isApiErrorMessage 'No response requested.' '<synthetic>'` (the native binary doesn't keep the
+    last two side by side).
   - Breaks: errors show as Claude's reply, the model tag reads `<synthetic>`, the context meter drops to 0, a
     turn never ends, and Keep going gives up on a turn that broke off.
   - Test: ConversationTests.test_items, SuggestedRepliesTests.test_how_the_turn_ended,
@@ -1704,7 +1703,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   256 KB and never further.
   - Used in: talpy_den.py open_tools, pending_tool, pending_permission, chat_tool_use; pane.py main (--keys
     --expect).
-  - Check: `has canExecuteTool` (2 on 2.1.318 and 2.1.322; 0 means re-read the queue code). In a throwaway
+  - Check: `has canExecuteTool` (1 on 2.1.356, 2 on 2.1.318 and 2.1.322; 0 means it's gone). In a throwaway
     chat in default mode, ask for two file writes in one reply and see which prompt shows first. While a tmux
     dialog shows, run:
 
@@ -1855,6 +1854,22 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     test_a_shared_chat_an_account_still_has_keeps_its_store (test_cleanup.py),
     SharingTests.test_the_hosts_accounts_can_share (test_remote.py). These check the file layout only, never
     Claude writing.
+- [ ] **Claude's question before a chat goes on on another account.** Claude notes whose a chat is in its
+  transcript (`session-owner`) and asks before it goes on on another account or organization than it started
+  on: in the terminal since 2.1.339, in VS Code and in background sessions since 2.1.347, each rolling out.
+  `claude -p` stops instead (2.1.341), unless it's given `--allow-account-switch`, or `--fork-session` for a
+  copy. `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` turns the question off. A chat Talpy Den moved or shared can meet
+  it when it goes on on the other account; Talpy Den neither answers it nor sets the variable.
+  - Used in: jump.py continue_on, continue_command; sharing.py continue_command; talpy_den.py go_on_with,
+    start_background, reply_to_background; side.py command.
+  - Check: `has 'belongs to another account' 'Continue this session as' session-owner
+    CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`. Move a throwaway chat to another account
+    (`python3 -I $TD/jump.py --continue <id> --profile <other>`): the terminal may ask. Move another one, go on
+    with it in the background with a message, and look at `jq -c '{status,waitingFor}' $C/sessions/*.json`, at
+    `claude logs <short>` and at whether the message is in the transcript.
+  - Breaks: a go-on or a message to a moved background chat waits at a question nobody sees, while Talpy Den
+    says it went on.
+  - Test: no test.
 
 ## Hooks
 
@@ -2084,8 +2099,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Used in: commands.py BUILTIN_COMMANDS ("picker"); chatpick.py; pane.py --set-options;
     core/src/shared/pane.ts commandRun, commandHint; ChatPane.qml commandRun, send.
   - Check (a read, never in a chat):
-    `has 'and saved as your default for new sessions' '(saved as your default for new sessions)'` (2 and 2 on
-    2.1.322; 4 for the first on 2.1.318). 2.1.322 also has a "(this session only)" wording next to them: if
+    `has 'and saved as your default for new sessions' '(saved as your default for new sessions)'` (1 and 1 on
+    2.1.356, 2 and 2 on 2.1.322). There is also a "(this session only)" wording (2 on 2.1.356): if
     either count changed, read the code before trusting that a pick stays in the chat:
     `LC_ALL=C grep -a -o '.\{80\}saved as your default.\{120\}' "$B" | sort -u | head`, and the release notes.
     Talpy Chat's `/` list should still show /model and /effort as "this chat" pickers, and /config tagged
@@ -2096,7 +2111,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: CommandKindsTests.test_each_builtin_commands_kind (test_pane.py); vscode/test/pane.test.ts "a
     command runs as its kind says on the chat's route …".
 - [ ] **Context windows and when Claude compacts (2.1.318).** Read from Claude's code into CONTEXT_WINDOWS:
-  Opus 4.7 and later, Sonnet 5.x, Haiku 5.5 and Fable 5.x have 1M; the 4.x models have 200k, or 1M with `[1m]`
+  Opus 4.7 and later (5.6 too), Sonnet 5.x (5.6 too), Haiku 5.5 and Fable 5.x have 1M; the 4.x models have 200k, or 1M with `[1m]`
   or once a chat is past 200k. Claude compacts at the window minus min(max output, 20k) minus 13k
   (COMPACT_ROOM, 33k), and "near" starts 20k before that (COMPACT_CLOSE). Model ids are parsed as
   family-version-minor (date, provider prefix, `@` and `[1m]` stripped). Context used is input + cache
@@ -2164,8 +2179,10 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     core/test/statusline.test.ts "set up and remove on a machine with three kinds of profiles".
 - [ ] **Profile layout and what accounts share.** An account is a config folder `~/.claude-NAME`, recognised
   by `sessions/`, `projects/` or `.claude.json`. Sharing links `settings.json`, `CLAUDE.md` and
-  `keybindings.json`, and each entry of `skills`, `agents`, `commands` and `output-styles`, and Claude follows
-  those links. Each account keeps its own login and MCP servers (in `.claude.json`) and `plugins/`.
+  `keybindings.json`, and each entry of `skills`, `agents`, `commands`, `output-styles` and `rules`, and Claude
+  follows those links. Since 2.1.347 Claude reads `CLAUDE.md` and `rules` only from the account's own folder,
+  no longer from `~/.claude` too. Each account keeps its own login and MCP servers (in `.claude.json`) and
+  `plugins/`.
   `skills/synced` (claude.ai's synced skills) and `.trash` are Claude's own and never shared.
   - Used in: accounts.py SHARED_FILES, SHARED_FOLDERS, NOT_SHARED, share_into, add_account; talpy_den.py
     is_profile_dir, discover_profiles; the texts in core/src/accounts.ts, gnome/extension/prefs.js,
@@ -2452,7 +2469,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
     ```
 
     An array of `{name,value}` objects with scope machine or machine-overridable. Live: set
-    `CLAUDE_CONFIG_DIR=~/.claude-NAME`, reload, open a panel chat, and
+    `CLAUDE_CONFIG_DIR` to the account's full path (a `~` isn't expanded there), reload, open a panel chat, and
     `jq -r 'select(.entrypoint=="claude-vscode").pid' ~/.claude-NAME/sessions/*.json` should list it. In a
     Remote-SSH window, change it without a reload, open a new tab, and check the host's sessions folder.
   - Breaks: Default Claude Account… switches nothing or reloads for nothing. The status bar shows another
@@ -2529,7 +2546,7 @@ main="$ext/$(jq -r .main "$ext/package.json")"
   `… by user for tool use]`).
   - Used in: pane.py INTERRUPTED; replies.py INTERRUPTED; talpy_den.py human_prompt, interrupted_note,
     last_turn, agent_end, kept_step; week.py take_user.
-  - Check: `has '[Request interrupted by user'` (10 on 2.1.318). Press Esc mid-reply in a throwaway chat, then
+  - Check: `has '[Request interrupted by user'` (3 on 2.1.356, 10 on 2.1.318). Press Esc mid-reply in a throwaway chat, then
     `tail -2 "$T" | jq -c '{type,c:.message.content}'`.
   - Breaks: an interruption shows as your prompt. Keep going reads your Esc as a turn that broke off and goes
     on by itself, and chips, subagents' "stopped" state and Recap's turn ends go wrong.
@@ -2737,7 +2754,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Used in: pane.py start_chat (scoped only here), send; talpy_den.py start_background, daemon_ask, peer_uid,
     interrupt_background; remote.py run_on, exec_line.
   - Check: start a throwaway background chat on a host from Talpy Chat, close every ssh connection to it
-    (`ssh -O exit HOST`), wait a minute, then `ssh HOST 'claude agents --all'` (or the host's row): the chat
+    (`ssh -O exit HOST`), wait a minute, then `ssh HOST 'claude agents --json --all'` (or the host's row): the chat
     should still be there. In a container, the same after the exec ends; `loginctl show-user $USER -p Linger`
     on the host if it died.
   - Breaks: host and container background chats die when the connection drops or the exec ends; reply and Stop
@@ -2818,7 +2835,7 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Used in: talpy_den.py task_progress, task_number, TASKS_LISTED, finish_row; the front ends' task strip.
   - Check: tell a throwaway chat 'Make a 3-step task list with your task tools and start the first step, then
     stop.' Then `ls -A $C/tasks/<id>/` and `jq -c '{id,subject,status,activeForm}' $C/tasks/<id>/*.json`. Also
-    `has activeForm` (28 on 2.1.318).
+    `has activeForm` (7 on 2.1.356, 28 on 2.1.318).
   - Breaks: the task strip disappears for every chat, or shows deleted tasks. If the folder is named by a
     task-list or team id, no chat finds its list.
   - Test: TaskProgressTests.test_progress_and_current_task, test_no_tasks (test_talpy_den.py);
@@ -2963,4 +2980,4 @@ item above holds there too. Run the quick reads against that Claude (`ssh HOST`,
   - Test: core/test/dashboardPages.core.test.ts "a page's Settings, usage page and usage bars buttons go to the
     host and the window, and only a tip's command is copied" (the address only).
 
-Last checked: Claude Code 2.1.346 (its strings, --help and files; the throwaway-chat checks last ran on 2.1.322)
+Last checked: Claude Code 2.1.356 (its strings and --help; its files last on 2.1.346, the throwaway-chat checks last on 2.1.322)

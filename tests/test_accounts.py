@@ -188,6 +188,7 @@ class AddTests(Home):
         w = self.home / ".claude-work"
         os.symlink(shared / "settings.json", w / "settings.json")
         write(w / "skills/own/SKILL.md", "work's skill")
+        write(w / "rules/style.md", "work's rule")
         os.symlink(shared, w / "commands")  # a folder shared whole
         ok, message, _ = self.add("side", share_from=".claude-work")
         self.assertTrue(ok, message)
@@ -195,7 +196,8 @@ class AddTests(Home):
         self.assertEqual(os.readlink(side / "settings.json"), str(shared / "settings.json"))
         self.assertEqual(os.readlink(side / "skills/own"), str(w / "skills/own"))
         self.assertEqual(os.readlink(side / "commands"), str(shared))
-        self.assertIn("sharing settings.json, skills (1), commands with work", message)
+        self.assertEqual(os.readlink(side / "rules/style.md"), str(w / "rules/style.md"))
+        self.assertIn("sharing settings.json, skills (1), commands, rules (1) with work", message)
 
     def test_own_skills_one_by_one_without_claude_ais(self):
         ok, message, _ = self.add("side", share_from=".claude")

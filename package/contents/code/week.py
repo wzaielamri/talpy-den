@@ -173,26 +173,28 @@ LIMIT_EPISODE_MS = 60 * 60_000  # a hit whose reset isn't known holds the plan o
 # API list prices (https://platform.claude.com/docs/en/about-claude/pricing),
 # in $ per million tokens: input, 5-minute cache write, 1-hour cache write,
 # cache read, output. Claude Code prices its own /usage cost the same way.
-PRICES_AS_OF = "2026-11-18"
+PRICES_AS_OF = "2026-12-22"
 PRICES = {
     "fable-5-2": (8, 10, 16, 0.2, 40), "mythos-5-2": (8, 10, 16, 0.2, 40),
     "fable-5-1": (10, 12.5, 20, 0.25, 50), "mythos-5-1": (10, 12.5, 20, 0.25, 50),
     "fable-5": (10, 12.5, 20, 1, 50), "mythos-5": (10, 12.5, 20, 1, 50),
-    "opus-5-5": (4, 5, 8, 0.2, 20), "opus-5": (5, 6.25, 10, 0.5, 25), "opus-4-8": (5, 6.25, 10, 0.5, 25),
+    "opus-5-6": (4, 5, 8, 0.2, 20), "opus-5-5": (4, 5, 8, 0.2, 20),
+    "opus-5": (5, 6.25, 10, 0.5, 25), "opus-4-8": (5, 6.25, 10, 0.5, 25),
     "opus-4-7": (5, 6.25, 10, 0.5, 25), "opus-4-6": (5, 6.25, 10, 0.5, 25), "opus-4-5": (5, 6.25, 10, 0.5, 25),
     "opus-4-1": (15, 18.75, 30, 1.5, 75), "opus-4": (15, 18.75, 30, 1.5, 75),
-    "sonnet-5-5": (2, 2.5, 4, 0.1, 10), "sonnet-5": (2, 2.5, 4, 0.2, 10), "sonnet-4-6": (3, 3.75, 6, 0.3, 15),
+    "sonnet-5-6": (2, 2.5, 4, 0.1, 10), "sonnet-5-5": (2, 2.5, 4, 0.1, 10),
+    "sonnet-5": (2, 2.5, 4, 0.2, 10), "sonnet-4-6": (3, 3.75, 6, 0.3, 15),
     "sonnet-4-5": (3, 3.75, 6, 0.3, 15), "sonnet-4": (3, 3.75, 6, 0.3, 15), "3-7-sonnet": (3, 3.75, 6, 0.3, 15),
     "haiku-5-5": (0.1, 0.125, 0.2, 0.01, 0.5), "haiku-4-5": (1, 1.25, 2, 0.1, 5), "3-5-haiku": (0.8, 1, 1.6, 0.08, 4),
 }
 LONG_PROMPT = 100_000  # a prompt over this many tokens costs more on these models:
 LONG_PRICES = {"haiku-5-5": (0.5, 0.625, 1, 0.05, 2.5)}
-FAST_PRICES = {"fable-5-2": (16, 80), "mythos-5-2": (16, 80), "opus-5-5": (8, 40), "opus-5": (10, 50),
-               "opus-4-8": (10, 50)}  # fast mode: input, output
+FAST_PRICES = {"fable-5-2": (16, 80), "mythos-5-2": (16, 80), "opus-5-6": (8, 40), "opus-5-5": (8, 40),
+               "opus-5": (10, 50), "opus-4-8": (10, 50)}  # fast mode: input, output
 US_ONLY = 1.1  # inference_geo "us"
 WEB_SEARCH = 0.01  # $ per web search
 # A model the list doesn't know yet: priced as the newest of its family (marked as a guess)
-FAMILY_NOW = (("fable", "fable-5-2"), ("mythos", "mythos-5-2"), ("opus", "opus-5-5"), ("sonnet", "sonnet-5-5"),
+FAMILY_NOW = (("fable", "fable-5-2"), ("mythos", "mythos-5-2"), ("opus", "opus-5-6"), ("sonnet", "sonnet-5-6"),
               ("haiku", "haiku-5-5"))
 
 # An hour's usage of a chat ("w"): its weight (how much it counts toward the

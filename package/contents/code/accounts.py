@@ -89,7 +89,7 @@ NO_CLAUDE = ("Can't find the claude command: it isn't on PATH, in ~/.local/bin o
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,31}\Z")  # (what other profile tools allow too)
 SHARED_FILES = ("settings.json", "CLAUDE.md", "keybindings.json")
-SHARED_FOLDERS = ("skills", "agents", "commands", "output-styles")
+SHARED_FOLDERS = ("skills", "agents", "commands", "output-styles", "rules")
 # skills/synced: the skills claude.ai syncs for that account; .trash: Claude's
 NOT_SHARED = ("synced", ".trash")
 COMMAND_MARK = "Made by Talpy Den"

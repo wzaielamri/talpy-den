@@ -177,7 +177,9 @@ class PriceTests(unittest.TestCase):
     def test_a_model_the_list_doesnt_know(self):
         self.assertEqual(week.price_model("claude-sonnet-4-5-20250929"), ("sonnet-4-5", False))
         self.assertEqual(week.price_model("claude-opus-5-5[1m]"), ("opus-5-5", False))
-        self.assertEqual(week.price_model("claude-opus-9-9"), ("opus-5-5", True))  # the newest of its family
+        self.assertEqual(week.price_model("claude-opus-5-6"), ("opus-5-6", False))
+        self.assertEqual(week.price_model("claude-sonnet-5-6"), ("sonnet-5-6", False))
+        self.assertEqual(week.price_model("claude-opus-9-9"), ("opus-5-6", True))  # the newest of its family
         self.assertEqual(week.price_model("claude-fable-5-2"), ("fable-5-2", False))
         self.assertEqual(week.price_model("gpt-9"), (None, True))
         self.assertEqual(week.request_cost("gpt-9", [1, 1, 1, 1, 1, 1, 1]), 0)
@@ -192,7 +194,7 @@ class GuessedPriceTests(Home):
         r = self.recap()
         models = {m["model"]: m for m in r["models"]}
         self.assertEqual((models["Opus 5.5"]["guessed"], models["Opus 9.9"]["guessed"], models["Opus 9.9"]["pricedAs"]),
-                         (False, True, "Opus 5.5"))
+                         (False, True, "Opus 5.6"))
         self.assertEqual((r["prices"]["guessed"], r["prices"]["guessedCost"], r["sum"]["cost"]), (["Opus 9.9"], 20, 40))
 
     def test_weights_as_claude_codes_usage(self):

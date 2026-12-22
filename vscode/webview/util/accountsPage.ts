@@ -100,7 +100,7 @@ export function sharePicked(picked: string | null, accounts: readonly AccountInf
 }
 export function shareNote(shareFrom: string): string {
   return shareFrom
-    ? "Links settings.json (your status line, so the plan usage bars work), CLAUDE.md, keybindings and your own skills, agents and commands to that " +
+    ? "Links settings.json (your status line, so the plan usage bars work), CLAUDE.md, keybindings and your own skills, agents, commands and rules to that " +
       "account's: a change on one is a change on both. The login, MCP servers, plugins and the skills claude.ai syncs stay per account."
     : "A fresh folder: Claude starts with its defaults. Plan usage shows once Claude fetched it (/usage), or after you give the account a status " +
       "line and run install.sh again.";
