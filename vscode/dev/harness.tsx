@@ -13,6 +13,7 @@ import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
 import { CHOSEN_FOLDER, newChatForm } from "./newChatForm";
+import { tellStory } from "./story";
 import { runNote } from "../../core/src/shared/newChat";
 
 // (GitHub Copilot's plan usage, as agentlimits.py reads it)
@@ -289,7 +290,11 @@ function recapOf(back: number, accounts: string[], span: "day" | "week" | "month
   return params.get("agent") === "1" && (others || !accounts.length) ? withOthers(recap, others > 0 && !claudes) : recap;
 }
 
-setTimeout(() => {
+// ?story=1: four coding agents' chats that go on as they're told and answered (story.ts), nothing by itself
+const story = params.get("story") === "1";
+if (story) setTimeout(() => tellStory(send), 0);
+
+if (!story) setTimeout(() => {
   sendState();
   send({ type: "visible", visible: true });
   // ?week=1: the Week tab, its days there from the start (a screenshot doesn't wait)
@@ -331,13 +336,13 @@ setTimeout(() => {
 }, 0);
 
 // (?still=1: the demo stays as it starts, its chats' states never moving on)
-if (params.get("still") !== "1")
+if (params.get("still") !== "1" && !story)
   setInterval(() => {
     phase += 1;
     sendState();
   }, 4000);
 
-setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
+if (!story) setTimeout(() => send({ type: "petEvent", kind: "done", text: "Fix the date parser is done!", key: "demo-1" }), 2000);
 
 // ?dialog=newchat: the app's New chat dialog over the dashboard (its form: dev/newChatForm.ts, which says what &folders=0,
 // &host=1, &accounts=1, &plan=1 and &limit=1 change; &menu=folder|account|model|effort|mode|later: that menu open). Its

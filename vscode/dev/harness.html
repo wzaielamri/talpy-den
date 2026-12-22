@@ -12,7 +12,8 @@
   headings)  ?dialog=newchat (the app's New chat dialog;
   &folders=0 no folder known, &host=1 on a host's account, &accounts=1 one account, &plan=1 a plan, &limit=1 at a usage limit,
   &menu=folder|account|model|effort|mode|later that menu open)  ?still=1 (the demo stays as it starts: its chats' states
-  don't move on every 4 s). Errors show in a red box.
+  don't move on every 4 s)  ?story=1 (four coding agents' chats that go on only as they're told and answered: story.ts)
+  ?shell=app (the page as the app's window has it, not VS Code's view). Errors show in a red box.
 -->
 <html lang="en">
   <head>
@@ -106,7 +107,7 @@
             },
           };
         };
-        window.TALPY_DEN = { editorTab: params.get("tab") === "1" };
+        window.TALPY_DEN = { editorTab: params.get("tab") === "1", ...(params.get("shell") === "app" ? { shell: "app" } : {}) };
       })();
     </script>
   </head>
