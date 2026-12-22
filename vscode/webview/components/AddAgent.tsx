@@ -322,7 +322,7 @@ function ClaudeAccount({ machine, onTerminal, ...p }: AddProps & { machine: Comp
           <Cancel label="Done" onClick={p.onClose} />
           <button type="button" class="btn" data-first="" onClick={() => {
             p.onClose();
-            p.post({ type: "agentsPage", act: "newChat", host: p.host, key: "claude-code" });
+            p.post({ type: "agentsPage", act: "newChat", host: p.host, key: "claude-code", account: account.key });
           }}>New Chat</button>
         </>
       ) : (

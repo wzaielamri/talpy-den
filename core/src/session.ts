@@ -225,7 +225,7 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
       agents: () => options.agents?.(), agentsIfMade: () => options.agentsIfMade?.(),
       signIn: (agent, methodId, h) => actions.agentSignIn(agent, methodId, h),
       installAgent: (id, name, h) => actions.agentInstall(id, name, h),
-      newChat: (agent, h) => actions.newChatWith(agent, h),
+      newChat: (agent, h, account) => actions.newChatWith(agent, h, account),
       log: (m) => (options.journal ? options.journal(m) : host.log.info(m)),
     }));
   };

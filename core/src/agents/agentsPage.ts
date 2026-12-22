@@ -27,7 +27,7 @@
 //   OpenCode (install.ts), asked first, one at a time on a machine, the machine searched again once it's done.
 // Every message from the page is checked first (agentsAsk, serversAsk): ids, hosts, sizes, argv; one that isn't one
 // does nothing but say so (the page's buttons, off while it waits, come on again), as an act asked while another runs
-// on that machine is answered with the one running.
+// on that machine is answered with the one running (Add and Remove, a setting's alone, go through).
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -52,7 +52,7 @@ import { vsCodeDataFolders } from "./acp/vscodeCopilot";
 import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
-import { setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
+import { moveChoices, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
 import { helperEnv } from "./claudeCode/backend";
 
 export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
@@ -70,6 +70,7 @@ const KEY_MAX = 8192; // (a key)
 const SERVER_ID = /^[0-9a-f]{64}$/;
 const SERVER_KEY = /^server-[0-9a-f]{64}$/; // (a model server's agent, by its settings' key)
 const CHOICE_MAX = 1024; // (a model's, an effort's or a mode's value)
+const ACCOUNT = /^\.claude[^/\0\r\n]{0,250}$/; // (a Claude account's folder in the home folder)
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "That request isn't valid.";
 
@@ -95,7 +96,8 @@ export interface AgentsPagePorts {
   // Install…: a terminal on the machine (host; none: this computer) with the agent's maker's install command (id: its
   // registry id), run when you press Enter there (actions.ts agentInstall); "": opened, else why not
   installAgent?(id: string, name: string, host?: string): Promise<string>;
-  newChat?(agent: AgentId, host: string): Promise<void>; // (New Chat… on that agent there: Add Agent…'s, once it's ready)
+  // New Chat… on that agent there: Add Agent…'s, once it's ready (account: the Claude account added, its folder's name)
+  newChat?(agent: AgentId, host: string, account?: string): Promise<void>;
   log?(m: string): void;
 }
 
@@ -110,6 +112,8 @@ export function agentsAsk(m: unknown): AgentsAsk | null {
   if (r.act === "load" || r.act === "refresh" || r.act === "installOpenCode") return { type: "agentsPage", act: r.act, host };
   const key = typeof r.key === "string" && (r.key === CLAUDE_CODE.id || SERVER_KEY.test(r.key) || (AGENT_KEY.test(r.key) && registryAgent(r.key))) ? r.key : null;
   const choice = (v: unknown): v is string => typeof v === "string" && v.length <= CHOICE_MAX && !/[\0\r\n]/.test(v);
+  if (r.act === "newChat" && r.account !== undefined)
+    return key === CLAUDE_CODE.id && typeof r.account === "string" && ACCOUNT.test(r.account) ? { type: "agentsPage", act: r.act, host, key, account: r.account } : null;
   if (r.act === "newChat" || r.act === "default") return key ? { type: "agentsPage", act: r.act, host, key } : null;
   const { value, model } = r;
   if (r.act === "startsWith") return key && OPTION_KINDS.includes(r.kind as OptionKind) && choice(value) ? { type: "agentsPage", act: r.act, host, key, kind: r.kind as OptionKind, value } : null;
@@ -183,6 +187,7 @@ export class AgentsPage {
   private orphans = 0;
   private keyringThere = true;
   private reading?: Promise<void>;
+  private again = false; // (your servers changed while they're read: read once more)
   private editing = false;
   private asking = false; // (the running edit's question waits for your answer)
   private editTold?: (told: ServersTold) => void; // (the page the running edit tells)
@@ -244,14 +249,18 @@ export class AgentsPage {
       return tell(answer());
     }
     if (ask.act === "installOpenCode") return this.install(ask.host, tell);
-    if (ask.act === "newChat") return this.p.newChat?.(agentOf(ask.key), machine);
+    if (ask.act === "newChat") return this.p.newChat?.(agentOf(ask.key), machine, ask.account);
     if (ask.act === "default" || ask.act === "startsWith" || ask.act === "star") {
       const said = await this.choose(ask, machine).then(() => "", (e: unknown) => (e instanceof Error ? e.message : String(e)));
       tell(answer(said));
       return SERVER_KEY.test(ask.key) ? tell(this.serversTold()) : undefined;
     }
-    if (this.acting.has(machine)) return tell(answer()); // (one act at a time on a machine: told the one running)
     const act = ask as Extract<AgentsAsk, { agent: string }>;
+    if (act.act === "add" || act.act === "remove") {
+      const said = await this.act(act, machine, () => undefined).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+      return tell(this.agentsTold(ask.host, said, act.agent));
+    }
+    if (this.acting.has(machine)) return tell(answer()); // (one act at a time on a machine: told the one running)
     this.acting.set(machine, act.agent);
     let said = "";
     try {
@@ -368,8 +377,7 @@ export class AgentsPage {
       case "add":
       case "remove":
         await setAdded(this.p.host, a.id, ask.act === "add");
-        // (New chat starts with Claude again, once the agent it started with is gone)
-        if (ask.act === "remove" && settingsOf(this.p.host).newChatAgent() === a.id) await setDefaultAgent(this.p.host, "");
+        if (ask.act === "remove") await moveChoices(this.p.host, a.id);
         return "";
       case "allow": {
         const pkg = packageLaunches(a)[0];
@@ -588,24 +596,36 @@ export class AgentsPage {
     }
     // (each machine's page names your servers, and the agent New chat starts with: one added, renamed or taken off)
     for (const o of this.on()) if (o.host === null || this.found.has(o.host)) tell(this.agentsTold(o.host));
-    const reading = this.read();
+    const reading = this.read(true);
     tell(answer(said));
     await reading;
     tell(answer(said));
   }
 
-  // Your servers (their keys looked up, their models asked for) and the local ones found, all at once (one read
-  // running is shared)
-  private read(): Promise<void> {
-    if (this.reading) return this.reading;
+  // Your servers as the setting lists them now, each as it was last asked
+  private listServers(): ModelServer[] {
+    const mine = settingsOf(this.p.host).modelServers();
+    const raw = this.p.host.settings.inspect("modelServers")?.global;
+    this.kept = Array.isArray(raw) ? Math.max(0, raw.length - mine.length) : 0;
+    const was = new Map(this.servers.map((x) => [x.id, x]));
+    this.servers = mine.map((s) => this.shown(s, was.get(s.id)?.key ?? "", was.get(s.id)?.models ?? null, was.get(s.id)?.problem ?? "", was.get(s.id)?.left));
+    return mine;
+  }
+
+  // Your servers (their keys looked up, their models asked for) and the local ones found, all at once. One read running
+  // is shared; changed: your servers were edited: they're listed at once, and read once more after it (never two at
+  // once: a locked keyring would ask twice)
+  private read(changed = false): Promise<void> {
+    if (this.reading) {
+      if (changed) {
+        this.again = true;
+        this.listServers();
+      }
+      return this.reading;
+    }
     const reading = (async () => {
       const settings = settingsOf(this.p.host);
-      const mine = settings.modelServers();
-      const raw = this.p.host.settings.inspect("modelServers")?.global;
-      this.kept = Array.isArray(raw) ? Math.max(0, raw.length - mine.length) : 0;
-      // (each as it was, while it's asked)
-      const was = new Map(this.servers.map((x) => [x.id, x]));
-      this.servers = mine.map((s) => this.shown(s, was.get(s.id)?.key ?? "", was.get(s.id)?.models ?? null, was.get(s.id)?.problem ?? "", was.get(s.id)?.left));
+      const mine = this.listServers();
       const keyring = this.p.keyring();
       const fetchJson = this.p.fetchJson();
       this.keyringThere = await keyring.available().catch(() => false);
@@ -631,11 +651,20 @@ export class AgentsPage {
       // (the keyring's list after the lookups: a locked keyring is unlocked by then, or can't be told)
       this.orphans = this.keyringThere ? (await this.orphanIds(keyring).catch(() => [])).length : 0;
       const local = await locals;
-      this.servers = servers;
+      // (listed anew meanwhile: what was asked of those listed still)
+      const got = new Map(servers.map((s) => [s.id, s]));
+      this.servers = this.servers.map((s) => ({ ...s, ...got.get(s.id), name: s.name }));
       for (const s of servers) if (s.agent && s.models?.length) this.options().noteModels(agentOf(s.agent) as AcpAgentId, s.models);
       this.local = local.map((s) => this.shown(s, "none", s.models, "", s.left));
-    })().finally(() => {
-      if (this.reading === reading) this.reading = undefined;
+    })().then(() => {
+      this.reading = undefined;
+      if (!this.again) return undefined;
+      this.again = false;
+      return this.read();
+    }, (e: unknown) => {
+      this.reading = undefined;
+      this.again = false;
+      throw e;
     });
     this.reading = reading;
     return reading;
@@ -681,8 +710,7 @@ export class AgentsPage {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
-      const key = agentKeyOf(serverAgentId(s.id));
-      if (settingsOf(this.p.host).newChatAgent() === key) await setDefaultAgent(this.p.host, "");
+      await moveChoices(this.p.host, agentKeyOf(serverAgentId(s.id)));
       // (its agent's processes hold its key: they end once nothing at work uses them)
       this.p.agentsIfMade()?.retireServer(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
@@ -721,6 +749,7 @@ export class AgentsPage {
       if (moved) await this.writeServers((items) => items.map((item) => (itemId(item) === id ? { name: was.name, url: was.url } : item))).catch(() => undefined);
       throw e;
     }
+    if (moved) await moveChoices(this.p.host, agentKeyOf(serverAgentId(was.id)), agentKeyOf(serverAgentId(id)));
     // (a key stored or cleared, or the address changed: its agent's processes, which hold the key and address they
     // started with, end once nothing at work uses them, and a new chat starts one with them as they are now)
     if (ask.key !== null || moved) this.p.agentsIfMade()?.retireServer(was.id);

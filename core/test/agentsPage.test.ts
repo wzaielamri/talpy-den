@@ -53,7 +53,7 @@ function spyKeyring(o: { available?: boolean; lookupFails?: boolean; clearFails?
 // The section's core over a FakeHost: this computer found as found says (a stand-in search; lab answers with labFound),
 // the hosts shown (lab), its own state folder, a keyring and a fetch of its own (models: each address's model list)
 function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; models?: Record<string, string[]>; acp?: Partial<AcpHost>; runners?: string[];
-                     install?: AgentsPagePorts["install"] } = {}) {
+                     install?: AgentsPagePorts["install"]; slow?: Record<string, Promise<void>> } = {}) {
   forgetFound();
   const fake = new FakeHost({ client: "app" });
   fake.answer.message = (_text, actions) => (actions.includes("Remove") ? "Remove" : undefined); // (a server's Remove…: yes)
@@ -66,6 +66,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
   const newChats: string[][] = [];
   const fetchJson: FetchJson = async (url, init) => {
     fetched.push({ url, auth: !!init.headers.Authorization });
+    await o.slow?.[url.replace(/\/models$/, "")]; // (an address that takes its time)
     const models = o.models?.[url.replace(/\/models$/, "")];
     if (!models) throw Object.assign(new Error("connect ECONNREFUSED"), { name: "TypeError" });
     return { data: models.map((id) => ({ id })) };
@@ -80,7 +81,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     agentsIfMade: () => o.acp as AcpHost | undefined,
     signIn: async (agent, methodId, host) => void signIns.push([agent, methodId, host ?? ""]),
     installAgent: async (id, name, host) => (installs.push([id, name, host ?? ""]), ""),
-    newChat: async (agent, host) => void newChats.push([agent, host]),
+    newChat: async (agent, host, account) => void newChats.push([agent, host, ...(account ? [account] : [])]),
     keyring: () => o.keyring ?? spyKeyring().keyring,
     fetchJson: () => fetchJson,
     find: async (m) => (m.kind === "here" ? o.found ?? [] : o.labFound ?? []),
@@ -211,7 +212,8 @@ test("New Chat… on an agent, and Claude Code's Install…: passed on for the m
   const { hear, installs, newChats } = pageOf();
   await hear({ type: "agentsPage", act: "newChat", host: "lab", key: "goose" });
   await hear({ type: "agentsPage", act: "newChat", host: null, key: "claude-code" });
-  assert.deepEqual(newChats, [["acp:goose", "lab"], ["claude-code", ""]]);
+  await hear({ type: "agentsPage", act: "newChat", host: "lab", key: "claude-code", account: ".claude-work" });
+  assert.deepEqual(newChats, [["acp:goose", "lab"], ["claude-code", ""], ["claude-code", "lab", ".claude-work"]]);
   await hear({ type: "agentsPage", act: "install", host: "lab", agent: "claude-code" });
   assert.deepEqual(installs, [["claude-code", "Claude Code", "lab"]]);
 });
@@ -249,8 +251,8 @@ test("an ask the core doesn't take, or one made while another runs there, is ans
   const refused = lastAgents(await hear({ type: "agentsPage", act: "command", host: null, agent: "gemini", argv: ["x".repeat(4097)] }));
   assert.deepEqual([refused.host, refused.busy, refused.said], [null, null, "That request isn't valid."]);
   const signingIn = hear({ type: "agentsPage", act: "signIn", host: null, agent: "gemini" });
-  const meanwhile = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "cline" }));
-  assert.deepEqual([meanwhile.busy, row(meanwhile, "cline").added], ["gemini", false], "told the act that runs; nothing else done");
+  const meanwhile = lastAgents(await hear({ type: "agentsPage", act: "allow", host: null, agent: "cline" }));
+  assert.deepEqual([meanwhile.busy, row(meanwhile, "cline").runner?.allowed], ["gemini", false], "told the act that runs; nothing else done");
   go();
   assert.equal(lastAgents(await signingIn).busy, null);
   const servers = lastServers(await hear({ type: "agentServers", act: "remove", id: "abc" }));
@@ -291,6 +293,8 @@ test("the page's messages are checked: an agent the registry has, a host shown, 
     { type: "agentsPage", act: "startsWith", host: null, key: "gemini", kind: "model", value: "a\nb" },
     { type: "agentsPage", act: "star", host: null, key: "gemini", model: "", on: true },
     { type: "agentsPage", act: "star", host: null, key: "gemini", model: "m" },
+    { type: "agentsPage", act: "newChat", host: null, key: "gemini", account: ".claude-work" }, // (Claude's alone)
+    { type: "agentsPage", act: "newChat", host: null, key: "claude-code", account: "../x" },
   ]) assert.equal(agentsAsk(m), null, JSON.stringify(m));
   const { hear, fake } = pageOf();
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "nowhere" }));
@@ -626,4 +630,72 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   assert.match(fake.recorded.messages.at(-1)?.options?.detail ?? "", /puts it in ~\/\.local\/share\/talpy-den\/agents\/opencode on lab\./);
   assert.deepEqual(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: null }), { type: "agentsPage", act: "installOpenCode", host: null });
   assert.equal(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: 3 }), null);
+});
+
+// Add and Remove are a setting's alone: an act that runs on the machine (a download, a sign-in) never drops one
+test("Add and Remove go through while another act runs on that machine; other acts wait their turn", async () => {
+  let go!: () => void;
+  const running = new Promise<void>((resolve) => (go = resolve));
+  const acp: Partial<AcpHost> = { checkStart: async () => (await running, { ok: true, version: "1" }), authState: () => ({ signedIn: null, label: null }), canSignOut: () => false };
+  const { hear, fake, consent } = pageOf({ runners: ["npx"], acp });
+  await hear({ type: "agentsPage", act: "load", host: null });
+  const first = hear({ type: "agentsPage", act: "allow", host: null, agent: "gemini" });
+  const t = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "goose" }));
+  assert.deepEqual([t.busy, row(t, "goose").added, fake.values.get("agents")], ["gemini", true, { goose: true }]);
+  assert.equal(row(lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "goose" })), "goose").added, false);
+  await hear({ type: "agentsPage", act: "revoke", host: null, agent: "gemini" });
+  assert.equal(consent.allowed("gemini", "0.73.0", "npx", []), true, "one act at a time: not taken");
+  go();
+  await first;
+});
+
+test("Remove, an agent's or a model server's, takes what its new chats start with and its stars along; another's stay", async () => {
+  const url = "http://127.0.0.1:8000/v1";
+  const server = `server-${serverId(url)}`;
+  const { hear, fake } = pageOf({ keyring: spyKeyring().keyring, models: { [url]: ["qwen"] } });
+  fake.values.set("agents", { gemini: true, goose: true });
+  fake.values.set("modelServers", [{ name: "Box", url }]);
+  fake.values.set("agentStartsWith", { gemini: { mode: "yolo" }, goose: { model: "g" }, [server]: { mode: "plan" } });
+  fake.values.set("starredModels", { gemini: ["x"], goose: ["g"], [server]: ["qwen"] });
+  await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" });
+  assert.deepEqual([fake.values.get("agentStartsWith"), fake.values.get("starredModels")], [{ goose: { model: "g" }, [server]: { mode: "plan" } }, { goose: ["g"], [server]: ["qwen"] }]);
+  await hear({ type: "agentServers", act: "remove", id: serverId(url) });
+  assert.deepEqual([fake.values.get("agentStartsWith"), fake.values.get("starredModels")], [{ goose: { model: "g" } }, { goose: ["g"] }]);
+});
+
+test("model servers: a new address keeps the default, what its new chats start with and its stars; a key not kept there leaves them", async () => {
+  const [a, b] = ["http://127.0.0.1:8000/v1", "http://127.0.0.1:9000/v1"];
+  const [was, now] = [a, b].map((u) => `server-${serverId(u)}`);
+  const spy = spyKeyring();
+  const { hear, fake } = pageOf({ keyring: spy.keyring, models: { [a]: ["qwen"], [b]: ["qwen"] } });
+  await hear({ type: "agentServers", act: "add", name: "Box", url: a, key: KEY });
+  fake.values.set("newChatAgent", was);
+  fake.values.set("agentStartsWith", { [was]: { mode: "plan", model: "qwen" }, goose: { model: "g" } });
+  fake.values.set("starredModels", { [was]: ["qwen"] });
+  const chosen = () => [fake.values.get("newChatAgent"), fake.values.get("agentStartsWith"), fake.values.get("starredModels")];
+  const before = chosen();
+  const store = spy.keyring.store;
+  spy.keyring.store = async () => { throw new Error("The keyring is locked."); };
+  await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null });
+  assert.deepEqual(chosen(), before, "put back at its old address");
+  spy.keyring.store = store;
+  const told = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
+  assert.deepEqual(chosen(), [now, { goose: { model: "g" }, [now]: { mode: "plan", model: "qwen" } }, { [now]: ["qwen"] }]);
+  assert.deepEqual([told.servers[0].starts, told.servers[0].starred], [{ model: "qwen", effort: "", mode: "plan" }, ["qwen"]]);
+});
+
+test("model servers: one added while a slow one is asked for its models is listed once it's saved, and asked for its own", async () => {
+  let go!: () => void;
+  const slow = new Promise<void>((resolve) => (go = resolve));
+  const { hear, fake, told } = pageOf({ models: { "http://127.0.0.1:8000/v1": ["big"], "http://127.0.0.1:9000/v1": ["qwen"] }, slow: { "http://127.0.0.1:8000/v1": slow } });
+  fake.values.set("modelServers", [{ name: "Slow", url: "http://127.0.0.1:8000/v1" }]);
+  const loading = hear({ type: "agentServers", act: "load" });
+  await new Promise((r) => setTimeout(r, 5));
+  const adding = hear({ type: "agentServers", act: "add", name: "Fast", url: "http://127.0.0.1:9000/v1", key: "" });
+  await new Promise((r) => setTimeout(r, 20));
+  const saved = lastServers(told);
+  assert.deepEqual([saved.busy, saved.checking, saved.servers.map((s) => s.name)], [false, true, ["Slow", "Fast"]]);
+  go();
+  const last = [lastServers(await loading), lastServers(await adding)];
+  for (const t of last) assert.deepEqual([t.checking, t.servers.map((s) => [s.name, s.models])], [false, [["Slow", ["big"]], ["Fast", ["qwen"]]]]);
 });
