@@ -26,8 +26,8 @@ import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
-import { agentNameOf } from "./shared/model";
-import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
+import { agentNameOf, showUnseen } from "./shared/model";
+import { oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
 import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
 
@@ -171,8 +171,9 @@ export class Notifier implements Disposable {
   private present?: NodeJS.Timeout; // (the app's: its note that it's there, kept fresh)
   private answering?: Disposable; // (the app's across the connection: written again as soon as it answers again)
   private digestTimer?: NodeJS.Timeout; // (the app's digest, waiting: APP_DIGEST_WAIT_MS)
-  // The chats whose waiting notification (host.notice's) may still be open, by key: each one's latest (settle)
-  private readonly waitingShown = new Map<string, object>();
+  // The chats whose waiting notification (host.notice's) may still be open, by key: each one's latest, and the prompt it
+  // shows (settle)
+  private readonly waitingShown = new Map<string, { ask: AskShown | null }>();
   private readonly poses = new Map<NoticePose, string | null>(); // (each pose's picture, once looked for: none, null)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
   // The coding agents' host once a window used an agent (never made here): another agent's asks are answered there
@@ -481,7 +482,7 @@ export class Notifier implements Disposable {
       }
       // a plan: approve it (accepting edits or not), or plan on with a note
       if (asks && p!.plan) {
-        const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${p!.plan.title}` : ""}`;
+        const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${showUnseen(p!.plan.title)}` : ""}`;
         void this.noticeShower(n, chat, level)(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
           const panes = this.panes;
           if (!panes) return;
@@ -508,7 +509,7 @@ export class Notifier implements Disposable {
       const items = buttons.map((title) => ({ title, ...(title === "Open" ? { open: true as const } : {}), ...(title === REPLY_ACTION ? { reply: true as const } : {}) }));
       // (what Always allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
-      const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
+      const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${showUnseen(p!.always)}` : "";
       void show(noLinks(text + always), ...items).then(async (item) => {
         const panes = this.panes;
         const choice = item?.title;
@@ -541,7 +542,7 @@ export class Notifier implements Disposable {
   private askQuestions(text: string, show: Shower, chat: ChatRef, s: Session, shown: AskShown | null): void {
     const choices = oneChoice(s.permission);
     const items: { title: string; open?: true; run: () => Promise<Answers | null | "open"> }[] = [
-      ...choices.map((o) => ({ title: o.label, run: async () => ({ [questionsOf(s.permission)[0].question]: [o.label] }) })),
+      ...choices.map((o) => ({ title: showUnseen(o.label), run: async () => ({ [questionsOf(s.permission)[0].question]: [o.label] }) })),
       choices.length
         ? { title: "Other…", run: () => this.ownWords(s, questionsOf(s.permission)[0]) }
         : { title: "Answer…", run: () => this.pickAnswers(s, questionsOf(s.permission)) },
@@ -650,7 +651,7 @@ export class Notifier implements Disposable {
       const open = actions.findIndex((a) => (typeof a === "string" ? a === "Open" : a.open === true));
       const instead = actions.findIndex((a) => typeof a !== "string" && a.reply === true);
       const replies = !!chat && !!n.session && instead >= 0;
-      const shown = {}; // (this notification, as the latest of its key)
+      const shown = { ask: shownAsk(n.session?.permission) }; // (this notification, as the latest of its key)
       if (n.kind === "waiting") this.waitingShown.set(n.key, shown);
       else this.waitingShown.delete(n.key);
       const answer = await this.host.notice!({
@@ -689,14 +690,16 @@ export class Notifier implements Disposable {
     return file;
   }
 
-  // The chats that wait now (waiting: every source's rows in the waiting state, by key as their notices are; asked
-  // only while a waiting notification of the host's notice may be open): one whose chat no longer waits is withdrawn
-  // (answered in the chat or the app, put to work, or gone), as the widget closes it. Nothing without withdraw
-  settle(waiting: () => ReadonlySet<string>): void {
+  // The chats that wait now (waiting: every source's rows in the waiting state, by key as their notices are, with what
+  // each asks; asked only while a waiting notification of the host's notice may be open): one whose chat no longer waits
+  // is withdrawn (answered in the chat or the app, put to work, or gone), as the widget closes it, and so is one whose
+  // chat asks something else by now, which this window needn't tell of. Nothing without withdraw
+  settle(waiting: () => ReadonlyMap<string, PermissionAsk | null | undefined>): void {
     if (!this.waitingShown.size || !this.host.withdraw) return;
     const now = waiting();
-    for (const key of [...this.waitingShown.keys()]) {
-      if (now.has(key)) continue;
+    for (const [key, { ask }] of [...this.waitingShown]) {
+      const asks = now.get(key);
+      if (now.has(key) && !(ask && asks && !sameAsk(ask, asks))) continue;
       this.waitingShown.delete(key);
       this.host.withdraw(key);
     }

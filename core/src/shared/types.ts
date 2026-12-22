@@ -443,6 +443,7 @@ export interface PermissionAsk {
   answer: "hook" | "keys" | "acp" | "";
   // An agent's ask (answer "acp"): its choices, by the agent's names for them; Claude's have none
   options?: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
+  frontAt?: number; // an agent's ask that came behind another of its chat's: since when its row shows it
 }
 
 // The prompt an answer is to (shared/pane.ts: shownAsk): its hook request,

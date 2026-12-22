@@ -12,7 +12,7 @@ Each agent is a program of its own: install it as its documentation says, and si
 
 Once you pick one, Talpy Den shows what's left to do on the machine shown (this computer, an SSH host or a container), one step at a time:
 
-1. **Install:** **Install…** opens a terminal on that machine with the maker's own install command (every featured agent but Kimi Code). It runs only when you press Enter there. For the others, **Install Page** opens the agent's page in your browser. **Run with npx** (or uvx) starts the agent without installing it, where that machine has npx or uvx. **Check Again** looks again; the app also does that when its window gets the focus back.
+1. **Install:** **Install…** opens a terminal on that machine with the maker's own install command (every featured agent but Kimi Code). It runs only when you press Enter there, then says where the agent is, or on this computer that it went to a folder Talpy Den doesn't look in (one only `~/.profile` puts on the PATH) and what to do. For the others, **Install Page** opens the agent's page in your browser. **Run with npx** (or uvx) starts the agent without installing it, where that machine has npx or uvx. **Check Again** looks again; the app also does that when its window gets the focus back.
 2. **Sign in:** **Sign In…** shows the agent's own ways to sign in. If you're signed in to it already, pick **Continue**. An agent that says it's signed in skips this step.
 3. **Ready:** New chat lists the agent on that machine from now on.
 

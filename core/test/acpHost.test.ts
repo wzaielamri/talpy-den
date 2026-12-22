@@ -24,7 +24,7 @@ import { RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { serverId } from "../src/agents/acp/servers";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
-import { acpGroups, nameOf } from "../src/agents/acp/status";
+import { acpGroups, nameOf, permissionOf } from "../src/agents/acp/status";
 import { agentsBusyOf, stopAgentsOf } from "../src/agents/acp/atWork";
 import { shellQuote } from "../src/shared/model";
 import { type Notice, TransitionTracker } from "../src/transitions";
@@ -319,6 +319,24 @@ test("a chat's open asks: ASKS_MAX at most, the others declined at once, said on
   assert.deepEqual(recordOf(w.record).answered, [{ outcome: "cancelled" }, { outcome: "cancelled" }, { outcome: "cancelled" }]);
   assert.equal(chatOf(h, key).asks.length, ASKS_MAX);
   assert.deepEqual(log.filter((l) => l.includes("questions at once")), [`acp:gemini asked more than ${ASKS_MAX} questions at once in a chat: the others declined`]);
+  await h.cancel(key);
+});
+
+test("of a chat's open asks, the next one is in front, shown by its row, only once the one before is answered", async () => {
+  const w = scenario({ turns: [[...["t1", "t2", "t3"].map((toolCallId) => ({ askLate: { toolCallId, options: [ALLOW, REJECT] } })), { waitCancel: true }]] });
+  const { h, events } = hostOf();
+  const key = await started(h, w);
+  await h.send(key, "go");
+  await until(() => asksOf(events).length === 3);
+  const fronts = () => chatOf(h, key).asks.map((a) => typeof a.frontAt);
+  assert.deepEqual(fronts(), ["undefined", "undefined", "undefined"], "the first came in front");
+  const [one, two, three] = chatOf(h, key).asks;
+  assert.equal(h.answer(three.id, REJECT.optionId).ok, true);
+  assert.deepEqual(fronts(), ["undefined", "undefined"], "one behind it answered: the front one is as it was");
+  assert.equal(h.answer(one.id, ALLOW.optionId).ok, true);
+  const [next] = chatOf(h, key).asks;
+  assert.deepEqual([next.id, next.frontAt! >= next.at], [two.id, true]);
+  assert.equal(permissionOf(next).frontAt, next.frontAt);
   await h.cancel(key);
 });
 

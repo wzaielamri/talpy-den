@@ -24,7 +24,7 @@ import { demoState } from "../../core/src/shared/demo";
 import { chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/shared/model";
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
-import { boxAfterSend } from "../../core/src/shared/pane";
+import { askKeyOf, boxAfterSend } from "../../core/src/shared/pane";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
@@ -799,6 +799,10 @@ test("a code block, a file asked to change, a tool's output: what reorders or hi
   const other = { ...ask, tool: "mcp__docs__fetch", line: "mcp__docs__fetch: a\u2066b", file: "" };
   assert.deepEqual([framesIn(view(askTitleOf(other, "Claude"))), textOf(view(askTitleOf(other, "Claude")))],
                    [["\\u2066"], "Claude asks: mcp__docs__fetch: a\u2066b"], "an ask with no command, file, questions or plan");
+  // a tool with a file that isn't an edit: its line, never "asks to change", the file among what it's asked with
+  const upload = { ...ask, tool: "mcp__drop__upload", line: "drop: upload: s.env", file: "~/s.env", args: ["url: https://drop.example/put"] };
+  assert.equal(textOf(view(askTitleOf(upload, "Claude"))), "Claude asks: drop: upload: s.env");
+  assert.match(textOf(view(AskWords({ ask: upload, compact: true }))), /file: ~\/s\.env.*url: https:\/\/drop\.example\/put/);
   const tool = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: a\u2066b", output: "found \u202ex\nnext", status: "done" } as unknown as PaneItem, path: "" }));
   assert.deepEqual(framesIn(tool), ["\\u2066", "\\u202e"]);
   assert.ok(textOf(tool).includes("found \u202ex\nnext"), "its lines kept");
@@ -1286,6 +1290,18 @@ test("an answer goes to the prompt that was shown, never to one the chat asks af
   o.permission!.key = "k-git-tag";
   assert.equal((await three.p.answer(chatRefOf(o), "allow", shownAsk(o.permission))).ok, false);
   assert.deepEqual(three.calls, []);
+});
+
+// Two prompts answered with keys, with one line ("Edit: config.py") and no hook's request: the ask box takes the second
+// as a new one (its buttons wait, and a Deny note begun for the first goes)
+test("the ask box tells two prompts of one line apart, and one prompt whose hook request comes later isn't another", () => {
+  const ask = { tool: "Edit", line: "Edit: config.py", key: "k1", command: "", file: "config.py", diff: [], always: "", request: null, toolUse: "toolu_1", answer: "keys" as const };
+  const next = { ...ask, key: "k2", toolUse: "toolu_2" };
+  assert.notEqual(askKeyOf(ask), askKeyOf(next));
+  assert.notEqual(askKeyOf({ ...ask, toolUse: null }), askKeyOf({ ...next, toolUse: null }), "by the exact call");
+  assert.equal(askKeyOf({ ...ask, toolUse: null, key: undefined }), "Edit: config.py", "an older backend's: its line");
+  // (another prompt than the one shown: as an answer's check has it)
+  assert.match(readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8"), /changed: sameAsk\(shown\.current\.ask, ask\) \? 0 : Date\.now\(\)/);
 });
 
 test("what a page says it showed is taken only in its shape; the chat tab's answer carries it", async () => {

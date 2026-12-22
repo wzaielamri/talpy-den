@@ -63,7 +63,8 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // Chat finds on this computer
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; replies?: FindAnswer; visible?: boolean;
                        client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean; pickedShown?: boolean;
-                       answering?: string[]; which?: Record<string, Record<string, string> | null>; hold?: Promise<unknown>; agentChats?: FoundChat[] } = {}) => {
+                       answering?: string[]; which?: Record<string, Record<string, string> | null>; hold?: Promise<unknown>; agentChats?: FoundChat[];
+                       agentChatsOn?: Record<string, FoundChat[]>; agentHidden?: Record<string, number>; hosts?: object[] } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -82,7 +83,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     findReplies: async () => opts.replies ?? { ok: true, more: false, message: "", results: [], projects: [], plans: [], memories: [] },
   } as unknown as Backend;
   const editor = new FakeEditor(); // (no Claude Code panel)
-  const hosts = [
+  const hosts = opts.hosts ?? [
     ...(opts.currentHost ? [{ name: opts.currentHost, current: true, ok: true, result: { groups: [work(opts.currentHost)], cli: { installed: true } } }] : []),
     ...(opts.hostGroups ? [{ name: "lab", current: false, ok: true, result: { groups: opts.hostGroups, cli: { installed: true } } }] : []),
   ];
@@ -102,8 +103,8 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => opts.answering ?? [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined), shownHosts: shownNow,
-    findAgentChats: (machine: string) => (machine ? [] : opts.agentChats ?? []),
-    state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: opts.cli ?? true }, canShare: opts.canShare }, hosts }),
+    findAgentChats: (machine: string) => (machine ? opts.agentChatsOn?.[machine] ?? [] : opts.agentChats ?? []),
+    state: () => ({ status: { ...(opts.agentHidden ? { agentHidden: opts.agentHidden } : {}), groups: opts.groups ?? [work()], cli: { installed: opts.cli ?? true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
   actions.agentEnv = NO_AGENTS;
@@ -357,6 +358,45 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   await finding;
   assert.equal(qp.disposed, true);
   assert.deepEqual(fake.recorded.messages, []);
+});
+
+// A host that didn't answer its last check isn't asked, but the agents' chats Talpy Den knows there are found, as the
+// dashboard lists them
+test("Find a Chat finds agents' chats on a host that isn't answering", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chat = { key: "acp|lab|acp:gemini|g1", sessionId: "g1", name: "Parser in Go", cwd: "/w/app", cwdShort: "~/app", lastActive: Date.now(), profile: "Gemini CLI", profileDir: "acp:gemini",
+                 groupId: "acp:gemini@lab", account: "Gemini CLI", shared: false, match: "" } as FoundChat;
+  const { fake, actions } = setup({ found: { ok: true, more: false, message: "", plans: [], memories: [], projects: [], results: [] },
+                                    shown: ["lab", "box"], answering: [], agentChatsOn: { lab: [chat] } });
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  qp.type("parser");
+  t.mock.timers.tick(300);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  assert.ok(qp.items.some((i) => i.label.includes("Parser in Go")), qp.items.map((i) => i.label).join());
+  assert.ok(!qp.items.some((i) => /box/.test(`${i.label} ${i.description ?? ""}`)), "nothing said of a host with none");
+  assert.equal(qp.busy, false);
+  qp.hide();
+  await finding;
+});
+
+// A host's Show Hidden Chats Again shows its agents' chats again too (this computer keeps those); this computer's
+// leaves the hosts' hidden
+test("Show Hidden Chats Again: each machine's own, its agents' chats too", async () => {
+  const agentHidden = { "acp:gemini|g1@lab": 1, "acp:gemini|g2": 1 };
+  const { actions, helpers } = setup({ agentHidden, shown: ["lab"], hosts: [{ name: "lab", ok: true, result: { groups: [], dismissed: 2 } }] });
+  await actions.showHidden("chats", "lab");
+  await actions.showHidden("chats", null);
+  assert.deepEqual(helpers.filter(([, a]) => a[0] === "--undismiss-all"),
+    [["jump.py", ["--undismiss-all", "--on", "lab"]], ["remote.py", ["--undismiss-all", "lab"]], ["jump.py", ["--undismiss-all", "--here"]]]);
+  // (one whose check failed isn't asked: only what's kept here)
+  const off = setup({ agentHidden, shown: ["lab"], hosts: [{ name: "lab", ok: false, result: { groups: [], dismissed: 1 } }] });
+  await off.actions.showHidden("chats", "lab");
+  assert.deepEqual(off.helpers, [["jump.py", ["--undismiss-all", "--on", "lab"]]]);
+  // (one of a container on it is the container's)
+  const inside = setup({ agentHidden: { "acp:gemini|g3@docker:web@lab": 1 }, shown: ["lab"], hosts: [{ name: "lab", ok: true, result: { groups: [], dismissed: 1 } }] });
+  await inside.actions.showHidden("chats", "lab");
+  assert.deepEqual(inside.helpers, [["remote.py", ["--undismiss-all", "lab"]]]);
 });
 
 // The other agents' chats beside Claude's, by when each was last used; a Claude chat run as an agent once, as Claude's

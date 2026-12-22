@@ -43,7 +43,7 @@ export interface AgentRowsPorts {
 export class AgentRows {
   private records?: ChatRecords; // (the chats Talpy Den started: read once the file is there)
   private rows = new Map<string, string>(); // chat key -> its state and asks as last made (rowWord): a change of them, at once
-  private hidden = 0; // (the agents' rows you hid, as last made: counted with this computer's hidden chats)
+  private hidden = new Map<string, number>(); // machine -> the agents' rows there you hid, as last made: counted with its hidden chats
   private changed = new Map<string, Map<string, Set<string>>>(); // machine -> the files each chat whose agent runs there changed (by key; none: left out)
   private theirs = new Map<string, Map<string, Overlap[]>>(); // machine -> Claude's rows there (by key) that changed the same files as an agent's chat
   private running = new Set<string>(); // the chats whose agent's process runs, as last made (by key)
@@ -87,12 +87,13 @@ export class AgentRows {
     const enabled = addedAgents(settings.agents());
     const recentMax = 2 * settings.recentChats(); // (a page more, as Claude's: the status's --recent)
     const status = this.p.status();
-    let hidden = 0;
+    const hidden = new Map<string, number>();
     for (const m of machines) {
       const groups = this.groupsOn(m, chats, records.all(), now, { enabled: m ? [] : enabled, recentMax });
       if (servers) nameServerGroups(groups, servers);
       // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
-      hidden += agentMarksOn(groups, m, status);
+      const gone = agentMarksOn(groups, m, status);
+      if (gone) hidden.set(m, gone);
       if (groups.length) out.set(m, groups);
     }
     this.hidden = hidden;
@@ -186,11 +187,11 @@ export class AgentRows {
   // otherwise (python3 missing there, say) says nothing of the agents
   withAcp(st: { status: Status | null; hosts: HostState[] }, made: ReadonlyMap<string, Group[]>): { status: Status | null; hosts: HostState[] } {
     const here = made.get("");
-    // (the agents' rows you hid count with this computer's hidden chats: Show Hidden Chats Again shows them, kept here)
-    const dismissed = (st.status?.dismissed ?? 0) + this.hidden;
+    // (the agents' rows you hid count with their machine's hidden chats: its Show Hidden Chats Again shows them)
+    const withHidden = (m: string, s: Status): Status => (this.hidden.has(m) ? { ...s, dismissed: (s.dismissed ?? 0) + this.hidden.get(m)! } : s);
     return {
-      status: st.status && here ? { ...st.status, groups: [...this.withSameFiles("", st.status.groups), ...here], dismissed } : here?.some((g) => g.sessions.length) ? agentsOnly(here)
-        : st.status && this.hidden ? { ...st.status, dismissed } : st.status,
+      status: st.status && here ? withHidden("", { ...st.status, groups: [...this.withSameFiles("", st.status.groups), ...here] })
+        : here?.some((g) => g.sessions.length) ? withHidden("", agentsOnly(here)) : st.status,
       hosts: st.hosts.map((h) => {
         const groups = made.get(h.name);
         if (!groups) return h;
@@ -199,7 +200,7 @@ export class AgentRows {
           : h.gone ? `There's no container ${hostLabel(h.name)} any more.`
           : h.unreachable && h.error && !live ? `${hostLabel(h.name)} isn't answering.` : "";
         const shown = said ? groups.map((g) => quietGroup(g, said, this.running)) : groups;
-        return { ...h, result: h.result ? { ...h.result, groups: [...this.withSameFiles(h.name, h.result.groups), ...shown] } : agentsOnly(shown) };
+        return { ...h, result: withHidden(h.name, h.result ? { ...h.result, groups: [...this.withSameFiles(h.name, h.result.groups), ...shown] } : agentsOnly(shown)) };
       }),
     };
   }

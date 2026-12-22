@@ -60,6 +60,12 @@
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
+- Permission prompts say exactly what you allow: only an edit says it changes a file, any other tool shows its name, its
+  file and what it's asked with, and hidden characters are written out in notifications. *Allow* and *Deny the Oldest
+  Prompt* take the chat that has waited longest, whatever its agent, never one you put aside.
+- Hide and Find a Chat fit every agent: a chat that works or asks can't be hidden, a host's hidden chats come back with
+  that host, and *Find a Chat* finds agents' chats on a host that isn't answering. *Agents…* offers Sign In… or Sign
+  Out… as it fits.
 - Plan usage stands once at the top, a line for each account, and folds to one line. An account on several machines
   shows once: `talpyDen.sshUsage` no longer has `all`.
 - **Keep only on …** is in a shared chat's ⋯ menu, also while the chat runs.

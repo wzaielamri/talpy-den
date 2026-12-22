@@ -35,7 +35,8 @@ import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, contai
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
-import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
+import { oldestAsk, type OldestAsk } from "./oldest";
+import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -1133,14 +1134,19 @@ export class Dashboard implements Disposable {
   // and each host's as its last answer had them (its check failing since: its chats may wait still, and their
   // notifications stay). One you put aside (Snooze, Mark as done: its hold) needs you no more: it leaves the
   // notifications, its waiting one closed
-  private waitingNow(): Set<string> {
-    const keys = new Set<string>();
-    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s));
+  private waitingNow(): Map<string, PermissionAsk | null | undefined> {
+    const keys = new Map<string, PermissionAsk | null | undefined>();
+    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s), s.permission);
     for (const h of this.hosts.values()) {
-      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s, h.name));
+      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s, h.name), s.permission);
     }
-    for (const [m, groups] of this.acpNow) for (const g of groups) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s, m || undefined));
+    for (const [m, groups] of this.acpNow) for (const g of groups) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s, m || undefined), s.permission);
     return keys;
+  }
+
+  // What Allow and Deny the Oldest Prompt answer, of the rows as they are now (oldest.ts)
+  oldestAsk(now = Date.now()): OldestAsk {
+    return oldestAsk(this.status?.groups ?? [], this.acpNow, now);
   }
 
   // You're away: what finished (and a queued task that started) waits for the digest

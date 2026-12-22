@@ -425,9 +425,10 @@ export function canRemove(s: Session): boolean {
 // button that took it off the list; it comes back once it runs again); one
 // Talpy Chat has open that Claude doesn't run (openRows: Hide closes it there);
 // another agent's idle one (its agent's process is the core's, not the chat's:
-// nothing else takes it off the list)
+// nothing else takes it off the list), never one that asks you or works
 export function canHide(s: Session): boolean {
-  return canRemove(s) || !!s.notRunning || (isAcp(s.profileDir as AgentId) && s.state === "idle") || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
+  if (isAcp(s.profileDir as AgentId)) return s.state === "idle" || !!s.notRunning;
+  return canRemove(s) || !!s.notRunning || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
 }
 
 // Background jobs with a running process (`claude stop`; a host's come with
@@ -1177,6 +1178,50 @@ export function showControls(text: string): string {
 // a command to confirm is shown: an agent's step's title. One with none: the same text
 export function showLines(text: string): string {
   return text.search(UNSEEN_CHARS) < 0 ? text : text.split("\n").map(showControls).join("\n");
+}
+
+// What's left as it is where text is drawn with its UNSEEN_CHARS marked: a tab, a line break, \r (a CRLF file's line
+// end); a joiner or direction mark (ZWNJ, ZWJ, LRM, RLM) between two visible letters past ASCII, which an emoji's
+// sequence, a script's joined letters or right-to-left prose need
+const LAYOUT = new Set(["\t", "\n", "\r"]);
+const JOINERS = new Set(["\u200c", "\u200d", "\u200e", "\u200f"]);
+const EACH = new RegExp(UNSEEN_CHARS.source, "gu");
+const ONE = new RegExp(`^(?:${UNSEEN_CHARS.source})$`, "u");
+const SPACE = /\s/u;
+
+// Whether the character before (back) or at i is a visible letter past ASCII: not ASCII, not a space of any kind, not
+// one of what's framed or left as layout (a joiner between two hidden characters or spaces joins nothing)
+function letterAt(text: string, i: number, back: boolean): boolean {
+  if (i < 0 || i >= text.length) return false;
+  const second = back && i > 0 && (text.charCodeAt(i) & 0xfc00) === 0xdc00 && (text.charCodeAt(i - 1) & 0xfc00) === 0xd800;
+  const code = text.codePointAt(second ? i - 1 : i)!;
+  if (code <= 0x7f) return false;
+  const c = String.fromCodePoint(code);
+  return !SPACE.test(c) && !ONE.test(c);
+}
+
+// Where text has what's to be framed: their indices, in order (one pass over it; most text has none: [])
+export function unseenAt(text: string): number[] {
+  if (text.search(UNSEEN_CHARS) < 0) return [];
+  const at: number[] = [];
+  EACH.lastIndex = 0;
+  for (let m = EACH.exec(text); m; m = EACH.exec(text)) {
+    const c = m[0], i = m.index;
+    if (!LAYOUT.has(c) && !(JOINERS.has(c) && letterAt(text, i - 1, true) && letterAt(text, i + 1, false))) at.push(i);
+  }
+  return at;
+}
+
+// Text as it is, with what the page frames in it (unseenAt) written as escapes: a prompt's words in a notification,
+// which can draw no frame
+export function showUnseen(text: string): string {
+  let out = "", from = 0;
+  for (const i of unseenAt(text)) {
+    const c = String.fromCodePoint(text.codePointAt(i)!);
+    out += text.slice(from, i) + showControls(c);
+    from = i + c.length;
+  }
+  return from ? out + text.slice(from) : text;
 }
 
 // Another agent's text (or anything not to be trusted) as one line of at most max characters: its unseen characters

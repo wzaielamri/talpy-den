@@ -2049,8 +2049,9 @@ def main(argv=None):
     --continue, "command"; for it and --unshare "profile" and "account", the
     account the chat is on now. --again: asked before, with the answer lost
     on the way (remote.sharing_answer): --unshare of a chat only that account
-    has is done then, and a --delete of what's gone. --continue with --describe:
-    only whether it could be."""
+    has is done then, a --join that finds one copy on several accounts, and
+    a --delete of what's gone. --continue with --describe: only whether it
+    could be."""
     args = sys.argv[1:] if argv is None else list(argv)
     action, chat_id, name, extra, remote, end_first, to = None, None, None, [], False, False, None
     describe, into, back, setting, if_exists, again = False, None, False, True, None, False
@@ -2096,8 +2097,8 @@ def main(argv=None):
             ok, message = share_with_all(profiles, chat_id, root, name, home)
         elif action == "--join":
             ok, message = join(profiles, chat_id, root, home)
-            if not ok and again and len(copies(profiles, chat_id)) == 1:
-                ok, message = True, "The copies are one chat."
+            if not ok and again and [len(g) > 1 for g in copies(profiles, chat_id)] == [True]:
+                ok, message = True, "The copies of this chat are one now."
         elif action == "--who":
             ok, message, more = True, "", {"on": who_has(profiles, chat_id, home)}
         elif action == "--unshare":

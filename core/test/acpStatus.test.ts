@@ -262,35 +262,42 @@ test("an agent's starred chats: marked in Recent chats and listed under ★ Star
 
 // Another agent's chats you starred or hid, as this computer's status lists them (agentStars, agentHidden: by its
 // profile and id, "acp:<agent>|<id>"; a claude-acp chat has the id of the Claude chat it is, whose star and Hide are by
-// its id alone): its rows and recent lines starred, its rows hidden while they're as they were then (a row that waits,
-// or failed; one at work, or changed since, comes back), each machine's by its own (a star's host)
+// its id alone): its rows and recent lines starred, an idle row hidden while it's as it was then (one that
+// asks or works never is; one that took a turn since comes back), each machine's by its own (a star's host)
 test("an agent's chats starred or hidden here: by its profile and id, a host's by its host; a hidden one back once it changes", () => {
   const CLAUDE: AcpAgentId = "acp:claude-acp";
-  const waits = chatOf({ agent: CLAUDE, sessionId: "w1", state: "waiting", asks: [askOf({ at: NOW - 9000 })] });
+  const rested = (sessionId: string, at: number, machine = "") => {
+    const c = chatOf({ agent: CLAUDE, sessionId, state: "idle", ...(machine ? { machine: machineOf(machine) } : {}) });
+    c.state.restAt = at;
+    c.state.lastAt = NOW; // (its title, its usage since: no turn)
+    return c;
+  };
+  const idle = rested("w1", NOW - 9000), since = rested("t1", NOW - 1000);
+  const asks = chatOf({ agent: CLAUDE, sessionId: "q1", state: "waiting", asks: [askOf({ at: NOW - 9000 })] });
   const works = chatOf({ agent: CLAUDE, sessionId: "k1", state: "working" });
-  const later = chatOf({ agent: CLAUDE, sessionId: "l1", state: "waiting", asks: [askOf({ at: NOW - 1000 })] });
   const record = (sessionId: string): ChatRecord =>
     ({ machine: "", agent: CLAUDE, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: sessionId, startedAt: NOW - 9000, lastAt: NOW - 8000 });
-  const made = () => acpGroups([waits, works, later], [record("r1"), record("r2")], new Map(), "", NOW);
+  const made = () => acpGroups([idle, since, asks, works], [record("r1"), record("r2")], new Map(), "", NOW);
   const hiddenAt = NOW - 5000;
   const status = {
     agentStars: [{ chat: "acp:claude-acp|w1", host: "" }, { chat: "acp:claude-acp|r1", host: "" }, { chat: "acp:claude-acp|r2", host: "lab" },
                  { chat: "k1", host: "" }],   // (the Claude chat k1's: not this one's)
-    agentHidden: { "acp:claude-acp|w1": hiddenAt, "acp:claude-acp|k1": hiddenAt, "acp:claude-acp|l1": hiddenAt, w1: hiddenAt },
+    agentHidden: { "acp:claude-acp|w1": hiddenAt, "acp:claude-acp|k1": hiddenAt, "acp:claude-acp|q1": hiddenAt, "acp:claude-acp|t1": hiddenAt, w1: hiddenAt },
   };
   const groups = made();
   assert.equal(agentMarksOn(groups, "", status), 1, "one row hidden");
   const [claude] = groups;
-  assert.deepEqual(claude.sessions.map((s) => [s.chatId, !!s.starred]), [["l1", false], ["k1", false]],
-                   "w1 hidden (it waits as it did); k1 at work and l1 asking since: listed");
+  assert.deepEqual(claude.sessions.map((s) => [s.chatId, !!s.starred]), [["q1", false], ["k1", false], ["t1", false]],
+                   "w1 hidden (idle as it was); q1 still asking, k1 at work and t1 with a turn since: listed");
   assert.deepEqual(claude.recent.map((r) => [r.sessionId, !!r.starred]), [["r1", true], ["r2", false], ["w1", true]],
                    "the hidden one among the recent chats meanwhile");
+  assert.deepEqual(claude.starred!.map((r) => r.sessionId), ["w1"], "and, starred, under Starred chats");
   // on host lab: its own stars
   const there = acpGroups([], [{ ...record("r2"), machine: "lab" }], new Map(), "lab", NOW);
   assert.equal(agentMarksOn(there, "lab", status), 0);
   assert.deepEqual(there[0].recent.map((r) => [r.sessionId, !!r.starred]), [["r2", true]]);
   // and its own Hide (its machine after "@"): one of the same id here isn't hidden there, nor one there here
-  const onLab = (sessionId: string) => chatOf({ agent: CLAUDE, machine: machineOf("lab"), sessionId, state: "waiting", asks: [askOf({ at: NOW - 9000 })] });
+  const onLab = (sessionId: string) => rested(sessionId, NOW - 9000, "lab");
   const labGroups = () => acpGroups([onLab("w1"), onLab("h1")], [], new Map(), "lab", NOW);
   const labHidden = { agentHidden: { "acp:claude-acp|w1": hiddenAt, "acp:claude-acp|h1@lab": hiddenAt, "acp:claude-acp|w1@build-server": hiddenAt } };
   const lab = labGroups();
@@ -301,7 +308,7 @@ test("an agent's chats starred or hidden here: by its profile and id, a host's b
   // nothing listed: as made; a starred row shows its star
   const plain = made();
   assert.equal(agentMarksOn(plain, "", null), 0);
-  assert.equal(plain[0].sessions.length, 3);
+  assert.equal(plain[0].sessions.length, 4);
   const starred = made();
   agentMarksOn(starred, "", { agentStars: status.agentStars });
   assert.equal(starred[0].sessions.find((s) => s.chatId === "w1")?.starred, true);
@@ -318,7 +325,7 @@ test("an agent's chat in the tracker: a reopen or a failed open raises nothing; 
   const stoppedAt = (at: number) => (st: AcpChatState) => {
     st.state = "stopped";
     st.stoppedWhy = "Gemini CLI's process ended.";
-    st.lastAt = at;
+    st.lastAt = st.restAt = at;
   };
   const OLD = NOW - 3 * 3600_000;
   track(NOW, chatOf({ sessionId: "a", state: "idle", at: OLD }), chatOf({ sessionId: "b", state: "idle", at: OLD }));

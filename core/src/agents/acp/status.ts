@@ -213,13 +213,14 @@ function errorOf(st: State): string {
 }
 
 // Since when it's in its state: waiting, since its oldest ask; at work, since your last message (its turn's start: never
-// the chat's own start, which a chat opened again has from its record); otherwise, since its last change
+// the chat's own start, which a chat opened again has from its record); otherwise, since it came to rest (restAt: a
+// title, its usage or its commands told since change nothing of that)
 function sinceOf(c: AcpChatView, state: Session["state"], now: number): number {
   const st = c.state;
   if (state === "waiting" && c.asks.length) return Math.min(...c.asks.map((a) => a.at));
   if (state === "working")
     for (let i = st.entries.length - 1; i >= 0; i--) if (st.entries[i].kind === "you") return st.entries[i].at;
-  return st.lastAt || now;
+  return st.restAt || now;
 }
 
 // The model its session config option says (category "model"): that choice's name
@@ -248,6 +249,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     toolUse: tool && tool.length <= TOOL_USE_CHARS ? tool : null,
     answer: "acp",
     options: choicesOf(ask),
+    ...(ask.frontAt ? { frontAt: ask.frontAt } : {}),
   };
 }
 
@@ -297,9 +299,10 @@ export function lineOf(s: Session, lastActive = s.since ?? s.startedAt ?? 0): Re
 
 /** The chats of a machine's agents' groups (host: "" this computer) you starred or hid, as this computer's status lists
  * them (agentStars, agentHidden: by profile and id, markIdOf, a host's or a container's Hide with its machine after an
- * "@", hiddenIdOf; a Claude chat's by its id alone are never these): rows and recent lines starred; a row hidden while
- * it's as it was when you hid it (Claude's rule, talpy_den.py row_over: it comes back once it runs again: at work, or
- * changed since), and a line of its group's recent chats meanwhile, as Claude's are. How many rows were hidden */
+ * "@", hiddenIdOf; a Claude chat's by its id alone are never these): rows and recent lines starred; an idle row hidden
+ * while it's at rest as it was when you hid it (one at work or asking you never is; a turn, a prompt or your message
+ * since brings it back), and a line of its group's recent chats meanwhile, starred under ★ Starred too, as Claude's
+ * are. How many rows were hidden */
 export function agentMarksOn(groups: Group[], host: string, status: Pick<Status, "agentStars" | "agentHidden"> | null | undefined): number {
   const stars = agentStarsOn(status, host);
   const hidden = status?.agentHidden ?? {};
@@ -312,13 +315,16 @@ export function agentMarksOn(groups: Group[], host: string, status: Pick<Status,
     const shown = g.sessions.filter((s) => {
       const id = hiddenIdOf(markIdOf(s), host);
       const at = Object.hasOwn(hidden, id) ? hidden[id] : undefined;
-      return typeof at !== "number" || s.state === "working" || (s.since ?? 0) > at;
+      return typeof at !== "number" || s.state !== "idle" || (s.since ?? 0) > at;
     });
     const off = g.sessions.filter((s) => !shown.includes(s));
     if (!off.length) continue;
     gone += off.length;
     g.sessions = shown;
-    g.recent = [...(g.recent ?? []), ...off.map((s) => lineOf(s))].sort((a, b) => b.lastActive - a.lastActive);
+    const newest = (a: RecentChat, b: RecentChat) => b.lastActive - a.lastActive;
+    const lines = off.map((s) => lineOf(s));
+    g.recent = [...(g.recent ?? []), ...lines].sort(newest);
+    if (lines.some((r) => r.starred)) g.starred = [...(g.starred ?? []), ...lines.filter((r) => r.starred)].sort(newest);
     g.recentCount = (g.recentCount ?? 0) + off.length;
   }
   return gone;

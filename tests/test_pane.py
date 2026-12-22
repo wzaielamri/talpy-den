@@ -1538,6 +1538,49 @@ class HookTests(unittest.TestCase):
         write(self.home / ".claude-x/sessions/4242.json", {"pid": 4242, "sessionId": "x" * 8, "status": "waiting"})
         self.assertEqual(pane.oldest_request(cache, self.home)[0]["id"], a)
 
+    def request_file(self, sid, pid, ago, command, now):
+        """A relayed request of a chat that waits, asked ago ms before now, its hook this process."""
+        folder = td.requests_dir(self.cache / "talpy-den")
+        folder.mkdir(parents=True, exist_ok=True)
+        write(self.home / f".claude-x/sessions/{pid}.json", {"pid": pid, "sessionId": sid, "status": "waiting"})
+        rid = "%d-%s" % (now - ago, sid)
+        write(folder / (rid + ".json"), {"id": rid, "at": now - ago, "pid": pid, "hookPid": os.getpid(), "sessionId": sid,
+                                         "cwd": "/tmp", "tool": "Bash", "input": {"command": command}, "suggestions": []})
+        return rid
+
+    def test_a_key_leaves_a_chat_put_aside_alone(self):
+        cache, now = self.cache / "talpy-den", int(time.time() * 1000)
+        aside = self.request_file("a" * 8, 4242, 600_000, "rm -rf build", now)
+        shown = self.request_file("b" * 8, 4343, 5_000, "npm test", now)
+        oldest = lambda **more: (pane.oldest_request(cache, self.home, now_ms=now, **more)[0] or {}).get("id")
+        self.assertEqual(oldest(), aside)
+        hold = {"kind": "snooze", "at": now - 590_000, "until": now + 3_600_000, "said": "%08x" % 1, "ask": None}
+        td.change_mark(cache, "a" * 8, hold=hold)
+        self.assertEqual(oldest(), shown)
+        td.change_mark(cache, "a" * 8, hold=dict(hold, kind="done", until=None))
+        self.assertEqual(oldest(), shown)
+        # its snooze over, or asked since it was put aside (then it shows again): answered
+        td.change_mark(cache, "a" * 8, hold=dict(hold, until=now - 1000))
+        self.assertEqual(oldest(), aside)
+        td.change_mark(cache, "a" * 8, hold=dict(hold, at=now - 700_000))
+        self.assertEqual(oldest(), aside)
+        # a background job that went on in another conversation (/clear): put aside under that one's id
+        td.change_mark(cache, "a" * 8, hold=None)
+        write(self.home / ".claude-x/sessions/4242.json", {"pid": 4242, "sessionId": "a" * 8, "jobId": "j" * 8, "status": "waiting"})
+        write(self.home / ".claude-x/jobs" / ("j" * 8) / "state.json", {"sessionId": "a" * 8, "resumeSessionId": "c" * 8})
+        td.change_mark(cache, "c" * 8, hold=hold)
+        self.assertEqual(oldest(), shown)
+        # what the caller's own list has put aside (--skip), and only what has waited longer than another agent's
+        # prompt (--before)
+        self.assertIsNone(oldest(skip=[shown]))
+        self.assertIsNone(oldest(before=now - 5_000))
+        self.assertEqual(oldest(before=now - 4_999), shown)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CACHE_HOME": str(self.cache), "XDG_STATE_HOME": str(self.cache / "state")}), \
+                contextlib.redirect_stdout(out):
+            pane.main(["--oldest", "allow", "--before", str(now - 5_000), "--skip", aside])
+        self.assertEqual(json.loads(out.getvalue()), {"ok": False, "message": "No chat waits for a permission", "none": True})
+
     def test_a_chat_that_asked_again_is_answered_about_the_new_prompt(self):
         # you answered the first prompt in the chat and it asked again at once
         # (its status stayed "waiting"): the first one's hook may still wait

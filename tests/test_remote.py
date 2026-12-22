@@ -842,6 +842,28 @@ class SharingTests(TwoAccountHost):
         self.lose_the_answer()
         self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "No Claude profile called .claude-nope"))
 
+    def test_a_join_whose_answer_is_lost_is_done_when_one_copy_is_left(self):
+        # (the second time there's nothing left to join: that was said as a failure)
+        def line(n):
+            return json.dumps({"type": "user", "uuid": f"0000000{n}", "sessionId": self.CHAT, "cwd": "/srv/x",
+                               "timestamp": f"2026-01-20T10:00:0{n}.000Z", "message": {"role": "user", "content": f"hi {n}"}}) + "\n"
+
+        os.makedirs(os.path.dirname(self.there), exist_ok=True)
+        Path(self.there).write_text(line(1))
+        Path(self.chat).write_text(line(1) + line(2))
+        self.lose_the_answer()
+        ok, message = remote.join_copies("lab", self.CHAT)
+        self.assertTrue(os.path.samefile(self.there, self.chat))
+        self.assertEqual([c[1].split(" --remote ")[1] for c in self.calls()[-2:]], [f"--join {self.CHAT}", f"--join {self.CHAT} --again"])
+        self.assertEqual((ok, message), (True, "The copies of this chat are one now."))
+        # asked for the first time, with nothing to join: said as before
+        self.mode("")
+        self.assertEqual(remote.join_copies("lab", self.CHAT), (False, "There's only one copy of this chat"))
+        # a chat of one account alone was never joined, asked again or not
+        os.unlink(self.there)
+        self.lose_the_answer()
+        self.assertEqual(remote.join_copies("lab", self.CHAT), (False, "There's only one copy of this chat"))
+
     def test_no_answer_at_all_says_it_may_be_done(self):
         self.mode("gone")
         ok, message = remote.share("lab", self.CHAT)

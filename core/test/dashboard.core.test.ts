@@ -26,7 +26,7 @@ import { Notifier } from "../src/notify";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
-import { allGroups, checkAnswered, countStates, headlineText, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
+import { allGroups, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
 import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
@@ -1072,6 +1072,29 @@ test("an agent's chats show as its own group after Claude's, on this computer an
     assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1], "the checks' answers: as they came");
     dash.state();
     assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+// Hidden rows are counted on their own machine, so Show Hidden Chats Again is offered there, with This computer hidden
+// and with the host's check failing too
+test("an agent's chat you hid on a host counts among that host's hidden chats", () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab"]);
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  const since = NOW;
+  priv.status = { ...statusOf(NOW, []), dismissed: 2, agentHidden: { "acp:gemini|l1@lab": since } } as Status;
+  const agents = new StubAgents();
+  agents.list = [agentChat("l1", "idle", machineOf("lab"))];
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    for (const answered of [{ ...statusOf(NOW, []), dismissed: 1 } as Status, null]) {
+      priv.hosts.set("lab", lab(answered));
+      const st = dash.state();
+      assert.deepEqual([hiddenCount(st.status, "chats"), hiddenCount(st.hosts[0].result, "chats")], [2, answered ? 2 : 1]);
+    }
   } finally {
     dash.dispose();
   }

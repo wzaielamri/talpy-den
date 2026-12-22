@@ -937,7 +937,7 @@ test("a waiting notification is closed once its chat stops waiting", async () =>
     assert.ok(await waitFor(() => fake.notices.length === 4));
     await new Promise((r) => setTimeout(r, 20));
     let asked = 0;
-    const waitingNow = (...keys: string[]) => () => (asked++, new Set(keys));
+    const waitingNow = (...keys: string[]) => () => (asked++, new Map(keys.map((k) => [k, null])));
     notifier.settle(waitingNow("fix-auth"));
     assert.deepEqual(fake.withdrawn, [], "it still waits");
     notifier.settle(waitingNow());
@@ -949,6 +949,25 @@ test("a waiting notification is closed once its chat stops waiting", async () =>
     notifier.handle(noticed({ ...waiting("agent"), session: chatOf({ state: "waiting", name: "agent", entrypoint: "acp" }) }));
     assert.ok(await waitFor(() => fake.notices.length === 5));
     assert.deepEqual(fake.notices.map((n) => n.agent ?? false), [false, false, false, false, true]);
+  } finally {
+    notifier.dispose();
+  }
+});
+
+// Its chat still waits, but on another prompt this window doesn't tell of (another window leads now, say): the one shown
+// is over, so it's withdrawn. The same prompt, known by its hook's request since, isn't another
+test("a permission's notification is closed once its chat asks something else, told here or not", async () => {
+  const { fake, notifier } = appNotifier();
+  try {
+    fake.answer.notice = () => new Promise(() => undefined); // (open, unanswered)
+    const ask = (toolUse: string, request: string | null = null) => ({ tool: "Bash", line: "Bash: ls", command: "ls", file: "", diff: [], always: "", key: "k", request, toolUse, answer: "keys" as const });
+    notifier.handle(noticed({ key: "fix", kind: "waiting", title: "fix asks for a permission", body: "ls", session: chatOf({ state: "waiting", name: "fix", permission: ask("t1") }) }));
+    assert.ok(await waitFor(() => fake.notices.length === 1));
+    notifier.settle(() => new Map([["fix", ask("t1", "r1")]]));
+    notifier.settle(() => new Map([["fix", null]]));
+    assert.deepEqual(fake.withdrawn, [], "the same prompt, or none known just now");
+    notifier.settle(() => new Map([["fix", ask("t2", "r2")]]));
+    assert.deepEqual(fake.withdrawn, ["fix"]);
   } finally {
     notifier.dispose();
   }

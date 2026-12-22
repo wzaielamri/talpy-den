@@ -4002,6 +4002,16 @@ class HideTests(Fixture):
         self.assertEqual(self.run_jump("--show-hidden", "chats")["message"], "Showing 2 hidden chats again")
         self.assertEqual(self.run_jump("--undismiss-all")["message"], "No chat was hidden")
 
+    def test_show_hidden_chats_again_by_machine(self):
+        # (another agent's chat hidden on a host is kept here, with its machine)
+        for chat in ("bgdone", "acp:gemini|g1", "acp:gemini|g2@lab", "acp:gemini|g3@podman:web@lab"):
+            td.change_dismissed(self.cache, add=chat)
+        self.assertEqual(self.run_jump("--undismiss-all", "--on", "lab")["message"], "Showing 1 hidden chat again")
+        self.assertEqual(sorted(td.load_dismissed(self.cache)), ["acp:gemini|g1", "acp:gemini|g3@podman:web@lab", "bgdone"])
+        self.assertEqual(self.run_jump("--undismiss-all", "--here")["message"], "Showing 2 hidden chats again")
+        self.assertEqual(list(td.load_dismissed(self.cache)), ["acp:gemini|g3@podman:web@lab"])
+        self.assertEqual(self.run_jump("--undismiss-all")["message"], "Showing 1 hidden chat again")
+
 
 class DeleteTests(Fixture):
     """Delete: a chat, a plan or a memory to the Trash, from every account that has it."""

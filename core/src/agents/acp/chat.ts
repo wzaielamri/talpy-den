@@ -93,6 +93,7 @@ export interface AcpChatState {
   usage: { used: number; size: number; cost?: { amount: number; currency: string } } | null;
   startedAt: number;
   lastAt: number;
+  restAt: number; // since when it's at rest while it is: its last turn's end, your message, an ask's answer; not what the agent says between turns
   apart: boolean; // a plan or an ask came since the last entry: the agent's next words start an entry of their own
 }
 
@@ -150,6 +151,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     usage: null,
     startedAt: now,
     lastAt: now,
+    restAt: now,
     apart: false,
   };
 }
@@ -209,7 +211,7 @@ export function turnStarted(s: AcpChatState, text: string, now: number): void {
   s.state = "working";
   s.stoppedWhy = null;
   s.ended = null;
-  s.lastAt = now;
+  s.lastAt = s.restAt = now;
 }
 
 /** The prompt's answer: its stop reason as a note ("error": the request failed, message says why; end_turn: none), kept
@@ -220,7 +222,7 @@ export function turnEnded(s: AcpChatState, stop: acp.StopReason | "error", messa
   if (note) addNote(s, note.text, note.error, now);
   s.ended = stop;
   if (s.state !== "stopped" && s.state !== "closed") s.state = "idle";
-  s.lastAt = now;
+  s.lastAt = s.restAt = now;
 }
 
 /** A form you answered (answers: as its questions are keyed, checked already) or declined, kept in the chat where it

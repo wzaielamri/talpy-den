@@ -151,6 +151,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly here: Dialogs; // (the window you look at, else the dashboard, brought up)
   private readonly quiet: Dialogs; // (the dashboard, not brought up)
   private readonly shownInWindow = new Map<string, (() => void)[]>(); // (a chat's notices shown in a window, by key: each one's close)
+  private readonly latestInWindow = new Map<string, object>(); // (a chat's latest notice for a window, by key, till it's answered)
   private readonly onDesktop = new Map<string, object>(); // (a chat's notification the desktop is asked to show, by key: the latest, till it answers)
   private readonly notifications: Notices;
   private readonly agentsWaiting = new Map<string, object>(); // (another agent's waiting notification open on the desktop, by key: its latest)
@@ -324,8 +325,9 @@ export class AppHost implements HostServices, Disposable {
     return index === null ? undefined : actions[index];
   }
 
-  // A chat's notification: in the window you look at, the toast message would show there (no reply field, nothing
-  // replaced: VS Code's), and the desktop's notification of its key, if one is open, closed (one notification a chat);
+  // A chat's notification, in the place of its last one, wherever that shows (one notification a chat: the last one's
+  // buttons answer a prompt that's over): in the window you look at, the toast message would show there (no reply field:
+  // VS Code's), and the desktop's notification of its key, if one is open, closed;
   // with no window of the app focused, the desktop's, with its key (the last one of it replaced), its pose and KDE's
   // reply field in place of Reply… where the server has one (DesktopNotifications)
   async notice(n: NoticeRequest): Promise<NoticeAnswer> {
@@ -335,6 +337,7 @@ export class AppHost implements HostServices, Disposable {
       const index = item ? items.indexOf(item) : -1;
       return index < 0 ? null : { action: index };
     };
+    this.closeInWindow(n.key);
     const inWindow = this.focusedPage() ? this.here : this.shell.focused ? this.quiet : undefined;
     if (inWindow) {
       this.onDesktop.delete(n.key); // (replaced: one the desktop is still asked for never shows on the dashboard)
@@ -367,12 +370,17 @@ export class AppHost implements HostServices, Disposable {
   // till it's answered, for withdraw
   private async closableNotice<A extends { title: string }>(dialogs: Dialogs, n: NoticeRequest, options: MessageOptions | undefined, items: A[]): Promise<A | undefined> {
     let close: (() => void) | undefined;
+    const latest = {};
+    this.latestInWindow.set(n.key, latest);
     try {
       return await dialogs.closable(n.level, n.text, options, items, (c) => {
         close = c;
+        // (replaced or withdrawn before its window had it: closed as soon as it's there)
+        if (this.latestInWindow.get(n.key) !== latest) return queueMicrotask(c);
         this.shownInWindow.set(n.key, [...(this.shownInWindow.get(n.key) ?? []), c]);
       });
     } finally {
+      if (this.latestInWindow.get(n.key) === latest) this.latestInWindow.delete(n.key);
       const left = (this.shownInWindow.get(n.key) ?? []).filter((c) => c !== close);
       if (left.length) this.shownInWindow.set(n.key, left);
       else this.shownInWindow.delete(n.key);
@@ -386,8 +394,14 @@ export class AppHost implements HostServices, Disposable {
     this.onDesktop.delete(key);
     this.agentsWaiting.delete(key);
     this.notifications.close(key);
+    this.closeInWindow(key);
+  }
+
+  // The notices of key open in a window closed, each answered as dismissed
+  private closeInWindow(key: string): void {
     for (const close of this.shownInWindow.get(key) ?? []) close();
     this.shownInWindow.delete(key);
+    this.latestInWindow.delete(key);
   }
 
   pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {

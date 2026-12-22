@@ -9,7 +9,7 @@ import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
 import { type AgentOptions, choiceText, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type StartsWith } from "../shared/agentOptions";
 import { hostLabel } from "../shared/model";
-import type { AgentRow, Group, ServerRow } from "../shared/types";
+import type { AccountsOn, AgentRow, Group, ServerRow } from "../shared/types";
 import type { AgentsAsk, AgentsPage, AgentsTold, ServersAsk, ServersTold } from "./agentsPage";
 import { checkUrl } from "./acp/servers";
 import { setDefaultAgent } from "./choices";
@@ -82,7 +82,9 @@ export class AgentsMenu {
     if (!other) items.push({ label: "$(account) Claude Accounts…", description: "sign in or out, add or remove one", go: () => this.p.accounts() });
     else if (l.row) {
       const id = l.row.id;
-      items.push({ label: "$(sign-in) Sign In…", go: () => this.signs("signIn", id) }, { label: "$(sign-out) Sign Out…", go: () => this.signs("signOut", id) },
+      const [signIn, signOut] = [this.signsOn("signIn", id), this.signsOn("signOut", id)];
+      items.push(...(signIn.length ? [{ label: "$(sign-in) Sign In…", go: () => this.signs("signIn", id, signIn) }] : []),
+        ...(signOut.length ? [{ label: "$(sign-out) Sign Out…", go: () => this.signs("signOut", id, signOut) }] : []),
         { label: "$(trash) Remove", description: "New chat stops offering it; the agent itself stays installed", go: () => this.ask({ type: "agentsPage", act: "remove", host: null, agent: id }) });
     } else {
       const server = settings.modelServers().find((s) => key.endsWith(s.id));
@@ -103,9 +105,17 @@ export class AgentsMenu {
     return s?.options ?? l.options;
   }
 
-  // Sign In… or Sign Out… on this computer, or on the host or container picked
-  private async signs(act: "signIn" | "signOut", agent: string): Promise<void> {
-    const on = this.p.page.now().agents.on;
+  // The machines where Sign In… or Sign Out… fits, as last known there, as the app's Agents page offers them: Sign Out…
+  // where it's signed in and can sign out, Sign In… where it isn't signed in or that isn't known
+  private signsOn(act: "signIn" | "signOut", agent: string): AccountsOn[] {
+    return this.p.page.now().agents.on.filter((o) => {
+      const r = this.p.page.now(o.host).agents.agents.find((x) => x.id === agent);
+      return act === "signIn" ? r?.signedIn !== true : r?.signedIn === true && r.signOut === true;
+    });
+  }
+
+  // Sign In… or Sign Out… on the one machine it fits, or on the one picked of them
+  private async signs(act: "signIn" | "signOut", agent: string, on: AccountsOn[]): Promise<void> {
     const where = on.length < 2 ? on[0] : await this.p.host.pick(on.map((o) => ({ ...o, description: o.container ? "container" : o.host ? "over ssh" : "" })), { placeHolder: act === "signIn" ? "Sign in on…" : "Sign out on…" });
     if (where) await this.ask({ type: "agentsPage", act, host: where.host, agent }, true);
   }
