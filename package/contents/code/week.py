@@ -4409,10 +4409,10 @@ def project_commands(rows, home, profiles):
     for row in rows:
         for c in row["chats"]:
             p = by_key.get(c["profileDir"])
-            c["openCommand"] = td.in_folder(c["cwd"], td.resume_command(p, c["sessionId"], home, c["cwd"], claude)) if p else None
+            c["openCommand"] = td.in_folder(c["cwd"], td.reopen_command(p, c["sessionId"], home, c["cwd"], claude, profiles)) if p else None
         for pl in row["plans"]:
             p = by_key.get(pl.get("chatProfileDir"))
-            pl["openCommand"] = (td.in_folder(pl["cwd"], td.resume_command(p, pl["chatId"], home, pl["cwd"], claude))
+            pl["openCommand"] = (td.in_folder(pl["cwd"], td.reopen_command(p, pl["chatId"], home, pl["cwd"], claude, profiles))
                                  if p is not None and pl.get("chatId") else None)
         newest = (row["chats"] or row["plans"] or row["memories"] or [{}])[0]
         p = named.get(newest.get("profileDir"))

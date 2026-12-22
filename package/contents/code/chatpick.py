@@ -64,7 +64,7 @@ def job_record(profile, chat_id):
     return record if isinstance(record, dict) and record.get("sessionId") == chat_id else None
 
 
-def options_now(home, profile, chat_id, ultracode=False, record=False):
+def options_now(home, profile, chat_id, ultracode=False, record=False, profiles=()):
     """What a chat uses now, for Talpy Chat's model and effort lists to mark
     (pane.py --conversation's "options"): {"model", "effort", "ultracode",
     "next"}. From what Claude wakes it with (its job's saved options; ""
@@ -73,15 +73,18 @@ def options_now(home, profile, chat_id, ultracode=False, record=False):
     e.g. "claude-opus-5-5", and its status line's effort; None where that
     isn't known). An effort of "ultracode" is xhigh with ultracode on;
     otherwise ultracode is as the chat last noted it (talpy_den's peek).
-    record: its job's record when read already (job_record)."""
+    record: its job's record when read already (job_record). A chat on
+    several accounts (of profiles) goes on as it last ran on any of them
+    (talpy_den.ran_last), this one's older job or not."""
     record = job_record(profile, chat_id) if record is False else record
-    if record is not None and isinstance(record.get("respawnFlags"), list):
+    ran = td.ran_last(home, profiles, chat_id, profile) if profiles else None
+    if ran is None and record is not None and isinstance(record.get("respawnFlags"), list):
         saved = td.saved_flags(record["respawnFlags"])
         effort = saved.get("effort", "")
         return {"model": saved.get("model", ""), "effort": "xhigh" if effort == td.ULTRACODE else effort,
                 "ultracode": effort == td.ULTRACODE or (ultracode and not effort), "next": False}
     picked = td.picked_options(home, chat_id)
-    model, effort = td.chat_model(home, profile, chat_id)
+    model, effort = (ran["model"], ran["effort"]) if ran else td.chat_model(home, profile, chat_id)
     model, effort = picked.get("model", model), picked.get("effort", effort)
     if effort == td.ULTRACODE:
         return {"model": model, "effort": "xhigh", "ultracode": True, "next": bool(picked)}
@@ -110,6 +113,14 @@ def write_flags(state_path, chat_id, model, effort, mode=None):
             pass
         return False
     return True
+
+
+def ran_elsewhere(home, profiles, chat_id, profile):
+    """What a chat on several accounts last ran with (talpy_den.ran_last), as
+    write_flags takes it: None where that isn't known, or for any other chat."""
+    ran = td.ran_last(home, profiles, chat_id, profile) or {}
+    mode = "default" if ran.get("mode") == "manual" else ran.get("mode")
+    return {"model": ran.get("model"), "effort": ran.get("effort"), "mode": mode if mode in td.GO_ON_MODES else None}
 
 
 def let_go(profiles, runs_on, chat_id, job_id, wait):
@@ -210,7 +221,11 @@ def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wai
     state_path = profile.path / "jobs" / chat_id[:8] / "state.json"
     record = td.read_json(state_path)
     if isinstance(record, dict) and record.get("sessionId") == chat_id:
-        if not let_go(profiles, profile, chat_id, chat_id[:8], wait) or not write_flags(state_path, chat_id, model, effort):
+        # (on several accounts, and it ran on another since: what you didn't pick is as it ran there)
+        ran = ran_elsewhere(home, profiles, chat_id, profile)
+        if not let_go(profiles, profile, chat_id, chat_id[:8], wait) or not write_flags(
+                state_path, chat_id, ran["model"] if model is None else model, ran["effort"] if effort is None else effort,
+                ran["mode"]):
             return {"ok": False, "message": "Couldn't change its saved options: try again in a moment"}
     else:
         td.keep_picked(home, chat_id, model, effort)
@@ -269,7 +284,9 @@ def set_mode_now(home, profiles, profile, chat_id, mode, wait):
     state_path = profile.path / "jobs" / chat_id[:8] / "state.json"
     record = td.read_json(state_path)
     if isinstance(record, dict) and record.get("sessionId") == chat_id:
-        if not let_go(profiles, profile, chat_id, chat_id[:8], wait) or not write_flags(state_path, chat_id, None, None, mode):
+        ran = ran_elsewhere(home, profiles, chat_id, profile)   # (as set_now)
+        if not let_go(profiles, profile, chat_id, chat_id[:8], wait) \
+                or not write_flags(state_path, chat_id, ran["model"], ran["effort"], mode):
             return {"ok": False, "message": "Couldn't change its saved options: try again in a moment"}
     else:
         td.keep_picked(home, chat_id, mode=mode)

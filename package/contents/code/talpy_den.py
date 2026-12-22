@@ -977,7 +977,7 @@ def compact_tokens(value):
 
 
 # settings.json path -> ((mtime_ns, size), its env value, its setting, its modelSettings, whether it names the
-# permission hook)
+# permission hook, its effort settings)
 _COMPACT_SETTINGS = {}
 
 
@@ -985,7 +985,8 @@ def profile_settings(profile_path):
     """What the status reads of an account's settings.json, once a run per
     file and change: (CLAUDE_CODE_AUTO_COMPACT_WINDOW in its env,
     autoCompactWindow, modelSettings, whether its PermissionRequest hooks
-    name Talpy Den's permission hook), or None (no settings)."""
+    name Talpy Den's permission hook, its effort: account_effort's), or None
+    (no settings)."""
     path = os.path.join(str(profile_path), "settings.json")
     try:
         st = os.stat(path)
@@ -1000,8 +1001,23 @@ def profile_settings(profile_path):
         models = data.get("modelSettings") if isinstance(data.get("modelSettings"), dict) else {}
         hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
         relay = PERMISSION_HOOK_FILE in json.dumps(hooks.get("PermissionRequest") or [])
-        kept = _COMPACT_SETTINGS[path] = (stamp, env.get(COMPACT_WINDOW_ENV), data.get("autoCompactWindow"), models, relay)
+        kept = _COMPACT_SETTINGS[path] = (stamp, env.get(COMPACT_WINDOW_ENV), data.get("autoCompactWindow"), models, relay,
+                                          (env.get("CLAUDE_CODE_EFFORT_LEVEL"), data.get("effortLevel")))
     return kept[1:]
+
+
+def account_effort(profile_path, model):
+    """The reasoning effort a chat on this model gets from the account's
+    settings (its env's CLAUDE_CODE_EFFORT_LEVEL, the model's in
+    modelSettings, else effortLevel), or None: Claude's own."""
+    kept = profile_settings(profile_path)
+    if kept is None:
+        return None
+    env_value, everywhere = kept[4]
+    key = model_key(model)
+    own = next((v.get("effortLevel") for k, v in kept[2].items()
+                if isinstance(v, dict) and model_key(k if k.startswith("claude-") else "claude-" + k) == key), None) if key else None
+    return next((e for e in (env_value, own, everywhere) if e in EFFORT_LEVELS), None)
 
 
 def relay_in_settings(profile_path):
@@ -1019,7 +1035,7 @@ def compact_window(profile_path, model):
     kept = profile_settings(profile_path)
     if kept is None:
         return None
-    env_value, setting, models, _relay = kept
+    env_value, setting, models = kept[:3]
     tokens = compact_tokens(env_value)
     if tokens is not None:
         return tokens
@@ -5968,18 +5984,70 @@ def ran_on(home, profiles, chat_id):
     return max((p for p in profiles if transcript_path(p, chat_id) is not None), key=when, default=None)
 
 
-def ran_with(home, profile, chat_id):
+def ran_with(home, profile, chat_id, settings=False):
     """{"mode", "model", "effort"} a chat last ran with on an account (None:
-    not known): its background job's saved options, else its transcript and
-    its status line."""
+    not known): its background job's saved options (Claude rewrites them on a
+    mode change, /model and /effort in it), or the model and effort its status
+    line named since, when it ran in a terminal after the job; else its
+    transcript and its status line. "ultracode" where the chat noted it as
+    on. settings: with no effort known, the one the account's settings give
+    it (account_effort), for a chat that goes on on another account."""
     path = transcript_path(profile, chat_id)
     if path is None:
         return {"mode": None, "model": None, "effort": None}
-    job = read_json(profile.path / "jobs" / chat_id[:8] / "state.json")
+    state = profile.path / "jobs" / chat_id[:8] / "state.json"
+    job = read_json(state)
     flags = saved_flags(job.get("respawnFlags")) if isinstance(job, dict) and job.get("sessionId") == chat_id else {}
+    peek = chat_peek(path) or {}
     model, effort = chat_model(home, profile, chat_id, path)
-    return {"mode": flags.get("mode") or (chat_peek(path) or {}).get("mode") or scan_mode(path, file_size(path)),
-            "model": flags.get("model") or model, "effort": flags.get("effort") or effort}
+    if peek.get("ultracode") and effort in (None, "xhigh"):
+        effort = ULTRACODE   # (the status line says xhigh for it)
+    snaps = snapshot_paths(cache_dir(home) / "statusline", profile, [chat_id]) if flags else []
+    if snaps and snaps[0][0] > (mtime(state) or 0):
+        saved = flags.get("model")
+        if model and saved and saved.split("[")[0] not in model:   # (an alias of the same model stays the alias)
+            flags["model"] = model
+        flags["effort"] = effort or flags.get("effort")
+    return {"mode": flags.get("mode") or peek.get("mode") or scan_mode(path, file_size(path)), "model": flags.get("model") or model,
+            "effort": flags.get("effort") or effort or (account_effort(profile.path, model or flags.get("model")) if settings else None)}
+
+
+def ran_last(home, profiles, chat_id, profile):
+    """What a chat on more than one account, or moved to this one, last ran
+    with, on whichever of them that was (ran_with), so it goes on the same on
+    profile, whose own settings and older job would change it; None: it's
+    profile's alone, and goes on there as Claude has it."""
+    path = transcript_path(profile, chat_id)
+    if path is None:
+        return None
+    # (its file is each account's: linked, or in a projects folder they share; seen first, as most chats are one account's)
+    several = linked(path) or any(p.real != profile.real and same_path(p.path / "projects", profile.path / "projects") for p in profiles)
+    others = [p for p in profiles if p.real != profile.real and same_path(transcript_path(p, chat_id), path)] if several else []
+    if not others and chat_id not in load_moved_accounts(cache_dir(home)):
+        return None
+    return ran_with(home, ran_on(home, [profile, *others], chat_id) or profile, chat_id, settings=True)
+
+
+def linked(path):
+    """Whether a file has more than one name (a shared chat's, on each account)."""
+    try:
+        return os.stat(path).st_nlink > 1
+    except OSError:
+        return False
+
+
+def same_path(a, b):
+    try:
+        return a is not None and b is not None and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def kept_options(home, profiles, chat_id, profile):
+    """claude's options that reopen a chat on profile as it last ran on
+    another of its accounts (ran_last), or none: a chat of profile's alone."""
+    ran = ran_last(home, profiles, chat_id, profile)
+    return go_on_options(ran["mode"], ran["model"], ran["effort"]) if ran else []
 
 
 def account_title(profiles, profile):
@@ -9826,6 +9894,12 @@ def resume_command(profile, session_id, home=None, folder=None, claude="claude",
     return claude_command(profile, ["--resume", session_id, *options], home, None, folder, claude)
 
 
+def reopen_command(profile, session_id, home, folder, claude, profiles):
+    """resume_command, with a chat on several accounts reopened as it last
+    ran on any of them (kept_options)."""
+    return resume_command(profile, session_id, home, folder, claude, kept_options(home, profiles, session_id, profile))
+
+
 MODEL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._\[\]-]{0,79}$")  # an alias (opus, sonnet, fable) or a model's full name
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 # claude --effort ultracode: xhigh with ultracode on (Claude Code 2.1.312+; a
@@ -10367,7 +10441,7 @@ def saved_options(state_path, chat_id, mode, model, effort, settings=None, over=
     has are its own and stay. settings: settings of its own (claude
     --settings, JSON: Talpy Chat's permission hook for it), added when it has
     none. over: those given are in place of its own (the job of an account the
-    chat was moved back to: it has run elsewhere since). Only while it's
+    chat was moved back to, or that shares it: it has run elsewhere since). Only while it's
     settled (no process has it) and in the shape it should have. Whether its
     options carry them now."""
     import shutil
@@ -10378,7 +10452,9 @@ def saved_options(state_path, chat_id, mode, model, effort, settings=None, over=
     was = flags
     mode = "default" if mode == "manual" else mode
     if over:
-        flags = replace_options(flags, model, effort, mode if mode in GO_ON_MODES else None)
+        own = saved_flags(flags)
+        flags = replace_options(flags, *(v if v != own.get(k, v) else None for k, v in
+                                         (("model", model), ("effort", effort), ("mode", mode if mode in GO_ON_MODES else None))))
     have = saved_flags(flags)
     add = (["--permission-mode", mode] if mode in GO_ON_MODES and "mode" not in have else []) \
         + chat_options(None if "model" in have else model, None if "effort" in have else effort) \
@@ -10585,11 +10661,11 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     # mode and effort). One still held after the wait, or another chat's under its short id, is
     # copied by Claude whatever is given: the copy is given the job's own (and a picture your
     # message names can be opened then).
-    guess_model, guess_effort = chat_model(home, profile, chat_id, path)
+    # A chat on several accounts goes on as it last ran on any of them: that one's options come before
+    # the ones this account's job saved when it was here before (ran_last).
     own_job = isinstance(record, dict) and record.get("sessionId") == chat_id
-    flags = saved_flags(record.get("respawnFlags")) if own_job else {}
-    mode = flags.get("mode") or mode
-    model, effort = flags.get("model") or guess_model, flags.get("effort") or guess_effort
+    ran = ran_last(home, profiles, chat_id, profile) or ran_with(home, profile, chat_id)
+    mode, model, effort = ran["mode"] or mode, ran["model"], ran["effort"]
     # (a model, effort or mode you picked for it while it had no job of its own: "" is Claude's default)
     picked = picked_options(home, chat_id)
     if "model" in picked:
@@ -10602,7 +10678,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     if settings is None and own_job and not wakes:
         settings = hook_settings(record.get("respawnFlags"))   # (a copy of a chat Talpy Chat hooked keeps the hook)
     carried = not wakes or not (mode or model or effort or settings) \
-        or saved_options(state, chat_id, mode, model, effort, settings)
+        or saved_options(state, chat_id, mode, model, effort, settings, over=True)
     options = [] if wakes else go_on_options(mode, model, effort) + (["--settings", settings] if settings else []) \
         + picture_options(home, text)
     notes, copied_to = [], None
@@ -16297,6 +16373,7 @@ def add_remote_commands(result, home, extra_dirs=(), claude=None):
     the claude command's path, if it's been looked for already)."""
     claude = claude or find_claude(home)
     profiles = {p.key: p for p in discover_profiles(home, extra_dirs)}
+    reopen = lambda p, chat_id, cwd: reopen_command(p, chat_id, home, cwd, claude, profiles.values())
     result["claude"] = claude
     for g in result.get("hiddenGroups", []):  # (what VS Code's Make Default there needs of it)
         named = profiles.get(g.get("chatProfile"))
@@ -16328,15 +16405,15 @@ def add_remote_commands(result, home, extra_dirs=(), claude=None):
                 if s["pid"] is not None:
                     s["stopCommand"] = stop_command(p, s["jobId"], home, job, claude)
             elif s["kind"] == "chat":
-                s["openCommand"] = in_folder(s["cwd"], resume_command(p, s["chatId"], home, s["cwd"], claude))
+                s["openCommand"] = in_folder(s["cwd"], reopen(p, s["chatId"], s["cwd"]))
             elif s["entrypoint"] == "claude-vscode":  # (in a terminal there instead of VS Code)
-                s["terminalCommand"] = in_folder(s["cwd"], resume_command(p, s["chatId"], home, s["cwd"], claude))
+                s["terminalCommand"] = in_folder(s["cwd"], reopen(p, s["chatId"], s["cwd"]))
         for c in g.get("recent", []) + g.get("starred", []):  # (★ Starred: copies of their own)
             p = profiles.get(c["profileDir"])
-            c["openCommand"] = in_folder(c["cwd"], resume_command(p, c["sessionId"], home, c["cwd"], claude)) if p else None
+            c["openCommand"] = in_folder(c["cwd"], reopen(p, c["sessionId"], c["cwd"])) if p else None
         for pl in g.get("plans", []) + g.get("starredPlans", []):  # its chat, reopened
             p = profiles.get(pl.get("chatProfileDir"))
-            pl["openCommand"] = (in_folder(pl["cwd"], resume_command(p, pl["chatId"], home, pl["cwd"], claude))
+            pl["openCommand"] = (in_folder(pl["cwd"], reopen(p, pl["chatId"], pl["cwd"]))
                                  if p is not None and pl.get("chatId") else None)
     rows = {s["key"]: s for g in result.get("groups", []) for s in g["sessions"]}
     for g in result.get("groups", []):
@@ -16351,7 +16428,7 @@ def add_found_commands(result, home, extra_dirs=()):
     profiles = {p.key: p for p in discover_profiles(home, extra_dirs)}
     for c in result.get("results", []):
         p = profiles.get(c["profileDir"])
-        c["openCommand"] = in_folder(c["cwd"], resume_command(p, c["sessionId"], home, c["cwd"], claude)) if p else None
+        c["openCommand"] = in_folder(c["cwd"], reopen_command(p, c["sessionId"], home, c["cwd"], claude, profiles.values())) if p else None
 
 
 USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens] [--changed-files] [--pretty] [--remote [--local]]

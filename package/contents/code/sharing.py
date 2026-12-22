@@ -1517,7 +1517,7 @@ def ran_before(profiles, chat_id, home):
     """What a chat about to change accounts ran with (td.ran_with), on the
     account it ran on last."""
     src = td.ran_on(home, profiles, chat_id) if home is not None else None
-    return td.ran_with(home, src, chat_id) if src is not None else None
+    return td.ran_with(home, src, chat_id, settings=True) if src is not None else None
 
 
 def moved_options(profile, chat_id, home):

@@ -1171,6 +1171,80 @@ class RunsAsItDidTests(SharedFixture):
         self.assertEqual(td.saved_flags(flags), {"mode": "plan", "model": "claude-opus-5-5", "effort": "medium"})
         self.assertEqual(flags[:2], ["--add-dir", "/tmp"])
 
+    def replied(self, *more):
+        """The chat on work, its last reply Opus 5.5's."""
+        said = reply("On it.", self.now - 500)
+        said["message"]["model"] = "claude-opus-5-5"
+        write(self.chat(WORK), lines(*self.said, said, *more))
+
+    def goes_on(self, on):
+        """(the options claude --bg --resume is given for a message on that account, how its answer names them)."""
+        with mock.patch.object(td, "start_background", return_value=(True, "", "9a8b7c6d")) as started:
+            r = td.continue_chat(self.home, [], on, self.CHAT, text="hello", claude=str(self.bin / "claude"), force=True, wait=0)
+        self.assertTrue(r["ok"], r)
+        return started.call_args[1]["options"], r["message"]
+
+    def test_a_shared_chat_goes_on_the_same_on_each_of_its_accounts(self):
+        self.said[0]["permissionMode"] = "plan"
+        self.replied()
+        self.ran(WORK, "claude-opus-5-5[1m]", "xhigh", self.now - 500)
+        work, personal = (sharing.named(self.profiles(), p) for p in (WORK, PERSONAL))
+        self.assertEqual(td.kept_options(self.home, self.profiles(), self.CHAT, work), [])   # (work's alone: as Claude reopens it)
+        self.assertTrue(sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)[0])
+        write(self.home / PERSONAL / "settings.json", {"effortLevel": "low"})
+        same = ["--permission-mode", "plan", "--model", "claude-opus-5-5[1m]", "--effort", "xhigh"]
+        # from personal's row: a message, in a terminal, and what Talpy Chat says it uses
+        self.assertEqual(self.goes_on(PERSONAL)[0], same)
+        self.assertEqual(td.kept_options(self.home, self.profiles(), self.CHAT, personal), same)
+        self.assertIn(f"--resume {self.CHAT} --permission-mode plan --model 'claude-opus-5-5[1m]' --effort xhigh",
+                      jump.resume_command_of(self.home, [], self.CHAT, PERSONAL)[2])
+        now = lambda p: chatpick.options_now(self.home, p, self.CHAT, profiles=self.profiles())
+        self.assertEqual((now(personal)["model"], now(personal)["effort"]), ("claude-opus-5-5[1m]", "xhigh"))
+        # personal has a background job of it from before: woken as the chat ran since, on work
+        job = self.home / PERSONAL / "jobs/9a8b7c6d/state.json"
+        write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--model", "sonnet", "--effort", "low", "--add-dir", "/tmp"]})
+        os.utime(job, (self.now - 9000, self.now - 9000))
+        self.assertEqual(now(personal)["effort"], "xhigh")
+        # (a model picked there: the effort stays the chat's)
+        self.assertTrue(chatpick.set_options(self.home, [], PERSONAL, self.CHAT, model="opus", wait=0)["ok"])
+        self.assertEqual(json.loads(job.read_text())["respawnFlags"],
+                         ["--add-dir", "/tmp", "--model", "opus", "--effort", "xhigh", "--permission-mode", "plan"])
+        os.utime(job, (self.now - 9000, self.now - 9000))
+        self.assertEqual(self.goes_on(PERSONAL), ([], "Went on in the background on personal (Opus 5.5 · xhigh)"))
+        self.assertEqual(td.saved_flags(json.loads(job.read_text())["respawnFlags"]),
+                         {"mode": "plan", "model": "claude-opus-5-5[1m]", "effort": "xhigh"})
+        # it ran on personal last from then on: its next message on work is as there
+        self.ran(PERSONAL, "claude-opus-5-5", "high", time.time() + 60)
+        self.assertEqual(self.goes_on(WORK)[0], ["--permission-mode", "plan", "--model", "claude-opus-5-5[1m]", "--effort", "high"])
+
+    def test_the_effort_its_first_account_gave_it(self):
+        """No effort known (a background chat that took the account's): the one of the account it ran on, not the other's."""
+        self.replied()
+        write(self.home / WORK / "jobs/9a8b7c6d/state.json", {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--model", "opus"]})
+        write(self.home / PERSONAL / "settings.json", {"effortLevel": "low"})
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        for settings, effort in (({"effortLevel": "xhigh"}, "xhigh"), ({"effortLevel": "low", "modelSettings": {"claude-opus-5-5": {"effortLevel": "max"}}}, "max"),
+                                 ({"effortLevel": "low", "env": {"CLAUDE_CODE_EFFORT_LEVEL": "high"}}, "high")):
+            with self.subTest(effort):
+                write(self.home / WORK / "settings.json", settings)
+                td._COMPACT_SETTINGS.clear()
+                options = self.goes_on(PERSONAL)[0]
+                self.assertEqual(options[options.index("--model"):], ["--model", "opus", "--effort", effort])
+
+    def test_what_a_chat_ran_with_in_a_terminal_after_its_background_job(self):
+        ultra = {"type": "attachment", "attachment": {"type": "ultra_effort_enter"}, "timestamp": iso(self.now - 499), "sessionId": self.CHAT}
+        self.replied(ultra)
+        job = self.home / WORK / "jobs/9a8b7c6d/state.json"
+        write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--model", "opus", "--effort", "medium"]})
+        os.utime(job, (self.now - 900, self.now - 900))
+        self.goes_on(WORK)
+        self.assertEqual(td.saved_flags(json.loads(job.read_text())["respawnFlags"])["effort"], "medium")
+        os.utime(job, (self.now - 900, self.now - 900))
+        self.ran(WORK, "claude-opus-5-5", "xhigh", self.now - 500)   # (with ultracode on: the status line says xhigh)
+        self.goes_on(WORK)
+        flags = td.saved_flags(json.loads(job.read_text())["respawnFlags"])
+        self.assertEqual((flags["model"], flags["effort"]), ("opus", "ultracode"))
+
     def test_one_that_is_just_starting_counts_as_open(self):
         self.move(PERSONAL)
         # (as Claude is before it has a session file: its command line alone names the chat)

@@ -1221,6 +1221,11 @@ def jump_job(profile, job_id, job, name, home=None):
     return True, "Opened the background job in a terminal"
 
 
+def kept_options(home, extra_dirs, session_id, profile):
+    """claude's options for a chat on several accounts, to reopen as it last ran on any of them (td.kept_options)."""
+    return td.kept_options(home, td.discover_profiles(home, extra_dirs), session_id, profile)
+
+
 def resume_chat(profile, path, session_id, home, options=()):
     """Open a terminal that reopens a finished chat with `claude --resume` (options: more of claude's)."""
     claude = claude_in_terminal(home)
@@ -1237,7 +1242,7 @@ def jump(home, extra_dirs, session_id, profile_dir=None):
     if profile is None:
         chat_profile, path = find_chat(home, extra_dirs, session_id, profile_dir)
         if chat_profile is not None:
-            return resume_chat(chat_profile, path, session_id, home)
+            return resume_chat(chat_profile, path, session_id, home, kept_options(home, extra_dirs, session_id, chat_profile))
         return False, "That chat isn't running any more"
     if entry is not None and entry.get("kind") == "interactive":
         if entry.get("entrypoint") == "claude-vscode":
@@ -3039,7 +3044,7 @@ def resume(home, extra_dirs, session_id, profile_dir=None):
     profile, path = find_chat(home, extra_dirs, session_id, profile_dir)
     if profile is None:
         return False, "That chat isn't on this account"
-    return resume_chat(profile, path, session_id, home)
+    return resume_chat(profile, path, session_id, home, kept_options(home, extra_dirs, session_id, profile))
 
 
 def resume_command_of(home, extra_dirs, session_id, profile_dir=None):
@@ -3054,7 +3059,8 @@ def resume_command_of(home, extra_dirs, session_id, profile_dir=None):
     if claude is None:
         return False, NO_CLAUDE, None
     folder = td.chat_folder(path)
-    return True, "", td.in_folder(folder, resume_command(profile, session_id, home, folder, claude))
+    return True, "", td.in_folder(folder, resume_command(profile, session_id, home, folder, claude,
+                                                         kept_options(home, extra_dirs, session_id, profile)))
 
 
 def continue_on(home, extra_dirs, session_id, profile_dir, end_first=False):

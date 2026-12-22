@@ -1245,7 +1245,8 @@ def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_IT
               "context": turns.context_left(turn.usage, turn.model, lambda: told, compact),
               "turn": turn.now(path, so_far["start"], td.cache_dir(home) / "turns" / f"{chat_id}.json")}
     record = chatpick.job_record(profile, chat_id)   # (what /model and /effort's lists mark as what it uses now)
-    result["options"] = chatpick.options_now(home, profile, chat_id, bool(peek.get("ultracode")), record)
+    shared = td.discover_profiles(home, extra_dirs) if td.linked(path) else ()   # (it's on several accounts)
+    result["options"] = chatpick.options_now(home, profile, chat_id, bool(peek.get("ultracode")), record, shared)
     import shells   # (what it runs in the background now: its working line says so)
     result["shells"] = shells.running(home, profile, chat_id, path, record)
     if reach:   # (the front end takes the limit before the stamp: an answer read for another limit isn't taken)
