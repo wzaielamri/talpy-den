@@ -72,6 +72,12 @@
 
 ### Fixed
 
+- A shared chat Claude copied on one account (its terminal was closed there) stays the chat it is on the others: the
+  original left the lists, lost its star and Keep going, and went to the Trash with the copy. It also left the lists
+  when you kept it only on its first account again.
+- Delete and the clean-up leave what's still in use: a chat opened or moved meanwhile, the bookmarks and star of a copy
+  another account keeps, and undo history, tasks and uploads where the projects folder is a link.
+- Keep only on … brings the newest plan along, and the task list and uploads of a chat shared by an earlier version.
 - A chat open on two accounts: your message, model or mode pick, plan feedback and go-on reach the Claude of the row
   you used, not the other account's; neither Claude is ended while both have it open. A chat you just moved stays
   moved when an older answer of its host comes in, and an account you hid gets no message.

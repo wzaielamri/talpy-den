@@ -810,6 +810,8 @@ def keep_only(profiles, chat_id, keep, root, running=False):
     old_umask = os.umask(0o077)
     try:
         if all(p.real != keep.real for p in sharers):
+            if not present(kept):
+                link_into(kept, path)  # (first: cut off after it, the next change finds what's left to do: mend)
             link_folders(sharers, keys, chat_id, store)  # (an account's own folders go where the chat goes)
         # keep gets the chat's folders back
         for part in FOLDERS:
@@ -1617,10 +1619,14 @@ def keep_only_on(profiles, chat_id, name, root, home=None):
         if not ok:
             return False, joined
         ran = None if busy else ran_before(profiles, chat_id, home)  # (running there: it has them)
+        # (what goes with it: its plan as it is now, and, shared by an earlier version, its task list and uploads)
+        apart = len({entry(t) for g in copies(profiles, chat_id) for _, t in g}) > 1  # (not one account's, seen through a link)
+        plan = bring_plan(profiles, chat_id, [keep], home) if apart else ""
+        beside = bring_beside(profiles, chat_id, root) if apart and not busy else ""
         ok, message = keep_only(profiles, chat_id, keep, root, running=bool(busy))
         if ok and home is not None:
             goes_on_on(profiles, chat_id, keep, home, ran)
-        return ok, " ".join(words for words in (message, joined if ok else "") if words)
+        return ok, " ".join(words for words in (message, *((joined, plan, beside) if ok else ())) if words)
 
 
 def plan_sharing(profiles, slug, name, share_it, to=None, home=None):
@@ -1735,11 +1741,13 @@ def chat_to_delete(profiles, chat_id, name, root):
     else:
         chat = lead
     chats = one if chat in one else [chat]
+    last = len(chats) == len(groups)  # (no account has it after this: nor a finished background job's record of it)
     odd = next((odd for g in chats for odd in [odd_key(g)] if odd is not None), None)
     if odd is not None:
         return None, f"Unexpected project folder {odd}; left the chat as it is", None
     others = [g for g in groups if g not in chats]
     labels, paths = gather([pair for g in chats for pair in chat_files(others + [g], g, chat_id, root)])
+    paths += [d for _, d, _ in chat_jobs(profiles, chat_id) if d not in paths] if last else []
     return labels, paths, chats[0][0][1] if len(chats) == 1 else lead[0][1]
 
 
@@ -1772,13 +1780,17 @@ def moved_before(profiles, src, name, root, home):
     transcript) was before, which goes with it: [(the id it had, its
     accounts, its paths)] (chat_to_delete), each chat it moved from
     (LinkCache.moved_from), newest first; not one open or at work (that one
-    is listed by itself)."""
+    is listed by itself), nor one that went on itself (td.went_on) or that
+    an account has without the copy: that's a chat still in use."""
     links, found, seen = td.LinkCache(td.cache_dir(home) / "links.json"), [], {src.stem}
     old = links.moved_from(src)
     while old and old not in seen:
         seen.add(old)
         labels, paths, path = chat_to_delete(profiles, old, name, root)
         if labels is None or open_on(profiles, old) or job_at_work(profiles, chat_jobs(profiles, old)):
+            break
+        there = [(p, t) for p in profiles for t in [td.transcript_path(p, old)] if t is not None]
+        if any(td.transcript_path(p, src.stem) is None or td.went_on(links, t, src) for p, t in there):
             break
         found.append((old, labels, paths))
         old = links.moved_from(path)
@@ -1886,19 +1898,19 @@ def as_one_accounts(profiles, chats, name, root, home, paths):
     """The paths to delete of chats, each one account's first (the profile
     name's, else one that has it): a shared one's files go to the Trash once,
     and one put back from there is a chat of that account again, with its
-    folders. paths: theirs now, which stay so when that can't be."""
+    folders. paths: theirs now, which stay so when that can't be. (Under
+    one_at_a_time, which delete holds until they're in the Trash.)"""
     import accounts
     if any(accounts.trash_problem(path, home) for path in paths):
         return paths  # (to_trash says why nothing goes)
-    with one_at_a_time(root):
-        for chat_id in chats:
-            join_copies(profiles, chat_id, root, home)
-            groups = copies(profiles, chat_id)
-            owner = named(profiles, name) if name else None
-            chat = next((g for g in groups if owner is None or any(p.real == owner.real for p, _ in g)), None)
-            if chat is not None:
-                keep_only(profiles, chat_id, owner or chat[0][0], root)  # (False for one that isn't shared)
-        found = [chat_to_delete(profiles, chat_id, name, root) for chat_id in chats]
+    for chat_id in chats:
+        join_copies(profiles, chat_id, root, home)
+        groups = copies(profiles, chat_id)
+        owner = named(profiles, name) if name else None
+        chat = next((g for g in groups if owner is None or any(p.real == owner.real for p, _ in g)), None)
+        if chat is not None:
+            keep_only(profiles, chat_id, owner or chat[0][0], root)  # (False for one that isn't shared)
+    found = [chat_to_delete(profiles, chat_id, name, root) for chat_id in chats]
     if any(labels is None for labels, _, _ in found):
         return paths
     return list(dict.fromkeys(path for _, more, _ in found for path in more))
@@ -1924,6 +1936,22 @@ def to_trash(paths, home):
     return True, "Moved to the Trash"
 
 
+def in_use_since(profiles, chats, began, home):
+    """Why chats aren't deleted after all, looked at right before they go:
+    one was opened, set to work or moved since began (ms); else ""."""
+    moved = td.load_moved_accounts(td.cache_dir(home))
+    for chat_id in chats:
+        busy = open_on(profiles, chat_id)
+        if busy:
+            return exit_first(busy)
+        at_work = job_at_work(profiles, chat_jobs(profiles, chat_id))
+        if at_work:
+            return f"It runs in the background on {at_work}. Stop it first."
+        if (moved.get(chat_id) or {}).get("at", 0) >= began:
+            return "It was just moved to another account. Delete it there."
+    return ""
+
+
 def delete(profiles, kind, item, name, root, home, describe=False):
     """Delete a chat, a plan or a memory (kind chat, plan, memory; name: the
     profile whose copy), or (describe) say what would go: {"ok", "message",
@@ -1931,7 +1959,7 @@ def delete(profiles, kind, item, name, root, home, describe=False):
     is the one to ask; "open" names the account a session has the chat open
     on (it isn't deleted then: ok is false, the message says why), as does
     a background job of the chat that isn't finished."""
-    at_work, before = None, []
+    at_work, before, began = None, [], time.time() * 1000
     if kind == "memory":
         p, path = memory_to_delete(profiles, item)
         if p is None:
@@ -1980,11 +2008,18 @@ def delete(profiles, kind, item, name, root, home, describe=False):
                 "open": busy[0] if busy else "", "folder": td.short_folder(str(src.parent), home) if kind == "plan" and not labels else ""}
     if why:
         return {"ok": False, "message": why}
-    if kind == "chat":
+    chats = [item] + [old for old, _, _ in before] if kind == "chat" else []
+    if chats:
         recap_reads(home, profiles)
-        paths = as_one_accounts(profiles, [item] + [old for old, _, _ in before], name, root, home, paths)
     with one_at_a_time(root):
+        if chats:
+            why = in_use_since(profiles, chats, began, home)
+            if why:
+                return {"ok": False, "message": why}
+            paths = as_one_accounts(profiles, chats, name, root, home, paths)
         ok, message = to_trash(paths, home)
+    # (one another account has a copy of that went on: what's kept of it by its id is that one's too)
+    stays = {i for i in chats if any(td.transcript_path(p, i) is not None for p in profiles)}
     if ok and kind == "memory":
         try:
             unindex_memory(path)
@@ -1992,11 +2027,11 @@ def delete(profiles, kind, item, name, root, home, describe=False):
             message += f", but MEMORY.md still names it ({exc.strerror or exc})"
     if ok:
         try:
-            for i in [item] + [old for old, _, _ in before]:
+            for i in [i for i in [item] + [old for old, _, _ in before] if i not in stays]:
                 td.forget_deleted(td.cache_dir(home), kind + "s" if kind != "memory" else "memories", i)
         except OSError:
             pass
-    return {"ok": ok, "message": message}
+    return {"ok": ok, "message": message, **({"stays": True} if ok and item in stays else {})}
 
 
 USAGE = ("usage: sharing.py (--share CHAT_ID | --who CHAT_ID | --continue CHAT_ID [--end-first] | --unshare CHAT_ID) [--profile PROFILE]\n"
@@ -2061,6 +2096,8 @@ def main(argv=None):
             ok, message = share_with_all(profiles, chat_id, root, name, home)
         elif action == "--join":
             ok, message = join(profiles, chat_id, root, home)
+            if not ok and again and len(copies(profiles, chat_id)) == 1:
+                ok, message = True, "The copies are one chat."
         elif action == "--who":
             ok, message, more = True, "", {"on": who_has(profiles, chat_id, home)}
         elif action == "--unshare":

@@ -786,7 +786,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const host = chat.host ?? "";
     // (to where the chat is now: one Claude moved to the background meanwhile
     // goes on under its new id, also for a message that waited its turn)
-    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
+    // (the original's own window writes to the original)
+    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, !chat.original, chat.profileDir);
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const copy = async (said: string) => {
       await this.host.clipboard.write(text);
@@ -870,7 +871,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   async typeIn(chat: ChatRef, text: string): Promise<{ ok: boolean; message: string }> {
     if (this.driverOf(chat)) return { ok: false, message: claudeOnly(commandNameOf(text)) };
     const host = chat.host ?? "";
-    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, true, chat.profileDir);
+    const { session, movedTo } = findPaneRow(this.dash.state(), host, chat.chatId || chat.sessionId, !chat.original, chat.profileDir);
     const chatId = movedTo ?? (chat.chatId || chat.sessionId);
     const ref = session ? chatRefOf(session, host || undefined) : chat;
     const terminal = await this.windowTerminal(session, host);

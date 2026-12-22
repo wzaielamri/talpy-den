@@ -2151,7 +2151,7 @@ def delete(host, kind, item, profile=None, describe=False):
         if more and answer.get("message") == answer["question"]:
             answer["message"] += more
         answer["question"] += more
-    if answer["ok"] and not describe:
+    if answer["ok"] and not describe and not answer.get("stays"):  # (stays: another account there has a copy of it)
         td.forget_deleted(td.cache_dir(Path.home()), {"chat": "chats", "plan": "plans"}.get(kind, "memories"), item, host)
     return answer
 

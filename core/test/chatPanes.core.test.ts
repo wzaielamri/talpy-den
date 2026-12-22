@@ -116,6 +116,29 @@ test("a bookmark's message only the original has: that chat opens as it is, not 
   }
 });
 
+test("a message typed in the original's window goes to the original, not to the copy it goes on under", async () => {
+  const sends: string[][] = [];
+  const { surfaces, panes, state } = setup([], (args) => {
+    if (args[0] === "--send") sends.push(args);
+    return { ok: true, how: "background", message: "Went on" };
+  });
+  const OLD = "11111111-2222-4333-8444-555555555555", NEW = "66666666-7777-4888-9999-000000000000";
+  state.status!.moved = { [OLD]: NEW };
+  try {
+    panes.open({ key: "k", sessionId: NEW, chatId: NEW, profileDir: ".claude-work", name: "Fix it", kind: "chat", pid: null } as ChatRef);
+    surfaces.opened[0].say({ type: "ready" });
+    await tick();
+    surfaces.opened[0].say({ type: "openOriginal", chat: OLD, key: "0a0a0a0a-1111-4222-8333-444444444444" });
+    surfaces.opened[1].say({ type: "ready" });
+    await tick();
+    surfaces.opened[1].say({ type: "send", id: 7, text: "hi", how: "auto", afterTurn: false } as never);
+    await until(() => sends.length >= 1, 2000);
+    assert.equal(sends[0][1], OLD);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // ---------------------------------------------------------------- sending, where a message could start another chat
 
 const COPY = "0f1e2d3c-4b5a-4968-8776-655443322110";

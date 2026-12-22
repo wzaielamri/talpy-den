@@ -5145,7 +5145,8 @@ class LinkCache:
         key = file_key(st)
         rec = self.data["moved"].get(key) or self.old.get("moved", {}).get(key)
         if not (isinstance(rec, dict) and isinstance(rec.get("size"), int) and rec["size"] <= st.st_size
-                and isinstance(rec.get("from"), str) and rec.get("copied") is not None):
+                and isinstance(rec.get("from"), str) and rec.get("copied") is not None
+                and (not rec["from"] or not rec.get("done") or "at" in rec)):
             rec = {"size": 0, "lines": 0, "from": "", "done": False, "copied": False}
         if not rec.get("done") and rec["size"] < st.st_size:
             rec = dict(rec)
@@ -5166,6 +5167,7 @@ class LinkCache:
                             sid = e.get("session_id") if isinstance(e, dict) else None
                             if valid_id(sid) and sid == own:
                                 rec["done"] = True  # its own entries begin (or it never moved)
+                                rec["at"] = to_ms(e.get("timestamp")) or 0  # (moved_at)
                             elif valid_id(sid) and not rec["copied"] and not self.copied(path, sid, e.get("uuid")):
                                 rec["from"], rec["done"] = "", True  # (new entries: /clear, /resume)
                             elif valid_id(sid):
@@ -5178,6 +5180,16 @@ class LinkCache:
                 pass
         self._keep("moved", key, rec)
         return rec["from"]
+
+    def moved_at(self, path, st):
+        """When Claude moved the chat moved_from names to this transcript (ms):
+        at its first own entry, else (none yet) when it was written last."""
+        rec = self.data["moved"].get(file_key(st)) or {}
+        return rec.get("at") or int(st.st_mtime * 1000)
+
+    def went_its_way(self, st):
+        """Has the copy moved_from looked at entries of its own?"""
+        return bool((self.data["moved"].get(file_key(st)) or {}).get("at"))
 
     def copied(self, path, chat, uuid):
         """Can this entry of a transcript be a copy of the chat's: it's in
@@ -5219,15 +5231,58 @@ MOVED_HEAD_LINES = 400  # a moved chat's copied entries are at its top (LinkCach
 MOVED_SCAN_DAYS = 14  # transcripts changed this long ago aren't read for it (chat_moves)
 
 
+def went_on(links, old, new):
+    """Did a chat go on itself after Claude copied it (old, new: their
+    transcripts): its newest prompt or reply isn't in the copy."""
+    size, nbytes = file_size(old), PEEK_TAIL_BYTES
+    while True:
+        last = next((e for e in tail_entries(old, size, nbytes) if e.get("type") in ("user", "assistant")
+                     and isinstance(e.get("uuid"), str)), None)
+        if last is not None or nbytes >= size or nbytes >= PEEK_TAIL_MAX:
+            return last is not None and not links.holds(new, last["uuid"])
+        nbytes *= 4
+
+
+def is_itself(links, profiles, old, new, st, note):
+    """Is a chat (old: its id) still the chat it was, though Claude copied it
+    (new: the copy's transcript, st: its stat): accounts share it and it went
+    on since (went_on), or you moved it to an account, or kept it only there,
+    after the copy was made (note: load_moved_accounts' of it), and that
+    account doesn't have the copy."""
+    there = [(p, path) for p in profiles for path in [transcript_path(p, old)] if path is not None]
+    if note is not None and note["at"] > links.moved_at(new, st) and any(
+            p.key == note["profile"] and transcript_path(p, new.stem) is None for p, _ in there):
+        return True
+    return (len(there) > 1 or any(links_of(path) > 1 for _, path in there)) and any(went_on(links, path, new) for _, path in there)
+
+
+def links_of(path):
+    """How many names a file has (0: it's gone)."""
+    try:
+        return path.stat().st_nlink
+    except OSError:
+        return 0
+
+
+def own_move(profile, chat, moves):
+    """moved_chat for a chat of an account: one it shares and Claude copied on
+    another account stays the chat it is here, where the copy isn't."""
+    new = moved_chat(chat, moves)
+    if new == chat or profile is None or transcript_path(profile, new) is not None:
+        return new
+    path = transcript_path(profile, chat)
+    return chat if path is not None and links_of(path) > 1 else new
+
+
 def chat_moves(ctx):
     """{chat id: the id it moved to}, of the chats Claude moved to the
     background under a new id (LinkCache.moved_from), the newest move of
-    each; read from the transcripts changed in the last MOVED_SCAN_DAYS,
+    each, not one that's still a chat of its own (is_itself); read from the transcripts changed in the last MOVED_SCAN_DAYS,
     once per check."""
     found = getattr(ctx, "moves", None)
     if found is not None:
         return found
-    moves = {}
+    moves, copies, itself = {}, {}, set()
     since = ctx.now_ms / 1000 - MOVED_SCAN_DAYS * 86400
     for t, _p, f, st in all_transcripts(ctx):  # (newest first)
         if t < since:
@@ -5235,8 +5290,24 @@ def chat_moves(ctx):
         old = ctx.links.moved_from(f, st)
         if old and old != f.stem and old not in moves:
             moves[old] = f.stem
+            copies[old] = (f, st)
+    notes = load_moved_accounts(cache_dir(ctx.home)) if copies else {}
+    for old, (new, st) in copies.items():
+        if is_itself(ctx.links, ctx.profiles, old, new, st, notes.get(old)):
+            del moves[old]
+            itself.add(old)
+            if ctx.links.went_its_way(st):
+                itself.add(new.stem)
+    ctx.itself = itself  # (chats of their own, though they begin alike: recent_chats)
     ctx.moves = moves
     return moves
+
+
+def begins_with_entry(ctx, path):
+    """The first entry of a transcript, by which a chat and its copies are
+    known as one; its own id for one that's still a chat of its own (is_itself)."""
+    chat_moves(ctx)
+    return path.stem if path.stem in ctx.itself else ctx.links.first_uuid(path)
 
 
 def move_copies(ctx):
@@ -5256,8 +5327,8 @@ def moved_chat(chat, moves):
 
 
 def continuation(home, extra_dirs, profile_key, chat):
-    """The id a chat of this computer goes on under now (moved_chat), read
-    from the transcripts in its folder (and links.json, where the status
+    """The id a chat of this computer goes on under now (on the account
+    asked for: own_move), read from the transcripts in its folder (and links.json, where the status
     checks keep what they read of them), or chat itself."""
     profiles = discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if matches_profile(p, profile_key)), None) if profile_key else None
@@ -5270,7 +5341,7 @@ def continuation(home, extra_dirs, profile_key, chat):
         return chat
     links = LinkCache(cache_dir(home) / "links.json")
     since = time.time() - MOVED_SCAN_DAYS * 86400
-    moves, found = {}, []
+    moves, copies, found = {}, {}, []
     for folder in folders:
         try:
             files = [f for f in folder.glob("*.jsonl") if not side_copy(f.name)]
@@ -5287,7 +5358,10 @@ def continuation(home, extra_dirs, profile_key, chat):
         old = links.moved_from(f, st)
         if old and old != f.stem and old not in moves:
             moves[old] = f.stem
-    return moved_chat(chat, moves)
+            copies[old] = (f, st)
+    if chat in moves and is_itself(links, profiles, chat, *copies[chat], load_moved_accounts(cache_dir(home)).get(chat)):
+        return chat
+    return own_move(profile, chat, moves)
 
 
 def finished_reply(e):
@@ -6080,7 +6154,7 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
     wanted = set(starred)  # (starred chats not found yet)
     if limit <= 0 and not wanted:
         return
-    seen, firsts = set(), set()
+    seen, firsts, itself = set(), set(), getattr(ctx, "itself", ())
     checked = {id(g): limit + RECENT_CHECKED for g in groups}
     # A listed chat's older copies (they start with the same entry) are that
     # chat, e.g. one that moved on to a background session listed now
@@ -6108,7 +6182,7 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
             continue
         seen.add(sid)
         first = ctx.links.first_uuid(f, st)
-        copy = bool(first) and first in firsts  # an older copy of a chat already listed: only under Starred, if starred
+        copy = bool(first) and first in firsts and sid not in itself  # an older copy of a chat already listed: only under Starred, if starred
         if copy and not star:
             continue
         firsts.add(first)
@@ -7073,7 +7147,7 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                 changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms, sooner, follow) or changed
                 continue
             before = dict(k)
-            chat = moved_chat(k["chat"], moves)
+            chat = own_move(next((p for p in profiles if matches_profile(p, k["profile"])), None), k["chat"], moves)
             if chat != k["chat"]:  # (Claude moved it to the background under a new id: it keeps going there)
                 if any(x is not k and x["chat"] == chat for x in data["chats"]):
                     data["chats"].remove(k)
@@ -9037,7 +9111,7 @@ class FindContext:
     def __init__(self, home, cache_root, extra_dirs):
         self.home = home
         self.profiles = profiles = discover_profiles(home, extra_dirs)
-        self.ctx = Context(home=home, profiles=profiles, links=LinkCache(cache_root / "links.json"),
+        self.ctx = Context(home=home, profiles=profiles, links=LinkCache(cache_root / "links.json"), now_ms=int(time.time() * 1000),
                            plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root, save=False),
                            moved_accounts=load_moved_accounts(cache_root))
         self.prompts, self.used = {}, {}
@@ -9107,7 +9181,7 @@ def find_chats(home, cache_root, extra_dirs, query, limit=FIND_LIMIT):
         if not all(w in "\n".join([name, cwd, *said]).casefold() for w in words):
             continue
         # of a chat and its copies (Claude's forks start with its entries), the newest
-        first = ctx.links.first_uuid(f)
+        first = begins_with_entry(ctx, f)
         if first and first in firsts:
             continue
         firsts.add(first)
@@ -9326,7 +9400,7 @@ def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT, budget=F
             rest = [w for w in words if w not in known]
             if not rest:  # (the first search's, and its copies)
                 texts.keep(f, st)
-                direct.add(ctx.links.first_uuid(f))
+                direct.add(begins_with_entry(ctx, f))
                 continue
             if not partial and time.monotonic() > deadline:
                 partial = True   # (out of time: what's kept is still searched, no transcript read any more)
@@ -9350,7 +9424,7 @@ def find_replies(home, cache_root, extra_dirs, query, limit=FIND_LIMIT, budget=F
             if best is None:
                 continue
             # of a chat and its copies (Claude's forks start with its entries), the newest
-            first = ctx.links.first_uuid(f)
+            first = begins_with_entry(ctx, f)
             if first and first in firsts:
                 continue
             firsts.add(first)

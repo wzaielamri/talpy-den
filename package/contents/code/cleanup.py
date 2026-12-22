@@ -299,6 +299,9 @@ class Tally:
                 "errors": self.errors, "goneChats": sorted(self.gone)}
 
 
+CLAUDE_ACP = "acp:claude-acp|"
+
+
 def kept_here(cache_root, host=""):
     """(chat ids, plan slugs) that stay on host ("": this computer), as kept
     on this computer: starred, keeping going, a queued go-on or plan."""
@@ -312,6 +315,8 @@ def kept_here(cache_root, host=""):
             chats.add(t["chat"])
         if isinstance(t.get("plan"), str) and td.PLAN_SLUG.match(t["plan"]):
             plans.add(t["plan"])
+    # (a claude-acp chat is the Claude chat of its id: chatIdKey)
+    chats |= {c[len(CLAUDE_ACP):] for c in chats if c.startswith(CLAUDE_ACP)}
     return chats, plans
 
 
@@ -348,7 +353,8 @@ class Used:
     def now(self, chat):
         """Is it open, just starting, or moved within the days kept (not used there yet: its file is as old as it was)?"""
         if time.monotonic() - self.at > LOOK_AGAIN_S or not self.at:
-            self.chats = running(self.profiles)[0] | self.moved()
+            # (or starred since, kept going or queued, here: a host's run is told once)
+            self.chats = running(self.profiles)[0] | self.moved() | kept_here(self.cache_root)[0]
             self.at = time.monotonic()
         return chat in self.chats
 
@@ -448,6 +454,9 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     gone, stays = {}, set()  # chat id -> its project folder's name; the chats that stay
     for root in roots:
         sweep_chats(root, cutoff, keep, gone, stays, t, dry, used)
+    for root in roots:
+        # (one in a projects folder that's a link isn't looked at above, but it's there: what's named after it stays)
+        stays |= {c for c in chats_of(root) if not dry or c not in gone}
     sweep_shared(home, everyone, cutoff, keep, gone, stays, t, dry)
     for root in roots:
         sweep_jobs(root, cutoff, keep | stays, live_jobs, t, dry)  # (a background chat's folder stays with its chat)
@@ -457,7 +466,9 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     plans = set(keep_plans) | {slug for slug, e in noted.items() if e.get("chat") in living}
     sweep_plans(home, roots, cutoff, plans, t, dry)
     if not dry:
-        t.gone = [c for c in gone if c not in stays]   # (one an account still has stays, with its bookmarks)
+        # (one an account still has stays, with its bookmarks; one you hid too)
+        there = stays | {c for p in everyone if p not in profiles for c in chats_of(p.real)}
+        t.gone = [c for c in gone if c not in there]
     return t
 
 
@@ -606,6 +617,11 @@ def sweep_jobs(root, cutoff, keep, live_jobs, t, dry):
             t.bytes += size
         except OSError as exc:
             t.error(f"background chat {e.name}: {exc.strerror or exc}")
+
+
+def chats_of(root):
+    """The ids of the chats an account has a transcript of, its links to folders followed."""
+    return {f.stem for f in Path(root).glob("projects/*/*.jsonl") if CHAT_ID.match(f.stem)}
 
 
 def has_chat(root, chat):

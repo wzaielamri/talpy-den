@@ -16,6 +16,7 @@ import test_tasks
 from test_talpy_den import iso, session, write
 from test_tasks import jump, limit_error, lines, prompt, reply, sharing, td
 import chatpick
+import cleanup
 import pane
 import remote
 
@@ -948,6 +949,152 @@ class SentWhereItsAskedTests(SharedFixture):
         self.move(PERSONAL)
         td.look_after_kept(self.home, self.cache_root(), [], groups, int(time.time() * 1000))
         self.assertEqual(kept(), [PERSONAL])
+
+
+class StillInUseTests(SharedFixture):
+    """What Delete, Keep only on and the clean-up leave: a chat, or what's kept of one, that an account still uses."""
+
+    COPY = "1b2c3d4e-0000-4000-8000-0000000000bb"
+
+    def copied_on_work(self, more=True):
+        """work and personal share the chat; Claude copied it to COPY on work, and (more) personal went on with it."""
+        self.move(PERSONAL)
+        self.move(WORK)
+        for e in self.said:
+            e["session_id"] = self.CHAT
+        with open(self.chat(WORK), "w") as f:  # (the same file, both accounts')
+            f.write(lines(*self.said))
+        write(self.home / WORK / "projects/-repos-app" / f"{self.COPY}.jsonl",
+              lines(*(dict(e, sessionId=self.COPY) for e in self.said), dict(self.entry("in the copy", 5), sessionId=self.COPY, session_id=self.COPY)))
+        if more:
+            with open(self.chat(PERSONAL), "a") as f:
+                f.write(lines(self.entry("on personal", 9)))
+            os.unlink(td.state_dir(self.cache_root()) / td.MOVED_ACCOUNTS_FILE)
+            self.used(PERSONAL, self.now)
+
+    def star(self, chat=None):
+        td.change_stars(self.cache_root(), "chats", chat or self.CHAT, "", on=True)
+
+    def test_a_chat_that_went_on_after_claude_copied_it_is_itself(self):
+        self.copied_on_work()
+        self.star()
+        td.keep_chat(self.cache_root(), PERSONAL, self.CHAT, name="x", folder=str(self.folder))
+        r = td.collect(self.home, self.cache_root(), with_tokens=False, now=self.now + 60)
+        self.assertEqual(r["moved"], {})
+        self.assertEqual({g["name"]: [c for c in (self.CHAT, self.COPY) if c in str(g["sessions"]) + str(g["recent"])] for g in r["groups"]},
+                         {"personal": [self.CHAT], "work": [self.COPY], "lab": []})
+        found = td.find_chats(self.home, self.cache_root(), [], "fix")["results"]
+        self.assertEqual(sorted(c["sessionId"] for c in found if c["sessionId"] in (self.CHAT, self.COPY)), sorted([self.CHAT, self.COPY]))
+        td.look_after_kept(self.home, self.cache_root(), [], r["groups"], int(self.now * 1000), moves=r["moved"])
+        self.assertEqual([c["id"] for c in td.load_stars(self.cache_root())["chats"]], [self.CHAT])
+        self.assertEqual([k["chat"] for k in td.load_keep(self.cache_root())["chats"]], [self.CHAT])
+        for profile in (PERSONAL, WORK):
+            self.assertEqual(td.continuation(self.home, [], profile, self.CHAT), self.CHAT)
+        # the copy goes alone
+        self.assertNotIn("older copy", sharing.delete(self.profiles(), "chat", self.COPY, WORK, self.root, self.home, describe=True)["question"])
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.COPY, WORK, self.root, self.home)["ok"])
+        self.assertTrue(self.chat(PERSONAL).exists() and self.chat(WORK).exists())
+
+    def test_a_copy_on_one_account_isnt_the_others(self):
+        self.copied_on_work(more=False)
+        self.assertEqual([td.continuation(self.home, [], p, self.CHAT) for p in (WORK, PERSONAL)], [self.COPY, self.CHAT])
+        td.keep_chat(self.cache_root(), PERSONAL, self.CHAT, name="x", folder=str(self.folder))
+        td.look_after_kept(self.home, self.cache_root(), [], [], int(self.now * 1000), moves={self.CHAT: self.COPY})
+        self.assertEqual([k["chat"] for k in td.load_keep(self.cache_root())["chats"]], [self.CHAT])
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.COPY, WORK, self.root, self.home)["ok"])
+        self.assertTrue(self.chat(PERSONAL).exists())
+
+    def test_back_on_its_first_account_its_the_chat_it_was(self):
+        """Moved to personal, its terminal closed there (Claude goes on with a copy), then kept only on work again."""
+        for e in self.said:
+            e["session_id"] = self.CHAT
+        write(self.chat(WORK), lines(*self.said))
+        self.move(PERSONAL)
+        write(self.home / PERSONAL / "projects/-repos-app" / f"{self.COPY}.jsonl", lines(
+            *(dict(e, sessionId=self.COPY) for e in self.said),
+            dict(self.entry("typed there", 5), sessionId=self.COPY, session_id=self.COPY)))
+        on = lambda: {g["name"]: [c for c in (self.CHAT, self.COPY) if c in str(g["sessions"]) + str(g["recent"])]
+                      for g in td.collect(self.home, self.cache_root(), with_tokens=False, now=time.time())["groups"]}
+        self.assertEqual((on().get("work"), on()["personal"][-1]), ([], self.COPY))
+        time.sleep(0.01)
+        self.assertTrue(sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)[0])
+        self.assertEqual((on()["work"], on()["personal"]), ([self.CHAT], [self.COPY]))
+        self.assertEqual(td.continuation(self.home, [], WORK, self.CHAT), self.CHAT)
+
+    def test_what_a_copy_that_stays_has_isnt_forgotten(self):
+        self.move(PERSONAL)
+        self.written_anew(PERSONAL, *self.said, self.entry("personal alone", 3))
+        self.written_anew(WORK, *self.said, self.entry("work alone", 4), at=self.now + 20)
+        td.change_bookmark(self.cache_root(), self.CHAT, "", "k1", True, "you", 1, "a mark")
+        self.star()
+        for profile, left in ((WORK, 1), (PERSONAL, 0)):
+            r = sharing.delete(self.profiles(), "chat", self.CHAT, profile, self.root, self.home)
+            self.assertEqual((r["ok"], bool(r.get("stays"))), (True, bool(left)))
+            self.assertEqual((len(td.load_stars(self.cache_root())["chats"]), len(td.load_bookmarks(self.cache_root(), self.CHAT)[0])), (left, left))
+
+    def test_one_opened_or_moved_meanwhile_isnt_deleted(self):
+        self.move(PERSONAL)
+        delete = lambda: sharing.delete(self.profiles(), "chat", self.CHAT, WORK, self.root, self.home)
+        with mock.patch.object(sharing, "recap_reads", side_effect=lambda *a: self.move(LAB)):
+            self.assertEqual(delete(), {"ok": False, "message": "It was just moved to another account. Delete it there."})
+        with mock.patch.object(sharing, "recap_reads", side_effect=lambda *a: self.open_on(LAB)):
+            self.assertEqual(delete(), {"ok": False, "message": "It's open on lab. Exit it there first."})
+        self.assertTrue(self.chat(LAB).exists())
+
+    def test_keep_only_brings_the_newest_plan_and_what_an_earlier_version_left(self):
+        said = [dict(e, slug="calm-red-owl") for e in self.said]
+        write(self.chat(WORK), lines(*said))
+        self.move(PERSONAL)
+        plan = self.home / PERSONAL / "plans/calm-red-owl.md"
+        os.unlink(plan)
+        write(plan, "# Calm plan\n\nnewer\n")
+        os.utime(plan, (self.now + 5,) * 2)
+        for part in ("tasks", "uploads"):  # (shared by a version that left them each account's own)
+            for p in (WORK, PERSONAL):
+                if (self.home / p / part / self.CHAT).is_symlink():
+                    os.unlink(self.home / p / part / self.CHAT)
+            write(self.home / PERSONAL / part / self.CHAT / "one", "1")
+        ok, message = sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertTrue(ok, message)
+        self.assertIn("newer", (self.home / WORK / "plans/calm-red-owl.md").read_text())
+        self.assertEqual([(self.home / WORK / part / self.CHAT / "one").exists() for part in ("tasks", "uploads")], [True, True])
+
+    def test_a_background_chats_record_goes_with_its_last_copy(self):
+        job = self.home / WORK / "jobs" / self.CHAT[:8] / "state.json"
+        write(job, {"state": "done", "sessionId": self.CHAT, "name": "fix it", "cwd": str(self.folder)})
+        self.move(PERSONAL)
+        self.assertTrue(sharing.keep_only_on(self.profiles(), self.CHAT, PERSONAL, self.root, self.home)[0])
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, PERSONAL, self.root, self.home)["ok"])
+        self.assertFalse(job.exists())
+
+    def sweep(self):
+        chats, plans = cleanup.kept_here(self.cache_root())
+        return cleanup.sweep(self.home, self.cache_root(), self.profiles(), 30, chats, plans, self.now)
+
+    def test_the_cleanup_leaves_what_belongs_to_a_chat_behind_a_link(self):
+        old = self.now - 60 * 86400
+        write(self.home / WORK / "tasks" / self.CHAT / "1.json", "{}\n")
+        os.utime(self.home / WORK / "tasks" / self.CHAT, (old, old))
+        os.utime(self.home / WORK / "file-history" / self.CHAT, (old, old))
+        folder = self.chat(WORK).parent
+        os.rename(folder, self.home / "elsewhere")
+        os.symlink(self.home / "elsewhere", folder)
+        self.sweep()
+        self.assertEqual([(self.home / WORK / part / self.CHAT).exists() for part in ("tasks", "file-history")], [True, True])
+
+    def test_the_cleanup_keeps_a_starred_claude_acp_chat_and_a_hidden_accounts_bookmarks(self):
+        old = self.now - 60 * 86400
+        os.utime(self.chat(WORK), (old, old))
+        self.star("acp:claude-acp|" + self.CHAT)
+        self.sweep()
+        self.assertTrue(self.chat(WORK).exists())
+        td.change_stars(self.cache_root(), "chats", "acp:claude-acp|" + self.CHAT, "", on=False)
+        self.move(PERSONAL)
+        os.unlink(td.state_dir(self.cache_root()) / td.MOVED_ACCOUNTS_FILE)
+        os.utime(self.chat(WORK), (old, old))
+        td.change_hidden(self.cache_root(), "accounts", add=PERSONAL)
+        self.assertNotIn(self.CHAT, self.sweep().gone)
+        self.assertTrue(self.chat(PERSONAL).exists())
 
 
 class CleanupTests(SharedFixture):
