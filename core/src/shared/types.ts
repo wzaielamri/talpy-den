@@ -1460,7 +1460,7 @@ export type WebviewMessage =
   | { type: "recentMore"; groupId: string; host?: string; count: number } // an account's first count recent chats, past the status
   // another agent's own list of its chats, as you look at them: its Recent chats opened, or open as the window shows
   | { type: "agentChats"; groupId: string; host?: string }
-  | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: a new chat there, on the account of its newest chat (short: its folder from ~, week.py's; host: an SSH host's project)
+  | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: New chat on its machine, in its folder (short: it from ~, week.py's; profileDir: its newest chat's account; host: an SSH host's project)
   | { type: "copy"; text: string } // a tip's command, to the clipboard
   | { type: "gameBest"; game: ScoredGame; best: number } // a scored game went further than its best (metres)
   // (the app's settings page, a row the core fills in: load as the page shows it, its choices or its value; run, one of
