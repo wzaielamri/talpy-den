@@ -389,12 +389,15 @@ export function hoverText(d: WeekDay, ms: number, now: number, px: number): stri
 }
 
 // (recap: with its share of your week, Your plan)
-export function dayTip(d: WeekDay, cur: Currency = USD, recap?: Pick<WeekRecap, "planUse" | "accounts" | "othersFrom">): string {
+export function dayTip(d: WeekDay, cur: Currency = USD, recap?: Pick<WeekRecap, "planUse" | "accounts" | "othersFrom" | "othersIn" | "claudeIn">): string {
   const share = recap ? weekShareTip(d, recap, true) : "";
-  const used = d.cost === null || d.tokenTotal === null ? "" : `${shortCount(d.tokenTotal)} tokens · ${moneyText(d.cost, cur)} at API prices`;
+  // (only other agents in what's shown: a day with nothing in it is theirs too)
+  const theirs = !!recap?.othersIn && recap.claudeIn === false;
+  const others = !!d.others || theirs;
+  const used = theirs || d.cost === null || d.tokenTotal === null ? "" : `${shortCount(d.tokenTotal)} tokens · ${moneyText(d.cost, cur)} at API prices`;
   return (
-    `${d.to ? `${monthDay(d.day)} – ${monthDay(d.to)}` : longDay(d.day)}\nYou: ${hoursText(d.youMs)} · ${whoWorked(d)} worked ${hoursText(d.workedMs)} (on the clock ${hoursText(d.busyMs)}) · ` +
-    `${d.others ? "they" : "it"} waited ${hoursText(d.waitMs)} for you\n${plural(d.prompts, "%1 prompt", "%1 prompts")}` +
+    `${d.to ? `${monthDay(d.day)} – ${monthDay(d.to)}` : longDay(d.day)}\nYou: ${hoursText(d.youMs)} · ${whoWorked({ others })} worked ${hoursText(d.workedMs)} (on the clock ${hoursText(d.busyMs)}) · ` +
+    `${others ? "they" : "it"} waited ${hoursText(d.waitMs)} for you\n${plural(d.prompts, "%1 prompt", "%1 prompts")}` +
     (used ? (d.others ? `\nClaude: ${used}` : ` · ${used}`) : "") +
     (share ? `\n${share}` : "") + (d.chats?.length ? "\nClick for its chats" : "")
   );

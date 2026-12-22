@@ -3018,6 +3018,13 @@ body.vscode-high-contrast .top.scrolled {
   .week-chat.tagged > .week-chat-folder {
     display: none;
   }
+
+  /* (what a chat got done goes under its name) */
+  .week-done-line > .week-chat.tagged > .week-chat-folder:not(:empty) {
+    display: block;
+    grid-area: 2 / 1 / auto / -1;
+    text-align: left;
+  }
 }
 
 /* icon | the tip | its share | its command: one grid, so the shares and

@@ -726,6 +726,8 @@ test("a chat, a project and a day say an amount only where Claude worked, and wh
   const both = withOthers(demoWeek(NOW)).days.at(-1)!, theirs = withOthers(demoWeek(NOW), true).days.at(-1)!;
   assert.match(dayTip(both), /Agents worked .*they waited .*\n8 prompts\nClaude: [\d.]+M tokens · \$[\d.]+ at API prices/);
   assert.doesNotMatch(dayTip(theirs), /token|\$|Claude|null/);
+  const alone = withOthers(demoWeek(NOW), true);
+  assert.doesNotMatch(dayTip(alone.days[0], undefined, alone), /token|\$|Claude/, "a day with nothing in it, only other agents shown");
   assert.match(dayTip(demoWeek(NOW).days.at(-1)!), /Claude worked .*it waited .*\n\d+ prompts · [\d.]+M tokens · \$/);
   assert.match(hoverText(both, both.work[0][0], NOW, 1), /Agents worked/);
 

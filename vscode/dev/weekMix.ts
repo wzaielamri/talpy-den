@@ -1,5 +1,5 @@
 // The demo's Recap with other coding agents' turns in it, as week.py --agents answers it (the drawing harness's
-// ?agent=1 and ?others=1, and the tests): GitHub Copilot here, Gemini CLI on a host. alone: only theirs, as with a
+// ?agent=1, and the tests): GitHub Copilot here, Gemini CLI on a host. alone: only theirs, as with a
 // filter that keeps no Claude account: nothing only Claude tells (amounts, tokens, its plan, commits).
 
 import type { WeekChat, WeekDay, WeekLane, WeekRecap } from "../../core/src/shared/types";
