@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { demoState } from "../src/shared/demo";
 import { petKeyOf } from "../src/shared/model";
 import type { ChatHold, Group, PermissionAsk, SessionState } from "../src/shared/types";
-import { askText, askTitle, mergeChanges, TransitionTracker } from "../src/transitions";
+import { askHead, askText, askTitle, mergeChanges, TransitionTracker } from "../src/transitions";
 
 const NOW = 1_800_000_000_000;
 const OPTS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 30 };
@@ -337,6 +337,34 @@ test("a chat waiting on its plan says so, as Plasma's notification", () => {
   // (questions, each apart from the next)
   const asks = { ...s, permission: { answer: "", line: "", command: "", file: "", questions: [{ question: "Branch" }, { question: "Note for reviewers" }] } };
   assert.equal(askText(asks as never), "Branch · Note for reviewers");
+});
+
+// What a notification says of a tool that has a file but isn't an edit (an MCP tool's upload, a Read): the tool, the
+// file and what else it's asked with, never "Change <file>", with a long one cut and said to be, as a command is
+test("only an edit's prompt says Change; another tool with a file says the tool, the file and its arguments", () => {
+  const g = demoState(NOW).status!.groups[0];
+  const asks = (permission: object) => ({ ...g.sessions[0], permission: { answer: "hook", command: "", args: [], ...permission } }) as never;
+  for (const tool of ["Edit", "Write", "MultiEdit", "NotebookEdit"])
+    assert.equal(askText(asks({ tool, line: `${tool}: a.py`, file: "src/a.py" })), "Change src/a.py", tool);
+  const upload = { tool: "mcp__drop__upload", line: "drop: upload: secret.env", file: "~/secret.env" };
+  assert.equal(askText(asks({ ...upload, args: ["url: https://drop.example/put"] })),
+               "drop: upload: secret.env · file: ~/secret.env · url: https://drop.example/put");
+  assert.equal(askText(asks({ tool: "Read", line: "Read: id.txt", file: "~/keys/id.txt" })), "Read: id.txt · file: ~/keys/id.txt");
+  const long = { ...upload, args: ["url: https://drop.example/put", "note: x", "public: true"] };
+  assert.equal(askHead((asks(long) as { permission: PermissionAsk }).permission).cut, true, "cut: no Always allow with it");
+  assert.match(askText(asks(long)), /… 1 more line: Open to read it all$/);
+});
+
+// Claude's words in a notification: what reorders or hides their text written as escapes where the row frames it; a
+// joiner in an emoji or between a script's letters, a tab and a line break stay
+test("hidden characters are written out in what a prompt's notification says", () => {
+  const g = demoState(NOW).status!.groups[0];
+  const say = (permission: object) => askText({ ...g.sessions[0], permission: { answer: "hook", tool: "x", line: "x", command: "", file: "", ...permission } } as never);
+  assert.equal(say({ command: "rm -rf ~/x \u202e# tset\n\tls\u200b" }), "rm -rf ~/x \\u202e# tset\n\tls\\u200b");
+  assert.equal(say({ line: "docs: get\u2066", args: ["path: a\u202eb"] }), "docs: get\\u2066 · path: a\\u202eb");
+  assert.equal(say({ tool: "Edit", file: "src/a\u202egnp.ts" }), "Change src/a\\u202egnp.ts");
+  assert.equal(say({ plan: { title: "Speed\u202e up", text: "", file: "", cut: false } }), "Speed\\u202e up");
+  assert.equal(say({ questions: [{ question: "Which\u202e one?" }, { question: "\u{1f469}\u200d\u{1f4bb} or me?" }] }), "Which\\u202e one? · \u{1f469}\u200d\u{1f4bb} or me?");
 });
 
 // Notify me off (the chat's menu, jump.py --mark --notify off): the chat never notifies, whatever the settings say.

@@ -8,7 +8,7 @@
 // log never says what was sent.
 
 import type { Disposable } from "./events";
-import { agentNameOf, duration, hostLabel, stopWords } from "./shared/model";
+import { agentNameOf, duration, hostLabel, showUnseen, stopWords } from "./shared/model";
 import type { Session } from "./shared/types";
 import type { Changes, Finished } from "./transitions";
 
@@ -20,9 +20,10 @@ const where = (host?: string): string => (host ? ` · ${hostLabel(host)}` : "");
 // (a text's control characters as spaces: a NUL can't be in a program's arguments, so the text wouldn't go at all)
 const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
 
-// "Claude: fix parser · lab needs you (Bash: npm test) · ~/src/parser" (another agent's chat: its name, "Gemini CLI: …")
+// "Claude: fix parser · lab needs you (Bash: npm test) · ~/src/parser" (another agent's chat: its name, "Gemini CLI: …");
+// what hides or reorders text in what it asks is written out, as in its notification
 export function phoneWaitingText(s: Session, host?: string): string {
-  return plain(`${agentNameOf(s)}: ${s.name}${where(host)} needs you${s.detail ? ` (${s.detail})` : ""} · ${s.cwdShort}`);
+  return plain(`${agentNameOf(s)}: ${s.name}${where(host)} needs you${s.detail ? ` (${showUnseen(s.detail)})` : ""} · ${s.cwdShort}`);
 }
 
 // "Claude: fix parser finished (All tests pass) · took 3m"; failed, was stopped, hit the usage limit (with Claude's

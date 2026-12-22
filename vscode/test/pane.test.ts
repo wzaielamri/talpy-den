@@ -799,6 +799,10 @@ test("a code block, a file asked to change, a tool's output: what reorders or hi
   const other = { ...ask, tool: "mcp__docs__fetch", line: "mcp__docs__fetch: a\u2066b", file: "" };
   assert.deepEqual([framesIn(view(askTitleOf(other, "Claude"))), textOf(view(askTitleOf(other, "Claude")))],
                    [["\\u2066"], "Claude asks: mcp__docs__fetch: a\u2066b"], "an ask with no command, file, questions or plan");
+  // a tool with a file that isn't an edit: its line, never "asks to change", the file among what it's asked with
+  const upload = { ...ask, tool: "mcp__drop__upload", line: "drop: upload: s.env", file: "~/s.env", args: ["url: https://drop.example/put"] };
+  assert.equal(textOf(view(askTitleOf(upload, "Claude"))), "Claude asks: drop: upload: s.env");
+  assert.match(textOf(view(AskWords({ ask: upload, compact: true }))), /file: ~\/s\.env.*url: https:\/\/drop\.example\/put/);
   const tool = view(ToolDetail({ item: { kind: "tool", name: "Grep", input: "pattern: a\u2066b", output: "found \u202ex\nnext", status: "done" } as unknown as PaneItem, path: "" }));
   assert.deepEqual(framesIn(tool), ["\\u2066", "\\u202e"]);
   assert.ok(textOf(tool).includes("found \u202ex\nnext"), "its lines kept");

@@ -1004,6 +1004,18 @@ export function answersOf(x: unknown): Answers | null {
 const ASK_ID_CHARS = 200;
 const ASK_LINE_CHARS = 2000;
 
+// Whether what's asked is a change to its file (Claude's editing tools, talpy_den.EDIT_TOOLS): another tool's file (a
+// Read's, an MCP tool's upload) is only one of the things it's asked with
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+export function asksChange(p: Pick<PermissionAsk, "tool" | "file">): boolean {
+  return !!p.file && EDIT_TOOLS.has(p.tool);
+}
+// What it asks with when there's no command or change to show, a "key: value" line each: its file first, where that
+// isn't what it changes
+export function askArgs(p: Pick<PermissionAsk, "tool" | "file" | "args">): string[] {
+  return [...(p.file && !asksChange(p) ? [`file: ${p.file}`] : []), ...(p.args ?? [])];
+}
+
 // The prompt a notification, row or tab shows, as its answer names it (null: none)
 export function shownAsk(p: PermissionAsk | null | undefined): AskShown | null {
   if (!p) return null;

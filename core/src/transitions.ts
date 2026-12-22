@@ -3,8 +3,8 @@
 // source is "" for this computer and "ssh:<host>" for an SSH host; each keeps
 // its own memory, so one poll never decides for another.
 
-import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, stopOf, stopText, stopWords } from "./shared/model";
-import { sameAsk, shownAsk } from "./shared/pane";
+import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
+import { askArgs, asksChange, sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, Session, SessionState, Stop } from "./shared/types";
 
 export interface Notice {
@@ -61,15 +61,17 @@ export interface NotifyOptions {
 
 const SOUND_RANK: Record<SoundKind, number> = { "": 0, done: 1, failed: 2, waiting: 3 };
 
-// What a chat waiting for a permission asks, in a line (its questions: one after the other, a · between)
+// What a chat waiting for a permission asks, in a line (its questions: one after the other, a · between): "Change
+// <file>" for an edit alone, any other tool's line and what it's asked with. What hides or reorders text in it is
+// written out, as its row frames it (showUnseen)
 export function askText(s: Session): string {
   const p = s.permission;
   if (!p) return "";
-  if (p.plan) return p.plan.title || "Approve it to start, or keep planning.";
+  if (p.plan) return showUnseen(p.plan.title) || "Approve it to start, or keep planning.";
   const questions = p.questions ?? [];
-  if (questions.length) return questions.map((q) => q.question).join(" · ");
+  if (questions.length) return questions.map((q) => showUnseen(q.question)).join(" · ");
   const head = askHead(p);
-  return p.command ? head.text : p.file ? `Change ${p.file}` : [p.line, ...(head.text ? [head.text] : [])].join(" · ");
+  return p.command ? head.text : asksChange(p) ? `Change ${showUnseen(p.file)}` : [showUnseen(p.line), ...(head.text ? [head.text] : [])].join(" · ");
 }
 
 // What a notification shows of a permission's command (or of an MCP tool's,
@@ -78,7 +80,7 @@ export function askText(s: Session): string {
 // (cut: its buttons are then Open, Allow once and Deny, no Always allow: what
 // it would allow isn't all there; as Plasma's askHead)
 export function askHead(p: PermissionAsk): { text: string; cut: boolean } {
-  const lines = p.command ? p.command.split("\n") : p.file ? [] : (p.args ?? []).map((a) => a.replace(/\s+/g, " "));
+  const lines = p.command ? showUnseen(p.command).split("\n") : asksChange(p) ? [] : askArgs(p).map((a) => showUnseen(a.replace(/\s+/g, " ")));
   const whole = lines.join(p.command ? "\n" : " · ");
   if (lines.length <= 3 && lines.join("\n").length <= 200) return { text: whole, cut: false };
   const shown = lines.slice(0, 3).join("\n").slice(0, 200);
@@ -242,7 +244,7 @@ export class TransitionTracker {
             key: pk,
             kind: "waiting",
             title: s.permission ? askTitle(s) : `${s.name} needs your input`,
-            body: `${s.permission ? askText(s) : s.detail || reasonText(s.reason)} · ${s.cwdShort}${where}`,
+            body: `${s.permission ? askText(s) : showUnseen(s.detail) || reasonText(s.reason)} · ${s.cwdShort}${where}`,
             session: s,
             host,
           });

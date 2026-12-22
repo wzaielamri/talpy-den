@@ -47,6 +47,11 @@ test("a text's control characters go as spaces", () => {
   assert.equal(phoneFinishedText(finished(chat("fix\u001bparser\u007f"), 3 * MIN)), "Claude: fix parser  finished · took 3m");
 });
 
+// (a prompt's command with a right-to-left override: written out, as on its row)
+test("what hides or reorders text in what a chat asks goes as its escape", () => {
+  assert.equal(phoneWaitingText(chat("fix parser", { detail: "Bash: rm x \u202e# tset" })), "Claude: fix parser needs you (Bash: rm x \\u202e# tset) · ~/src/parser");
+});
+
 test("nothing while not away, or with the setting off", () => {
   const s = chat("fix parser");
   const some = changes({ alerts: [{ id: s.key, session: s }], finished: [finished(s, 5 * MIN)] });

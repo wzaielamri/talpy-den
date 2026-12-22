@@ -7,7 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, emptyAnswerOk, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
@@ -28,21 +28,22 @@ export function askKey(ask: PermissionAsk): string {
 const SETTLE_MS = ASK_SETTLE_MS;
 const FRESH_MS = 3000;
 
-// The words over what it asks: who asks, and what (a plan, questions, a command to run, a file to change, else its
-// line: what reorders or hides a name or line framed, util/escapes.tsx)
+// The words over what it asks: who asks, and what (a plan, questions, a command to run, a file an edit changes, else
+// its line: what reorders or hides a name or line framed, util/escapes.tsx)
 export function askTitleOf(ask: PermissionAsk, who: string): ComponentChildren {
   const questions = ask.questions ?? [];
   return ask.plan ? `${who} has a plan, ready to start:` : questions.length
     ? questions.length > 1 ? `${who} asks you ${questions.length} questions:` : `${who} asks you:`
-    : ask.command ? `${who} asks to run:` : ask.file ? <>{who} asks to change {withEscapes(ask.file)}:</> : <>{who} asks: {withEscapes(ask.line)}</>;
+    : ask.command ? `${who} asks to run:` : asksChange(ask) ? <>{who} asks to change {withEscapes(ask.file)}:</> : <>{who} asks: {withEscapes(ask.line)}</>;
 }
 
 // The command it would run, and what it asks with when there's no command or change to show (args), what reorders or
 // hides their text framed (util/escapes.tsx: it's what you allow; one budget for them all, its note last); a link's
 // whole address under its "Opens <host>", the host set off in it (a row has the host only)
 export function AskWords({ ask, compact }: { ask: PermissionAsk; compact: boolean }) {
-  const args = (compact ? (ask.args ?? []).slice(0, ARG_ROWS) : ask.args ?? []).map((a) => (compact ? a.replace(/\s+/g, " ") : a));
-  const more = (ask.args?.length ?? 0) - args.length;
+  const all = askArgs(ask);
+  const args = (compact ? all.slice(0, ARG_ROWS) : all).map((a) => (compact ? a.replace(/\s+/g, " ") : a));
+  const more = all.length - args.length;
   const link = ask.link && !compact ? linkParts(ask.link) : null;
   const budget = frameBudget([ask.command, ...args]);
   const command = ask.command ? <pre class="ask-command">{escapedWith(ask.command, budget)}</pre> : null;

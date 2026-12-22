@@ -26,7 +26,7 @@ import type { ChatPanesPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
-import { agentNameOf } from "./shared/model";
+import { agentNameOf, showUnseen } from "./shared/model";
 import { oneChoice, questionsOf, shownAsk } from "./shared/pane";
 import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
@@ -481,7 +481,7 @@ export class Notifier implements Disposable {
       }
       // a plan: approve it (accepting edits or not), or plan on with a note
       if (asks && p!.plan) {
-        const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${p!.plan.title}` : ""}`;
+        const planText = `${n.session.name} has a plan ready${p!.plan.title ? `: ${showUnseen(p!.plan.title)}` : ""}`;
         void this.noticeShower(n, chat, level)(noLinks(planText), "Approve, accept edits", "Approve", "Keep planning…", "Open").then(async (choice) => {
           const panes = this.panes;
           if (!panes) return;
@@ -508,7 +508,7 @@ export class Notifier implements Disposable {
       const items = buttons.map((title) => ({ title, ...(title === "Open" ? { open: true as const } : {}), ...(title === REPLY_ACTION ? { reply: true as const } : {}) }));
       // (what Always allow lets through from now on, next to the button)
       // (with keys, an edit's alone: all edits, in this chat, talpy_den.KEYS_ALWAYS)
-      const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${p!.always}` : "";
+      const always = asks && !cut && p!.always ? ` · ${alwaysButton}: ${showUnseen(p!.always)}` : "";
       void show(noLinks(text + always), ...items).then(async (item) => {
         const panes = this.panes;
         const choice = item?.title;
@@ -541,7 +541,7 @@ export class Notifier implements Disposable {
   private askQuestions(text: string, show: Shower, chat: ChatRef, s: Session, shown: AskShown | null): void {
     const choices = oneChoice(s.permission);
     const items: { title: string; open?: true; run: () => Promise<Answers | null | "open"> }[] = [
-      ...choices.map((o) => ({ title: o.label, run: async () => ({ [questionsOf(s.permission)[0].question]: [o.label] }) })),
+      ...choices.map((o) => ({ title: showUnseen(o.label), run: async () => ({ [questionsOf(s.permission)[0].question]: [o.label] }) })),
       choices.length
         ? { title: "Other…", run: () => this.ownWords(s, questionsOf(s.permission)[0]) }
         : { title: "Answer…", run: () => this.pickAnswers(s, questionsOf(s.permission)) },
