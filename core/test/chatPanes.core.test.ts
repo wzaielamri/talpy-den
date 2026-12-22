@@ -2463,7 +2463,7 @@ test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to th
     const chat = ["", agents.view.agent, agents.state.sessionId, "/w/app"];
     assert.deepEqual(renamed, [[...chat, "Parser fix"], [...chat, ""]]);
     assert.equal(fake.recorded.inputs[0].title, "Rename “Fix it”");
-    assert.match(fake.recorded.inputs[0].prompt!, /^Talpy Den keeps the name .*own list keeps its name\. Leave it empty/);
+    assert.match(fake.recorded.inputs[0].prompt!, /^Talpy Den keeps the name: every list here shows it, .*'s own doesn't\. Empty: .*'s name again$/);
     assert.deepEqual([asked, again.length], [[], 2]);
     fake.answer.input = () => "Mine";
     await panes.rename(agentRef(agents, { key: "x", sessionId: "gone", chatId: "gone" }));

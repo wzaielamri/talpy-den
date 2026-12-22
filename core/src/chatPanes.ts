@@ -953,7 +953,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const was = chat.name || id.slice(0, 8);
     const agent = agentInfo(chat.profileDir as AcpAgentId).name;
     const typed = await this.host.input({ title: `Rename “${was}”`, value: chat.name,
-                                          prompt: `Talpy Den keeps the name and shows it in every list; ${agent}'s own list keeps its name. Leave it empty to use ${agent}'s name again.` });
+                                          prompt: `Talpy Den keeps the name: every list here shows it, ${agent}'s own doesn't. Empty: ${agent}'s name again` });
     if (typed === undefined) return;
     const host = this.agents?.();
     const known = host ? this.agentChatOf({ ...chat, chatId: id }, host) : null;
