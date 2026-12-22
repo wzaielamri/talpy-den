@@ -1,21 +1,25 @@
 // The app's New chat dialog while it's open: its form (shared/newChat.ts), told again whenever what can start changes: a
-// machine answers with its agents, a model is starred. Claude's accounts are the caller's; the other agents' entries are
-// read as the search has them now (agents/newChat.ts entries), so this file needs none of their code.
+// machine answers with its agents, an account comes in, a model is starred. What it listed and can't start any more
+// stays listed, with why (gone), till it can again: it may be the one picked. Claude's accounts are the caller's; the
+// other agents' entries are read as the search has them now (agents/newChat.ts entries), so this file needs none of
+// their code.
 
 import { Emitter } from "./events";
 import type { NewChatForms } from "./host";
 import { hostLabel } from "./shared/model";
 import { type NewChatEntry, type NewChatForm, type NewChatMachine, starOf } from "./shared/newChat";
 
-// Where the other agents' entries come from: the ones ready now, the machines looked at, and what's still to come there
+// Where the other agents' entries come from: the ones ready now, the machines looked at (as they are now), and what's
+// still to come there
 export interface OtherAgents {
   entries(): NewChatEntry[];
-  machines: readonly string[];
+  readonly machines: readonly string[];
   noteOn(machine: string): string;
 }
 
-// What it opens on: an entry (by its id), a machine, or (neither) the default
-export interface OpensOn { entry?: string; machine?: string }
+// What it opens on: an entry (by its id: a function's, while it isn't known yet, ""), a machine, or (neither) the
+// default. One asked for that isn't listed yet: none, on its machine, till it is (never another in its place)
+export interface OpensOn { entry?: string | (() => string); machine?: string }
 
 export class NewChatDialogForms implements NewChatForms {
   last: NewChatForm;
@@ -24,7 +28,8 @@ export class NewChatDialogForms implements NewChatForms {
 
   constructor(private readonly base: Pick<NewChatForm, "title" | "plan" | "task" | "fixed" | "place">, private readonly claude: () => NewChatEntry[],
               private readonly others: OtherAgents | undefined, private readonly opensOn: OpensOn,
-              private readonly star_: (entry: NewChatEntry, model: string, on: boolean) => Promise<void>) {
+              private readonly star_: (entry: NewChatEntry, model: string, on: boolean) => Promise<void>,
+              private readonly gone: (entry: NewChatEntry) => string) {
     this.last = this.made();
   }
 
@@ -47,15 +52,36 @@ export class NewChatDialogForms implements NewChatForms {
   }
 
   private made(): NewChatForm {
+    const last = this.last as NewChatForm | undefined; // (none yet: as it's made)
     const all = [...this.claude(), ...(this.others?.entries() ?? [])];
+    // (one that can't start any more: where it was, after the one before it)
+    last?.entries.forEach((e, i) => {
+      if (all.some((x) => x.id === e.id)) return;
+      all.splice(all.findIndex((x) => x.id === last.entries[i - 1]?.id) + 1, 0, { ...e, problem: this.gone(e), pending: undefined });
+    });
     const ids = [...new Set([...(this.others?.machines ?? [""]), ...all.map((e) => e.machine)])];
-    const machines: NewChatMachine[] = ids.map((id) => ({ id, label: id ? hostLabel(id) : "This computer", note: this.others?.noteOn(id) ?? "" }));
     const entries = ids.flatMap((m) => all.filter((e) => e.machine === m));
     const on = this.opensOn;
-    const there = on.machine === undefined ? entries : entries.filter((e) => e.machine === on.machine);
-    const opens = entries.find((e) => e.id === on.entry)
-      ?? there.find((e) => e.isDefault && e.machine === (on.machine ?? "")) ?? there.find((e) => e.machine === (on.machine ?? ""))
-      ?? there.find((e) => e.isDefault) ?? there[0];
-    return { ...this.base, machines, entries, entry: opens?.id ?? "", machine: opens?.machine ?? on.machine ?? "" };
+    const machine = on.machine ?? "";
+    const opens = on.entry !== undefined ? this.asked(entries, on.entry) : this.byDefault(entries, last?.entry);
+    const shown = opens?.machine ?? machine;
+    const waits = on.entry !== undefined && !opens ? "Checking…" : "";
+    const machines: NewChatMachine[] = [...new Set([...ids, shown])]
+      .map((id) => ({ id, label: id ? hostLabel(id) : "This computer", note: this.others?.noteOn(id) || (id === shown ? waits : "") }));
+    return { ...this.base, machines, entries, entry: opens?.id ?? "", machine: shown };
+  }
+
+  private asked(entries: readonly NewChatEntry[], entry: string | (() => string)): NewChatEntry | undefined {
+    const id = typeof entry === "function" ? entry() : entry;
+    return entries.find((e) => e.id === id);
+  }
+
+  // The default agent on the machine asked for (this computer); else the one it opened on; else the first there; with no
+  // machine asked for, the default on another, or the first
+  private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
+    const ready = entries.filter((e) => !e.problem);
+    const there = ready.filter((e) => e.machine === (this.opensOn.machine ?? ""));
+    return there.find((e) => e.isDefault) ?? entries.find((e) => e.id === was) ?? there[0]
+      ?? (this.opensOn.machine === undefined ? ready.find((e) => e.isDefault) ?? ready[0] : undefined);
   }
 }

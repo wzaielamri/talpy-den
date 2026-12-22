@@ -248,8 +248,8 @@ test("a project's chat, plan and memory are found in what the Projects tab last 
 
 // An SSH host's projects (week.py --projects --on HOST, read there): a click
 // on one of their lines is found in what was read on that host, and acts
-// there, on that host's account; New chat here starts there with the command
-// its read sent, never one from the page
+// there, on that host's account; New chat here is New chat on that machine, in
+// that folder, with the account it's known from (none: it isn't one there)
 test("an SSH host's project lines are found in what was read there, and act there", () => {
   const state = demoState(NOW);
   const host = state.hosts[0].name;   // (build-server: answered its check)
@@ -275,7 +275,10 @@ test("an SSH host's project lines are found in what was read there, and act ther
   assert.deepEqual([(got[1].args[0] as { slug: string }).slug, got[1].args[1]], ["host-plan", host]);
   assert.deepEqual([(got[2].args[0] as { key: string }).key, got[2].args[1]], ["h-mem", host]);
   assert.deepEqual(got[3].args, ["projects", path, host]);
-  assert.deepEqual(got[4].args, [g.id, host, undefined, undefined, { path, short: path, newChatCommand: row.newChatCommand }]);
+  assert.deepEqual(got[4].args, [undefined, host, undefined, undefined, { path, short: path, from: g.id }]);
+  receive({ type: "newChatIn", host, path, short: path, profileDir: "acp:gemini" });
+  receive({ type: "newChatIn", path: "/srv/web", profileDir: ".claude-nobody" });
+  assert.deepEqual(calls.splice(0).map((c) => c.args), [[undefined, host, undefined, undefined, { path, short: path }], [undefined, undefined, undefined, undefined, { path: "/srv/web", short: "/srv/web" }]]);
   // (a host that isn't shown, a folder its read doesn't list, a project's folder that isn't one: nothing)
   receive({ type: "hide", kind: "projects", host: "elsewhere", id: path });
   receive({ type: "newChatIn", host: "elsewhere", path, profileDir: ".claude" });

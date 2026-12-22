@@ -219,8 +219,9 @@ export interface StartChat {
 }
 
 // A start's answer: the chat's key (unsent: why its first message wasn't sent nor queued; missed: what of its model,
-// effort and mode it couldn't start with), or why it didn't start
-export type Started = { ok: true; key: string; unsent?: string; missed?: OptionKind[] } | { ok: false; message: string; signIn?: AuthAction[] };
+// effort and mode it couldn't start with; refused: of those, the ones it offers but answered with an error, or didn't
+// take; held: its first message not sent since its model or its mode was missed), or why it didn't start
+export type Started = { ok: true; key: string; unsent?: string; missed?: OptionKind[]; refused?: OptionKind[]; held?: true } | { ok: false; message: string; signIn?: AuthAction[] };
 
 export type HostDeps = MachineDeps & {
   stateDir: string; // Talpy Den's state folder: the chats' record and the yeses to commands
@@ -472,10 +473,13 @@ export class AcpHost implements Disposable {
       this.changed(chat);
       for (const [id, value] of Object.entries(o.config ?? {})) await this.setConfig(chat.key, id, value);
       if (!o.with?.model) await this.serverModel(chat, proc, o.config);
-      const missed = await this.startWith(chat, o.with ?? {});
-      // (its first message not sent nor queued: the chat started, the caller keeps the text and says why)
-      const sent = o.text ? await this.send(chat.key, o.text) : null;
-      return { ok: true, key: chat.key, ...(sent && !sent.ok ? { unsent: sent.message } : {}), ...(missed.length ? { missed } : {}) };
+      const { missed, refused } = await this.startWith(chat, o.with ?? {});
+      // (its first message not sent nor queued: the chat started, the caller keeps the text and says why. Never sent to
+      // another model than the one picked, or in another permission mode)
+      const held = !!o.text && missed.some((k) => k !== "effort");
+      const sent = o.text && !held ? await this.send(chat.key, o.text) : null;
+      return { ok: true, key: chat.key, ...(sent && !sent.ok ? { unsent: sent.message } : {}), ...(missed.length ? { missed } : {}),
+               ...(refused.length ? { refused } : {}), ...(held ? { held } : {}) };
     } finally {
       this.pending--;
       this.unclaim(proc);
@@ -721,11 +725,14 @@ export class AcpHost implements Disposable {
     const p = this.running(chat);
     if (!p) return { ok: false, message: NOT_RUNNING };
     const sessionId = chat.sessionId;
+    const was = chat.state.config;
     try {
       const params: acp.SetSessionConfigOptionRequest =
         typeof value === "boolean" ? { sessionId, configId: id, type: "boolean", value } : { sessionId, configId: id, value };
       const r = await p.agent.request(acp.methods.agent.session.setConfigOption, params);
       setUp(chat.state, r);
+      // (an answer that leaves its options out, and no update of them: this one is as set)
+      if (chat.state.config === was) chat.state.config = was.map((o) => (o.id === id ? ({ ...o, value } as typeof o) : o));
       this.changed(chat);
       return { ok: true, message: "" };
     } catch (error) {
@@ -1190,20 +1197,27 @@ export class AcpHost implements Disposable {
   }
 
   // The model, effort and mode a chat starts with (the model first: an agent may offer other efforts for another
-  // model): those the agent doesn't offer (any more), or didn't take
-  private async startWith(chat: Chat, w: Partial<StartsWith>): Promise<OptionKind[]> {
+  // model): those the agent doesn't offer (any more), or didn't take (refused: these alone)
+  private async startWith(chat: Chat, w: Partial<StartsWith>): Promise<{ missed: OptionKind[]; refused: OptionKind[] }> {
     const missed: OptionKind[] = [];
+    const refused: OptionKind[] = [];
     for (const kind of OPTION_KINDS) {
       const value = kind === "model" && w.model ? modelValue(chat.agent, w.model) : w[kind];
       if (!value) continue;
       const o = optionOfKind(shownOptions(chat.state), kind);
       if (o?.value === value) continue;
-      const set = !o?.options?.some((c) => c.value === value) ? null
-        : o.id === MODE_OPTION && !chat.state.config.some((x) => x.id === MODE_OPTION) ? await this.setMode(chat.key, value)
+      if (!o?.options?.some((c) => c.value === value)) {
+        missed.push(kind);
+        continue;
+      }
+      const set = o.id === MODE_OPTION && !chat.state.config.some((x) => x.id === MODE_OPTION) ? await this.setMode(chat.key, value)
         : await this.setConfig(chat.key, o.id, value);
-      if (!set?.ok) missed.push(kind);
+      // (taken, but its answer still has another one: not taken)
+      if (set.ok && optionOfKind(shownOptions(chat.state), kind)?.value === value) continue;
+      missed.push(kind);
+      refused.push(kind);
     }
-    return missed;
+    return { missed, refused };
   }
 
   private options(): KeptOptions {

@@ -16,6 +16,7 @@ async function setEntry(host: Host, setting: string, key: string, change: (was: 
   const raw = host.settings.inspect(setting)?.global;
   const next: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
   const value = change(Object.hasOwn(next, key) ? next[key] : undefined);
+  if (value === undefined && !Object.hasOwn(next, key)) return;
   if (value === undefined) delete next[key];
   else next[key] = value;
   await host.settings.update(setting, Object.keys(next).length ? next : undefined);
@@ -49,4 +50,15 @@ export function setStarred(host: Host, key: string, model: string, on: boolean):
     const next = on ? [...kept, model] : kept;
     return next.length ? next : undefined;
   });
+}
+
+/** What's chosen about an agent goes with it: under a new key (to: a model server's new address), the default with it;
+ * none: it's removed, and New chat starts with Claude again where it started with it */
+export async function moveChoices(host: Host, from: string, to?: string): Promise<void> {
+  if (host.settings.inspect("newChatAgent")?.global === from) await setDefaultAgent(host, to ?? "");
+  for (const setting of ["agentStartsWith", "starredModels"]) {
+    let had: unknown;
+    await setEntry(host, setting, from, (was) => void (had = was));
+    if (to !== undefined && had !== undefined) await setEntry(host, setting, to, () => had);
+  }
 }

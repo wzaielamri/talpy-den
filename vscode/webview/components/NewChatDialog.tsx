@@ -19,9 +19,9 @@ import type { NewChatOpen, Shown } from "../util/dialogState";
 import { AGENT_ICON, I, Icon, TalpyChatLogo } from "../util/icons";
 import {
   accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, folderPicked, followForm, initialState, laterChoices, machineLabel,
-  type NewChatState, noneReady, placeHint, placeShown, searchHint, startProblem, taskHint, withEntry, withMachine, WORDS,
+  type NewChatState, noneReady, picked, placeHint, placeShown, searchHint, startProblem, taskHint, withEntry, withMachine, WORDS,
 } from "../util/newChat";
-import { ChoiceMenu, choiceRows, firstActive, menuKey, type MenuRow } from "./ChoiceMenu";
+import { ChoiceMenu, choiceRows, firstActive, keyAt, menuKey, rowAt, type MenuRow } from "./ChoiceMenu";
 
 type MenuId = "agent" | "machine" | "folder" | OptionKind | "later";
 
@@ -30,7 +30,7 @@ const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls)
 export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under: boolean }) {
   const form = n.d.form;
   const [st, setSt] = useState<NewChatState>(() => initialState(form));
-  const [menu, setMenu] = useState<{ id: MenuId; active: number; query: string } | null>(null);
+  const [menu, setMenu] = useState<{ id: MenuId; on: string; query: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const typedBox = useRef<HTMLInputElement>(null);
@@ -54,10 +54,10 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     if (n.told === told.current) return;
     told.current = n.told;
     const chosen = n.chosen;
-    setSt((x) => ({ ...x, chosen, folder: { kind: "chosen", path: chosen } }));
+    setSt((x) => picked(x, { chosen, folder: { kind: "chosen", path: chosen } }));
   }, [n.told]);
 
-  // A newer form (a machine answered, a model starred): what's picked stays while it can start
+  // A newer form (a machine answered, a model starred): what's picked stays
   const wasForm = useRef(form);
   useLayoutEffect(() => {
     const was = wasForm.current;
@@ -92,7 +92,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     typedBox.current?.focus();
   });
 
-  const set = (change: Partial<NewChatState>) => setSt((x) => ({ ...x, ...change }));
+  const set = (change: Partial<NewChatState>) => setSt((x) => picked(x, change));
   const start = (when: NewChatWhen) => {
     const cur = now.current.st;
     if (startProblem(form, cur, when)) return;
@@ -102,7 +102,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const addAgent = () => s.newChatAnswered(n, answerFor(form, now.current.st, false, "now", true));
   const typeFolder = () => {
     focusTyped.current = true;
-    setSt((x) => ({ ...x, folder: { kind: "typed", text: x.typed } }));
+    setSt((x) => picked(x, { folder: { kind: "typed", text: x.typed } }));
   };
   const chooseFolder = () => s.chooseFolder(n);
 
@@ -123,9 +123,9 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
           key: m.id || "-", label: m.label, detail: m.note || undefined, icon: m.id ? I.host : I.computer, checked: m.id === st.machine, pick: () => setSt((x) => withMachine(form, x, m.id)),
         }));
       case "folder": {
-        const out: MenuRow[] = a.folders.map((f, i) => ({
-          key: `f${i}`, label: f.short, detail: f.note, icon: I.folder, checked: st.folder.kind === "listed" && st.folder.index === i,
-          pick: () => set({ folder: { kind: "listed", index: i } }),
+        const out: MenuRow[] = a.folders.map((f) => ({
+          key: `f:${f.path}`, label: f.short, detail: f.note, icon: I.folder, checked: st.folder.kind === "listed" && st.folder.path === f.path,
+          pick: () => set({ folder: { kind: "listed", path: f.path } }),
         }));
         if (st.chosen && a.other === "choose" && !a.folders.some((f) => f.path === st.chosen)) {
           const chosen = st.chosen;
@@ -148,7 +148,10 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     }
   };
 
-  const openMenu = (which: MenuId, from: "picked" | "first" | "last" = "picked") => setMenu({ id: which, active: firstActive(rows(which), from), query: "" });
+  const openMenu = (which: MenuId, from: "picked" | "first" | "last" = "picked", query = "") => {
+    const list = rows(which, query);
+    setMenu({ id: which, on: keyAt(list, firstActive(list, from)), query });
+  };
   // (its button has the keyboard again: a search box in it had it)
   const closeMenu = (which: MenuId) => {
     setMenu(null);
@@ -170,8 +173,9 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     const target = e.target instanceof HTMLElement && root.contains(e.target) ? e.target : null;
     const open = now.current.menu;
     if (open) {
-      const mine = menuKey(e, rows(open.id, open.query), open.active, !!searchOf(open.id), {
-        move: (active) => setMenu({ ...open, active }), pick: pickRow, close: () => closeMenu(open.id),
+      const list = rows(open.id, open.query);
+      const mine = menuKey(e, list, rowAt(list, open.on), !!searchOf(open.id), {
+        move: (to) => setMenu({ ...open, on: keyAt(list, to) }), pick: pickRow, close: () => closeMenu(open.id),
       });
       if (!mine) {
         closeMenu(open.id);
@@ -221,14 +225,16 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
   const menuFor = (which: MenuId, label: string) => {
     if (menu?.id !== which) return null;
     const hint = searchOf(which);
-    return <ChoiceMenu id={id(which)} label={label} rows={rows(which, menu.query)} active={menu.active} onPick={pickRow} onHover={(active) => setMenu({ ...menu, active })}
-      up={which === "later"} {...(hint ? { search: { hint, text: menu.query, onText: (query: string) => setMenu({ id: which, query, active: firstActive(rows(which, query), "first") }) } } : {})} />;
+    const list = rows(which, menu.query);
+    return <ChoiceMenu id={id(which)} label={label} rows={list} active={rowAt(list, menu.on)} onPick={pickRow} onHover={(to) => setMenu({ ...menu, on: keyAt(list, to) })}
+      up={which === "later"} {...(hint ? { search: { hint, text: menu.query, onText: (query: string) => openMenu(which, "first", query) } } : {})} />;
   };
   // (a control whose menu the keyboard moves through from it: a combobox of the select-only kind)
+  const cursor = menu ? rowAt(rows(menu.id, menu.query), menu.on) : -1;
   const menuButton = (which: MenuId) => ({
     "data-menu": which, role: "combobox" as const, "aria-haspopup": "listbox" as const, "aria-expanded": menu?.id === which,
     "aria-controls": menu?.id === which ? id(which) : undefined,
-    "aria-activedescendant": menu?.id === which && menu.active >= 0 ? id(`${which}-${menu.active}`) : undefined,
+    "aria-activedescendant": menu?.id === which && cursor >= 0 ? id(`${which}-${cursor}`) : undefined,
     onClick: () => toggleMenu(which),
   });
 
@@ -286,6 +292,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
+        {entry?.problem ? <div class={"nc-note" + (entry.pending ? "" : " problem")} role="status">{entry.problem}</div> : null}
         {nothing ? (
           <div class="nc-control nc-nobody">
             <div class="nc-hint" role="status">{nothing}</div>
@@ -390,7 +397,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
             </span>
             <button type="button" class="btn secondary" onClick={cancel}>{WORDS.cancel}</button>
           </div>
-          {problem && !nothing ? <span class="nc-why">{problem}</span> : null}
+          {problem && !nothing && !entry?.problem ? <span class="nc-why">{problem}</span> : null}
         </div>
       </div>
     </div>

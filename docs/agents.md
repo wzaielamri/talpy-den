@@ -16,13 +16,13 @@ Once you pick one, Talpy Den shows what's left to do on the machine shown (this 
 2. **Sign in:** **Sign In…** shows the agent's own ways to sign in. If you're signed in to it already, pick **Continue**. An agent that says it's signed in skips this step.
 3. **Ready:** New chat lists the agent on that machine from now on.
 
-New chat shows only what can start on the machine you pick there. When nothing can, it says so and offers **Add Agent…**. Without `claude`, it offers Claude Code's own installer the same way, never npx.
+New chat shows only what can start on the machine you pick there. When nothing can, it says so and offers **Add Agent…**. If the agent you picked can't start any more, it stays picked with the reason under the task, and **Start** is off until it can. Without `claude`, it offers Claude Code's own installer the same way, never npx.
 
 An install command that uses npm (Gemini CLI, Codex, pi ACP) puts the agent in `~/.local` where your account can't write to npm's global folder, as with a Linux distribution's own npm: the terminal says so and shows the command with `--prefix "$HOME/.local"`. Where there's no npm, it says to install Node.js first.
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself.
 
-**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. **Add Agent…** lists these first and the registry's others under **More agents**. **Remove** takes an agent off the list and off New chat on every machine; the agent itself stays installed. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id.
+**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. **Add Agent…** lists these first and the registry's others under **More agents**. **Remove** takes an agent off the list and off New chat on every machine, and forgets what its new chats start with and its starred models; the agent itself stays installed. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id.
 
 ### How an agent starts
 
@@ -53,7 +53,7 @@ The app's settings have an **Agents** section, before **Chats**. **On** picks th
 - **Each agent you added**, with its version, whether it's installed there and whether it's signed in, where the agent says so (its tooltip shows the command it starts with). Its buttons, as they apply: **Set Up…** where something's left to do before it can start there, **Sign In…** or **Sign Out…**, **Don't Run with npx**, **Command…** (this computer only) and **Remove**.
 - **Each of [your model servers](#your-model-servers-as-coding-agents)**, with how many models it has, and **Edit…**, **Refresh Models** and **Remove…**.
 
-**What new chats start with** is on each card too: the model, the reasoning effort and the permission mode, as far as the agent has them. An agent's own models and modes show after its first chat on a machine. In a model list, the star next to a model (or Alt+S on it) puts it first from then on, here and in New chat; a long list has a search box.
+**What new chats start with** is on each card too: the model, the reasoning effort and the permission mode, as far as the agent has them. An agent's own models and modes show after its first chat on a machine. In a model list, the star next to a model (or Alt+S on it) puts it first from then on, here and in New chat; a long list has a search box. If an agent doesn't take the model or the permission mode picked for a new chat, your first message isn't sent: it's in Talpy Chat's reply box, with a line that says what wasn't taken.
 
 In VS Code, **Agents…** (the Command Palette, or the view's **⋯** menu) lists the same agents and changes the same things, and **Default Agent…** picks the one New Chat… starts with. VS Code keeps its own settings ([In VS Code](vscode.md#agents)), apart from the app's. A model server's key is the same in both: it's in your desktop keyring.
 
@@ -386,4 +386,4 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 
 ## Goose with a local Ollama
 
-When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, its models (up to 20) are in goose's model list on this computer, marked *Ollama*. A chat with one of them starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.
+When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, its models (up to 20) are in goose's model list on this computer, marked *Ollama*. A chat with one of them starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's. If Ollama doesn't answer, or has no such model any more, goose isn't started, and Talpy Den says why.

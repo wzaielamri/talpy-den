@@ -46,6 +46,8 @@ export interface FakeScenario {
   listFails?: string; // session/list answers with this error (offered when list is)
   listDelayMs?: number; // how long session/list takes
   configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
+  setFails?: string; // session/set_mode and session/set_config_option answer with this error
+  setSilent?: boolean; // session/set_config_option answers with nothing in it
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }
@@ -167,11 +169,16 @@ function main(): void {
       return { sessionId, configOptions: (scenario.configOptions ?? []) as acp.SessionConfigOption[], ...(scenario.modes ? { modes: scenario.modes } : {}) };
     })
     .onRequest(acp.methods.agent.session.setConfigOption, ({ params }) => {
+      if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
       const options = (scenario.configOptions ?? []) as { id: string; currentValue: unknown }[];
       for (const o of options) if (o.id === params.configId) o.currentValue = params.value;
+      if (scenario.setSilent) return {} as acp.SetSessionConfigOptionResponse;
       return { configOptions: options as acp.SessionConfigOption[] };
     })
-    .onRequest(acp.methods.agent.session.setMode, () => ({}))
+    .onRequest(acp.methods.agent.session.setMode, () => {
+      if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
+      return {};
+    })
     .onRequest(acp.methods.agent.session.prompt, ({ params, client }) => play(open(params.sessionId), params.sessionId, client))
     .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
       const s = sessions.get(params.sessionId);

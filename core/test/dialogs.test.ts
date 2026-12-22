@@ -521,6 +521,10 @@ test("newChat: an answer with anything the form didn't offer is refused", () => 
   const good: NewChatAnswer = { go: true, machine: "", entry: "a", task: "", folder: { kind: "typed", text: "~/proj" }, place: "talpy", when: "now", model: "opus", effort: "", mode: "" };
   assert.deepEqual(answerOf(good, form), good);
   assert.deepEqual(answerOf({ ...good, entry: "b", folder: { kind: "chosen", path: "/srv/x" } }, form)?.folder, { kind: "chosen", path: "/srv/x" });
+  // a folder by its path: listed, or (a newer form's list hasn't it) taken as one chosen or typed there is
+  assert.deepEqual(answerOf({ ...good, folder: { kind: "listed", path: "/w/app" } }, form)?.folder, { kind: "listed", path: "/w/app" });
+  assert.deepEqual(answerOf({ ...good, folder: { kind: "listed", path: "/w/gone" } }, form)?.folder, { kind: "typed", text: "/w/gone" });
+  assert.deepEqual(answerOf({ ...good, entry: "b", folder: { kind: "listed", path: "/w/gone" } }, form)?.folder, { kind: "chosen", path: "/w/gone" });
   assert.equal(answerOf({ ...good, mode: "from-its-settings" }, form)?.mode, "from-its-settings", "what it's set to start with, listed or not");
   assert.deepEqual(answerOf({ ...good, entry: "x", model: "m" }, form)?.entry, "x");
   const added = { go: false, add: true, machine: "lab", entry: "", task: "left" };
@@ -528,7 +532,8 @@ test("newChat: an answer with anything the form didn't offer is refused", () => 
   for (const bad of [
     { ...good, folder: { kind: "typed", text: "proj" } }, // (not a full path)
     { ...good, folder: { kind: "chosen", path: "/srv/x" } }, // (this account's are typed)
-    { ...good, folder: { kind: "listed", index: 1 } },
+    { ...good, folder: { kind: "listed", path: "app" } },
+    { ...good, folder: { kind: "listed", index: 0 } },
     { ...good, folder: { kind: "home" } }, // (it has none)
     { ...good, place: "elsewhere" },
     { ...good, when: "never" },

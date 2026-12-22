@@ -715,18 +715,15 @@ export class DashboardPages implements Disposable {
         break;
       }
       case "newChatIn": {
-        // (a folder the projects list named, on an account of this computer's, or of the SSH host shown it's on:
-        // started there with the command its read sent, never one from the page)
+        // (a folder the projects list named, on this computer or the SSH host shown it's on: New chat on that machine, in
+        // that folder, the default agent first. from: the account it's known from, where one there has it)
         const host = this.projectHost(m.host);
         if (host === null || typeof m.path !== "string" || !m.path.startsWith("/")) break;
-        const status = this.statusOn(host);
-        const group = status?.groups.find((g) => (g.profileKeys ?? []).includes(m.profileDir)) ?? status?.groups[0];
+        const from = this.statusOn(host)?.groups.find((g) => (g.profileKeys ?? []).includes(m.profileDir))?.id;
         // (its folder as week.py says it, from your home wherever that is)
         const short = typeof m.short === "string" && m.short && m.short.length < 4096 ? m.short : m.path.replace(/^\/home\/[^/]+/, "~");
-        const row = host ? this.dash.projectsOn(host)?.projects.find((p) => p.path === m.path) : undefined;
-        if (group && (!host || row))
-          void this.actions.newChat(group.id, host, undefined, undefined,
-                                    { path: m.path, short, ...(row?.newChatCommand ? { newChatCommand: row.newChatCommand } : {}) });
+        if (!host || this.dash.projectsOn(host)?.projects.some((p) => p.path === m.path))
+          void this.actions.newChat(undefined, host, undefined, undefined, { path: m.path, short, ...(from ? { from } : {}) });
         break;
       }
       case "perms":

@@ -14,6 +14,8 @@
 - New Chat… starts a chat with any agent the same way: it asks with whom first (your Claude accounts, the agents you
   added and your model servers, by machine, each where it's ready), then where. With one Claude account and nothing
   else ready, it goes right on with that account. No Claude Code account is needed.
+- New Chat… never sends your first message in another permission mode or to another model than you picked: it waits in
+  the reply box, with a line that says why.
 - Add Agent… (at the end of that list, and in the view's **⋯** menu under **Agents**) lists the agents, a model server
   and one more Claude account in one place, then what's left to do on each machine: install it, sign in, and the
   folders a chat can start in.
@@ -60,6 +62,7 @@
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
+- A project's new chat can be with any agent: pick who, and it starts in the project's folder.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
   start, and GitHub Copilot's own *Always allow* rules, each with Revoke, and a filter by agent and machine.
 - Permission prompts say exactly what you allow: only an edit says it changes a file, any other tool shows its name, its

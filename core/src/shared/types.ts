@@ -659,6 +659,7 @@ export interface Group {
   // Not logged in to an account (a new one, or logged out): loginCommand runs
   // Claude's own login on it (`claude auth login`). Older backends leave them out.
   loggedOut?: boolean;
+  noLogin?: boolean; // (with loggedOut: its chats start all the same, on an API key, Bedrock or Vertex…)
   loginCommand?: string | null;
   // Set by the extension for an SSH host's accounts
   host?: string;
@@ -1484,7 +1485,7 @@ export type WebviewMessage =
   | { type: "recentMore"; groupId: string; host?: string; count: number } // an account's first count recent chats, past the status
   // another agent's own list of its chats, as you look at them: its Recent chats opened, or open as the window shows
   | { type: "agentChats"; groupId: string; host?: string }
-  | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: a new chat there, on the account of its newest chat (short: its folder from ~, week.py's; host: an SSH host's project)
+  | { type: "newChatIn"; path: string; short?: string; profileDir: string; host?: string } // + of a project: New chat on its machine, in its folder (short: it from ~, week.py's; profileDir: its newest chat's account; host: an SSH host's project)
   | { type: "copy"; text: string } // a tip's command, to the clipboard
   | { type: "gameBest"; game: ScoredGame; best: number } // a scored game went further than its best (metres)
   // (the app's settings page, a row the core fills in: load as the page shows it, its choices or its value; run, one of
@@ -1503,14 +1504,14 @@ export type WebviewMessage =
   // (install: Claude Code's too); command, your own command for it (this computer's; [] none); installOpenCode, Talpy
   // Den's copy of OpenCode installed there for your model servers (asked first). By an agent's settings' key (agents.ts
   // agentKeyOf: Claude's, a registry agent's, a model server's): default, New chat starts with it; startsWith, what its
-  // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there. VS Code's page never
-  // posts it: core/src/agents/agentsPage.ts)
+  // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there (account: the Claude
+  // account just added, by its folder's name). VS Code's page never posts it: core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
   | { type: "agentsPage"; act: "installOpenCode"; host: string | null }
   | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }
   | { type: "agentsPage"; act: "command"; host: null; agent: string; argv: string[] }
   | { type: "agentsPage"; act: "default"; host: string | null; key: string }
-  | { type: "agentsPage"; act: "newChat"; host: string | null; key: string }
+  | { type: "agentsPage"; act: "newChat"; host: string | null; key: string; account?: string }
   | { type: "agentsPage"; act: "startsWith"; host: string | null; key: string; kind: OptionKind; value: string }
   | { type: "agentsPage"; act: "star"; host: string | null; key: string; model: string; on: boolean }
   // (its model servers: load, yours and the local ones found, with their models; refresh, their models again; add,

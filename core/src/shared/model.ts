@@ -223,9 +223,10 @@ export function cliInstalled(status: Pick<Status, "cli"> | null | undefined): bo
 }
 
 // A machine's default account (VS Code's Claude's, else plain claude's: listed
-// first), else its first one that's logged in
+// first), else its first one that's logged in (or needs no login)
 export function defaultGroup(groups: Group[]): Group | undefined {
-  return groups.find((g) => g.defaultHere && !g.loggedOut) ?? groups.find((g) => !g.loggedOut) ?? groups[0];
+  const ready = groups.filter((g) => !g.loggedOut || g.noLogin);
+  return ready.find((g) => g.defaultHere) ?? ready[0] ?? groups[0];
 }
 
 // The status of the machine a chat is on: this computer's, or an SSH host's

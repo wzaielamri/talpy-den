@@ -1826,3 +1826,29 @@ test("the chats' record that can't be written: the log says so in a fixed line, 
   assert.equal(recordsLine(`write:${root}/agent-chats.json is gone`), "agent chats: the record can't be written");
   assert.equal(recordsLine("json"), "agent chats: the record isn't one; the next write replaces it");
 });
+
+// What a chat starts with is picked before its first message: without the permission mode or the model picked, that
+// message isn't sent (its caller has it still); without the effort alone, it goes, and the answer says so
+test("a start's first message waits for the permission mode and the model picked: one the agent hasn't, or refuses, keeps it back", async () => {
+  const modes = (...ids: string[]) => ({ currentModeId: "yolo", availableModes: ids.map((id) => ({ id, name: id })) });
+  const select = (id: string, currentValue: string, ...values: string[]) =>
+    ({ id, name: id, type: "select", category: id === "model" ? "model" : "thought_level", currentValue, options: values.map((value) => ({ value, name: value })) });
+  const start = async (s: Omit<FakeScenario, "record" | "turns">, picked: Partial<{ model: string; effort: string; mode: string }>) => {
+    const w = scenario({ ...s, turns: [[{ say: "Done." }]] });
+    const { h } = hostOf();
+    const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: "Delete the build", with: picked });
+    assert.ok(r.ok);
+    if (!r.held) await until(() => prompts(w).length > 0);
+    const { ok: _, key, ...said } = r;
+    return { said, prompts: prompts(w), queued: chatOf(h, key).queued, yours: yours(h, key), model: chatOf(h, key).state.config.find((o) => o.id === "model")?.value };
+  };
+  const kept = { prompts: [], queued: [], yours: [], model: undefined };
+  assert.deepEqual(await start({ modes: modes("default", "yolo") }, { mode: "plan" }), { said: { missed: ["mode"], held: true }, ...kept });
+  assert.deepEqual(await start({ modes: modes("plan", "yolo"), setFails: "no" }, { mode: "plan" }), { said: { missed: ["mode"], refused: ["mode"], held: true }, ...kept });
+  assert.deepEqual(await start({ configOptions: [select("model", "large", "large")] }, { model: "small" }), { said: { missed: ["model"], held: true }, ...kept, model: "large" });
+  assert.deepEqual(await start({ configOptions: [select("effort", "low", "low")] }, { effort: "high" }), { said: { missed: ["effort"] }, prompts: ["Delete the build"], queued: [], yours: ["Delete the build"], model: undefined });
+  assert.deepEqual((await start({ modes: modes("plan", "yolo") }, { mode: "plan" })).said, {});
+  // (taken, by an agent whose answer leaves its options out)
+  const quiet = await start({ configOptions: [select("model", "large", "large", "small")], setSilent: true }, { model: "small" });
+  assert.deepEqual([quiet.said, quiet.prompts, quiet.model], [{}, ["Delete the build"], "small"]);
+});
