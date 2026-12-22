@@ -2789,6 +2789,7 @@ COPILOT_FILE = "permissions-config.json"
 COPILOT_MAX = 4_000_000  # bytes: far more than a list of rules takes
 COPILOT_END_WAIT = 8  # seconds: Talpy Den's own Copilot, ended just before, is gone well within it
 PROC = Path("/proc")
+ALL_PIDS = "pid:[4026531836]"  # (Linux's own name for the namespace that has every process)
 NODE_NAMES = ("node", "nodejs", "bun")
 NODE_VALUES = ("-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions")  # (options with a word after them)
 SHELL_NAMES = ("sh", "bash", "dash", "zsh")
@@ -3112,6 +3113,28 @@ def copilot_running(own, folder):
     return sorted(p for p, _ in ones if p in mine), sorted(p for p, d in ones if p not in mine and uses_folder(d, folder))
 
 
+def outside(there, folder):
+    """Of copilot_running's answer, whether one that isn't Talpy Den's runs: True, False, or None where it can't be
+    told; also in a container that sees only its own processes, with the folder from outside it (a home folder it
+    shares, a volume): one out there may keep its rules in it too."""
+    if there is None:
+        return None
+    if there[1]:
+        return True
+    try:
+        own = os.readlink(str(PROC / "self/ns/pid")) != ALL_PIDS
+    except OSError:
+        own = False   # (no such thing here)
+    return None if own and on_a_mount(folder) else False
+
+
+def on_a_mount(folder):
+    try:
+        return os.stat(str(folder)).st_dev != os.stat("/").st_dev
+    except OSError:
+        return False
+
+
 def own_pids(words, home):
     """The process ids --own names: as numbers, and by the token of an agent Talpy Den runs on this
     host (remote.py's record of it: "WPID WSTART APID ASTART"; none any more once it ended)."""
@@ -3139,8 +3162,8 @@ def copilot_action(home, on, agent, rid, own, anyway):
         return remote.host_answer(on, args, name="week.py")
     folder = copilot_folder(home)
     if not rid:
-        there = copilot_running(own_pids(own, home), folder)
-        return {"ok": True, "message": "", "running": None if there is None else bool(there[1]), "copilot": copilot_permissions(home)}
+        running = outside(copilot_running(own_pids(own, home), folder), folder)
+        return {"ok": True, "message": "", "running": running, "copilot": copilot_permissions(home)}
     listed = copilot_permissions(home)
     if listed["problem"] or not any(r["id"] == rid for r in listed["rules"]):
         return {"ok": False, "message": listed["problem"] or "That rule isn't in %s any more" % listed["where"]}
@@ -3154,7 +3177,7 @@ def copilot_action(home, on, agent, rid, own, anyway):
             if there is None or not there[0] or time.time() >= until:
                 break
             time.sleep(0.2)
-        running = None if there is None else bool(there[1])
+        running = outside(there, folder)
         if there and there[0]:
             return {"ok": False, "message": "Talpy Den's own %s is still ending: try again" % COPILOT_NAME}
         if running is not False and not anyway:

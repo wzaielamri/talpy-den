@@ -352,6 +352,21 @@ class RunningTests(CopilotFile):
             self.assertEqual((r["ok"], r["running"], r["outside"], self.now()), (False, None, True, made_up()))
             self.assertTrue(self.revoke(rid, "--anyway")["ok"])
 
+    def test_a_container_with_the_folder_from_outside_cant_tell(self):
+        self.write(made_up())
+        rid = self.rid("Read files")
+        (self.proc / "self/ns").mkdir()
+        for pids, mount, running in (("pid:[4026531836]", True, False), ("pid:[4026532999]", False, False), ("pid:[4026532999]", True, None)):
+            (self.proc / "self/ns/pid").unlink() if (self.proc / "self/ns/pid").is_symlink() else None
+            (self.proc / "self/ns/pid").symlink_to(pids)
+            with mock.patch.object(week, "on_a_mount", return_value=mount):
+                self.assertIs(week.outside(week.copilot_running([], self.file.parent), self.file.parent), running)
+                if running is None:
+                    r = self.revoke(rid)
+                    self.assertEqual((r["ok"], r["running"], r["outside"], self.now()), (False, None, True, made_up()))
+                    self.runs((201, 1, 201, ["copilot"]))   # (one seen there is one)
+                    self.assertIs(self.revoke(rid)["running"], True)
+
     def test_talpy_dens_own_still_ending_is_waited_for_then_said(self):
         self.write(made_up())
         rid = self.rid("Read files")
@@ -411,9 +426,10 @@ class HostTests(FakeSSH):
                 week.main([*args, "--agent", COPILOT, "--on", "lab"])
             return json.loads(out.getvalue())
         look = run()
-        self.assertEqual((look["ok"], look["running"], len(look["copilot"]["rules"])), (True, False, 16))
-        r = run("--revoke", rid, "--own", "ab" * 16)
-        self.assertEqual((r["ok"], r["running"]), (True, False), r)
+        # (None: these tests run in a container, its /tmp a mount)
+        self.assertEqual((look["ok"], bool(look["running"]), len(look["copilot"]["rules"])), (True, False, 16))
+        r = run("--revoke", rid, "--own", "ab" * 16, *(["--anyway"] if look["running"] is None else []))
+        self.assertEqual((r["ok"], r["running"]), (True, look["running"]), r)
         self.assertNotIn({"kind": "read"}, json.loads(file.read_text())["locations"]["/srv/webapp"]["tool_approvals"])
         self.assertFalse(run("--revoke", rid)["ok"])
 
