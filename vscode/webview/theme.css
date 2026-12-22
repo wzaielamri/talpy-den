@@ -32,7 +32,7 @@ html {
   --text-link-decoration: none;
 }
 
-/* palettes: written by app/build/themes.ts from VS Code 1.150.0: don't edit by hand */
+/* palettes: written by app/build/themes.ts from VS Code 1.151.1: don't edit by hand */
 
 html[data-theme="dark"] {
   --vscode-foreground: #cccccc;
@@ -474,8 +474,8 @@ html[data-theme="dark-2026"] {
   --vscode-sideBarTitle-foreground: #bfbfbf;
   --vscode-modernUI-shellBackground: #191a1b; /* registry: titleBar.activeBackground */
   --vscode-modernUI-inactiveShellBackground: #121314; /* registry: titleBar.inactiveBackground */
-  --vscode-surface-border: #2a2b2c;
-  --vscode-editor-border: #2a2b2c; /* registry: surface.border */
+  --vscode-surface-border: #242526;
+  --vscode-editor-border: #242526; /* registry: surface.border */
   --vscode-editor-background: #121314;
   /* (the dialogs': quick input, dialog, notifications, status bar; ?dialog=1) */
   --vscode-icon-foreground: #8c8c8c;
@@ -1636,6 +1636,10 @@ html[data-theme="hc-black"] {
   --vscode-scrollbarSlider-background: rgba(111, 195, 223, 0.6); /* registry: transparent(contrastBorder, 0.6) */
   --vscode-scrollbarSlider-hoverBackground: rgba(111, 195, 223, 0.8); /* registry: transparent(contrastBorder, 0.8) */
   --vscode-scrollbarSlider-activeBackground: #6fc3df; /* registry: contrastBorder */
+  /* registry: opaque(transparent(contrastActiveBorder, 0.6), editor.background) */
+  --vscode-editor-findMatchBackground: #914f0e;
+  /* registry: transparent(contrastActiveBorder, 0.35) */
+  --vscode-editor-findMatchHighlightBackground: rgba(243, 133, 24, 0.35);
   /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
   --vscode-settings-headerForeground: #ffffff; /* registry: "#ffffff" */
   --vscode-settings-headerBorder: #6fc3df; /* registry: panel.border */
@@ -1794,6 +1798,10 @@ html[data-theme="hc-light"] {
   --vscode-scrollbarSlider-background: rgba(15, 74, 133, 0.4); /* registry: transparent(contrastBorder, 0.4) */
   --vscode-scrollbarSlider-hoverBackground: rgba(15, 74, 133, 0.8); /* registry: transparent(contrastBorder, 0.8) */
   --vscode-scrollbarSlider-activeBackground: #0f4a85; /* registry: contrastBorder */
+  /* registry: opaque(transparent(contrastActiveBorder, 0.69), editor.background) */
+  --vscode-editor-findMatchBackground: #4f98d1;
+  /* registry: transparent(contrastActiveBorder, 0.35) */
+  --vscode-editor-findMatchHighlightBackground: rgba(0, 107, 189, 0.35);
   /* (the settings page's: VS Code's Settings editor's, and its gear's menu) */
   --vscode-settings-headerForeground: #292929; /* registry: "#292929" */
   --vscode-settings-headerBorder: #0f4a85; /* registry: panel.border */
