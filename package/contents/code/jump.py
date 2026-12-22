@@ -1220,13 +1220,13 @@ def jump_job(profile, job_id, job, name, home=None):
     return True, "Opened the background job in a terminal"
 
 
-def resume_chat(profile, path, session_id, home):
-    """Open a terminal that reopens a finished chat with `claude --resume`."""
+def resume_chat(profile, path, session_id, home, options=()):
+    """Open a terminal that reopens a finished chat with `claude --resume` (options: more of claude's)."""
     claude = claude_in_terminal(home)
     if claude is None:
         return False, NO_CLAUDE
     folder = td.chat_folder(path)
-    if not open_terminal(folder, resume_command(profile, session_id, home, folder, claude)):
+    if not open_terminal(folder, resume_command(profile, session_id, home, folder, claude, options=options)):
         return False, "No terminal found to reopen the chat in"
     return True, "Reopened the chat in a terminal"
 
@@ -3065,7 +3065,7 @@ def continue_on(home, extra_dirs, session_id, profile_dir, end_first=False):
                                     sharing.store_root(home), end_first, home, said)
     if target is None:
         return False, there
-    ok, message = resume_chat(target, there, session_id, home)
+    ok, message = resume_chat(target, there, session_id, home, sharing.moved_options(target, session_id, home))
     return ok, sharing.with_more(message, said)
 
 

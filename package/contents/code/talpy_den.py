@@ -5800,21 +5800,26 @@ MOVED_ACCOUNTS_KEPT = 500  # the newest moves noted
 
 
 def load_moved_accounts(cache_root):
-    """{chat id: {"profile": the key of the account it was moved to, "at": when (ms)}}"""
+    """{chat id: {"profile": the key of the account it was moved to, "at":
+    when (ms), "ran": {"model"?, "effort"?}, what it had run with till then}}"""
     data = read_json(state_dir(cache_root) / MOVED_ACCOUNTS_FILE)
-    return {c: {"profile": m["profile"], "at": int(number(m.get("at")) or 0)} for c, m in data.items()
+    ran = lambda m: {k: v for k, v in m["ran"].items() if k in ("model", "effort") and isinstance(v, str)} \
+        if isinstance(m.get("ran"), dict) else {}
+    return {c: {"profile": m["profile"], "at": int(number(m.get("at")) or 0), "ran": ran(m)} for c, m in data.items()
             if valid_id(c) and isinstance(m, dict) and isinstance(m.get("profile"), str) and m["profile"]} \
         if isinstance(data, dict) else {}
 
 
-def note_moved_account(cache_root, chat_id, profile_key, now_ms=None):
-    """You moved a chat of this machine to the account profile_key."""
+def note_moved_account(cache_root, chat_id, profile_key, now_ms=None, ran=None):
+    """You moved a chat of this machine to the account profile_key (ran: the
+    model and effort it had run with: ran_with)."""
     state = state_dir(cache_root)
     private_dir(state)
     with open(state / "moved-chats.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         moved = load_moved_accounts(cache_root)
-        moved[chat_id] = {"profile": profile_key, "at": int(time.time() * 1000) if now_ms is None else now_ms}
+        moved[chat_id] = {"profile": profile_key, "at": int(time.time() * 1000) if now_ms is None else now_ms,
+                          "ran": {k: v for k, v in (ran or {}).items() if k in ("model", "effort") and v}}
         newest = sorted(moved, key=lambda c: -moved[c]["at"])[:MOVED_ACCOUNTS_KEPT]
         write_json_atomic(state / MOVED_ACCOUNTS_FILE, {c: moved[c] for c in newest}, private=True)
 
@@ -5846,6 +5851,32 @@ def account_of(home, profiles, chat, profile):
                   prompts={p.real: last_prompts(history_tail(p)) for p in profiles})
     found = moved_account(chat, chat_activity(chat, [], ctx), ctx)
     return found[0] if found else profile
+
+
+def ran_on(home, profiles, chat_id):
+    """The account a chat ran on last, or was moved to since, of those that have it, or None."""
+    root = cache_dir(home)
+    note = load_moved_accounts(root).get(chat_id)
+
+    def when(p):
+        times = [t for t, _ in snapshot_paths(root / "statusline", p, [chat_id])[:1]]
+        times.append(mtime(p.path / "jobs" / chat_id[:8] / "state.json") or 0)
+        return max(times + ([note["at"] / 1000] if note and note["profile"] == p.key else []))
+    return max((p for p in profiles if transcript_path(p, chat_id) is not None), key=when, default=None)
+
+
+def ran_with(home, profile, chat_id):
+    """{"mode", "model", "effort"} a chat last ran with on an account (None:
+    not known): its background job's saved options, else its transcript and
+    its status line."""
+    path = transcript_path(profile, chat_id)
+    if path is None:
+        return {"mode": None, "model": None, "effort": None}
+    job = read_json(profile.path / "jobs" / chat_id[:8] / "state.json")
+    flags = saved_flags(job.get("respawnFlags")) if isinstance(job, dict) and job.get("sessionId") == chat_id else {}
+    model, effort = chat_model(home, profile, chat_id, path)
+    return {"mode": flags.get("mode") or (chat_peek(path) or {}).get("mode") or scan_mode(path, file_size(path)),
+            "model": flags.get("model") or model, "effort": flags.get("effort") or effort}
 
 
 def account_title(profiles, profile):
@@ -9606,9 +9637,10 @@ def attach_command(profile, job_id, home=None, job=None, claude="claude"):
     return claude_command(profile, ["attach", job_id], home, job, (job or {}).get("cwd"), claude, for_job=True)
 
 
-def resume_command(profile, session_id, home=None, folder=None, claude="claude"):
-    """Shell command that reopens a finished chat on this profile."""
-    return claude_command(profile, ["--resume", session_id], home, None, folder, claude)
+def resume_command(profile, session_id, home=None, folder=None, claude="claude", options=()):
+    """Shell command that reopens a finished chat on this profile (options:
+    claude's, for its model, effort and permission mode)."""
+    return claude_command(profile, ["--resume", session_id, *options], home, None, folder, claude)
 
 
 MODEL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._\[\]-]{0,79}$")  # an alias (opus, sonnet, fable) or a model's full name
@@ -10027,9 +10059,17 @@ def chat_model(home, profile, chat_id, path=None):
     model of its last reply (path: its transcript), e.g. "claude-opus-5-5",
     as its newest status-line snapshot names it if that's the same model (it
     may say which context window, [1m]); the effort as that snapshot names
-    it (where its row's tag takes it from: attach_snapshot)."""
+    it (where its row's tag takes it from: attach_snapshot). One moved to
+    this account that hasn't run here since: as it ran before (what the move
+    noted: note_moved_account)."""
     model, effort = last_model(path) if path is not None else None, None
-    for _, snap_path in snapshot_paths(cache_dir(home) / "statusline", profile, [chat_id]):
+    snaps = snapshot_paths(cache_dir(home) / "statusline", profile, [chat_id])
+    note = load_moved_accounts(cache_dir(home)).get(chat_id)
+    if note and note["profile"] == profile.key and note["ran"] and not (snaps and snaps[0][0] * 1000 > note["at"]):
+        named, effort, snaps = note["ran"].get("model"), note["ran"].get("effort"), []
+        if named and (model is None or named.split("[")[0] == model):
+            model = named
+    for _, snap_path in snaps:
         snap = read_json(snap_path)
         if isinstance(snap, dict):
             part = lambda key: snap.get(key) if isinstance(snap.get(key), dict) else {}
@@ -10038,7 +10078,7 @@ def chat_model(home, profile, chat_id, path=None):
                 model = named
             break
     return (model if isinstance(model, str) and MODEL_NAME.match(model) else None,
-            effort if effort in EFFORT_LEVELS else None)
+            effort if effort in EFFORT_LEVELS + (ULTRACODE,) else None)
 
 
 def last_model(path):
@@ -10135,7 +10175,7 @@ def hook_settings(flags):
     return None
 
 
-def saved_options(state_path, chat_id, mode, model, effort, settings=None):
+def saved_options(state_path, chat_id, mode, model, effort, settings=None, over=False):
     """Have a chat's background job (its state.json) wake in its permission
     mode, on its model and effort: those its saved options (respawnFlags)
     lack are added (a copy Claude made of a chat saves only the model its
@@ -10143,19 +10183,24 @@ def saved_options(state_path, chat_id, mode, model, effort, settings=None):
     adds them itself on a mode change, /model and /effort in it; the ones it
     has are its own and stay. settings: settings of its own (claude
     --settings, JSON: Talpy Chat's permission hook for it), added when it has
-    none. Only while it's settled (no process has it) and in the shape it
-    should have. Whether its options carry them now."""
+    none. over: those given are in place of its own (the job of an account the
+    chat was moved back to: it has run elsewhere since). Only while it's
+    settled (no process has it) and in the shape it should have. Whether its
+    options carry them now."""
     import shutil
     job = read_json(state_path)
     flags = job.get("respawnFlags") if isinstance(job, dict) and job.get("sessionId") == chat_id else None
     if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
         return False
-    have = saved_flags(flags)
+    was = flags
     mode = "default" if mode == "manual" else mode
+    if over:
+        flags = replace_options(flags, model, effort, mode if mode in GO_ON_MODES else None)
+    have = saved_flags(flags)
     add = (["--permission-mode", mode] if mode in GO_ON_MODES and "mode" not in have else []) \
         + chat_options(None if "model" in have else model, None if "effort" in have else effort) \
         + (["--settings", settings] if settings and not has_settings_flag(flags) else [])
-    if add:
+    if flags + add != was:
         tmp = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
         try:
             with open(tmp, "w", encoding="utf-8") as f:
@@ -10634,6 +10679,41 @@ def terminal_name(pid):
 
 
 _attaching = [0.0, []]   # (when looked for, [(pid, what it attaches to)]): once a check
+
+
+STARTING_S = 60  # how long a Claude that opens a chat may take to say so
+
+
+def starting_with(chat_id, profiles):
+    """The profile of a Claude that was just started to open a chat (`claude
+    --resume <id>`) and has no session file yet, by which every other look
+    knows it, or None: two on one chat in that moment would split it."""
+    try:
+        with open("/proc/uptime", encoding="ascii") as f:
+            up = float(f.read().split()[0])
+        names, tick = os.listdir("/proc"), os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):  # (not Linux: not known)
+        return None
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/cmdline", "rb") as f:
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0")]
+        except OSError:
+            continue
+        # (Claude itself, or node with its cli.js: not the terminal or the shell it was started in)
+        if chat_id not in argv and f"--resume={chat_id}" not in argv \
+                or not any(re.search(r"(^|/)(claude|cli\.js)$", a) for a in argv[:2]) and process_name(int(name)) != "claude":
+            continue
+        stat = proc_stat(int(name))
+        if stat is None or stat[0] in ("Z", "X") or up - int(stat[1]) / tick > STARTING_S or own_session(int(name)):
+            continue
+        folder = process_config_dir(int(name))
+        p = next((p for p in profiles if folder and str(p.real) == os.path.realpath(folder)), None)
+        if p is not None:
+            return p
+    return None
 
 
 def attach_clients():

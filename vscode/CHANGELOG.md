@@ -104,6 +104,9 @@
   it's a chat of one account again.
 - Sharing that fails halfway, on a full disk say, leaves the chat as it was; parts of it stayed in the shared-chat
   folder.
+- A chat moved to another account goes on as it was: in the permission mode, on the model (with its 1M context) and at
+  the effort it had. And a chat Claude is just starting counts as open, so a second move in that moment no longer splits
+  it.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

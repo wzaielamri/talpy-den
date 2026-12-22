@@ -1230,7 +1230,8 @@ def open_in(profiles, chat_id):
     for entry, runs_on, _holder in td.live_entries_all(profiles):
         if entry.get("sessionId") == chat_id and entry.get("kind") in td.SESSION_KINDS and not entry.get("spare"):
             return runs_on.label
-    return td.shared_holder(chat_id, profiles)
+    starting = td.starting_with(chat_id, profiles)
+    return starting.label if starting is not None else td.shared_holder(chat_id, profiles)
 
 
 def named(profiles, name):
@@ -1238,13 +1239,17 @@ def named(profiles, name):
     return next((p for p in profiles if name and td.matches_profile(p, name)), None)
 
 
-def goes_on_on(profiles, chat_id, profile, home):
+def goes_on_on(profiles, chat_id, profile, home, ran=None):
     """A chat is profile's from now on (moved to it, or kept only on it): it's
     listed there, its next message goes there, and so do what's queued for it
-    and that it keeps going (td.note_moved_account, td.chat_changed_account)."""
+    and that it keeps going (td.note_moved_account, td.chat_changed_account),
+    in the mode and on the model and effort it ran with (ran: td.ran_with)."""
     try:
         cache = td.cache_dir(home)
-        td.note_moved_account(cache, chat_id, profile.key)
+        td.note_moved_account(cache, chat_id, profile.key, ran=ran)
+        if ran:  # (a background job it had there before wakes it as it was then)
+            td.saved_options(profile.path / "jobs" / chat_id[:8] / "state.json", chat_id, ran["mode"], ran["model"],
+                             ran["effort"], over=True)
         td.chat_changed_account(cache, chat_id, profile.key, td.account_title(profiles, profile))
     except OSError:
         pass  # (it moved all the same: listed there once it's used there)
@@ -1275,6 +1280,7 @@ def give_to_locked(profiles, chat_id, name, root, end_first, home, said):
     paths = [path for p in profiles for path in [td.transcript_path(p, chat_id)] if path]
     if not paths:
         return None, "That chat has no transcript on this computer"
+    ran = ran_before(profiles, chat_id, home)
     ok, joined = join_copies(profiles, chat_id, root, home)
     if not ok:
         return None, joined
@@ -1293,8 +1299,21 @@ def give_to_locked(profiles, chat_id, name, root, end_first, home, said):
     said += [words for words in (joined, bring_beside(profiles, chat_id, root),
                                  bring_plan(profiles, chat_id, [target], home)) if words]
     if home is not None:
-        goes_on_on(profiles, chat_id, target, home)
+        goes_on_on(profiles, chat_id, target, home, ran)
     return target, there
+
+
+def ran_before(profiles, chat_id, home):
+    """What a chat about to change accounts ran with (td.ran_with), on the
+    account it ran on last."""
+    src = td.ran_on(home, profiles, chat_id) if home is not None else None
+    return td.ran_with(home, src, chat_id) if src is not None else None
+
+
+def moved_options(profile, chat_id, home):
+    """claude's options that reopen a chat just moved to profile as it ran."""
+    ran = td.ran_with(home, profile, chat_id)
+    return td.go_on_options(ran["mode"], ran["model"], ran["effort"])
 
 
 def bring_beside(profiles, chat_id, root):
@@ -1330,7 +1349,7 @@ def continue_command(profiles, chat_id, name, root, home, claude, end_first=Fals
     if target is None:
         return False, there, None
     folder = td.chat_folder(there)
-    command = td.in_folder(folder, td.resume_command(target, chat_id, home, folder, claude))
+    command = td.in_folder(folder, td.resume_command(target, chat_id, home, folder, claude, moved_options(target, chat_id, home)))
     return True, with_more(f"Continuing it on {target.label}", said), command
 
 
@@ -1382,9 +1401,10 @@ def keep_only_on(profiles, chat_id, name, root, home=None):
         ok, joined = join_copies(profiles, chat_id, root, home)
         if not ok:
             return False, joined
+        ran = None if busy else ran_before(profiles, chat_id, home)  # (running there: it has them)
         ok, message = keep_only(profiles, chat_id, keep, root, running=bool(busy))
         if ok and home is not None:
-            goes_on_on(profiles, chat_id, keep, home)
+            goes_on_on(profiles, chat_id, keep, home, ran)
         return ok, " ".join(words for words in (message, joined if ok else "") if words)
 
 

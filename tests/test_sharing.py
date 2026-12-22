@@ -11,7 +11,7 @@ from unittest import mock
 
 import test_tasks
 from test_talpy_den import iso, session, write
-from test_tasks import jump, limit_error, lines, prompt, sharing, td
+from test_tasks import jump, limit_error, lines, prompt, reply, sharing, td
 
 WORK, PERSONAL, LAB = ".claude-work", ".claude-personal", ".claude-lab"
 
@@ -490,6 +490,53 @@ class StoreTests(SharedFixture):
         self.assertEqual(sorted(n.partition(".")[0] for n in self.trash()), [self.CHAT] * 3)   # (its file, its folders)
         self.assertFalse(any(os.path.lexists(self.chat(p)) for p in (WORK, PERSONAL)))
         self.assertFalse(self.root.exists() and any(self.root.rglob("*")))
+
+
+class RunsAsItDidTests(SharedFixture):
+    """A chat moved to another account goes on in its permission mode, on its model and effort; one just starting is seen."""
+
+    def ran(self, profile, model, effort, at):
+        """What the chat's status line said on profile."""
+        path = self.cache_root() / "statusline" / profile / f"{self.CHAT}.json"
+        write(path, {"session_id": self.CHAT, "transcript_path": str(self.chat(profile)), "model": {"id": model},
+                     "effort": {"level": effort}})
+        os.utime(path, (at, at))
+
+    def test_the_command_that_reopens_it_and_its_next_wake(self):
+        self.said[0]["permissionMode"] = "plan"
+        write(self.chat(WORK), lines(*self.said, reply("On it.", self.now - 500, model="claude-opus-5-5")))
+        self.ran(WORK, "claude-opus-5-5[1m]", "xhigh", self.now - 500)
+        self.ran(PERSONAL, "claude-opus-5-5", "low", self.now - 9000)   # (when it was there before)
+        ok, _, command = sharing.continue_command(self.profiles(), self.CHAT, PERSONAL, self.root, self.home, "claude")
+        self.assertTrue(ok)
+        self.assertIn(f"--resume {self.CHAT} --permission-mode plan --model 'claude-opus-5-5[1m]' --effort xhigh", command)
+        personal = sharing.named(self.profiles(), PERSONAL)
+        self.assertEqual(td.chat_model(self.home, personal, self.CHAT, self.chat(PERSONAL)), ("claude-opus-5-5[1m]", "xhigh"))
+        # it ran there since, on another effort: that one counts, there and when it's moved back
+        self.ran(PERSONAL, "claude-opus-5-5", "medium", time.time() + 60)
+        self.assertEqual(td.chat_model(self.home, personal, self.CHAT, self.chat(PERSONAL)), ("claude-opus-5-5", "medium"))
+        # (work has a background job of it, which wakes it as it was)
+        job = self.home / WORK / "jobs/9a8b7c6d/state.json"
+        write(job, {"state": "done", "sessionId": self.CHAT, "respawnFlags": ["--effort", "xhigh", "--add-dir", "/tmp"]})
+        os.utime(job, (self.now - 500, self.now - 500))
+        self.move(WORK)
+        flags = json.loads(job.read_text())["respawnFlags"]
+        self.assertEqual(td.saved_flags(flags), {"mode": "plan", "model": "claude-opus-5-5", "effort": "medium"})
+        self.assertEqual(flags[:2], ["--add-dir", "/tmp"])
+
+    def test_one_that_is_just_starting_counts_as_open(self):
+        self.move(PERSONAL)
+        # (as Claude is before it has a session file: its command line alone names the chat)
+        claude = subprocess.Popen(["claude", "-c", "read x", "--resume", self.CHAT], executable="/bin/sh", stdin=subprocess.PIPE,
+                                  env={"HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.home / PERSONAL)})
+        self.addCleanup(lambda: (claude.kill(), claude.wait(), claude.stdin.close()))
+        for to in (WORK, LAB):
+            self.assertEqual(sharing.give_to(self.profiles(), self.CHAT, to, self.root, home=self.home)[0], None)
+        self.assertEqual(sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home),
+                         (False, "It's open on personal. Exit it there first."))
+        # its session file is there: that says what it has open
+        write(self.home / PERSONAL / f"sessions/{claude.pid}.json", dict(session("other"), pid=claude.pid, procStart=None))
+        self.assertIsNone(td.starting_with(self.CHAT, self.profiles()))
 
 
 if __name__ == "__main__":
