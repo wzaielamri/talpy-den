@@ -20,7 +20,9 @@ test("what was asked, its tasks, its files, its last reply and how it ended", ()
   ];
   assert.equal(continueBrief(chat({ items, state: "stopped", files: ["src/parse.ts", "README.md"],
     tasks: [{ subject: "Fix it", status: "completed" }, { subject: "Test it", status: "in_progress" }, { subject: "Ship it", status: "pending" }] })), `\
-Continue the work of another chat, “Fix the parser” (Claude (work)), in this folder. A summary of that chat:
+Fix the parser
+
+Continue the work of another chat (Claude (work)), in this folder. A summary of that chat:
 
 What was asked:
 - Fix the parser.
@@ -48,6 +50,13 @@ test("a long chat: its first message, its last ones, the reply cut; still at wor
   assert.deepEqual([...text.matchAll(/^- Step (\d+)/gm)].map((m) => Number(m[1])), [1, 15, 16, 17, 18, 19, 20]);
   for (const said of ["(its earlier messages aren't in this summary)", "(13 more messages)", "f29.ts and 10 more\n", "word …", "done …", "That chat was still at work then."])
     assert.ok(text.includes(said), said);
+});
+
+test("its first line is the old chat's name, which the new one is listed under; never a command", () => {
+  const first = (name: string) => continueBrief(chat({ name, items: [it("you", "Go")] })).split("\n")[0];
+  assert.deepEqual(["Fix the parser", "Fix\nthe parser", "/review the parser", "!ls -la", "# Plan", "@src/a.ts is slow", "3 tests fail", "Öffne die Datei"].map(first),
+                   ["Fix the parser", "Fix the parser", "review the parser", "ls -la", "Plan", "src/a.ts is slow", "3 tests fail", "Öffne die Datei"]);
+  assert.equal(first("/!?"), "Continue the work of another chat (Claude (work)), in this folder. A summary of that chat:");
 });
 
 test("nothing said in it yet: no summary", () => {

@@ -30,7 +30,10 @@ export function continueBrief(c: ContinuedChat): string {
   const asks = c.items.filter((it) => it.kind === "you" && !it.command && !it.answered && !it.queued && (it.text ?? "").trim()).map((it) => it.text!);
   const reply = c.items.filter((it) => it.kind === "claude" && !it.thinking && (it.text ?? "").trim()).at(-1)?.text ?? "";
   if (!asks.length && !reply) return "";
-  const parts = [`Continue the work of another chat, “${shortLine(c.name, 120)}” (${shortLine(c.who, 80)}), in this folder. A summary of that chat:`];
+  // (its name first, alone: a chat is listed under its first message's first line till its agent names it. Without the
+  // signs before it, which could make the message a command: "/review…", "!ls")
+  const name = shortLine(c.name, 120).replace(/^[^\p{L}\p{N}]+/u, "");
+  const parts = [...(name ? [name] : []), `Continue the work of another chat (${shortLine(c.who, 80)}), in this folder. A summary of that chat:`];
   if (asks.length) {
     const last = asks.slice(1).slice(-ASKS);
     const between = asks.length - 1 - last.length;

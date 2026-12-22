@@ -28,7 +28,7 @@
 - **A new Claude account shares your `rules` too,** beside your skills, agents, commands and output styles: Claude Code reads them only from the account's own folder since 2.1.347.
 - **GitHub Copilot's plan usage** (the app and VS Code): its AI credits, or premium requests, stand with your Claude accounts' limits, on its card in Settings → Agents and in its chats' headers, where GitHub's `gh` command is signed in.
 - **Instructions lists every agent's, not only Claude's** (VS Code and the app): GitHub Copilot's `copilot-instructions.md`, OpenCode's `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
-- **Continue with… carries a chat's work on with any agent** (the app and VS Code): in every chat's ⋯ menu, also after a usage limit. It starts a new chat in the same folder with a summary you can read and change first; the old chat stays as it is.
+- **Continue with… carries a chat's work on with any agent** (the app and VS Code): in every chat's ⋯ menu, also after a usage limit. It starts a new chat in the same folder, under the old one's name, with a summary you can read and change first; the old chat stays as it is.
 - **Rename… works on every agent's chat:** Talpy Den keeps the name and shows it in every list and notification; an empty name brings the agent's own back.
 - **Videos play in Talpy Chat** (the app and VS Code): one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a player; a host's or a container's too, up to 100 MB. VS Code's own player shows only H.264 (MP4, MOV), most without sound: **Open** plays any video in your video player.
 - **Files Claude sends you** (its *SendUserFile* step) show in Talpy Chat: pictures, videos, pages and PDFs.

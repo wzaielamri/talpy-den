@@ -1959,7 +1959,7 @@ const readBy = (actions: Actions, answer: object = said) => {
   (actions as unknown as { backend: { pane: (args: string[]) => Promise<object> } }).backend.pane = async (args) => (reads.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")), answer);
   return reads;
 };
-const SUMMARY = /^Continue the work of another chat, “Fix the parser” \(Claude.*\), in this folder[^]*- Fix the parser[^]*- \[ \] Test it[^]*Files it changed: parse\.ts[^]*It keeps the last line now\./;
+const SUMMARY = /^Fix the parser\n\nContinue the work of another chat \(Claude.*\), in this folder[^]*- Fix the parser[^]*- \[ \] Test it[^]*Files it changed: parse\.ts[^]*It keeps the last line now\./;
 
 test("Continue with… in the app: New chat on the chat's machine alone, its folder first, another agent than its own, the summary as its task", async () => {
   const app = setup({ client: "app", groups: [withFolders()], hostGroups: [{ ...work("lab"), sessions: [parser] } as unknown as Group], answering: ["lab"], which: { lab: { gemini: "/home/me/.local/bin/gemini" } } });
