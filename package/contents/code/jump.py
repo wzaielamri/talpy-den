@@ -35,6 +35,7 @@ a new chat (used by the Talpy Den widget).
     python3 -I jump.py --continue SESSION_ID --profile PROFILE  (share it if needed, reopen it there)
     python3 -I jump.py --share SESSION_ID                       (share it with every account)
     python3 -I jump.py --unshare SESSION_ID --profile PROFILE   (keep it only there)
+    python3 -I jump.py --join SESSION_ID                        (make its copies that came apart one again)
     python3 -I jump.py --changes CHAT_ID [--profile PROFILE] [--turn] [--list]
                                                  (compare the files a chat changed in VS Code)
     python3 -I jump.py --phone MESSAGE [--device ID]   (to your phone, with KDE Connect)
@@ -3058,11 +3059,13 @@ def continue_on(home, extra_dirs, session_id, profile_dir, end_first=False):
     """Continue a chat on another account: share it with that account if it
     doesn't have it yet, then reopen it there in a terminal. end_first: a
     session that has it open idle here (one a usage limit stopped) quits first."""
+    said = []
     target, there = sharing.give_to(td.discover_profiles(home, extra_dirs), session_id, profile_dir,
-                                    sharing.store_root(home), end_first, home)
+                                    sharing.store_root(home), end_first, home, said)
     if target is None:
         return False, there
-    return resume_chat(target, there, session_id, home)
+    ok, message = resume_chat(target, there, session_id, home)
+    return ok, sharing.with_more(message, said)
 
 
 def continue_command(home, extra_dirs, session_id, profile_dir, end_first=False):
@@ -3227,13 +3230,18 @@ def unshare_plan(home, extra_dirs, slug, profile_dir):
 def share(home, extra_dirs, session_id, profile_dir=None):
     """Share a chat with every profile (from profile_dir's copy, if given)."""
     return sharing.share_with_all(td.discover_profiles(home, extra_dirs), session_id, sharing.store_root(home),
-                                  profile_dir)
+                                  profile_dir, home)
 
 
 def unshare(home, extra_dirs, session_id, profile_dir):
     """Make a shared chat a normal chat of one profile again; the others lose it."""
     return sharing.keep_only_on(td.discover_profiles(home, extra_dirs), session_id, profile_dir,
-                                sharing.store_root(home))
+                                sharing.store_root(home), home)
+
+
+def join_copies(home, extra_dirs, session_id, profile_dir=None):
+    """Make the copies of a chat that came apart one again (sharing.join)."""
+    return sharing.join(td.discover_profiles(home, extra_dirs), session_id, sharing.store_root(home), home)
 
 
 def dismiss(home, extra_dirs, session_id, kept=None):
@@ -3327,7 +3335,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "               [--if-exists keep|replace] [--describe]\n"
          "       jump.py --star-plan|--unstar-plan SLUG [--host HOST]\n"
          "       jump.py --requeue TASK_ID --at MS   (it waits on until MS)\n"
-         "       jump.py --share SESSION_ID\n"
+         "       jump.py --share|--join SESSION_ID\n"
          "       jump.py --remote-vscode HOST SESSION_ID [--cwd FOLDER_ON_HOST] [--allow-vscode]\n"
          "       jump.py --remote-terminal HOST [--name SESSION_NAME] [--vscode-terminal PID [--cwd FOLDER_ON_HOST]]\n"
          "       jump.py --vscode-link SESSION_ID LINK [--config-dir DIR]...\n"
@@ -3571,8 +3579,9 @@ def main(argv=None):
             name_arg = args.pop(0)
         elif arg == "--vscode-terminal" and args and args[0].isdigit():
             vscode_terminal = int(args.pop(0))
-        elif arg in ("--resume", "--continue", "--share", "--unshare"):
-            action = {"--resume": resume, "--continue": continue_on, "--share": share, "--unshare": unshare}[arg]
+        elif arg in ("--resume", "--continue", "--share", "--unshare", "--join"):
+            action = {"--resume": resume, "--continue": continue_on, "--share": share, "--unshare": unshare,
+                      "--join": join_copies}[arg]
         elif arg == "--cwd" and args:
             folder = args.pop(0)
         elif arg == "--account" and args:
@@ -3744,7 +3753,7 @@ def main(argv=None):
             start = new_chat_vscode if vscode else new_chat_background if background else new_chat
             ok, message = (new_chat_choosing_folder(Path.home(), extra, session_id, start, task) if choose
                            else start(Path.home(), extra, session_id, folder, task))
-        elif action in (jump, interrupt, resume, continue_on, share, unshare):
+        elif action in (jump, interrupt, resume, continue_on, share, unshare, join_copies):
             ok, message = action(Path.home(), extra, session_id, profile_dir)
             if ok and action is interrupt:   # (as a stop: you took over)
                 td.note_user_stop(td.cache_dir(Path.home()), [session_id, kept_chat])

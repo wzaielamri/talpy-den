@@ -1178,6 +1178,16 @@ def find_transcript(home, extra_dirs, chat_id, profile_key=None):
     return None, None
 
 
+def goes_on_with(home, extra_dirs, chat_id, profile_key):
+    """The profile a message to a chat goes to: the one it was moved to
+    since a window or a queued message named profile_key (td.account_of),
+    else profile_key."""
+    profiles = td.discover_profiles(home, extra_dirs)
+    named = next((p for p in profiles if td.matches_profile(p, profile_key)), None)
+    profile = td.account_of(home, profiles, chat_id, named)
+    return profile_key if profile is named else profile.key
+
+
 def chat_conversation(home, extra_dirs, chat_id, profile_key=None, limit=PANE_ITEMS, if_changed=None, wait=0, pictures=None,
                       suggest=False, reach=None, away=None, marks=None, catch_up=False):
     """--conversation. "options": the model and effort it uses now
@@ -2068,6 +2078,7 @@ def send(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="aut
     if not td.valid_id(chat_id):
         return {"ok": False, "message": f"Not a chat: {chat_id}"}
     profiles = td.discover_profiles(home, extra_dirs)
+    profile_key = goes_on_with(home, extra_dirs, chat_id, profile_key)
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
         return {"ok": False, "message": NO_CHAT}
@@ -2145,6 +2156,7 @@ def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=No
     """takeover_unready for a takeover queued for when the turn ends
     (send_later): asked now, of a chat open in VS Code's Claude panel; None
     for any other (it goes as its route takes it then)."""
+    profile_key = goes_on_with(home, extra_dirs, chat_id, profile_key)
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
         return None

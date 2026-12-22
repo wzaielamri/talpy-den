@@ -329,6 +329,8 @@ export interface Session {
   // agents aren't in agents: each run counts its own. Older backends leave it out.
   workflows?: Workflows | null;
   shared: SharedInfo | null;
+  apart?: string[]; // accounts with a copy of this chat that doesn't follow it any more (Claude wrote its file anew): it can be joined
+  movedAt?: number; // when you moved it to this account, till it's used on another again
   jobId: string | null;
   jobSessionId: string | null;
   tmux?: boolean; // runs in a tmux pane: a working one can be interrupted (Ctrl+C)
@@ -524,6 +526,9 @@ export interface RecentChat {
   profile: string;
   profileDir: string;
   shared: boolean;
+  sharedOn?: string[]; // the accounts it's shared between, by name (older backends leave it out)
+  apart?: string[]; // as a session's
+  movedAt?: number; // as a session's
   openCommand?: string | null;
   recap?: { text: string; at: number | null } | null;
   stopped?: Stop | null;

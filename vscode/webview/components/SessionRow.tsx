@@ -14,6 +14,7 @@ import {
   modeSwitch,
   modeTagTitle,
   modeText,
+  onAccount,
   overlapText,
   liveMatch,
   peekLine,
@@ -39,7 +40,7 @@ import { isAcp } from "../../../core/src/agents";
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
-import { chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
+import { APART_TAG, apartTitle, chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
 import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
@@ -149,6 +150,9 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const ending =
     (s.pid === null ? "" : s.kind === "bg" ? " The background chat is stopped first." : " Claude quits in its terminal first; the terminal stays open.") +
     " It continues in the same permission mode.";
+  // (where the machine has more than one account, which one it goes on with; on its button too, when that isn't the one it's listed under)
+  const goesOnOn = goingOn ? onAccount(goingOn.account, machineStatus(view, host)) : "";
+  const goesOnWords = goingOn ? `Goes on at ${startText(goingOn.startAt, now)}${goingOn.account !== group.title ? goesOnOn : ""}` : "";
   const resetsAt = s.stopped?.kind === "limit" && !s.stopped.over && s.stopped.resetsAt ? s.stopped.resetsAt : 0;
   // a click on its name opens its tab (else the chat itself)
   const paneFirst = view.settings.clickOpensPane !== false;
@@ -206,6 +210,10 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
           {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
           {s.shared ? (
             <SharedTag shared={s.shared} title={sharedTagTitle(s)} share={menu.facts.share} why={menu.facts.moveWhy}
+              onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />
+          ) : null}
+          {s.apart?.length ? (
+            <Tag icon={I.share} caution text={APART_TAG} title={apartTitle(s.apart)}
               onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />
           ) : null}
           {/* Remote Control on: claude.ai/code and the Claude app show it (a click opens its page there) */}
@@ -341,14 +349,14 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
                 icon={I.goOnAt}
                 class="text-btn"
                 pressed
-                label={goingOn.waits && !goingOn.error ? "Waits to go on" : `Goes on at ${startText(goingOn.startAt, now)}`}
+                label={goingOn.waits && !goingOn.error ? "Waits to go on" : goesOnWords}
                 title={goingOn.waits && !goingOn.error
                   // (one that waits for its background commands: until when, then it ends them)
                   ? `Waits to go on\n${goingOn.waits}.\n\nClick to cancel it${kept ? ": then it doesn't keep going either" : ""}.`
-                  : `Goes on by itself at ${startText(goingOn.startAt, now)}, in the background, telling Claude that the limit has reset.${ending} If it went on before then, nothing happens.\n\nClick to cancel it${kept ? ": then it doesn't keep going either" : ""}.`}
+                  : `Goes on by itself at ${startText(goingOn.startAt, now)}${goesOnOn}, in the background, telling Claude that the limit has reset.${ending} If it went on before then, nothing happens.\n\nClick to cancel it${kept ? ": then it doesn't keep going either" : ""}.`}
                 onClick={() => post({ type: "unqueue", id: goingOn.id })}
               >
-                <span class="btn-words">{goingOn.waits && !goingOn.error ? "Waits to go on" : `Goes on at ${startText(goingOn.startAt, now)}`}</span>
+                <span class="btn-words">{goingOn.waits && !goingOn.error ? "Waits to go on" : goesOnWords}</span>
               </IconButton>
             ) : null}
             {goOn && !goingOn && !kept ? (

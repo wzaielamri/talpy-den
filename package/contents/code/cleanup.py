@@ -406,7 +406,7 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     t = Tally()
     cutoff = now - days * 86400
     live_chats, live_jobs = running(profiles)  # (of every account: a chat shared with a hidden one stays too)
-    profiles = td.shown_profiles(profiles, cache_root)
+    everyone, profiles = profiles, td.shown_profiles(profiles, cache_root)
     keep = set(keep_chats) | live_chats
     roots, seen = [], set()
     for p in profiles:
@@ -417,7 +417,7 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     gone, stays = {}, set()  # chat id -> its project folder's name; the chats that stay
     for root in roots:
         sweep_chats(root, cutoff, keep, gone, stays, t, dry)
-    sweep_shared(home, cutoff, keep, gone, stays, t, dry)
+    sweep_shared(home, everyone, cutoff, keep, gone, stays, t, dry)
     for root in roots:
         sweep_jobs(root, cutoff, keep | stays, live_jobs, t, dry)  # (a background chat's folder stays with its chat)
         sweep_aged(root, cutoff, keep | stays, gone, t, dry)
@@ -482,10 +482,10 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
                 pass
 
 
-def sweep_shared(home, cutoff, keep, gone, stays, t, dry):
+def sweep_shared(home, profiles, cutoff, keep, gone, stays, t, dry):
     """A chat shared between accounts (sharing.py) keeps its transcript's
     one more link and its folders in a store: they go with the chat, or once
-    every account's copy is gone and they're old."""
+    every account's copy is gone and they're old. profiles: every account."""
     import sharing  # (on an SSH host it's loaded before this file)
     for d in entries(str(sharing.store_root(Path(home)))):
         if not d.is_dir(follow_symlinks=False):
@@ -496,6 +496,8 @@ def sweep_shared(home, cutoff, keep, gone, stays, t, dry):
             chat = e.name[:-6]
             if not CHAT_ID.match(chat) or chat in keep or chat in stays:
                 continue
+            if any(td.transcript_path(p, chat) is not None for p in profiles):
+                continue  # (an account, a hidden one too, has it as a file of its own by now, with these folders)
             try:
                 st = e.stat(follow_symlinks=False)
             except OSError:

@@ -5509,6 +5509,15 @@ def place_chats(groups, ctx):
     for chat, entries in rows.items():
         shared = next((s["shared"] for _, s in entries if s["shared"] and not s["shared"].get("forkOf")), None)
         active = [(g, s) for g, s in entries if not is_record(s)]
+        noted = None
+        if shared is not None and chat in (getattr(ctx, "moved_accounts", None) or {}):
+            noted = moved_account(chat, chat_activity(
+                chat, [i for _, s in entries for i in (s["sessionId"], s.get("jobSessionId"))], ctx), ctx)
+        if noted is not None:
+            # (not its background record on the account it left, nor one that says it needs you: that
+            # Claude was stopped for the move)
+            active = [(g, s) for g, s in active if s["pid"] is not None or s["state"] == "working"
+                      or s["profileDir"] == noted[0].key]
         if shared is not None and any(s["pid"] is not None or s["state"] == "working" for _, s in active):
             # A shared chat that runs in a session on one account isn't also
             # listed for a background job on another that has stopped (at its
@@ -5532,10 +5541,15 @@ def place_chats(groups, ctx):
                 seen[p] = max(seen.get(p, 0), s["since"] or 0)
         listed = {by_profile.get(s["profileDir"]) for _, s in entries}
         home = max(seen, key=lambda p: seen[p]) if seen else None
+        if noted is not None:
+            home = noted[0]
+            seen[home] = max(seen.get(home, 0), noted[1])
         if home is None or home in listed or home.key not in group_of \
-                or seen[home] - max((seen.get(p, 0) for p in listed if p is not None), default=0) < REHOME_SLACK_MS:
+                or noted is None and seen[home] - max((seen.get(p, 0) for p in listed if p is not None), default=0) < REHOME_SLACK_MS:
             keep_p = home if home in listed else by_profile.get(newest["profileDir"])
             keep = next(((g, s) for g, s in entries if s["profileDir"] == getattr(keep_p, "key", None)), entries[0])
+            if noted is not None and keep[1]["profileDir"] == noted[0].key:
+                keep[1]["movedAt"] = noted[1]
             gone = [e for e in entries if e[1] is not keep[1]]
             drop(gone)
             note_stopped([keep], gone)
@@ -5549,6 +5563,7 @@ def place_chats(groups, ctx):
             "startedAt": None, "jobId": None, "jobSessionId": None,
             "context": None, "contextLeft": None, "contextNear": False, "model": None, "costUsd": None,
             "formerIds": [i for _, s in entries for i in (s["sessionId"], s.get("jobSessionId")) if i],
+            **({"movedAt": noted[1]} if noted is not None else {}),
         })
         ids = [chat, *(i for _, s in entries for i in (s["sessionId"], s.get("jobSessionId")))]
         attach_snapshot(moved, ctx.snapshot_root, home, ids)
@@ -5739,6 +5754,102 @@ def lock_holder(session_id, all_profiles):
     return (p, int(lock[3] * 1000)) if p else None
 
 
+# ---------------------------------------------------------------- chats moved to another account
+#
+# A chat shared between accounts is one file: nothing in it says which account
+# goes on with it. Where you moved it to (sharing.py's give_to, or kept it
+# only on) is noted in moved-chats.json, on the machine the chat is on: from
+# then on it's listed there and goes on there (its next message, a go-on, a
+# queued reply), before anything was said there too, until it's used on
+# another account again (a prompt or a status line of it there).
+
+MOVED_ACCOUNTS_FILE = "moved-chats.json"
+MOVED_ACCOUNTS_KEPT = 500  # the newest moves noted
+
+
+def load_moved_accounts(cache_root):
+    """{chat id: {"profile": the key of the account it was moved to, "at": when (ms)}}"""
+    data = read_json(state_dir(cache_root) / MOVED_ACCOUNTS_FILE)
+    return {c: {"profile": m["profile"], "at": int(number(m.get("at")) or 0)} for c, m in data.items()
+            if valid_id(c) and isinstance(m, dict) and isinstance(m.get("profile"), str) and m["profile"]} \
+        if isinstance(data, dict) else {}
+
+
+def note_moved_account(cache_root, chat_id, profile_key, now_ms=None):
+    """You moved a chat of this machine to the account profile_key."""
+    state = state_dir(cache_root)
+    private_dir(state)
+    with open(state / "moved-chats.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        moved = load_moved_accounts(cache_root)
+        moved[chat_id] = {"profile": profile_key, "at": int(time.time() * 1000) if now_ms is None else now_ms}
+        newest = sorted(moved, key=lambda c: -moved[c]["at"])[:MOVED_ACCOUNTS_KEPT]
+        write_json_atomic(state / MOVED_ACCOUNTS_FILE, {c: moved[c] for c in newest}, private=True)
+
+
+def moved_account(chat, seen, ctx):
+    """(the profile a chat was moved to, when), while it still has the chat
+    and no other was used for it since (seen: chat_activity's), else None."""
+    note = (getattr(ctx, "moved_accounts", None) or {}).get(chat)
+    p = next((q for q in ctx.profiles if q.key == note["profile"]), None) if note else None
+    if p is None or transcript_path(p, chat) is None \
+            or any(at > note["at"] + REHOME_SLACK_MS for q, at in seen.items() if q.real != p.real):
+        return None
+    return p, note["at"]
+
+
+def account_of(home, profiles, chat, profile):
+    """The profile a chat goes on with when profile is asked for: the one it
+    was moved to since (moved_account; a window, a queued go-on or a chat
+    that keeps going may still name the one it was on), or, moved once, the
+    one it's open on now; else profile."""
+    cache_root = cache_dir(home)
+    moved = load_moved_accounts(cache_root)
+    if chat not in moved:
+        return profile
+    for entry, runs_on, _holder in live_entries_all(profiles):
+        if entry.get("sessionId") == chat and entry.get("kind") in SESSION_KINDS and not entry.get("spare"):
+            return runs_on
+    ctx = Context(profiles=profiles, snapshot_root=cache_root / "statusline", moved_accounts=moved,
+                  prompts={p.real: last_prompts(history_tail(p)) for p in profiles})
+    found = moved_account(chat, chat_activity(chat, [], ctx), ctx)
+    return found[0] if found else profile
+
+
+def account_title(profiles, profile):
+    """An account's name as its group in the status has it: "work · Max"."""
+    members = next((m for _, m in group_profiles(profiles) if any(p.real == profile.real for p in m)), [profile])
+    named = next((p for p in members if not p.is_default), members[0])
+    plan = next((p.plan for p in members if p.plan), None)
+    return f"{named.label} · {plan}" if plan else named.label
+
+
+def chat_changed_account(cache_root, chat, profile_key, account="", host=""):
+    """A chat (of host's) goes on with another account now: that it keeps
+    going, and its queued go-ons and replies, go with it. Left on the old
+    one, a go-on would take the chat back there, on that account's plan, and
+    end the Claude that has it open on the new one."""
+    host = host or ""
+
+    def keep(data):
+        k = next((k for k in data["chats"] if k["chat"] == chat and k["host"] == host), None)
+        if k is None or k["profile"] == profile_key:
+            return False
+        k["profile"] = profile_key
+        return True
+
+    def queued(tasks):
+        mine = [t for t in tasks if t.get("chat") == chat and (t.get("host") or "") == host and t.get("profile") != profile_key]
+        for t in mine:
+            t.update(profile=profile_key, account=account or profile_key)
+        return bool(mine)
+    # (looked at first: no file written, nor a lock taken, for a chat that neither keeps going nor waits)
+    if any(k["chat"] == chat and k["host"] == host for k in load_keep(cache_root)["chats"]):
+        change_keep(cache_root, keep)
+    if any(t.get("chat") == chat and (t.get("host") or "") == host for t in load_queue(cache_root)):
+        change_queue(cache_root, edit=queued)
+
+
 # ---------------------------------------------------------------- recent chats
 
 RECENT_CHATS = 5
@@ -5792,6 +5903,26 @@ def read_chat_info(path, size):
                     first_prompt = content
     name = next((found[k] for k, _ in TITLE_KINDS if k in found), first_prompt)
     return clean_text(name, 80), cwd, messages
+
+
+def note_apart(groups, ctx):
+    """The rows of chats whose copies came apart ("apart": the labels of the
+    accounts with another file of the same id than the row's account:
+    Claude writes a transcript anew now and then, and a shared chat's other
+    accounts keep the file it had; sharing.join_copies)."""
+    files = {}  # {chat: {(device, inode): [the profiles with that file]}}
+    for _, p, _, st, sid, _ in transcript_rows(ctx):
+        files.setdefault(sid, {}).setdefault((st.st_dev, st.st_ino), []).append(p)
+    split = {sid: by_file for sid, by_file in files.items() if len(by_file) > 1}
+    if not split:
+        return
+    for g in groups:
+        for row in (*g["sessions"], *g.get("recent", []), *g.get("starred", [])):
+            by_file = split.get(row.get("chatId") or row["sessionId"])
+            others = [] if by_file is None else [
+                p.label for ps in by_file.values() if all(p.key != row["profileDir"] for p in ps) for p in ps]
+            if others and any(p.key == row["profileDir"] for ps in by_file.values() for p in ps):
+                row["apart"] = list(dict.fromkeys(others))
 
 
 def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
@@ -5852,13 +5983,14 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
         shared = st.st_nlink > 1 and shared_info(sid, p, ctx.profiles)
         if shared and moved_to(sid, ctx) in listed:
             continue  # it moved on to a session listed already
-        home = p
-        if shared:  # under the account that used it last
+        home, noted = p, None
+        if shared:  # under the account it was moved to, or that used it last
             seen_at = chat_activity(sid, [], ctx)
-            if seen_at:
-                home = max(seen_at, key=lambda q: seen_at[q])
+            noted = moved_account(sid, seen_at, ctx)
+            if noted or seen_at:
+                home = noted[0] if noted else max(seen_at, key=lambda q: seen_at[q])
                 if home.key not in group_of:
-                    home = p
+                    home, noted = p, None
         g = group_of[home.key]
         if limit > 0 and not copy:
             g["recentCount"] += 1
@@ -5875,7 +6007,9 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
             "profile": home.label,
             "profileDir": home.key,
             "shared": bool(shared),
+            "sharedOn": shared["profiles"] if shared else [],
             "starred": star,
+            **({"movedAt": noted[1]} if noted else {}),
             **recent_extras(ctx, f, g, cwd),
         }
         if room:
@@ -6037,6 +6171,8 @@ def note_limit_hits(group):
             continue
         if s.get("shared") and s.get("startedAt") and at < s["startedAt"]:
             continue  # (a shared chat, or a copy, may have hit another account's limit before it came here)
+        if s.get("movedAt") and at <= s["movedAt"]:
+            continue  # (moved here since: it hit the limit of the account it left)
         for w in limits["windows"]:
             hours = window_hours(w["key"])
             if w["key"] != stopped.get("window") or w["reset"] or not w["resetsAt"] or not hours \
@@ -6747,6 +6883,7 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                     rows[i] = s
     names = {i: s["name"] for i, s in rows.items() if isinstance(s.get("name"), str) and s["name"].strip()}
     follow_queue(cache_root, moves, names)
+    follow_accounts(cache_root, profiles, groups)
     queued = {}  # {(host, chat): its queued task, a go-on before a reply waiting for its turn's end}
     for t in load_queue(cache_root):
         if t.get("chat"):
@@ -6755,7 +6892,7 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                 queued[key] = t
     # (each host with chats that keep going: its last answer, read once)
     answers = {k["host"]: host_answer_for_keep(cache_root, k["host"]) for k in load_keep(cache_root)["chats"] if k["host"]}
-    adds, stops, sooner = [], [], []
+    adds, stops, sooner, follow = [], [], [], []
 
     def change(data):
         before_looked = dict(data.get("looked") or {})
@@ -6783,7 +6920,7 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
                             k["cappedUntil"] = w["resetsAt"]
         for k in list(data["chats"]):
             if k["host"]:  # (an SSH host's or a container's)
-                changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms, sooner) or changed
+                changed = look_after_host_kept(data, k, answers.get(k["host"]), queued, adds, now_ms, sooner, follow) or changed
                 continue
             before = dict(k)
             chat = moved_chat(k["chat"], moves)
@@ -6825,10 +6962,41 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
         return
     for entry in adds:
         change_queue(cache_root, add=entry, once=True)
+    for args in follow:
+        chat_changed_account(cache_root, *args)
     if sooner:
         bring_forward(cache_root, sooner, now_ms)
     if stops:
         in_background(lambda: stop_all(home, extra_dirs, stops))
+
+
+def follow_accounts(cache_root, profiles, groups):
+    """This computer's chats that keep going, and their queued go-ons and
+    replies, follow their chats to another account (chat_changed_account):
+    one open on another account now (reopened there by hand; groups: the
+    accounts as the status lists them) and no more on its own, and one its
+    account doesn't have any more while another does (kept only there). One
+    moved from Talpy Den went along with the move."""
+    chats = {k["chat"]: k["profile"] for k in load_keep(cache_root)["chats"] if not k["host"]}
+    for t in load_queue(cache_root):
+        if t.get("chat") and not t.get("host"):
+            chats.setdefault(t["chat"], t.get("profile") or "")
+    if not chats:
+        return
+    open_on = {}  # {chat: the keys of the profiles a Claude has it open on}
+    for s in (s for g in groups for s in g.get("sessions", []) if s.get("pid") is not None and s.get("shared")):
+        open_on.setdefault(s.get("chatId") or s.get("sessionId"), []).append(s.get("profileDir"))
+    for chat, was in chats.items():
+        own = next((p for p in profiles if matches_profile(p, was)), None)
+        if own is None:
+            continue
+        there = None
+        if transcript_path(own, chat) is None:
+            there = next((p for p in profiles if transcript_path(p, chat) is not None), None)
+        elif open_on.get(chat) and own.key not in open_on[chat]:
+            there = next((p for p in profiles if p.key == open_on[chat][0]), None)
+        if there is not None:
+            chat_changed_account(cache_root, chat, there.key, account_title(profiles, there))
 
 
 GO_ON_SOONER_MS = 120_000  # a queued go-on is brought forward by more than this only (two readings of one reset differ a little)
@@ -6999,7 +7167,7 @@ def shifted(turn_or_limits, offset):
     return out
 
 
-def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None):
+def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None, follow=None):
     """look_after_kept for k, a chat of an SSH host or a container that
     keeps going: as its last answer (seen: host_answer_for_keep) says it
     stands. The host's status run looks up how each of its chats that keep
@@ -7007,9 +7175,11 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None):
     while they keep going; all is judged as of when that answer came, so an
     answer from before a go-on never counts as one that didn't take. A go-on
     goes in the queue for host (adds), as one you queue there; one queued
-    already that can start sooner goes in sooner (sooner_go_on). queued:
-    {(host, chat): its queued task}. Changes keep.json's data in place;
-    whether it did."""
+    already that can start sooner goes in sooner (sooner_go_on). One open on
+    another account there now, and no more on its own, goes on with that one
+    (as follow_accounts does here); follow gets chat_changed_account's
+    arguments for what's queued for it. queued: {(host, chat): its queued
+    task}. Changes keep.json's data in place; whether it did."""
     before = dict(k)
     if seen is None or now_ms - seen["at"] > KEEP_HOST_STALE_MS:
         k["note"] = (f"Talpy Den hasn't heard from {host_words(k['host'])} for a while: "
@@ -7030,11 +7200,19 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None):
         data["chats"].remove(k)
         return True
     groups = [g for g in result["groups"] if isinstance(g, dict)]
-    rows = {}
+    rows, open_on = {}, []
     for s in (s for g in groups for s in g.get("sessions") or [] if isinstance(s, dict)):
         for i in (s.get("sessionId"), s.get("chatId")):
             if i and (i not in rows or s.get("pid") is not None):
                 rows[i] = s
+        if s.get("pid") is not None and s.get("shared") and chat in (s.get("sessionId"), s.get("chatId")) \
+                and isinstance(s.get("profileDir"), str) and s["profileDir"]:
+            open_on.append(s["profileDir"])
+    if open_on and k["profile"] not in open_on:
+        k["profile"] = open_on[0]
+        if follow is not None:
+            title = next((g.get("title") for g in groups if open_on[0] in (g.get("profileKeys") or [])), None)
+            follow.append((chat, open_on[0], title if isinstance(title, str) else "", k["host"]))
     g = next((g for g in groups if k["profile"] in (g.get("profileKeys") or [])), None)
     if rows.get(chat) and isinstance(rows[chat].get("name"), str) and rows[chat]["name"].strip():
         k["name"] = clean_text(rows[chat]["name"], 80)  # (as it's called now)
@@ -8651,7 +8829,8 @@ class FindContext:
         self.home = home
         self.profiles = profiles = discover_profiles(home, extra_dirs)
         self.ctx = Context(home=home, profiles=profiles, links=LinkCache(cache_root / "links.json"),
-                           plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root, save=False))
+                           plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root, save=False),
+                           moved_accounts=load_moved_accounts(cache_root))
         self.prompts, self.used = {}, {}
         for p in profiles:
             for e in history_all(p):
@@ -8685,6 +8864,8 @@ class FindContext:
         if st.st_nlink > 1:  # a shared chat: under the account it was used on last
             holders = [q for q in self.profiles if same_file(transcript_path(q, sid), st)]
             home_p = max(holders or [p], key=lambda q: self.used.get((q.real, sid), 0))
+            noted = moved_account(sid, {q: self.used.get((q.real, sid), 0) for q in holders}, self.ctx)
+            home_p = noted[0] if noted and noted[0] in holders else home_p
         gid, account = self.accounts.get(home_p.key, ("", home_p.label))
         return {
             "key": f"{home_p.key}/{sid}/found",
@@ -10033,6 +10214,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     profile = next((p for p in profiles if matches_profile(p, profile_key)), None)
     if profile is None:
         return {"ok": False, "message": f"No Claude profile called {profile_key}"}
+    profile = account_of(home, profiles, chat_id, profile)
     # (Claude moved it to the background under a new id: it goes on there, never as the old id
     # again, which would be a second copy of the conversation at work)
     now_id = continuation(home, extra_dirs, profile.key, chat_id)
@@ -14370,6 +14552,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         own_folders=own_folders(profiles),
         prompts={real: last_prompts(entries) for real, entries in histories.items()},
         errors=errors, unknown={}, usage_check=str(cache_root / USAGE_CHECK_DIR),
+        moved_accounts=load_moved_accounts(cache_root),
     )
     due = []  # the profiles whose plan usage Claude Code fetches now (refresh_usage)
     with ScanLock(cache_root / "tokens.lock") as lock:
@@ -14593,6 +14776,10 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         for g in groups:
             g.setdefault("recent", [])
             g.setdefault("starred", [])
+    try:
+        note_apart(groups, ctx)
+    except Exception as exc:
+        errors.append(f"copies of a chat: {exc}")
     for g in groups:
         for s in g["sessions"]:
             s["starred"] = (s.get("chatId") or s["sessionId"]) in starred["chats"]

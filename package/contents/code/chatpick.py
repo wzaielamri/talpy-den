@@ -147,6 +147,7 @@ def set_options(home, extra_dirs, profile_key, chat_id, model=None, effort=None,
         return {"ok": False, "message": f"Not a chat: {chat_id}"}
     profiles = td.discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if td.matches_profile(p, profile_key)), None)
+    profile = td.account_of(home, profiles, chat_id, profile)  # (the account it was moved to since)
     if profile is None or td.transcript_path(profile, chat_id) is None:
         return {"ok": False, "message": "That chat isn't on this account any more"}
     now_id = td.continuation(home, extra_dirs, profile.key, chat_id)
@@ -237,6 +238,7 @@ def set_mode(home, extra_dirs, profile_key, chat_id, mode, wait=td.END_WAIT):
         return {"ok": False, "message": f"Not a chat: {chat_id}"}
     profiles = td.discover_profiles(home, extra_dirs)
     profile = next((p for p in profiles if td.matches_profile(p, profile_key)), None)
+    profile = td.account_of(home, profiles, chat_id, profile)  # (the account it was moved to since)
     if profile is None or td.transcript_path(profile, chat_id) is None:
         return {"ok": False, "message": "That chat isn't on this account any more"}
     now_id = td.continuation(home, extra_dirs, profile.key, chat_id)

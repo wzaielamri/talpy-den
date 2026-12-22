@@ -386,6 +386,7 @@ def ask(home, extra_dirs, profile_key, chat_id, question, pick="", history=(), c
     profiles = td.discover_profiles(home, extra_dirs)
     ordered = sorted(profiles, key=lambda p: not (profile_key and td.matches_profile(p, profile_key)))
     profile = next((p for p in ordered if td.transcript_path(p, chat_id) is not None), None)
+    profile = td.account_of(home, profiles, chat_id, profile)  # (the account it was moved to since)
     if profile is None:
         return {"ok": False, "missing": True, "message": "That chat isn't there any more"}
     now_id = td.continuation(home, extra_dirs, profile.key, chat_id)

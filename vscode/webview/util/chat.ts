@@ -96,6 +96,13 @@ export function sharedTagTitle(s: Session): string {
     (info.openIn ? `\nOpen in ${info.openIn}.` : "") + stopped;
 }
 
+// A chat with copies that don't follow it any more (Session.apart): its tag and that tag's tooltip
+export const APART_TAG = "Separate copies";
+export function apartTitle(apart: string[]): string {
+  const has = apart.length === 1 ? "has a copy" : "have copies";
+  return `${apart.join(", ")} ${has} of this chat that no longer ${apart.length === 1 ? "follows" : "follow"} it: what's new here doesn't show there. Moving or sharing the chat joins them again.`;
+}
+
 // Hide's tooltip, after its name: nothing is deleted, and what brings it back
 export function hideHint(kind: HiddenKind, host?: string): string {
   const back = host ? `the eye button next to ${hostLabel(host)}` : `Show Hidden ${HIDDEN_NOUNS[kind][2]} Again in the ⋯ menu`;

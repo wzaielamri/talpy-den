@@ -358,7 +358,9 @@ export interface PaneChat {
   attached: Session["attached"]; // a background session shown in a terminal too
   // what its row in the list says of it too: shared, its permission mode, its plan, its subagents
   profile: string;
+  account?: string; // the account it goes on with ("work · Max"), where its machine has more than one, else ""
   shared: Session["shared"];
+  apart?: string[]; // accounts whose copy of it doesn't follow it any more (its row's)
   mode: string;
   modeSwitch: boolean; // a click on its mode tag picks another (modeSwitch: a background chat's)
   plan: { title: string } | null;

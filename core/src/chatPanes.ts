@@ -40,7 +40,7 @@ import { isComparison } from "./comparisons";
 import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, downloadsDir, homeOf, type Settings, settingsOf } from "./settings";
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
-import { chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, machineStatus, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shareAccounts, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -1426,8 +1426,11 @@ class Pane implements Disposable, ReadPlace {
       where: starting ? "background" : this.fresh ? "new" : chatWhere(session, this.terminalHere),
       terminalApp: session?.terminalApp ?? "",
       attached: session?.kind === "bg" ? (session.attached ?? null) : null,
-      profile: session?.profile ?? "",
-      shared: session?.shared ?? null,
+      profile: session?.profile ?? recent?.profile ?? "",
+      account: this.accountOf(state),
+      // (one that isn't running is shared all the same)
+      shared: session ? session.shared ?? null : recent?.shared ? { profiles: recent.sharedOn ?? [], openIn: null } : null,
+      ...((session ?? recent)?.apart ? { apart: (session ?? recent)!.apart } : {}),
       mode: session?.peek?.mode ?? "",
       modeSwitch: modeSwitch(session),
       plan: session?.plan ? { title: session.plan.title } : null,
@@ -1450,6 +1453,12 @@ class Pane implements Disposable, ReadPlace {
     }
     this.reviewAhead();
     // (its turn beginning or ending reads the conversation: its read's, once for its panes)
+  }
+
+  // The account the chat goes on with, by its title, where its machine has more than one ("" else, and another agent's)
+  private accountOf(state: ViewState): string {
+    if (this.fresh || isAcp(this.chat.profileDir as AgentId) || shareAccounts(machineStatus(state, this.host || undefined)).length < 2) return "";
+    return paneGroup(state, this.host, this.chatId, this.chat.profileDir)?.title ?? "";
   }
 
   // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a

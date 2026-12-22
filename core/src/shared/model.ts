@@ -1501,6 +1501,11 @@ export function queuedWhat(t: QueuedTask, status?: Pick<Status, "groups"> | null
   return t.chat ? `Go on with “${name || t.chat.slice(0, 8)}”` : t.planTitle ? `Carry out “${t.planTitle}”${t.prompt ? `: ${t.prompt}` : ""}` : t.prompt;
 }
 
+// " on work · Max": the account a queued go-on or task runs on (status: its machine's), where there's more than one, else ""
+export function onAccount(account: string, status: Pick<Status, "canShare" | "groups"> | null | undefined): string {
+  return account && shareAccounts(status).length > 1 ? ` on ${account}` : "";
+}
+
 // A chat's name as its row (or its line in Recent chats) has it now, or ""
 export function chatNameNow(status: Pick<Status, "groups"> | null | undefined, chatId: string): string {
   for (const g of status?.groups ?? []) {

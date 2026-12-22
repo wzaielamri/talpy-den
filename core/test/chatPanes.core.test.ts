@@ -25,9 +25,9 @@ import { Emitter } from "../src/events";
 import type { EditorPort, TerminalPort } from "../src/ports";
 import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
-import { chatRefOf } from "../src/shared/model";
+import { chatRefOf, recentRef } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
-import { ACP_OPTION, type AskShown, type ChatRef } from "../src/shared/types";
+import { ACP_OPTION, type AskShown, type ChatRef, type Group, type RecentChat } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { askOf, FakeAgents, offersWith } from "./support/fakeAgents";
 import type { FakeScenario } from "./support/fakeAcpAgent";
@@ -60,6 +60,35 @@ const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string
   const panes = new ChatPanes(fake, backend, dash, surfaces, actions, new FakeTerminals(), editor);
   return { fake, surfaces, panes, state, backend, editor, dash };
 };
+
+test("the header's account: the one the chat goes on with, running or not, where its machine has more than one", async () => {
+  const { surfaces, panes, state } = setup();
+  const group: Group = { ...state.status!.groups[0], shareProfile: ".claude-work", profileKeys: [".claude-work"], sessions: [] };
+  const other: Group = { ...group, id: "other", title: "other · Pro", shareProfile: ".claude-other", profileKeys: [".claude-other"], chatProfile: ".claude-other" };
+  Object.assign(state.status!, { groups: [other, group], canShare: true });
+  const recent: RecentChat = { key: "r/1", sessionId: "rest-1", name: "At rest", cwd: "/w", cwdShort: "/w", lastActive: NOW - 60_000,
+                               profile: "work", profileDir: group.profileKeys![0], shared: true, sharedOn: ["work", "personal"], apart: ["lab"] };
+  group.recent = [recent];
+  const said = (n: number) => {
+    const m = surfaces.opened[n].posts.filter((x) => x.type === "chat").at(-1);
+    return m?.type === "chat" ? m.chat : undefined;
+  };
+  try {
+    panes.open(recentRef(recent));
+    surfaces.opened[0].say({ type: "ready" });
+    await tick();
+    assert.deepEqual([said(0)?.account, said(0)?.profile, said(0)?.shared, said(0)?.apart],
+      [group.title, "work", { profiles: ["work", "personal"], openIn: null }, ["lab"]]);
+    // one account: nothing to tell apart
+    state.status!.canShare = false;
+    panes.open({ ...recentRef(recent), sessionId: "rest-2", chatId: "rest-2" });
+    surfaces.opened[1].say({ type: "ready" });
+    await tick();
+    assert.deepEqual([said(1)?.account, said(1)?.shared], ["", null]);
+  } finally {
+    panes.dispose();
+  }
+});
 
 // ---------------------------------------------------------------- sending, where a message could start another chat
 

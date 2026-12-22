@@ -53,6 +53,7 @@
     python3 -I remote.py --continue HOST CHAT_ID PROFILE [--print-command]   share it with PROFILE there if needed,
                                                     and reopen it there in a terminal (or print the command)
     python3 -I remote.py --unshare HOST CHAT_ID PROFILE    keep a shared chat only on PROFILE there
+    python3 -I remote.py --join HOST CHAT_ID               make its copies that came apart one again there
     python3 -I remote.py --find HOST QUERY          the chats there with every word of QUERY (-: QUERY on stdin)
     python3 -I remote.py --find-replies HOST QUERY  the other chats there with them in one of Claude's replies (-: too)
     python3 -I remote.py --task HOST PROFILE FOLDER [--prompt TEXT] [--plan SLUG PLAN_PROFILE] [--model M] [--effort E]
@@ -2180,13 +2181,34 @@ def agent_run(host, chat_id, agent_id, profile=None, open_it=True):
 def share(host, chat_id, profile=None):
     """Share a chat with every account on host (sharing.py there), from
     profile's copy if given."""
-    answer = host_answer(host, ["--share", chat_id] + (["--profile", profile] if profile else []), "sharing.py")
+    answer = host_answer(host, ["--share", chat_id] + (["--profile", profile] if profile else []), "sharing.py",
+                         also=("accounts.py",))
     return answer["ok"], answer["message"]
+
+
+def join_copies(host, chat_id):
+    """Make the copies of a chat of host that came apart one again, there (sharing.join)."""
+    answer = host_answer(host, ["--join", chat_id], "sharing.py", also=("accounts.py",))
+    return answer["ok"], answer["message"]
+
+
+def account_changed(host, chat_id, answer):
+    """A chat of host is on another account there now (answer: sharing.py's):
+    that it keeps going and what's queued for it, which this computer keeps,
+    go with it (talpy_den.chat_changed_account)."""
+    profile, account = answer.get("profile"), answer.get("account")
+    if answer["ok"] and isinstance(profile, str) and profile:
+        try:
+            td.chat_changed_account(td.cache_dir(Path.home()), chat_id, profile,
+                                    td.clean_text(account, 80) if isinstance(account, str) else "", host)
+        except OSError:
+            pass  # (it's looked at again at each check: look_after_host_kept)
 
 
 def unshare(host, chat_id, profile):
     """Keep a shared chat of host only on profile; the host's other accounts lose it."""
-    answer = host_answer(host, ["--unshare", chat_id, "--profile", profile], "sharing.py")
+    answer = host_answer(host, ["--unshare", chat_id, "--profile", profile], "sharing.py", also=("accounts.py",))
+    account_changed(host, chat_id, answer)
     return answer["ok"], answer["message"]
 
 
@@ -2196,16 +2218,18 @@ def continue_on(host, chat_id, profile, open_it=True, end_first=False):
     the command that reopens it there: (ok, message, command). end_first: an
     idle session that has it open there quits first (talpy_den.end_for_handover)."""
     answer = host_answer(host, ["--continue", chat_id, "--profile", profile] + (["--end-first"] if end_first else []),
-                         "sharing.py")
+                         "sharing.py", also=("accounts.py",))
     if not answer["ok"]:
         return False, answer["message"], None
+    account_changed(host, chat_id, answer)
     command = answer.get("command")
     if not isinstance(command, str) or not command:
         return False, f"{label(host)} didn't say how to reopen it", None
     if not open_it:
         return True, answer["message"], command
     ok, message = open_remote(host, command)
-    return ok, message, command
+    more = answer["message"].partition(". ")[2]  # (what else it says: a plan's older copy in the Trash there, say)
+    return ok, f"{message}. {more}" if ok and more else message, command
 
 
 def find(host, query):
@@ -2698,6 +2722,9 @@ def main(argv=None):
             out = {"ok": ok, "message": message}
         elif action == "--unshare" and len(args) == 3:
             ok, message = unshare(*args)
+            out = {"ok": ok, "message": message}
+        elif action == "--join" and len(args) == 2:
+            ok, message = join_copies(*args)
             out = {"ok": ok, "message": message}
         elif action == "--continue" and len([a for a in args if a not in ("--print-command", "--end-first")]) == 3:
             printing = "--print-command" in args

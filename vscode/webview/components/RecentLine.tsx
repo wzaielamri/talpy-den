@@ -1,11 +1,11 @@
-import { ago, bundledClaudeNote, changesTag, changesTitle, chatIdKey, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
+import { ago, bundledClaudeNote, changesTag, changesTitle, chatIdKey, chatMark, claudeCodeHere, claudeCodeReopenHint, claudeCommandHint, cliInstalled, folderIn, goOnAt, hostLabel, keptChat, keptTitle, machineStatus, onAccount, openChatsIn, queuedChat, startText, stopText, talpyChatHere, talpyChatHint, talpyChatTitle, talpyPlace, terminalReopenHint } from "../../../core/src/shared/model";
 import { isAcp, type AgentId } from "../../../core/src/agents";
 import { chatMenuFacts, type ChatAct } from "../../../core/src/shared/chatMenu";
 import { reviewSeen } from "../../../core/src/shared/pane";
 import type { Group, RecentChat, ViewState } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { dragSource } from "../area/drag";
-import { recentRef } from "../util/chat";
+import { apartTitle, recentRef } from "../util/chat";
 import { useWoken } from "../util/lazy";
 import { ChatDot, ChatMenuButton, chatMenuOn, chatStripe } from "./ChatMenu";
 import { useView } from "./context";
@@ -103,7 +103,8 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
             ? "Click to open it in Talpy Chat: its conversation, a box to reply, and what it changed." + (canOpen && !inTalpy && !agent ? `\nIts menu (⋯, or a right-click) reopens it: ${reopen}` : "")
             : reopen) +
           (c.cwd ? `\nFolder: ${group.host ? `${hostLabel(group.host)}:` : ""}${c.cwd}` : "") +
-          (c.shared ? `\nShared between accounts; last used on ${c.profile}.` : "") +
+          (c.shared ? `\nShared between accounts; ${c.movedAt ? "moved to" : "last used on"} ${c.profile}.` : "") +
+          (c.apart?.length ? `\n${apartTitle(c.apart)}` : "") +
           (c.stopped ? `\n\n${stopText(c.stopped)}` : "") +
           (c.recap?.text ? `\n\nRecap: ${c.recap.text}` : "")
         }
@@ -122,7 +123,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           icon={I.goOnAt}
           text={startText(goingOn.startAt, view.now)}
           active
-          title={`Goes on by itself at ${startText(goingOn.startAt, view.now)}, in the background, in the permission mode it had, telling Claude that the limit has reset (if it didn't go on before then).\n\nClick to cancel it.${kept ? " It stops keeping going after usage limits too." : ""}`}
+          title={`Goes on by itself at ${startText(goingOn.startAt, view.now)}${onAccount(goingOn.account, machineStatus(view, group.host))}, in the background, in the permission mode it had, telling Claude that the limit has reset (if it didn't go on before then).\n\nClick to cancel it.${kept ? " It stops keeping going after usage limits too." : ""}`}
           onClick={() => post({ type: "unqueue", id: goingOn.id })}
         />
       ) : c.stopped?.kind === "limit" && !c.stopped.over ? (

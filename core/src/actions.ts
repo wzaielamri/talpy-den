@@ -52,6 +52,7 @@ import {
   handoverTarget,
   hostLabel,
   hostWhere,
+  findPaneRow,
   hasTurn,
   HIDDEN_NOUNS,
   hiddenCount,
@@ -839,9 +840,10 @@ export class Actions {
   // ---------------------------------------------------------------- chats a usage limit stopped
 
   // Continue a chat a usage limit stopped on another account of its machine
-  // (profile: that account's shareProfile): it's shared with that account and
-  // reopened there, in VS Code's terminal (the desktop's with openIn
-  // "system"). An idle Claude that has it open here quits first (--end-first).
+  // (profile: that account's shareProfile): it's shared with that account, and
+  // opened where chats open (Talpy Chat, a Claude Code panel of that account, a
+  // terminal), where it goes on there. An idle Claude that has it open here quits
+  // first (--end-first).
   async handOver(chat: ChatRef, profile: string): Promise<void> {
     if (this.demoOnly()) return;
     const host = chat.host;
@@ -854,12 +856,17 @@ export class Actions {
       const off = await this.remoteControl(chatRefOf(row, host), false, false);
       if (!off.ok) this.host.log.warn(`Move to another account: ${off.message}`);
     }
-    const print = this.settings.openIn() !== "system" ? ["--print-command"] : [];
     const answer = host
-      ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, ...print])
-      : await this.backend.action("jump.py", ["--continue", id, "--profile", profile, ...endFirst, ...print, ...this.settings.configDirArgs()]);
-    if (this.report(answer, "Couldn't continue it there") && answer.command)
-      await this.inTerminal(`${host ?? ""}|${id}|${profile}`, chat.name, answer.command, this.place(host), this.chatOn(host));
+      ? await this.backend.action("remote.py", ["--continue", host, id, profile, ...endFirst, "--print-command"])
+      : await this.backend.action("jump.py", ["--continue", id, "--profile", profile, ...endFirst, "--print-command", ...this.settings.configDirArgs()]);
+    if (this.report(answer, "Couldn't continue it there")) {
+      // (said with what else came of it: an older copy of the chat or its plan in the Trash, a plan that didn't come along)
+      const more = answer.message.includes(". ") ? answer.message.slice(answer.message.indexOf(". ") + 1) : "";
+      const to = shareAccounts(machineStatus(this.dash.state(), host)).find((g) => g.shareProfile === profile)?.title ?? profile;
+      this.dash.setActionInfo(`Moved “${chat.name}” to ${to}.${more}`);
+      if (answer.command) await this.open({ ...(host ? { host } : {}), key: `${profile}/${id}/moved`, sessionId: id, chatId: id, profileDir: profile, name: chat.name,
+                                            kind: "chat", pid: null, openCommand: answer.command, shared: true, ...(chat.cwd ? { cwd: chat.cwd } : {}) });
+    }
     this.refresh(host);
   }
 
@@ -881,13 +888,16 @@ export class Actions {
     const first = row ? handoverTarget(row, accounts)?.shareProfile : undefined;
     const ordered = [...others.filter((g) => g.shareProfile === first), ...others.filter((g) => g.shareProfile !== first)];
     const shareToo = row ? canShare(row, status) : chat.pid == null;
-    type Item = PickItem & { kind2?: "move" | "share" | "keeponly"; group?: Group };
+    const listed = findPaneRow(this.dash.state(), host ?? "", chat.chatId || chat.sessionId, true, chat.profileDir);
+    const apart = (listed.session ?? listed.recent)?.apart ?? [];
+    type Item = PickItem & { kind2?: "move" | "share" | "keeponly" | "join"; group?: Group };
     const items: Item[] = ordered.map((g) => {
       const used = (g.limits ?? g.accountLimits)?.windows.find((w) => w.key === "five_hour")?.pct;
       return { label: `Move to ${g.title}`, ...(used !== undefined ? { description: `${Math.round(used)}% used` } : {}), kind2: "move" as const, group: g };
     });
+    if (shareToo || apart.length) items.push({ label: "", separator: true });
+    if (apart.length) items.push({ label: `Join with the copy on ${apart.join(", ")}`, description: "makes them one chat again", kind2: "join" });
     if (shareToo) {
-      items.push({ label: "", separator: true });
       if (!chat.shared) items.push({ label: "Share with all accounts", kind2: "share" });
       else for (const g of accounts) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
     }
@@ -897,6 +907,7 @@ export class Actions {
     if (!pick?.kind2) return;
     if (pick.kind2 === "move") return this.handOver(chat, pick.group!.shareProfile!);
     if (pick.kind2 === "keeponly") return this.keepOnlyOn(chat, pick.group!, accounts);
+    if (pick.kind2 === "join") return this.sharing(chat, "--join", "");
     // shared with all accounts, from the copy of the account it's on
     await this.sharing(chat, "--share", chat.profileDir || "");
   }
@@ -921,15 +932,15 @@ export class Actions {
     await this.sharing(chat, "--unshare", group.shareProfile || "");
   }
 
-  // jump.py's (remote.py's, on an SSH host) --share or --unshare of a chat: profile, the account it stays on, or for
-  // --share the one whose copy is shared
-  private async sharing(chat: ChatRef, flag: "--share" | "--unshare", profile: string): Promise<void> {
+  // jump.py's (remote.py's, on an SSH host) --share, --unshare or --join of a chat: profile, the account it stays on, or
+  // for --share the one whose copy is shared
+  private async sharing(chat: ChatRef, flag: "--share" | "--unshare" | "--join", profile: string): Promise<void> {
     const host = chat.host;
     const id = chat.chatId || chat.sessionId;
     const answer = host
       ? await this.backend.action("remote.py", [flag, host, id, ...(profile ? [profile] : [])])
       : await this.backend.action("jump.py", [flag, id, ...(profile ? ["--profile", profile] : []), ...this.settings.configDirArgs()]);
-    if (this.report(answer, "Couldn't share it")) this.dash.setActionInfo(answer.message);
+    if (this.report(answer, flag === "--join" ? "Couldn't join them" : "Couldn't share it")) this.dash.setActionInfo(answer.message);
     this.refresh(host);
   }
 

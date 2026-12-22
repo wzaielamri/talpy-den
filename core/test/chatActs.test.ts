@@ -442,6 +442,37 @@ test("share or move to another account: the machine's other accounts to move it 
   assert.deepEqual(none.helpers, []);
 });
 
+test("a moved chat opens where chats open, on the account it was moved to; a copy that came apart can be joined", async () => {
+  const chat = { key: ".claude-personal/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "bg", pid: null, jobId: "j1", cwd: "/w/app" } as ChatRef;
+  const split = session({ apart: ["work"] });
+  const groups = [account("personal", 97, { sessions: [split] }), account("work", 10)];
+  const said = { ok: true, message: "Continuing it on work. Its plan came along; the older one on work is in the Trash.", command: "cd /w/app; claude --resume c1" };
+  // Open in is a terminal: one of its own there
+  const term = realActions(stateOf(groups), [said]);
+  const infos: string[] = [];
+  term.deps.dash.setActionInfo = (m: string) => void infos.push(m);
+  await term.actions.handOver(chat, "work");
+  assert.deepEqual(term.terminals.runs.map((r) => [r.name, r.command]), [["Fix it", said.command]]);
+  assert.deepEqual(infos, ["Moved “Fix it” to work · Max. Its plan came along; the older one on work is in the Trash."]);
+  // Talpy Chat: its tab, a chat of work's that isn't running
+  const talpy = realActions(stateOf(groups), [said]);
+  const opened: ChatRef[] = [];
+  talpy.actions.panes = { open: (c: ChatRef) => void opened.push(c) } as unknown as ChatPanes;
+  talpy.fake.values.set("clickOpens", "talpyChat");
+  await talpy.actions.handOver(chat, "work");
+  assert.deepEqual(talpy.terminals.runs, []);
+  assert.deepEqual(opened.map((c) => [c.chatId, c.profileDir, c.kind, c.pid, c.jobId]), [["c1", "work", "chat", null, undefined]]);
+  // refused: nothing opens
+  const refused = realActions(stateOf(groups), [{ ok: false, message: "It's open on personal." }]);
+  await refused.actions.handOver(chat, "work");
+  assert.deepEqual([refused.terminals.runs, refused.errors], [[], ["Couldn't continue it there: It's open on personal."]]);
+  // the copy on work doesn't follow it any more: offered with the accounts
+  const join = realActions(stateOf(groups));
+  join.fake.answer.pick = (items) => items.find((i) => i.label === "Join with the copy on work");
+  await runChatAct(join.deps, chat, { act: "moveAccount" });
+  assert.deepEqual(join.helpers, [["jump.py", ["--join", "c1"]]]);
+});
+
 test("a move turns Remote Control off first; one that won't go off moves all the same", async () => {
   const rc = session({ kind: "bg", pid: 4242, state: "idle", jobId: "j1", remoteSwitch: true, remoteControl: "https://claude.ai/code/session_1" });
   const chat = { key: rc.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "bg", pid: 4242 } as ChatRef;

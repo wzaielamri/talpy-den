@@ -55,8 +55,19 @@
 - New Chat… words Claude's choices as the agents' and the app's: its actions in Title Case (**Start with a Task…**,
   **Later, at a Time You Pick…**, **Choose a Folder…**, **Type a Folder…**) and the home folder as **Home (~)**.
 
+- Talpy Chat's header names the account a chat goes on with, running or not, where the machine has more than one, and
+  says *Shared* for a chat that isn't running too. *Goes on at …* names the account as well.
+
 ### Fixed
 
+- A chat you moved to another account stays there: its next message, Keep going, a *Go on at …* or a message that
+  waited for it could take it back to the account it left, on that account's plan, and end the Claude open on the new
+  one. It's listed under the new account at once and opens where your chats open, not always in a terminal.
+- A chat's plan comes along each time it's moved or shared, the newest one: after Claude changed a shared plan, the
+  other account kept the older one. That one goes to the Trash, and Talpy Den says when the plan couldn't come along.
+- A shared chat whose copies came apart (Claude wrote its file anew on one account) says *Separate copies*; moving or
+  sharing it, or **Join with the copy on …**, makes it one chat again. Keep only on …, Delete and the clean-up no
+  longer take the subagents, tool results and undo history another account's copy still uses.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

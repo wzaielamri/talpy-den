@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { duration, hostLabel, keptChat, machineStatus, onItsRow, queuedFor, queuedWhat, startText } from "../../../core/src/shared/model";
+import { duration, hostLabel, keptChat, machineStatus, onAccount, onItsRow, queuedFor, queuedWhat, startText } from "../../../core/src/shared/model";
 import type { Group, QueuedTask } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { Icon, I, T } from "../util/icons";
@@ -39,13 +39,14 @@ function QueuedLine({ task: t, asking, ask }: { task: QueuedTask; asking: boolea
   const wrote = !t.chat || !!t.afterTurn;
   const kept = !!t.chat && !t.afterTurn && keptChat(view.status, t.chat, t.host) !== null;
   const folder = (t.host ? `${hostLabel(t.host)}:` : "") + (t.folder || "~");
+  const on = onAccount(t.account, machineStatus(view, t.host));
   const how = t.waits && !t.error
     ? `${t.waits}.`
     : t.chat
-    ? `The chat goes on in the background in ${folder}, at ${startText(t.startAt, view.now)}, telling Claude that the limit has reset. A Claude that still has it open (in a terminal, or in the background) quits first; if it went on before then, nothing happens.`
+    ? `The chat goes on in the background in ${folder}${on}, at ${startText(t.startAt, view.now)}, telling Claude that the limit has reset. A Claude that still has it open (in a terminal, or in the background) quits first; if it went on before then, nothing happens.`
     : t.scheduled
-      ? `Starts in the background in ${folder}, at ${startText(t.startAt, view.now)}: the time you picked.`
-      : `Waits for the usage limit, then starts in the background in ${folder}, at ${startText(t.startAt, view.now)}.`;
+      ? `Starts in the background in ${folder}${on}, at ${startText(t.startAt, view.now)}: the time you picked.`
+      : `Waits for the usage limit, then starts in the background in ${folder}${on}, at ${startText(t.startAt, view.now)}.`;
   // (its folder only with when it starts, as Plasma's)
   const when = t.error
     ? "didn't start"
