@@ -60,7 +60,7 @@ export interface RecordedLaunch {
 const isText = (v: unknown, min: number): v is string => typeof v === "string" && v.length >= min && v.length <= TEXT_MAX;
 const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
-function cut(title: string): string {
+export function cutTitle(title: string): string {
   if (title.length <= TITLE_MAX) return title;
   const high = title.charCodeAt(TITLE_MAX - 1);
   return title.slice(0, high >= 0xd800 && high <= 0xdbff ? TITLE_MAX - 1 : TITLE_MAX);
@@ -86,7 +86,7 @@ function recordOf(v: unknown): ChatRecord | null {
       || chatId !== chatIdOf(sessionId) || !isText(cwd, 1) || !(title === null || typeof title === "string")
       || !isTime(startedAt) || !isTime(lastAt)) return null;
   const launch = agent.startsWith(SERVER_AGENT) ? null : recordedLaunchOf((v as Record<string, unknown>).launch);
-  return { machine, agent: agent as AcpAgentId, sessionId, chatId, cwd, title: title === null ? null : cut(title), startedAt, lastAt, ...(launch ? { launch } : {}) };
+  return { machine, agent: agent as AcpAgentId, sessionId, chatId, cwd, title: title === null ? null : cutTitle(title), startedAt, lastAt, ...(launch ? { launch } : {}) };
 }
 
 const keyOf = (machine: string, agent: string, sessionId: string): string => JSON.stringify([machine, agent, sessionId]);
