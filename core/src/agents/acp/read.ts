@@ -34,7 +34,7 @@ import type { AcpAsk, AcpChatView, AcpHost } from "./host";
 import { chatKeyOf, profileDirOf } from "./ids";
 import { moreChanges, reviewOf, toPaneItems, type ReviewedFile } from "./items";
 import { machineKey, machineOf } from "./machine";
-import { nameOf, permissionOf, rowText, shortPath } from "./status";
+import { fileLabel, nameOf, permissionOf, rowText } from "./status";
 
 export const TICK_MS = 16; // (an animation frame: what the page draws at most)
 /** pane.py's, by its names (a test reads them there): the items a page gets at first and at most; the items above a
@@ -575,7 +575,5 @@ function reviewFile(f: ReviewedFile, cwd: string, home: string | null): ReviewFi
   }
   if (more) diff.push(`… (${more} more lines)`);
   if (f.notShown) diff.push(moreChanges(f.notShown));
-  const dir = cwd.endsWith("/") ? cwd : `${cwd}/`;
-  const label = cwd && f.path.startsWith(dir) ? f.path.slice(dir.length) : shortPath(f.path, home);
-  return { label, path: f.path, added, removed, diff, created: !!f.created, deleted: false, binary: false, unknown: false };
+  return { label: fileLabel(f.path, cwd, home), path: f.path, added, removed, diff, created: !!f.created, deleted: false, binary: false, unknown: false };
 }

@@ -6200,6 +6200,15 @@ def note_limit_hits(group):
 # changed: Claude's backups and its edit tool calls, subagents included).
 
 OVERLAP_FILES = 8  # file names a row carries per other chat
+CHANGED_FILES = 1000  # a chat's changed files named for the core's agents (changed_files_of)
+
+
+def changed_files_of(groups, changed):
+    """{row key: the files it changed, whole paths} of the chats with a process
+    (--changed-files: Talpy Den's core asks while another coding agent's chat
+    on this machine has changed files, for the same warning between the two)."""
+    return {s["key"]: sorted(changed[s["key"]])[:CHANGED_FILES] for g in groups for s in g["sessions"]
+            if s.get("pid") is not None and changed.get(s["key"])}
 
 
 def note_overlaps(groups, changed, home):
@@ -14556,7 +14565,7 @@ class Context:
 
 def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_done_hours=KEEP_DONE_HOURS,
             recent=RECENT_CHATS, plans=PLANS_LISTED, usage_cap=0, starred=None, usage_refresh=0,
-            memories=MEMORIES_LISTED, kept=None, history=None, remote=False):
+            memories=MEMORIES_LISTED, kept=None, history=None, remote=False, changed_files=False):
     """remote: an SSH host's or a container's own check (which account is
     the default there: default_profile). starred: {"chats", "plans"} starred here (starred_of), else this
     computer's from the cache. kept: chats here that keep going from the
@@ -14566,7 +14575,8 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
     the plan windows kept here follow it, follow_history), else this one's. usage_refresh: have Claude Code fetch the plan
     usage of an account whose numbers are older than this many minutes while
     one of its chats works, at most that often (refresh_usage; 0: never; the
-    status check does)."""
+    status check does). changed_files: with the files each running chat
+    changed (changed_files_of)."""
     refresh_ms = max(0, usage_refresh) * 60_000
     now = time.time() if now is None else now
     now_ms = int(now * 1000)
@@ -14905,6 +14915,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         "reviewedSince": reviewed_since(cache_root, now_ms),  # (what chats changed before isn't to review)
         "liveHook": live_hook_on(home),  # rows' "live" follow each step (the widget then checks less often)
         "errors": errors,
+        **({"changed": changed_files_of(groups, ctx.changed)} if changed_files else {}),
         **agent_marks,  # (another coding agent's chats starred or hidden here: this computer's status, when there are some)
     }
 
@@ -16007,7 +16018,7 @@ def add_found_commands(result, home, extra_dirs=()):
         c["openCommand"] = in_folder(c["cwd"], resume_command(p, c["sessionId"], home, c["cwd"], claude)) if p else None
 
 
-USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens] [--pretty] [--remote [--local]]
+USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent N] [--plans N] [--memories N] [--no-tokens] [--changed-files] [--pretty] [--remote [--local]]
                     [--usage-refresh N] [--no-history | --history-since MS]
        talpy_den.py --fetch-usage [--config-dir DIR]...
        talpy_den.py --dismiss SESSION_ID | --undismiss-all
@@ -16045,6 +16056,7 @@ USAGE = """usage: talpy_den.py [--config-dir DIR]... [--done-hours H] [--recent 
   --kept-chats C/P,…  (an SSH host's status, asked from the computer that keeps them) these chats (id/
                     profile) keep going: they stay listed, and "keptTurns" says how each stands
   --no-tokens       skip transcript token totals
+  --changed-files   the files each running chat changed too ("changed": {row key: paths})
   --no-history, --history-since MS  (an SSH host's status, asked from the computer that keeps the
                     setting) the Recap keeps no history there, or kept none from before MS: the plan
                     windows that ended kept here (usage-past.json) follow it
@@ -16082,6 +16094,7 @@ def main(argv=None):
     # every poll.
     args = sys.argv[1:] if argv is None else list(argv)
     config_dirs, with_tokens, pretty, done_hours = [], True, False, KEEP_DONE_HOURS
+    changed_files = False
     recent, remote, local, dismiss, undismiss = RECENT_CHATS, False, False, None, False
     hide_kind, hide_id, show_kind = None, None, None
     end, interrupt, profile_key, busy, instance, interval_ms = None, None, None, False, None, 2000
@@ -16199,6 +16212,8 @@ def main(argv=None):
             config_dirs.append(arg.partition("=")[2])
         elif arg == "--no-tokens":
             with_tokens = False
+        elif arg == "--changed-files":
+            changed_files = True
         elif arg == "--no-history":
             history = (False, None)
         elif arg == "--history-since" and args and args[0].isdigit():
@@ -16300,7 +16315,7 @@ def main(argv=None):
         start_check()
         try:
             result = collect(home, cache_root, config_dirs, with_tokens=with_tokens, keep_done_hours=done_hours,
-                             recent=recent, plans=plans, memories=memories,
+                             recent=recent, plans=plans, memories=memories, changed_files=changed_files,
                              usage_cap=usage_cap if not remote or local else 0,
                              # (on an SSH host: the host's stars, from the computer that asks)
                              starred={"chats": starred_chats, "plans": starred_plans} if remote and not local else None,

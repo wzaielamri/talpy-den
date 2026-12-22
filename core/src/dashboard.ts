@@ -123,6 +123,7 @@ export class Dashboard implements Disposable {
   // The agents' rows (agents/acp/rows.ts: their records, their own lists of their chats), made as the first agent's
   // chat or record is there to show: its code is the agents', loaded then
   private agentRows?: AgentRows;
+  private readonly changedThere = new Map<string, Record<string, string[]>>(); // machine -> the files each of Claude's chats there changed, by its row's key (takeChanged)
   private rowsRefused = false; // (their code couldn't be loaded: tried once, said once)
   rowsCode?: () => typeof import("./agents/acp/rows"); // (how the agents' rows' code is loaded: a test's own)
   // How an agent starts on a machine, to ask it for its list or open one of its chats (sessionId): as that chat
@@ -620,6 +621,7 @@ export class Dashboard implements Disposable {
       if (!shown.includes(name)) {
         const was = this.hosts.get(name);
         this.hosts.delete(name);
+        this.changedThere.delete(name);
         this.tracker.forget("ssh:" + name); // a host that comes back starts over
         this.tracker.forget("acp:" + name);
         // (taken off the list: Talpy Chat's permission hook there goes, unless a chat it started there runs; never
@@ -703,6 +705,17 @@ export class Dashboard implements Disposable {
       ...(this.notifier.isLeader() ? ["--keep-going", "--keeper", keeperName(this.host.environment.sessionId, process.pid, this.host.environment.client)] : [])];
   }
 
+  // A machine's check names the files each of Claude's chats there changed (AgentRows.sameFiles) while an agent's chat
+  // there has changed some; its answer's are kept here, not in the state the pages get
+  private changedArgs(machine: string): string[] {
+    return this.agentRows?.changing(machine) ? ["--changed-files"] : [];
+  }
+
+  private takeChanged(machine: string, result: Status): void {
+    this.changedThere.set(machine, result.changed ?? {});
+    delete result.changed;
+  }
+
   // Check this computer now (a check still running isn't doubled; changed:
   // a chat changed, so one that's running then runs again once it's done).
   // paced: the check its pace makes (scheduleLocal), which may take an identical check's answer (another
@@ -718,7 +731,7 @@ export class Dashboard implements Disposable {
     if (!this.claudeCodeAvailable && Date.now() - this.claudeCodeCheckedAt >= HIDDEN_POLL_MS) void this.checkClaudeCode();
     this.localBusy = true;
     try {
-      const { status, error } = await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...this.localArgs()], notBefore);
+      const { status, error } = await this.backend.status([...this.settings.configDirArgs(), ...this.settings.statusArgs(), ...this.changedArgs(""), ...this.localArgs()], notBefore);
       if (this.disposed) return; // (the window closed while it ran: no notices, no queued task started for it)
       if (status) {
         this.errorText = status.errors.length ? status.errors.join("\n") : "";
@@ -734,6 +747,7 @@ export class Dashboard implements Disposable {
           this.tracker.overlaps("", status.groups, undefined, opts),
         );
         const resets = this.tracker.resets("", status.groups);
+        this.takeChanged("", status);
         this.status = status;
         this.liveViews = liveFromRows(status.groups, this.liveViews);
         this.react(changes, resets);
@@ -873,7 +887,7 @@ export class Dashboard implements Disposable {
     this.emit();
     const asked = Date.now();
     try {
-      const answer = await this.backend.hostStatus(host, this.settings.statusArgs());
+      const answer = await this.backend.hostStatus(host, [...this.settings.statusArgs(), ...this.changedArgs(host)]);
       const now = this.hosts.get(host);
       if (!now) return; // unpicked while it was being checked
       if (answer.ok && answer.result && !now.ok && !containerOf(host)) void this.loadHostContainers(host); // (it's connected: its containers go in the picker)
@@ -893,6 +907,7 @@ export class Dashboard implements Disposable {
           this.tracker.overlaps("ssh:" + host, result.groups, host, opts),
         );
         const resets = this.tracker.resets("ssh:" + host, result.groups);
+        this.takeChanged(host, result);
         Object.assign(now, { loading: false, ok: true, error: "", result, updatedAt: Date.now(), login: false, loggedIn: !!answer.loggedIn, unreachable: false, stopped: false, gone: false, cached: false });
         this.hostAnswered.set(host, asked);
         this.react(changes, resets);
@@ -906,6 +921,7 @@ export class Dashboard implements Disposable {
       this.hostBusy.delete(host);
       const h2 = this.hosts.get(host);
       if (h2) h2.loading = false;
+      if (this.agentRows?.changing(host)) this.acpUpdate(false); // (the files its chats and the agents' both changed)
       this.emit();
       this.updateWatches(); // (its hooked chats at work, or it can't be watched any more)
       if (this.hostAgain.delete(host) && h2) void this.pollHost(host);
@@ -1786,7 +1802,10 @@ export class Dashboard implements Disposable {
     for (const m of machines) {
       const on = m || undefined;
       const opts = { ...this.notifyOptions(), quiet: (chat: string) => !chatMark(this.status, chat, on).notify };
-      changes = mergeChanges(changes, this.tracker.track("acp:" + m, made.get(m) ?? [], now, on, opts));
+      const groups = made.get(m) ?? [];
+      // (the ones changing the same files as another agent's chat, or one of Claude's there)
+      this.agentRows?.sameFiles(m, groups, (m ? this.hosts.get(m)?.result : this.status)?.groups ?? [], this.changedThere.get(m) ?? {});
+      changes = mergeChanges(mergeChanges(changes, this.tracker.track("acp:" + m, groups, now, on, opts)), this.tracker.overlaps("acp:" + m, groups, on, opts));
     }
     if (changes.notices.length || changes.petEvents.length || changes.finished.length || changes.waited?.length || changes.alerts?.length)
       this.react(changes, []);

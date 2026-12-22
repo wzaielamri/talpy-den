@@ -3806,6 +3806,10 @@ class OverlapTests(Fixture):
         write(w / "projects/-srv-app/two.jsonl", lines(prompt("go", self.now - 60), edit("/srv/app/x.py")))
         rows = {s["sessionId"]: s for s in self.group(self.collect(with_tokens=False), "work")["sessions"]}
         self.assertEqual([(o["name"], o["files"]) for o in rows["one"]["overlaps"]], [(rows["two"]["name"], ["x.py"])])
+        # (what each changed: only when asked for, --changed-files)
+        self.assertNotIn("changed", self.collect(with_tokens=False))
+        self.assertEqual(self.collect(with_tokens=False, changed_files=True)["changed"],
+                         {rows[k]["key"]: ["/srv/app/x.py"] for k in ("one", "two")})
 
 
 class MarkdownTests(Fixture):

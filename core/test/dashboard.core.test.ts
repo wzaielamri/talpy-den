@@ -1077,6 +1077,64 @@ test("an agent's chats show as its own group after Claude's, on this computer an
   }
 });
 
+// Two chats changing the same files: an agent's with one of Claude's, and with another agent's, on each machine by its
+// own; both rows say it, and a notification names both once they start to. What Claude's chats changed is asked of a
+// machine's checks only while an agent's chat there has changed some, and never kept in the answer the pages get
+test("an agent's chat and one of Claude's changing the same files: both rows say so, on this computer and on a host", async () => {
+  const { fake, editor } = setup();
+  const notifier = new Notifier(fake, { sound: () => undefined, codeDir: path.join(home, "no-core", "code") } as unknown as Backend, () => undefined);
+  fake.values.set("sshHosts", ["lab"]);
+  const asked: [string, boolean][] = [];
+  const claude = (id: string) => ({ ...statusOf(Date.now(), [{ ...rowOf(id, "working", NOW), cwd: "/work/api" }]), changed: { [id]: ["/work/api/src/x.ts", "/work/api/y.ts"] } });
+  const backend = {
+    status: async (args: string[]) => (asked.push(["", args.includes("--changed-files")]), { status: claude("claude-1") }),
+    hostStatus: async (host: string, args: string[]) => (asked.push([host, args.includes("--changed-files")]), { ok: true, result: claude("claude-2") }),
+  } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  priv.hosts.set("lab", lab(null));
+  const agents = new StubAgents();
+  const step = (c: AcpChatView, id: string, path: string, kind = "edit"): AcpChatView => {
+    c.state.tools.set(id, { id, title: "Edit", kind, status: "completed", output: "", diffs: [], locations: [{ path }] });
+    return c;
+  };
+  agents.list = [agentChat("g1", "working"), step(agentChat("g2", "idle"), "t0", "/work/api/src/x.ts", "read"), agentChat("l1", "working", machineOf("lab"))];
+  const said = () => {
+    const st = dash.state();
+    const rows = [...st.status!.groups, ...st.hosts[0].result!.groups].flatMap((g) => g.sessions);
+    return Object.fromEntries(rows.map((s) => [s.chatId, (s.overlaps ?? []).map((o) => [o.chatId, o.count, o.files])]));
+  };
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    await dash.refresh();
+    await dash.pollHost("lab");
+    assert.deepEqual(asked, [["", false], ["lab", false]], "no agent's chat changed a file: not asked for");
+    assert.deepEqual(said(), { "claude-1": [], g1: [], g2: [], "claude-2": [], l1: [] }, "(a file only read: not changed)");
+    step(agents.list[0], "t1", "/work/api/src/x.ts");
+    step(agents.list[2], "t1", "y.ts"); // (a path in its folder: whole)
+    agents.fire({ type: "changed", chatKey: agents.list[0].key });
+    (dash as unknown as { acpUpdate(): void }).acpUpdate();
+    asked.length = 0;
+    await dash.refresh();
+    await dash.pollHost("lab");
+    assert.deepEqual(asked, [["", true], ["lab", true]]);
+    const x = ["src/x.ts"], y = ["y.ts"];
+    assert.deepEqual(said(), { "claude-1": [["g1", 1, x]], g1: [["claude-1", 1, x]], g2: [], "claude-2": [["l1", 1, y]], l1: [["claude-2", 1, y]] });
+    assert.deepEqual([priv.status.changed, priv.status.groups[0].sessions[0].overlaps, priv.hosts.get("lab")!.result!.changed], [undefined, [], undefined], "the checks' answers: without them");
+    const told = () => fake.recorded.messages.map((m) => m.text).filter((m) => m.includes("change the same files"));
+    assert.equal(told().length, 2, JSON.stringify(fake.recorded.messages));
+    // another agent's chat too; one whose agent has ended isn't at it any more
+    step(agents.list[1], "t2", "/work/api/src/x.ts");
+    (dash as unknown as { acpUpdate(): void }).acpUpdate();
+    assert.deepEqual([said().g1, said().g2], [[["g2", 1, x], ["claude-1", 1, x]], [["g1", 1, x], ["claude-1", 1, x]]]);
+    agents.list = [{ ...agents.list[0], process: "gone" }, agents.list[1], agents.list[2]];
+    (dash as unknown as { acpUpdate(): void }).acpUpdate();
+    assert.deepEqual([said().g1, said()["claude-1"]], [[], [["g2", 1, x]]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
 // A host whose check failed (what it said before kept, dimmed) or never answered: its agents' chats are the core's own,
 // so they show all the same and count (the badge, the tray, what needs you). One nothing gets to now (its check got no
 // connection; a container stopped or gone): each of its agents' chats that isn't running there says so, as its group

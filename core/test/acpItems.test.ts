@@ -5,7 +5,7 @@ import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
 import { addNote, applyUpdate, formAnswered, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
-import { DIFF_CUT, formLead, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
+import { changedFiles, DIFF_CUT, formLead, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
 const NAME = "Gemini CLI";
@@ -332,6 +332,17 @@ test("a change that changes nothing shows nowhere, past a step's budget or not",
   ));
   assert.ok(!diffOf(s, "e")!.some((l) => l.includes("same.txt") || l === DIFF_CUT));
   assert.deepEqual(reviewOf(s).map((f) => f.path), ["/home/u/proj/f0.txt", "/home/u/proj/f1.txt"]);
+});
+
+test("the files a chat changed: its finished steps' changes, and where one that edits, deletes or moves with none says it worked", () => {
+  const s = chat(
+    edit("a", "completed", { path: "/home/u/proj/a.txt", oldText: "1", newText: "2" }),
+    edit("b", "failed", { path: "/home/u/proj/b.txt", oldText: "1", newText: "2" }),
+  );
+  const at = (id: string, kind: string, path: string) => s.tools.set(id, { id, title: "", kind, status: "completed", output: "", diffs: [], locations: [{ path }] });
+  at("c", "delete", "sub/../c.txt");
+  at("d", "read", "/home/u/proj/d.txt");
+  assert.deepEqual([...changedFiles(s)], ["/home/u/proj/a.txt", "/home/u/proj/c.txt"]);
 });
 
 // (the Review tab lists files, each with its path: the count goes under the step's own last file listed)

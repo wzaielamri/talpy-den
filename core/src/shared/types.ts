@@ -673,6 +673,7 @@ export interface Status {
   hiddenPlans?: number; // plans, memories and projects hidden (Hide this plan…), left out of their lists
   hiddenMemories?: number;
   hiddenProjects?: number;
+  changed?: Record<string, string[]>; // row key -> the files it changed (--changed-files: the dashboard takes it off, for its agents' overlaps)
   canShare: boolean;
   errors: string[];
   host?: string;

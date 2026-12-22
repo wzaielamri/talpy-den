@@ -18,6 +18,7 @@
 // - Each step's lines and input text are made once: kept per diffs list and per input, which the reducer replaces,
 //   never changes. The lines are shared between calls: read only.
 
+import { posix } from "node:path";
 import { structuredPatch } from "diff";
 import { showLines } from "../../shared/model";
 import type { PaneItem } from "../../shared/pane";
@@ -124,6 +125,19 @@ export function reviewOf(s: AcpChatState): ReviewedFile[] {
   }
   return out;
 }
+
+/** The files its finished steps changed, whole paths: each change's, and where a step that edits, deletes or moves
+ * says it worked when it names no change */
+export function changedFiles(s: AcpChatState): Set<string> {
+  const files = new Set<string>();
+  for (const t of s.tools.values()) {
+    if (t.status !== "completed") continue;
+    const named = t.diffs.length ? t.diffs : CHANGES.has(t.kind) ? t.locations : [];
+    for (const f of named) files.add(posix.resolve(s.cwd || "/", f.path));
+  }
+  return files;
+}
+const CHANGES: ReadonlySet<string> = new Set(["edit", "delete", "move"]); // (ACP's kinds of a step that changes files)
 
 /** A file of the Review tab, as reviewOf makes it: its path, its hunk lines; created: the chat made it; notShown: how
  * many more changes its step had, past MAX_LIST (moreChanges says it, after its lines) */

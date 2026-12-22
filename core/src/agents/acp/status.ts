@@ -96,7 +96,14 @@ export function shortPath(path: string, home: string | null): string {
   return rowText(p);
 }
 
-const homeOf = (machine: string): string | null => (machine ? null : homedir());
+/** A changed file's name as a row or the Review tab shows it: relative to the chat's folder, else shortPath's
+ * (talpy_den.py file_label) */
+export function fileLabel(path: string, cwd: string, home: string | null): string {
+  const dir = cwd.endsWith("/") ? cwd : `${cwd}/`;
+  return cwd && path.startsWith(dir) ? path.slice(dir.length) : shortPath(path, home);
+}
+
+export const homeOf = (machine: string): string | null => (machine ? null : homedir());
 
 /** A chat's row: its state as Claude's rows have theirs, its words, numbers and ask. A turn is yours alone: working
  * once you sent a message (waiting, with what it asks, while it does); starting (opening, opening again: its history

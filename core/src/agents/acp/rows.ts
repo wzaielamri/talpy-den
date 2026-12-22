@@ -10,18 +10,20 @@ import { registryIdOf, type AcpAgentId } from "../../agents";
 import { helperEnv, type Backend } from "../claudeCode/backend";
 import type { Settings } from "../../settings";
 import { countStates, hostLabel, overallState, type RecentMore } from "../../shared/model";
-import type { FoundChat, Group, HostState, RecentChat, Status } from "../../shared/types";
+import type { FoundChat, Group, HostState, Overlap, RecentChat, Session, Status } from "../../shared/types";
 import { Consent, CONSENT_FILE } from "./consent";
 import type { AcpChatView, AcpHost, HostEvent } from "./host";
 import { chatIdOf } from "./ids";
-import { machineOf } from "./machine";
+import { changedFiles } from "./items";
+import { machineKey, machineOf } from "./machine";
 import { ChatRecords, type ChatRecord } from "./records";
 import { recordsPath } from "./recordsPath";
 import type { Launch } from "./registry";
 import { launchThere } from "./find";
-import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, listedChats, nameServerGroups, newestListed, rowText, type ListedChat } from "./status";
+import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, fileLabel, homeOf, listedChats, nameServerGroups, newestListed, rowText, type ListedChat } from "./status";
 import { nameServerAgents } from "../info";
 
+const OVERLAP_FILES = 8; // the files a row names per other chat (talpy_den.py's)
 export const ACP_LIST_MS = 60000; // an agent's own list of its chats, kept this long before it's asked again
 
 // What the rows ask of the dashboard: its settings, backend and status; the agents' host as the session has it (none
@@ -41,6 +43,8 @@ export class AgentRows {
   private records?: ChatRecords; // (the chats Talpy Den started: read once the file is there)
   private rows = new Map<string, string>(); // chat key -> its state and asks as last made (rowWord): a change of them, at once
   private hidden = 0; // (the agents' rows you hid, as last made: counted with this computer's hidden chats)
+  private changed = new Map<string, Map<string, Set<string>>>(); // machine -> the files each chat whose agent runs there changed (by key; none: left out)
+  private theirs = new Map<string, Map<string, Overlap[]>>(); // machine -> Claude's rows there (by key) that changed the same files as an agent's chat
   private running = new Set<string>(); // the chats whose agent's process runs, as last made (by key)
   private serverNames = new Map<string, string>(); // (this window's model servers' names as it last drew them: id -> name)
   // "machine|agent" -> what the agent listed of its chats there (its newest, newestListed), as its recent chats
@@ -93,7 +97,65 @@ export class AgentRows {
     this.hidden = hidden;
     this.rows = new Map(chats.map((c) => [c.key, rowWord(c)]));
     this.running = new Set(chats.filter((c) => c.process === "running").map((c) => c.key));
+    this.changed.clear();
+    for (const c of chats) {
+      if (!this.running.has(c.key)) continue;
+      const files = changedFiles(c.state);
+      if (!files.size) continue;
+      const m = machineKey(c.machine);
+      this.changed.set(m, (this.changed.get(m) ?? new Map<string, Set<string>>()).set(c.key, files));
+    }
     return out;
+  }
+
+  // Whether a chat whose agent runs on the machine has changed files: its checks then say which each of Claude's
+  // chats there changed (--changed-files), for sameFiles
+  changing(machine: string): boolean {
+    return this.changed.has(machine);
+  }
+
+  // The chats changing the same files on a machine, an agent's with another agent's or with one of Claude's (rows: its
+  // groups there, as its check told them; files: what each changed, by its row's key): each agent's row's overlaps
+  // (groups: as made; talpy_den.py note_overlaps does so among Claude's own), Claude's rows' kept for withAcp
+  sameFiles(machine: string, groups: readonly Group[], rows: readonly Group[], files: Readonly<Record<string, string[]>>): void {
+    this.theirs.delete(machine);
+    const mine = this.changed.get(machine);
+    if (!mine) return;
+    const home = homeOf(machine);
+    const claude = new Map<string, Overlap[]>();
+    const agents = groups.flatMap((g) => g.sessions).filter((s) => mine.has(s.key));
+    const others = rows.flatMap((g) => g.sessions).filter((s) => files[s.key]?.length);
+    const idOf = (s: Session) => s.chatId || s.sessionId;
+    const add = (to: Overlap[], row: Session, other: Session, both: string[]): void => {
+      if (to.some((o) => o.chatId === idOf(other))) return; // (one listed twice, open on two accounts: once)
+      to.push({ key: other.key, name: other.name, sessionId: other.sessionId, chatId: idOf(other), profileDir: other.profileDir, count: both.length,
+                files: both.map((f) => fileLabel(f, row.cwd, home)).sort().slice(0, OVERLAP_FILES) });
+    };
+    agents.forEach((a, i) => {
+      for (const b of [...agents.slice(i + 1), ...others]) {
+        if (idOf(a) === idOf(b)) continue; // (a Claude chat run as an agent: one chat)
+        const ofB = mine.get(b.key);
+        const both = [...mine.get(a.key)!].filter((f) => (ofB ? ofB.has(f) : files[b.key].includes(f)));
+        if (!both.length) continue;
+        add((a.overlaps ??= []), a, b, both);
+        if (ofB) add((b.overlaps ??= []), b, a, both);
+        else {
+          const list = claude.get(b.key) ?? [];
+          add(list, b, a, both);
+          claude.set(b.key, list);
+        }
+      }
+    });
+    if (claude.size) this.theirs.set(machine, claude);
+  }
+
+  // Claude's groups on a machine with what sameFiles found of their chats, on copies (as they are, with nothing)
+  private withSameFiles(machine: string, groups: Group[]): Group[] {
+    const found = this.theirs.get(machine);
+    if (!found) return groups;
+    return groups.map((g) => (!g.sessions.some((s) => found.has(s.key)) ? g : {
+      ...g, sessions: g.sessions.map((s) => (found.has(s.key) ? { ...s, overlaps: [...(s.overlaps ?? []), ...found.get(s.key)!] } : s)),
+    }));
   }
 
   // The chats' record (read once the file is there)
@@ -126,7 +188,7 @@ export class AgentRows {
     // (the agents' rows you hid count with this computer's hidden chats: Show Hidden Chats Again shows them, kept here)
     const dismissed = (st.status?.dismissed ?? 0) + this.hidden;
     return {
-      status: st.status && here ? { ...st.status, groups: [...st.status.groups, ...here], dismissed } : here?.some((g) => g.sessions.length) ? agentsOnly(here)
+      status: st.status && here ? { ...st.status, groups: [...this.withSameFiles("", st.status.groups), ...here], dismissed } : here?.some((g) => g.sessions.length) ? agentsOnly(here)
         : st.status && this.hidden ? { ...st.status, dismissed } : st.status,
       hosts: st.hosts.map((h) => {
         const groups = made.get(h.name);
@@ -136,7 +198,7 @@ export class AgentRows {
           : h.gone ? `There's no container ${hostLabel(h.name)} any more.`
           : h.unreachable && h.error && !live ? `${hostLabel(h.name)} isn't answering.` : "";
         const shown = said ? groups.map((g) => quietGroup(g, said, this.running)) : groups;
-        return { ...h, result: h.result ? { ...h.result, groups: [...h.result.groups, ...shown] } : agentsOnly(shown) };
+        return { ...h, result: h.result ? { ...h.result, groups: [...this.withSameFiles(h.name, h.result.groups), ...shown] } : agentsOnly(shown) };
       }),
     };
   }
