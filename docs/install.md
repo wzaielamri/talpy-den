@@ -2,7 +2,7 @@
 
 ## Requirements
 
-**The Talpy Den app** (an rpm for Fedora, a deb for Ubuntu 24.04 and later, below) runs on any desktop: KDE Plasma, GNOME and others. It needs **Claude Code** (below); dnf or apt brings everything else (python3, jq, systemd and the libraries Electron uses). Its tray icon shows on Plasma, and on GNOME with an AppIndicator extension (Ubuntu has one on by default). Without a tray (Fedora's GNOME), closing the dashboard quits the app, and the menu entry starts it again.
+**The Talpy Den app** (an rpm for Fedora, a deb for Ubuntu 24.04 and later, below) runs on any desktop: KDE Plasma, GNOME and others. It needs at least one coding agent, **Claude Code** (below) or another one; dnf or apt brings everything else (python3, jq, systemd and the libraries Electron uses). Its tray icon shows on Plasma, and on GNOME with an AppIndicator extension (Ubuntu has one on by default). Without a tray (Fedora's GNOME), closing the dashboard quits the app, and the menu entry starts it again.
 
 **Tested on:** Fedora 45 with KDE Plasma 6 and with GNOME 51, Ubuntu 26.04 LTS and Ubuntu 24.04 LTS (GNOME), each from a fresh install: install, first start, tray or launcher, chats, upgrade and removal.
 

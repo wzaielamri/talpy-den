@@ -7,25 +7,33 @@
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <name>Talpy Den</name>
-  <summary>Every Claude Code chat you have running, at a glance</summary>
+  <summary>All your coding agents' chats at a glance</summary>
   <developer id="io.github.wzaielamri">
     <name>wzaielamri</name>
   </developer>
   <description>
     <p>
-      Talpy Den shows which of your Claude Code chats are working, which need you and how much of your plan is left,
-      across all your accounts, SSH hosts and containers. Talpy, an animated pet, acts out what each chat is doing.
+      Talpy Den shows which of your coding agents' chats are working, which need you and what they ask, across your
+      agents, accounts, SSH hosts and containers. Talpy, an animated pet, acts out what each chat is doing.
+    </p>
+    <p>
+      It works with Claude Code, Codex, Gemini CLI, GitHub Copilot, goose, Kimi Code, Mistral Vibe, OpenCode, pi ACP, Qwen Code,
+      the other agents in the ACP registry, and your own model servers.
     </p>
     <ul>
-      <li>Every chat in one place: terminal chats, background chats and VS Code's Claude tabs, on this computer, your SSH hosts and your Docker or Podman containers</li>
+      <li>One list for every agent's chats on this computer, your SSH hosts and your Docker or Podman containers, those that need you first</li>
+      <li>Start any agent the same way: the machine, the folder, its model, effort and permission mode</li>
       <li>Talpy Chat: reply to a chat, answer its permission prompts and questions, stop it and see what it changed, in a window of its own or side by side with others</li>
-      <li>Start chats in a terminal, in VS Code or in the background, now, later, or once a usage limit resets</li>
-      <li>Find any chat by its words, and continue a chat on another account when one reaches its limit</li>
-      <li>A recap of your day or week with Claude, and every permission you gave, to revoke</li>
+      <li>Continue a chat with another agent when one reaches its limit, with a summary you can edit first</li>
+      <li>Find chats by their words, and see everything by project</li>
+      <li>A recap of your day, week or month with your agents, and every permission you gave, to revoke</li>
       <li>Notifications when a chat needs you or finishes, and a tray icon</li>
     </ul>
     <p>
-      Talpy Den needs Claude Code. It is an independent project, not affiliated with or endorsed by Anthropic.
+      Talpy Den needs at least one coding agent. It is an independent project, not affiliated with or endorsed by
+      Anthropic or any other agent's maker. Claude and Claude Code are Anthropic's, Codex OpenAI's, Gemini Google's,
+      GitHub Copilot GitHub's, goose LF Projects', Kimi Code Moonshot AI's, Mistral Vibe Mistral AI's, OpenCode
+      Anomaly's, pi Earendil's and Qwen Code Alibaba's.
     </p>
   </description>
   <launchable type="desktop-id">org.wzaielamri.talpyden.app.desktop</launchable>
@@ -38,12 +46,20 @@
   <url type="vcs-browser">https://github.com/wzaielamri/talpy-den</url>
   <screenshots>
     <screenshot type="default">
-      <caption>The dashboard: each account's chats, their pets and plan usage</caption>
+      <caption>The dashboard: every agent's chats by machine, their pets and plan usage</caption>
       <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/dashboard-dark.png</image>
     </screenshot>
     <screenshot>
       <caption>The dashboard in a light theme</caption>
       <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/dashboard-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>New chat: pick the agent and the machine</caption>
+      <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/new-chat.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Talpy Chat: an agent asks before it runs a command</caption>
+      <image>https://raw.githubusercontent.com/wzaielamri/talpy-den/@REF@/docs/screenshots/chat.png</image>
     </screenshot>
   </screenshots>
   <supports>

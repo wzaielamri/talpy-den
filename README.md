@@ -2,11 +2,14 @@
 
 # Talpy Den
 
-**Every Claude Code chat you have running, at a glance: in its own app on your Linux desktop, and in VS Code.**
+**All your coding agents' chats at a glance: in an app on your Linux desktop, and in VS Code.**
 
-Which chats are working, which need you and how much of your plan is left,
-across all your accounts, SSH hosts and containers, one click away.
+Which chats are working, which need you and what they ask,
+across your agents, accounts, SSH hosts and containers, one click away.
 And Talpy, a pet that acts out what each chat is doing.
+
+Claude Code · Codex · Gemini CLI · GitHub Copilot · goose · Kimi Code · Mistral Vibe · OpenCode · pi ACP · Qwen Code
+and the other agents in the [ACP registry](https://github.com/agentclientprotocol/registry), or your own model servers
 
 [![Tests](https://github.com/wzaielamri/talpy-den/actions/workflows/tests.yml/badge.svg)](https://github.com/wzaielamri/talpy-den/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/wzaielamri/talpy-den)](https://github.com/wzaielamri/talpy-den/releases/latest)
@@ -15,12 +18,12 @@ And Talpy, a pet that acts out what each chat is doing.
 [![Python 3.7+](https://img.shields.io/badge/python-3.7%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/screenshots/dashboard-dark.png" alt="The Talpy Den dashboard: Talpy says one chat needs you; an SSH host's team account and this computer's personal account, each with its chats as pets, plan usage bars and its chats, one of them asking to run a command" width="300">&nbsp;<img src="docs/screenshots/dashboard-light.png" alt="The same dashboard in a light theme" width="300">
+<img src="docs/screenshots/dashboard-dark.png" alt="The Talpy Den dashboard with demo data: Talpy says two chats need you; plan usage; then a list for an SSH host and one for this computer, with chats of Claude, GitHub Copilot, Codex and Gemini CLI, one of them asking to run a command" width="300">&nbsp;<img src="docs/screenshots/dashboard-light.png" alt="The same dashboard in a light theme" width="300">
 
 </div>
 
 > [!NOTE]
-> An independent project: not affiliated with or endorsed by Anthropic, and written with AI assistance. See [About this project](#about-this-project).
+> An independent project: not affiliated with or endorsed by Anthropic or any other agent's maker, and written with AI assistance. See [About this project](#about-this-project).
 
 ## Quick start
 
@@ -34,20 +37,40 @@ And Talpy, a pet that acts out what each chat is doing.
    ```
 
 2. **Run** `talpy-den`, or start **Talpy Den** from your apps menu.
-3. **See your chats:** after a few first-start questions, the dashboard lists the Claude Code chats running on this computer: which work, which need you, and how much of your plan is left.
+3. **See your chats:** after a few first-start questions, the dashboard lists the Claude Code chats running on this computer. **Add Agent…** sets up any other agent, and **New chat** starts a chat with it.
 
 Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visualstudio.com/items?itemName=wzaielamri.talpy-den) instead. [Get it](#get-it) has the details.
 
 ## What it does
 
-- **Every chat in one place:** terminal chats, background chats and VS Code's Claude tabs, on this computer, your SSH hosts and your Docker or Podman containers, per Claude account: which need you (and for what), which work (and on what), which are done, and each account's plan usage with where your pace leads.
-- **Other coding agents too** (in the app and VS Code): Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code, pi ACP and the rest of the ACP registry, each installed and signed in as you would for its terminal. Start their chats here, on an SSH host or in a container, and follow and answer them in Talpy Chat beside Claude's. Your own OpenAI-compatible model servers run as agents through OpenCode, their keys in your desktop keyring.
-- **Act without switching:** jump to a chat's terminal or VS Code tab, or chat with it right from Talpy Den in **Talpy Chat** (in the app, a window of its own or side by side with others in the chat area): reply (suggested replies, commands, its own model and effort), answer its permission prompts and questions, stop it, ask it side questions, search and bookmark it, see what it did since you last looked and what it changed, and undo it; here, on your SSH hosts and in containers.
-- **Start chats** in a terminal, in VS Code or in the background, with a task, later, or once a usage limit resets; a chat a limit stopped can keep going by itself.
-- **Find and reuse:** any chat by its words, recent chats, plans and memories; continue a chat on another account when one hits its limit; hide what you don't need, or delete it to the Trash.
-- **Recap and Permissions:** your day, week or everything with your agents (time, prompts, what got done, and Claude's tokens, what they would cost at API prices and what would use less of your plan), and every permission you gave, to Claude and to other agents, to revoke.
-- **Notifications** when a chat needs you or finishes, one summary when you come back, and to your phone if you like.
+- **One list for every agent's chats,** per machine: this computer, your SSH hosts and your Docker or Podman containers. The chats that need you come first, each with what it asks; then what the others are working on, and which are done. Filter it by agent, machine, state or color.
+- **Start any agent the same way:** pick the agent, the machine and the folder, then its model, effort and permission mode. **Add Agent…** walks you through installing and signing in. Your own OpenAI-compatible model servers work too, through OpenCode, with their keys in your desktop keyring.
+- **Answer without switching:** in **Talpy Chat** you reply, answer permission prompts and questions, stop a turn and see what changed; one chat in a window, or several side by side.
+- **Keep working when a limit stops you:** see how much of your Claude and GitHub Copilot plans is used and when it resets, and use **Continue with…** to go on in a new chat with another agent, with a summary you can edit first.
+- **Find it again:** search chats by their words; star, color or hide chats; see everything by project.
+- **Look back:** the **Recap** has your day, week or month with all your agents: time, prompts and what got done. **Permissions** lists what you allowed them, to revoke.
+- **Notifications** when a chat needs you or finishes, answered right there.
 - **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display), a small touch screen beside your keyboard, shows which chats work, which need you and your plan usage, fed by your PC over USB.
+
+<p align="center">
+  <img src="docs/screenshots/new-chat.png" alt="New chat, its agent list open: two Claude accounts, GitHub Copilot, Codex, Gemini CLI, a model server through OpenCode, and Add Agent…" width="410" align="top">
+  <img src="docs/screenshots/chat.png" alt="Talpy Chat with a GitHub Copilot chat that asks to run npm test: Allow once, Always allow or Deny" width="410" align="top">
+</p>
+
+### What works with which agent
+
+Claude Code came first here and writes its chats to files Talpy Den can read, so some things work only with it. The other agents run through the [Agent Client Protocol](https://agentclientprotocol.com), and show what they report over it.
+
+| | Claude Code | Other agents |
+|---|:---:|:---:|
+| Start, follow, answer and stop chats in Talpy Den, here, on SSH hosts and in containers | ✓ | ✓ |
+| Permission prompts, notifications, Recap, projects, Continue with… | ✓ | ✓ |
+| Chats started in the agent's own terminal | live | in Recent chats, where the agent lists them |
+| Plan usage | ✓ | GitHub Copilot |
+| Tokens, and what they'd cost at API prices | ✓ | |
+| Go on by itself after a limit, or move a chat to another account | ✓ | |
+
+[Other coding agents](docs/agents.md) has each agent's command, sign-in and limits.
 
 <p align="center"><img src="docs/screenshots/pets.gif" alt="Pets reacting: a chat finishes and its pet celebrates, a new chat's pet digs up out of the ground, and the big Talpy cheers when a usage limit resets" width="500"></p>
 
@@ -64,7 +87,7 @@ sudo dnf install ./talpy-den-<version>.x86_64.rpm
 sudo apt install ./talpy-den_<version>_amd64.deb
 ```
 
-Then start **Talpy Den** from your apps menu. Its first start asks a few things, one at a time: whether to add the small status-line snippet that plan usage comes from (it needs `jq`), whether Talpy Den should answer Claude's permission prompts and show each step live (two hooks in Claude's settings), whether to start at login, and whether to look for new versions; its settings change any of them later. It needs Claude Code; dnf or apt brings the rest. [Installing](docs/install.md) has the details.
+Then start **Talpy Den** from your apps menu. Its first start asks a few things, one at a time: whether to add the small status-line snippet that plan usage comes from (it needs `jq`), whether Talpy Den should answer Claude's permission prompts and show each step live (two hooks in Claude's settings), whether to start at login, and whether to look for new versions; its settings change any of them later. Without Claude Code on the computer, it skips Claude's questions. You need at least one coding agent, installed and signed in; dnf or apt brings the rest. [Installing](docs/install.md) has the details.
 
 **Checking a download:** each release's `SHA256SUMS` is signed (`SHA256SUMS.asc`), and so is its rpm, with the Talpy Den Packages key, [`talpy-den-2026-A.asc`](packaging/keys/talpy-den-2026-A.asc), fingerprint `245D 9247 9A0F D743 393A 78D4 8AEE AA67 1A9C 91A1`; each file also has a GitHub attestation of the workflow run that built it. [Checking a download](docs/install.md#checking-a-download) says how, and [SECURITY.md](SECURITY.md) how the key is kept.
 
@@ -82,21 +105,25 @@ Then start **Talpy Den** from your apps menu. Its first start asks a few things,
 - [Sharing chats between accounts](docs/sharing.md)
 - [On GNOME](docs/gnome.md): the GNOME extension (1.24.1)
 - [In VS Code](docs/vscode.md): the extension's view, its settings and commands
-- [Other coding agents](docs/agents.md): Gemini CLI, Codex, Copilot and the others, signing in, SSH hosts, your model servers through OpenCode
-- [Privacy](docs/privacy.md): it reads Claude Code's files, calls no Anthropic API itself and sends nothing anywhere
+- [Other coding agents](docs/agents.md): what each one needs, signing in, SSH hosts, your model servers through OpenCode
+- [Privacy](docs/privacy.md): what it reads and keeps, and the few requests it makes
 - [How it works](docs/how-it-works.md)
 - [Troubleshooting and limitations](docs/troubleshooting.md)
 - [Development](docs/development.md): tests, the layout of the code, releases
 
 ## About this project
 
-I built Talpy Den to make my own day-to-day work with Claude Code easier. With several chats running across different profiles and machines, I wanted one glance at the panel to tell me which chats need me and how much of my plan I've used. I'm sharing it in case it's useful to others.
+I built Talpy Den to make my own day-to-day work with coding agents easier. With several chats running across different accounts and machines, I wanted one glance to tell me which chats need me and how much of my plan I've used. It began with Claude Code alone; since 2.0 every agent has the same place in it. I'm sharing it in case it's useful to others.
 
-### Not affiliated with Anthropic
+### Not affiliated with any agent's maker
 
-This is an independent, personal project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to Anthropic, PBC, and building it does not make me a representative of Anthropic in any way. "Claude" and "Claude Code" are trademarks of Anthropic, PBC; they appear here only to describe what Talpy Den works with.
+This is an independent, personal project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to Anthropic or any other company or project whose agent it works with, and building it does not make me a representative of any of them. Claude and Claude Code are Anthropic's, Codex and ChatGPT OpenAI's, Gemini Google's, GitHub Copilot GitHub's, goose LF Projects', Kimi Code Moonshot AI's, Mistral Vibe Mistral AI's, OpenCode Anomaly's, pi Earendil's and Qwen Code Alibaba's; every product name belongs to its owner.
 
-Talpy Den only reads files that Claude Code writes on your own computer, and changes them only when you ask it to: when you share a chat between your accounts, delete a chat, a plan or a memory (to the Trash), move a plan into a project's folder (and, if you leave it checked, name that folder in the project's `.claude/settings.local.json`), add, remove or pick the default account, allow or revoke a permission, undo or commit a chat's changes from its review, or turn on live mode or answering permission prompts from Talpy Den (a hook in Claude's settings). It does not call any Anthropic API itself, and it sends no data anywhere: plan usage that's old while a chat works (in VS Code's Claude Code panel, which runs no status line) is fetched by Claude Code's own `/usage` (`claude -p /usage`), signing in and out is Claude Code's own command, dictation runs on your computer, and the app's update check, if you turn it on, only asks GitHub for Talpy Den's latest release, sending nothing about you ([Privacy](docs/privacy.md) has the details). Other coding agents talk to their own services, as they would in a terminal; for them, Talpy Den itself only asks your model servers for their model lists, and downloads OpenCode when you confirm. Of their own files it changes one, GitHub Copilot's list of what you always allow, when you revoke a rule of it. The *Open Usage Page on claude.ai* menu entry just opens that page in your browser.
+### What it reads, changes and sends
+
+Talpy Den reads the files Claude Code writes on your own computer, and what the other agents tell it while they run. It changes an agent's files only when you ask it to: when you share or move a chat between your Claude accounts, delete a chat, a plan or a memory (to the Trash), move a plan into a project's folder, add, remove or pick a default account, edit an agent's instructions, allow or revoke a permission, undo or commit a chat's changes from its review, or let Talpy Den answer Claude's permission prompts and show its steps live (hooks in Claude's settings).
+
+It has no server, no account and no telemetry. Each agent talks to its own service, as it would in a terminal. Talpy Den itself asks your model servers for their model lists, GitHub for Copilot's plan usage (through your own `gh`), and, if you say yes, GitHub for new versions and for OpenCode's download. Claude's plan usage comes from Claude Code itself. [Privacy](docs/privacy.md) has all of it.
 
 ### AI-assisted development
 

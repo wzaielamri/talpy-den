@@ -1,7 +1,7 @@
 {
   "name": "talpy-den",
   "displayName": "Talpy Den",
-  "description": "Every Claude Code chat on this computer and your SSH hosts in one view: who needs you, plan usage, subagents, and Talpy, the animated pet. Runs on your side, also in Remote-SSH windows.",
+  "description": "All your coding agents' chats in one view: Claude Code, Codex, Gemini CLI, GitHub Copilot and more, on this computer, SSH hosts and in containers. See which chat needs you and answer it there. With Talpy, the animated pet. Also in Remote-SSH windows.",
   "version": "1.32.0",
   "publisher": "wzaielamri",
   "author": {
@@ -27,8 +27,19 @@
     "Other"
   ],
   "keywords": [
+    "ai agents",
+    "coding agents",
+    "agent client protocol",
+    "acp",
     "claude",
     "claude code",
+    "codex",
+    "gemini cli",
+    "github copilot",
+    "goose",
+    "opencode",
+    "chat",
+    "permissions",
     "ssh",
     "remote",
     "status"

@@ -55,7 +55,7 @@ linux:
   syncDesktopName: true
   # VS Code's description (vscode/package.json): electron-builder writes it as the desktop file's Comment (over
   # desktop.entry's) and as the rpm's
-  description: "Every Claude Code chat on this computer and your SSH hosts in one view: who needs you, plan usage, subagents, and Talpy, the animated pet. Runs on your side, also in Remote-SSH windows."
+  description: "All your coding agents' chats in one view: Claude Code, Codex, Gemini CLI, GitHub Copilot and more, on this computer, SSH hosts and in containers. See which chat needs you and answer it there. With Talpy, the animated pet. Also in Remote-SSH windows."
   desktop:
     entry:
       Name: Talpy Den
@@ -120,7 +120,7 @@ deb:
   afterRemove: build/deb-after-remove.tpl
   # the control file's Section and its short description (the Description's first line, empty without it)
   packageCategory: utils
-  synopsis: Every Claude Code chat you have running, at a glance
+  synopsis: All your coding agents' chats at a glance
   # (depends replaces electron-builder's own list, so it names those too, and the two libraries Electron links that
   # it leaves out, libasound.so.2 and libgbm.so.1: ldd in a bare ubuntu container. Ubuntu 24.04's t64 libraries
   # provide the names without t64, so one list fits 24.04 and later; but liboss4-salsa-asound2 provides libasound2
