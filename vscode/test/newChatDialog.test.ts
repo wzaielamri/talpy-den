@@ -8,9 +8,10 @@ import { CLAUDE_OPTIONS, NOTHING_SET } from "../../core/src/shared/agentOptions"
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import { answerOf, entryId, starOf, type NewChatAccount, type NewChatEntry, type NewChatForm } from "../../core/src/shared/newChat";
 import { newChatForm } from "../dev/newChatForm";
+import { choiceRows, rowAt } from "../webview/components/ChoiceMenu";
 import { Shown } from "../webview/util/dialogState";
 import {
-  accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, placeHint, placeShown, searchHint, startProblem,
+  accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, picked, placeHint, placeShown, searchHint, startProblem,
   taskHint, withEntry, withMachine, WORDS,
 } from "../webview/util/newChat";
 
@@ -58,7 +59,7 @@ const only = (account: NewChatAccount) => form({ entries: [claude("", "Claude (w
 test("the newest folder is preselected; with none known yet, none, and Start waits for one", () => {
   const f = form();
   const s = initialState(f);
-  assert.deepEqual([s.folder, folderLabel(here, s)?.text, startProblem(f, s), s.model, s.effort], [{ kind: "listed", index: 0 }, "~/app", "", "opus", "xhigh"]);
+  assert.deepEqual([s.folder, folderLabel(here, s)?.text, startProblem(f, s), s.model, s.effort], [{ kind: "listed", path: "/home/me/app" }, "~/app", "", "opus", "xhigh"]);
   const bare = only({ ...here, folders: [] });
   const none = initialState(bare);
   assert.deepEqual(none.folder, { kind: "none" });
@@ -82,23 +83,23 @@ test("Talpy Chat's line says why a folder opens in a terminal instead; with a ta
   const f = form();
   const s = initialState(f);
   assert.deepEqual(placeHint(f, s), { hint: "talpy", note: "" });
-  assert.deepEqual(placeHint(f, { ...s, folder: { kind: "listed", index: 1 } }), { hint: "talpy", note: "a terminal instead" });
-  assert.deepEqual(placeHint(f, { ...s, place: "terminal", folder: { kind: "listed", index: 1 } }), { hint: "terminal", note: "" });
+  assert.deepEqual(placeHint(f, { ...s, folder: { kind: "listed", path: "/home/me/notes" } }), { hint: "talpy", note: "a terminal instead" });
+  assert.deepEqual(placeHint(f, { ...s, place: "terminal", folder: { kind: "listed", path: "/home/me/notes" } }), { hint: "terminal", note: "" });
   assert.equal(placeHint(f, { ...s, task: "Fix it" }).hint, "talpy with a task");
 });
 
 test("one list of agents for the machine picked, the default marked; another one keeps the folder, and starts with its own", () => {
   const f = form();
-  const s = { ...initialState(f), folder: { kind: "listed" as const, index: 1 }, place: "terminal" as const };
+  const s = { ...initialState(f), folder: { kind: "listed" as const, path: "/home/me/notes" }, place: "terminal" as const };
   assert.deepEqual(agentRows(f, s).map((r) => [r.name, r.detail, r.checked]), [["Claude (work)", "Default", true], ["Claude (personal)", "", false], ["GitHub Copilot", "", false]]);
   const c = withEntry(f, s, COPILOT);
-  assert.deepEqual([c.folder, c.model, c.effort, c.mode, placeShown(accountOf(f, c), c)], [{ kind: "listed", index: 1 }, "gpt-5", "", "", "talpy"]);
+  assert.deepEqual([c.folder, c.model, c.effort, c.mode, placeShown(accountOf(f, c), c)], [{ kind: "listed", path: "/home/me/notes" }, "gpt-5", "", "", "talpy"]);
   assert.deepEqual([laterChoices(f, c), startProblem(f, c), startProblem(f, c, "background")], [[], "", WORDS.noPlace]);
   assert.deepEqual([taskHint(f, c), taskHint(f, s)], ["What should GitHub Copilot do? (optional)", "What should Claude do? (optional)"]);
   const server = form({ entries: [{ ...copilot, agent: "acp:server-0123456789abcdef", name: "Work models (OpenCode)" }], entry: COPILOT });
   assert.equal(taskHint(server, initialState(server)), "What should Work models do? (optional)", "a model server's: its own name");
   const go = answerFor(f, { ...c, task: "Fix it", mode: "plan" }, true);
-  assert.deepEqual(go, { go: true, machine: "", entry: COPILOT, task: "Fix it", folder: { kind: "listed", index: 1 }, place: "talpy", when: "now", model: "gpt-5", effort: "", mode: "plan" });
+  assert.deepEqual(go, { go: true, machine: "", entry: COPILOT, task: "Fix it", folder: { kind: "listed", path: "/home/me/notes" }, place: "talpy", when: "now", model: "gpt-5", effort: "", mode: "plan" });
   assert.deepEqual(answerOf(go, f), go);
   // back to Claude: where it opens is as it was; a plan's stays
   assert.equal(placeShown(here, withEntry(f, c, WORK)), "terminal");
@@ -122,27 +123,66 @@ test("another machine: the same agent there, else the default one; nothing ready
   assert.equal(answerOf({ ...add, go: true }, f), null);
 });
 
-test("a newer form: what you picked stays while it can start; its default comes in while you picked nothing", () => {
+test("a newer form: what you picked stays; its default comes in while you picked nothing", () => {
   const f = form();
   const first = form({ entries: f.entries.slice(0, 2) });
   const s = initialState(first);
   const later = form({ entry: COPILOT });
   assert.equal(followForm(later, s, first).entry, COPILOT, "the default was found meanwhile");
   assert.equal(followForm(later, withEntry(first, s, entryId("", "Claude (personal)")), first).entry, entryId("", "Claude (personal)"), "one picked: it stays");
-  const c = withEntry(f, { ...s, task: "Fix it" }, COPILOT);
-  const gone = followForm(first, c, f);
-  assert.deepEqual([gone.entry, gone.task, gone.folder], [WORK, "Fix it", { kind: "listed", index: 0 }], "it can't start any more: the default there");
-  // nothing yet, then one: its newest folder
+  // any pick, or a typed task, is one (NewChatDialog.tsx sets it with picked)
+  for (const change of [{ task: "Fix it" }, { model: "haiku" }, { effort: "low" }, { mode: "plan" }, { place: "terminal" as const }, { folder: { kind: "listed" as const, path: "/home/me/notes" } }]) {
+    const mine = picked(s, change);
+    assert.deepEqual(followForm(later, mine, first), mine, Object.keys(change)[0]);
+  }
+  // nothing yet, then one: its newest folder; a task typed meanwhile stays, and so does the machine
   const empty = form({ entries: [], entry: "" });
   const none = initialState(empty);
   assert.equal(noneReady(empty, none), "No agent is ready on this computer.");
   assert.equal(followForm(empty, none, empty), none);
-  assert.deepEqual([followForm(f, none, empty).entry, followForm(f, none, empty).folder], [WORK, { kind: "listed", index: 0 }]);
+  assert.deepEqual([followForm(f, none, empty).entry, followForm(f, none, empty).folder], [WORK, { kind: "listed", path: "/home/me/app" }]);
+  const typed = picked(none, { task: "Fix it" });
+  assert.deepEqual([followForm(f, typed, empty).entry, followForm(f, typed, empty).task], [WORK, "Fix it"]);
+  assert.equal(followForm(form({ entries: [gemini], entry: GEMINI, machine: "lab" }), typed, empty).entry, "", "another machine's: not taken");
+  // a machine picked, with nothing ready there yet: its default as it comes
+  const far = withMachine(first, s, "lab");
+  assert.equal(followForm(f, far, first).entry, entryId("lab", "Claude (work)"));
+  // an agent asked for that isn't known there yet: nothing else takes its place
+  const asked = form({ entry: "", machine: "" });
+  assert.deepEqual([initialState(asked).entry, followForm(asked, initialState(asked), asked).entry], ["", ""]);
   // its folders told again in another order: the one picked, by its path; a model starred: what's picked for this chat stays
-  const picked = { ...withEntry(f, s, COPILOT), folder: { kind: "listed" as const, index: 0 }, model: "gpt-5-mini" };
+  const mine = { ...withEntry(f, s, COPILOT), model: "gpt-5-mini" };
   const turned = form({ entries: f.entries.map((e) => (e.id === COPILOT ? { ...e, starred: ["gpt-5"], account: { ...agentHere, folders: [...agentHere.folders].reverse() } } : e)) });
-  const told = followForm(turned, picked, f);
-  assert.deepEqual([told.folder, told.model], [{ kind: "listed", index: 1 }, "gpt-5-mini"]);
+  const told = followForm(turned, mine, f);
+  assert.deepEqual([told.folder, told.model], [{ kind: "listed", path: "/home/me/app" }, "gpt-5-mini"]);
+  // one no longer listed there stays, as one you chose
+  const shorter = form({ entries: f.entries.map((e) => (e.id === COPILOT ? { ...e, account: { ...agentHere, folders: agentHere.folders.slice(1) } } : e)) });
+  assert.deepEqual(followForm(shorter, mine, f).folder, { kind: "chosen", path: "/home/me/app" });
+});
+
+test("the agent picked can't start any more: it stays, with why, Start off; it's as it was once it can again", () => {
+  const f = form();
+  const c = picked(withEntry(f, initialState(f), COPILOT), { task: "Fix it", mode: "plan" });
+  const away = form({ entries: f.entries.map((e) => (e.id === COPILOT ? { ...e, problem: "This computer didn't answer." } : e)) });
+  const gone = followForm(away, c, f);
+  assert.deepEqual([gone, startProblem(away, gone), noneReady(away, gone)], [c, "This computer didn't answer.", ""]);
+  assert.deepEqual([startProblem(away, gone, "background"), agentRows(away, gone).map((r) => r.name)], ["This computer didn't answer.", ["Claude (work)", "Claude (personal)", "GitHub Copilot"]]);
+  assert.deepEqual(agentRows(away, initialState(away)).map((r) => r.name), ["Claude (work)", "Claude (personal)"], "not one to pick meanwhile");
+  assert.deepEqual([followForm(f, gone, away), startProblem(f, gone)], [c, ""]);
+  // to a machine where the same agent can't start: the default there
+  const lab = form({ entries: f.entries.map((e) => (e.id === GEMINI ? { ...e, problem: "lab didn't answer." } : e)) });
+  assert.equal(withMachine(lab, { ...withEntry(lab, initialState(lab), COPILOT) }, "lab").entry, entryId("lab", "Claude (work)"));
+});
+
+test("another account of the same agent keeps the model, effort and mode picked, where it offers them", () => {
+  const f = form();
+  const mine = picked(initialState(f), { model: "haiku", effort: "", mode: "plan" });
+  const kept = (s: ReturnType<typeof initialState>) => [s.model, s.effort, s.mode];
+  assert.deepEqual(kept(withEntry(f, mine, entryId("", "Claude (personal)"))), ["haiku", "", "plan"]);
+  assert.deepEqual(kept(withMachine(f, mine, "lab")), ["haiku", "", "plan"], "on another machine too");
+  assert.deepEqual(kept(withEntry(f, mine, COPILOT)), ["gpt-5", "", ""], "another agent: what it starts with");
+  const other = form({ entries: [copilot, { ...copilot, id: entryId("lab", copilot.agent), machine: "lab", options: { ...copilot.options, modes: [] } }], entry: COPILOT });
+  assert.deepEqual(kept(withMachine(other, picked(initialState(other), { model: "gpt-5-mini", mode: "plan" }), "lab")), ["gpt-5-mini", "", ""], "a mode it doesn't offer there: what it starts with");
 });
 
 test("a task with no window: only with a task, in a folder Claude trusts; after the limit only at one", () => {
@@ -151,7 +191,7 @@ test("a task with no window: only with a task, in a folder Claude trusts; after 
   assert.deepEqual(laterChoices(f, s).map((l) => [l.when, !!l.problem]), [["background", true], ["schedule", true]], "no task yet");
   const task = { ...s, task: "Fix it" };
   assert.deepEqual(laterChoices(f, task).map((l) => [l.when, !!l.problem]), [["background", false], ["schedule", false]]);
-  assert.ok(startProblem(f, { ...task, folder: { kind: "listed", index: 1 } }, "background"), "a folder it doesn't trust");
+  assert.ok(startProblem(f, { ...task, folder: { kind: "listed", path: "/home/me/notes" } }, "background"), "a folder it doesn't trust");
   assert.deepEqual(laterChoices(only({ ...here, limit: "in 1h, at 14:00" }), task).map((l) => l.when), ["background", "queue", "schedule"]);
   assert.equal(startProblem(form({ plan: true }), s, "background"), "", "a plan is a task already");
 });
@@ -229,4 +269,11 @@ test("the layer shows it, takes the chosen folder, and answers once", () => {
   shown.newChatAnswered(again, go);
   assert.deepEqual(posted.filter((m) => m.id === 3), [{ type: "dialogAnswer", id: 3, newChat: go }]);
   assert.deepEqual([shown.newChat, given], [undefined, ["the page", "the page"]]);
+});
+
+// Alt+S on a model moves its row to the starred ones: the cursor goes with it, so Enter picks the model it was on
+test("a menu's cursor stays on its row as the rows change", () => {
+  const rows = (starred: string[]) => choiceRows("model", { options: { models: ["a", "b", "c", "d"].map((m) => ({ value: m, label: m })), efforts: [], modes: [] }, starts: NOTHING_SET, starred }, "", "", () => undefined, () => undefined);
+  const cursor = rows([])[3].key;
+  assert.deepEqual([rows([])[rowAt(rows([]), cursor)].label, rows(["c"])[rowAt(rows(["c"]), cursor)].label, rowAt(rows([]), "x")], ["c", "c", -1]);
 });

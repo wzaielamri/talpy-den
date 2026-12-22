@@ -29,6 +29,11 @@ export function firstActive(rows: readonly MenuRow[], from: "picked" | "first" |
   return from === "picked" && picked >= 0 ? picked : menuStep(off(rows), -1, from === "last" ? -1 : 1);
 }
 
+// Where the row is that the cursor is on, by its key: it stays on it as the rows change (a model starred moves up, a
+// machine's answer adds rows); none any more: -1
+export const rowAt = (rows: readonly MenuRow[], key: string): number => rows.findIndex((r) => r.key === key);
+export const keyAt = (rows: readonly MenuRow[], at: number): string => rows[at]?.key ?? "";
+
 // A key while a menu is open: the cursor moved, its row picked or starred, or the menu closed. searching: its search
 // box has the keyboard, and what's typed goes there. false: not a key of the menu's (Tab: its caller's)
 export function menuKey(e: KeyboardEvent, rows: readonly MenuRow[], active: number, searching: boolean, act: { move(to: number): void; pick(row: MenuRow | undefined): void; close(): void }): boolean {
@@ -130,9 +135,13 @@ export function choiceRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "
 export function OptionChips({ id, name, entry, onPick, onStar }: {
   id: string; name: string; entry: Pick<NewChatEntry, "options" | "starts" | "starred">; onPick(kind: OptionKind, value: string): void; onStar(model: string, on: boolean): void;
 }) {
-  const [menu, setMenu] = useState<{ kind: OptionKind; active: number; query: string } | null>(null);
+  const [menu, setMenu] = useState<{ kind: OptionKind; on: string; query: string } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const rowsOf = (kind: OptionKind, query: string) => choiceRows(kind, entry, entry.starts[kind], query, (v) => onPick(kind, v), onStar);
+  const openAt = (kind: OptionKind, query = "", from: "picked" | "first" = "picked") => {
+    const rows = rowsOf(kind, query);
+    setMenu({ kind, on: keyAt(rows, firstActive(rows, from)), query });
+  };
   const close = (kind?: OptionKind) => {
     setMenu(null);
     if (kind) root.current?.querySelector<HTMLElement>(`[data-kind="${kind}"]`)?.focus();
@@ -157,28 +166,30 @@ export function OptionChips({ id, name, entry, onPick, onStar }: {
         const kind = (e.target as HTMLElement).dataset?.kind as OptionKind | undefined;
         if (kind && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           e.preventDefault();
-          setMenu({ kind, active: firstActive(rowsOf(kind, "")), query: "" });
+          openAt(kind);
         }
         return;
       }
-      if (!menuKey(e, rowsOf(menu.kind, menu.query), menu.active, !!searchHint(menu.kind, entry), { move: (active) => setMenu({ ...menu, active }), pick, close: () => close(menu.kind) })) setMenu(null);
+      const rows = rowsOf(menu.kind, menu.query);
+      if (!menuKey(e, rows, rowAt(rows, menu.on), !!searchHint(menu.kind, entry), { move: (to) => setMenu({ ...menu, on: keyAt(rows, to) }), pick, close: () => close(menu.kind) })) setMenu(null);
       else if (e.key === "Escape") e.stopPropagation();
     }}>
       {kinds.map((kind) => {
         const open = menu?.kind === kind ? menu : null;
         const list = open ? rowsOf(kind, open.query) : [];
+        const active = open ? rowAt(list, open.on) : -1;
         const hint = searchHint(kind, entry);
         return (
           <span class="nc-wrap" key={kind}>
             <button type="button" class="nc-chip" data-kind={kind} title={WORDS[kind]} aria-label={`${WORDS[kind]}: ${choiceText(kind, entry.options, entry.starts[kind])}`}
               role="combobox" aria-haspopup="listbox" aria-expanded={!!open} aria-controls={open ? `${id}-${kind}` : undefined}
-              aria-activedescendant={open && !hint && open.active >= 0 ? `${id}-${kind}-${open.active}` : undefined}
-              onClick={() => (open ? close() : setMenu({ kind, active: firstActive(rowsOf(kind, "")), query: "" }))}>
+              aria-activedescendant={open && !hint && active >= 0 ? `${id}-${kind}-${active}` : undefined}
+              onClick={() => (open ? close() : openAt(kind))}>
               <span class="nc-text">{choiceText(kind, entry.options, entry.starts[kind])}</span>
               <Icon name={I.unfolded} class="turned nc-chevron" />
             </button>
-            {open ? <ChoiceMenu id={`${id}-${kind}`} label={WORDS[kind]} rows={list} active={open.active} onPick={pick} onHover={(active) => setMenu({ ...open, active })}
-              {...(hint ? { search: { hint, text: open.query, onText: (query: string) => setMenu({ kind, query, active: firstActive(rowsOf(kind, query), "first") }) } } : {})} /> : null}
+            {open ? <ChoiceMenu id={`${id}-${kind}`} label={WORDS[kind]} rows={list} active={active} onPick={pick} onHover={(to) => setMenu({ ...open, on: keyAt(list, to) })}
+              {...(hint ? { search: { hint, text: open.query, onText: (query: string) => openAt(kind, query, "first") } } : {})} /> : null}
           </span>
         );
       })}

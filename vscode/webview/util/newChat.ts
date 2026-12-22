@@ -6,13 +6,13 @@ import { isAcp, type AgentId } from "../../../core/src/agents";
 import { choiceText, listOf, menuChoices, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
-  type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
+  otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
   taskWho, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 
 // What's picked: the machine and the entry there (its id; "": none can start there), the task, the folder, where it
-// opens (as picked: shown where the entry offers it, placeShown), the model, effort and mode; touched: you picked the
-// agent or the machine (a newer form's default doesn't change it then); typed: what's typed in Type a Folder…, kept
+// opens (as picked: shown where the entry offers it, placeShown), the model, effort and mode; touched: you picked
+// something, or typed a task (a newer form's default changes nothing then); typed: what's typed in Type a Folder…, kept
 // while it's away; chosen: the folder Choose a Folder… picked last
 export interface NewChatState {
   machine: string;
@@ -69,9 +69,10 @@ export const WORDS = {
   needsTaskLater: "Type what Claude should do first: a chat with no window starts with it",
   notTrusted: "Claude doesn't trust this folder yet, and a chat with no window can't ask",
   noPlace: "No chat can open here",
+  notOffered: (kind: string, value: string) => `${value} isn't offered any more: pick another ${kind}`,
 };
 
-// The entry picked (null: none can start on the machine picked)
+// The entry picked (null: none can start on the machine picked; one that can't start any more is there still: its problem)
 export const entryOf = (form: NewChatForm, s: NewChatState): NewChatEntry | null => form.entries.find((e) => e.id === s.entry) ?? null;
 
 const NOWHERE: NewChatAccount = {
@@ -83,7 +84,7 @@ export const accountOf = (form: NewChatForm, s: NewChatState): NewChatAccount =>
 
 // The folder an account opens on: its newest one; none known: none (Choose a Folder… and Home are offered)
 export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
-  return a.folders.length ? { kind: "listed", index: 0 } : { kind: "none" };
+  return a.folders.length ? { kind: "listed", path: a.folders[0].path } : { kind: "none" };
 }
 
 export function initialState(form: NewChatForm): NewChatState {
@@ -102,9 +103,21 @@ export function placeShown(a: NewChatAccount, s: NewChatState): NewChatPlace | n
 // has it too, else its newest
 function on(form: NewChatForm, s: NewChatState, to: NewChatEntry | undefined, machine: string): NewChatState {
   if (!to) return { ...s, entry: "", machine, folder: { kind: "none" }, model: "", effort: "", mode: "" };
-  const folder = s.entry ? keptFolder(accountOf(form, s), to.account, s, s.machine === to.machine) : defaultFolder(to.account);
-  return { ...s, entry: to.id, machine: to.machine, folder, model: to.starts.model, effort: to.starts.effort, mode: to.starts.mode };
+  const was = entryOf(form, s);
+  const folder = was ? keptFolder(was.account, to.account, s, s.machine === to.machine) : defaultFolder(to.account);
+  // (the same agent, another account or machine of it: what's picked stays where it's offered there)
+  const option = (kind: OptionKind) => (was?.agent === to.agent && offers(to, kind, s[kind]) ? s[kind] : to.starts[kind]);
+  return { ...s, entry: to.id, machine: to.machine, folder, model: option("model"), effort: option("effort"), mode: option("mode") };
 }
+
+// An entry can start with that model, effort or mode: its own default, what it's set to start with, or one it lists
+const offers = (e: NewChatEntry, kind: OptionKind, value: string): boolean => !value || value === e.starts[kind] || listOf(e.options, kind).some((c) => c.value === value);
+
+// Something picked, or a task typed
+export const picked = (s: NewChatState, change: Partial<NewChatState>): NewChatState => ({ ...s, ...change, touched: true });
+
+// The entries that can start on a machine now
+const readyOn = (form: NewChatForm, machine: string): NewChatEntry[] => form.entries.filter((e) => e.machine === machine && !e.problem);
 
 // Another agent (or another of Claude's accounts) of the machine picked; a plan's stays as it is
 export function withEntry(form: NewChatForm, s: NewChatState, id: string): NewChatState {
@@ -117,7 +130,7 @@ export function withEntry(form: NewChatForm, s: NewChatState, id: string): NewCh
 export function withMachine(form: NewChatForm, s: NewChatState, id: string): NewChatState {
   if (form.fixed || id === s.machine || !form.machines.some((m) => m.id === id)) return s;
   const was = entryOf(form, s);
-  const there = form.entries.filter((e) => e.machine === id);
+  const there = readyOn(form, id);
   const same = there.filter((e) => e.agent === was?.agent);
   return { ...on(form, s, same.find((e) => e.name === was?.name) ?? same.find((e) => e.isDefault) ?? same[0] ?? there.find((e) => e.isDefault) ?? there[0], id), touched: true };
 }
@@ -128,12 +141,12 @@ function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState, s
   if (same && s.folder.kind === "typed" && to.other === "type") return s.folder;
   if (same && s.folder.kind === "home" && to.home) return { kind: "home" };
   const path = folderPicked(from, s)?.path ?? "";
-  const at = same && path ? to.folders.findIndex((f) => f.path === path) : -1;
-  return at >= 0 ? { kind: "listed", index: at } : defaultFolder(to);
+  return same && path && to.folders.some((f) => f.path === path) ? { kind: "listed", path } : defaultFolder(to);
 }
 
-// A newer form (a machine answered, a model starred): what you picked stays while it can start; nothing picked yet: the
-// form's own (its default came in), the folder picked kept there. A folder listed stays by its path
+// A newer form (a machine answered, a model starred): what you picked stays, also while it can't start (its problem says
+// why); nothing picked yet: the form's own (its default came in), the folder kept there. With no entry yet, the form's
+// own on that machine, or on a machine you picked its default. A folder it doesn't list any more stays, as one chosen
 export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm): NewChatState {
   const now = entryOf(form, s);
   const before = entryOf(was, s);
@@ -143,16 +156,22 @@ export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm)
     return to && before ? { ...next, folder: keptFolder(before.account, to.account, s, s.machine === to.machine) } : next;
   }
   if (!now) {
-    const there = form.entries.filter((e) => e.machine === s.machine);
-    return s.entry || there.length ? on(form, { ...s, entry: "" }, there.find((e) => e.isDefault) ?? there[0], s.machine) : s;
+    if (s.entry) return s;
+    const there = readyOn(form, s.machine);
+    const to = s.machine === form.machine ? form.entries.find((e) => e.id === form.entry) : there.find((e) => e.isDefault) ?? there[0];
+    return to ? on(form, s, to, s.machine) : s;
   }
-  if (!before || s.folder.kind === "none") return { ...s, folder: s.folder.kind === "none" ? defaultFolder(now.account) : s.folder };
-  return s.folder.kind === "listed" ? { ...s, folder: keptFolder(before.account, now.account, s, true) } : s;
+  const f = s.folder;
+  if (f.kind === "none") return now.account.folders.length ? { ...s, folder: defaultFolder(now.account) } : s;
+  if (f.kind !== "listed" || now.account.folders.some((x) => x.path === f.path)) return s;
+  if (!s.touched) return { ...s, folder: defaultFolder(now.account) };
+  const other = otherFolder(now.account, f.path);
+  return { ...s, folder: other, ...(other.kind === "chosen" ? { chosen: f.path } : { typed: f.path }) };
 }
 
-// The Agent menu: what can start on the machine picked, the default one marked
+// The Agent menu: what can start on the machine picked, the default one marked (and the one picked, also while it can't)
 export function agentRows(form: NewChatForm, s: NewChatState): { id: string; agent: AgentId; name: string; detail: string; checked: boolean }[] {
-  return form.entries.filter((e) => e.machine === s.machine)
+  return form.entries.filter((e) => e.machine === s.machine && (!e.problem || e.id === s.entry))
     .map((e) => ({ id: e.id, agent: e.agent, name: e.name, detail: e.isDefault ? WORDS.isDefault : "", checked: e.id === s.entry }));
 }
 
@@ -179,7 +198,7 @@ export function folderPicked(a: NewChatAccount, s: NewChatState): NewChatFolder 
   const f = s.folder;
   switch (f.kind) {
     case "listed":
-      return a.folders[f.index] ?? null;
+      return a.folders.find((x) => x.path === f.path) ?? null;
     case "home":
       return a.home;
     case "chosen":
@@ -217,6 +236,10 @@ export function placeHint(form: NewChatForm, s: NewChatState): { hint: string; n
 export function startProblem(form: NewChatForm, s: NewChatState, when: NewChatWhen = "now"): string {
   const none = noneReady(form, s);
   if (none) return none;
+  const e = entryOf(form, s)!;
+  if (e.problem) return e.problem;
+  const gone = OPTION_KINDS.find((k) => !offers(e, k, s[k]));
+  if (gone) return WORDS.notOffered(WORDS[gone].toLowerCase(), s[gone]);
   const a = accountOf(form, s);
   if (s.folder.kind === "typed" && !folderPicked(a, s)) return WORDS.typedProblem;
   const f = folderPicked(a, s);

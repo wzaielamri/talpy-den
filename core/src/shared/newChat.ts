@@ -67,7 +67,8 @@ export function runNote(name: string, version: string, kind: string): string {
 }
 // One agent on one machine, ready to start a chat there: a Claude account ("Claude (work)"; "Claude" with one account
 // in all), or another agent you added. id: its name for the answer, the same as the form is told again; isDefault: the
-// one New chat starts with on its machine; command: the command it starts with there, to show (escaped, one line)
+// one New chat starts with on its machine; command: the command it starts with there, to show (escaped, one line); problem:
+// why it can't start there now, in a sentence (one listed all the same: it's asked for, or could start before)
 export interface NewChatEntry {
   id: string;
   agent: AgentId;
@@ -75,6 +76,7 @@ export interface NewChatEntry {
   machine: string; // "" this computer, else its SSH host or container
   isDefault: boolean;
   command?: string;
+  problem?: string;
   account: NewChatAccount;
   options: AgentOptions; // the models, efforts and modes it offers there (none known yet: empty)
   starts: StartsWith; // what its new chats start with
@@ -96,16 +98,16 @@ export interface NewChatForm {
   task: string; // the task to start with as the box opens (the one left unsent last time)
   machines: NewChatMachine[]; // this computer first
   entries: NewChatEntry[]; // by machine, in their order; Claude's accounts first on each
-  entry: string; // the entry it opens on ("": none can start yet)
+  entry: string; // the entry it opens on ("": none can start yet, or the one asked for isn't known yet)
   machine: string; // the machine it opens on
   fixed: boolean; // the agent can't change (a plan's: its Claude account's)
   place: NewChatPlace; // where it opens, as last time
 }
 
-// The folder picked: one of the account's (index), Home (~), one chosen in the folder dialog (its path), or typed (as
+// The folder picked: one of the account's (its path), Home (~), one chosen in the folder dialog (its path), or typed (as
 // typed); none: no folder yet
 export type NewChatFolderAnswer =
-  | { kind: "listed"; index: number } | { kind: "home" } | { kind: "chosen"; path: string } | { kind: "typed"; text: string } | { kind: "none" };
+  | { kind: "listed"; path: string } | { kind: "home" } | { kind: "chosen"; path: string } | { kind: "typed"; text: string } | { kind: "none" };
 
 // The page's answer. go: Start (false: cancelled, task kept for next time); add: Add Agent… on machine (go false);
 // entry: the entry it starts on. Another agent's chat opens in Talpy Chat, now
@@ -137,6 +139,10 @@ export function tildePath(path: string, home: string): string {
   return home && (path === home || path.startsWith(home.replace(/\/+$/, "") + "/")) ? "~" + path.slice(home.replace(/\/+$/, "").length) : path;
 }
 
+// A folder an account doesn't list (any more), as one chosen or typed there
+export const otherFolder = (account: NewChatAccount, path: string): NewChatFolderAnswer =>
+  account.other === "choose" ? { kind: "chosen", path } : { kind: "typed", text: path };
+
 const isText = (v: unknown, max = MAX_TEXT): v is string => typeof v === "string" && v.length <= max;
 
 // The page's answer as the core takes it: every part checked against what the form offered, else null (a page that says
@@ -164,7 +170,8 @@ export function answerOf(raw: unknown, form: NewChatForm): NewChatAnswer | null 
   const f = a.folder as Record<string, unknown> | null;
   let folder: NewChatFolderAnswer;
   if (!f || typeof f !== "object") return null;
-  if (f.kind === "listed" && typeof f.index === "number" && Number.isInteger(f.index) && account.folders[f.index]) folder = { kind: "listed", index: f.index };
+  // (one the page's form listed and a newer one doesn't: as one chosen, or typed, there)
+  if (f.kind === "listed" && isText(f.path, 4096) && f.path.startsWith("/")) folder = account.folders.some((x) => x.path === f.path) ? { kind: "listed", path: f.path } : otherFolder(account, f.path);
   else if (f.kind === "home" && account.home) folder = { kind: "home" };
   else if (f.kind === "chosen" && account.other === "choose" && isText(f.path, 4096) && f.path.startsWith("/")) folder = { kind: "chosen", path: f.path };
   else if (f.kind === "typed" && account.other === "type" && isText(f.text, 4096) && typedPath(f.text, account.homeDir)) folder = { kind: "typed", text: f.text };
@@ -195,7 +202,7 @@ export function typedTask(raw: unknown): string | null {
 export function folderPath(account: NewChatAccount, f: NewChatFolderAnswer): string | null {
   switch (f.kind) {
     case "listed":
-      return account.folders[f.index]?.path || null;
+      return account.folders.some((x) => x.path === f.path) ? f.path : null;
     case "home":
       return account.home?.path || null;
     case "chosen":
