@@ -41,7 +41,7 @@ Some starts are asked about first, once, and your answer is kept (the **Permissi
 
 Opening a Copilot CLI chat that VS Code started, while VS Code is open, asks first too (see [GitHub Copilot](#github-copilot)).
 
-Two registry agents start only from your own command, because another program or another agent answers to their command: Google Antigravity (`antigravity-acp`) and Kimi CLI (Legacy) (`kimi`, whose `kimi acp` is Kimi Code's command too).
+Two registry agents start only from your own command, because another program or another agent answers to their command: Google Antigravity (`antigravity-acp`) and Kimi CLI (Legacy) (`kimi`, whose `kimi acp` is Kimi Code's command too). For Google's Antigravity CLI, that command is `agy acp`; sign in once with `agy`, or with `agy acp --login`.
 
 What New chat found on a machine is kept for 10 minutes. **Check Again** in **Add Agent…** (or **Set Up…** on an agent's card) looks again.
 
@@ -135,7 +135,7 @@ Under **Instructions**, each machine lists the file every new chat with an agent
 
 | Agent | File | Moved by |
 |---|---|---|
-| Gemini CLI | `~/.gemini/GEMINI.md` | |
+| Gemini CLI | `~/.gemini/GEMINI.md` | `GEMINI_CLI_HOME` (its `.gemini` folder) |
 | Codex | `~/.codex/AGENTS.md` (`AGENTS.override.md` first, where there is one) | `CODEX_HOME` |
 | OpenCode, and your model servers | `~/.config/opencode/AGENTS.md`; with none, OpenCode reads `~/.claude/CLAUDE.md`, and the line says so | `XDG_CONFIG_HOME` |
 | goose | `~/.config/goose/.goosehints` (`AGENTS.md` first, where there is one) | `XDG_CONFIG_HOME` |
@@ -143,8 +143,9 @@ Under **Instructions**, each machine lists the file every new chat with an agent
 | Qwen Code | `~/.qwen/QWEN.md` | `QWEN_HOME` |
 | Mistral Vibe | `~/.vibe/AGENTS.md` | `VIBE_HOME` |
 | Kimi Code | `~/.kimi-code/AGENTS.md` | `KIMI_CODE_HOME` |
+| pi ACP | `~/.pi/agent/AGENTS.md` (`AGENTS.override.md` first, where there is one) | `PI_CODING_AGENT_DIR` |
 
-A variable counts where Talpy Den's own environment on that machine has it. The other agents name no such file in their docs, so they have no line. A project's own `AGENTS.md` or `CLAUDE.md` is the project's, and isn't listed here.
+A variable counts where Talpy Den's own environment on that machine has it. An agent that isn't in this table has no line. A project's own `AGENTS.md` or `CLAUDE.md` is the project's, and isn't listed here.
 
 ### Agent processes
 
@@ -211,13 +212,13 @@ Talpy Den speaks ACP version 1 (with the ACP TypeScript SDK 2.15.0) and reads on
 
 ## Featured agents
 
-What each section says comes from the agent's source (or, for GitHub Copilot, its documentation and changelog) at the version in Talpy Den's registry snapshot, as linked. *Last checked* names the version of the agent last tried with Talpy Den by hand (— for none yet). Agents change quickly: a newer version may differ.
+What each section says comes from the agent's source (or, for GitHub Copilot, its documentation and changelog) at the version in Talpy Den's registry snapshot, as linked. *Last checked* names the version of the agent last tried with Talpy Den by hand (— for none yet). Agents change quickly: a newer version may differ. The commands, sign-ins and links here were last compared with the makers' own pages on 2026-12-22: Gemini CLI 0.74.1, Codex's adapter 2.17.0, OpenCode 2.6.7, goose 1.64.0, GitHub Copilot's documentation (1.0.129), Qwen Code 0.31.0, Mistral Vibe 3.2.7, Kimi Code 2.10.2 and pi ACP 0.0.36.
 
 ### Gemini CLI
 
 - **Command:** `gemini --acp`. Registry: `gemini` 0.73.0, Apache-2.0, through npx (`@google/gemini-cli@0.73.0 --acp`).
 - **Chats:** loads chats; can't list or resume them; closes them. Takes pictures. Recent chats show only the chats Talpy Den started.
-- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (`GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. Google no longer accepts *Log in with Google* from Gemini CLI for personal accounts (Gemini Code Assist for individuals), so those need an API key or Vertex AI. The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
+- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (`GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. *Log in with Google* works only with a Gemini Code Assist Standard or Enterprise license: Google ended it for personal accounts on June 18, 2026, free ones and those with Google AI Pro or Ultra alike. Those need a Gemini API key, Vertex AI (`GOOGLE_API_KEY`, or `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`), or [Antigravity CLI](https://antigravity.google/docs/cli/acp/), which Google replaced it with (see [How an agent starts](#how-an-agent-starts)). The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
 - **Settings in Talpy Chat:** its modes, *Default*, *Auto Edit*, *YOLO*, and *Plan* where its plan mode is on. Gemini CLI offers its models only in the unstable `models` field, so Talpy Chat has no model list for it.
 - **Source:** [google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli) `v0.73.0`, `packages/cli/src/acp/`.
 
@@ -228,7 +229,7 @@ Last checked: —
 - **Command:** `codex-acp`, Codex's ACP adapter. Registry: `codex-acp` 2.15.0, Apache-2.0, through npx (`@agentclientprotocol/codex-acp@2.15.0`). The package brings Codex with it (`CODEX_PATH` points it at another).
 - **Chats:** loads, lists, resumes and closes chats. Takes pictures. Tells its sign-in state (*Signed in* in Settings → Agents).
 - **Sign-in:** *ChatGPT* (your browser; not offered when `NO_BROWSER` is set), *ChatGPT (device code)* (a page and a code to type there, shown as a link), and *API Key* (`CODEX_API_KEY`, else `OPENAI_API_KEY`, in Talpy Den's environment). Its *Custom model gateway* isn't offered to Talpy Den.
-- **Settings in Talpy Chat:** *Model* (category `model`), its reasoning effort (`thought_level`), *Mode* (an approval and sandbox preset), its collaboration mode (Default or Plan), and Fast switches where the model has them.
+- **Settings in Talpy Chat:** *Model* (category `model`), its reasoning effort (`thought_level`), *Mode* (an approval and sandbox preset), its collaboration mode (Default or Plan), and its speed where the model has more than one (*Speed*: Standard, Fast or Ultrafast; a Fast switch before 2.16.0).
 - **Good to know:** a chat stays on the model provider it was started with; resuming it on another provider fails.
 - **Source:** [agentclientprotocol/codex-acp](https://github.com/agentclientprotocol/codex-acp) `v2.15.0`, `src/`.
 
@@ -252,7 +253,7 @@ Last checked: —
 - **Sign-in:** its one way, *Configure Provider*, asks you to run `goose configure` in a terminal; goose's answer to Talpy Den's Sign In… changes nothing. Run `goose configure` yourself (on a host, in a terminal there).
 - **Settings in Talpy Chat:** its provider, mode, model and thinking effort.
 - **Good to know:** `goose` is a name other programs use too, so its first start is asked about. New chat also offers goose with each model of your local Ollama (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
-- **Source:** [block/goose](https://github.com/block/goose) `v1.63.0`, `crates/goose/src/acp/`.
+- **Source:** [aaif-goose/goose](https://github.com/aaif-goose/goose) `v1.63.0`, `crates/goose/src/acp/`.
 
 Last checked: —
 
@@ -260,7 +261,7 @@ Last checked: —
 
 - **Command:** `copilot --acp`. Registry: `github-copilot-cli` 1.0.125, proprietary, through npx (`@github/copilot@1.0.125 --acp`). GitHub says Copilot CLI's ACP support is in public preview.
 - **Chats:** loads and lists chats, and closes them; doesn't offer to resume them. Takes pictures (1.0.129's own answer).
-- **Sign-in:** Copilot CLI's own login: run `copilot login` in a terminal (on a host, in a terminal there). It can sign out over ACP: **Sign Out…** in Settings → Agents. It also reads a token from `COPILOT_GITHUB_TOKEN` (before `GH_TOKEN`), and runs without a GitHub login with your own model provider (`COPILOT_PROVIDER_*` or `COPILOT_PROVIDERS_CONFIG`).
+- **Sign-in:** Copilot CLI's own login: run `copilot login` in a terminal (on a host, in a terminal there). It can sign out over ACP: **Sign Out…** in Settings → Agents. It also reads a token from `COPILOT_GITHUB_TOKEN` (before `GH_TOKEN`, then `GITHUB_TOKEN`; each wins over `copilot login`), and runs without a GitHub login with your own model provider (`COPILOT_PROVIDER_*` or `COPILOT_PROVIDERS_CONFIG`).
 - **Settings in Talpy Chat:** its modes and its settings: model, reasoning effort, custom agent, allow-all and context size.
 - **Good to know:**
   - Options such as `--effort`, `--available-tools` and `--excluded-tools` apply to every chat of a Copilot process; add them with your own command (**Command…**, or `talpyDen.agentCommands`).
@@ -281,9 +282,9 @@ Last checked: —
 
 ### Qwen Code
 
-- **Command:** `qwen --acp --experimental-skills`. Registry: `qwen-code` 0.30.0, Apache-2.0, through npx (`@qwen-code/qwen-code@0.30.0 --acp --experimental-skills`).
-- **Chats:** loads, lists and resumes chats; doesn't close them. Takes pictures.
-- **Sign-in:** its one way, *Use OpenAI API key*, needs `OPENAI_API_KEY` in Talpy Den's environment.
+- **Command:** `qwen --acp`. Registry: `qwen-code` 0.30.0, Apache-2.0, through npx (`@qwen-code/qwen-code@0.30.0 --acp --experimental-skills`).
+- **Chats:** loads, lists and resumes chats; closes them from 0.31.0 on. Takes pictures.
+- **Sign-in:** *Connect a Provider* (0.31.0 and later), in a terminal: Qwen Code's own `/auth` menu, for a Qwen account with a subscription, QwenCloud, Alibaba ModelStudio or another provider's key. 0.30.0 offers only *Use OpenAI API key*, which needs `OPENAI_API_KEY` in Talpy Den's environment; for the others, run `qwen` in a terminal and type `/auth`.
 - **Settings in Talpy Chat:** mode, model, and reasoning effort where the model has it.
 - **Good to know:** Qwen Code lists the chats of the folder it runs in. Talpy Den runs agents in your home folder, so Recent chats show Qwen Code's own chats of your home folder, beside every chat Talpy Den started with it.
 - **Source:** [QwenLM/qwen-code](https://github.com/QwenLM/qwen-code) `v0.30.0`, `packages/cli/src/acp-integration/`.
@@ -293,16 +294,16 @@ Last checked: —
 ### Mistral Vibe
 
 - **Command:** `vibe-acp`. Registry: `mistral-vibe` 3.2.1, Apache-2.0, as a build to download (install it yourself; the registry has no musl build).
-- **Chats:** loads, lists and closes chats; can't resume them. Takes pictures.
+- **Chats:** loads, lists and closes chats; resumes them from 3.2.2 on. Takes pictures.
 - **Sign-in:** *Sign in through Mistral AI Studio* (your browser), where its provider allows it. To sign in another way or register an API key, run `vibe-acp --setup` in a terminal; on a host, Sign In…'s login shell is the place for it.
-- **Settings in Talpy Chat:** mode, model and reasoning effort.
+- **Settings in Talpy Chat:** mode, model and reasoning effort, and its agent where you have more than one.
 - **Source:** [mistralai/mistral-vibe](https://github.com/mistralai/mistral-vibe) `v3.2.1`, `vibe/acp/`.
 
 Last checked: —
 
 ### Kimi Code
 
-- **Command:** `kimi acp`. Registry: `kimi-code` 2.10.0, MIT, through npx (`@moonshot-ai/kimi-code@2.10.0 acp`).
+- **Command:** `kimi acp`. Registry: `kimi-code` 2.10.0, MIT, through npx (`@moonshot-ai/kimi-code@2.10.0 acp`), which needs Node.js 24.15 or later.
 - **Chats:** loads, lists, resumes and closes chats. Takes pictures.
 - **Sign-in:** *Login with Kimi account*, in a terminal: `kimi acp --login`.
 - **Settings in Talpy Chat:** model, reasoning effort and mode.
@@ -313,7 +314,7 @@ Last checked: —
 
 ### pi ACP
 
-- **Command:** `pi-acp`, an ACP adapter for the pi coding agent. Registry: `pi-acp` 0.0.36, MIT, through npx (`pi-acp@0.0.36`). It needs pi 0.99.0 or later on PATH (`npm install -g @earendil-works/pi-coding-agent`) and Node.js 22 or later.
+- **Command:** `pi-acp`, an ACP adapter for the pi coding agent. Registry: `pi-acp` 0.0.36, MIT, through npx (`pi-acp@0.0.36`). It needs pi 0.99.0 or later on PATH (`npm install -g @earendil-works/pi-coding-agent`) and Node.js 22.19 or later.
 - **Chats:** loads, lists and closes chats; can't resume them. Takes pictures. pi keeps its chats in `~/.pi/agent/sessions`.
 - **Sign-in:** *Launch pi in the terminal*: `pi-acp --terminal-login`, where you set up pi's keys or log in.
 - **Settings in Talpy Chat:** model and reasoning effort.
@@ -365,7 +366,7 @@ A project's own OpenCode config (its `opencode.json`, its `.opencode` folder and
 
 - OpenCode 2.5.1 reads `OPENCODE_CONFIG_PROJECT_DISABLE`, then `OPENCODE_DISABLE_PROJECT_CONFIG` when the first isn't set (`packages/cli/src/server-process.ts`). Talpy Den sets both, so neither can turn it back on from your own environment.
 - With it off, OpenCode looks for no project folder (`packages/core/src/config/discovery.ts`): no project `opencode.json`, `.opencode`, `.agents` or `.claude` folder is read. Its plugins come only from the config folders it found (`packages/core/src/config/plugin/source.ts`), so a project's plugins aren't loaded either.
-- A project's instructions, such as its `AGENTS.md`, aren't config: OpenCode still reads them.
+- A project's instructions are left out with it: OpenCode reads your own `~/.config/opencode/AGENTS.md`, not the `AGENTS.md` or `CLAUDE.md` of the chat's folder. It may still read one in a subfolder, when it opens a file there.
 
 ### Which OpenCode
 

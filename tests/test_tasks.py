@@ -3719,6 +3719,9 @@ class MemoryTests(Fixture):
                          ("~/.claude/CLAUDE.md", "AGENTS.md", str(self.home / "codex/AGENTS.md")))
         self.assertTrue(found["codex-acp"]["updatedAt"] and found["codex-acp"]["file"])
         self.assertEqual(found["qwen-code"]["path"], str(self.home / ".qwen/QWEN.md"))
+        moved = files({"GEMINI_CLI_HOME": "/elsewhere"})
+        self.assertEqual((found["gemini"]["path"], moved["gemini"]["path"], found["pi-acp"]["path"]),
+                         (str(self.home / ".gemini/GEMINI.md"), "/elsewhere/.gemini/GEMINI.md", str(self.home / ".pi/agent/AGENTS.md")))
         (self.home / ".claude/CLAUDE.md").unlink()
         self.assertEqual(td.memory_file(td.discover_profiles(self.home), str(w / "CLAUDE.md")), w / "CLAUDE.md")
         self.assertIsNone(td.memory_file(td.discover_profiles(self.home), str(self.home / "shared/CLAUDE.md")))

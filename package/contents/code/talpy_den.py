@@ -8945,9 +8945,9 @@ def account_instructions(group, ctx):
 # its maker's docs name it: agent (its id in the ACP registry) -> the variable
 # that moves its folder, that folder, and the names it looks for there, the
 # first it finds; a new one gets the last. (OpenCode runs the model servers'
-# chats too. An agent whose docs name none isn't here: pi)
+# chats too. An agent whose docs name none isn't here)
 AGENT_INSTRUCTIONS = {
-    "gemini": (None, ".gemini", ("GEMINI.md",)),
+    "gemini": ("GEMINI_CLI_HOME", "", (".gemini/GEMINI.md",)),
     "codex-acp": ("CODEX_HOME", ".codex", ("AGENTS.override.md", "AGENTS.md")),
     "opencode": ("XDG_CONFIG_HOME", ".config", ("opencode/AGENTS.md",)),
     "goose": ("XDG_CONFIG_HOME", ".config", ("goose/AGENTS.md", "goose/.goosehints")),
@@ -8955,6 +8955,7 @@ AGENT_INSTRUCTIONS = {
     "qwen-code": ("QWEN_HOME", ".qwen", ("QWEN.md",)),
     "mistral-vibe": ("VIBE_HOME", ".vibe", ("AGENTS.md",)),
     "kimi-code": ("KIMI_CODE_HOME", ".kimi-code", ("AGENTS.md",)),
+    "pi-acp": ("PI_CODING_AGENT_DIR", ".pi/agent", ("AGENTS.override.md", "AGENTS.md")),
 }
 
 
@@ -8980,7 +8981,7 @@ def agent_files(groups, ctx, env=None):
 
     out = []
     for agent, (var, folder, names) in AGENT_INSTRUCTIONS.items():
-        moved = env.get(var) if var else None
+        moved = env.get(var)
         base = Path(moved) if moved and os.path.isabs(moved) else ctx.home / folder
         out.append(one(agent, [base / n for n in names]))
         # (with none of its own, OpenCode reads Claude's)

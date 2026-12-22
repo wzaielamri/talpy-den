@@ -76,7 +76,7 @@ export const OWN_COMMANDS: Readonly<Record<string, { bin: string; args: string[]
   gemini: { bin: "gemini", args: ["--acp"] },
   "codex-acp": { bin: "codex-acp", args: [] },
   "github-copilot-cli": { bin: "copilot", args: ["--acp"] },
-  "qwen-code": { bin: "qwen", args: ["--acp", "--experimental-skills"] },
+  "qwen-code": { bin: "qwen", args: ["--acp"] },
   "kimi-code": { bin: "kimi", args: ["acp"] },
   "pi-acp": { bin: "pi-acp", args: [] },
   cursor: { bin: "cursor-agent", args: ["acp"] },
