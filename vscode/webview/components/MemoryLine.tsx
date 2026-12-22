@@ -31,7 +31,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
   const askKey = `memory|${host ?? ""}|${group.id}|${m.key}`; // (Delete?'s line)
   return (
     <>
-    <li class={"recent-item" + (elsewhere ? " unavailable" : "")} {...wake}>
+    <li class={"recent-item" + (accountTag ? " tagged" : "") + (elsewhere ? " unavailable" : "")} {...wake}>
       <Icon name={memoryIcon(m.type)} class="line-icon" />
       <button
         type="button"

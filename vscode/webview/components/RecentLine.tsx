@@ -63,7 +63,7 @@ export function reopenOf(view: ViewState, group: Group): Reopen {
 // its ⋯ (on hover), a right-click on it or Shift+F10 open its menu (ChatMenu.tsx: reopen it, star it, share it or
 // continue it on another account, delete it…); at a limit, Keep going stays on the line.
 // In a project (project: its folder) the folder says only the part below the
-// project's, and accountTag the account it's on when the project is on several. where: a dashboard line, or a card's.
+// project's, and accountTag whose it is when the project has several accounts or agents. where: a dashboard line, or a card's.
 // In the app a dashboard line drags its chat into the chat area (area/drag.ts)
 export function RecentLine({ chat: c, group, how, project, accountTag, where = "row" }:
     { chat: RecentChat; group: Group; how: Reopen; project?: string; accountTag?: string; where?: "row" | "card" }) {
@@ -118,6 +118,8 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           <Icon name={I.share} />
         </span>
       ) : null}
+      {/* (whose it is, first of its tags) */}
+      {accountTag ? <Tag text={accountTag} /> : null}
       {goingOn ? (
         <Tag
           icon={I.goOnAt}
@@ -159,7 +161,6 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
           onClick={() => post({ type: "openPane", chat, tab: "review" })}
         />
       ) : null}
-      {accountTag ? <Tag text={accountTag} /> : null}
       {folder ? <Elided text={folder} class="recent-folder small muted" title={c.cwd} /> : <span class="recent-folder" title={c.cwd} />}
       {/* starred: its ★ right before the time (every line keeps its room, so the times line up); hidden while its buttons show */}
       {c.starred ? (

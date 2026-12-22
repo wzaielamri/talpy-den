@@ -78,6 +78,8 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
           <Icon name={I.share} />
         </span>
       ) : null}
+      {/* (whose it is, first of its tags) */}
+      {accountTag ? <Tag text={accountTag} /> : null}
       {p.edited && p.chatId && !host ? (
         <Tag
           icon={I.send}
@@ -87,7 +89,6 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
           onClick={() => post({ type: "sendPlanFeedback", ...ref(p.key) })}
         />
       ) : null}
-      {accountTag ? <Tag text={accountTag} /> : null}
       {folder ? <Elided text={folder} class="recent-folder small muted" title={p.cwd} />
         : !p.cwd && !chatGoneCard ? (
           <span class="recent-folder small muted" title={"Its chat is gone\nThe chat that made it went before Talpy Den saw it, so its project isn't known. The Projects tab lists it under Plans whose chat is gone."}>

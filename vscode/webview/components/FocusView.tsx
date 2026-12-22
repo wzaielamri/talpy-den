@@ -11,6 +11,7 @@ import { ChatDot, chatStripe } from "./ChatMenu";
 import { useView } from "./context";
 import { tagOf } from "./MachineBody";
 import { dotClass, SessionRow } from "./SessionRow";
+import { Tag } from "./Tag";
 import { UsageRow } from "./UsagePart";
 import type { FocusItem } from "../../../core/src/shared/model";
 
@@ -58,8 +59,8 @@ export function FocusView({ groups, agents, filter }: { groups: Group[]; agents:
 
 // One chat: its pet's color, a dot, its name (then its colour's dot, given in its menu: its stripe on the line's very
 // left edge too, and the line tinted in it), what it does now (or that it finished), how long; a click opens it (as a click on its name does)
-// (also an opened project's open chats: ProjectsView, as Plasma's FocusLine)
-export function FocusLine({ item, finished = false }: { item: FocusItem; finished?: boolean }) {
+// (also an opened project's open chats: ProjectsView, as Plasma's FocusLine; tag: whose it is, where the project has several)
+export function FocusLine({ item, finished = false, tag }: { item: FocusItem; finished?: boolean; tag?: { text: string; title: string } }) {
   const view = useView();
   const s = item.session,
     host = item.group.host;
@@ -78,6 +79,7 @@ export function FocusLine({ item, finished = false }: { item: FocusItem; finishe
       <span class="focus-who">
         <span class="focus-name">{(host ? hostLabel(host) + ": " : "") + s.name}</span>
         <ChatDot color={given} />
+        {tag ? <Tag text={tag.text} title={tag.title} /> : null}
       </span>
       <span class="focus-what">{what}</span>
       {/* (with no step known, the state's text says how long itself) */}

@@ -2400,7 +2400,8 @@ button.wf-phase-line:hover {
 
 /* This computer's head (App.tsx: while SSH hosts or containers show); first in the list (lead), nothing above it to be
    set off from but the plan usage */
-.this-computer.lead {
+.this-computer.lead,
+.project-host.lead {
   margin-top: 0;
   padding-top: 10px;
   border-top: none;
@@ -7334,7 +7335,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 /* A project's line: its name, a dot for each of its open chats at the top
-   right, and under the name its folder and when Claude last worked there,
+   right, and under the name its folder and when an agent last worked there,
    as high as a row's buttons, which cover its end on hover (as in Plasma) */
 .project-head {
   position: relative;

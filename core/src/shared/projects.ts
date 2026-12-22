@@ -4,8 +4,8 @@
 // the tab's filter keeps of a project.
 
 import { isAcp, type AgentId } from "../agents";
-import { type ChatFilter, filterOn, lineShown, type MachineRow, otherShown, sessionShown } from "./machine";
-import { chatIdKey } from "./model";
+import { agentChoices, type ChatFilter, type Choice, filterOn, lineShown, type MachineRow, otherShown, sessionShown } from "./machine";
+import { chatIdKey, groupOfProfile } from "./model";
 import type { Group, ProjectRow, RecentChat, Status } from "./types";
 
 // A chat of a project's, with the name of the account or agent it's with
@@ -71,6 +71,27 @@ export function starredNow<C extends RecentChat>(chats: readonly C[], status: Pi
     const starred = stars.has(chatIdKey(c.profileDir, c.sessionId));
     return isAcp(c.profileDir as AgentId) && starred !== !!c.starred ? { ...c, starred } : c;
   });
+}
+
+/** The account or agent a project's line is of, among its machine's groups: Claude's by its folder (else the first there),
+ * another agent's by its id. One its machine's status doesn't list (none yet, or its last check failed): by its name
+ * alone, so its chats show and open all the same */
+export function groupOfLine(groups: Group[], x: { profileDir: string; account: string }, host = ""): Group | undefined {
+  if (!isAcp(x.profileDir as AgentId)) return groupOfProfile({ groups }, x.profileDir) ?? groups.find((g) => !isAcp(g.agent));
+  return groups.find((g) => g.agent === x.profileDir) ?? {
+    id: x.profileDir, agent: x.profileDir as AgentId, agentName: x.account, name: x.account, title: x.account, plan: null, profiles: [], profileKeys: [],
+    sessions: [], limits: null, chatProfile: "", shareProfile: null, projects: [], sharedHere: [], recent: [], ...(host ? { host } : {}),
+  };
+}
+
+/** The accounts and agents there are on every machine, for the lines' tags: the groups', and the agents only a project's
+ * chats name */
+export function projectAgents(groups: Group[], projects: readonly ProjectRow[]): Choice[] {
+  const unseen = new Map<string, Group>();
+  for (const p of projects)
+    if (p.accounts.length) for (const c of p.chats)
+      if (isAcp(c.profileDir as AgentId) && !unseen.has(c.profileDir)) unseen.set(c.profileDir, groupOfLine(groups, c)!);
+  return agentChoices([...groups, ...unseen.values()]);
 }
 
 /** What the tab's filter keeps of a project of host's (none: this computer's) and of its open chats: null when nothing.

@@ -1113,7 +1113,8 @@ export type WeekSpan = "day" | "week" | "month" | "all";
 // The Projects tab (week.py --projects): each project (a git repository, else
 // a folder), newest first, with all its chats, plans and memories, each with
 // the account it's on (this computer's; an SSH host's: week.py --projects --on
-// HOST, read there, HostProjects)
+// HOST, read there, HostProjects), and the other coding agents' chats in it
+// (projects.ts withAgentChats: only chats are theirs, with the agent's name as account)
 export interface ProjectsData {
   ok: true;
   generatedAt: number;
@@ -1128,7 +1129,7 @@ export interface ProjectRow {
   short: string;
   gone?: boolean; // its folder isn't there any more
   lastAt: number;
-  accounts: string[]; // the names of the accounts it has something on
+  accounts: string[]; // the names of the accounts and agents it has something of
   chatCount: number;
   chats: (RecentChat & { account: string })[]; // newest first, all of them
   plans: (PlanItem & { account: string })[];

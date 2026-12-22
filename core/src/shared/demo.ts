@@ -700,11 +700,14 @@ export function demoProjects(now: number): ProjectsData {
   const chat = (id: string, name: string, cwd: string, ago: number) =>
     ({ key: `.claude/${id}/project`, sessionId: id, name, cwd, cwdShort: cwd.replace(home, "~"), lastActive: now - ago, profile: "personal",
        profileDir: ".claude", account: "personal", shared: false, starred: false });
+  // (another coding agent's)
+  const copilot = (id: string, name: string, cwd: string, ago: number) =>
+    ({ ...chat(id, name, cwd, ago), key: `acp:github-copilot-cli/${id}`, profile: "GitHub Copilot", profileDir: "acp:github-copilot-cli", account: "GitHub Copilot" });
   const local = personal(now, 0);
   const plans = (local.plans ?? []).map((p) => ({ ...p, account: "personal" }));
   const memories = (local.memories ?? []).map((m) => ({ ...m, account: "personal" }));
   const project = (name: string, path: string, ago: number, chats: ReturnType<typeof chat>[], recap: string | null) => ({
-    name, path, short: path.replace(home, "~"), gone: false, lastAt: now - ago, accounts: ["personal"], chatCount: chats.length, chats,
+    name, path, short: path.replace(home, "~"), gone: false, lastAt: now - ago, accounts: [...new Set(["personal", ...chats.map((c) => c.account)])], chatCount: chats.length, chats,
     plans: plans.filter((p) => p.cwd === path), memories: memories.filter((m) => m.folder === path), recap: recap ? { text: recap, at: now - ago } : null,
   });
   return {
@@ -712,6 +715,7 @@ export function demoProjects(now: number): ProjectsData {
     projects: [
       project("webapp", `${home}/projects/webapp`, 0.2 * h, [
         chat("demo-1", "Fix the date parser", `${home}/projects/webapp`, 0.2 * h),
+        copilot("demo-gc1", "Label the login form's fields", `${home}/projects/webapp`, 3 * h),
         chat("demo-r1", "Explain the build pipeline", `${home}/projects/webapp/build`, 5 * h),
         chat("demo-6", "Nightly dependency check", `${home}/projects/webapp`, 30 * h),
       ], "Fixed the date parser for ISO weeks; the tests pass. Next: the release notes."),
@@ -719,6 +723,8 @@ export function demoProjects(now: number): ProjectsData {
         chat("demo-2", "Release notes for 2.0", `${home}/projects/api-server`, 0.5 * h),
         chat("demo-r2", "Rename the config module", `${home}/projects/api-server/config`, 26 * h),
       ], null),
+      { ...project("docs-site", `${home}/projects/docs-site`, 28 * h, [copilot("demo-gc2", "Check the links in the guide", `${home}/projects/docs-site`, 28 * h)], null),
+        accounts: ["GitHub Copilot"] },
       project("notes", `${home}/notes`, 50 * h, [chat("demo-9", "Sort the meeting notes", `${home}/notes`, 50 * h)], null),
       { ...project("", "", 72 * h, [], null), name: "", short: "", plans: plans.filter((p) => !p.cwd) },
     ],

@@ -28,8 +28,8 @@ pet who acts it all out.
 - **Recap and Permissions**: your day, week or everything with Claude, and
   every permission you gave, to revoke.
 - **Recent chats, ★ starred chats and plans** of each machine, a page at a
-  time; **every chat, plan and memory by project** on the Projects tab; and
-  Find a Chat. Star, hide or delete them.
+  time; **every agent's chats, with Claude's plans and memories, by project**
+  on the Projects tab; and Find a Chat. Star, hide or delete them.
 - **On your desk**: [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display),
   a small touch screen beside your keyboard, shows which chats work, which
   need you and your plan usage, fed by your Linux PC over USB.

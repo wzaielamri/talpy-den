@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NO_FILTER, type ChatFilter, type MachineRow } from "../src/shared/machine";
 import { openChatsByProject, projectLists } from "../src/shared/model";
-import { foldersOf, projectKept, starredNow, withAgentChats, type ProjectChat, type ProjectFolder } from "../src/shared/projects";
+import { foldersOf, groupOfLine, projectAgents, projectKept, starredNow, withAgentChats, type ProjectChat, type ProjectFolder } from "../src/shared/projects";
 import type { Group, Memory, PlanItem, ProjectRow, Session, Status } from "../src/shared/types";
 
 const NOW = 1_800_000_000_000, HOUR = 3_600_000;
@@ -104,4 +104,17 @@ test("an open chat is in the project the read has it in, wherever its folder is;
   assert.deepEqual([...openChatsByProject([p, { path: "/wt" }], sessions)].map(([path, open]) => [path, open.map((x) => x.key)]), [["/r/app", ["both", "new"]], ["/wt", ["else"]]]);
   // (the Claude chat of a running claude-acp chat's id is still listed)
   assert.deepEqual(projectLists(p, new Set(["acp:claude-acp|both"]), {}, 5).chats.map((c) => c.profileDir), [".claude", GEMINI]);
+});
+
+test("whose a line is: Claude's account by its folder, an agent by its id, also one its machine's status doesn't list", () => {
+  const groups = [{ id: "g", agent: GEMINI, name: "Gemini CLI", profileKeys: [], sessions: [] }, { id: "w", name: "work", profileKeys: [".claude"], sessions: [] },
+    { id: "o", name: "other", profileKeys: [".claude-other"], sessions: [] }] as unknown as Group[];
+  assert.equal(groupOfLine(groups, agents("g1", "/r", 1))?.id, "g");
+  assert.equal(groupOfLine(groups, chat("c1", "/r", 1, { profileDir: ".claude-other" }))?.id, "o");
+  assert.equal(groupOfLine(groups, chat("c1", "/r", 1, { profileDir: ".claude-gone" }))?.id, "w", "a folder that's gone: Claude's first, never another agent's");
+  const unseen = groupOfLine([], agents("p1", "/r", 1, COPILOT, "GitHub Copilot"), "lab");
+  assert.deepEqual([unseen?.agent, unseen?.name, unseen?.host], [COPILOT, "GitHub Copilot", "lab"]);
+  assert.equal(groupOfLine([], chat("c1", "/r", 1)), undefined);
+  const labels = projectAgents(groups.slice(0, 2), [project("/r", [agents("p1", "/r", 1, COPILOT, "GitHub Copilot"), agents("g1", "/r", 1)])]).map((a) => a.label);
+  assert.deepEqual(labels, ["Gemini CLI", "Claude", "GitHub Copilot"]);
 });
