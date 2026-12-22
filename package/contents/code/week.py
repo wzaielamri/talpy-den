@@ -15,7 +15,7 @@ first chat it read), also once Claude Code deletes a chat's transcript
 (after its cleanupPeriodDays, 30 by default), unless the history is turned
 off: then it keeps only what the transcripts still have.
 
-    python3 -I week.py [--span day|week|all] [--back N] [--account ID] [--host HOST]... [--config-dir DIR]... [--currency C] [--pretty]
+    python3 -I week.py [--span day|week|all] [--back N] [--agents] [--account ID]... [--host HOST]... [--config-dir DIR]... [--currency C] [--pretty]
 
     --span S      day: one day (back N days); week: 7 days (back N weeks, the
                   default); month: 30 days (back N times 30), a row per 7 days;
@@ -25,10 +25,16 @@ off: then it keeps only what the transcripts still have.
                   whether the history is kept (and since when), keep it or
                   not, or delete it (the cache starts again from the
                   transcripts Claude still has)
-    --account ID  one account's chats (an id of talpy_den.py's groups)
+    --agents      the other coding agents' turns too (also in --monday-recap): the app
+                  and VS Code write each as it ends (agent-turns.jsonl), of this
+                  computer's chats and of every --host's; what only Claude tells
+                  (amounts, tokens, plan, commits) is null where only they worked
+    --account ID  one account's chats (an id of talpy_den.py's groups, or another
+                  agent's: acp:gemini); given more than once, any of them
     --host HOST   an SSH host's chats too (also in --monday-recap): remote.py runs this file there
     --machine M   the Recap of one machine: "here" (this computer) or a --host given; the
-                  others still count in each account's amount (its shares of the week)
+                  others still count in each account's amount (its shares of the week);
+                  given more than once, any of them
     --not-here    (no --machine) the Recap of the --host given, not this computer, whose
                   chats still count in each account's amount (Hide This Computer)
                   (python3 with talpy_den.py loaded first) with
@@ -61,8 +67,9 @@ leaves out the time it waited for you), the tool calls you had to allow or
 answer (permissionDecision), and each reply's token usage. For What got
 done, also the commits its git commit commands made (commits_made), Claude's
 recaps of it (away_summary records) and its last edit with the tests after
-it, as the Review tab reads them (talpy_den.py fold_tests). A chat forked
-from another starts with a copy of its entries: those count once.
+it, as the Review tab reads them (talpy_den.py fold_tests). Of another
+agent's turn (--agents) it knows when it began and ended, and when it waited
+for you: no other agent's chats are read. A chat forked from another starts with a copy of its entries: those count once.
 """
 
 import bisect
@@ -93,6 +100,8 @@ CACHE_FILE = "week-3.json"  # (a new layout gets a new name: an older copy of th
 OLD_CACHE_FILES = ("week-1.json", "week-2.json")
 HISTORY_FILE = td.HISTORY_SETTING_FILE  # {"keep": false} once you turn the history off
 CACHE_LOCK = "week.lock"
+TURNS_FILE = "agent-turns.jsonl"  # the other agents' turns, in the state folder (core/src/agents/acp/turnLog.ts writes it)
+TURNS_KEPT_DAYS = 30  # with the history off, the turns older than this go (Claude Code's own cleanupPeriodDays)
 LOCK_WAIT_S = 30  # another run reading the transcripts: wait for it this long, then use the cache as it is
 SPANS = ("day", "week", "month", "all")
 SPAN_DAYS = {"day": 1, "week": 7, "month": 30}  # (a span's days: a step back, the period before and the trend's)
@@ -1351,7 +1360,8 @@ def history_status(cache_root):
         size = 0
     return {"ok": True, "keep": keep_history(cache_root),
             "since": date.fromtimestamp(first / 1000).isoformat() if first else None,
-            "deletedChats": len(gone), "planWindows": past_windows(cache_root), "sizeKB": size // 1024}
+            "deletedChats": len(gone), "planWindows": past_windows(cache_root), "sizeKB": size // 1024,
+            **turns_status(turns_file(cache_root))}
 
 
 def set_history(cache_root, keep):
@@ -1364,6 +1374,8 @@ def set_history(cache_root, keep):
         if keep:
             return True, "The Recap keeps its history"
         windows = forget_past_windows(cache_root)
+        others = turns_status(turns_file(cache_root))["agentTurns"]
+        forgotten = forget_old_turns(turns_file(cache_root), int(time.time() * 1000))
         cache = load_cache(cache_root)
         files = cache["files"]
         gone = [k for k, rec in files.items() if isinstance(rec, dict) and rec.get("gone")]
@@ -1382,8 +1394,10 @@ def set_history(cache_root, keep):
         if drop:
             td.write_json_atomic(cache_path(cache_root), cache)
         forgot = (["%d deleted %s" % (chats, "chat" if chats == 1 else "chats")] if chats else []) + (
-            ["your plan's windows that ended"] if windows else [])
+            ["your plan's windows that ended"] if windows else []) + (
+            ["%d of the other agents' turns" % forgotten] if forgotten else [])
         return True, "The Recap keeps only what Claude still has" + (
+            ", and the other agents' last %d days" % TURNS_KEPT_DAYS if others else "") + (
             " (it forgot %s)" % " and ".join(forgot) if forgot else "")
 
 
@@ -1399,9 +1413,182 @@ def forget_history(cache_root):
             except OSError:
                 pass
         windows = forget_past_windows(cache_root)
+        others = turns_status(turns_file(cache_root))["agentTurns"]
+        try:
+            turns_file(cache_root).unlink()
+        except OSError:
+            pass
+        if others:
+            windows_too = ", your plan's windows that ended" if windows else ""
+            told = "The saved history%s and the other agents' turns are deleted" % windows_too
+        else:
+            told = "The saved history and your plan's windows that ended are deleted" if windows else "The saved history is deleted"
         td.write_json_atomic(td.history_file(cache_root), {"keep": keep_history(cache_root), "since": int(time.time() * 1000)})
-        return True, ("The saved history and your plan's windows that ended are deleted" if windows else
-                      "The saved history is deleted") + ": the Recap starts again from the chats Claude still has"
+        return True, told + ": the Recap starts again from the chats Claude still has"
+
+
+# ---------------------------------------------------------------- the other agents' turns
+#
+# No other agent's chats are read: the app and VS Code write a line as each of
+# their turns ends (turnLog.ts), here, for the chats on the SSH hosts and in
+# containers too, by this computer's clock.
+
+AGENT_ID = re.compile(r"acp:[A-Za-z0-9._-]{1,80}")
+
+
+def turns_file(cache_root):
+    return td.state_dir(cache_root) / TURNS_FILE
+
+
+TURN_END = re.compile(rb',"end":(\d{13})[,}]')  # (no text in a line has it: its quotes are escaped)
+
+
+def turn_data(path):
+    """The file's bytes (none: there's none, or it can't be read)."""
+    try:
+        with open(str(path), "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
+def turn_lines(data):
+    return [text for text in data.decode("utf-8", "replace").split("\n") if text]
+
+
+NUMBERS = (int, float)  # (never a bool)
+
+
+def spans_of(value):
+    return [[int(w[0]), int(w[1])] for w in value[:GAPS_KEPT]
+            if type(w) is list and len(w) == 2 and type(w[0]) in NUMBERS and type(w[1]) in NUMBERS and w[0] < w[1]] \
+        if value and type(value) is list else []
+
+
+def turn_of(t):
+    """A parsed line as a turn, its waits and pauses as a turn's gaps, or None
+    when it isn't one (or a later version's)."""
+    if not isinstance(t, dict) or t.get("v") != 1:
+        return None
+    start, end, machine, agent, chat, folder = (t.get(k) for k in ("start", "end", "machine", "agent", "chat", "cwd"))
+    if type(start) not in NUMBERS or type(end) not in NUMBERS or not 0 < start <= end:
+        return None
+    if type(machine) is not str or type(chat) is not str or type(folder) is not str or not chat or type(agent) is not str \
+            or not AGENT_ID.fullmatch(agent):
+        return None
+    start, end = int(start), int(end)
+    gaps = [[max(a, start), min(b, end), kind] for kind, key in (("y", "waits"), ("p", "pauses")) for a, b in spans_of(t.get(key))
+            if b > start and a < end]
+    gaps.sort()
+    name, title = t.get("name"), t.get("title")
+    return {"machine": machine, "agent": agent, "chat": chat, "folder": folder, "start": start, "end": end, "gaps": gaps,
+            "agentName": name if name and type(name) is str else agent[4:], "title": title if type(title) is str else "",
+            "asked": t.get("asked") is not False}
+
+
+def parsed_turns(lines):
+    """The turns of some lines. A line that isn't one is skipped; one whose
+    beginning is another's, cut short (its writer crashed), counts for its
+    whole end."""
+    try:  # (at once: a tenth of the time)
+        return [turn for turn in map(turn_of, json.loads("[" + ",".join(lines) + "]")) if turn]
+    except ValueError:
+        out = []
+    for text in lines:
+        for part in (text, text[max(0, text.rfind('{"v":')):]):
+            try:
+                turn = turn_of(json.loads(part))
+            except ValueError:
+                continue
+            if turn:
+                out.append(turn)
+            break
+    return out
+
+
+def agent_turns(path, since, until):
+    """(the turns of [since, until), when the file's first one began (ms) or None)."""
+    data = turn_data(path)
+    first, at = None, 0
+    while first is None and at < len(data):  # (its first line, unless that one is broken)
+        end = data.find(b"\n", at) + 1 or len(data)
+        first = next((turn["start"] for turn in parsed_turns(turn_lines(data[at:end]))), None)
+        at = end
+    if since > 0:  # (from the first line that ended late enough: the lines before it aren't parsed)
+        found = next((m for m in TURN_END.finditer(data) if int(m.group(1)) >= since), None)
+        data = data[data.rfind(b"\n", 0, found.start()) + 1:] if found else b""
+    return [t for t in parsed_turns(turn_lines(data)) if t["end"] >= since and t["start"] < until], first
+
+
+def add_agents(sources, turns, home):
+    """The other agents' turns as chats of their machines' sources, in
+    chats_between's shape ("agent": whose; its one account is the agent's id,
+    and nothing of tokens, limits or recaps), and each source's agents'
+    names. A machine that isn't a source isn't shown: not counted. A folder
+    on a host is the project that host's own chats have it in, if one does."""
+    by_host = {src.get("host") or "": src for src in sources}
+    roots, projects_there = {}, {}
+    for t in turns:
+        host = t["machine"]
+        src = by_host.get(host)
+        if src is None:
+            continue
+        if "agents" not in src:
+            src["agents"] = {}
+            projects_there[host] = {c.get("folder"): c.get("project") for c in (src.get("chats") or {}).values() if c.get("project")}
+            projects_there[host].update({p: p for p in projects_there[host].values()})
+            src["chats"] = dict(src.get("chats") or {})
+        src["agents"][t["agent"]] = t["agentName"]
+        c = src["chats"].setdefault(t["agent"] + "|" + t["chat"], {
+            "id": t["chat"], "agent": t["agent"], "profiles": [t["agent"]], "accounts": [t["agent"]], "folder": "", "project": "", "name": "",
+            "turns": [], "prompts": [], "limits": [], "limitResets": {}, "hours": {}, "startTokens": None, "recaps": [],
+            "nextPrompt": None, "review": None})
+        c["name"] = t["title"] or c["name"]
+        if t["folder"] and t["folder"] != c["folder"]:
+            c["folder"] = t["folder"]
+            c["project"] = projects_there[host].get(t["folder"], t["folder"]) if host else project_of(t["folder"], home, roots)
+        c["turns"].append([t["start"], t["end"], max(0, t["end"] - t["start"] - covered(t["gaps"])), t["gaps"]])
+        if t["asked"]:
+            c["prompts"].append(t["start"])
+
+
+def turn_end(line):
+    """When a line's turn ended (ms), without parsing it, or None."""
+    m = TURN_END.search(line)
+    return int(m.group(1)) if m else None
+
+
+def turns_status(path):
+    """How many turns the file has, and how many go with the history off."""
+    ends = [int(end) for end in TURN_END.findall(turn_data(path))]
+    cutoff = int(time.time() * 1000) - TURNS_KEPT_DAYS * DAY_MS
+    return {"agentTurns": len(ends), "oldAgentTurns": sum(1 for end in ends if end < cutoff)}
+
+
+def forget_old_turns(path, now_ms):
+    """With the history off: the turns older than TURNS_KEPT_DAYS go. How many
+    went. (Looked at in each run, written once a day at most: only when the
+    first line is a day past its time.) A line written as this renames the
+    file could be lost: what was added since it was read is copied first."""
+    try:
+        with open(str(path), "rb") as f:
+            end = turn_end(f.readline(1 << 20))
+            if end is not None and end >= now_ms - (TURNS_KEPT_DAYS + 1) * DAY_MS:
+                return 0
+            f.seek(0)
+            data = f.read()
+            lines = data.split(b"\n")
+            cutoff = now_ms - TURNS_KEPT_DAYS * DAY_MS
+            ends = [turn_end(text) for text in lines]
+            # (what has no time to go by, the last line's end too: a turn being written stays)
+            kept = [text for i, (text, end) in enumerate(zip(lines, ends)) if (end >= cutoff if end is not None else i == len(lines) - 1)]
+            gone = sum(1 for end in ends if end is not None and end < cutoff)
+            if len(kept) == len(lines):
+                return 0
+            td.write_atomic(path, b"\n".join(kept) + f.read(), 0o600)
+            return gone
+    except OSError:
+        return 0
 
 
 # ---------------------------------------------------------------- one machine's chats of some days
@@ -1653,7 +1840,7 @@ def day_lanes(chats, lo, hi, home):
                       "profileDir": c["profiles"][0] if c.get("profiles") else "",
                       "project": project_name(c["folder"], home) if c.get("folder") else "",
                       "parts": parts, "workedMs": sum(b - a for a, b, k in parts if k == "w"),
-                      "waitedMs": sum(b - a for a, b, k in parts if k == "y")})
+                      "waitedMs": sum(b - a for a, b, k in parts if k == "y"), **({"agent": c["agent"]} if c.get("agent") else {})})
     lanes.sort(key=lambda l: l["parts"][0][0])
     if len(lanes) > LANES_MAX:   # (the busiest, in the order they began)
         keep = {id(l) for l in sorted(lanes, key=lambda l: -(l["workedMs"] + l["waitedMs"]))[:LANES_MAX]}
@@ -1663,6 +1850,8 @@ def day_lanes(chats, lo, hi, home):
 
 def minus(span, holes):
     """span [start, end] without the holes: the stretches left."""
+    if not holes:
+        return [[span[0], span[1]]] if span[0] < span[1] else []
     out, at = [], span[0]
     for s, e in merged([h[:2] for h in holes]):
         if e <= at or s >= span[1]:
@@ -1708,6 +1897,22 @@ def your_time(prompts, handovers):
     return merged(spans)
 
 
+def by_row(stretches, rows):
+    """The stretches [start, end, ...] that touch each of rows (span_days'
+    days or 7 days, oldest or newest first, none missing between), in their
+    order: a year's rows don't each go through a year's turns."""
+    out = [[] for _ in rows]
+    order = sorted(range(len(rows)), key=lambda i: rows[i][1])
+    starts = [rows[i][1] for i in order]
+    for s in stretches:
+        for at in range(max(0, bisect.bisect_right(starts, s[0]) - 1), len(order)):
+            if starts[at] >= s[1]:
+                break
+            if s[0] < rows[order[at]][2]:
+                out[order[at]].append(s)
+    return out
+
+
 def overlap(intervals, start, end):
     return sum(max(0, min(e, end) - max(s, start)) for s, e, *_ in intervals)
 
@@ -1732,8 +1937,11 @@ def day_of(starts, ms):
 
 
 def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week", first_ms=None, readings=None,
-          machine=None, not_here=False):
-    """The Recap tab: sources = [{"host", "chats" (chats_between), "accounts"}];
+          machine=None, not_here=False, others_from=None):
+    """The Recap tab: sources = [{"host", "chats" (chats_between), "accounts",
+    "agents" ({id: name}, the other agents' with chats there: add_agents)}];
+    account: one account's chats alone ("": all), or several ids (any of
+    them); others_from: when the other agents' turns began to be kept (ms);
     machine: one machine's chats alone ("" this computer's, else an SSH host's
     or container's; None: every source's), the others' amounts still counted
     in each account's, so a share of an account's week stays that account's;
@@ -1767,6 +1975,8 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
     def kept(lo):
         return kept_from is not None and lo >= kept_from
 
+    asked = frozenset([account] if isinstance(account, str) else account) - {""}
+    machines = None if machine is None else frozenset([machine] if isinstance(machine, str) else machine)
     chats, accounts, elsewhere = [], {}, []
     for src in sources:
         host = src.get("host") or ""
@@ -1776,20 +1986,42 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
             for a in src.get("accounts") or []:
                 accounts.setdefault(a["id"], dict(a, hosts=[]))["hosts"].append(host)
         for cid, c in (src.get("chats") or {}).items():
-            if account and account not in c.get("accounts", []):
+            if asked and not asked.intersection(c.get("accounts", [])):
                 continue
-            (chats if (machine is None and not left_out) or host == machine else elsewhere).append(
-                dict(c, id=cid, host=host, key=host + "|" + cid))
+            (chats if not left_out and (machines is None or host in machines) else elsewhere).append(
+                dict(c, id=c.get("id", cid), host=host, key=host + "|" + cid))
     # A turn, prompt or limit two transcripts both have (a fork's copy, a
     # chat written to two folders for a while) counts once, in the first
     chats.sort(key=lambda c: c["key"])
     seen = set()
     for c in chats:
-        c["turns"] = [t for t in c["turns"] if first_time(seen, (c["host"], "turn", t[1], t[2]))]
-        c["prompts"] = [p for p in c["prompts"] if first_time(seen, (c["host"], "prompt", p))]
+        whose = c["key"] if c.get("agent") else c["host"]
+        c["turns"] = [t for t in c["turns"] if first_time(seen, (whose, "turn", t[1], t[2]))]
+        c["prompts"] = [p for p in c["prompts"] if first_time(seen, (whose, "prompt", p))]
         c["limits"] = [p for p in c["limits"] if first_time(seen, (c["host"], "limit", p))]
+    claudes = [c for c in chats if not c.get("agent")]  # (what's about the plan, tokens and commits is these' alone)
 
-    def period(lo, hi, full):
+    def there(c, lo, hi):
+        """Whether the chat did something in [lo, hi)."""
+        return any(t[1] >= lo and t[0] < hi for t in c["turns"]) or any(lo <= p < hi for p in c["prompts"]) or any(
+            lo <= hour_ms(h) < hi for h in c["hours"])
+
+    others_in = [c for c in chats if c.get("agent") and there(c, w0, w1)]
+    claude_in = any(there(c, w0, w1) for c in claudes)
+    for src in sources:
+        for aid, name in (src.get("agents") or {}).items():
+            if any(c["agent"] == aid and c["host"] == (src.get("host") or "") for c in others_in):
+                accounts.setdefault(aid, {"id": aid, "name": name, "agent": True, "plan": None, "hosts": []})["hosts"].append(src.get("host") or "")
+
+    def told(numbers, lo):
+        """A period before's numbers, as these days are compared with them:
+        what every agent has isn't known for one that began before the other
+        agents' turns were kept, while these days count some."""
+        if others_in and lo < midnight(date.fromtimestamp((others_from or 0) / 1000)):
+            numbers.update(dict.fromkeys(("youMs", "workedMs", "busyMs", "waitMs", "prompts")))
+        return numbers
+
+    def period(lo, hi, full, chats=chats):
         """The numbers of [lo, hi): full = with the timeline and the lists."""
         stretches, waits, handovers, answers, turns, limits = [], [], [], [], 0, []
         worked = {}
@@ -1839,7 +2071,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
 
     total, parts = period(w0, w1, True)
     # (everything has nothing before it; one the Recap doesn't have whole: none)
-    previous = period(p0, until(1), False) if span != "all" and kept(p0) else None
+    previous = told(period(p0, until(1), False), p0) if span != "all" and kept(p0) else None
     running = at_once([s[:3] for s in clipped(parts["stretches"], w0, w1)])
 
     # The days or weeks before, for the trend lines (oldest first, these
@@ -1848,16 +2080,17 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
     if span != "all":
         for k in range(TREND_WEEKS - 1, 0, -1):
             lo, hi = midnight(first_day - timedelta(days=step * k)), until(k)
-            trend.append(dict(period(lo, hi, False), start=lo) if kept(lo) else None)
+            trend.append(dict(told(period(lo, hi, False), lo), start=lo) if kept(lo) else None)
         trend.append({key: total[key] for key in ("youMs", "workedMs", "busyMs", "waitMs", "prompts", "cost", "tokenTotal")})
         trend[-1]["start"] = w0
+    trend_now = trend[-1] if trend else {}
 
     # Your plan: the readings kept of this computer's accounts' windows say
     # how much of each one's week these days used (only where they cover
     # them whole: week_used), so a day's share of it (from the readings), a
     # project's or a chat's (its part of the amount: week_shares)
     readings = readings or {}
-    shown = [a for a in accounts.values() if not account or a["id"] == account]
+    shown = [a for a in accounts.values() if not a.get("agent") and (not asked or a["id"] in asked)]
     rises = {a["id"]: account_rises(readings[a["id"]]) for a in shown if a["id"] in readings}
     week_used = {aid: risen(r["seven_day"][1], w0, w1) for aid, r in rises.items()
                  if "seven_day" in r and r["seven_day"][0] <= w0}
@@ -1877,26 +2110,37 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
             start = max(first, end - timedelta(days=6))
             row_days.append((start.isoformat(), midnight(start), midnight(end + timedelta(days=1))))
             end = start - timedelta(days=1)
-    for day, ds, row_end in row_days:
+    # (what each row looks at: the stretches that touch it, and of the other agents' chats those with something in it)
+    stretches_in = by_row(parts["stretches"], row_days)
+    waits_in, yours_in, running_in = (by_row(x, row_days) for x in (parts["waits"], parts["yours"], running))
+    chats_in = [{key for _, _, key in rows} for rows in by_row(
+        [[t[0], t[1] + 1, c["key"]] for c in others_in for t in c["turns"]] + [[p, p + 1, c["key"]] for c in others_in for p in c["prompts"]], row_days)]
+    for i, (day, ds, row_end) in enumerate(row_days):
         if ds >= now_ms:
             break
         de = min(row_end, now_ms)
-        work = [[s, e, n] for s, e, n in clipped(running, ds, de)]
+        row_chats = [c for c in chats if not c.get("agent") or c["key"] in chats_in[i]]
+        work = [[s, e, n] for s, e, n in clipped(running_in[i], ds, de)]
         row = {"day": day, "start": ds, "end": row_end,
-               "you": [s[:2] for s in merged(clipped(parts["yours"], ds, de), JOIN_MS)],
+               "you": [s[:2] for s in merged(clipped(yours_in[i], ds, de), JOIN_MS)],
                "work": join_running(work),
                # (only while no chat worked: then Claude was idle, waiting for you)
-               "wait": [w for span in merged(clipped(parts["waits"], ds, de), JOIN_MS) for w in minus(span, work)],
+               # (a row of 7 days draws none)
+               "wait": [] if by_week else [w for span in merged(clipped(waits_in[i], ds, de), JOIN_MS) for w in minus(span, work)],
                "limits": [t for t in hits if ds <= t < de]}
-        row["youMs"] = int(overlap(parts["yours"], ds, de))
+        row["youMs"] = int(overlap(yours_in[i], ds, de))
         row["busyMs"] = int(overlap(work, ds, de))
-        row["workedMs"] = int(sum(w * max(0, min(b, de) - max(a, ds)) for a, b, _, w in parts["stretches"]))
-        row["waitMs"] = int(covered(clipped(parts["waits"], ds, de)))
-        row["prompts"] = sum(1 for c in chats for p in c["prompts"] if ds <= p < de)
-        used = [(k, t) for c in chats for h, a in c["hours"].items() if ds <= hour_ms(h) < de for k, t in a["t"].items()]
+        row["workedMs"] = int(sum(w * max(0, min(b, de) - max(a, ds)) for a, b, _, w in stretches_in[i]))
+        row["waitMs"] = int(covered(clipped(waits_in[i], ds, de)))
+        row["prompts"] = sum(1 for c in row_chats for p in c["prompts"] if ds <= p < de)
+        used = [(k, t) for c in claudes for h, a in c["hours"].items() if ds <= hour_ms(h) < de for k, t in a["t"].items()]
         row["cost"] = round(sum(request_cost(k, t) for k, t in used), 4)
         row["tokenTotal"] = sum(sum(t[:TOKEN_KINDS]) for _, t in used)
-        row["chats"] = chats_of(chats, parts["stretches"], ds, de, home)
+        row["chats"] = chats_of(row_chats, stretches_in[i], ds, de, home)
+        if chats_in[i]:  # (other agents worked in it; alone, it has no amount)
+            row["others"] = True
+            if not any(there(c, ds, de) for c in claudes):
+                row["cost"] = row["tokenTotal"] = None
         # (how much of each account's week it used, as its readings rose then: every machine's, so not for one
         # machine's, nor for every machine's but this computer's)
         row["weekShare"] = [{"account": aid, "pct": pct} for aid, r in sorted(rises.items())
@@ -1934,8 +2178,8 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         prompts = sum(1 for p in c["prompts"] if w0 <= p < w1)
         for a in c["accounts"]:  # (each account's amount: a chat on two counts on each, as the account picked does)
             acct_cost[a] = acct_cost.get(a, 0.0) + cost
-        if work < 60_000 and cost < 0.01:
-            continue  # (nothing worth a line)
+        if work < 60_000 and cost < 0.01 and not (c.get("agent") and prompts):
+            continue  # (nothing worth a line; another agent's has no amount to tell by: one you wrote to has one)
         folder = c.get("project") or c["folder"] or ""
         fkey = c["host"] + "|" + folder
         f = folders.setdefault(fkey, {"name": project_name(folder, home), "path": td.short_path(folder, home) if not c["host"] else folder,
@@ -1948,6 +2192,10 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         f["accounts"].update(c["accounts"])
         for a in c["accounts"]:
             f["acost"][a] = f["acost"].get(a, 0.0) + cost
+        if c.get("agent"):
+            f["others"] = True
+        else:
+            f["claude"] = True
         f["workedMs"] += work
         f["cost"] += cost
         f["prompts"] += prompts
@@ -1961,21 +2209,21 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
     # worked on it, by its own count, and its cost), as What got done has them
     lanes = day_lanes(chats, w0, w1, home) if span == "day" else []
     if lanes:
-        rows = {(r["host"], r["chatId"]): r for r in chat_rows}
+        rows = {(r["host"], r.get("agent"), r["chatId"]): r for r in chat_rows}
         for lane in lanes:
-            row = rows.get((lane["host"], lane["id"]))
-            lane["claudeMs"], lane["cost"] = (row["workedMs"], row["cost"]) if row else (0, 0.0)
+            row = rows.get((lane["host"], lane.get("agent"), lane["id"]))
+            lane["claudeMs"], lane["cost"] = (row["workedMs"], row["cost"]) if row else (0, None if lane.get("agent") else 0.0)
     for row, accts, cost in shares_of:
         row["weekShare"] = week_shares({a: cost for a in accts}, acct_cost, week_used)
     for f in folders.values():
         f["workedMs"] = int(f["workedMs"])
-        f["cost"] = round(f["cost"], 4)
+        f["cost"] = round(f["cost"], 4) if f.pop("claude", False) else None
         f["commitCount"], f["files"] = len(f["commitCount"]), len(f["files"])
         # (its share of each account's week; accounts: whose they are, for the ones with no share said why)
         f["weekShare"] = week_shares(f.pop("acost"), acct_cost, week_used)
         f["accounts"] = sorted(f["accounts"])
         f["chatCount"] = len(f["chats"])
-        f["chats"] = sorted(f["chats"], key=lambda r: (-r["workedMs"], -r["cost"]))[:TOP_DAY_CHATS]
+        f["chats"] = sorted(f["chats"], key=lambda r: (-r["workedMs"], -(r["cost"] or 0)))[:TOP_DAY_CHATS]
     # Where the usage went: by model (at API prices), then weighed as /usage
     # weighs it (subagents, over 150k of context, effort levels), each with
     # its share in the period before when that's compared
@@ -1986,14 +2234,14 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         m["share"] = round(m["cost"] / total["cost"], 4) if total["cost"] else 0
         m["before"] = (round(models_then.get(m["model"], 0) / previous["cost"], 4) if previous["cost"] else 0) \
             if models_then is not None else None
-    weighed = weigh(chats, w0, w1)
-    weighed_then = weigh(chats, b0, b1) if previous is not None else None
+    weighed = weigh(claudes, w0, w1)
+    weighed_then = weigh(claudes, b0, b1) if previous is not None else None
     spend = spending(chats, w0, w1, home)
     cold_then = spending(chats, b0, b1, home)["cold"] if previous is not None else None
     # Your plan: a line per account with something in these days (or its
     # windows now, today), this computer's with what its readings say
-    plan_now = plan_windows_of(usage or [], account) if back == 0 and span == "day" else []
-    by_key = {c["key"]: c for c in chats}
+    plan_now = [p for p in usage or [] if not asked or p["account"] in asked] if back == 0 and span == "day" else []
+    by_key = {c["key"]: c for c in claudes}
     plan_lines = []
     for a in sorted(shown, key=lambda a: a["name"]):
         u = plan_use(a, by_key, rises.get(a["id"]), readings.get(a["id"]) or {}, w0, w1, now_ms)
@@ -2001,7 +2249,13 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
             plan_lines.append(u)
     # Tips need something to stand on: under TIPS_MIN_PROMPTS prompts and
     # TIPS_MIN_WORK_MS of Claude's work, a share of the usage says little
-    too_little = total["prompts"] < TIPS_MIN_PROMPTS and total["workedMs"] < TIPS_MIN_WORK_MS
+    own, own_waits = total, parts["waits"]
+    if others_in:
+        own, own_parts = period(w0, w1, True, claudes)
+        own_waits = own_parts["waits"]
+        if not claude_in:  # (nothing here can tell what the others used)
+            total["cost"] = total["tokenTotal"] = trend_now["cost"] = trend_now["tokenTotal"] = None
+    too_little = own["prompts"] < TIPS_MIN_PROMPTS and own["workedMs"] < TIPS_MIN_WORK_MS
 
     return {
         "ok": True,
@@ -2010,7 +2264,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         "back": back,
         "backMax": back_max(span, now_ms, first_ms),
         "first": date.fromtimestamp(first_ms / 1000).isoformat() if first_ms else None,
-        "account": account or "",
+        "account": next(iter(asked)) if len(asked) == 1 else "",
         "accounts": sorted(accounts.values(), key=lambda a: a["name"]),
         "from": days[0][0],
         "to": days[-1][0],
@@ -2022,18 +2276,18 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         "sameTime": going_on,  # (previous and the trend's are up to this time of day)
         "trend": trend,
         # (What got done: each with its chats, what each got done: chat_done)
-        "projects": sorted(folders.values(), key=lambda f: (-f["workedMs"], -f["cost"]))[:TOP_PROJECTS],
+        "projects": sorted(folders.values(), key=lambda f: (-f["workedMs"], -(f["cost"] or 0)))[:TOP_PROJECTS],
         "models": sorted(models.values(), key=lambda m: -m["cost"]),
         "spend": spend,
-        "work": claude_did(chats, w0, w1),
-        "workBefore": claude_did(chats, p0, until(1)) if previous is not None else None,  # (the period before's)
+        "work": claude_did(claudes, w0, w1),
+        "workBefore": claude_did(claudes, p0, until(1)) if previous is not None else None,  # (the period before's)
         "plan": plan_now,
         "planUse": plan_lines,  # (Your plan: plan_use, an account each)
-        "prompts": permission_prompts(chats, w0, w1, home, added),
+        "prompts": permission_prompts(claudes, w0, w1, home, added),
         # (where the usage went, weighed as /usage weighs it: usage_mix)
         "usageMix": usage_mix(weighed, weighed_then),
         "tips": [] if too_little else tips(
-            chats, w0, w1, total, parts["waits"], spend["cold"], home, weighed,
+            claudes, w0, w1, own, own_waits, spend["cold"], home, weighed,
             {"weighed": weighed_then, "cold": round(100 * cold_then["cost"] / previous["cost"]) if previous["cost"] else 0}
             if previous is not None else None),
         "tooLittle": too_little,  # (too little in these days for tips: the tab says so instead)
@@ -2043,7 +2297,11 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
         "lanes": lanes,
         "sources": [{"host": s.get("host") or "", "ok": s.get("ok", True), "error": s.get("error") or ""}
                     for s in sources],
-        "machine": machine,   # (the one machine shown, "" this computer; None: all of them)
+        "machine": next(iter(machines)) if machines and len(machines) == 1 else None,   # (the one machine shown, "" this
+        # computer; None: all of them, or several)
+        # (--agents: whether the others, and Claude, did something in these days, and since when the others' turns are kept)
+        **({"othersIn": bool(others_in), "claudeIn": claude_in,
+            "othersFrom": date.fromtimestamp(others_from / 1000).isoformat() if others_from else None} if others_from is not None else {}),
     }
 
 
@@ -2072,7 +2330,8 @@ def project_name(folder, home):
 def chat_row(c, home, work, cost, prompts):
     return {"name": chat_label(c) or c["id"][:8], "chatId": c["id"], "host": c["host"],
             "profileDir": c["profiles"][0] if c["profiles"] else "", "folder": td.short_path(c["folder"], home) if not c["host"]
-            else c["folder"], "cwd": c["folder"], "workedMs": int(work), "cost": round(cost, 4), "prompts": prompts}
+            else c["folder"], "cwd": c["folder"], "workedMs": int(work), "cost": None if c.get("agent") else round(cost, 4),
+            "prompts": prompts, **({"agent": c["agent"]} if c.get("agent") else {})}
 
 
 def chats_of(chats, stretches, lo, hi, home):
@@ -2087,7 +2346,7 @@ def chats_of(chats, stretches, lo, hi, home):
         prompts = sum(1 for p in c["prompts"] if lo <= p < hi)
         if work.get(c["key"], 0) >= 60_000 or cost >= 0.01 or prompts:
             rows.append(chat_row(c, home, work.get(c["key"], 0), cost, prompts))
-    return sorted(rows, key=lambda r: (-r["workedMs"], -r["cost"]))[:TOP_DAY_CHATS]
+    return sorted(rows, key=lambda r: (-r["workedMs"], -(r["cost"] or 0)))[:TOP_DAY_CHATS]
 
 
 def chat_done(c, lo, hi):
@@ -2790,10 +3049,6 @@ def plan_windows(cache_root, profiles, now_ms):
         if windows:
             out.append({"account": td.short_id(gid), "name": named.label, "windows": windows})
     return out
-
-
-def plan_windows_of(plans, account):
-    return [p for p in plans if not account or p["account"] == account]
 
 
 # ---------------------------------------------------------------- how your limits changed
@@ -4465,21 +4720,23 @@ def monday_due(cache_root, now_s):
     return None if first else name   # (the first time: from next week on, not the moment you install it)
 
 
-def monday_recap(sources, now_ms, home):
-    """The last 7 days, for the Monday recap's few words."""
-    r = recap(sources, 0, "", now_ms, home, span="week")
+def monday_recap(sources, now_ms, home, others_from=None):
+    """The last 7 days, for the Monday recap's few words (others: other agents' turns are in them)."""
+    r = recap(sources, 0, "", now_ms, home, span="week", others_from=others_from)
     total = r.get("sum") or {}
     previous = r.get("previous") or {}
     top = (r.get("projects") or [{}])[0] if r.get("projects") else {}
     return {"workedMs": total.get("workedMs") or 0, "youMs": total.get("youMs") or 0, "prompts": total.get("prompts") or 0,
             "chats": total.get("chats") or 0, "tokenTotal": total.get("tokenTotal") or 0, "cost": total.get("cost") or 0,
             "project": top.get("name") or "",
-            "promptsBefore": previous.get("prompts") or 0, "workedBefore": previous.get("workedMs") or 0}
+            "promptsBefore": previous.get("prompts") or 0, "workedBefore": previous.get("workedMs") or 0,
+            **({"others": True, "claude": r["claudeIn"]} if r.get("othersIn") else {})}
 
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
-    back, account, hosts, config_dirs, currency, span, machine = 0, "", [], [], "USD", "week", None
+    back, accounts_asked, hosts, config_dirs, currency, span = 0, [], [], [], "USD", "week"
+    machines, agents = [], False
     pretty = remote = data = perms = status = forget = monday = projects_asked = limits_asked = not_here = False
     allow = undo = revoke = history = on = None
     asked = {}  # --since, --until, --now: the times the computer asking wants (--data)
@@ -4508,12 +4765,14 @@ def main(argv=None):
         elif arg == "--forget":
             forget = True
         elif arg == "--account" and args:
-            account = args.pop(0)
+            accounts_asked.append(args.pop(0))
+        elif arg == "--agents":
+            agents = True
         elif arg == "--host" and args:
             hosts.append(args.pop(0))
-        elif arg == "--machine" and args:   # (the Recap of one machine: "here", this computer, or a --host given)
+        elif arg == "--machine" and args:   # (the Recap of one machine: "here", this computer, or a --host given; or of several)
             machine = args.pop(0)
-            machine = "" if machine == "here" else machine
+            machines.append("" if machine == "here" else machine)
         elif arg == "--not-here":   # (the Recap of the --host given, not this computer: Hide This Computer)
             not_here = True
         elif arg == "--config-dir" and args:
@@ -4539,6 +4798,15 @@ def main(argv=None):
     td.adopt_legacy_dirs(home)
     now_ms = int(time.time() * 1000)
     cache_root = td.cache_dir(home)
+
+    def with_agents(sources, since, until):
+        """The other agents' turns of these days put in (--agents): when their first one began (ms; 0: none yet)."""
+        path = turns_file(cache_root)
+        if not keep_history(cache_root):
+            forget_old_turns(path, now_ms)
+        turns, first = agent_turns(path, since, until)
+        add_agents(sources, turns, home)
+        return first or 0
 
     def emit(result):
         text = json.dumps(result, indent=2 if pretty and not remote else None)
@@ -4570,7 +4838,7 @@ def main(argv=None):
         return emit(result)
     if limits_asked:   # (the Recap's How your limits changed, unfolded)
         try:
-            result = limit_history(cache_root, shown_profiles(home, config_dirs, cache_root)[0], now_ms, account, home)
+            result = limit_history(cache_root, shown_profiles(home, config_dirs, cache_root)[0], now_ms, accounts_asked[-1] if accounts_asked else "", home)
             result["currency"] = currency_of(currency, cache_root, now_ms / 1000)
         except Exception as exc:  # the widget must always get parseable output
             result = {"ok": False, "error": "{}: {}".format(type(exc).__name__, exc), "generatedAt": now_ms}
@@ -4621,7 +4889,8 @@ def main(argv=None):
                 from concurrent.futures import ThreadPoolExecutor
                 with ThreadPoolExecutor(max_workers=min(8, len(hosts))) as pool:
                     sources += list(pool.map(lambda h: host_chats(h, 0, "week", since, until), hosts))
-            result = dict(monday_recap(sources, now_ms, home), ok=True, due=True, week=week)
+            others_from = with_agents(sources, since, until) if agents else None
+            result = dict(monday_recap(sources, now_ms, home, others_from), ok=True, due=True, week=week)
         except Exception as exc:
             result = {"ok": False, "due": False, "error": "{}: {}".format(type(exc).__name__, exc)}
         return emit(result)
@@ -4662,11 +4931,15 @@ def main(argv=None):
                 starts = [x for src in sources[1:] for c in (src.get("chats") or {}).values()
                           for x in [t[0] for t in c.get("turns", [])[:1]] + c.get("prompts", [])[:1]]
                 first_ms = min([first_ms] * (first_ms is not None) + starts) if starts else first_ms
+            others_from = with_agents(sources, since, until) if agents else None
+            if others_from:
+                first_ms = min(first_ms, others_from) if first_ms else others_from
             usage = plan_windows(cache_root, profiles, now_ms) if span == "day" and back == 0 else None  # (today's only)
             # (Your plan: the readings kept, cheap: the two files, not the snapshots --limits reads too)
             readings, _ = limit_readings(cache_root, profiles, now_ms, {}, snapshots=False)
-            result = recap(sources, back, account, now_ms, home, usage, load_added(cache_root), span, first_ms, readings,
-                           machine if machine is None or machine == "" or machine in hosts else None, not_here)
+            machines = [m for m in machines if m == "" or m in hosts] or None  # (one that isn't shown isn't one)
+            result = recap(sources, back, accounts_asked, now_ms, home, usage, load_added(cache_root), span, first_ms, readings,
+                           machines, not_here, others_from)
             result["currency"] = currency_of(currency, cache_root, now_ms / 1000)
     except Exception as exc:  # the widget must always get parseable output
         result = {"ok": False, "error": "{}: {}".format(type(exc).__name__, exc), "generatedAt": now_ms}
