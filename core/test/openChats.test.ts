@@ -261,6 +261,7 @@ test("the dashboard's page: a Not running row's acts reach its chat; Delete clos
   const ref: ChatRef = { key: ".claude-work/far/open", sessionId: "far", chatId: "far", profileDir: ".claude-work", name: "Far", kind: "chat", pid: null };
   const dash = {
     onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
+    onRuleWaits: () => ({ dispose() {} }),
     state: () => state, shownHosts: () => [], setVisible() {}, moreChat: () => null, moreRecentChat: () => null,
     openChat: (host: unknown, key: unknown) => (!host && key === ref.key ? ref : null),
   };

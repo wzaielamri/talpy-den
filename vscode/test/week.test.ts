@@ -6,10 +6,11 @@ import { test } from "node:test";
 import * as vscode from "vscode";
 import { demoLimits, demoPerms, demoState, demoWeek } from "../../core/src/shared/demo";
 import { clockText } from "../../core/src/shared/model";
-import type { Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
+import { NO_FILTER } from "../../core/src/shared/machine";
+import type { Group, Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
 import {
   accountListed, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
-  weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, grantMeta, grantedIntro, ruleMeaning,
+  weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, claudeShown, grantMeta, grantedIntro, grantOwners, grantShown, grantTag, ownLists, promptsTitle, ruleMeaning, waitText,
   shareText, tipMeaning, tipSource, guessedCostText, guessedModelTip, modelValue, tokensLabel,
   dateText, periodWaiting, rowDay, shortDay, stepText, weekRows, dayLanes, laneNumbers,
   limitChartText, limitChartTip, limitDots, limitEventText, limitFillText, limitFitText, limitFootText, limitKeys, limitLabel, limitMix, limitMoney,
@@ -369,9 +370,35 @@ test("a permission you gave is revoked only by an id of week.py's list", () => {
   const g = demoPerms(NOW).granted[1];
   assert.equal(grantMeta(g), "chats started in date-parser · ~/projects/date-parser/.claude/settings.local.json");
   assert.equal(grantedIntro([]), "Nothing lets chats on this computer skip a permission prompt: they ask you each time.");
+  assert.equal(grantMeta(demoPerms(NOW).yeses![0]), "Talpy Den, on every machine (version 0.50.0)", "a yes has no file to name");
   // a rule it suggests has its kind's icon, as Plasma's
   assert.deepEqual([{ kind: "dir", value: "/h/lib" }, { kind: "edits", value: "/h/app" }, { kind: "allow", value: "WebFetch(domain:x.org)" },
     { kind: "allow", value: "Bash(git status *)" }].map(ruleMeaning), ["folder", "edit", "webAccess", "terminal"]);
+});
+
+// Every agent's permissions in one list: whose each is, once there's more than one agent or account, and what the
+// filter keeps
+test("a permission's tag and the filter: its agent's, its Claude account's, or just Claude's", () => {
+  const group = (name: string, agent?: string) => ({ name, agent, ...(agent ? { agentName: name } : {}) }) as unknown as Group;
+  const { granted, yeses } = demoPerms(NOW);
+  const all = [...granted, ...yeses!];
+  const alone = grantOwners([group("personal")], [{ ...granted[4] }]);
+  assert.deepEqual([alone.length, grantTag(granted[4], alone)], [1, ""], "one account and nothing else: no tags");
+  const accounts = grantOwners([group("personal"), group("work")], []);
+  assert.deepEqual([granted[0], granted[1], granted[4]].map((g) => grantTag(g, accounts)), ["Claude (2 accounts)", "Claude", "Claude (personal)"]);
+  const owners = grantOwners([group("personal"), group("OpenCode", "acp:opencode")], all);
+  assert.deepEqual(owners.map((o) => o.label), ["Claude (personal)", "Claude (work)", "OpenCode", "GitHub Copilot", "Gemini CLI"]);
+  assert.deepEqual(all.map((g) => grantTag(g, owners)).slice(4), ["Claude (personal)", "GitHub Copilot", "GitHub Copilot", "GitHub Copilot", "Gemini CLI"]);
+  const kept = (...agents: string[]) => all.filter((g) => grantShown(g, { ...NO_FILTER, agents })).length;
+  assert.deepEqual([kept(), kept("claude|personal"), kept("claude|team"), kept("acp:github-copilot-cli"), kept("acp:gemini"), kept("acp:gemini", "claude|work")], [9, 5, 3, 3, 1, 5]);
+  assert.deepEqual([claudeShown(NO_FILTER), claudeShown({ ...NO_FILTER, agents: ["claude|work"] }), claudeShown({ ...NO_FILTER, agents: ["acp:gemini"] })], [true, true, false]);
+  // (Copilot's list is read; another agent there keeps its own)
+  const there = [group("personal"), group("GitHub Copilot", "acp:github-copilot-cli"), group("OpenCode", "acp:opencode")];
+  assert.deepEqual([ownLists(there, NO_FILTER), ownLists(there, { ...NO_FILTER, agents: ["claude|personal"] })], [["OpenCode"], []]);
+  assert.deepEqual([promptsTitle("", false), promptsTitle("lab", true)], ["Permission prompts, last 7 days", "Claude's permission prompts on lab, last 7 days"]);
+  assert.deepEqual([waitText(1), waitText(2)], ["Waits for 1 chat to finish", "Waits for 2 chats to finish"]);
+  assert.equal(grantedIntro(all, "lab", true), "What lets chats on lab go without asking you: Claude's settings and the folders you trusted, GitHub Copilot's own list " +
+    "and the agents you allowed to start. Revoke takes one back.");
 });
 
 // The dashboard's pages as the extension runs them (the core's DashboardPages on VS Code's ViewHost), with a
@@ -381,7 +408,7 @@ function setup() {
   const calls: { name: string; args: unknown[] }[] = [];
   const record = (name: string) => (...args: unknown[]) => {
     calls.push({ name, args });
-    return Promise.resolve(name === "weekRule" || name === "weekRevoke" ? { ok: true, message: "done" }
+    return Promise.resolve(["weekRule", "weekRevoke", "agentRevoke"].includes(name) ? { ok: true, message: "done" }
       : name === "perms" ? { data: demoPerms(NOW) } : { recap: demoWeek(NOW) });
   };
   const state = demoState(NOW);
@@ -389,12 +416,14 @@ function setup() {
   const dash = {
     onState: () => ({ dispose() {} }),
     onPetEvent: () => ({ dispose() {} }),
-    onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
+    onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }), onRuleWaits: () => ({ dispose() {} }),
+    ruleWaits: () => ({ waits: [{ id: "a1b2c3d4e5f6", host: "", chats: 2 }], notes: [] }),
     state: () => state,
     setVisible() {},
     week: record("week"),
     weekRule: record("weekRule"),
     weekRevoke: record("weekRevoke"),
+    agentRevoke: record("agentRevoke"),
     perms: record("perms"),
   };
   const host = new ViewHost(vscode.Uri.file("/ext") as never);
@@ -457,7 +486,8 @@ test("the Permissions tab asks for what it shows; the answer goes back to the pa
   await new Promise((r) => setTimeout(r, 0));
   const answer = posted[0] as { type: string; data: { prompts: unknown; granted: unknown[]; hosts: { host: string }[] } | null; error: string };
   assert.equal(answer.type, "perms");
-  assert.equal(answer.data?.granted.length, 5);
+  assert.equal(answer.data?.granted.length, 8);
+  assert.deepEqual(posted[1], { type: "ruleWaits", waits: [{ id: "a1b2c3d4e5f6", host: "", chats: 2 }], notes: [] }, "and what waits for Copilot's chats");
   assert.deepEqual(answer.data?.hosts.map((h) => h.host), ["build-server"]);
   assert.equal(answer.error, "");
 });
@@ -478,6 +508,16 @@ test("Revoke reaches the backend only as an id; the answer goes back to the page
     { type: "weekRevoke", id: "a1b2c3d4e5f6", host: "", ok: true, message: "done" },
     { type: "weekRevoke", id: "a1b2c3d4e5f6", host: "lab", ok: true, message: "done" },
     { type: "weekRevoke", id: "a1b2c3d4e5f6", host: "podman:web@lab", ok: true, message: "done" }]);
+});
+
+test("another agent's rule is taken back, or waits no more, through its own way: as an id too", async () => {
+  const { calls, posted, receive } = setup();
+  receive({ type: "weekRevoke", id: "../x", agent: "acp:github-copilot-cli" });
+  receive({ type: "weekRevoke", id: "a1b2c3d4e5f6", host: "lab", agent: "acp:github-copilot-cli" });
+  receive({ type: "weekRevoke", id: "a1b2c3d4e5f6", host: "", agent: "acp:github-copilot-cli", cancel: true });
+  assert.deepEqual(calls, [{ name: "agentRevoke", args: ["a1b2c3d4e5f6", "lab", false] }, { name: "agentRevoke", args: ["a1b2c3d4e5f6", "", true] }]);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(posted.map((p) => (p as { ok: boolean }).ok), [false, true, true]);
 });
 
 test("a week's chat opens only with an id and account folder that are ones; a tip's command is all that's copied", () => {

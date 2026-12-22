@@ -52,7 +52,7 @@ import { HeldView } from "./util/heldView";
 import { pageScrollbarWidth, pageScrollTo, pageScrollTop } from "./util/pageScroll";
 import { shell, titleBar } from "./util/shell";
 import { FieldHold } from "./util/unseen";
-import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
+import { hostVisible, limitsAnswer, liveViews, pageVisible, permsAnswer, projectsAnswer, petColorsVersion, readAgain, recapAgain, ruleWaits, viewState, weekAnswer, weekRevokeAnswer, weekRuleAnswer } from "./util/stores";
 
 const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 const AREA_KEYS = bindingsOf("area", "app"); // (Ctrl+B)
@@ -301,6 +301,9 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     case "perms":
       permsAnswer.set(msg);
+      break;
+    case "ruleWaits":
+      ruleWaits.set(msg);
       break;
     case "recentMore":
       gotRecentMore(msg);

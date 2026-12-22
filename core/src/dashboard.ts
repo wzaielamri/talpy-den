@@ -11,10 +11,12 @@
 // panel, through the editor port.
 
 import * as fs from "node:fs";
-import { CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
+import { join } from "node:path";
+import { CLAUDE_CODE, isAcp, registryIdOf, type AcpAgentId, type AgentId } from "./agents";
 import { AwayWatch } from "./away";
 import type { AcpHost, HostEvent } from "./agents/acp/host";
-import { recordsPath } from "./agents/acp/recordsPath";
+import { CONSENT_FILE, recordsPath, stateDirOf } from "./agents/acp/recordsPath";
+import type { AgentRules } from "./agents/acp/rules";
 import type { Launch } from "./agents/acp/registry";
 import type { AgentRows } from "./agents/acp/rows";
 import type { Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
@@ -36,7 +38,7 @@ import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import { oldestAsk, type OldestAsk } from "./oldest";
-import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
+import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, RuleNote, RuleWait, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -50,6 +52,7 @@ const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless clo
 const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
 const MESSAGE_MS = { error: 10000, info: 12000 };
 const PHONE_MS = 60000; // a text to the phone (jump.py --phone: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
+const COPILOT: AcpAgentId = "acp:github-copilot-cli"; // (its own list of rules: the Permissions tab)
 const ACP_PACE_MS = 1000; // an agent's chat that changes as it works (its reply as it comes): its row made again this often at most
 
 // How often demo mode's story moves on: DEMO_STEP_MS, or a whole number of ms (1000 or more) the window's
@@ -75,6 +78,11 @@ export function keeperName(session: string, pid: number, client: ClientKind = "v
 // when it's called, as the agents' other code is (agents/agentHost.ts)
 function agentsRows(): typeof import("./agents/acp/rows") {
   return require("./agents/acp/rows") as typeof import("./agents/acp/rows");
+}
+
+// What you allowed other agents, for the Permissions tab (agents/acp/rules.ts), loaded the same way
+function agentsRules(): typeof import("./agents/acp/rules") {
+  return require("./agents/acp/rules") as typeof import("./agents/acp/rules");
 }
 
 export class Dashboard implements Disposable {
@@ -125,6 +133,7 @@ export class Dashboard implements Disposable {
   private acpSoon = false; // (made again at once, at the next turn of the loop)
   // The agents' rows (agents/acp/rows.ts: their records, their own lists of their chats), made as the first agent's
   // chat or record is there to show: its code is the agents', loaded then
+  private agentRules?: AgentRules; // (the Permissions tab's, of the other agents)
   private agentRows?: AgentRows;
   private readonly changedThere = new Map<string, Record<string, string[]>>(); // machine -> the files each of Claude's chats there changed, by its row's key (takeChanged)
   private rowsRefused = false; // (their code couldn't be loaded: tried once, said once)
@@ -172,6 +181,9 @@ export class Dashboard implements Disposable {
   // The plan usage Refresh fetched came in (fetchUsage): the Recap reads again
   private readonly onUsageCameInEmitter = new Emitter<void>();
   readonly onUsageCameIn = this.onUsageCameInEmitter.event;
+  // A rule that waits for GitHub Copilot's chats to be done, or how one that waited went
+  private readonly onRuleWaitsEmitter = new Emitter<void>();
+  readonly onRuleWaits = this.onRuleWaitsEmitter.event;
   // The Projects tab's projects came in (projects): the plans the view lists, perhaps others now (the window's
   // plan files, which take comments and Send Feedback)
   private readonly onProjectsReadEmitter = new Emitter<void>();
@@ -249,6 +261,7 @@ export class Dashboard implements Disposable {
       this.onUnseenEmitter,
       this.onPetEventEmitter,
       this.onUsageCameInEmitter,
+      this.onRuleWaitsEmitter,
       this.onProjectsReadEmitter,
       { dispose: () => clearTimeout(this.usageTimer) },
       // (the talpyDen keys that changed: oldChats isn't oldChatsDays)
@@ -1732,7 +1745,46 @@ export class Dashboard implements Disposable {
       const h = this.hosts.get(name);
       return !!h && h.ok && !!h.result; // (one out of reach would hold it up)
     });
-    return this.backend.perms([...hosts.flatMap((h) => ["--host", h]), ...this.settings.configDirArgs()]);
+    const answer = await this.backend.perms([...hosts.flatMap((h) => ["--host", h]), ...(this.thisComputerHidden() ? ["--not-here"] : []),
+                                             ...(this.usesCopilot() ? ["--agents"] : []), ...this.settings.configDirArgs()]);
+    const rules = answer.data && (this.usesCopilot() || fs.existsSync(join(stateDirOf(process.env), CONSENT_FILE))) ? this.agentRulesOf() : null;
+    return rules ? { data: rules.merged(answer.data!) } : answer;
+  }
+
+  // GitHub Copilot's own list is read once you use it here: added on this computer, or with a chat on any machine shown
+  private usesCopilot(): boolean {
+    return this.settings.agents()[registryIdOf(COPILOT)] === true || [...this.acpNow.values()].some((groups) => groups.some((g) => g.agent === COPILOT));
+  }
+
+  // What you allowed other agents; null when the agents' code can't be loaded (loadedRows says it in the log)
+  private agentRulesOf(): AgentRules | null {
+    if (this.agentRules) return this.agentRules;
+    if (!this.loadedRows()) return null;
+    const { AgentRules: Rules } = agentsRules();
+    this.agentRules = new Rules({
+      helper: (argv, ms) => this.backend.helperJson(argv, ms),
+      host: () => this.acpPeek?.(),
+      ask: (text, detail, ...buttons) => this.host.message("warning", text, { modal: true, detail }, ...buttons),
+      consentFile: join(stateDirOf(process.env), CONSENT_FILE),
+    });
+    this.disposables.push(this.agentRules.waits.onChange(() => this.onRuleWaitsEmitter.fire()));
+    return this.agentRules;
+  }
+
+  // The rules that wait for Copilot's chats to be done, and how those that waited went; null before any was asked for
+  ruleWaits(): { waits: RuleWait[]; notes: RuleNote[] } | null {
+    const w = this.agentRules?.waits;
+    return w ? { waits: w.waits, notes: w.notes } : null;
+  }
+
+  // Another agent's rule, or your yes to start one, taken back (rules.ts), or (cancel) not any more
+  async agentRevoke(id: string, host: string, cancel = false): Promise<{ ok: boolean; message: string }> {
+    if (this.demoPhase !== null) return { ok: false, message: "Not in the demo: nothing was changed" };
+    if (host && !this.shownHosts().includes(host)) return { ok: false, message: `${hostLabel(host)} isn't one of the SSH hosts and containers shown` };
+    const rules = this.agentRulesOf();
+    if (!rules) return { ok: false, message: "the other agents' code couldn't be loaded" };
+    if (!cancel) return rules.revoke(id, host);
+    return rules.waits.cancel(id, host) ? { ok: true, message: "" } : { ok: false, message: "it doesn't wait any more" };
   }
 
   // Takes one of the permissions you gave (what lets chats go without

@@ -7,10 +7,11 @@
 // question: another core's yes counts at once. A file that can't be read, or isn't one of these, holds no yes (a yes
 // is never assumed); a yes written over it replaces it.
 
+import { createHash } from "node:crypto";
 import type { Launch } from "./registry";
 import { readObjectFile, updateObjectFile } from "../../app/stateFile";
 
-export const CONSENT_FILE = "agent-consent.json";
+export { CONSENT_FILE } from "./recordsPath";
 export const RISKY_ENV = /^(PATH|LD_.*|DYLD_.*|NODE_OPTIONS|PYTHON.*|.*_PROXY|.*_proxy)$/;
 const KEPT = 500; // yeses kept, the newest
 
@@ -20,6 +21,15 @@ interface Yes {
   kind: Launch["kind"];
   env: string[]; // the environment overrides' names it covers
   path?: string; // a found command's (kind "own"): the path its yes is for, whatever the agent's version
+}
+
+/** A yes as the Permissions tab lists it: id, made of all it's for (never its place in the file) */
+export interface ListedYes extends Readonly<Yes> {
+  readonly id: string;
+}
+
+function idOf(y: Yes): string {
+  return createHash("sha256").update(JSON.stringify([y.agent, y.version, y.kind, y.env, y.path ?? null])).digest("hex").slice(0, 12);
 }
 
 const KINDS: readonly string[] = ["own", "npx", "uvx", "custom"];
@@ -77,6 +87,24 @@ export class Consent {
    * found, environment overrides of its other launches) kept. Throws when the file can't be written */
   revokeLaunch(agentId: string, kind: "npx" | "uvx"): void {
     this.change((yeses) => yeses.filter((y) => !(y.agent === agentId && y.kind === kind && !y.path)));
+  }
+
+  /** Your yeses that let something start, as they were given: not one that covers nothing Talpy Den asks about (your own
+   * command with no risky override) */
+  list(): ListedYes[] {
+    const read = readObjectFile(this.file);
+    if (read.problem !== null) return [];
+    return yesesOf(read.values)
+      .filter((y) => y.path || y.kind === "npx" || y.kind === "uvx" || y.env.some((k) => RISKY_ENV.test(k)))
+      .map((y) => ({ ...y, id: idOf(y) }));
+  }
+
+  /** The yes of this id (list's) taken back, the others kept; false: there's none (any more), nothing written. Throws
+   * when the file can't be written */
+  revoke(id: string): boolean {
+    if (!this.list().some((y) => y.id === id)) return false;
+    this.change((yeses) => yeses.filter((y) => idOf(y) !== id));
+    return true;
   }
 
   private change(apply: (yeses: Yes[]) => Yes[]): void {

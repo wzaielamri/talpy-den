@@ -278,7 +278,7 @@ setTimeout(() => {
     limitsAsked.set("|0");
     send({ type: "limits", account: "", data: demoLimits(Date.now()), error: "" });
   }
-  if (params.get("perms") === "1") send({ type: "perms", data: permsOf(), error: "" });
+  if (params.get("perms") === "1") sendPerms();
   if (params.get("tab") === "perms") setTab("perms");   // (?tab=perms: the Permissions tab)
   // ?tab=projects: that tab (&project=webapp: that project opened)
   if (params.get("tab") === "projects") {
@@ -419,8 +419,6 @@ if (params.get("dialog") === "find")
       placeHolder: "Search chats, project folders, plans and memories", matchOnDescription: true, matchOnDetail: true, sortByLabel: false, items } });
   }, 300);
 
-// The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones (&permsLong=1: first, a
-// rule with a long command of no spaces to break it at, as one a chat approved can be)
 // The Projects tab's data; ?one=1 (one account, no other machine): no other agent's chats and no hosts' projects either
 function projectsOf() {
   const data = demoProjects(Date.now());
@@ -429,18 +427,31 @@ function projectsOf() {
   return { data: { ...data, projects: mine.filter((p) => p.chats.length || p.plans.length) }, error: "", hosts: [] };
 }
 
+// (&waits=1: a rule of GitHub Copilot's that waits for its chats to be done, and one that came back)
+function sendPerms() {
+  send({ type: "perms", data: permsOf(), error: "" });
+  if (params.get("waits") === "1")
+    send({ type: "ruleWaits", waits: [{ id: "c0b1a2d3e4f5", host: "", chats: 2 }], notes: [{ id: "c2b3a4d5e6f7", host: "", ok: false,
+      message: "“Change and create files” came back: a GitHub Copilot that runs there wrote its list again. End it there, then revoke the rule again." }] });
+}
+
+// The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones (&permsLong=1: first, on
+// the first machine listed, a rule with a long command of no spaces to break it at, as one a chat approved can be;
+// &claudeOnly=1: one Claude account's alone, nothing of another agent's and no other machine)
 function permsOf() {
   const data = demoPerms(Date.now());
+  if (params.get("claudeOnly") === "1") return { ...data, granted: data.granted.filter((g) => !g.agent).map((g) => ({ ...g, account: g.account?.slice(0, 1) })), yeses: [], hosts: [] };
   if (params.get("permsLong") !== "1") return data;
   const value = "Bash(grep -n -E 'parseIsoWeek|weeksInYear|week 53|isoWeek' src/date/parse.ts src/date/week.ts src/date/format.ts test/date.test.ts)";
   const where = "~/projects/date-parser/.claude/settings.local.json";
-  return { ...data, granted: [{ id: "9e8d7c6b5a4f", kind: "allow" as const, value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in date-parser",
-    where, shared: false, added: false, change: `takes ${value} out of permissions.allow in ${where}` }, ...data.granted] };
+  const long = { id: "9e8d7c6b5a4f", kind: "allow" as const, value, title: `Run “${value.slice(5, -1)}”`, place: "chats started in date-parser",
+    where, shared: false, added: false, change: `takes ${value} out of permissions.allow in ${where}` };
+  return { ...data, hosts: data.hosts?.map((h) => ({ ...h, granted: [long, ...(h.granted ?? [])] })) };
 }
 
 window.addEventListener("harness-post", (event) => {
   const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all"; machine?: string };
-  if (m.type === "perms") send({ type: "perms", data: permsOf(), error: "" });
+  if (m.type === "perms") sendPerms();
   if (m.type === "projects") send({ type: "projects", ...projectsOf() });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
   // (Move to project…: a made-up answer, as jump.py --move-plan --describe gives one)

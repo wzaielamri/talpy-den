@@ -199,7 +199,7 @@ export function App() {
         ) : perms ? (
           <main key="perms" {...tabIn}>
             <Guarded what="the permissions">
-              <PermsView rules={state.settings.recapRules !== false} />
+              <PermsView state={state} />
             </Guarded>
           </main>
         ) : null}

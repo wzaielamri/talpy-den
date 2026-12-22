@@ -205,6 +205,7 @@ export class AcpProcess implements Disposable {
     } finally {
       if (was !== null) process.umask(was);
     }
+    this.name = !group ? line.token ?? null : child.pid === undefined ? null : String(child.pid);
     this.atExit = killAtExit(child, group); // (its SIGKILL timer goes with this process: then, SIGKILL as it exits)
     child.stderr!.resume(); // (drained, never read)
     child.stdin!.on("error", () => undefined); // (it may have exited)
@@ -279,6 +280,10 @@ export class AcpProcess implements Disposable {
   idOf(params: object): acp.JsonRpcId | undefined {
     return this.sentIds.get(params);
   }
+
+  /** What names this process on its machine to a helper there (week.py --own): here its pid, which leads its group; on a
+   * host or in a container its record's token. null: it never started */
+  readonly name: string | null;
 
   /** cb once it has ended, with why (at once, if it has) */
   onExit(cb: (why: ExitWhy) => void): Disposable {

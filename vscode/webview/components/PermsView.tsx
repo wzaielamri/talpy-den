@@ -1,28 +1,36 @@
-import { hostLabel } from "../../../core/src/shared/model";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { PermsData, WeekGrant, WeekRule } from "../../../core/src/shared/types";
-import { GRANTED_FEW, grantedIntro, grantMeaning, grantMeta, promptsText, ruleMeaning, ruleMeta } from "../../../core/src/shared/week";
+import type { ChatFilter, Choice } from "../../../core/src/shared/machine";
+import { hostLabel, thisWindowFirst } from "../../../core/src/shared/model";
+import type { Group, PermsData, ViewState, WeekGrant, WeekRule } from "../../../core/src/shared/types";
+import { claudeShown, GRANTED_FEW, grantedIntro, grantMeaning, grantMeta, grantOwners, grantShown, grantTag, ownLists, promptsText, promptsTitle, ruleMeaning, ruleMeta, waitText } from "../../../core/src/shared/week";
 import { I, Icon, T } from "../util/icons";
 import { post } from "../env";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
-import { permsAnswer, useReadAgain, weekRevokeAnswer, weekRuleAnswer } from "../util/stores";
+import { permsAnswer, ruleWaits, useReadAgain, weekRevokeAnswer, weekRuleAnswer } from "../util/stores";
+import { FilterBar, useFilter } from "./FilterMenu";
 import { MoreButton } from "./MoreButton";
 import { Reading } from "./Reading";
 import { Spinner } from "./Spinner";
+import { Tag } from "./Tag";
+import { HereHiddenLine } from "./ThisComputer";
 
+const COPILOT = "acp:github-copilot-cli"; // (its list is the one that's read: what of it isn't listed is said)
 const REFRESH_MS = 10 * 60000; // while the tab is in sight
 
-// The Permissions tab: the permissions you gave, every rule and mode that
-// lets chats on this computer go without asking (each to revoke), and the
-// permission prompts you answered in the last 7 days with the rules that
-// would have let the most of them through (talpyDen.recapRules can leave
-// those out). The extension runs the widget's week.py --permissions for it
-// (only while this tab is open): read from your settings and the chats'
-// transcripts, no tokens used.
-export function PermsView({ rules }: { rules: boolean }) {
+// The Permissions tab: on each machine, in the Chats tab's order, the
+// permissions you gave, every agent's in one list: every rule and mode that
+// lets Claude's chats there go without asking, GitHub Copilot's own Always
+// allow list, and (on this computer) your yeses in Talpy Den to start an
+// agent, each to revoke; then the permission prompts of Claude's you answered
+// in the last 7 days with the rules that would have let the most of them
+// through (talpyDen.recapRules can leave those out). The extension runs the
+// widget's week.py --permissions for it (only while this tab is open): read
+// from the settings and the chats' transcripts, no tokens used.
+export function PermsView({ state }: { state: ViewState }) {
   const visible = useViewVisible();
   const answer = useStore(permsAnswer);
+  const { filter, choices } = useFilter(state, "perms");
   const [busy, setBusy] = useState(true); // asked, and its answer hasn't come
   // the change being written (host|id): one settings write at a time, every
   // section's buttons wait for it (as Plasma's)
@@ -33,20 +41,32 @@ export function PermsView({ rules }: { rules: boolean }) {
   const ruleAnswer = useStore(weekRuleAnswer);
   const revokeAnswer = useStore(weekRevokeAnswer);
   useEffect(() => setChange(""), [ruleAnswer, revokeAnswer]);
+  const hereHidden = !!state.thisComputerHidden;
 
   function ask() {
     setBusy(true);
     post({ type: "perms" });
   }
 
-  // Ask when the tab is in sight, again every 10 minutes and at the view's Refresh
+  // Ask when the tab is in sight (and as this computer is hidden or shown again), again every 10 minutes and at the
+  // view's Refresh
   useEffect(() => {
     if (!visible) return;
     ask();
     const timer = setInterval(ask, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [visible]);
+  }, [visible, hereHidden]);
   useReadAgain(visible, ask);
+  // A rule that waited went, or came back: read again (by what's said: each answer brings the waits along)
+  const said = useStore(ruleWaits);
+  const news = said && JSON.stringify(said.notes);
+  const known = useRef(news);
+  useEffect(() => {
+    const first = known.current === null;
+    if (news === known.current) return;
+    known.current = news;
+    if (!first && visible) ask();
+  }, [news]);
   useEffect(() => {
     if (answer) setBusy(false);
   }, [answer]);
@@ -55,29 +75,55 @@ export function PermsView({ rules }: { rules: boolean }) {
   const lastData = useRef<PermsData | null>(null);
   if (answer?.data) lastData.current = answer.data;
   const data = answer?.data ?? lastData.current;
+  const reading = busy && !data && !answer?.error;
+  if (!data)
+    return (
+      <div class="week">
+        {reading ? <Reading text="Reading your settings and the chats of the last 7 days." /> : null}
+        {answer?.error ? <div class="msg error" role="alert">Couldn't read your permissions: {answer.error}</div> : null}
+      </div>
+    );
+
+  // each machine's, in the Chats tab's order: a Remote-SSH window's host, this computer, then the others
+  const { first, rest } = thisWindowFirst(state.hosts);
+  const read = data.hosts ?? [];
+  const at = (hosts: { name: string }[]) => hosts.flatMap((h) => read.filter((r) => r.host === h.name));
+  const own = data.granted ?? [];
+  const here = { host: "", ok: true, error: "", prompts: data.prompts, granted: [...own.filter((g) => !g.agent), ...(data.yeses ?? []), ...own.filter((g) => g.agent)], agentNotes: data.agentNotes };
+  const machines = [...at(first), here, ...at(rest), ...read.filter((r) => !state.hosts.some((h) => h.name === r.host))]
+    .filter((m) => !filter.machines.length || filter.machines.includes(m.host));
+  const groupsOn = (host: string): Group[] => (host ? state.hosts.find((h) => h.name === host)?.result?.groups : state.status?.groups) ?? [];
+  const all = [...groupsOn(""), ...state.hosts.flatMap((h) => groupsOn(h.name))];
+  const owners = grantOwners(all, [here, ...read].flatMap((m) => m.granted ?? []));
+  const many = owners.some((o) => !o.id.startsWith("claude|"));
+  const granted = { filter, owners, many, reload: ask, change, setChange: (key: string) => { setChange(key); if (key) setLast("revoke"); }, said: last === "revoke" };
   return (
-    <div class={"week" + (busy && data ? " busy" : "")}>
-      {busy && !data && !answer?.error ? <Reading text="Reading your settings and the chats of the last 7 days." /> : null}
+    <div class={"week" + (busy ? " busy" : "")}>
+      <FilterBar filter={filter} choices={choices} />
       {answer?.error ? <div class="msg error" role="alert">Couldn't read your permissions: {answer.error}</div> : null}
-      {data ? (
-        <>
-          {/* this computer's, then each SSH host's shown (as listed there) */}
-          {[{ host: "", ok: true, error: "", prompts: data.prompts, granted: data.granted }, ...(data.hosts ?? [])].map((src) =>
-            src.ok ? (
-              <div key={src.host} class="week">
-                <Granted granted={src.granted ?? []} host={src.host} reload={ask} change={change}
-                  setChange={(key) => { setChange(key); if (key) setLast("revoke"); }} said={last === "revoke"} />
-                <Prompts prompts={src.prompts ?? null} host={src.host} rules={rules} reload={ask} change={change}
-                  setChange={(key) => { setChange(key); if (key) setLast("rule"); }} said={last === "rule"} />
-              </div>
-            ) : (
-              <div key={src.host} class="msg error" role="alert">Couldn't read the permissions on {hostLabel(src.host)}: {src.error || "no answer"}</div>
-            ))}
-          <div class="week-foot small muted">
-            Read from your settings and the chats on this computer{data.hosts?.length ? " and on the SSH hosts shown" : ""}, without using any tokens.
+      {machines.map((src) =>
+        !src.ok ? (
+          <div key={src.host} class="msg error" role="alert">Couldn't read the permissions on {hostLabel(src.host)}: {src.error || "no answer"}</div>
+        ) : !src.host && hereHidden ? (
+          <div key="" class="week">
+            <HereHiddenLine what="its permissions aren't" />
+            {/* (they count on every machine, so they show all the same: under a heading of their own) */}
+            {data.yeses?.some((y) => grantShown(y, filter)) ? <Granted {...granted} title="Agents you allowed to start" granted={data.yeses} host="" /> : null}
           </div>
-        </>
-      ) : null}
+        ) : (
+          <div key={src.host} class="week">
+            <Granted {...granted} title={"Permissions you gave" + (src.host ? ` on ${hostLabel(src.host)}` : first.length ? " on this computer" : "")}
+              intro granted={src.granted ?? []} host={src.host} notes={src.agentNotes} own={ownLists(groupsOn(src.host), filter)} />
+            {claudeShown(filter) ? (
+              <Prompts prompts={src.prompts ?? null} host={src.host} many={many} rules={state.settings.recapRules !== false} reload={ask} change={change}
+                setChange={(key) => { setChange(key); if (key) setLast("rule"); }} said={last === "rule"} />
+            ) : null}
+          </div>
+        ))}
+      <div class="week-foot small muted">
+        Read from your settings and the chats {hereHidden ? "" : "on this computer"}
+        {hereHidden ? "on the SSH hosts shown" : data.hosts?.length ? " and on the SSH hosts shown" : ""}, without using any tokens.
+      </div>
     </div>
   );
 }
@@ -85,8 +131,8 @@ export function PermsView({ rules }: { rules: boolean }) {
 // The permission prompts you answered, and the rules that would have let
 // the most of them through (written only when you allow one; the settings
 // can leave them out)
-function Prompts({ prompts: p, host, rules: suggest, reload, change: busyKey, setChange, said }: {
-  prompts: PermsData["prompts"] | null; host: string; rules: boolean; reload: () => void;
+function Prompts({ prompts: p, host, many, rules: suggest, reload, change: busyKey, setChange, said }: {
+  prompts: PermsData["prompts"] | null; host: string; many: boolean; rules: boolean; reload: () => void;
   change: string; setChange: (key: string) => void; said: boolean;
 }) {
   const ruleAnswer = useStore(weekRuleAnswer);
@@ -113,7 +159,7 @@ function Prompts({ prompts: p, host, rules: suggest, reload, change: busyKey, se
 
   return (
     <section class="week-section">
-      <h2>{host ? `Permission prompts on ${hostLabel(host)}, last 7 days` : "Permission prompts, last 7 days"}</h2>
+      <h2>{promptsTitle(host, many)}</h2>
       <div>{p.answered ? promptsText(p) : `You answered no permission prompts on ${host ? hostLabel(host) : "this computer"} in the last 7 days.`}</div>
       {p.byTool.length ? <div class="small muted">For: {p.byTool.map(([tool, n]) => `${tool} ${n}`).join(" · ")}</div> : null}
       {rules.length ? (
@@ -155,12 +201,15 @@ function Prompts({ prompts: p, host, rules: suggest, reload, change: busyKey, se
   );
 }
 
-// The permissions you gave: every rule and mode that lets chats on this
-// computer go without asking, each to revoke (it asks first)
-function Granted({ granted, host, reload, change: busyKey, setChange, said }: {
-  granted: WeekGrant[]; host: string; reload: () => void; change: string; setChange: (key: string) => void; said: boolean;
+// The permissions you gave on a machine, every agent's (each with whose it is, once there's more than one), each to
+// revoke (it asks first). One of GitHub Copilot's list may wait for its chats to be done (ruleWaits): it says so, with
+// Cancel. notes: what isn't listed, and why; own: the agents there that keep a list of their own Talpy Den doesn't read
+function Granted({ title, intro, granted, host, notes, own, filter, owners, many, reload, change: busyKey, setChange, said }: {
+  title: string; intro?: true; granted: WeekGrant[]; host: string; notes?: string[]; own?: string[]; filter: ChatFilter; owners: readonly Choice[]; many: boolean;
+  reload: () => void; change: string; setChange: (key: string) => void; said: boolean;
 }) {
   const answer = useStore(weekRevokeAnswer);
+  const waits = useStore(ruleWaits);
   const [asking, setAsking] = useState("");
   const [all, setAll] = useState(false);
   const seen = useRef(answer); // (as in Prompts)
@@ -173,48 +222,62 @@ function Granted({ granted, host, reload, change: busyKey, setChange, said }: {
   }, [answer]);
   const busy = !!busyKey;
 
-  function revoke(g: WeekGrant) {
+  function revoke(g: WeekGrant, cancel = false) {
     setAsking("");
     setChange(`${host}|${g.id}`);
-    post({ type: "weekRevoke", id: g.id, host });
+    post({ type: "weekRevoke", id: g.id, host, ...(g.agent ? { agent: g.agent } : {}), ...(cancel ? { cancel: true as const } : {}) });
   }
 
-  const shown = all ? granted : granted.slice(0, GRANTED_FEW);
+  const kept = granted.filter((g) => grantShown(g, filter));
+  const waitOf = (g: WeekGrant) => (g.agent ? waits?.waits.find((w) => w.id === g.id && w.host === host) : undefined);
+  const shown = all ? kept : kept.filter((g, i) => i < GRANTED_FEW || waitOf(g)); // (one that waits always shows: its Cancel)
+  // (how one that waited went, or that it came back; not beside the answer just given)
+  const news = (waits?.notes ?? []).filter((n) => n.host === host && !(said && answer?.message && answer.host === host && answer.message === n.message));
   return (
     <section class="week-section">
-      <h2>{host ? `Permissions you gave on ${hostLabel(host)}` : "Permissions you gave"}</h2>
-      <div class="small muted">{grantedIntro(granted, host)}</div>
+      <h2>{title}</h2>
+      {intro ? <div class="small muted">{kept.length || !granted.length ? grantedIntro(kept, host, many) : "Nothing here matches the filter."}</div> : null}
       <ul class="week-rules">
-        {shown.map((g) => (
-          <li key={g.id} class="week-rule">
-            <Icon name={I[grantMeaning(g)]} tone={T[grantMeaning(g)]} class="week-rule-icon" />
-            <span class="week-rule-text">
-              <span>{g.title}</span>
-              <span class="small muted">{grantMeta(g)}</span>
-              {asking === g.id ? (
-                <span class="confirm week-rule-ask">
-                  <span>This {g.change}.</span>
-                  <button type="button" class="btn secondary small" disabled={busy} onClick={() => revoke(g)}><Icon name={I.cancel} tone={T.cancel} />Revoke</button>
-                  <button type="button" class="btn secondary small" onClick={() => setAsking("")}>Cancel</button>
-                </span>
-              ) : null}
-            </span>
-            {busyKey === `${host}|${g.id}` ? <Spinner label="Writing it…" />
-              : g.shared ? (
-                g.managed ? <span class="small muted" title={"Set by your administrator\nIt's in /etc/claude-code: it can't be changed here."}>Administrator's</span>
-                : <span class="small muted" title={"Shared through git\nThis folder's .claude/settings.json is shared with whoever uses its repository: change it there."}>In git</span>
-              ) : asking !== g.id ? (
-                <button type="button" class="btn secondary small" disabled={busy} onClick={() => setAsking(g.id)}>Revoke</button>
-              ) : null}
-          </li>
-        ))}
+        {shown.map((g) => {
+          const tag = grantTag(g, owners);
+          const wait = waitOf(g);
+          return (
+            <li key={g.id} class="week-rule">
+              <Icon name={I[grantMeaning(g)]} tone={T[grantMeaning(g)]} class="week-rule-icon" />
+              <span class="week-rule-text">
+                <span>{g.title}</span>
+                <span class="small muted">{tag ? <Tag text={tag} /> : null}{tag ? " " : ""}{grantMeta(g)}</span>
+                {wait ? <span class="small week-rule-wait" role="status">{waitText(wait.chats)}</span> : null}
+                {asking === g.id && !wait ? (
+                  <span class="confirm week-rule-ask">
+                    <span>This {g.change}.</span>
+                    <button type="button" class="btn secondary small" disabled={busy} onClick={() => revoke(g)}><Icon name={I.cancel} tone={T.cancel} />Revoke</button>
+                    <button type="button" class="btn secondary small" onClick={() => setAsking("")}>Cancel</button>
+                  </span>
+                ) : null}
+              </span>
+              {busyKey === `${host}|${g.id}` ? <Spinner label="Writing it…" />
+                : g.shared ? (
+                  g.managed ? <span class="small muted" title={"Set by your administrator\nIt's in /etc/claude-code: it can't be changed here."}>Administrator's</span>
+                  : <span class="small muted" title={"Shared through git\nThis folder's .claude/settings.json is shared with whoever uses its repository: change it there."}>In git</span>
+                ) : wait ? (
+                  <button type="button" class="btn secondary small" disabled={busy} title={"Cancel\nThe rule stays in GitHub Copilot's list."} onClick={() => revoke(g, true)}>Cancel</button>
+                ) : asking !== g.id ? (
+                  <button type="button" class="btn secondary small" disabled={busy} onClick={() => setAsking(g.id)}>Revoke</button>
+                ) : null}
+            </li>
+          );
+        })}
       </ul>
-      {!all && granted.length > GRANTED_FEW ? (
-        <MoreButton shown={GRANTED_FEW} count={granted.length} size={granted.length} title={`${GRANTED_FEW} of ${granted.length} show.`} onClick={() => setAll(true)} />
+      {shown.length < kept.length ? (
+        <MoreButton shown={shown.length} count={kept.length} size={kept.length} title={`${shown.length} of ${kept.length} show.`} onClick={() => setAll(true)} />
       ) : null}
+      {notes?.length && (!filter.agents.length || filter.agents.includes(COPILOT)) ? notes.map((n) => <div key={n} class="small muted">{n}</div>) : null}
+      {own?.map((name) => <div key={name} class="small muted">{name} keeps its own list.</div>)}
       {said && answer?.message && answer.host === host ? (
         <div class={"small" + (answer.ok ? "" : " error")} role="status">{answer.ok ? answer.message : `Nothing changed: ${answer.message}`}</div>
       ) : null}
+      {news.map((n) => <div key={n.id} class={"small" + (n.ok ? "" : " error")} role="status">{n.message}</div>)}
     </section>
   );
 }

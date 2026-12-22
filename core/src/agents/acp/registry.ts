@@ -54,6 +54,9 @@ function deepFreeze<T>(v: T): T {
 export const REGISTRY_VERSION: string = SNAPSHOT.version;
 export const REGISTRY_FETCHED: string = SNAPSHOT.fetchedAt; // YYYY-MM-DD
 
+/** GitHub Copilot's CLI: VS Code starts chats with it too (host.ts), and its own list of rules is documented (rules.ts) */
+export const COPILOT_CLI = "github-copilot-cli";
+
 // Listed first, in this order (tools/acp-registry.mjs has the same list; a test keeps the two equal)
 export const FEATURED: readonly string[] = deepFreeze([
   "gemini",

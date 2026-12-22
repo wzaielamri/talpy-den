@@ -45,7 +45,7 @@ import { RecentLine, reopenOf, type Reopen } from "./RecentLine";
 import { pageScrollBy } from "../util/pageScroll";
 import { dotClass } from "./SessionRow";
 import { Spinner } from "./Spinner";
-import { ThisComputerHead } from "./ThisComputer";
+import { HereHiddenLine, ThisComputerHead } from "./ThisComputer";
 
 const NO_MATCH = "No projects match the filter";
 
@@ -95,16 +95,7 @@ export function ProjectsView() {
   // (a read that failed says why, above the projects read before it, as Plasma's)
   const error = answer.error ? <div class="msg error" role="alert">Couldn't read your projects: {answer.error}</div> : null;
   // (hidden: said, with the way back, in place of its projects; never "No projects yet" for it)
-  const hiddenLine = hereHidden ? (
-    <div class="here-hidden-line">
-      <span class="muted">This computer is hidden, so its projects aren't listed.</span>
-      <IconButton icon={I.showHidden} class="text-btn" label="Show This Computer"
-        title={"Show This Computer\nShows its accounts, chats, plans and memories again, here and in the Projects and Recap tabs."}
-        onClick={() => post({ type: "showThisComputer" })}>
-        <span class="btn-words">Show This Computer</span>
-      </IconButton>
-    </div>
-  ) : null;
+  const hiddenLine = hereHidden ? <HereHiddenLine what="its projects aren't" /> : null;
   if (!projects.length && !hosts.length && !view.hosts.length && !hereHidden) {
     return error ?? (
       <div class="empty">
