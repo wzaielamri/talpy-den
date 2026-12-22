@@ -45,13 +45,21 @@ off: then it keeps only what the transcripts still have.
                   that would have let them through, and the permissions you
                   gave (every rule and mode that lets chats go without asking)
     --revoke ID   takes one of those permissions out of its file
+    --agents      (with --permissions) another agent's own list too, where its
+                  format is documented: GitHub Copilot's permissions-config.json
+    --agent ID    (with --revoke) one of that agent's rules; alone: its list
+                  and whether it runs there (github-copilot-cli). --own PID or
+                  TOKEN: a process of it that's Talpy Den's own (remote.py's
+                  token on a host), waited for till it ended; --anyway: also
+                  while another of it runs, or where that can't be told
     --limits      the Recap's *How your limits changed* instead: how much a
                   full 5-hour window and week of each account's plan held,
                   week by week, at API prices (--account, --currency apply)
     --projects    the Projects tab instead: every project (a chat's git
                   repository, else its folder) with all its chats, plans and
                   memories, newest first, and Claude's last recap of it
-    --host HOST   (with --permissions) an SSH host's too; --on HOST: an
+    --host HOST   (with --permissions) an SSH host's too, with --not-here
+                  only those; --on HOST: an
                   --allow, --undo or --revoke there, or (with --projects)
                   that host's Projects tab instead, read there
 
@@ -72,7 +80,9 @@ import json
 import mmap
 import os
 import re
+import stat
 import statistics
+import subprocess
 import sys
 import time
 from datetime import date, timedelta
@@ -2564,18 +2574,23 @@ def granted_rules(home, folders, profiles, added=()):
     what .claude.json keeps per folder), "title", "place", "file", "where"
     (the file, from ~), "shared" (through git or the administrator's: not
     changed here), "managed" (the administrator's), "added" (by the Permissions tab's Allow), "change" (what revoking
-    it does)}]."""
+    it does), "account" (the names of the accounts it's for; none: every account's)}]."""
     out, seen = [], set()
+    ids, named = account_ids(profiles)
+    names_of = {a["id"]: a["name"] for a in named}
 
-    def add(real, kind, value, place, shared, change, folder=""):
+    def owners(of):   # (the accounts of these profiles, by the names the Chats tab has them under)
+        return sorted({names_of[ids[p.key]] for p in of})
+
+    def add(real, kind, value, place, shared, change, folder="", account=()):
         where = tilde(real, home)
         out.append({"id": td.short_id("%s\0%s\0%s\0%s" % (real, folder, kind, value)), "kind": kind, "value": value,
                     "folder": folder, "title": granted_title(kind, value, home), "place": place, "file": real,
                     "where": where, "shared": shared, "managed": real.startswith(str(MANAGED_DIR) + "/"),
                     "added": added_note(added, real, kind, value) is not None,
-                    "change": change % where})
+                    "change": change % where, "account": list(account)})
 
-    def take(path, place, shared):
+    def take(path, place, shared, account=()):
         real = os.path.realpath(str(path))
         if real in seen or not os.path.isfile(real):
             return
@@ -2586,29 +2601,30 @@ def granted_rules(home, folders, profiles, added=()):
         perms = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
         if perms.get("defaultMode") in GRANTING_MODES:
             add(real, "mode", perms["defaultMode"], place, shared,
-                "takes permissions.defaultMode (%s) out of %%s" % perms["defaultMode"])
+                "takes permissions.defaultMode (%s) out of %%s" % perms["defaultMode"], account=account)
         for d in perms.get("additionalDirectories") or [] if isinstance(perms.get("additionalDirectories"), list) else []:
             if isinstance(d, str) and d.strip():
                 add(real, "dir", d, place, shared, "takes %s out of permissions.additionalDirectories in %%s"
-                    % tilde(os.path.expanduser(d), home).replace("%", "%%"))
+                    % tilde(os.path.expanduser(d), home).replace("%", "%%"), account=account)
         for r in perms.get("allow") or [] if isinstance(perms.get("allow"), list) else []:
             if isinstance(r, str) and r.strip():
-                add(real, "allow", r, place, shared, "takes %s out of permissions.allow in %%s" % r.replace("%", "%%"))
+                add(real, "allow", r, place, shared, "takes %s out of permissions.allow in %%s" % r.replace("%", "%%"), account=account)
         for key in FLAGS:
             if flag_on(data, key):
-                add(real, "flag", key, place, shared, "sets %s to false in %%s" % key)
+                add(real, "flag", key, place, shared, "sets %s to false in %%s" % key, account=account)
         for name in data.get("enabledMcpjsonServers") or [] if isinstance(data.get("enabledMcpjsonServers"), list) else []:
             if isinstance(name, str) and name.strip():
-                add(real, "mcp", name, place, shared, "takes %s out of enabledMcpjsonServers in %%s" % name.replace("%", "%%"))
+                add(real, "mcp", name, place, shared, "takes %s out of enabledMcpjsonServers in %%s" % name.replace("%", "%%"), account=account)
 
     accounts = {}
     for p in profiles:
-        accounts.setdefault(os.path.realpath(str(p.real / "settings.json")), []).append(p.label)
+        accounts.setdefault(os.path.realpath(str(p.real / "settings.json")), []).append(p)
     managed = sorted(MANAGED_DIR.glob("managed-settings.d/*.json")) if MANAGED_DIR.is_dir() else []
     for path in [MANAGED_DIR / "managed-settings.json"] + managed:
         take(path, "every chat (set by your administrator)", True)
     for p in profiles:
-        take(p.real / "settings.json", "every chat of %s" % ", ".join(accounts[os.path.realpath(str(p.real / "settings.json"))]), False)
+        of = accounts[os.path.realpath(str(p.real / "settings.json"))]
+        take(p.real / "settings.json", "every chat of %s" % ", ".join(o.label for o in of), False, owners(of))
     for folder in folders:
         # (a folder's settings.json goes with its repository: outside one, it's as its settings.local.json)
         in_git = os.path.isfile(os.path.join(folder, ".claude", "settings.json")) and td.git_root(Path(folder)) is not None
@@ -2621,16 +2637,17 @@ def granted_rules(home, folders, profiles, added=()):
         f = os.path.realpath(str(p.path / ".claude.json"))
         if not os.path.isfile(f) and p.is_default:
             f = os.path.realpath(str(home / ".claude.json"))
-        by_file.setdefault(f, []).append(p.label)
+        by_file.setdefault(f, []).append(p)
     for f in claude_jsons(home, profiles):
         real = str(f)
-        names = ", ".join(by_file.get(real) or ["plain claude"])
+        of = owners(by_file.get(real, ()))
+        names = ", ".join([p.label for p in by_file.get(real, ())] or ["plain claude"])
         data = td.read_json(real)
         if not isinstance(data, dict):
             continue
         if data.get("bypassPermissionsModeAccepted") is True:
             add(real, "flag", "bypassPermissionsModeAccepted", "every chat of %s" % names, False,
-                "sets bypassPermissionsModeAccepted to false in %s (its warning shows again)")
+                "sets bypassPermissionsModeAccepted to false in %s (its warning shows again)", account=of)
         projects = data.get("projects") if isinstance(data.get("projects"), dict) else {}
         for folder in sorted(projects):
             proj = projects[folder]
@@ -2640,18 +2657,18 @@ def granted_rules(home, folders, profiles, added=()):
             if proj.get("hasTrustDialogAccepted") is True:
                 add(real, "trust", folder, "for %s" % names, False,
                     "marks %s untrusted in %%s: Claude asks again before it works there" % tilde(folder, home).replace("%", "%%"),
-                    folder)
+                    folder, of)
             for tool in proj.get("allowedTools") or [] if isinstance(proj.get("allowedTools"), list) else []:
                 if isinstance(tool, str) and tool.strip():
                     add(real, "allow", tool, place, False, "takes %s out of that folder's allowedTools in %%s" % tool.replace("%", "%%"),
-                        folder)
+                        folder, of)
             for name in proj.get("enabledMcpjsonServers") or [] if isinstance(proj.get("enabledMcpjsonServers"), list) else []:
                 if isinstance(name, str) and name.strip():
                     add(real, "mcp", name, place, False,
-                        "takes %s out of that folder's enabledMcpjsonServers in %%s" % name.replace("%", "%%"), folder)
+                        "takes %s out of that folder's enabledMcpjsonServers in %%s" % name.replace("%", "%%"), folder, of)
             if proj.get("enableAllProjectMcpServers") is True:
                 add(real, "flag", "enableAllProjectMcpServers", place, False,
-                    "sets that folder's enableAllProjectMcpServers to false in %s", folder)
+                    "sets that folder's enableAllProjectMcpServers to false in %s", folder, of)
     return out
 
 
@@ -2665,13 +2682,29 @@ def added_note(added, real, kind, value):
     return None
 
 
-def host_permissions(host):
-    """An SSH host's Permissions tab (this file run there), as a source."""
+def host_permissions(host, agents=False):
+    """An SSH host's Permissions tab (this file run there), as a source
+    (agents: with another agent's own rules there)."""
     import remote
-    answer = remote.host_answer(host, ["--permissions"], name="week.py")
+    answer = remote.host_answer(host, ["--permissions"] + (["--agents"] if agents else []), name="week.py")
     if not answer.get("ok"):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer"}
-    return {"host": host, "ok": True, "error": "", "prompts": answer.get("prompts"), "granted": answer.get("granted") or []}
+    return {"host": host, "ok": True, "error": "", "prompts": answer.get("prompts"), "granted": answer.get("granted") or [],
+            **({"copilot": answer["copilot"]} if agents and isinstance(answer.get("copilot"), dict) else {})}
+
+
+def hosts_permissions(hosts, agents):
+    if not hosts:
+        return []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(hosts))) as pool:
+        return list(pool.map(lambda h: host_permissions(h, agents), hosts))
+
+
+def no_permissions(now_ms):
+    """The Permissions tab without this computer (its hosts' only)."""
+    days = week_days(0, now_ms)
+    return {"ok": True, "generatedAt": now_ms, "from": days[0][0], "to": days[-1][0], "prompts": None, "granted": []}
 
 
 def permissions(cache, profiles, now_ms, home, added=()):
@@ -2738,6 +2771,380 @@ def revoke_rule(home, cache_root, profiles, rid):
             del data["permissions"]
     write_settings(real, data)
     return True, "Revoked: %s (%s)" % (g["title"], g["where"])
+
+
+# ---------------------------------------------------------------- another agent's own rules
+# GitHub Copilot keeps what you always allowed in permissions-config.json, in
+# its config folder ($COPILOT_HOME, else ~/.copilot): GitHub documents its
+# format ("GitHub Copilot CLI configuration directory"), so the Permissions
+# tab lists it and can take a rule out. No other agent's file is documented:
+# none is read. A file that isn't as documented is said, and never written.
+# Copilot reads the list as a chat starts and writes it as you allow things:
+# a rule is only taken out while no Copilot that uses this file runs, or when
+# you said to do it anyway.
+
+COPILOT = "github-copilot-cli"  # (its id among the agents)
+COPILOT_NAME = "GitHub Copilot"
+COPILOT_FILE = "permissions-config.json"
+COPILOT_MAX = 4_000_000  # bytes: far more than a list of rules takes
+COPILOT_END_WAIT = 8  # seconds: Talpy Den's own Copilot, ended just before, is gone well within it
+PROC = Path("/proc")
+NODE_NAMES = ("node", "nodejs", "bun")
+NODE_VALUES = ("-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions")  # (options with a word after them)
+SHELL_NAMES = ("sh", "bash", "dash", "zsh")
+AGENT_TOKEN = re.compile(r"^[0-9a-f]{32}$")  # (remote.py: an agent's record there)
+
+
+class CopilotFileError(Exception):
+    """Its file can't be read (or changed) as documented: the message says why."""
+
+
+def copilot_folder(home):
+    own = os.environ.get("COPILOT_HOME") or ""
+    return Path(own) if own.startswith("/") else Path(home) / ".copilot"
+
+
+def json_strictly(text):
+    """text's JSON, only when writing it again keeps all it says: no key
+    twice, no number Python would write as another."""
+    def number(digits):
+        from decimal import Decimal
+        value = float(digits)
+        if value in (float("inf"), float("-inf")) or Decimal(digits) != Decimal(repr(value)):
+            raise ValueError("a number that can't be kept as it is")
+        return value
+
+    def members(pairs):
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError("the same key twice")
+        return dict(pairs)
+    return json.loads(text, parse_float=number, object_pairs_hook=members, parse_constant=not_json)
+
+
+def not_json(word):
+    raise ValueError(word + " isn't JSON")
+
+
+def read_copilot(path, where, strictly=False):
+    """(its data, its text, its stat), or None without the file."""
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if os.path.islink(str(path)):
+            raise CopilotFileError("%s couldn't be read: it is a link to another file" % where)
+        raise CopilotFileError("%s couldn't be read: %s" % (where, exc.strerror or exc))
+    with os.fdopen(fd, "rb") as f:
+        found = os.fstat(f.fileno())
+        if not stat.S_ISREG(found.st_mode):
+            raise CopilotFileError("%s couldn't be read: it isn't a file" % where)
+        raw = f.read(COPILOT_MAX + 1)
+    if len(raw) > COPILOT_MAX:
+        raise CopilotFileError("%s couldn't be read: it is larger than %d MB" % (where, max(1, COPILOT_MAX // 1_000_000)))
+    try:
+        text = raw.decode("utf-8")
+        data = json_strictly(text) if strictly else json.loads(text, parse_constant=not_json)
+    except (ValueError, RecursionError) as exc:
+        raise CopilotFileError("%s couldn't be read: it isn't JSON Talpy Den can change%s" % (where, " (%s)" % exc if strictly else ""))
+    if not isinstance(data, dict) or not isinstance(data.get("locations", {}), dict):
+        raise CopilotFileError("%s couldn't be read: it isn't the list %s's documentation describes" % (where, COPILOT_NAME))
+    return data, text, found
+
+
+def approval_lines(a):
+    """An approval's lines: [(kind here, what it's told apart by, its text, title,
+    the command identifier or None)]; [] for what isn't one."""
+    kind = a.get("kind") if isinstance(a, dict) else None
+    if not isinstance(kind, str) or not kind:
+        return []
+
+    def text(key):
+        return a[key] if isinstance(a.get(key), str) and a[key] else None
+    server, tool, extension = text("serverName"), text("toolName"), text("extensionName")
+    if kind == "commands" and isinstance(a.get("commandIdentifiers"), list):
+        return [("commands", c, c, "Run “%s” with anything after it" % c[:-2] if c.endswith(":*") and len(c) > 2 else "Run “%s”" % c, c)
+                for i, c in enumerate(a["commandIdentifiers"]) if isinstance(c, str) and c and c not in a["commandIdentifiers"][:i]]
+    if kind == "read":
+        return [("read", "", "", "Read files", None)]
+    if kind == "write":
+        return [("write", "", "", "Change and create files", None)]
+    if kind == "mcp" and server and tool:
+        return [("mcp", [server, tool], tool, "Use “%s” of the MCP server “%s”" % (tool, server), None)]
+    if kind == "mcp" and server and "toolName" in a and a["toolName"] is None:
+        return [("mcp", [server, None], server, "Use every tool of the MCP server “%s”" % server, None)]
+    if kind == "mcp-sampling" and server:
+        return [("mcp", server, server, "Let the MCP server “%s” ask the model (sampling)" % server, None)]
+    if kind == "memory":
+        return [("memory", "", "", "Save to its memory", None)]
+    if kind == "custom-tool" and tool:
+        return [("tool", tool, tool, "Use the custom tool “%s”" % tool, None)]
+    if kind == "extension-management" and "operation" not in a:
+        return [("extension", None, "", "Manage extensions", None)]
+    if kind == "extension-management" and text("operation"):
+        return [("extension", a["operation"], a["operation"], "Manage extensions: “%s”" % a["operation"], None)]
+    if kind == "extension-permission-access" and extension:
+        return [("extension", extension, extension, "Let the extension “%s” use what needs a permission" % extension, None)]
+    # (a kind the documentation doesn't have, or one that isn't as it says: by its name, all of it one rule)
+    return [("other", a, kind, "“%s” (a kind of rule Talpy Den doesn't know)" % kind[:80], None)]
+
+
+def copilot_found(data):
+    """[(id, folder, kind here, text, title, its place in the data)] of every rule (one
+    two approvals give: twice); the place: (the list it's in, its index, the command identifier or None)."""
+    out = []
+    for folder, loc in (data.get("locations") or {}).items():
+        if not isinstance(loc, dict):
+            continue
+        approvals, dirs = loc.get("tool_approvals"), loc.get("allowed_directories")
+        for i, a in enumerate(approvals if isinstance(approvals, list) else []):
+            for kind, apart, text, title, command in approval_lines(a):
+                rid = rule_id(a["kind"], json.dumps(apart, sort_keys=True), folder)
+                out.append((rid, folder, kind, text, title, (approvals, i, command)))
+        for i, d in enumerate(dirs if isinstance(dirs, list) else []):
+            if isinstance(d, str) and d:
+                out.append((rule_id("directory", d, folder), folder, "dir", d, "Use files in %s", (dirs, i, None)))
+    return out
+
+
+def copilot_permissions(home):
+    """GitHub Copilot's own Always allow list here: {"agent", "where" (its
+    file, from ~), "problem" (why it couldn't be read), "more" (it also has
+    approvals for more than one repository, whose format isn't documented:
+    they aren't listed), "rules": [{"id", "kind", "value", "title", "folder",
+    "place", "where", "shared", "change"}]}."""
+    path = copilot_folder(home) / COPILOT_FILE
+    where = tilde(path, home)
+    out = {"agent": COPILOT, "where": where, "problem": "", "more": False, "rules": []}
+    try:
+        read = read_copilot(path, where)
+    except CopilotFileError as exc:
+        return dict(out, problem=str(exc))
+    if read is None:
+        if os.path.lexists(str(path)[:-len(".json")]):   # (an older Copilot's, which it still goes by without the other)
+            out["problem"] = "%s is an older Copilot's list: Talpy Den doesn't read it" % where[:-len(".json")]
+        return out
+    out["more"] = bool(read[0].get("cross_location_approvals"))
+    seen = set()
+    for rid, folder, kind, text, title, _ in copilot_found(read[0]):
+        if rid in seen:
+            continue
+        seen.add(rid)
+        place = tilde(folder, home)
+        title = title % tilde(text, home) if kind == "dir" else title
+        what = "“%s”" % text if kind == "commands" else tilde(text, home) if kind == "dir" else "“%s”" % title if kind != "other" else title
+        out["rules"].append({"id": rid, "kind": kind, "value": text, "title": title, "folder": folder, "place": "chats in %s" % place,
+                             "where": where, "shared": False,
+                             "change": "takes %s out of %s's rules for %s in %s" % (what, COPILOT_NAME, place, where)})
+    return out
+
+
+def json_as_it_was(data, was):
+    """data as JSON, laid out as the text was (its indent, all on one line, the end)."""
+    indent = re.search(r"\n([ \t]+)\S", was)
+    if indent:
+        text = json.dumps(data, indent=indent.group(1), ensure_ascii=False, allow_nan=False)
+    else:
+        tight = json.dumps(json.loads(was), separators=(",", ":"), ensure_ascii=False) == was.strip()
+        text = json.dumps(data, separators=(",", ":") if tight else None, ensure_ascii=False, allow_nan=False)
+    text += was[len(was.rstrip()):]
+    # (half a character, which UTF-8 can't hold: as JSON's escape for it)
+    return re.sub("[\ud800-\udfff]", lambda m: "\\u%04x" % ord(m.group()), text).encode("utf-8")
+
+
+def revoke_copilot(home, rid):
+    """(ok, message): takes one rule out of Copilot's file, read again just before; all else in it stays."""
+    path = copilot_folder(home) / COPILOT_FILE
+    where = tilde(path, home)
+    with td.claude_settings_lock(home):  # (one of Talpy Den's settings writes at a time)
+        try:
+            read = read_copilot(path, where)
+            hits = [f for f in copilot_found(read[0]) if f[0] == rid] if read else []
+            if not hits:
+                return False, "That rule isn't in %s any more" % where
+            data, text, was = read_copilot(path, where, True) or ({}, "", None)
+        except CopilotFileError as exc:
+            return False, str(exc)
+        hits = [f for f in copilot_found(data) if f[0] == rid]
+        if not hits:
+            return False, "That rule isn't in %s any more" % where
+        for _, _, _, _, _, (rules, i, command) in reversed(hits):   # (from the end: what's before stays where it is)
+            commands = [c for c in rules[i]["commandIdentifiers"] if c != command] if command is not None else []
+            if commands:
+                rules[i]["commandIdentifiers"] = commands
+            else:
+                del rules[i]
+        try:
+            raw = json_as_it_was(data, text)
+        except (ValueError, RecursionError) as exc:
+            return False, "%s wasn't changed: %s" % (where, exc)
+        now = os.lstat(str(path))
+        if (now.st_ino, now.st_mtime_ns, now.st_size) != (was.st_ino, was.st_mtime_ns, was.st_size):
+            return False, "%s was changed just now: try again" % where
+        td.write_atomic(path, raw, was.st_mode & 0o7777)
+    _, _, kind, value, title, _ = hits[0]
+    return True, "Revoked: %s (%s)" % (title % tilde(value, home) if kind == "dir" else title, where)
+
+
+def is_copilot(argv, exe=""):
+    """Is this process the Copilot CLI: its program or the script node (or a shell) runs is
+    named copilot, or is @github/copilot's?"""
+    def named(path):
+        return os.path.basename(path) == "copilot" or "/@github/copilot/" in path
+
+    if exe and named(exe[:-len(" (deleted)")] if exe.endswith(" (deleted)") else exe):
+        return True
+    if not argv:
+        return False
+    if named(argv[0]):
+        return True
+    program = os.path.basename(argv[0]).lstrip("-")
+    if program not in NODE_NAMES + SHELL_NAMES:
+        return False
+    words = iter(argv[1:])
+    for word in words:
+        if not word.startswith("-"):
+            return named(word)
+        if program in SHELL_NAMES and not word.startswith("--") and "c" in word:
+            return False  # (a command line, not a script)
+        if program in NODE_NAMES:
+            if word in ("-e", "--eval", "-p", "--print"):
+                return False
+            if word in NODE_VALUES:
+                next(words, None)
+    return False
+
+
+def proc_file(d, name):
+    try:
+        return (d / name).read_bytes().decode("utf-8", "surrogateescape")
+    except OSError:
+        return None
+
+
+def processes():
+    """[(pid, parent, group, is it a Copilot, its folder in /proc or None)] of yours, or
+    None where it can't be told."""
+    out, uid = [], os.getuid()
+    if (PROC / "self").exists():
+        try:
+            entries = [d for d in PROC.iterdir() if d.name.isdigit()]
+        except OSError:
+            return None
+        for d in entries:
+            line = proc_file(d, "stat")
+            fields = line[line.rfind(")") + 2:].split() if line else []
+            try:
+                if len(fields) < 3 or fields[0] in "ZX" or d.stat().st_uid != uid:
+                    continue
+            except OSError:
+                continue  # (it ended meanwhile)
+            argv = [w for w in (proc_file(d, "cmdline") or "").split("\0") if w]
+            try:
+                exe = os.readlink(str(d / "exe"))
+            except OSError:
+                exe = ""
+            out.append((int(d.name), int(fields[1]), int(fields[2]), is_copilot(argv, exe), d))
+        return out
+    try:
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,uid=,args="], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 5 or not all(p.isdigit() for p in parts[:4]) or int(parts[3]) != uid:
+            continue
+        # (ps joins the words with spaces: a program's path may have some itself)
+        program = re.match(r"^(/(?:(?! [/-]).)*?/copilot)(?: |$)", parts[4])
+        out.append((int(parts[0]), int(parts[1]), int(parts[2]), is_copilot([program.group(1)] if program else parts[4].split()), None))
+    return out
+
+
+def uses_folder(d, folder):
+    """Does the Copilot whose /proc folder is d keep its rules in folder? Yes too where it can't be told."""
+    if d is None or any(w == "--config-dir" or w.startswith("--config-dir=") for w in (proc_file(d, "cmdline") or "").split("\0")):
+        return True
+    env = proc_file(d, "environ")
+    if not env:
+        return True
+    env = dict(e.split("=", 1) for e in env.split("\0") if "=" in e)
+    own = env.get("COPILOT_HOME") or (env["HOME"].rstrip("/") + "/.copilot" if env.get("HOME") else "")
+    if not own.startswith("/"):
+        return True
+    try:
+        os.stat(str(d / "root") + "/")
+        return os.path.samefile(str(d / "root") + own, str(folder))  # (as it sees it: a container has files of its own)
+    except FileNotFoundError:
+        return not os.path.lexists(str(d / "root"))
+    except OSError:
+        return True
+
+
+def copilot_running(own, folder):
+    """([pids of Talpy Den's own Copilot still there], [pids of others]), of the ones that keep their
+    rules in folder; None where it can't be told. own: the processes Talpy Den started: they, what they
+    started and what's in their process groups are its own."""
+    found = processes()
+    if found is None:
+        return None
+    given = {int(p) for p in own}
+    mine, more = set(given), True
+    while more:
+        more = {pid for pid, parent, group, _, _ in found if pid not in mine and (parent in mine or group in given)}
+        mine |= more
+    ones = [(pid, d) for pid, _, _, is_one, d in found if is_one and pid != os.getpid()]
+    return sorted(p for p, _ in ones if p in mine), sorted(p for p, d in ones if p not in mine and uses_folder(d, folder))
+
+
+def own_pids(words, home):
+    """The process ids --own names: as numbers, and by the token of an agent Talpy Den runs on this
+    host (remote.py's record of it: "WPID WSTART APID ASTART"; none any more once it ended)."""
+    out = {int(w) for w in words if w.isdigit() and int(w) > 1}
+    folders = [Path(d) / "talpy-den/agents" for d in (os.environ.get("XDG_RUNTIME_DIR"), str(home) + "/.cache") if d]
+    for word in words:
+        if not AGENT_TOKEN.match(word):
+            continue
+        for folder in folders:
+            fields = (proc_file(folder, word) or "").split()
+            if len(fields) >= 3 and fields[2].isdigit() and int(fields[2]) > 1:
+                out.add(int(fields[2]))
+    return out
+
+
+def copilot_action(home, on, agent, rid, own, anyway):
+    """--agent: what Copilot's file has now and whether a Copilot that isn't Talpy Den's own runs there
+    ("running": True, False, None where it can't be told), or, with rid, that rule taken out."""
+    if agent != COPILOT:
+        return {"ok": False, "message": "Talpy Den doesn't change that agent's rules"}
+    if on:
+        import remote
+        args = ["--agent", agent] + (["--revoke", rid] if rid else []) + [w for o in own for w in ("--own", o)] + (["--anyway"] if anyway else [])
+        return remote.host_answer(on, args, name="week.py")
+    folder = copilot_folder(home)
+    if not rid:
+        there = copilot_running(own_pids(own, home), folder)
+        return {"ok": True, "message": "", "running": None if there is None else bool(there[1]), "copilot": copilot_permissions(home)}
+    listed = copilot_permissions(home)
+    if listed["problem"] or not any(r["id"] == rid for r in listed["rules"]):
+        return {"ok": False, "message": listed["problem"] or "That rule isn't in %s any more" % listed["where"]}
+    until = time.time() + COPILOT_END_WAIT
+    while True:
+        there = copilot_running(own_pids(own, home), folder)
+        if there is None or not there[0] or time.time() >= until:
+            break
+        time.sleep(0.2)
+    running = None if there is None else bool(there[1])
+    if there and there[0]:
+        return {"ok": False, "running": running, "message": "Talpy Den's own %s is still ending: try again" % COPILOT_NAME}
+    if running is not False and not anyway:
+        return {"ok": False, "running": running,
+                "message": "%s runs there, outside Talpy Den" % COPILOT_NAME if running else "Talpy Den can't tell whether Copilot runs there"}
+    ok, message = revoke_copilot(home, rid)
+    return {"ok": ok, "message": message, "running": running}
+
 
 
 # ---------------------------------------------------------------- plan limits
@@ -4481,7 +4888,9 @@ def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
     back, account, hosts, config_dirs, currency, span, machine = 0, "", [], [], "USD", "week", None
     pretty = remote = data = perms = status = forget = monday = projects_asked = limits_asked = not_here = False
-    allow = undo = revoke = history = on = None
+    agents = anyway = False
+    allow = undo = revoke = history = on = agent = None
+    own = []
     asked = {}  # --since, --until, --now: the times the computer asking wants (--data)
     while args:
         arg = args.pop(0)
@@ -4491,6 +4900,14 @@ def main(argv=None):
             undo = args.pop(0)
         elif arg == "--revoke" and args:
             revoke = args.pop(0)
+        elif arg == "--agent" and args:
+            agent = args.pop(0)
+        elif arg == "--own" and args:
+            own.append(args.pop(0))
+        elif arg == "--anyway":
+            anyway = True
+        elif arg == "--agents":
+            agents = True
         elif arg == "--on" and args:
             on = args.pop(0)
         elif arg == "--currency" and args:
@@ -4544,6 +4961,12 @@ def main(argv=None):
         text = json.dumps(result, indent=2 if pretty and not remote else None)
         sys.stdout.write(("\n" + td.REMOTE_MARK + " " if remote else "") + text + "\n")
 
+    if agent is not None:   # (another agent's own rules: a look, or one taken out)
+        try:
+            result = copilot_action(home, on, agent, revoke, own, anyway)
+        except Exception as exc:
+            result = {"ok": False, "message": "{}: {}".format(type(exc).__name__, exc)}
+        return emit(result)
     if on and (allow or undo or revoke):  # (a button of an SSH host's permissions: this file runs there)
         import remote as remote_hosts
         args_there = (["--allow"] + allow if allow else ["--undo", undo] if undo else ["--revoke", revoke])
@@ -4626,6 +5049,10 @@ def main(argv=None):
             result = {"ok": False, "due": False, "error": "{}: {}".format(type(exc).__name__, exc)}
         return emit(result)
     try:
+        if perms and not_here:   # (Hide This Computer: the hosts' only, nothing here read)
+            result = no_permissions(now_ms)
+            result["hosts"] = hosts_permissions(hosts, agents)
+            return emit(result)
         # (the Permissions tab: every account's, a hidden one's too, as it lets things through; the Recap: not those)
         if perms:
             profiles, skip = td.discover_profiles(home, config_dirs), frozenset()
@@ -4634,10 +5061,10 @@ def main(argv=None):
         cache = updated_cache(cache_root, profiles, now_ms)
         if perms:
             result = permissions(cache, profiles, now_ms, home, load_added(cache_root))
+            if agents:
+                result["copilot"] = copilot_permissions(home)
             if hosts:
-                from concurrent.futures import ThreadPoolExecutor
-                with ThreadPoolExecutor(max_workers=min(8, len(hosts))) as pool:
-                    result["hosts"] = list(pool.map(host_permissions, hosts))
+                result["hosts"] = hosts_permissions(hosts, agents)
             return emit(result)
         first_ms = first_activity(cache)
         days = span_days(span, back, now_ms, first_ms)

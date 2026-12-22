@@ -2179,6 +2179,15 @@ class GrantedTests(Projects):
         self.assertEqual(self.granted()[3]["change"],
                          "takes Bash(git status *) out of permissions.allow in ~/repos/app/.claude/settings.local.json")
 
+    def test_whose_each_one_is(self):
+        # (an account's own settings by its name, both accounts' that share them; a folder's are every account's)
+        data = json.loads((self.home / ".claude-work/.claude.json").read_text())
+        data["projects"][str(self.app)] = {"hasTrustDialogAccepted": True}
+        (self.home / ".claude-work/.claude.json").write_text(json.dumps(data))
+        names = {a["name"] for a in week.account_ids(self.profiles())[1]}
+        self.assertEqual([(g["kind"], g["account"]) for g in self.granted()],
+                         [("allow", sorted(names)), ("mode", []), ("dir", []), ("allow", []), ("allow", []), ("allow", []), ("trust", ["work"])])
+
     def test_revoke_takes_it_out_of_its_file(self):
         self.addCleanup(os.umask, os.umask(0o077))  # (as week.py runs)
         self.assertTrue(self.revoke("allow", "Bash(git status *)")[0])
