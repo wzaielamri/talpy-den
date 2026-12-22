@@ -34,7 +34,8 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
-import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
+import { oldestAsk, type OldestAsk } from "./oldest";
+import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -1140,6 +1141,11 @@ export class Dashboard implements Disposable {
     }
     for (const [m, groups] of this.acpNow) for (const g of groups) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s, m || undefined), s.permission);
     return keys;
+  }
+
+  // What Allow and Deny the Oldest Prompt answer, of the rows as they are now (oldest.ts)
+  oldestAsk(now = Date.now()): OldestAsk {
+    return oldestAsk(this.status?.groups ?? [], this.acpNow, now);
   }
 
   // You're away: what finished (and a queued task that started) waits for the digest

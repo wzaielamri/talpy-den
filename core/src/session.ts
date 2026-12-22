@@ -25,6 +25,7 @@ import { dictationModels } from "./dictation";
 import { type Disposable, Emitter, type Event } from "./events";
 import type { HostServices } from "./host";
 import { noLinks, Notifier } from "./notify";
+import { answerOldest as answerOldestOf } from "./oldest";
 import { findJobRef, OpenWatch } from "./openRequests";
 import type { LockState } from "./platform/linux/lock";
 import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort } from "./ports";
@@ -75,7 +76,7 @@ export interface SessionOptions {
 // - agents, addAgent, defaultAgent: Agents… (the app's Settings → Agents; VS Code's pick list), Add Agent…, the agent
 //   New chat starts with;
 // - chatKey: one of Talpy Chat's keys, to the chat tab in front (keys.mjs's id);
-// - answerOldest: the permission prompt that has waited longest, allowed or denied (pane.py --oldest);
+// - answerOldest: the permission prompt that has waited longest, of any agent, allowed or denied (oldest.ts);
 // - refresh, forgetRecapHistory, oldChats, pickHosts, newChat, findChat: as the dashboard's buttons;
 // - newChatHere: a new chat in one of the window's folders (uri: the host's name for it, WindowFolder.uri);
 // - showHidden: what's hidden of a kind, to show again;
@@ -196,9 +197,10 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   held.push(account);
   const answerOldest = async (decision: "allow" | "deny"): Promise<void> => {
     // (the extra Claude folders too: a chat's session there says whether it still waits, pane.py oldest_request)
-    const r = await backend.pane(["--oldest", decision, ...settings.configDirArgs()], 20000);
-    const message = String(r.message ?? "");
-    if (r.ok) host.statusMessage(`$(check) ${message}`, 5000);
+    const { ok, message } = await answerOldestOf(dash.oldestAsk(), decision, {
+      pane: (args) => backend.pane([...args, ...settings.configDirArgs()], 20000), agents: options.agentsIfMade?.(), open: (chat) => void actions.open(chat),
+    });
+    if (ok) host.statusMessage(`$(check) ${message}`, 5000);
     else void host.message("info", noLinks(`Talpy Den: ${message || "Couldn't answer"}`));
     dash.refreshAll();
   };

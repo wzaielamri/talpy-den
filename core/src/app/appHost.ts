@@ -151,6 +151,7 @@ export class AppHost implements HostServices, Disposable {
   private readonly here: Dialogs; // (the window you look at, else the dashboard, brought up)
   private readonly quiet: Dialogs; // (the dashboard, not brought up)
   private readonly shownInWindow = new Map<string, (() => void)[]>(); // (a chat's notices shown in a window, by key: each one's close)
+  private readonly latestInWindow = new Map<string, object>(); // (a chat's latest notice for a window, by key, till it's answered)
   private readonly onDesktop = new Map<string, object>(); // (a chat's notification the desktop is asked to show, by key: the latest, till it answers)
   private readonly notifications: Notices;
   private readonly agentsWaiting = new Map<string, object>(); // (another agent's waiting notification open on the desktop, by key: its latest)
@@ -369,12 +370,17 @@ export class AppHost implements HostServices, Disposable {
   // till it's answered, for withdraw
   private async closableNotice<A extends { title: string }>(dialogs: Dialogs, n: NoticeRequest, options: MessageOptions | undefined, items: A[]): Promise<A | undefined> {
     let close: (() => void) | undefined;
+    const latest = {};
+    this.latestInWindow.set(n.key, latest);
     try {
       return await dialogs.closable(n.level, n.text, options, items, (c) => {
         close = c;
+        // (replaced or withdrawn before its window had it: closed as soon as it's there)
+        if (this.latestInWindow.get(n.key) !== latest) return queueMicrotask(c);
         this.shownInWindow.set(n.key, [...(this.shownInWindow.get(n.key) ?? []), c]);
       });
     } finally {
+      if (this.latestInWindow.get(n.key) === latest) this.latestInWindow.delete(n.key);
       const left = (this.shownInWindow.get(n.key) ?? []).filter((c) => c !== close);
       if (left.length) this.shownInWindow.set(n.key, left);
       else this.shownInWindow.delete(n.key);
@@ -395,6 +401,7 @@ export class AppHost implements HostServices, Disposable {
   private closeInWindow(key: string): void {
     for (const close of this.shownInWindow.get(key) ?? []) close();
     this.shownInWindow.delete(key);
+    this.latestInWindow.delete(key);
   }
 
   pick<T extends PickItem>(items: readonly T[], options?: PickOptions): Promise<T | undefined> {

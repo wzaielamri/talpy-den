@@ -1588,13 +1588,14 @@ PROMPT_SETTLE_MS = 2000   # a prompt there for less than this isn't one a key an
 
 
 def chat_waits(profiles, req):
-    """Does the chat of a relayed request wait for you now: the session file
-    of its Claude (sessions/<pid>.json in its transcript's Claude folder,
-    else a profile's) says "waiting", as the hook reads it. Answered in the
-    chat, its hook leaves only a moment later."""
+    """The session file of the chat of a relayed request while it waits for
+    you, as (it, its Claude folder), else None: the one of its Claude
+    (sessions/<pid>.json in its transcript's Claude folder, else a
+    profile's) says "waiting", as the hook reads it. Answered in the chat,
+    its hook leaves only a moment later."""
     pid = req.get("pid")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
-        return False
+        return None
     transcript = req.get("transcript")
     # (<Claude folder>/projects/<project>/<chat>.jsonl: also a folder no profile names, an extra one of VS Code's)
     own = [Path(transcript).parent.parent.parent] if isinstance(transcript, str) and transcript.endswith(".jsonl") else []
@@ -1602,18 +1603,41 @@ def chat_waits(profiles, req):
         for folder in folders():
             entry = td.read_json(folder / "sessions" / f"{pid}.json")
             if isinstance(entry, dict):
-                return entry.get("status") == "waiting"
+                return (entry, folder) if entry.get("status") == "waiting" else None
+    return None
+
+
+def put_aside(holds, req, waits, now_ms):
+    """Whether you put the chat of a relayed request aside (Snooze, Mark as
+    done: holds, td.held_chats's) and that holds still: a prompt it asked
+    since is a new one, which its row shows as needing you again, and a
+    snooze ends by its time. waits: chat_waits's. The chat goes by its
+    session's id, its transcript's, or those of its background job, which
+    may have gone on in another conversation."""
+    entry, folder = waits
+    job = td.read_json(folder / "jobs" / entry["jobId"] / "state.json") if td.valid_id(entry.get("jobId") or "") else None
+    job = job if isinstance(job, dict) else {}
+    transcript = req.get("transcript")
+    ids = (req.get("sessionId"), entry.get("sessionId"), job.get("sessionId"), job.get("resumeSessionId"),
+           Path(transcript).stem if isinstance(transcript, str) else None)
+    for hold in [holds[i] for i in ids if isinstance(i, str) and i in holds]:
+        over = hold["kind"] == "snooze" and hold["until"] is not None and now_ms >= hold["until"]
+        if not over and (req.get("at") or 0) <= hold["at"]:
+            return True
     return False
 
 
-def oldest_request(cache_root, home=None, extra_dirs=(), now_ms=None):
+def oldest_request(cache_root, home=None, extra_dirs=(), now_ms=None, before=None, skip=()):
     """The oldest relayed request a key can answer, and why there's none:
     (request, ""), else (None, "question": a question waits, which takes
     answers; "young": one came less than PROMPT_SETTLE_MS ago; or ""). Not
     one whose chat doesn't wait for it any more (chat_waits: answered in its
     chat, its hook still there), nor one that just came: the prompt you
     looked at may have been answered a moment before, and a key never
-    answers one you haven't seen."""
+    answers one you haven't seen; nor one of a chat you put aside
+    (put_aside; skip: the requests the caller's own list says are). before:
+    only one asked before that time (another agent's prompt has waited since
+    then)."""
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     requests = list(td.permission_requests(cache_root, now_ms).values())
     usable = [r for r in requests if r.get("tool") != td.ASK_TOOL]
@@ -1624,7 +1648,11 @@ def oldest_request(cache_root, home=None, extra_dirs=(), now_ms=None):
         if not found:
             found.append(td.discover_profiles(Path.home() if home is None else Path(home), extra_dirs))
         return found[0]
-    usable = [r for r in usable if chat_waits(profiles, r)]
+    waits = [(r, chat_waits(profiles, r)) for r in usable if r.get("id") not in skip]
+    holds = td.held_chats(td.marked_chats(cache_root)) if any(w for _, w in waits) else {}
+    usable = [r for r, w in waits if w and not (holds and put_aside(holds, r, w, now_ms))]
+    if before is not None:
+        usable = [r for r in usable if (r.get("at") or 0) < before]
     settled = [r for r in usable if now_ms - (r.get("at") or 0) >= PROMPT_SETTLE_MS]
     if settled:
         return min(settled, key=lambda r: r.get("at") or 0), ""
@@ -1640,14 +1668,17 @@ def chat_name(req):
     return name or "A chat"
 
 
-def answer_oldest(cache_root, decision, home=None, extra_dirs=(), now_ms=None):
+def answer_oldest(cache_root, decision, home=None, extra_dirs=(), now_ms=None, before=None, skip=(), found=None):
     """Allow (a plan: approve) or deny (a plan: keep planning) the oldest
     prompt a key can answer (oldest_request): (ok, what to say). Every
     front end's keys come here (Plasma's and the app's Meta+Alt+Y / N, VS
-    Code's Ctrl+Alt+Shift+Y / N)."""
+    Code's Ctrl+Alt+Shift+Y / N). found, a list: the request it answers is
+    added to it (none: no chat waits for one)."""
     if decision not in ("allow", "deny"):
         return False, f"Not an answer: {decision}"
-    req, why = oldest_request(cache_root, home, extra_dirs, now_ms)
+    req, why = oldest_request(cache_root, home, extra_dirs, now_ms, before, skip)
+    if req is not None and found is not None:
+        found.append(req)
     if req is None:
         return False, {"young": "A prompt just came: look at it first",
                        "question": "A question waits: answer it in the panel"}.get(why, "No chat waits for a permission")
@@ -3508,6 +3539,7 @@ def main(argv=None):
     seen, away, since, catch_up = 0, False, None, False   # (--conversation's --seen MS, --away, --catch-up and, on a host, --since)
     side_remove, history = None, []   # (--side-question's --remove ID, and --history, on a host)
     side_from, part_key, side_fold = None, None, None   # (--side-question's --from KEY, --part KEY, --fold ID)
+    before, skip = None, []   # (--oldest's --before MS and --skip REQUEST, any number)
     if_turn_over = False   # (--send's --if-turn-over: a message queued for when the turn ends, jump.py's)
     agent_id = None   # (--conversation's --agent ID: a subagent's own conversation)
     slice_key, above, below = None, 0, 0   # (--conversation's --slice KEY --above N --below N: the past view's)
@@ -3537,6 +3569,10 @@ def main(argv=None):
             note = args.pop(0)
         elif arg == "--decision" and args:
             decision = args.pop(0)
+        elif arg == "--before" and args and args[0].isdigit():
+            before = int(args.pop(0))
+        elif arg == "--skip" and args:
+            skip.append(args.pop(0))
         elif arg == "--expect" and args:
             expect = args.pop(0)
         elif arg == "--answers" and args:
@@ -3818,10 +3854,11 @@ def main(argv=None):
         elif action == "--terminal-font":
             result = terminal_font(home)
         elif action == "--oldest":
-            ok, said = answer_oldest(cache_root, target, home, config_dirs)
+            found = []
+            ok, said = answer_oldest(cache_root, target, home, config_dirs, before=before, skip=skip, found=found)
             if osd:
                 show_note(said, ok)
-            result = {"ok": ok, "message": said}
+            result = dict({"ok": ok, "message": said}, **({} if found else {"none": True}))
         elif action == "--shortcuts":
             ok, said = shortcuts(home, {"on": True, "off": False}.get(target))
             result = {"ok": ok, "message": said} if target != "status" else {"ok": ok, "on": said == "on"}
