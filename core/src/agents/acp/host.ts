@@ -160,6 +160,7 @@ export interface AcpAsk {
   diff: string[];
   command: string;
   at: number;
+  frontAt?: number; // since when it's the chat's first, which its row shows, where another came before it
   questions?: FormQuestion[];
   url?: string;
 }
@@ -1842,8 +1843,11 @@ export class AcpHost implements Disposable {
   // An ask answered, cancelled or gone with its agent
   private closeAsk(open: OpenAsk, why: "answered" | "cancelled" | "ended"): void {
     const { ask, chat } = open;
+    const front = chat.asks.values().next().value === open;
     this.asks.delete(ask.id);
     chat.asks.delete(ask.id);
+    const next = front ? chat.asks.values().next().value : undefined;
+    if (next) next.ask.frontAt = this.now();
     if (!chat.asks.size && chat.state.state === "waiting") chat.state.state = chat.prompting ? "working" : "idle";
     chat.state.restAt = this.now();
     this.emitter.fire({ type: "askGone", askId: ask.id, why });

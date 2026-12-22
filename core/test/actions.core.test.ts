@@ -393,6 +393,10 @@ test("Show Hidden Chats Again: each machine's own, its agents' chats too", async
   const off = setup({ agentHidden, shown: ["lab"], hosts: [{ name: "lab", ok: false, result: { groups: [], dismissed: 1 } }] });
   await off.actions.showHidden("chats", "lab");
   assert.deepEqual(off.helpers, [["jump.py", ["--undismiss-all", "--on", "lab"]]]);
+  // (one of a container on it is the container's)
+  const inside = setup({ agentHidden: { "acp:gemini|g3@docker:web@lab": 1 }, shown: ["lab"], hosts: [{ name: "lab", ok: true, result: { groups: [], dismissed: 1 } }] });
+  await inside.actions.showHidden("chats", "lab");
+  assert.deepEqual(inside.helpers, [["remote.py", ["--undismiss-all", "lab"]]]);
 });
 
 // The other agents' chats beside Claude's, by when each was last used; a Claude chat run as an agent once, as Claude's

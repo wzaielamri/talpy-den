@@ -3,7 +3,7 @@
 // source is "" for this computer and "ssh:<host>" for an SSH host; each keeps
 // its own memory, so one poll never decides for another.
 
-import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
+import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, showControls, showUnseen, stopOf, stopText, stopWords } from "./shared/model";
 import { askArgs, asksChange, sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, Session, SessionState, Stop } from "./shared/types";
 
@@ -61,6 +61,9 @@ export interface NotifyOptions {
 
 const SOUND_RANK: Record<SoundKind, number> = { "": 0, done: 1, failed: 2, waiting: 3 };
 
+// Claude's words that are one line (a file's name, a call's line): a line break in them written out too
+const oneLine = (text: string): string => showUnseen(text).replace(/[\t\n\r]/g, showControls);
+
 // What a chat waiting for a permission asks, in a line (its questions: one after the other, a · between): "Change
 // <file>" for an edit alone, any other tool's line and what it's asked with. What hides or reorders text in it is
 // written out, as its row frames it (showUnseen)
@@ -71,7 +74,7 @@ export function askText(s: Session): string {
   const questions = p.questions ?? [];
   if (questions.length) return questions.map((q) => showUnseen(q.question)).join(" · ");
   const head = askHead(p);
-  return p.command ? head.text : asksChange(p) ? `Change ${showUnseen(p.file)}` : [showUnseen(p.line), ...(head.text ? [head.text] : [])].join(" · ");
+  return p.command ? head.text : asksChange(p) ? `Change ${oneLine(p.file)}` : [oneLine(p.line), ...(head.text ? [head.text] : [])].join(" · ");
 }
 
 // What a notification shows of a permission's command (or of an MCP tool's,

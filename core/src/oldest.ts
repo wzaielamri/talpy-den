@@ -25,7 +25,7 @@ export function oldestAsk(here: readonly Group[], agents: ReadonlyMap<string, re
   for (const [machine, groups] of agents) for (const g of groups) for (const s of g.sessions) {
     if (!needsYou(s) || s.permission?.answer !== "acp") continue;
     if (s.reason === "question") out.why ||= "question";
-    else if (now - (s.since ?? now) < PROMPT_SETTLE_MS) out.why = "young";
+    else if (now - Math.max(s.since ?? now, s.permission.frontAt ?? 0) < PROMPT_SETTLE_MS) out.why = "young";
     else if (!out.found || s.since! < out.found.session.since!) out.found = { session: s, ...(machine ? { host: machine } : {}) };
   }
   if (out.found) out.why = "";

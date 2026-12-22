@@ -249,6 +249,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     toolUse: tool && tool.length <= TOOL_USE_CHARS ? tool : null,
     answer: "acp",
     options: choicesOf(ask),
+    ...(ask.frontAt ? { frontAt: ask.frontAt } : {}),
   };
 }
 

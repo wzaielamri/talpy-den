@@ -50,6 +50,10 @@ test("a prompt that just came and a question are said, not answered", async () =
   const of = (...rows: object[]) => oldestAsk([], new Map([["", [group(...rows)]]]), NOW);
   const question = asks("q", 90_000, { reason: "question" });
   assert.deepEqual((await run(of(asks("new", 500), question), "allow")).said, { ok: false, message: "A prompt just came: look at it first" });
+  // (it waited behind another of its chat's prompts, answered a moment ago: its row shows it only since)
+  const behind = (ago: number) => asks("b", 90_000, { permission: { ...asks("b", 0).permission, frontAt: NOW - ago } });
+  assert.deepEqual((await run(of(behind(500)), "allow")).said, { ok: false, message: "A prompt just came: look at it first" });
+  assert.deepEqual((await run(of(behind(5000)), "allow")).answered, [["ask-b", "y"]]);
   assert.deepEqual((await run(of(question), "allow")).said, { ok: false, message: "A question waits: answer it in its chat" });
   assert.deepEqual((await run(of(), "allow")).said, { ok: false, message: "No chat waits for a permission" });
   assert.deepEqual((await run(of(question, asks("a", 5000)), "allow")).answered, [["ask-a", "y"]]);

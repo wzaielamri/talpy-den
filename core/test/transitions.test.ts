@@ -363,6 +363,9 @@ test("hidden characters are written out in what a prompt's notification says", (
   assert.equal(say({ command: "rm -rf ~/x \u202e# tset\n\tls\u200b" }), "rm -rf ~/x \\u202e# tset\n\tls\\u200b");
   assert.equal(say({ line: "docs: get\u2066", args: ["path: a\u202eb"] }), "docs: get\\u2066 · path: a\\u202eb");
   assert.equal(say({ tool: "Edit", file: "src/a\u202egnp.ts" }), "Change src/a\\u202egnp.ts");
+  // (a file's name or a line that breaks: no line of its own, which would read as Talpy Den's words)
+  assert.equal(say({ tool: "Write", file: "a.txt\nHarmless: a note" }), "Change a.txt\\nHarmless: a note");
+  assert.equal(say({ line: "docs: get: a\r\nb" }), "docs: get: a\\r\\nb");
   assert.equal(say({ plan: { title: "Speed\u202e up", text: "", file: "", cut: false } }), "Speed\\u202e up");
   assert.equal(say({ questions: [{ question: "Which\u202e one?" }, { question: "\u{1f469}\u200d\u{1f4bb} or me?" }] }), "Which\\u202e one? · \u{1f469}\u200d\u{1f4bb} or me?");
 });

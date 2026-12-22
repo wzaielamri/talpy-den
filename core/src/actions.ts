@@ -716,7 +716,7 @@ export class Actions {
     const { status, hosts } = this.dash.state();
     const there = hosts.find((h) => h.name === host);
     const n = hiddenCount(there?.result, "chats");
-    const agents = Object.keys(status?.agentHidden ?? {}).some((id) => id.endsWith(`@${host}`) && isAcp(id.split("|")[0] as AgentId));
+    const agents = Object.keys(status?.agentHidden ?? {}).some((id) => id.slice(id.indexOf("@") + 1) === host && isAcp(id.split("|")[0] as AgentId));
     const answers: Answer[] = [];
     if (agents) answers.push(await this.backend.action("jump.py", ["--undismiss-all", "--on", host, ...this.settings.configDirArgs()]));
     if (!agents || (there?.ok && there.result)) answers.push(await this.backend.action("remote.py", ["--undismiss-all", host]));
