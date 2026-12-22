@@ -4276,8 +4276,11 @@ def chat_tool_use(home, extra_dirs, session_id, profile_key=None):
     """The id of the tool call a running chat asks about now: pending_tool of
     the transcript its row shows (finish_row's chatId, which note_permissions
     reads), found as find_chat_entry finds the chat; None when it asks
-    nothing (or isn't running)."""
+    nothing (or isn't running), or when two accounts' Claudes have it open
+    (either could have asked: note_permissions)."""
     profiles = discover_profiles(home, extra_dirs)
+    if open_twice(profiles, session_id):
+        return None
     for entry, runs_on, holder in live_entries_all(profiles):
         if entry.get("sessionId") != session_id or entry.get("kind") not in SESSION_KINDS \
                 or entry.get("spare") or entry.get("parkedJobId"):
@@ -4390,7 +4393,9 @@ def note_permissions(groups, ctx, requests):
     the hook), "answer": how the widget can answer it ("hook", "keys" in
     tmux, or ""; a question: "hook" or "") and "toolUse": the id of the tool
     call it's about, or None (pane.py --keys --expect checks it's still the
-    one asked about before it presses a key)."""
+    one asked about before it presses a key). Without the hook, one open on
+    two accounts at once has none: both Claudes write its transcript, so what
+    it says is asked may be the other's."""
     pids = {s["pid"] for g in groups for s in g["sessions"] if s.get("pid") is not None} if requests else ()
     for g in groups:
         for s in g["sessions"]:
@@ -4403,6 +4408,8 @@ def note_permissions(groups, ctx, requests):
                 if wait != QUESTION_WAIT or req.get("tool") == ASK_TOOL:
                     view = request_view(req)
                     s["permission"] = dict(view, answer="hook", toolUse=view.get("toolUse"))
+                continue
+            if open_twice(ctx.profiles, s["sessionId"]):
                 continue
             profile = next((p for p in ctx.profiles if p.key == s.get("profileDir")), None)
             path = transcript_path(profile, s.get("chatId") or s["sessionId"]) if profile is not None else None
@@ -5840,18 +5847,35 @@ def moved_account(chat, seen, ctx):
     return p, note["at"]
 
 
+def open_chats(profiles, chat_id, profile=None):
+    """[(entry, profile it runs on)] of each Claude that has a chat open: a
+    shared one can be open on two accounts at once. Where profile has it
+    open, its own alone: what you do in that account's row is for it."""
+    found = [(entry, runs_on) for entry, runs_on, _holder in live_entries_all(profiles)
+             if entry.get("sessionId") == chat_id and entry.get("kind") in SESSION_KINDS and not entry.get("spare")]
+    return [f for f in found if profile is not None and f[1].real == profile.real] or found
+
+
+def open_twice(profiles, chat_id):
+    """Why a chat's Claude isn't ended to go on with it elsewhere: Claudes on
+    two accounts have it open, and the other would still. None: they don't."""
+    on = list({p.real: p.label for _, p in open_chats(profiles, chat_id)}.values())
+    return f"It's open on {', '.join(on[:-1])} and {on[-1]}. Exit it on one of them first." if len(on) > 1 else None
+
+
 def account_of(home, profiles, chat, profile):
     """The profile a chat goes on with when profile is asked for: the one it
     was moved to since (moved_account; a window, a queued go-on or a chat
-    that keeps going may still name the one it was on), or, moved once, the
-    one it's open on now; else profile."""
+    that keeps going may still name the one it was on; never one you hid),
+    or, moved once, the one it's open on now, profile first; else profile."""
     cache_root = cache_dir(home)
     moved = load_moved_accounts(cache_root)
     if chat not in moved:
         return profile
-    for entry, runs_on, _holder in live_entries_all(profiles):
-        if entry.get("sessionId") == chat and entry.get("kind") in SESSION_KINDS and not entry.get("spare"):
-            return runs_on
+    running = open_chats(profiles, chat, profile)
+    if running:
+        return running[0][1]
+    profiles = shown_profiles(profiles, cache_root)
     ctx = Context(profiles=profiles, snapshot_root=cache_root / "statusline", moved_accounts=moved,
                   prompts={p.real: last_prompts(history_tail(p)) for p in profiles})
     found = moved_account(chat, chat_activity(chat, [], ctx), ctx)
@@ -5908,6 +5932,8 @@ def chat_changed_account(cache_root, chat, profile_key, account="", host="", mov
         if k is None or k["profile"] == profile_key:
             return False
         k["profile"] = profile_key
+        if moved_ms:
+            k["movedAt"] = moved_ms  # (a host's answer from before says where it was: look_after_host_kept)
         if moved_ms and k.get("cappedUntil"):
             k["cappedUntil"] = min(k["cappedUntil"], moved_ms - 60_000)  # (it goes on at once: kept_step)
         return True
@@ -7107,9 +7133,9 @@ def follow_accounts(cache_root, profiles, groups):
             chats.setdefault(t["chat"], t.get("profile") or "")
     if not chats:
         return
-    open_on = {}  # {chat: the keys of the profiles a Claude has it open on}
+    open_on = {}  # {chat: {the key of each profile a Claude has it open on: its session}}
     for s in (s for g in groups for s in g.get("sessions", []) if s.get("pid") is not None and s.get("shared")):
-        open_on.setdefault(s.get("chatId") or s.get("sessionId"), []).append(s.get("profileDir"))
+        open_on.setdefault(s.get("chatId") or s.get("sessionId"), {})[s.get("profileDir")] = s.get("sessionId")
     for chat, was in chats.items():
         own = next((p for p in profiles if matches_profile(p, was)), None)
         if own is None:
@@ -7118,7 +7144,9 @@ def follow_accounts(cache_root, profiles, groups):
         if transcript_path(own, chat) is None:
             there = next((p for p in profiles if transcript_path(p, chat) is not None), None)
         elif open_on.get(chat) and own.key not in open_on[chat]:
-            there = next((p for p in profiles if p.key == open_on[chat][0]), None)
+            key, session = next(iter(open_on[chat].items()))
+            # (as it is now: moved since the status looked, it stays where you moved it)
+            there = next((p for _, p in open_chats(profiles, session) if p.key == key), None)
         if there is not None:
             chat_changed_account(cache_root, chat, there.key, account_title(profiles, there))
 
@@ -7269,6 +7297,9 @@ def host_answer_for_keep(cache_root, host):
     return {"at": int(number(saved.get("at")) or 0), "offset": int(number(saved.get("offset")) or 0), "result": result}
 
 
+HOST_ANSWER_MS = 45_000  # how long a host's answer can take (remote.STATUS_TIMEOUT)
+
+
 def host_words(host):
     """How a note names an SSH host or a container (as remote.py's label)."""
     m = re.match(r"^(?:docker|podman|nerdctl):([^@]+)(?:@(.+))?$", host)
@@ -7332,7 +7363,8 @@ def look_after_host_kept(data, k, seen, queued, adds, now_ms, sooner=None, follo
         if s.get("pid") is not None and s.get("shared") and chat in (s.get("sessionId"), s.get("chatId")) \
                 and isinstance(s.get("profileDir"), str) and s["profileDir"]:
             open_on.append(s["profileDir"])
-    if open_on and k["profile"] not in open_on:
+    # (not by an answer that may have been asked before you moved it: it stays where you moved it)
+    if open_on and k["profile"] not in open_on and seen["at"] >= (number(k.get("movedAt")) or 0) + HOST_ANSWER_MS:
         k["profile"] = open_on[0]
         if follow is not None:
             title = next((g.get("title") for g in groups if open_on[0] in (g.get("profileKeys") or [])), None)
@@ -10431,7 +10463,7 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
     # (a background session that has it open takes the message in, as `claude agents` answers one: it goes
     # on where it is, its background commands too, and a terminal attached to it isn't ended. Not one
     # that asks you something, or at work on more than the background commands a limit left running)
-    live = live_background(profiles, chat_id)
+    live = live_background(profiles, chat_id, profile)
     if live is not None and (session_state(live[0]) == "idle" or limited and session_state(live[0]) == "working"):
         entry, runs_on = live
         ok, _ = reply_to_background(runs_on, entry["jobId"], prompt)
@@ -10439,8 +10471,10 @@ def go_on_with(home, extra_dirs, profile_key, chat_id, folder, text, claude, pre
             return {"ok": True, "message": f"Went on in its background chat on {runs_on.label} ({entry['jobId']})",
                     "id": entry["jobId"]}
     # (branch: open in VS Code's Claude panel, which keeps it; Claude goes on with a copy)
-    in_panel = branch and any(e.get("sessionId") == chat_id and e.get("entrypoint") == "claude-vscode"
-                              for e, _, _ in live_entries_all(profiles))
+    in_panel = branch and any(e.get("entrypoint") == "claude-vscode" for e, _ in open_chats(profiles, chat_id, profile))
+    twice = None if in_panel else open_twice(profiles, chat_id)
+    if twice:
+        return {"ok": False, "message": twice}
     busy = background_work(profiles, chat_id) if limited and ends_at is not None and not in_panel else None
     if busy is not None:
         entry, runs_on, commands = busy
@@ -11906,12 +11940,11 @@ def mode_live(entry, runs_on, want):
         stop_turn(lock, forget=True)
 
 
-def live_background(profiles, chat_id):
+def live_background(profiles, chat_id, profile=None):
     """(entry, profile it runs on) of the background session that has a chat
-    open now, or None."""
-    for entry, runs_on, _holder in live_entries_all(profiles):
-        if entry.get("sessionId") == chat_id and entry.get("kind") == "bg" and valid_id(entry.get("jobId")) \
-                and not entry.get("spare") and not entry.get("parkedJobId"):
+    open now (profile's own, where that has it open: open_chats), or None."""
+    for entry, runs_on in open_chats(profiles, chat_id, profile):
+        if entry.get("kind") == "bg" and valid_id(entry.get("jobId")) and not entry.get("parkedJobId"):
             return entry, runs_on
     return None
 
@@ -11975,10 +12008,12 @@ def end_for_handover(home, profiles, chat_id, claude=None):
     it here): end the session that has it open, if it's idle. A chat in a
     terminal quits as with the stop button, a background session is stopped
     (claude stop); one in VS Code's Claude isn't touched (its tab would start
-    it again with your next message). (ok, message); ok if none has it open."""
-    for entry, runs_on, _holder in live_entries_all(profiles):
-        if entry.get("sessionId") != chat_id or entry.get("kind") not in SESSION_KINDS or entry.get("spare"):
-            continue
+    it again with your next message), nor one of two that have it open
+    (open_twice). (ok, message); ok if none has it open."""
+    twice = open_twice(profiles, chat_id)
+    if twice:
+        return False, twice
+    for entry, runs_on in open_chats(profiles, chat_id):
         if entry.get("entrypoint") == "claude-vscode":
             return False, IN_VSCODE
         if session_state(entry) != "idle":
@@ -12057,9 +12092,8 @@ def background_work(profiles, chat_id):
     usage limit ended is on its background commands alone: (entry, profile
     it runs on, [its commands, named short]), or None. Not one in VS Code's
     Claude (its tab isn't Talpy Den's to end)."""
-    for entry, runs_on, _holder in live_entries_all(profiles):
-        if entry.get("sessionId") != chat_id or entry.get("kind") not in SESSION_KINDS or entry.get("spare") \
-                or entry.get("parkedJobId") or entry.get("entrypoint") == "claude-vscode":
+    for entry, runs_on in open_chats(profiles, chat_id):
+        if entry.get("parkedJobId") or entry.get("entrypoint") == "claude-vscode":
             continue
         if session_state(entry) == "working":
             return entry, runs_on, background_commands(entry, runs_on)

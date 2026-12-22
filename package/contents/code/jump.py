@@ -950,13 +950,14 @@ def open_in_vscode(entry, url):
     return True, ""
 
 
-def open_vscode_link(home, extra_dirs, session_id, link):
+def open_vscode_link(home, extra_dirs, session_id, link, profile_dir=None):
     """Open a link of Claude Code's (a reply's: pane.py --send) in the VS Code
-    window that runs the chat session_id (open_in_vscode), not in whichever
-    was used last. (ok, message)"""
+    window that runs the chat session_id (open_in_vscode; profile_dir's, with
+    it open on two accounts), not in whichever was used last. (ok, message)"""
     if not link.startswith(CLAUDE_CODE_LINK):
         return False, "Not a link of Claude Code's"
-    entry = td.find_chat_entry(home, extra_dirs, session_id) if td.valid_id(session_id or "") else None
+    entry = (td.find_chat_entry(home, extra_dirs, session_id, profile_dir) or td.find_chat_entry(home, extra_dirs, session_id)) \
+        if td.valid_id(session_id or "") else None
     return open_in_vscode(entry or {}, link)
 
 
@@ -2218,7 +2219,7 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
             if answer.get("how") == "vscode" and isinstance(answer.get("link"), str):
-                open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer["link"])
+                open_vscode_link(home, extra_dirs, entry.get("session") or entry["chat"], answer["link"], entry["profile"])
         elif entry.get("chat") and entry.get("host"):
             import remote
             # (before it starts: a status meanwhile mustn't queue it again, see keep_going)
@@ -3140,26 +3141,34 @@ def send_plan_feedback(home, extra_dirs, slug, profile_dir, chat_id, comments=()
     VS Code's terminal); one idle in tmux gets it typed into its pane; else
     it goes to the clipboard and the chat comes up, to paste it there (with
     print_command, the caller does both). (ok, message, extra): extra's
-    "how" is "resumed", "typed" or "clipboard", with "text" and "copied"."""
-    plan = td.find_plan(td.discover_profiles(home, extra_dirs), slug, profile_dir, home)
+    "how" is "resumed", "typed" or "clipboard", with "text" and "copied", and
+    "profile", the account whose Claude has it open. A shared chat gets it on
+    the account it goes on with (td.account_of)."""
+    profiles = td.discover_profiles(home, extra_dirs)
+    plan = td.find_plan(profiles, slug, profile_dir, home)
     if plan is None:
         return False, "That plan isn't there any more", {}
     chat_profile, transcript = (find_chat(home, extra_dirs, chat_id) if chat_id != "-"
-                                else td.plan_chat(td.discover_profiles(home, extra_dirs), slug))
+                                else td.plan_chat(profiles, slug))
     if transcript is None:
         return False, "The chat that made it isn't there any more: carry the plan out in a new chat instead", {}
     chat_id = transcript.stem
+    asked = next((p for p in profiles if profile_dir and td.matches_profile(p, profile_dir)), None)
+    on = td.account_of(home, profiles, chat_id, asked if asked and td.transcript_path(asked, chat_id) else chat_profile)
+    if td.transcript_path(on, chat_id) is not None:
+        chat_profile, transcript = on, td.transcript_path(on, chat_id)
     text = td.plan_feedback(plan, td.claude_plan(transcript, slug), comments, home)
     if not text:
         return False, "Nothing to send: the plan is as Claude wrote it, and there are no comments", {}
-    entry = td.find_chat_entry(home, extra_dirs, chat_id)
+    entry, runs_on = next(((e, p) for e, p in td.open_chats(profiles, chat_id, chat_profile) if not e.get("parkedJobId")),
+                          (None, None))
     if entry is None:
         claude = claude_in_terminal(home)
         if claude is None:
             return False, NO_CLAUDE, {}
         folder = td.chat_folder(transcript)
         # (a background session keeps its own options: flags would start a copy of it)
-        mode = [] if was_background(td.discover_profiles(home, extra_dirs), chat_id) else ["--permission-mode", "plan"]
+        mode = [] if was_background(profiles, chat_id) else ["--permission-mode", "plan"]
         command = td.claude_command(chat_profile, ["--resume", chat_id, *mode, td.prompt_arg(text)], home, None, folder, claude)
         if print_command:
             return True, "Reopening the chat in plan mode with your feedback", {"how": "resumed",
@@ -3175,12 +3184,12 @@ def send_plan_feedback(home, extra_dirs, slug, profile_dir, chat_id, comments=()
     hint = ("Choose to keep planning there, then paste it" if state == "waiting"
             else "Paste it into the chat (Ctrl+Shift+V in a terminal)")
     if print_command:
-        return True, hint, {"how": "clipboard", "text": text, "copied": False}
+        return True, hint, {"how": "clipboard", "text": text, "copied": False, "profile": runs_on.key}
     copied = copy_to_clipboard(text)
-    # the session that has it open, on whichever account it runs (a shared
+    # the session that has it open, on the account it runs on (a shared
     # chat's transcript is in several: by the first, a second claude --resume
     # of it would start)
-    jump(home, extra_dirs, chat_id)
+    jump(home, extra_dirs, chat_id, runs_on.key)
     return True, f"Your feedback is in the clipboard. {hint}." if copied else hint, \
         {"how": "clipboard", "text": "" if copied else text, "copied": copied}
 
@@ -3345,7 +3354,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --share|--join|--who SESSION_ID\n"
          "       jump.py --remote-vscode HOST SESSION_ID [--cwd FOLDER_ON_HOST] [--allow-vscode]\n"
          "       jump.py --remote-terminal HOST [--name SESSION_NAME] [--vscode-terminal PID [--cwd FOLDER_ON_HOST]]\n"
-         "       jump.py --vscode-link SESSION_ID LINK [--config-dir DIR]...\n"
+         "       jump.py --vscode-link SESSION_ID LINK [--profile PROFILE_DIR] [--config-dir DIR]...\n"
          "       jump.py --remote-new-vscode HOST [--cwd FOLDER_ON_HOST] [--account CONFIG_DIR|-]\n"
          "               [--prompt TEXT] [--plan SLUG [--plan-profile PROFILE]]\n"
          "       jump.py --resume SESSION_ID --profile PROFILE --vscode\n"
@@ -3386,11 +3395,12 @@ def main(argv=None):
         ok = place_window(args[1], x, y, w, h)
         print(json.dumps({"ok": bool(ok), "message": "" if ok else "KWin didn't take it"}))
         return
-    if args[:1] == ["--vscode-link"] and len(args) >= 3:  # --vscode-link SESSION_ID LINK [--config-dir DIR]...
-        dirs = args[3:]
+    # --vscode-link SESSION_ID LINK [--profile PROFILE_DIR] [--config-dir DIR]...
+    if args[:1] == ["--vscode-link"] and len(args) >= 3:
+        on, dirs = (args[4], args[5:]) if args[3:4] == ["--profile"] and len(args) > 4 else (None, args[3:])
         if len(dirs) % 2 or any(d != "--config-dir" for d in dirs[::2]):
             sys.exit(USAGE)
-        ok, message = open_vscode_link(Path.home(), dirs[1::2], args[1], args[2])
+        ok, message = open_vscode_link(Path.home(), dirs[1::2], args[1], args[2], on)
         print(json.dumps({"ok": ok, "message": message}))
         return
     extra, session_id, action, folder, profile_dir = [], None, jump, None, None

@@ -979,7 +979,8 @@ export class Actions {
       await this.inTerminal(`feedback|${plan.chatId ?? plan.slug}`, plan.title || "plan feedback", answer.command, this.place());
     } else if (answer.how === "clipboard" && text) {
       const status = this.dash.state().status;
-      const row = (status?.groups ?? []).flatMap((g) => g.sessions).find((s) => s.chatId === plan.chatId && s.pid !== null);
+      const open = (status?.groups ?? []).flatMap((g) => g.sessions).filter((s) => s.chatId === plan.chatId && s.pid !== null);
+      const row = open.find((s) => s.profileDir === answer.profile) ?? open[0]; // (open on two accounts: the one it's for)
       const chat = row ? chatRefOf(row) : null;
       if (chat?.pid && chat.state === "idle" && chat.entrypoint !== "claude-vscode") {
         const terminal = await this.terminals.find(localAncestors(chat.pid), false);

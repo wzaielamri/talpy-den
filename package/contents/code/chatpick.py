@@ -164,9 +164,7 @@ def set_options(home, extra_dirs, profile_key, chat_id, model=None, effort=None,
 def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wait):
     """set_options' change, under its lock."""
     said = label(model, effort)
-    for entry, runs_on, _holder in td.live_entries_all(profiles):
-        if entry.get("sessionId") != chat_id or entry.get("kind") not in td.SESSION_KINDS or entry.get("spare"):
-            continue
+    for entry, runs_on in td.open_chats(profiles, chat_id, profile):
         if entry.get("kind") != "bg" or not td.valid_id(entry.get("jobId") or "") or entry.get("parkedJobId"):
             return {"ok": False, "how": "terminal",
                     "message": "It runs in a terminal: change its model there (Claude saves it as your default for "
@@ -186,6 +184,9 @@ def set_now(home, profiles, profile, chat_id, model, effort, claude, prefix, wai
         record = td.read_json(state_path)
         if not (isinstance(record, dict) and record.get("sessionId") == chat_id):
             return {"ok": False, "message": "Its background job isn't one Talpy Den can change"}
+        twice = td.open_twice(profiles, chat_id)
+        if twice:
+            return {"ok": False, "message": twice}
         claude = claude or td.find_claude(home, ask_shell=True)
         if claude is None:
             return {"ok": False, "message": "No claude command found"}
@@ -255,9 +256,7 @@ def set_mode(home, extra_dirs, profile_key, chat_id, mode, wait=td.END_WAIT):
 def set_mode_now(home, profiles, profile, chat_id, mode, wait):
     """set_mode's change, under its lock."""
     title = td.MODE_TITLES[mode]
-    for entry, runs_on, _holder in td.live_entries_all(profiles):
-        if entry.get("sessionId") != chat_id or entry.get("kind") not in td.SESSION_KINDS or entry.get("spare"):
-            continue
+    for entry, runs_on in td.open_chats(profiles, chat_id, profile):
         if entry.get("kind") != "bg" or not td.valid_id(entry.get("jobId") or "") or entry.get("parkedJobId"):
             where = "VS Code's Claude panel" if entry.get("entrypoint") == "claude-vscode" else "a terminal"
             return {"ok": False, "how": "terminal", "message": f"It runs in {where}: Shift+Tab there changes its mode"}

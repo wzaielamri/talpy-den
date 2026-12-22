@@ -2152,6 +2152,15 @@ def takeover_unready(home, path, profiles, profile_key, profile):
     return {"ok": False, "message": why, **({"trustAsk": ask} if ask else {})}
 
 
+def asked_session(profiles, profile, ids):
+    """(entry, profile it runs on) of the Claude that takes what's sent to a
+    chat, found by ids (its session's, the chat's): profile's own, where that
+    has it open (a shared chat can be open on two accounts), else another's;
+    (None, profile) when it isn't open."""
+    found = [f for sid in ids if td.valid_id(sid or "") for f in td.open_chats(profiles, sid) if not f[0].get("parkedJobId")]
+    return next((f for f in found if f[1].real == profile.real), found[0] if found else (None, profile))
+
+
 def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=None):
     """takeover_unready for a takeover queued for when the turn ends
     (send_later): asked now, of a chat open in VS Code's Claude panel; None
@@ -2160,22 +2169,20 @@ def takeover_later_unready(home, extra_dirs, profile_key, chat_id, session_id=No
     profile, path = find_transcript(home, extra_dirs, chat_id, profile_key)
     if path is None:
         return None
-    ids = [sid for sid in (session_id, chat_id) if td.valid_id(sid or "")]
-    entry = next((e for e in (td.find_chat_entry(home, extra_dirs, sid) for sid in ids) if e is not None), None)
+    profiles = td.discover_profiles(home, extra_dirs)
+    entry, _ = asked_session(profiles, profile, (session_id, chat_id))
     if entry_route(entry) != "vscode":
         return None
-    return takeover_unready(home, path, td.discover_profiles(home, extra_dirs), profile_key, profile)
+    twice = td.open_twice(profiles, entry["sessionId"])
+    return {"ok": False, "message": twice} if twice else takeover_unready(home, path, profiles, profile_key, profile)
 
 
 def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, claude, scoped, profiles, profile,
              hooked=True, hook_source=None, predict=False, if_turn_over=False, path=None):
     """send's sending, under its lock (path: the chat's transcript)."""
-    entry = None
-    for sid in (session_id, chat_id):
-        if td.valid_id(sid or ""):
-            entry = td.find_chat_entry(home, extra_dirs, sid)
-            if entry is not None:
-                break
+    asked = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
+    entry, runs_on = asked_session(profiles, asked, (session_id, chat_id))
+    twice = td.open_twice(profiles, entry["sessionId"]) if entry is not None else None  # (then neither is ended for it)
     route = entry_route(entry)
     state = td.session_state(entry) if entry else "done"
     job = td.live_job(profiles, entry) if entry is not None else None
@@ -2219,7 +2226,6 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
         # so that's answered first; the pane's reply answers it, through its prompt's request)
         if state == "waiting":
             return {"ok": False, "message": "It's asking you something: answer that first"}
-        runs_on = next((p for p in profiles if td.matches_profile(p, profile_key)), profile)
         # (its session takes it in where it is, as `claude agents` answers one, queued while it works: no
         # stop, so a terminal that shows it stays on it)
         took, why = td.reply_to_background(runs_on, job_id, text)
@@ -2237,24 +2243,27 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
             return {"ok": False, "refused": True, "message": stop_would_end(why, queued=True)}
         if busy:
             return {"ok": False, "message": stop_would_end(why)}
+        if twice:
+            return {"ok": False, "message": twice}
         ok, message = td.stop_background(runs_on, job_id, td.read_job([runs_on], job_id), home, claude)
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and route != "vscode":
         if state != "idle":
             return {"ok": False, "message": "It's at work: send it when this turn ends"}
+        if twice:
+            return {"ok": False, "message": twice}
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
     elif entry is not None and how == "takeover":
-        unready = takeover_unready(home, path, profiles, profile_key, profile)
+        unready = {"ok": False, "message": twice} if twice else takeover_unready(home, path, profiles, profile_key, profile)
         if unready:
             return unready
         ok, message = td.stop_chat(entry)
         if not ok:
             return {"ok": False, "message": message}
-    hook = chat_hook_of(home, next((p for p in profiles if td.matches_profile(p, profile_key)), profile), hook_source,
-                        predict, hooked)
+    hook = chat_hook_of(home, asked, hook_source, predict, hooked)
     answer = go_on_in_background(home, extra_dirs, profile, chat_id, text, claude, scoped, hook["settings"],
                                  branch=route == "vscode" and how != "takeover")
     if route == "vscode" and how == "takeover":
@@ -3830,7 +3839,9 @@ def main(argv=None):
             # (--expect: the tool call the prompt you answered was about; it
             # may have been answered in the chat since, and another one asks)
             still = (lambda: td.chat_tool_use(home, config_dirs, target, profile) == expect) if expect else None
-            ok, said = answer_with_keys(entry, decision, note, still) if entry \
+            # (open on two accounts, what its transcript says is asked may be the other's: td.note_permissions)
+            twice = td.open_twice(td.discover_profiles(home, config_dirs), target)
+            ok, said = (False, twice) if twice else answer_with_keys(entry, decision, note, still) if entry \
                 else (False, "That chat isn't running any more")
             result = {"ok": ok, "message": said, **({"changed": True} if not ok and said == ASKS_ELSE else {})}
         elif action == "--review":

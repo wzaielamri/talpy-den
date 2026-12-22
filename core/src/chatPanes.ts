@@ -704,7 +704,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       // way, which needs no window here; an SSH host's would need this one)
       const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
       const opened = host || typeof r.link !== "string" || !r.link.startsWith("vscode://anthropic.claude-code/open?") ? { ok: false }
-        : await this.backend.action("jump.py", ["--vscode-link", sid || movedTo || chat.chatId || chat.sessionId, r.link, ...this.settings.configDirArgs()]);
+        : await this.backend.action("jump.py", ["--vscode-link", sid || movedTo || chat.chatId || chat.sessionId, r.link,
+          ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...this.settings.configDirArgs()]);
       if (!opened.ok) return said("its chat's VS Code link couldn't be opened");
     }
   }
@@ -826,7 +827,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       // (this computer's chat: in the VS Code window that runs it, raised first, not the one used last)
       if (host) await this.host.openExternal(r.link);
       else {
-        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...this.settings.configDirArgs()]);
+        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link,
+          ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...this.settings.configDirArgs()]);
         if (!opened.ok) return { ok: false, message: `Couldn't open the chat: ${opened.message}` };
       }
     }
@@ -886,7 +888,8 @@ export class ChatPanes implements Disposable, ChatPanesPort {
       await this.host.clipboard.write(text);   // (open in the panel, which takes no text from outside: pasted there)
       if (host) await this.host.openExternal(r.link);
       else {
-        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link, ...this.settings.configDirArgs()]);
+        const opened = await this.backend.action("jump.py", ["--vscode-link", sid || chatId, r.link,
+          ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...this.settings.configDirArgs()]);
         if (!opened.ok) return { ok: false, message: `Couldn't open the chat: ${opened.message}` };
       }
       return { ok: true, message: String(r.message ?? "") };

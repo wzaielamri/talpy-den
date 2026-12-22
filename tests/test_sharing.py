@@ -2,6 +2,8 @@
 written its transcript or its plan anew since, and which account it goes on
 with then."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -13,6 +15,9 @@ from unittest import mock
 import test_tasks
 from test_talpy_den import iso, session, write
 from test_tasks import jump, limit_error, lines, prompt, reply, sharing, td
+import chatpick
+import pane
+import remote
 
 WORK, PERSONAL, LAB = ".claude-work", ".claude-personal", ".claude-lab"
 
@@ -742,6 +747,207 @@ class OpenTwiceTests(SharedFixture):
             for to, why in ((WORK, "went on separately on"), (LAB, "went on separately on"), ("nobody", "No Claude profile")):
                 refused(to, why)
             ended.assert_not_called()
+
+
+def tool_call(uid, tid, command, at, cwd, sid):
+    return {"type": "assistant", "timestamp": iso(at), "sessionId": sid, "cwd": cwd, "uuid": uid,
+            "message": {"id": "m" + uid, "role": "assistant", "content": [{"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": command}}]}}
+
+
+class SentWhereItsAskedTests(SharedFixture):
+    """What you send, pick or answer on one account's row reaches that account's Claude, also with the chat open on two;
+    nothing is ended while two have it open."""
+
+    def setUp(self):
+        super().setUp()
+        for target, value in (("jump.scope_prefix", lambda name: []),):
+            p = mock.patch(target, value)
+            p.start()
+            self.addCleanup(p.stop)
+        os.environ["PATH"] = f"{self.bin}:{os.environ['PATH']}"
+
+    def claude(self, profile, **kw):
+        """A stand-in Claude on profile with the chat open: a process of its own."""
+        proc = subprocess.Popen(["sleep", "120"], env={"HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.home / profile)})
+        self.addCleanup(lambda: (proc.poll() is None and proc.kill(), proc.wait()))
+        write(self.home / profile / f"sessions/{proc.pid}.json", dict(session(self.CHAT, cwd=str(self.folder), **kw), pid=proc.pid,
+              procStart=td.proc_start_time(proc.pid)))
+        return proc
+
+    def on(self):
+        return [c["config"].rsplit("/", 1)[-1] for c in self.calls()] if self.log.exists() else []
+
+    def test_a_message_goes_into_the_asked_accounts_tmux(self):
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        p, w = self.claude(PERSONAL, status="idle", tmux="s:0.%1"), self.claude(WORK, status="idle", tmux="s:0.%2")
+        for moved in (False, True):
+            if moved:
+                td.note_moved_account(self.cache_root(), self.CHAT, PERSONAL)
+            for asked, own in ((WORK, w), (PERSONAL, p)):
+                with self.subTest(asked=asked, moved=moved), mock.patch.object(pane, "tmux_type", return_value=(True, "")) as typed:
+                    self.assertTrue(pane.send(self.home, [], asked, self.CHAT, "hello", self.CHAT, "auto", str(self.bin / "claude"))["ok"])
+                    self.assertEqual(typed.call_args[0][0]["pid"], own.pid)
+
+    def test_a_message_goes_into_the_asked_accounts_background_chat(self):
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        for profile in (PERSONAL, WORK):
+            self.claude(profile, status="idle", kind="bg", jobId="9a8b7c6d")
+        for asked, name in ((WORK, "work"), (PERSONAL, "personal")):
+            with self.subTest(asked), mock.patch.object(td, "reply_to_background", side_effect=lambda on, job, text: (True, "")) as took:
+                self.assertTrue(pane.send(self.home, [], asked, self.CHAT, "hello", self.CHAT, "auto", str(self.bin / "claude"))["ok"])
+                self.assertEqual(took.call_args[0][0].label, name)
+
+    def test_nothing_is_ended_for_a_message_or_a_go_on_while_two_have_it_open(self):
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        write(self.chat(WORK), lines(*self.said, limit_error("You've hit your session limit", self.now - 5)))
+        send = lambda how: pane.send(self.home, [], WORK, self.CHAT, "hello", self.CHAT, how, str(self.bin / "claude"))
+        go_on = lambda _: td.continue_chat(self.home, [], WORK, self.CHAT, claude=str(self.bin / "claude"), wait=0.3)
+        in_panel = dict(status="idle", entrypoint="claude-vscode")
+        for what, how, there, here in ((send, "background", {"status": "idle"}, {"status": "idle"}), (send, "takeover", {"status": "idle"}, in_panel),
+                                       (go_on, "", {"status": "idle"}, {"status": "idle"}), (go_on, "", {"status": "busy"}, {"status": "idle"})):
+            with self.subTest(how=how or "go on", there=there):
+                p, w = self.claude(PERSONAL, **there), self.claude(WORK, **here)
+                try:
+                    r = what(how)
+                    self.assertEqual((r["ok"], r["message"]), (False, "It's open on personal and work. Exit it on one of them first."))
+                    time.sleep(0.3)
+                    self.assertEqual((p.poll(), w.poll(), self.on()), (None, None, []))
+                finally:
+                    for x in (p, w):
+                        x.kill()
+                        x.wait()
+
+    def test_a_go_on_goes_into_the_asked_accounts_background_chat(self):
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        write(self.chat(WORK), lines(*self.said, limit_error("You've hit your session limit", self.now - 5)))
+        self.claude(PERSONAL, status="idle", kind="bg", jobId="9a8b7c6d")
+        w = self.claude(WORK, status="idle", kind="bg", jobId="9a8b7c6d")
+        with mock.patch.object(td, "reply_to_background", side_effect=lambda on, job, text: (True, "")) as took:
+            self.assertTrue(td.continue_chat(self.home, [], WORK, self.CHAT, claude=str(self.bin / "claude"), wait=0.3)["ok"])
+            self.assertEqual(took.call_args[0][0].label, "work")
+            w.kill()
+            w.wait()
+            self.claude(WORK, status="idle")  # (in a terminal on work: never into personal's instead)
+            took.reset_mock()
+            self.assertFalse(td.continue_chat(self.home, [], WORK, self.CHAT, claude=str(self.bin / "claude"), wait=0.3)["ok"])
+            took.assert_not_called()
+
+    def test_a_picked_mode_or_model_is_the_asked_accounts(self):
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        for profile in (PERSONAL, WORK):
+            write(self.home / profile / "jobs/9a8b7c6d/state.json", {"state": "done", "sessionId": self.CHAT, "respawnFlags": []})
+            self.claude(profile, status="idle", kind="bg", jobId="9a8b7c6d")
+        with mock.patch.object(td, "mode_live", side_effect=lambda e, on, mode: (True, on.label)):
+            self.assertEqual(chatpick.set_mode(self.home, [], WORK, self.CHAT, "auto")["message"], "work")
+        with mock.patch.object(td, "stop_background") as stopped:  # (a model needs the chat ended and woken again)
+            r = chatpick.set_options(self.home, [], WORK, self.CHAT, "opus", claude="x")
+            self.assertEqual((r["ok"], r["message"]), (False, "It's open on personal and work. Exit it on one of them first."))
+            stopped.assert_not_called()
+
+    def test_whose_chat_it_is_with_two_open(self):
+        self.move(PERSONAL)
+        self.claude(PERSONAL, status="idle")
+        self.claude(WORK, status="idle")
+        for profile in (WORK, PERSONAL, LAB):
+            asked = sharing.named(self.profiles(), profile)
+            self.assertEqual(td.account_of(self.home, self.profiles(), self.CHAT, asked).label, {WORK: "work"}.get(profile, "personal"))
+
+    def test_a_prompt_two_claudes_could_have_asked_has_no_keys(self):
+        """Without the permission hook what's asked is read from the transcript, which both write: work asks about one
+        command, personal went on to another."""
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        write(self.chat(WORK), lines(*self.said, tool_call("a1", "toolu_work", "rm -rf build", self.now - 40, str(self.folder), self.CHAT),
+                                     self.entry("on personal", 580), tool_call("a2", "toolu_personal", "ls", self.now - 10, str(self.folder), self.CHAT)))
+        self.claude(WORK, status="waiting", waitingFor="permission prompt", tmux="s:0.%2")
+        p = self.claude(PERSONAL, status="busy", tmux="s:0.%1")
+        ask = lambda: {g["name"]: s["permission"] for g in td.collect(self.home, self.cache_root(), with_tokens=False, now=self.now)["groups"]
+                       for s in g["sessions"] if s["sessionId"] == self.CHAT}["work"]
+        self.assertIsNone(ask())
+        self.assertIsNone(td.chat_tool_use(self.home, [], self.CHAT, WORK))
+        with mock.patch.object(pane, "answer_with_keys") as pressed, contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            pane.main(["--keys", self.CHAT, "--profile", WORK, "--decision", "allow"])
+        pressed.assert_not_called()
+        self.assertIn("open on personal and work", json.loads(out.getvalue())["message"])
+        p.kill()
+        p.wait()
+        self.assertEqual((ask()["command"], ask()["answer"]), ("ls", "keys"))  # (one Claude: what its transcript says is its own)
+
+    def test_an_account_you_hid_gets_no_message(self):
+        self.used(WORK, self.now - 60)
+        self.move(LAB)
+        td.change_hidden(self.cache_root(), "accounts", add=LAB)
+        name, row = self.row(now=time.time())
+        self.assertEqual(name, "work")
+        pane.send(self.home, [], row["profileDir"], self.CHAT, "hello", None, "auto", str(self.bin / "claude"))
+        self.assertEqual(self.on(), [WORK])
+
+    def test_feedback_on_a_plan_reopens_its_chat_on_its_account(self):
+        said = [dict(e, slug="calm-red-owl") for e in self.said]
+        said.append({"type": "assistant", "timestamp": iso(self.now - 500), "slug": "calm-red-owl", "sessionId": self.CHAT, "cwd": str(self.folder),
+                     "uuid": "u9", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "ExitPlanMode",
+                                                                                "input": {"plan": "# Calm plan\n\n1. Do that\n"}}]}})
+        write(self.chat(WORK), lines(*said))
+        feedback = lambda: jump.send_plan_feedback(self.home, [], "calm-red-owl", WORK, self.CHAT, [{"from": 1, "to": 1, "quote": "", "text": "Smaller"}],
+                                                   print_command=True)[2]["command"]
+        with mock.patch.object(jump, "claude_in_terminal", return_value="claude"):
+            self.move(LAB)
+            self.assertIn(f"{self.home / LAB}", feedback())  # (it goes on with lab)
+            self.move(WORK)
+            self.assertIn(f"{self.home / WORK}", feedback())
+
+    def test_what_opens_in_a_window_is_the_asked_accounts(self):
+        said = [dict(e, slug="calm-red-owl") for e in self.said]
+        write(self.chat(WORK), lines(*said))
+        write(self.home / WORK / "plans/calm-red-owl.md", "# Calm plan\n")
+        sharing.share_with_all(self.profiles(), self.CHAT, self.root, WORK, self.home)
+        on = {p: self.claude(p, status="idle", entrypoint="claude-vscode") for p in (PERSONAL, WORK)}
+        for profile, claude in on.items():
+            with mock.patch.object(jump, "open_in_vscode", return_value=(True, "")) as opened:
+                jump.open_vscode_link(self.home, [], self.CHAT, jump.CLAUDE_CODE_LINK + "x", profile)
+                self.assertEqual(opened.call_args[0][0]["pid"], claude.pid)
+        ok, _, more = jump.send_plan_feedback(self.home, [], "calm-red-owl", WORK, self.CHAT, [{"from": 1, "to": 1, "quote": "", "text": "Smaller"}], True)
+        self.assertEqual((ok, more["how"], more["profile"]), (True, "clipboard", WORK))
+
+    def test_what_waits_on_a_host_stays_moved_whatever_its_older_answer_says(self):
+        root, now = self.cache_root(), int(time.time() * 1000)
+        turn = {"kind": "limit", "at": now - 60_000, "window": "five_hour", "resetsAt": now + 3 * 3_600_000, "text": "hit", "ended": True}
+        row = {"sessionId": self.CHAT, "chatId": self.CHAT, "pid": 77, "kind": "interactive", "entrypoint": "cli", "state": "idle",
+               "profileDir": WORK, "name": "Fix it", "shared": {"profiles": ["personal", "work"]}}
+        plan = lambda pct: {"windows": [{"key": "five_hour", "label": "5h", "pct": pct, "resetsAt": now + 3 * 3_600_000}], "updatedAt": now - 30_000}
+
+        def answers(at, on_work, on_personal=()):
+            write(root / "hosts/box.json", {"at": at, "offset": 0, "answer": {"ok": True, "result": {"keptTurns": {self.CHAT: {"turn": turn}}, "groups": [
+                {"title": "work · Max", "profileKeys": [WORK], "sessions": list(on_work), "limits": plan(100)},
+                {"title": "personal · Pro", "profileKeys": [PERSONAL], "sessions": list(on_personal), "limits": plan(5)}]}}})
+
+        def checked(later=0):
+            td.change_keep(root, lambda d: d.update(looked={}) or True)
+            td.look_after_kept(self.home, root, [], [], int(time.time() * 1000) + later)
+            return [k["profile"] for k in td.load_keep(root)["chats"]] + [t["profile"] for t in td.load_queue(root)]
+        answers(now - 20_000, [row])
+        td.keep_chat(root, WORK, self.CHAT, "Fix it", str(self.folder), host="box")
+        jump.queue_continue(self.home, [], self.CHAT, WORK, str(self.folder), "", now + 3 * 3_600_000, "box", "work · Max", "Fix it")
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            remote.account_changed("box", self.CHAT, {"ok": True, "profile": PERSONAL, "account": "personal · Pro"})
+        self.assertEqual(checked(), [PERSONAL, PERSONAL])
+        answers(int(time.time() * 1000) + 5_000, [row])  # (asked before the move, answered after it)
+        self.assertEqual(checked(6_000), [PERSONAL, PERSONAL])
+        answers(int(time.time() * 1000) + 120_000, [row])  # (opened there again by hand)
+        self.assertEqual(checked(121_000), [WORK, WORK])
+
+    def test_what_waits_here_stays_moved_whatever_an_older_check_says(self):
+        self.move(PERSONAL)
+        self.move(WORK)
+        self.queue("--keep-going", self.CHAT, "--profile", WORK)
+        kept = lambda: [k["profile"] for k in td.load_keep(self.cache_root())["chats"]]
+        w = self.claude(WORK, status="idle")
+        groups = td.collect(self.home, self.cache_root(), with_tokens=False, now=time.time())["groups"]
+        w.kill()
+        w.wait()
+        self.move(PERSONAL)
+        td.look_after_kept(self.home, self.cache_root(), [], groups, int(time.time() * 1000))
+        self.assertEqual(kept(), [PERSONAL])
 
 
 class CleanupTests(SharedFixture):

@@ -81,6 +81,7 @@ export interface Answer {
   file?: string; // --agent-run --no-open: the file it saved
   how?: "resumed" | "typed" | "clipboard"; // --plan-feedback: how it reaches the chat
   text?: string; // --plan-feedback --print-command: the feedback, to paste or type in
+  profile?: string; // (and the account whose Claude has the chat open)
   question?: string; // --delete-chat|plan|memory --describe: what to ask before it deletes
   ask?: "vscode"; // --remote-vscode: a container's, asked first (message: the question)
   path?: string; // --pick-folder: the folder, as it's written (short), and whether Claude trusts it

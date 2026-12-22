@@ -72,6 +72,9 @@
 
 ### Fixed
 
+- A chat open on two accounts: your message, model or mode pick, plan feedback and go-on reach the Claude of the row
+  you used, not the other account's; neither Claude is ended while both have it open. A chat you just moved stays
+  moved when an older answer of its host comes in, and an account you hid gets no message.
 - A chat you moved to another account stays there: its next message, Keep going, a *Go on at …* or a message that
   waited for it could take it back to the account it left, on that account's plan, and end the Claude open on the new
   one. It's listed under the new account at once and opens where your chats open, not always in a terminal.

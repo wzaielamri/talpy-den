@@ -229,7 +229,8 @@ test("a chat open in VS Code's Claude panel, which takes no message from outside
     await tick();
     await say({ type: "send", text: "and the docs", how: "auto", afterTurn: false }, 1);
     assert.equal(await fake.clipboard.read(), "and the docs");
-    assert.deepEqual(linked.map((a) => a.slice(0, 3)), [["--vscode-link", row.sessionId, link(row.chatId || row.sessionId)]]);
+    // (with its account: a shared chat can be open on two)
+    assert.deepEqual(linked.map((a) => a.slice(0, 5)), [["--vscode-link", row.sessionId, link(row.chatId || row.sessionId), "--profile", row.profileDir]]);
     assert.deepEqual(surface.of("result").filter((m) => m.kind === "send").map((m) => [m.ok, m.message]),
       [[true, "The chat is open in VS Code's Claude panel"]]);
   } finally {
