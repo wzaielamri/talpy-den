@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Your week with Claude, for the widget's Recap tab: how long you spent with
-Claude and how long it worked, what the same work would cost at API prices,
-where it went, and what would make it use less of your plan.
+"""Your week with Claude (with --agents, with every coding agent), for the
+Recap tab: how long you spent with Claude and how long it worked, what the
+same work would cost at API prices, where it went, and what would make it use
+less of your plan.
 
 All of it comes from the chat transcripts Claude Code keeps on this computer
 (and on the SSH hosts shown): nothing here starts Claude or calls a model,
@@ -1882,6 +1883,20 @@ def minus(span, holes):
     return out
 
 
+def free_of(spans, holes):
+    """Sorted spans that don't overlap, each without the holes (minus): the
+    holes merged once for all of them."""
+    holes, out, at = merged(holes), [], 0
+    for span in spans:
+        while at < len(holes) and holes[at][1] <= span[0]:
+            at += 1
+        end = at
+        while end < len(holes) and holes[end][0] < span[1]:
+            end += 1
+        out += minus(span, holes[at:end])
+    return out
+
+
 def at_once(stretches):
     """Stretches [[start, end, chat], ...] of several chats -> [[start, end,
     how many at once]], where at least one goes on."""
@@ -2144,7 +2159,7 @@ def recap(sources, back, account, now_ms, home, usage=None, added=(), span="week
                "work": join_running(work),
                # (only while no chat worked: then Claude was idle, waiting for you)
                # (a row of 7 days draws none)
-               "wait": [] if by_week else [w for span in merged(clipped(waits_in[i], ds, de), JOIN_MS) for w in minus(span, work)],
+               "wait": [] if by_week else free_of(merged(clipped(waits_in[i], ds, de), JOIN_MS), work),
                "limits": [t for t in hits if ds <= t < de]}
         row["youMs"] = int(overlap(yours_in[i], ds, de))
         row["busyMs"] = int(overlap(work, ds, de))

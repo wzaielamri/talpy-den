@@ -59,10 +59,13 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   const s = r.sum;
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ffffff";
-  ctx.font = `bold ${25 * k}px system-ui, sans-serif`;
   const all = !!r.othersIn; // (other agents worked in these days too)
-  const who = all ? "coding agents" : "Claude";
-  ctx.fillText(r.span === "all" ? `Me and ${all ? "my agents" : who}, so far` : `My ${r.span ?? "week"} with ${who}`, x, 52 * k);
+  const who = all ? "my agents" : "Claude";
+  const title = r.span === "all" ? `Me and ${who}, so far` : `My ${r.span ?? "week"} with ${who}`;
+  // (in a font too wide for it, smaller)
+  let size = 26;
+  do ctx.font = `bold ${--size * k}px system-ui, sans-serif`; while (size > 16 && ctx.measureText(title).width > CARD_W - x - 20 * k);
+  ctx.fillText(title, x, 52 * k);
   ctx.fillStyle = "#c9c4ee";
   ctx.font = `${13 * k}px system-ui, sans-serif`;
   ctx.fillText(dates(r), x, 74 * k);
