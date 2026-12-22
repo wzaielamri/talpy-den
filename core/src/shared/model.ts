@@ -42,6 +42,7 @@ export function chatRefOf(s: Session, host?: string): ChatRef {
     bgStop: !!s.bgStop,
     remoteControl: s.remoteControl ?? null,
     remoteSwitch: !!s.remoteSwitch,
+    remoteRisk: s.remoteRisk ?? null,
     openCommand: s.openCommand ?? null,
     stopCommand: s.stopCommand ?? null,
     terminalCommand: s.terminalCommand ?? null,

@@ -341,6 +341,7 @@ export interface Session {
   bgStop?: boolean; // a live background session Talpy Chat's Stop can interrupt (Esc through Claude's background service)
   remoteControl?: string | null; // the claude.ai/code page of a live chat with Remote Control on (talpy_den.remote_control_link)
   remoteSwitch?: boolean; // a live background session Talpy Den can turn Remote Control on and off in
+  remoteRisk?: string | null; // …its Claude Code's version, when Remote Control can lose messages there (talpy_den.remote_risk)
   hooked?: boolean; // a background chat whose prompts Talpy Den's permission hook answers (Talpy Chat's, or the one for every chat)
   peek?: Peek | null;
   changes?: ChangeSummary | null;
@@ -1322,6 +1323,7 @@ export interface ChatRef {
   bgStop?: boolean; // a background chat at work Stop's Esc can interrupt (its row's)
   remoteControl?: string | null; // its claude.ai/code page while Remote Control is on (its row's)
   remoteSwitch?: boolean; // Talpy Den can turn its Remote Control on and off (its row's)
+  remoteRisk?: string | null; // its Claude Code's version, when Remote Control can lose messages there (its row's)
   openCommand?: string | null;
   stopCommand?: string | null;
   terminalCommand?: string | null;

@@ -3209,6 +3209,13 @@ class RemoteControlTests(Fixture):
                          {"bgrc": (self.LINK, True), "term-rc": ("https://claude.ai/code/session_01AbC", False),
                           "bg-old": (None, False), "bg-off": (None, True), "bgdone": (None, False)})
 
+        self.assertEqual({sid: rows[sid]["remoteRisk"] for sid in ("bgrc", "term-rc", "bg-old", "bgdone")},
+                         {"bgrc": "2.1.327", "term-rc": None, "bg-old": None, "bgdone": None})
+
+    def test_remote_control_can_lose_messages_before_the_version_that_fixed_it(self):
+        self.assertEqual([td.remote_risk(v) for v in ("2.1.300", "2.1.345", "2.1.346", "2.1.355", "", None)],
+                         [None, "2.1.345", None, None, None, None])
+
     def test_only_a_claude_ai_session_makes_a_link(self):
         for bridge, link in (("session_01AbC", "https://claude.ai/code/session_01AbC"), ("cse_01AbC", None),
                              ("session_", None), ("session_../x", None), ("session_a b", None), (None, None),

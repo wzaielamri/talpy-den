@@ -15,7 +15,7 @@ test("VS Code's words are today's", () => {
     starters: "VS Code or Talpy Den",
     usage: ", its usage in the status bar",
     usageShows: " and its usage shows in the status bar",
-    hiddenFrom: "the view, the status bar and Continue on… (in the Plasma widget and GNOME too)",
+    hiddenFrom: "the view, the status bar and the accounts a chat can move to (in the Plasma widget and GNOME too)",
   });
   assert.equal(wordsFor(new FakeHost({ client: "vscode" })), CLIENT_WORDS.vscode);
 });
@@ -24,7 +24,7 @@ test("the app's words never say VS Code", () => {
   const app = wordsFor(new FakeHost({ client: "app" }));
   assert.deepEqual(Object.keys(app), Object.keys(CLIENT_WORDS.vscode), "a word for each of VS Code's");
   // (hiddenFrom names VS Code as one of the programs that leave a hidden account out too)
-  assert.equal(app.hiddenFrom, "the view and Continue on… (in VS Code, the Plasma widget and GNOME too)");
+  assert.equal(app.hiddenFrom, "the view and the accounts a chat can move to (in VS Code, the Plasma widget and GNOME too)");
   const { hiddenFrom: _, ...rest } = app;
   assert.deepEqual(rest, { window: "Talpy Den", claude: "plain claude", name: "Talpy Den", starters: "Talpy Den", usage: "", usageShows: "" });
   for (const [key, word] of Object.entries(app)) assert.doesNotMatch(word, /status bar|VS Code window|VS Code's/, key);

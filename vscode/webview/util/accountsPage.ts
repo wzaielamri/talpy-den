@@ -41,7 +41,7 @@ export interface CardButton { id: AccountAct; label: string; enabled: boolean; t
 
 // (the widget's words where it has them; the app has no panel, and Plasma's popup is its view)
 const NO_CLAUDE = "Needs the claude command, which isn't found (on PATH, in ~/.local/bin, npm's or nvm's folders, nor in VS Code's Claude Code extension).";
-const HIDE_TIP = "Leaves it out of the view and Continue on… (in VS Code, the Plasma widget and GNOME too); Talpy Den stops reading it, which " +
+const HIDE_TIP = "Leaves it out of the view and the accounts a chat can move to (in VS Code, the Plasma widget and GNOME too); Talpy Den stops reading it, which " +
   "makes its checks quicker, and it shows again while one of its chats runs. Its chats, history and memories stay as they are.";
 
 // The card's buttons, always the same four in the same places (each card's line up): Make Default, Log in… or Log

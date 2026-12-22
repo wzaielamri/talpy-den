@@ -689,6 +689,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   never gets there). Before it types, it reads Claude's prompt in the whole screen the attach draws first
   (`\x1b[2J`, then the prompt as `❯\xa0` followed by what's typed and the line under it, `─`): anything typed
   there would go out with the command, so it types nothing then. Not while a prompt or dialog of Claude's is open (the session's `status` `waiting`: a permission, a question): it replaces the prompt (`❯1. Yes … 4. No`), takes every key, and Enter answers it; a chat whose job is blocked on your reply has its prompt free.
+  Before 2.1.346, the Claude app opening a chat with Remote Control on could write its transcript anew without
+  what was typed in a terminal since (2.1.346's changelog), so turning it on there asks first (RC_SAFE_FROM).
   Checked live on 2.1.327: on and off mid-turn and idle, a typed "hello" left as it was, and typed into an open permission prompt the keys answered it ("1. Yes") and Remote Control stayed off.
   - Used in: talpy_den.py remote_control_live, remote_control_through_attach, rc_prompt_empty, rc_marked, rc_asks, rc_read,
     attach_session, RC_COMMAND, RC_MARK, RC_DISCONNECT, RC_CONTINUE, RC_ENABLE, RC_NEVER, RC_TYPE_GAP; pane.py remote_control
@@ -1825,17 +1827,27 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Breaks: little: colours are lost or links stripped, and the text stays readable.
   - Test: AnsiTests.test_colours_and_the_rest_left_out (test_pane.py).
 - [ ] **Sharing a chat between accounts.** Talpy Den hard-links the transcript into each profile's
-  `projects/<key>/`, and symlinks `projects/<key>/<id>/` and `file-history/<id>/` to a store. It relies on
-  Claude appending to the transcript in place (never writing a new file and renaming it over the link),
-  writing plans in place, and following the symlinked folders for subagents, tool results and checkpoints; on
-  its cleanup removing only the link; on `claude --resume` on the other account finding the linked transcript;
-  and on only one session having a chat open at a time.
-  - Used in: sharing.py share, keep_only, link_into, share_plan, share_chat_plan, give_to, continue_command,
-    chat_to_delete, chat_jobs; talpy_den.py LinkCache, discover_profiles; cleanup.py.
+  `projects/<key>/`, and symlinks `projects/<key>/<id>/`, `file-history/<id>/`, `tasks/<id>/` and
+  `uploads/<id>/` to a store. It relies on Claude appending each turn to the transcript in place, and following
+  the symlinked folders for subagents, tool results, checkpoints, task lists and uploads; on its cleanup
+  removing only the link; on `claude --resume` on the other account finding the linked transcript; and on only
+  one session having a chat open at a time. Two things Claude writes anew, and Talpy Den expects it: a plan at
+  each change (a move or a share brings the newest one along), and now and then the whole transcript, after a
+  compaction for example (a new file renamed over the link: the other accounts keep the old one, the chat shows
+  *Separate copies*, and the next move or share joins them again). It can leave the file it replaced beside it,
+  `<id>.jsonl.superseded-<time>`: Delete and the cleanup take those too. A move reopens the chat with
+  `claude --resume <id> --permission-mode … --model … --effort …`, as it ran before; a `claude` with
+  `--resume <id>` in its arguments that has no session file yet counts as having the chat open.
+  - Used in: sharing.py share, keep_only, link_into, link_folders, move_folder, swap, join_copies, share_plan,
+    bring_plan, bring_beside, give_to, continue_command, moved_options, settle, chat_to_delete, chat_jobs;
+    talpy_den.py LinkCache, discover_profiles, starting_with, ran_with; cleanup.py tidy_store.
   - Check: share a throwaway chat (`python3 -I $TD/jump.py --share <id>`), continue it on the other account
     (`python3 -I $TD/jump.py --continue <id> --profile <other>`) and send one prompt there.
     `stat -c '%i %h %s %n' ~/.claude*/projects/<key>/<id>.jsonl` should show one inode with 2 or more links,
-    and `ls -l ~/.claude*/projects/<key>/<id> ~/.claude*/file-history/<id>` should still be links.
+    and `ls -ld ~/.claude*/projects/<key>/<id> ~/.claude*/file-history/<id> ~/.claude*/tasks/<id>` should still be links.
+    Run `stat` again after `/compact`, after a rewind, and after exiting and resuming it: a new inode there is
+    a transcript written anew. The chat then shows *Separate copies*, and moving it back makes it one inode
+    again with everything in it.
   - Breaks: after one turn each account holds its own copy (the chat forks without a word), checkpoints or
     subagents vanish on one account, or one account's cleanup deletes what the other still uses.
   - Test: SharedChatActionTests (test_jump.py),

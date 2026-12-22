@@ -107,6 +107,10 @@
 - A chat moved to another account goes on as it was: in the permission mode, on the model (with its 1M context) and at
   the effort it had. And a chat Claude is just starting counts as open, so a second move in that moment no longer splits
   it.
+- **Turn on Remote Control** asks first in a chat on Claude Code before 2.1.346, which can lose messages typed in a
+  terminal once the Claude app opens the same chat.
+- Sharing or moving a chat on an SSH host whose connection drops no longer shows a failure when the host did it: Talpy
+  Den asks the host again, and says so when it can't tell.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

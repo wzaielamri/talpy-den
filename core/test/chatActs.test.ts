@@ -506,6 +506,22 @@ test("a move turns Remote Control off first; one that won't go off moves all the
   assert.deepEqual(plain.helpers, [moved]);
 });
 
+test("Remote Control on an older Claude Code, which can lose messages with it on, is asked about first", async () => {
+  const chat = { key: "k", sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", remoteSwitch: true, remoteRisk: "2.1.337" } as unknown as ChatRef;
+  const switched = (on: boolean) => ["pane.py", ["--remote-control", "c1", ...(on ? [] : ["--off"]), "--profile", ".claude-personal"]];
+  const { fake, helpers, actions } = realActions(stateOf([account("personal", 40)]));
+  assert.deepEqual(await actions.remoteControl(chat, true), { ok: true, message: "" });
+  assert.deepEqual(fake.recorded.messages.map((m) => m.text), ["Turn on Remote Control for “Fix it”?"]);
+  assert.match(fake.recorded.messages[0].options?.detail ?? "", /Claude Code 2\.1\.337\. Before version 2\.1\.346/);
+  assert.deepEqual(helpers, [], "cancelled: nothing typed");
+  fake.answer.message = () => "Turn On Anyway";
+  await actions.remoteControl(chat, true);
+  await actions.remoteControl(chat, false);   // (off: nothing to ask)
+  await actions.remoteControl({ ...chat, remoteRisk: null }, true);
+  assert.deepEqual(helpers, [switched(true), switched(false), switched(true)]);
+  assert.equal(fake.recorded.messages.length, 2);
+});
+
 test("a background chat's mode tag picks its permission mode: Shift+Tab's modes, then pane.py by its id", async () => {
   const bg = session({ kind: "bg", pid: 4242, state: "working", jobId: "j1", bgStop: true, peek: { mode: "auto" } as Session["peek"] });
   const chat = { key: bg.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "bg", pid: 4242 } as ChatRef;

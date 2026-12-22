@@ -1160,6 +1160,7 @@ def make_session(profile, home, *, sid, pid, name, cwd, kind, entrypoint, state,
         "bgStop": False,  # a live background session Talpy Chat's Stop can interrupt (interrupt_background)
         "remoteControl": None,  # the claude.ai/code page of a live chat with Remote Control on (remote_control_link)
         "remoteSwitch": False,  # a live background session Talpy Den can turn Remote Control on and off in
+        "remoteRisk": None,  # …its Claude Code's version, when Remote Control can lose messages there (remote_risk)
         "hooked": False,  # a background chat whose prompts Talpy Den's permission hook answers (finish_row)
         "terminalApp": None,  # the terminal it runs in otherwise, by name (Konsole, kitty…): terminal_name
         "attached": None,  # a background session shown in a terminal (claude attach): {"in", "app"} (attached_in)
@@ -1310,6 +1311,7 @@ def live_row(entry, profile, holder, home, ctx):
     row["bgStop"] = row["kind"] == "bg" and job_id is not None and bg_stop_known(entry.get("version"))
     row["remoteControl"] = remote_control_link(entry)
     row["remoteSwitch"] = row["bgStop"] and bool(sid)
+    row["remoteRisk"] = remote_risk(entry.get("version")) if row["remoteSwitch"] else None
     if not row["tmux"] and row["entrypoint"] != "claude-vscode" and row["kind"] != "bg":
         row["terminalApp"] = terminal_name(row["pid"]) or None
     row = finish_row(row, job, job_id, profile, ctx, alive=True)
@@ -11420,10 +11422,15 @@ def esc_through_attach(path, key, job_id, size):
 # every key, and Enter answers it (checked live: "1. Yes" picked, Remote
 # Control still off). One at a time a chat (stop_turn, as Stop). Undocumented, as
 # Stop: only on the Claude Code versions it was checked on (bg_stop_known: a
-# row's "remoteSwitch").
+# row's "remoteSwitch"). Before 2.1.346 Claude Code could write a chat's
+# transcript anew from what claude.ai had of it, once the Claude app opened
+# it: what was typed in a terminal since was lost, on every account the chat
+# is shared with (its changelog; remote_risk: a row's "remoteRisk"). So the
+# front ends ask before they turn it on there.
 
 REMOTE_CONTROL_URL = "https://claude.ai/code/"
 RC_COMMAND = "/remote-control"
+RC_SAFE_FROM = (2, 1, 346)
 RC_WAIT = 6  # seconds for the session to say it's on or off
 RC_LOOK = 0.15  # between looks at its session file
 RC_FRAME_QUIET = 0.15  # what the session shows after a key: read till it's this long quiet
@@ -11436,6 +11443,12 @@ RC_CONTINUE = "Continue"
 RC_ENABLE = "Enable Remote Control"  # (the first time in a profile: Claude's question, with "Never mind")
 RC_NEVER = "Never mind"
 ANSI_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
+
+
+def remote_risk(version):
+    """A session's Claude Code version when a chat can lose messages there
+    with Remote Control on (above), else None."""
+    return version if bg_stop_known(version) and version_key(version) < RC_SAFE_FROM else None
 
 
 def remote_control_link(entry):

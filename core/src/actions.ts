@@ -2117,6 +2117,12 @@ export class Actions {
     if (this.rcAsked.has(key)) return { ok: false, message: "Talpy Den is at it already" };
     this.rcAsked.add(key);
     try {
+      if (on && chat.remoteRisk) {   // (an older Claude Code can lose messages with it on: asked first)
+        const go = "Turn On Anyway";
+        const choice = await this.host.message("warning", `Turn on Remote Control for “${chat.name}”?`, { modal: true,
+          detail: `It runs on Claude Code ${chat.remoteRisk}. Before version 2.1.346, messages typed in a terminal can be lost when the Claude app opens the same chat. Update Claude Code first, then exit the chat and open it again.` }, go);
+        if (choice !== go) return { ok: true, message: "" };
+      }
       const r = await this.backend.pane(["--remote-control", id, ...(chat.sessionId && chat.sessionId !== id ? ["--session", chat.sessionId] : []),
         ...(on ? [] : ["--off"]), ...(chat.profileDir ? ["--profile", chat.profileDir] : []), ...(chat.host ? ["--host", chat.host] : this.settings.configDirArgs())],
         chat.host ? 60000 : 20000);

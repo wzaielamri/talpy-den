@@ -23,12 +23,12 @@ export const CLIENT_WORDS: Readonly<Record<ClientKind, Readonly<ClientWords>>> =
   vscode: {
     window: "this VS Code window", claude: "VS Code's Claude", name: "VS Code", starters: "VS Code or Talpy Den",
     usage: ", its usage in the status bar", usageShows: " and its usage shows in the status bar",
-    hiddenFrom: "the view, the status bar and Continue on… (in the Plasma widget and GNOME too)",
+    hiddenFrom: "the view, the status bar and the accounts a chat can move to (in the Plasma widget and GNOME too)",
   },
   app: {
     window: "Talpy Den", claude: "plain claude", name: "Talpy Den", starters: "Talpy Den",
     usage: "", usageShows: "",
-    hiddenFrom: "the view and Continue on… (in VS Code, the Plasma widget and GNOME too)",
+    hiddenFrom: "the view and the accounts a chat can move to (in VS Code, the Plasma widget and GNOME too)",
   },
 };
 

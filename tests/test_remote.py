@@ -55,6 +55,13 @@ case "$FAKE_SSH_MODE" in
   fish|tcsh)  # a login shell that reads quotes its own way (LOGIN_SHELL)
     cd "$FAKE_HOME" && exec env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" \
       python3 -I "$(dirname "$0")/login_shell.py" "$FAKE_SSH_MODE" "$cmd" ;;
+  lost)  # the connection goes once the command is done, with its answer: the first time only
+    if [ ! -e "$log.lost" ]; then
+      touch "$log.lost"
+      cd "$FAKE_HOME" && env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd" > /dev/null
+      echo "client_loop: send disconnect: Broken pipe" >&2; exit 255
+    fi ;;
+  gone) cat > /dev/null; exit 255 ;;  # (…and doesn't come back; a shared connection's end has no words)
   warning)  # the host's shell warns on stderr after the command's output
     cd "$FAKE_HOME" && env -i HOME="$FAKE_HOME" PATH="$FAKE_PATH" XDG_CACHE_HOME="$FAKE_HOME/.cache" bash -c "$cmd"
     rc=$?; echo "bash: warning: setlocale: LC_ALL: cannot change locale (de_DE.UTF-8)" >&2; exit $rc ;;
@@ -807,6 +814,40 @@ class SharingTests(TwoAccountHost):
         ok, message = remote.share("lab", self.CHAT)
         self.assertFalse(ok)
         self.assertIn("refused the login", message)
+
+    def lose_the_answer(self):
+        self.mode("lost")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(f"{self.log}.lost")
+
+    def test_an_answer_lost_on_the_way_is_asked_for_again(self):
+        # (it's done there, and only its answer is lost: it was shown as a failure)
+        self.lose_the_answer()
+        ok, message = remote.share("lab", self.CHAT)
+        self.assertTrue(ok, message)
+        self.assertEqual([c[1].split(" --remote ")[1] for c in self.calls()[-2:]], [f"--share {self.CHAT}", f"--share {self.CHAT} --again"])
+        self.assertTrue(os.path.samefile(self.there, self.chat))
+        self.lose_the_answer()
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude"), (True, "This chat is only on main now."))
+        self.assertFalse(os.path.lexists(self.there))
+        self.lose_the_answer()
+        (ok, _message, command), opened = self.continue_there(".claude-work")
+        self.assertTrue(ok and command.endswith(f"--resume {self.CHAT}"), command)
+        self.assertEqual(len(opened), 1)
+        # what the host refuses it refuses again
+        self.lose_the_answer()
+        self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "No Claude profile called .claude-nope"))
+
+    def test_no_answer_at_all_says_it_may_be_done(self):
+        self.mode("gone")
+        ok, message = remote.share("lab", self.CHAT)
+        self.assertEqual((ok, len(self.calls())), (False, 2))
+        self.assertIn("It may be done all the same: once lab answers", message)
+        # never reached: nothing was done, and it isn't asked twice
+        self.mode("unreachable")
+        ok, message = remote.share("lab", self.CHAT)
+        self.assertEqual((ok, len(self.calls())), (False, 3))
+        self.assertNotIn("may be done", message)
 
     def test_a_refusal_stays_one_when_the_shell_warns(self):
         # A warning on stderr used to be taken as the answer: "done"

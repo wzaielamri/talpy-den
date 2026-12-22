@@ -1871,6 +1871,13 @@ def run(host, command, stdin=None):
     return outcome(host, r)
 
 
+# What ssh says when it never got to the host. With anything else (or nothing) and its exit 255, the connection was
+# there and went: what it carried may have been done
+NEVER_CONNECTED = re.compile(r"host key|permission denied|authentication failures|administratively prohibited|"
+                             r"could not resolve|name or service not known|connect to (host|address)|connection refused|"
+                             r"no route to host|network is unreachable|banner exchange|kex_exchange", re.I)
+
+
 def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
     """Run a script of this folder on host with args (it goes to python3's
     stdin, as for --status): its answer, {"ok", "message", ...}; "reached":
@@ -1878,7 +1885,8 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
     the script there said no or took too long (it got there: ssh gives up on
     a host it can't reach well before, ConnectTimeout and ServerAlive*), so
     it may have done it (a queued go-on starts again once it answers:
-    jump.start_queued, talpy_den.requeue_reached). Your own text in args
+    jump.start_queued, talpy_den.requeue_reached); "lost": True when the
+    connection went while the script ran there. Your own text in args
     (TEXT_ARGS) goes on the stdin too, not in ssh's command (run_script)."""
     host = check_host(host)
     p = place(host)
@@ -1896,7 +1904,8 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
         return {"ok": False, "message": f"{p.label} sent an answer Talpy Den can't read."}
     # (ssh couldn't connect, or the container isn't running: not what the script said)
     unreached = r.returncode == 255 or (p.container and container_problem(p, r.returncode, r.stderr)[0])
-    return {"ok": False, "message": message, **({"reached": False} if unreached else {})}
+    return {"ok": False, "message": message, **({"reached": False} if unreached else {}),
+            **({"lost": True} if r.returncode == 255 and p.host and not NEVER_CONNECTED.search(r.stderr) else {})}
 
 
 # Your own text for a host's script, a reply, a task's prompt, a note or
@@ -2194,17 +2203,35 @@ def agent_run(host, chat_id, agent_id, profile=None, open_it=True):
     return True, f"{answer.get('message')} {where(host)}", str(path)
 
 
+def sharing_answer(host, args):
+    """sharing.py's answer on host to args, which change the accounts a chat is
+    on. A connection that goes meanwhile takes the answer along, with the
+    chat shared or moved all the same: it's asked once more then (--again:
+    the same asked twice does it once, and waits till the first is over:
+    sharing.one_at_a_time). No answer to that either, or none in time: it
+    says that it may be done."""
+    answer = host_answer(host, args, "sharing.py", also=("accounts.py",))
+    if answer.get("lost"):
+        answer = host_answer(host, [*args, "--again"], "sharing.py", also=("accounts.py",))
+        unsure = answer.get("reached") is False
+    else:
+        unsure = answer.get("timedOut")
+    if unsure:
+        said = answer["message"].rstrip(".")
+        answer["message"] = f"{said}. It may be done all the same: once {label(host)} answers, the chat shows the accounts it's on."
+    return answer
+
+
 def share(host, chat_id, profile=None):
     """Share a chat with every account on host (sharing.py there), from
     profile's copy if given."""
-    answer = host_answer(host, ["--share", chat_id] + (["--profile", profile] if profile else []), "sharing.py",
-                         also=("accounts.py",))
+    answer = sharing_answer(host, ["--share", chat_id] + (["--profile", profile] if profile else []))
     return answer["ok"], answer["message"]
 
 
 def join_copies(host, chat_id):
     """Make the copies of a chat of host that came apart one again, there (sharing.join)."""
-    answer = host_answer(host, ["--join", chat_id], "sharing.py", also=("accounts.py",))
+    answer = sharing_answer(host, ["--join", chat_id])
     return answer["ok"], answer["message"]
 
 
@@ -2229,7 +2256,7 @@ def account_changed(host, chat_id, answer):
 
 def unshare(host, chat_id, profile):
     """Keep a shared chat of host only on profile; the host's other accounts lose it."""
-    answer = host_answer(host, ["--unshare", chat_id, "--profile", profile], "sharing.py", also=("accounts.py",))
+    answer = sharing_answer(host, ["--unshare", chat_id, "--profile", profile])
     account_changed(host, chat_id, answer)
     return answer["ok"], answer["message"]
 
@@ -2239,8 +2266,7 @@ def continue_on(host, chat_id, profile, open_it=True, end_first=False):
     needed, then reopened in a local terminal (ssh -t), or, without open_it,
     the command that reopens it there: (ok, message, command). end_first: an
     idle session that has it open there quits first (talpy_den.end_for_handover)."""
-    answer = host_answer(host, ["--continue", chat_id, "--profile", profile] + (["--end-first"] if end_first else []),
-                         "sharing.py", also=("accounts.py",))
+    answer = sharing_answer(host, ["--continue", chat_id, "--profile", profile] + (["--end-first"] if end_first else []))
     if not answer["ok"]:
         return False, answer["message"], None
     account_changed(host, chat_id, answer)

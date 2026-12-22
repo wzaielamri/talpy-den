@@ -1781,10 +1781,12 @@ USAGE = ("usage: sharing.py (--share CHAT_ID | --who CHAT_ID | --continue CHAT_I
 def main(argv=None):
     """On an SSH host (remote.py): prints {"ok", "message"} and, for
     --continue, "command"; for it and --unshare "profile" and "account", the
-    account the chat is on now."""
+    account the chat is on now. --again: asked before, with the answer lost
+    on the way (remote.sharing_answer): --unshare of a chat only that account
+    has is done then."""
     args = sys.argv[1:] if argv is None else list(argv)
     action, chat_id, name, extra, remote, end_first, to = None, None, None, [], False, False, None
-    describe, into, back, setting, if_exists = False, None, False, True, None
+    describe, into, back, setting, if_exists, again = False, None, False, True, None, False
     while args:
         arg = args.pop(0)
         if arg in ("--share", "--continue", "--unshare", "--join", "--who", "--share-plan", "--unshare-plan", "--delete-chat",
@@ -1806,6 +1808,8 @@ def main(argv=None):
             to = args.pop(0)
         elif arg == "--end-first":
             end_first = True
+        elif arg == "--again":
+            again = True
         elif arg == "--config-dir" and args:
             extra.append(args.pop(0))
         elif arg == "--remote":
@@ -1829,6 +1833,9 @@ def main(argv=None):
             ok, message, more = True, "", {"on": who_has(profiles, chat_id, home)}
         elif action == "--unshare":
             ok, message = keep_only_on(profiles, chat_id, name, root, home)
+            keep = named(profiles, name)
+            if not ok and again and keep is not None and [w["profile"] for w in who_has(profiles, chat_id, home)] == [keep.key]:
+                ok, message = True, f"This chat is only on {keep.label} now."
         elif action in ("--share-plan", "--unshare-plan"):
             ok, message = plan_sharing(profiles, chat_id, name, action == "--share-plan", to, home)
         elif deleting:
