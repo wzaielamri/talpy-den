@@ -3,6 +3,7 @@ writes as each turn ends (agent-turns.jsonl), read and counted beside
 Claude's chats, on this computer and on the hosts shown; what only Claude can
 tell (amounts, tokens, plan, commits) is null where only others worked, never
 0; without --agents the answer is as before."""
+import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import io
 import json
 import os
