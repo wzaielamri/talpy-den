@@ -419,6 +419,7 @@ class Profile:
         data = data if isinstance(data, dict) else {}
         account = data.get("oauthAccount") if isinstance(data.get("oauthAccount"), dict) else {}
         self.account_id = account.get("accountUuid")
+        self.api_key = bool(data.get("primaryApiKey"))   # (a Console login's: whether there's one, never the key)
         # and its own cache of the plan usage (what /usage fetches; for the
         # VS Code panel's chats refresh_usage has it fetched): for an account
         # whose status line hasn't run lately
@@ -539,6 +540,26 @@ def needs_login(profile, logged_out=()):
     if profile.account_id is not None:
         return False
     return profile.custom_name or not is_dir(profile.path / "projects") or str(profile.real) in logged_out
+
+
+# What has Claude Code run without a login: a key or token, or another provider's switch
+NO_LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+
+
+def env_without_login(env):
+    """Whether this environment (a dict) has Claude Code run without a login."""
+    return any(str(env.get(k) or "").strip().lower() not in ("", "0", "false") for k in NO_LOGIN_ENV)
+
+
+def starts_without_login(profile, logged_out=()):
+    """For a profile that needs_login: whether its chats start all the same, on
+    an API key, an apiKeyHelper, Bedrock or Vertex: its settings, its account
+    file or this environment have one, or chats ran there and it wasn't logged
+    out here (a key can also be where nothing here looks)."""
+    kept = profile_settings(profile.path)
+    return (profile.api_key or bool(kept and kept[4]) or env_without_login(os.environ)
+            or (is_dir(profile.path / "projects") and str(profile.real) not in logged_out))
 
 
 def group_profiles(profiles):
@@ -977,7 +998,7 @@ def compact_tokens(value):
 
 
 # settings.json path -> ((mtime_ns, size), its env value, its setting, its modelSettings, whether it names the
-# permission hook)
+# permission hook, whether it has Claude Code run without a login)
 _COMPACT_SETTINGS = {}
 
 
@@ -985,7 +1006,8 @@ def profile_settings(profile_path):
     """What the status reads of an account's settings.json, once a run per
     file and change: (CLAUDE_CODE_AUTO_COMPACT_WINDOW in its env,
     autoCompactWindow, modelSettings, whether its PermissionRequest hooks
-    name Talpy Den's permission hook), or None (no settings)."""
+    name Talpy Den's permission hook, whether it has an API key, its helper or
+    another provider: env_without_login), or None (no settings)."""
     path = os.path.join(str(profile_path), "settings.json")
     try:
         st = os.stat(path)
@@ -1000,7 +1022,8 @@ def profile_settings(profile_path):
         models = data.get("modelSettings") if isinstance(data.get("modelSettings"), dict) else {}
         hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
         relay = PERMISSION_HOOK_FILE in json.dumps(hooks.get("PermissionRequest") or [])
-        kept = _COMPACT_SETTINGS[path] = (stamp, env.get(COMPACT_WINDOW_ENV), data.get("autoCompactWindow"), models, relay)
+        no_login = bool(data.get("apiKeyHelper")) or env_without_login(env)
+        kept = _COMPACT_SETTINGS[path] = (stamp, env.get(COMPACT_WINDOW_ENV), data.get("autoCompactWindow"), models, relay, no_login)
     return kept[1:]
 
 
@@ -1019,7 +1042,7 @@ def compact_window(profile_path, model):
     kept = profile_settings(profile_path)
     if kept is None:
         return None
-    env_value, setting, models, _relay = kept
+    env_value, setting, models = kept[:3]
     tokens = compact_tokens(env_value)
     if tokens is not None:
         return tokens
@@ -14909,6 +14932,8 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
                 "shareProfile": named.key,
                 "projects": recent_projects([histories[p.real] for p in members], home),
             }
+            if group["loggedOut"] and any(starts_without_login(p, logged_out) for p in members):
+                group["noLogin"] = True  # (its chats start all the same: New chat lists it)
             if any(p in in_use for p in members):
                 group["hidden"] = True  # (one you hid: shown while a chat of it is listed)
             # (a task can start in the background only where Claude trusts the folder)

@@ -774,6 +774,10 @@ test("New Chat… is one dialog in the app, VS Code's quick pick in VS Code", as
   await two.actions.newChat();
   const both = two.fake.recorded.newChats[0];
   assert.deepEqual([both.entries.map((e) => [e.name, e.isDefault]), both.entry], [[["Claude (work)", false], ["Claude (personal)", true], ["Claude (key)", false]], both.entries[1].id]);
+  // the default account on an API key stays the default
+  const keyed = setup({ client: "app", groups: [withFolders(), { ...work(), id: "key", title: "key", name: "key", loggedOut: true, noLogin: true, defaultHere: true } as Group] });
+  await keyed.actions.newChat();
+  assert.deepEqual(keyed.fake.recorded.newChats[0].entries.map((e) => [e.name, e.isDefault]), [["Claude (work)", false], ["Claude (key)", true]]);
   // a plan: its own account alone
   const planned = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")] });
   await planned.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: "/w/app" } as never);

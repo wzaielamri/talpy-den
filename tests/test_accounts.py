@@ -136,6 +136,38 @@ class AddTests(Home):
         self.assertFalse(next(g for g in result["groups"] if g["name"] == "work")["loggedOut"])
         self.assertFalse(self.listed()[".claude-side"]["loggedIn"])
 
+    def test_an_account_whose_chats_need_no_login_says_so(self):
+        # New chat lists it (core's claudeRows); an account to sign in to first isn't
+        def said(name):
+            g = next(g for g in td.collect(self.home, td.cache_dir(self.home), with_tokens=False)["groups"] if g["name"] == name)
+            return g["loggedOut"], g.get("noLogin")
+        folder = self.home / ".claude-side"
+        for no_key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+                       "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"):
+            os.environ.pop(no_key, None)   # (the runner's own; tearDown puts them back)
+        self.add("side")
+        self.assertEqual(said("side"), (True, None))
+        self.assertEqual(said("work"), (False, None))
+        for settings in ({"apiKeyHelper": "~/bin/key.sh"}, {"env": {"ANTHROPIC_API_KEY": "sk-made-up"}},
+                         {"env": {"CLAUDE_CODE_USE_BEDROCK": "1"}}, {"env": {"CLAUDE_CODE_USE_VERTEX": 1}}):
+            write(folder / "settings.json", settings)
+            self.assertEqual(said("side"), (True, True), settings)
+        for settings in ({"apiKeyHelper": ""}, {"env": {"ANTHROPIC_API_KEY": "", "CLAUDE_CODE_USE_BEDROCK": "0"}}, {"env": "x"}, []):
+            write(folder / "settings.json", settings)
+            self.assertEqual(said("side"), (True, None), settings)
+        # a key made at a Console login is in Claude's own account file
+        write(folder / ".claude.json", {"primaryApiKey": "sk-made-up"})
+        self.assertEqual(said("side"), (True, True))
+        write(folder / ".claude.json", {})
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-made-up"}):
+            self.assertEqual(said("side"), (True, True))
+        # chats ran there, on something not seen here (a key in your shell's files…), unless you logged it out here
+        write(folder / "projects/-z/c.jsonl", "")
+        self.assertEqual(said("side"), (True, True))
+        write(td.cache_dir(self.home) / "accounts.json", {"loggedOut": {str(folder.resolve()): 1}})
+        self.assertEqual(said("side"), (True, None))
+        self.assertNotIn("sk-made-up", json.dumps(td.collect(self.home, td.cache_dir(self.home), with_tokens=False)))
+
     def test_names(self):
         for name, problem in [("", "Give the account a name"), ("default", "default is taken"), ("main", "main is what ~/.claude is called"),
                               ("1st", "starting with a letter"), ("a b", "letters, digits"),
