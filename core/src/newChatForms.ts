@@ -1,7 +1,8 @@
 // The app's New chat dialog while it's open: its form (shared/newChat.ts), told again whenever what can start changes: a
 // machine answers with its agents, an account comes in, a model is starred. What it listed and can't start any more
-// stays listed, with why (gone), till it can again: it may be the one picked. Claude's accounts are the caller's; the other agents' entries are
-// read as the search has them now (agents/newChat.ts entries), so this file needs none of their code.
+// stays listed, with why (gone), till it can again: it may be the one picked. Claude's accounts are the caller's; the
+// other agents' entries are read as the search has them now (agents/newChat.ts entries), so this file needs none of
+// their code.
 
 import { Emitter } from "./events";
 import type { NewChatForms } from "./host";
@@ -56,7 +57,7 @@ export class NewChatDialogForms implements NewChatForms {
     // (one that can't start any more: where it was, after the one before it)
     last?.entries.forEach((e, i) => {
       if (all.some((x) => x.id === e.id)) return;
-      all.splice(all.findIndex((x) => x.id === last.entries[i - 1]?.id) + 1, 0, { ...e, problem: this.gone(e) });
+      all.splice(all.findIndex((x) => x.id === last.entries[i - 1]?.id) + 1, 0, { ...e, problem: this.gone(e), pending: undefined });
     });
     const ids = [...new Set([...(this.others?.machines ?? [""]), ...all.map((e) => e.machine)])];
     const entries = ids.flatMap((m) => all.filter((e) => e.machine === m));

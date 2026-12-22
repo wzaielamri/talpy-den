@@ -382,4 +382,4 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 
 ## Goose with a local Ollama
 
-When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, its models (up to 20) are in goose's model list on this computer, marked *Ollama*. A chat with one of them starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's. If Ollama no longer answers or no longer has that model when you press **Start**, goose isn't started, and Talpy Den says why.
+When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, its models (up to 20) are in goose's model list on this computer, marked *Ollama*. A chat with one of them starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's. If Ollama doesn't answer, or has no such model any more, goose isn't started, and Talpy Den says why.

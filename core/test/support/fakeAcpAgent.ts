@@ -47,6 +47,7 @@ export interface FakeScenario {
   listDelayMs?: number; // how long session/list takes
   configOptions?: unknown[]; // returned by session/new; session/set_config_option sets one's currentValue
   setFails?: string; // session/set_mode and session/set_config_option answer with this error
+  setSilent?: boolean; // session/set_config_option answers with nothing in it
   modes?: { currentModeId: string; availableModes: { id: string; name: string }[] }; // returned by session/new
   turns: FakeStep[][]; // one list of steps per prompt, the last repeats
 }
@@ -171,6 +172,7 @@ function main(): void {
       if (scenario.setFails) throw new acp.RequestError(-32603, scenario.setFails);
       const options = (scenario.configOptions ?? []) as { id: string; currentValue: unknown }[];
       for (const o of options) if (o.id === params.configId) o.currentValue = params.value;
+      if (scenario.setSilent) return {} as acp.SetSessionConfigOptionResponse;
       return { configOptions: options as acp.SessionConfigOption[] };
     })
     .onRequest(acp.methods.agent.session.setMode, () => {

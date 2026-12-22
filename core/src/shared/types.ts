@@ -1479,8 +1479,8 @@ export type WebviewMessage =
   // (install: Claude Code's too); command, your own command for it (this computer's; [] none); installOpenCode, Talpy
   // Den's copy of OpenCode installed there for your model servers (asked first). By an agent's settings' key (agents.ts
   // agentKeyOf: Claude's, a registry agent's, a model server's): default, New chat starts with it; startsWith, what its
-  // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there (account: the Claude account just added, by its folder's name). VS Code's page never
-  // posts it: core/src/agents/agentsPage.ts)
+  // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there (account: the Claude
+  // account just added, by its folder's name). VS Code's page never posts it: core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
   | { type: "agentsPage"; act: "installOpenCode"; host: string | null }
   | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }

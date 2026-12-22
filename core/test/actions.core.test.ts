@@ -1332,7 +1332,7 @@ test("Start with an agent that doesn't take the permission mode or the model pic
   assert.deepEqual(await said({ missed: ["mode"] }, { mode: "plan" }), [drafted, ["Gemini CLI has no plan mode here, so your message wasn't sent. It's in the reply box."], [], ""]);
   assert.deepEqual(await said({ missed: ["model"] }, { model: "flash" }), [drafted, ["Gemini CLI has no flash model here, so your message wasn't sent. It's in the reply box."], [], ""]);
   assert.deepEqual(await said({ missed: ["model", "effort", "mode"], refused: ["mode"] }, { model: "flash", effort: "high", mode: "plan" }),
-    [drafted, ["Gemini CLI has no flash model here and didn't take plan mode, so your message wasn't sent. It's in the reply box."], [], ""]);
+    [drafted, ["Gemini CLI has no flash model and no high effort here and didn't take plan mode, so your message wasn't sent. It's in the reply box."], [], ""]);
   assert.deepEqual(await said({ missed: ["mode"] }, { mode: "plan" }, ""),
     [[["open", "acp||acp:gemini|s1", "chat"]], ["Gemini CLI didn't take the permission mode picked. The chat started with its own default."], [], ""], "nothing to send: said, as an effort is");
 });
@@ -1733,7 +1733,10 @@ test("New chat asked for an agent on a machine still checked: it waits on it the
       app.fake.values.set("newChatAgent", "gemini"); // (Gemini is here too, and the default)
       const acp = agentsOf(app.actions);
       const told: unknown[] = [];
-      const say = (f: NewChatForm) => told.push([f.machine, f.entry, f.entries.find((e) => e.id === f.entry)?.problem]);
+      const say = (f: NewChatForm) => {
+        const e = f.entries.find((x) => x.id === f.entry);
+        told.push([f.machine, f.entry, e?.problem, ...(e?.pending ? ["pending"] : [])]);
+      };
       app.fake.answer.newChat = async (_, later) => {
         say(later!.last);
         hosts.go();
@@ -1745,7 +1748,7 @@ test("New chat asked for an agent on a machine still checked: it waits on it the
       app.fake.answer.message = () => (problem ? undefined : "Start");
       await (shown.length ? app.actions.newChat("acp:gemini@lab", "lab") : app.actions.newChatWith("acp:gemini", "lab"));
       const id = "lab\tacp:gemini";
-      assert.deepEqual(told, [["lab", id, "Checking lab…"], ["lab", id, problem]]);
+      assert.deepEqual(told, [["lab", id, "Checking lab…", "pending"], ["lab", id, problem]]);
       assert.deepEqual(acp.started.map((s) => [s.machine, s.text]), problem ? [] : [[{ kind: "remote", ident: "lab" }, "Fix it"]]);
       if (problem) assert.equal(app.fake.recorded.messages.at(-1)?.text, problem);
     }

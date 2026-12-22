@@ -654,11 +654,14 @@ export class AcpHost implements Disposable {
     const p = this.running(chat);
     if (!p) return { ok: false, message: NOT_RUNNING };
     const sessionId = chat.sessionId;
+    const was = chat.state.config;
     try {
       const params: acp.SetSessionConfigOptionRequest =
         typeof value === "boolean" ? { sessionId, configId: id, type: "boolean", value } : { sessionId, configId: id, value };
       const r = await p.agent.request(acp.methods.agent.session.setConfigOption, params);
       setUp(chat.state, r);
+      // (an answer that leaves its options out, and no update of them: this one is as set)
+      if (chat.state.config === was) chat.state.config = was.map((o) => (o.id === id ? ({ ...o, value } as typeof o) : o));
       this.changed(chat);
       return { ok: true, message: "" };
     } catch (error) {

@@ -68,7 +68,8 @@ export function runNote(name: string, version: string, kind: string): string {
 // One agent on one machine, ready to start a chat there: a Claude account ("Claude (work)"; "Claude" with one account
 // in all), or another agent you added. id: its name for the answer, the same as the form is told again; isDefault: the
 // one New chat starts with on its machine; command: the command it starts with there, to show (escaped, one line); problem:
-// why it can't start there now, in a sentence (one listed all the same: it's asked for, or could start before)
+// why it can't start there now, in a sentence (one listed all the same: it's asked for, or could start before); pending:
+// not yet, its machine is still looked at
 export interface NewChatEntry {
   id: string;
   agent: AgentId;
@@ -77,6 +78,7 @@ export interface NewChatEntry {
   isDefault: boolean;
   command?: string;
   problem?: string;
+  pending?: true;
   account: NewChatAccount;
   options: AgentOptions; // the models, efforts and modes it offers there (none known yet: empty)
   starts: StartsWith; // what its new chats start with

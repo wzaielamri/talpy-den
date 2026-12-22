@@ -45,10 +45,9 @@ export const ADD_AGENT = "Add Agent…";
 // agents()' call: a start, a sign-in; agentsIfMade: once made, never making it); where an agent's command is looked
 // for here (env), how a machine is searched (find: findAgents, unless a test's own) and how long this computer's
 // answer is waited for (lookMs: lookHereMs); Talpy Den's state folder, where your yeses to commands are kept
-// (stateDir); Talpy Chat (talpyChat: it's
-// in this window; openChat: on a chat, draft: that
-// text in its reply box, unsent); a failure said (failSaying: logged in other words); an agent's sign-in run;
-// the task typed and not yet started (task)
+// (stateDir); Talpy Chat (talpyChat: it's in this window; openChat: on a chat, draft: that text in its reply box,
+// unsent); a failure said (failSaying: logged in other words); an agent's sign-in run; the task typed and not yet
+// started (task)
 export interface AgentChatPorts {
   host: HostServices;
   dash: Dashboard;
@@ -473,9 +472,9 @@ export class AgentChats {
 
   // A pick list kept up to date as the search's machines answer: its items again each time, the cursor kept on the
   // one it was on (same: the same item, a new object; cursor: where it's on none or on one it leaves, it goes to the
-  // first it aims at, once there's one; start: on the first of these, also as it comes in, until you move it), busy till every machine answered. The item accepted (one pickable: others
-  // leave the list open), undefined when it's hidden, or "over" once over() (nothing left to pick: it hides, its
-  // caller says why)
+  // first it aims at, once there's one; start: on the first of these, also as it comes in, until you move it), busy till
+  // every machine answered. The item accepted (one pickable: others leave the list open), undefined when it's hidden, or
+  // "over" once over() (nothing left to pick: it hides, its caller says why)
   private livePick<T extends PickItem>(search: AgentSearch, options: { title?: string; placeHolder: string }, items: () => T[],
                                        same: (a: T, b: T) => boolean, over: () => boolean, pickable: (item: T) => boolean = () => true,
                                        cursor: { leave?: (item: T) => boolean; aim?: (item: T) => boolean; start?: (item: T) => boolean } = {}): Promise<T | "over" | undefined> {
@@ -529,7 +528,7 @@ export class AgentChats {
       const key = agentKeyOf(o.agent);
       return {
         id: entryId(o.machine, o.id), agent: o.agent, name: o.name, machine: o.machine, isDefault: settings.newChatAgent() === key,
-        ...(o.command ? { command: commandShown(o.command) } : {}), ...(o.ready ? {} : { problem: o.looking ? o.why : search.whyNotOn(o.id, o.machine) }),
+        ...(o.command ? { command: commandShown(o.command) } : {}), ...(o.ready ? {} : o.looking ? { problem: o.why, pending: true as const } : { problem: search.whyNotOn(o.id, o.machine) }),
         account: this.accountOf(o.machine, first?.host === o.machine ? first.folder : undefined),
         options: this.optionsOf(search, o, kept, all), starts: settings.startsWith(key), starred: settings.starredModels(key),
       };
@@ -623,15 +622,16 @@ export class AgentChats {
     this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held ? task : undefined);
   }
 
-  // Why a first message was held back: "has no plan mode here", "didn't take the flash model"
+  // Why a first message was held back: "has no plan mode here", "didn't take the flash model" (an effort it didn't start
+  // with is said along)
   private missedText(o: AgentOptions, starts: StartsWith, missed: readonly OptionKind[], refused: readonly OptionKind[]): string {
     const words = (kind: OptionKind) => {
       const label = shortLine(choiceText(kind, o, starts[kind]), 80);
-      return kind === "model" ? `${label} model` : `${label[0].toLowerCase()}${label.slice(1)}${/\bmode$/i.test(label) ? "" : " mode"}`;
+      const low = label[0].toLowerCase() + label.slice(1);
+      return kind === "model" ? `${label} model` : kind === "effort" ? `${low} effort` : low + (/\bmode$/i.test(label) ? "" : " mode");
     };
-    const why = missed.filter((k) => k !== "effort");
-    const none = why.filter((k) => !refused.includes(k)).map((k) => `no ${words(k)}`);
-    const not = why.filter((k) => refused.includes(k)).map((k) => (k === "model" ? `the ${words(k)}` : words(k)));
+    const none = missed.filter((k) => !refused.includes(k)).map((k) => `no ${words(k)}`);
+    const not = missed.filter((k) => refused.includes(k)).map((k) => (k === "mode" ? words(k) : `the ${words(k)}`));
     return [none.length ? `has ${wordList(none)} here` : "", not.length ? `didn't take ${wordList(not)}` : ""].filter(Boolean).join(" and ");
   }
 

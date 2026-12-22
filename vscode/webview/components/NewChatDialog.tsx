@@ -292,7 +292,7 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         <textarea ref={taskBox} class="nc-task" rows={3} value={st.task} placeholder={hint} aria-label={hint}
           spellcheck={true} onInput={(e) => set({ task: (e.currentTarget as HTMLTextAreaElement).value })} />
 
-        {entry?.problem ? <div class="nc-note problem" role="status">{entry.problem}</div> : null}
+        {entry?.problem ? <div class={"nc-note" + (entry.pending ? "" : " problem")} role="status">{entry.problem}</div> : null}
         {nothing ? (
           <div class="nc-control nc-nobody">
             <div class="nc-hint" role="status">{nothing}</div>
