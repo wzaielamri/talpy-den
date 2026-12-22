@@ -916,8 +916,10 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // Rename… (the chat's menu): the name asked, then Claude Code's /rename <name> sent to the chat as Talpy Chat sends
   // that command (commandRun on what its box offers there): by its route, once its turn is over ("here"); into its
   // terminal for you to press Enter there ("terminal"); where its route can't take it, it says why and sends nothing.
-  // Claude Code keeps the name in the chat, so every list and client shows it; Talpy Den keeps none of its own
+  // Claude Code keeps the name in the chat, so every list and client shows it; Talpy Den keeps none of its own. Another
+  // agent's: renameAgentChat
   async rename(chat: ChatRef): Promise<void> {
+    if (isAgentChat(chat)) return this.renameAgentChat(chat);
     const id = chat.chatId || chat.sessionId;
     const was = chat.name || id.slice(0, 8);
     const typed = await this.host.input({ title: `Rename “${was}”`, value: chat.name, prompt: "Claude Code keeps the name (/rename): every list shows it" });
@@ -942,6 +944,24 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     const r = how === "here" ? await this.send(chat, text, "auto", true) : await this.typeIn(chat, text);
     if (!r.ok) void this.host.message("error", noLinks(`Couldn't rename ${was}: ${r.message}`));
     else if (r.message) this.dash.setActionInfo(r.message);
+  }
+
+  // Another agent's chat: ACP has no request that gives a chat a name, so Talpy Den keeps it with its own
+  // record of the chat and shows it wherever it names the chat; an empty one: the agent's name for it again
+  private async renameAgentChat(chat: ChatRef): Promise<void> {
+    const id = chat.chatId || chat.sessionId;
+    const was = chat.name || id.slice(0, 8);
+    const agent = agentInfo(chat.profileDir as AcpAgentId).name;
+    const typed = await this.host.input({ title: `Rename “${was}”`, value: chat.name,
+                                          prompt: `Talpy Den keeps the name and shows it in every list; ${agent}'s own list keeps its name. Leave it empty to use ${agent}'s name again.` });
+    if (typed === undefined) return;
+    const host = this.agents?.();
+    const known = host ? this.agentChatOf({ ...chat, chatId: id }, host) : null;
+    if (!host || !known || !this.opens().rename(host, known, typed.replace(/\s+/g, " ").trim())) {
+      void this.host.message("error", noLinks(`Couldn't rename ${was}: Talpy Den has no record of this chat.`));
+      return;
+    }
+    this.starred(chat.host); // (the Projects tab lists it by its name)
   }
 
   // What the chat menu's acts in a pane's header act with (chatActs.ts): as a dashboard row's

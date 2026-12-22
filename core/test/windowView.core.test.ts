@@ -202,6 +202,17 @@ test("usageBarsWanted says whether an account of the window's machine has no pla
   assert.equal(said({ ...state, status: { ...status, groups: fresh }, hosts: [host] }, "lab"), true);
 });
 
+// Whether the window's machine has Claude at all (talpyDen.claudeHere: the app's first start asks nothing about Claude's
+// with none): an account, one you hid, or its command, not signed in yet
+test("claudeHere says whether the machine has a Claude account, a hidden one or its command", () => {
+  const { settings } = windowSettings();
+  const state = { ...withStates(demoState(NOW), []), demo: false };
+  const said = (more: object) => windowView({ ...state, status: { ...state.status!, groups: [], hiddenGroups: [], cli: { ...state.status!.cli!, installed: false }, ...more } },
+    { finished: 0, waiting: 0 }, null, settings, new Set(), []).context["talpyDen.claudeHere"];
+  assert.deepEqual([said({}), said({ groups: state.status!.groups }), said({ hiddenGroups: [state.status!.groups[0]] }), said({ cli: { ...state.status!.cli!, installed: true } })],
+                   [false, true, true, true]);
+});
+
 // The Activity Bar badge: the chats that need you, then the ones that finished unseen (the view's own badgeOf)
 test("the badge counts the chats that need you and those that finished unseen", () => {
   const { settings } = windowSettings();

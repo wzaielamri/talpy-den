@@ -1642,10 +1642,10 @@ test("an agent's chat by its route-safe id: its record's session, else the one i
     fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "kept 1", chatId: chatIdOf("kept 1"), cwd: "/work/api", title: "Kept", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
     dash.useAgents(() => agents as unknown as AcpHost);
     assert.notEqual(chatIdOf("kept 1"), "kept 1");
-    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("kept 1")), { sessionId: "kept 1", cwd: "/work/api", title: "Kept" });
+    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("kept 1")), { sessionId: "kept 1", cwd: "/work/api", title: "Kept", lastAt: NOW - MIN });
     assert.equal(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), null, "not listed yet");
     await dash.listAgentChats("", GEMINI, { launch: {} as Launch });
-    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), { sessionId: "listed/2", cwd: "/work/web", title: "Listed" });
+    assert.deepEqual(dash.agentChatOf("", GEMINI, chatIdOf("listed/2")), { sessionId: "listed/2", cwd: "/work/web", title: "Listed", lastAt: NOW - HOUR });
     assert.equal(dash.agentChatOf("lab", GEMINI, chatIdOf("kept 1")), null, "another machine's");
     assert.equal(dash.agentChatOf("", "acp:codex-acp", chatIdOf("kept 1")), null, "another agent's");
   } finally {

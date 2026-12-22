@@ -64,6 +64,16 @@ export class AgentOpens {
     return { opening };
   }
 
+  // The name you give a known chat (AcpHost.rename; "": the agent's again), open here or not. False: its folder isn't
+  // known, so it can't be kept
+  rename(host: AcpHost, c: AgentChat, name: string): boolean {
+    const known = this.p.dash.agentChatOf(c.machine, c.agent, chatIdOf(c.sessionId));
+    const cwd = c.cwd || (known?.cwd ?? "");
+    if (!cwd) return false;
+    host.rename({ machine: c.machine, agent: c.agent, sessionId: c.sessionId, cwd, title: known?.title ?? null, lastAt: known?.lastAt ?? Date.now() }, name);
+    return true;
+  }
+
   // (open's: how its agent starts there, as the chat started, else as a new chat with it would)
   private async openAgentChat(host: AcpHost, c: AgentChat): Promise<Opened> {
     const launch = await this.p.dash.agentLaunch(c.machine, c.agent, c.sessionId);

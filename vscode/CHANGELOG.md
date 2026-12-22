@@ -24,6 +24,8 @@
 - Star the models you use: they come first where you pick a model.
 - Continue with… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: a new chat in the
   same folder, with a summary of this one in its reply box, which you can read and change before you send it.
+- Rename… in every agent's chat's ⋯ menu: Talpy Den keeps the name and shows it in every list and notification; an
+  empty name brings the agent's own back.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
   Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat
   started in VS Code asks first while VS Code is open, since both would write to it.

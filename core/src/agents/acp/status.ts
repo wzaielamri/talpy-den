@@ -172,15 +172,16 @@ function tasksOf(st: State): TaskProgress | null {
 
 type State = AcpChatView["state"];
 
-/** A chat's name, as its row and Talpy Chat say it: the agent's title, else your first message's first line, else its
- * folder's name, else the start of its id; one line (rowText) */
+/** A chat's name, as its row and Talpy Chat say it: the one you gave it, else the agent's title, else your first
+ * message's first line, else its folder's name, else the start of its id; one line (rowText) */
 export function nameOf(c: Pick<AcpChatView, "state" | "chatId">): string {
   const st = c.state;
-  return rowText(st.title) || youFirst(st) || rowText(basename(st.cwd)) || c.chatId.slice(0, 8);
+  return rowText(st.yourName) || rowText(st.title) || youFirst(st) || rowText(basename(st.cwd)) || c.chatId.slice(0, 8);
 }
 
-/** The name a chat's record keeps (records.ts cuts it as a title): the agent's title, else your first message's first
- * line, the name its row shows (nameOf, but for the folder's, which a row finds on its own); null with neither */
+/** The name a chat's record keeps as its title (records.ts cuts it; the one you gave it beside it): the agent's title,
+ * else your first message's first line, the name its row shows with none of yours (nameOf, but for the folder's, which
+ * a row finds on its own); null with neither */
 export function keptName(st: Pick<State, "title" | "entries">): string | null {
   return rowText(st.title) ? st.title : youFirst(st) || null;
 }
@@ -394,6 +395,11 @@ export function acpGroups(
     for (const r of kept)
       if (r.agent === agent && !live.has(r.chatId) && !recent.has(r.chatId))
         recent.set(r.chatId, recentOf(machine, agent, info.name, r.sessionId, r.cwd, r.title, r.lastAt));
+    // (the name you gave one, before the one its agent lists)
+    for (const r of kept) {
+      const line = r.agent === agent && r.yours ? recent.get(r.chatId) : undefined;
+      if (line) line.name = rowText(r.yours) || line.name;
+    }
     const all = [...recent.values()].sort((a, b) => b.lastActive - a.lastActive);
     const starred: RecentChat[] = [];
     if (o.stars?.size)

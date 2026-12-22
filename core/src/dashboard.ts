@@ -18,7 +18,7 @@ import type { AcpHost, HostEvent } from "./agents/acp/host";
 import { CONSENT_FILE, recordsPath, stateDirOf } from "./agents/acp/recordsPath";
 import type { AgentRules } from "./agents/acp/rules";
 import type { Launch } from "./agents/acp/registry";
-import type { AgentRows } from "./agents/acp/rows";
+import type { AgentRows, KnownChat } from "./agents/acp/rows";
 import type { Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
 import { Emitter, type Disposable, type Event } from "./events";
 import type { LockState } from "./platform/linux/lock";
@@ -1969,8 +1969,9 @@ export class Dashboard implements Disposable {
   }
 
   // An agent's chat on a machine by Talpy Den's id of it (a Recap's, a kept tile's: route-safe, agents/acp/ids.ts
-  // chatIdOf), as Talpy Den knows it (AgentRows.chatOf): its session id, folder and title. None: not one Talpy Den knows
-  agentChatOf(machine: string, agent: AcpAgentId, chatId: string): { sessionId: string; cwd: string; title: string | null } | null {
+  // chatIdOf), as Talpy Den knows it (AgentRows.chatOf): its session id, folder, name and when it was last used. None:
+  // not one Talpy Den knows
+  agentChatOf(machine: string, agent: AcpAgentId, chatId: string): KnownChat | null {
     if (!this.agentRows && !fs.existsSync(recordsPath(process.env))) return null;
     return this.rows().chatOf(machine, agent, chatId);
   }

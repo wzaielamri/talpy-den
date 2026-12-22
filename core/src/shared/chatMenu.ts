@@ -56,7 +56,7 @@ export interface ChatMenuFacts {
   kept: KeptChat | null;                              // (on: what it says of itself, its switch's tooltip: keptTitle)
   goOnAt: number | null;                              // Go on at …: a limit's reset with nothing queued
   place: string;                                      // openHint(…): the words of the item that opens it where it runs
-  rename: boolean; share: boolean; moveAccount: boolean; moveToClaudeCode: boolean;
+  rename: boolean; renameTitle?: string; share: boolean; moveAccount: boolean; moveToClaudeCode: boolean;
   remote: "on" | "off" | null; remoteCan: boolean;    // remoteCan false: shown disabled, remoteSwitchTitle's why as its title
   stop: string | null;                                // its label (the row's words), null: none
   stopTitle?: string;                                 // its tooltip, another agent's (none: the page's, stopTitle)
@@ -140,16 +140,17 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
   return isAcp(group.agent) || isAcp((s ?? (row as { recent: RecentChat }).recent).profileDir as AgentId) ? agentMenuFacts(facts, s, group) : facts;
 }
 
-// Another coding agent's chat: none of Claude Code's own items (Keep going after limits, Go on at …, Rename…, another
+// Another coding agent's chat: none of Claude Code's own items (Keep going after limits, Go on at …, another
 // account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in, Delete, on a row or a recent
 // chat's line: the agent keeps it in its own history); Stop while it works or waits for you (what it asks, which may have no No of
 // its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
+const agentRenameTitle = (name: string) => `Rename…\nTalpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`;
 const CONTINUE_CLOSED = "Open the chat first: Talpy Den reads its messages from its agent.";
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
-    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false, moveAccount: false, moveWhy: null, keepOnly: null,
-    moveToClaudeCode: false, remote: null, remoteCan: false, go: [], remove: false,
+    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(agentNameOf(s ?? group)), share: false, moveAccount: false,
+    moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], remove: false,
     stop: turn ? "Interrupt this chat" : null, continueWith: s ? "" : CONTINUE_CLOSED,
     ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
   };
@@ -377,7 +378,7 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     ...(f.goOnAt !== null ? [{ id: "goOn" as const, label: `Go on at ${startText(f.goOnAt, now)}`, act: { act: "goOn" as const },
       title: `Continue once when the limit resets\nAt ${startText(f.goOnAt, now)}, a minute after the reset, the chat continues in the background.${ending} Nothing happens if it continued before then. To continue after every limit, choose Keep going after limits.` }] : []),
     ...(f.rename ? [{ id: "rename" as const, label: "Rename…", act: { act: "rename" as const },
-      title: "Rename…\nRenames the chat with /rename once its turn ends. Claude Code and every list use the new name." }] : []),
+      title: f.renameTitle ?? "Rename…\nRenames the chat with /rename once its turn ends. Claude Code and every list use the new name." }] : []),
     ...(f.continueWith !== undefined ? [{ id: "continueWith" as const, label: "Continue with…", act: { act: "continueWith" as const }, ...(f.continueWith ? { disabled: true } : {}),
       title: `Continue with…\n${f.continueWith || "Starts a new chat in the same folder, with the agent you pick and a summary of this one, which you can read and change before it's sent. This chat stays as it is."}` }] : []),
     // (one item, one list: the accounts to move it to, then, for a chat no Claude has open, sharing it with all or

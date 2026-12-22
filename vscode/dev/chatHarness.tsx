@@ -262,7 +262,7 @@ if (agentId) {
     tasks: { done: 1, total: 3, current: "Fix isoWeek for long years", items: [
       { subject: "Find why week 53 becomes week 1", status: "completed" }, { subject: "Fix isoWeek for long years", status: "in_progress" },
       { subject: "Add a test for 2026-12-31", status: "pending" }] },
-    menu: { ...chat.menu, ref: { ...chat.menu.ref, profileDir: agentId, pid: null, kind: "chat", tmux: false }, keep: "none", goOnAt: null, place: "", rename: false,
+    menu: { ...chat.menu, ref: { ...chat.menu.ref, profileDir: agentId, pid: null, kind: "chat", tmux: false }, keep: "none", goOnAt: null, place: "", rename: true,
             share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: permission ? null : "Interrupt this chat", go: [] },
     // (&usage=1: how much of its plan is used, as GitHub Copilot's says)
     ...(params.get("usage") === "1" ? { usage: { login: "octocat", updatedAt: Date.now() - 240_000, window: { key: "premium_interactions", label: "AI credits", unit: "AI credits",

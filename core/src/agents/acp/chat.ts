@@ -78,7 +78,8 @@ export type AnsweredQuestion = Pick<Question, "question" | "header" | "multiSele
 export interface AcpChatState {
   sessionId: string;
   cwd: string;
-  title: string | null;
+  title: string | null; // the agent's
+  yourName: string | null; // the name you gave it (Rename…), said before the agent's (status.ts nameOf)
   state: TurnState;
   stoppedWhy: string | null;
   ended: acp.StopReason | "error" | null; // how its last turn ended (turnEnded; null: one at work, none yet, or an ask of no turn since)
@@ -137,6 +138,7 @@ export function newChatState(sessionId: string, cwd: string, now: number): AcpCh
     sessionId,
     cwd,
     title: null,
+    yourName: null,
     state: "starting",
     stoppedWhy: null,
     ended: null,

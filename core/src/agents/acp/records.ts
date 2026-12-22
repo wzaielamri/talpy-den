@@ -1,6 +1,6 @@
 // The chats Talpy Den started with a coding agent: which agent on which machine, the agent's session id and Talpy
-// Den's chat id for it, its folder and name (title: the agent's title, else your first message's first line, as its
-// row shows it), when it started and was last used, and how its agent started (launch: so it opens again as it
+// Den's chat id for it, its folder and name (title: the agent's title, else your first message's first line; yours: the
+// name you gave it, which its row shows instead), when it started and was last used, and how its agent started (launch: so it opens again as it
 // started); nothing else of what was said in it. A chat is listed and opened again from here when its agent can't
 // list its own. One file in Talpy Den's state folder,
 // $XDG_STATE_HOME/talpy-den/agent-chats.json (recordsPath), 0600: a JSON array of these records, newest first, one a
@@ -43,6 +43,7 @@ export interface ChatRecord {
   chatId: string; // chatIdOf(sessionId)
   cwd: string;
   title: string | null;
+  yours?: string; // the name you gave it (Rename…)
   startedAt: number; // ms since the epoch
   lastAt: number;
   launch?: RecordedLaunch;
@@ -86,7 +87,9 @@ function recordOf(v: unknown): ChatRecord | null {
       || chatId !== chatIdOf(sessionId) || !isText(cwd, 1) || !(title === null || typeof title === "string")
       || !isTime(startedAt) || !isTime(lastAt)) return null;
   const launch = agent.startsWith(SERVER_AGENT) ? null : recordedLaunchOf((v as Record<string, unknown>).launch);
-  return { machine, agent: agent as AcpAgentId, sessionId, chatId, cwd, title: title === null ? null : cutTitle(title), startedAt, lastAt, ...(launch ? { launch } : {}) };
+  const yours = (v as Record<string, unknown>).yours;
+  return { machine, agent: agent as AcpAgentId, sessionId, chatId, cwd, title: title === null ? null : cutTitle(title),
+           ...(typeof yours === "string" && yours ? { yours: cutTitle(yours) } : {}), startedAt, lastAt, ...(launch ? { launch } : {}) };
 }
 
 const keyOf = (machine: string, agent: string, sessionId: string): string => JSON.stringify([machine, agent, sessionId]);

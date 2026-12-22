@@ -110,8 +110,9 @@ export function windowView(state: ViewState, unseen: { finished: number; waiting
   if (machine && !machine.agentsOnly && !state.demo) {
     context["talpyDen.usageBarsWanted"] = usageBarsWanted(machine.groups, machine.generatedAt, settings.usageRefreshMinutes());
     context["talpyDen.planAccount"] = planAccount(machine.groups); // (the app's first start: why the bars aren't wanted)
-    // (whether it has a Claude account at all, one you hid too: with none, the first start asks nothing about Claude's)
-    context["talpyDen.claudeHere"] = claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0;
+    // (whether it has Claude at all, an account, one you hid too, or its command, not signed in yet: with none, the first
+    // start asks nothing about Claude's)
+    context["talpyDen.claudeHere"] = claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0 || machine.cli?.installed === true;
   }
   // Talpy Chat's empty view: a new chat in each folder this window has open, on the default account of their
   // machine (named when it has more), or any other

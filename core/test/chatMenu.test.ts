@@ -404,8 +404,8 @@ test("isChatAct takes only the menu's acts, each with what it needs", () => {
 });
 
 // Another coding agent's chat (its group's, an "acp:" profile): none of Claude Code's own items (Keep going after limits,
-// Go on at …, Rename… with /rename, another account, a Claude Code panel, Remote Control, Claude's terminal to reopen in);
-// its Stop while it works, through Talpy Chat; a recent one's the same, and no Delete (the agent keeps its history)
+// Go on at …, another account, a Claude Code panel, Remote Control, Claude's terminal to reopen in);
+// its Stop while it works, through Talpy Chat; Rename… in words of its own (Talpy Den keeps the name); a recent one's the same, and no Delete (the agent keeps its history)
 test("another agent's chat: none of Claude Code's own items; its Stop while it works", () => {
   const gemini = account("Gemini CLI", "acp:gemini", null, { agent: "acp:gemini", agentName: "Gemini CLI" });
   const v = view({ groups: [personal, work, gemini] });
@@ -413,8 +413,10 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
                   stopped: limit(NOW + 3_600_000) });
   const facts = chatMenuFacts({ session: s }, gemini, undefined, v);
   const menu = chatMenu(facts, "row", "app", NOW);
-  for (const id of ["keepGoing", "goOn", "rename", "moveAccount", "moveToClaudeCode", "remoteControl", "terminal", "claudeCode", "place"] as const)
+  for (const id of ["keepGoing", "goOn", "moveAccount", "moveToClaudeCode", "remoteControl", "terminal", "claudeCode", "place"] as const)
     assert.equal(item(menu, id), undefined, id);
+  assert.deepEqual([item(menu, "rename")?.act, item(menu, "rename")?.title],
+                   [{ act: "rename" }, "Rename…\nTalpy Den keeps the name and shows it in every list. Gemini CLI's own list doesn't change."]);
   assert.deepEqual(item(menu, "stop")?.act, { act: "stop" });
   assert.deepEqual([facts.keep, facts.goOnAt, facts.go], ["none", null, []]);
   const idle = chatMenu(chatMenuFacts({ session: { ...s, state: "idle" } }, gemini, undefined, v), "row", "vscode", NOW);
@@ -424,7 +426,8 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
   assert.deepEqual([item(waiting, "stop")?.act, item(waiting, "stop")?.title],
                    [{ act: "stop" }, "Stop Gemini CLI's turn: what it asks is cancelled, and the chat takes your next message."]);
   const old = chatMenu(chatMenuFacts({ recent: recent({ profileDir: "acp:gemini", openCommand: null }) }, gemini, undefined, v), "row", "app", NOW);
-  for (const id of ["keepGoing", "goOn", "rename", "moveAccount", "terminal", "claudeCode", "place", "delete"] as const)
+  assert.deepEqual(item(old, "rename")?.act, { act: "rename" });
+  for (const id of ["keepGoing", "goOn", "moveAccount", "terminal", "claudeCode", "place", "delete"] as const)
     assert.equal(item(old, id), undefined, `recent: ${id}`);
   // (its row while it's open in Talpy Chat with no process: no Delete either)
   const notRunning = chatMenu(chatMenuFacts({ session: { ...s, state: "idle", notRunning: true } }, gemini, undefined, v), "row", "app", NOW);

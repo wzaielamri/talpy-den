@@ -14,7 +14,7 @@ import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
 import type { ChatRecord } from "../src/agents/acp/records";
 import type { Launch } from "../src/agents/acp/registry";
-import { acpGroups, agentMarksOn, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
+import { acpGroups, agentMarksOn, keptName, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
 import { TransitionTracker } from "../src/transitions";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
@@ -208,6 +208,19 @@ test("an agent's recent chats: its own list and Talpy Den's records, the open on
 // The fake agent's own list of its chats (session/list): one started in its own terminal, one Talpy Den started (its
 // record too): its group's recent chats hold both, each once, newest first, each by its own session (the one
 // elsewhere's id isn't route-safe: its line's id is Talpy Den's, its key the agent's)
+// The name you give a chat (Rename…): its row's and its recent line's, before the agent's title and its own list's
+test("a chat you renamed: your name on its row and its recent line, before the agent's", () => {
+  const chat = chatOf({ build: (st) => ((st.title = "Its own title"), (st.yourName = "Parser fix")) });
+  assert.equal(sessionOf(chat, NOW).name, "Parser fix");
+  assert.equal(keptName(chat.state), "Its own title", "its record's title stays the agent's");
+  const record = (sessionId: string, more: Partial<ChatRecord>): ChatRecord =>
+    ({ machine: "", agent: GEMINI, sessionId, chatId: chatIdOf(sessionId), cwd: "/work/api", title: "Its title", startedAt: 1, lastAt: NOW - 5000, ...more });
+  const listed = listedChats("", GEMINI, [{ sessionId: "r1", cwd: "/work/api", title: "Its own title", updatedAt: NOW - 4000 }]);
+  const [group] = acpGroups([], [record("r1", { yours: "Docs" }), record("r2", { yours: "Tests" }), record("r3", {})], new Map([[GEMINI, listed]]), "", NOW, {});
+  assert.deepEqual(group.recent.map((r) => [r.sessionId, r.name, r.lastActive]), [["r1", "Docs", NOW - 4000], ["r2", "Tests", NOW - 5000], ["r3", "Its title", NOW - 5000]]);
+  assert.equal(listed[0].name, "Its own title", "the agent's list as it was");
+});
+
 test("an agent's own list: a chat started in its terminal and one started here, each once in its recent chats, newest first", async () => {
   const file = join(root, "list.json");
   const scenario: FakeScenario = {

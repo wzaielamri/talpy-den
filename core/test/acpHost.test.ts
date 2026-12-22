@@ -20,7 +20,7 @@ import { AcpHost, ASKS_MAX, EARLY_CHARS, NOT_OPENED_VS_CODE, processKeyOf, recor
 import { ASK_DIFF_LINES, ASK_LINE_CHARS } from "../src/agents/acp/items";
 import { secretToolKeyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf } from "../src/agents/acp/machine";
-import { RECORDS_FILE } from "../src/agents/acp/records";
+import { ChatRecords, RECORDS_FILE } from "../src/agents/acp/records";
 import { registryAgent, type Launch } from "../src/agents/acp/registry";
 import { serverId } from "../src/agents/acp/servers";
 import { chatIdOf, chatKeyOf } from "../src/agents/acp/ids";
@@ -977,6 +977,40 @@ test("a queued message taken back: one of them by its place, or every one with w
   await h.cancel(key);
   await until(() => stateOf(h, key) === "idle");
   assert.deepEqual(prompts(w), ["first", "sixth"]);
+});
+
+// Rename…: the name is kept in the chat's record, for every window, and stays through its close, its reopen (its
+// history replayed, a title of the agent's) and another window's write; "": the agent's name again
+test("a chat you rename keeps your name: closed, opened again, renamed in another window; an empty one gives it back", async () => {
+  const w = scenario({ loadSession: true, turns: [[{ say: "Done" }]] });
+  let now = Date.now();
+  const { h, events, stateDir } = hostOf({ now: () => now });
+  const key = await started(h, w);
+  await h.send(key, "Fix the parser");
+  await until(() => stateOf(h, key) === "idle");
+  const id = chatOf(h, key).state.sessionId;
+  const chat = { machine: "", agent: GEMINI, sessionId: id, cwd: root, title: null, lastAt: 1 };
+  const records = () => new ChatRecords(join(stateDir, RECORDS_FILE));
+  const kept = () => (({ title, yours, lastAt }) => ({ title, yours, recent: lastAt > 1 }))(records().bySessionId("", GEMINI, id)!);
+  events.length = 0;
+  h.rename(chat, "Parser");
+  assert.deepEqual([chatOf(h, key).state.yourName, kept()], ["Parser", { title: "Fix the parser", yours: "Parser", recent: true }]);
+  assert.deepEqual(events, [{ type: "changed", chatKey: key }]);
+  await h.close(key);
+  assert.equal((await h.open(HERE, GEMINI, id, root, launchOf(w))).ok, true);
+  assert.equal(chatOf(h, key).state.yourName, "Parser");
+  // (another window renames it: this one's next write keeps that name)
+  const other = hostOf({ stateDir });
+  other.h.rename(chat, "Parser, again");
+  now += 3000; // (the records' file is looked at once in 2 s)
+  await h.close(key);
+  assert.equal(kept().yours, "Parser, again");
+  // (not open: its record alone; one only its agent lists: a record of its own)
+  h.rename(chat, "");
+  assert.deepEqual(kept(), { title: "Fix the parser", yours: undefined, recent: true });
+  h.rename({ ...chat, sessionId: "listed", title: "Its own title", lastAt: 5 }, "Mine");
+  const made = records().bySessionId("", GEMINI, "listed")!;
+  assert.deepEqual([made.title, made.yours, made.lastAt, made.cwd], ["Its own title", "Mine", 5, root]);
 });
 
 test("opening a chat: loaded (its history replayed), else resumed (a note), else refused", async () => {

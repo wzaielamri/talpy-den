@@ -31,6 +31,9 @@ export const ACP_LIST_MS = 60000; // an agent's own list of its chats, kept this
 // What the rows ask of the dashboard: its settings, backend and status; the agents' host as the session has it (none
 // made here); how an agent starts on a machine (the dashboard's agentLaunch: a test's own); whether a host answers now;
 // whether it's gone; its agents' rows made again (acpUpdate)
+/** An agent's chat as Talpy Den knows it (AgentRows.chatOf) */
+export interface KnownChat { sessionId: string; cwd: string; title: string | null; lastAt: number }
+
 export interface AgentRowsPorts {
   settings: Settings;
   backend: Backend;
@@ -279,13 +282,14 @@ export class AgentRows {
   }
 
   // An agent's chat on a machine by Talpy Den's id of it (ids.ts chatIdOf), as Talpy Den knows it: its record, else the
-  // agent's own list there; its session id, folder and title. None: not one Talpy Den knows
-  chatOf(machine: string, agent: AcpAgentId, chatId: string): { sessionId: string; cwd: string; title: string | null } | null {
+  // agent's own list there; its session id, folder, name (yours: the one you gave it, else its title) and when it was
+  // last used. None: not one Talpy Den knows
+  chatOf(machine: string, agent: AcpAgentId, chatId: string): KnownChat | null {
     const record = this.recordsIfThere()?.byChatId(machine, agent, chatId);
-    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.title };
+    if (record) return { sessionId: record.sessionId, cwd: record.cwd, title: record.yours ?? record.title, lastAt: record.lastAt };
     const listed = this.listed.get(`${machine}|${agent}`)?.listed;
     const l = listed?.find((x) => chatIdOf(x.sessionId) === chatId);
-    return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title } : null;
+    return l ? { sessionId: l.sessionId, cwd: l.cwd, title: l.title, lastAt: l.updatedAt ?? 0 } : null;
   }
 
   // An agent's group's recent chats past what the dashboard lists ("Show N more"): its first count, from what Talpy Den
@@ -361,5 +365,5 @@ function agentsOnly(groups: Group[]): Status {
 
 // An agent's chat's state and asks, as a word (none: ""): a change of it is made again at once
 function rowWord(c: AcpChatView | undefined): string {
-  return c ? `${c.state.state}|${c.asks.map((a) => a.id).join(" ")}` : "";
+  return c ? `${c.state.state}|${c.asks.map((a) => a.id).join(" ")}|${c.state.yourName ?? ""}` : "";
 }

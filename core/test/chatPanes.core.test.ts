@@ -2442,6 +2442,37 @@ test("an agent's chat: a send, Stop and an answer go to the agents' host; a Clau
   }
 });
 
+// Rename… on another agent's chat: the name asked, then kept by the agents' host in Talpy Den's record of it, open here or
+// not; empty: the agent's again; Escape: nothing; one Talpy Den doesn't know: said so. No /rename, nothing of pane.py
+test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to the chat", async () => {
+  const agents = new FakeAgents();
+  const { fake, panes, backend } = setup();
+  const asked: string[][] = [];
+  (backend as unknown as { pane: unknown }).pane = (args: string[]) => (asked.push(args), Promise.resolve({ ok: true }));
+  const renamed: unknown[][] = [];
+  (agents.host as unknown as { rename: unknown }).rename = (chat: { machine: string; agent: string; sessionId: string; cwd: string }, name: string) =>
+    void renamed.push([chat.machine, chat.agent, chat.sessionId, chat.cwd, name]);
+  panes.agents = () => agents.host;
+  const again: unknown[] = [];
+  panes.starred = (host) => void again.push(host);
+  try {
+    for (const typed of ["  Parser   fix ", "", undefined]) {
+      fake.answer.input = () => typed;
+      await panes.rename(agentRef(agents));
+    }
+    const chat = ["", agents.view.agent, agents.state.sessionId, "/w/app"];
+    assert.deepEqual(renamed, [[...chat, "Parser fix"], [...chat, ""]]);
+    assert.equal(fake.recorded.inputs[0].title, "Rename “Fix it”");
+    assert.match(fake.recorded.inputs[0].prompt!, /^Talpy Den keeps the name .*own list keeps its name\. Leave it empty/);
+    assert.deepEqual([asked, again.length], [[], 2]);
+    fake.answer.input = () => "Mine";
+    await panes.rename(agentRef(agents, { key: "x", sessionId: "gone", chatId: "gone" }));
+    assert.deepEqual([renamed.length, fake.recorded.messages.at(-1)?.text], [2, "Couldn't rename Fix it: Talpy Den has no record of this chat."]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // A claude-acp chat has the id of the Claude chat it is, and pane.py finds a Claude chat by its id whatever profile it's
 // told: no action of an agent's Talpy Chat runs pane.py. Each goes to its driver, is answered from the agents' host, or
 // is refused, saying so

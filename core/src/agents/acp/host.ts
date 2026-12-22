@@ -66,7 +66,7 @@ import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
-import { machineKey, type Machine, type MachineDeps } from "./machine";
+import { machineKey, machineOf, type Machine, type MachineDeps } from "./machine";
 import { consentIdOf, forClient, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
 import { KeptOptions, modelValue, optionOfKind } from "./options";
 import { openCodeFor } from "./ownOpenCode";
@@ -1564,7 +1564,7 @@ export class AcpHost implements Disposable {
     const now = Math.max(turn.start, this.now()); // (a clock set back meanwhile: it ended no sooner than it began)
     if (turn.asking !== null) turn.waits.push([turn.asking, now]);
     else this.heard(chat, turn, now);
-    const title = keptName(chat.state);
+    const title = chat.state.yourName ?? keptName(chat.state);
     (this.turnLog ??= new TurnLog(join(this.deps.stateDir, TURNS_FILE), this.deps.log)).add({
       v: 1, machine: machineKey(chat.machine), agent: chat.agent, name: nameOf(chat.agent), chat: chat.chatId, title: title === null ? null : cutTitle(title),
       cwd: chat.state.cwd, start: turn.start, end: now, waits: turn.waits, ...(turn.pauses.length ? { pauses: turn.pauses } : {}), stop,
@@ -1593,10 +1593,29 @@ export class AcpHost implements Disposable {
     // (how it started, so it opens again so: its launch with the chat's own overrides; a model server's chat, by its
     // agent's id alone)
     const launch = serverIdOf(chat.agent) ? undefined : { kind: chat.launch.kind, argv: chat.launch.argv, env: { ...chat.launch.env, ...chat.env } };
+    // (the name you gave it: as its record has it, where another window's Rename… wrote it)
+    const was = this.records().bySessionId(machineKey(chat.machine), chat.agent, chat.sessionId);
+    if (was) chat.state.yourName = was.yours ?? null;
+    const yours = chat.state.yourName;
     this.records().put({
       machine: machineKey(chat.machine), agent: chat.agent, sessionId: chat.sessionId, chatId: chat.chatId, cwd: chat.state.cwd,
-      title: name, startedAt: chat.startedAt, lastAt: chat.state.lastAt, ...(launch ? { launch } : {}),
+      title: name, ...(yours ? { yours } : {}), startedAt: chat.startedAt, lastAt: chat.state.lastAt, ...(launch ? { launch } : {}),
     });
+  }
+
+  // The name you give a chat (Rename…), open here or not: kept in its record, for every window (one only its agent lists
+  // gets a record for it), and said before the agent's own; "": the agent's again. The agent isn't told: ACP has no request for it
+  rename(chat: { machine: string; agent: AcpAgentId; sessionId: string; cwd: string; title: string | null; lastAt: number }, name: string): void {
+    const key = chatKeyOf(machineOf(chat.machine), chat.agent, chat.sessionId);
+    const open = this.chatList.get(key);
+    if (open) this.record(open, true); // (its record as it is now)
+    const { yours: _, ...record } = this.records().bySessionId(chat.machine, chat.agent, chat.sessionId) ?? {
+      machine: chat.machine, agent: chat.agent, sessionId: chat.sessionId, chatId: chatIdOf(chat.sessionId), cwd: chat.cwd,
+      title: chat.title, startedAt: chat.lastAt, lastAt: chat.lastAt, yours: undefined,
+    };
+    this.records().put({ ...record, ...(name ? { yours: name } : {}) });
+    if (open) open.state.yourName = name || null;
+    this.emitter.fire({ type: "changed", chatKey: key });
   }
 
   private records(): ChatRecords {
@@ -1621,7 +1640,10 @@ export class AcpHost implements Disposable {
     const recorded = was ? undefined : this.records().bySessionId(machineKey(machine), agent, sessionId);
     const chat = was ?? this.newChat(machine, agent, sessionId, cwd, launch, env, recorded?.startedAt ?? this.now());
     // (its name as its record keeps it, till the agent or its history says another: not its folder's meanwhile)
-    if (!was && recorded?.title) chat.state.title = recorded.title;
+    if (!was && recorded) {
+      chat.state.title = recorded.title;
+      chat.state.yourName = recorded.yours ?? null;
+    }
     chat.state.state = "starting";
     if (!was) this.chatList.set(key, chat);
     this.changed(chat);
@@ -1687,6 +1709,7 @@ export class AcpHost implements Disposable {
         chat.state = newChatState(chat.sessionId, kept.cwd, this.now());
         chat.state.state = "starting";
         chat.state.title = kept.title;
+        chat.state.yourName = kept.yourName;
         try {
           const answer = await this.within(p.agent.request(acp.methods.agent.session.load, params), chat.launch);
           if (answer === LATE) throw new Late();
