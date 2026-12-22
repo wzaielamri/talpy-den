@@ -15,6 +15,7 @@ import { ownOpenCode } from "../src/agents/acp/opencode";
 import type { AcpHost } from "../src/agents/acp/host";
 import { NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
+import { KeptOptions } from "../src/agents/acp/options";
 import { serverId, type FetchJson } from "../src/agents/acp/servers";
 import type { HostState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
@@ -62,6 +63,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
   const fetched: { url: string; auth: boolean }[] = [];
   const signIns: string[][] = [];
   const installs: string[][] = [];
+  const newChats: string[][] = [];
   const fetchJson: FetchJson = async (url, init) => {
     fetched.push({ url, auth: !!init.headers.Authorization });
     const models = o.models?.[url.replace(/\/models$/, "")];
@@ -78,6 +80,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     agentsIfMade: () => o.acp as AcpHost | undefined,
     signIn: async (agent, methodId, host) => void signIns.push([agent, methodId, host ?? ""]),
     installAgent: async (id, name, host) => (installs.push([id, name, host ?? ""]), ""),
+    newChat: async (agent, host) => void newChats.push([agent, host]),
     keyring: () => o.keyring ?? spyKeyring().keyring,
     fetchJson: () => fetchJson,
     find: async (m) => (m.kind === "here" ? o.found ?? [] : o.labFound ?? []),
@@ -91,7 +94,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
     return told.slice(before);
   };
   const consent = new Consent(path.join(stateDir, CONSENT_FILE));
-  return { fake, page, hear, told, fetched, signIns, installs, consent, stateDir, config };
+  return { fake, page, hear, told, fetched, signIns, installs, newChats, consent, stateDir, config };
 }
 
 const lastAgents = (told: (AgentsTold | ServersTold)[]) => told.filter((t): t is AgentsTold => t.type === "agentsPage").at(-1)!;
@@ -113,10 +116,9 @@ test("the agents on a machine: the featured first, in their order, then the rest
   assert.deepEqual(t.registry, { version: REGISTRY_VERSION, date: REGISTRY_FETCHED });
   const gemini = row(t, "gemini");
   assert.deepEqual([gemini.name, gemini.version, gemini.license, gemini.found, gemini.ask, gemini.ready, gemini.added, gemini.featured],
-    ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, true, true], "found in ~/.local/bin: ready, offered as a featured one");
-  assert.equal(gemini.icon, null, "no icon: its maker's logo isn't shipped");
-  assert.deepEqual([row(t, "codex-acp").found, row(t, "codex-acp").ready, row(t, "codex-acp").added], ["", false, true], "featured: offered where it can start");
-  assert.deepEqual([row(t, "cline").added, t.agentsSet], [false, "default"], "talpyDen.agents not set: the featured ones alone");
+    ["Gemini CLI", "0.73.0", "Apache-2.0", GEMINI_PATH, false, true, false, true], "found in ~/.local/bin: ready to add, not added on its own");
+  assert.deepEqual([t.agents.filter((a) => a.added), t.newChatAgent, gemini.options], [[], "", undefined], "none added till you add it: Claude alone");
+  assert.match(t.claude.install, /claude/);
 });
 
 test("Install command… for an npx agent: the exact line it runs; allowed, your yes is kept and it's ready where npx is found", async () => {
@@ -160,31 +162,58 @@ test("an agent's way in: Install… with its maker's command where one is confir
   assert.deepEqual(fake.recorded.external, ["https://block.github.io/goose/", "https://block.github.io/goose/"], "the page names no address");
 });
 
-test("Add and Remove write that agent's entry alone, whatever the machine shown, the setting's others kept; Reset to Default clears it", async () => {
-  // (OpenCode found on lab alone: still offered there after a change made while this computer is shown)
-  const { hear, fake } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }],
-                                  labFound: [{ agentId: "opencode", bin: "opencode", path: "/home/me/.opencode/bin/opencode" }] });
+test("Add and Remove write that agent's entry alone, whatever the machine shown, the setting's others kept", async () => {
+  const { hear, fake } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }] });
   await hear({ type: "agentsPage", act: "load", host: null });
   let t = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "cline" }));
-  assert.deepEqual([fake.values.get("agents"), row(t, "cline").added, row(t, "gemini").added, t.agentsSet], [{ cline: true }, true, true, "changed"]);
+  assert.deepEqual([fake.values.get("agents"), row(t, "cline").added, row(t, "gemini").added], [{ cline: true }, true, false]);
+  assert.deepEqual([row(t, "cline").options, row(t, "cline").starts, row(t, "cline").starred], [{ models: [], efforts: [], modes: [] }, { model: "", effort: "", mode: "" }, []]);
   await hear({ type: "agentsPage", act: "load", host: "lab" });
-  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: "lab", agent: "goose" }));
-  assert.deepEqual([fake.values.get("agents"), t.host, row(t, "opencode").added, row(t, "goose").added], [{ cline: true, goose: false }, "lab", true, false],
-    "a featured one removed: set false, on every machine");
-  t = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "goose" }));
-  assert.deepEqual([fake.values.get("agents"), row(t, "goose").added], [{ cline: true }, true], "added again: offered as a featured one is");
+  t = lastAgents(await hear({ type: "agentsPage", act: "add", host: "lab", agent: "goose" }));
+  assert.deepEqual([fake.values.get("agents"), t.host, row(t, "goose").added], [{ cline: true, goose: true }, "lab", true], "on every machine");
+  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "goose" }));
   t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "cline" }));
-  assert.deepEqual([fake.values.has("agents"), row(t, "cline").added, t.agentsSet], [false, false, "default"], "another removed: its entry taken out, none left");
-  // ("*": false: only those set true; an entry written by hand that isn't true or false is kept as it is)
-  fake.values.set("agents", { "*": false, gemini: true, kimi: "yes" });
-  t = lastAgents(await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" }));
-  assert.deepEqual([fake.values.get("agents"), t.agentsSet, t.agents.some((a) => a.added)], [{ "*": false, gemini: false, kimi: "yes" }, "only", false]);
+  assert.deepEqual([fake.values.has("agents"), t.agents.some((a) => a.added)], [false, false], "its entry taken out, none left");
+  // (an entry written by hand that isn't true: not added, and kept as it is)
+  fake.values.set("agents", { gemini: false, kimi: "yes" });
   t = lastAgents(await hear({ type: "agentsPage", act: "add", host: null, agent: "codex-acp" }));
-  assert.deepEqual([fake.values.get("agents"), t.agents.filter((a) => a.added).map((a) => a.id)], [{ "*": false, gemini: false, kimi: "yes", "codex-acp": true }, ["codex-acp"]]);
-  const told = (await hear({ type: "agentsPage", act: "reset", host: null })) as AgentsTold[];
-  assert.deepEqual(told.map((x) => x.busy), ["*", null], "running, then done");
-  assert.deepEqual([fake.values.has("agents"), told[1].agentsSet, told[1].said, told[1].saidOn], [false, "default", undefined, undefined]);
-  assert.deepEqual(told[1].agents.filter((a) => a.added).map((a) => a.id), FEATURED, "the featured agents offered again, no other");
+  assert.deepEqual([fake.values.get("agents"), t.agents.filter((a) => a.added).map((a) => a.id)], [{ gemini: false, kimi: "yes", "codex-acp": true }, ["codex-acp"]]);
+});
+
+test("what new chats start with, for Claude and an agent added alike: the default agent, a model, effort or mode it offers, its starred models", async () => {
+  const { hear, fake, stateDir } = pageOf();
+  fake.values.set("agents", { "codex-acp": true });
+  const offers = new KeptOptions(stateDir);
+  offers.noteModels("acp:codex-acp", ["model-a", "model-b"]);
+  const act = async (m: object) => lastAgents(await hear({ type: "agentsPage", host: null, ...m }));
+  let t = await act({ act: "load" });
+  assert.deepEqual(row(t, "codex-acp").options?.models.map((c) => c.value), ["", "model-a", "model-b"]);
+  t = await act({ act: "default", key: "codex-acp" });
+  assert.deepEqual([fake.values.get("newChatAgent"), t.newChatAgent], ["codex-acp", "codex-acp"]);
+  t = await act({ act: "startsWith", key: "codex-acp", kind: "model", value: "model-b" });
+  assert.deepEqual([fake.values.get("agentStartsWith"), row(t, "codex-acp").starts?.model], [{ "codex-acp": { model: "model-b" } }, "model-b"]);
+  t = await act({ act: "startsWith", key: "codex-acp", kind: "model", value: "nobody-has-it" });
+  assert.deepEqual([t.said, row(t, "codex-acp").starts?.model], ["That request isn't valid.", "model-b"], "only what it offers");
+  t = await act({ act: "star", key: "codex-acp", model: "model-a", on: true });
+  assert.deepEqual([fake.values.get("starredModels"), row(t, "codex-acp").starred], [{ "codex-acp": ["model-a"] }, ["model-a"]]);
+  t = await act({ act: "star", key: "codex-acp", model: "model-a", on: false });
+  assert.equal(fake.values.has("starredModels"), false);
+  t = await act({ act: "startsWith", key: "claude-code", kind: "effort", value: "high" });
+  assert.deepEqual([fake.values.get("newChatEffort"), t.claude.starts.effort], ["high", "high"], "Claude's: its own setting");
+  t = await act({ act: "star", key: "claude-code", model: "opus", on: true });
+  assert.deepEqual(t.claude.starred, ["opus"]);
+  // (the default agent removed: New chat starts with Claude again)
+  t = await act({ act: "remove", agent: "codex-acp" });
+  assert.deepEqual([fake.values.has("newChatAgent"), t.newChatAgent], [false, ""]);
+});
+
+test("New Chat… on an agent, and Claude Code's Install…: passed on for the machine shown", async () => {
+  const { hear, installs, newChats } = pageOf();
+  await hear({ type: "agentsPage", act: "newChat", host: "lab", key: "goose" });
+  await hear({ type: "agentsPage", act: "newChat", host: null, key: "claude-code" });
+  assert.deepEqual(newChats, [["acp:goose", "lab"], ["claude-code", ""]]);
+  await hear({ type: "agentsPage", act: "install", host: "lab", agent: "claude-code" });
+  assert.deepEqual(installs, [["claude-code", "Claude Code", "lab"]]);
 });
 
 test("a command found by a name other programs use too: it asks; Allow keeps your yes for the path the core found", async () => {
@@ -255,8 +284,14 @@ test("the page's messages are checked: an agent the registry has, a host shown, 
     { type: "agentsPage", act: "load", host: "" },
     { type: "agentsPage", act: "load", host: "x".repeat(513) },
     { type: "agentsPage", act: "add", host: null, agent: ["gemini"] },
+    { type: "agentsPage", act: "add", host: null, agent: "claude-code" },
+    { type: "agentsPage", act: "default", host: null, key: "nobody" },
+    { type: "agentsPage", act: "default", host: null, key: "server-1" },
+    { type: "agentsPage", act: "startsWith", host: null, key: "gemini", kind: "color", value: "x" },
+    { type: "agentsPage", act: "startsWith", host: null, key: "gemini", kind: "model", value: "a\nb" },
+    { type: "agentsPage", act: "star", host: null, key: "gemini", model: "", on: true },
+    { type: "agentsPage", act: "star", host: null, key: "gemini", model: "m" },
   ]) assert.equal(agentsAsk(m), null, JSON.stringify(m));
-  assert.deepEqual(agentsAsk({ type: "agentsPage", act: "reset", host: "lab", agent: "nobody" }), { type: "agentsPage", act: "reset", host: "lab" }, "reset: no agent");
   const { hear, fake } = pageOf();
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: "nowhere" }));
   assert.deepEqual([t.agents, t.problem], [[], "nowhere isn't one of the hosts shown now."]);
@@ -331,9 +366,13 @@ test("model servers: a key kept in the keyring alone, never told or written; its
   const url = "https://models.example.com/v1";
   const { hear, fake, fetched, told } = pageOf({ keyring: k.keyring, models: { [url]: ["m-large", "m-small"] } });
   await hear({ type: "agentServers", act: "load" });
-  const s = lastServers(await hear({ type: "agentServers", act: "add", name: "Work models", url: "https://models.example.com/v1/chat/completions", key: KEY }));
+  const after = await hear({ type: "agentServers", act: "add", name: "Work models", url: "https://models.example.com/v1/chat/completions", key: KEY });
+  const s = lastServers(after);
+  assert.deepEqual(lastAgents(after).servers, [{ key: `server-${serverId(url)}`, name: "Work models (OpenCode)" }], "the page's cards named again, with it");
   assert.deepEqual(fake.values.get("modelServers"), [{ name: "Work models", url }]);
-  assert.deepEqual(s.servers, [{ id: serverId(url), name: "Work models", url, key: "stored", models: ["m-large", "m-small"], problem: "" }]);
+  const { options, starts, starred, ...server } = s.servers[0];
+  assert.deepEqual([server, s.servers.length], [{ id: serverId(url), name: "Work models", url, key: "stored", models: ["m-large", "m-small"], problem: "", agent: `server-${serverId(url)}` }, 1]);
+  assert.deepEqual([options?.models.map((c) => c.value), starts, starred], [["", "m-large", "m-small"], { model: "", effort: "", mode: "" }, []], "an agent as any other: what its new chats can start with");
   assert.equal(k.held.get(serverId(url)), KEY);
   assert.deepEqual(fetched.filter((f) => f.url === `${url}/models`).map((f) => f.auth), [true]);
   const everything = JSON.stringify([told, [...fake.values], fake.recorded]);
@@ -422,7 +461,7 @@ test("model servers: Remove Key asks first; Cancel keeps the key, Remove Key del
     options: { modal: true, detail: "It's deleted from the keyring." } });
   assert.deepEqual([k.held.get(id), s.said], [KEY, undefined], "Cancel: the key kept, nothing said");
   // (while the question waits for your answer, the page is told so: it says nothing runs; then that it runs again)
-  assert.deepEqual((told as ServersTold[]).map((t) => [t.busy, !!t.asking]), [[true, false], [true, true], [true, false], [false, false], [false, false]]);
+  assert.deepEqual(told.filter((t): t is ServersTold => t.type === "agentServers").map((t) => [t.busy, !!t.asking]), [[true, false], [true, true], [true, false], [false, false], [false, false]]);
   fake.answer.message = (_text, actions) => (actions.includes("Remove Key") ? "Remove Key" : undefined);
   // (a name and address edited in the form but not saved aren't taken)
   s = lastServers(await hear({ type: "agentServers", act: "edit", id, name: "Unsaved", url: "https://b.example/v1", key: "" }));

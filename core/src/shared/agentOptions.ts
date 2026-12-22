@@ -1,0 +1,73 @@
+// What a new chat with an agent starts with, and what it can: its models, reasoning efforts and permission modes, as
+// New chat and Settings → Agents show them, for Claude and every other agent alike. Pure: the pages bundle it.
+//
+// Claude's are Talpy Den's own lists (pane.ts CHAT_MODELS…). Another agent tells its own once a chat with it runs (its
+// session's config options and modes); Talpy Den keeps the last ones it told on each machine (acp/options.ts), so a
+// menu has them before the next chat starts. A model server's are the models it lists.
+
+import { CHAT_MODELS, NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "./pane";
+
+// A choice: its value (as the agent takes it; "": the agent's own default), its words, and what it means
+export interface Choice { value: string; label: string; detail?: string }
+
+export type OptionKind = "model" | "effort" | "mode";
+export const OPTION_KINDS: readonly OptionKind[] = ["model", "effort", "mode"];
+
+// What a new chat starts with ("": the agent's own default)
+export type StartsWith = Record<OptionKind, string>;
+export const NOTHING_SET: Readonly<StartsWith> = Object.freeze({ model: "", effort: "", mode: "" });
+
+// What an agent offers of each (empty: nothing, or not known yet)
+export interface AgentOptions { models: Choice[]; efforts: Choice[]; modes: Choice[] }
+
+// The models, reasoning efforts and permission modes a new Claude chat can start with (claude --model, --effort,
+// --permission-mode; "": Claude's own default). The efforts are Talpy Chat's ⚙ line's: Ultracode after Max
+export const CLAUDE_OPTIONS: Readonly<AgentOptions> = {
+  models: CHAT_MODELS.map(([value, label]) => ({ value, label })),
+  efforts: NEW_CHAT_EFFORTS.map(([value, label]) => ({ value, label, ...(value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {}) })),
+  modes: [
+    { value: "default", label: "Manual", detail: "asks you before it edits files or runs commands" },
+    { value: "acceptEdits", label: "Accept edits", detail: "edits files without asking; other actions still ask you" },
+    { value: "plan", label: "Plan mode", detail: "looks around and writes a plan, changes nothing until you approve it" },
+    { value: "auto", label: "Auto mode", detail: "goes ahead with what it judges safe, asks you about the rest" },
+    { value: "dontAsk", label: "Don't ask", detail: "what isn't allowed already is refused, without asking you" },
+    { value: "bypassPermissions", label: "Bypass permissions", detail: "runs everything without asking" },
+    { value: "", label: "Claude's default mode" },
+  ],
+};
+
+export const listOf = (o: AgentOptions, kind: OptionKind): Choice[] => (kind === "model" ? o.models : kind === "effort" ? o.efforts : o.modes);
+
+// The words of an agent's own default, where nothing is set
+const DEFAULTS: Record<OptionKind, string> = { model: "Default model", effort: "Default effort", mode: "Default mode" };
+
+/** The words a choice shows on its button: an effort's with "effort" (High effort), as its list has it otherwise; one
+ * its list doesn't have, as it's set */
+export function choiceText(kind: OptionKind, o: AgentOptions, value: string): string {
+  const label = listOf(o, kind).find((c) => c.value === value)?.label;
+  if (label === undefined) return value || DEFAULTS[kind];
+  return kind === "effort" && value && value !== "ultracode" && !/effort$/i.test(label) ? `${label} effort` : label;
+}
+
+/** An agent's list for a menu: its own default first where the agent's list doesn't have one, and what's set where its
+ * list doesn't have that (any more) */
+export function menuChoices(kind: OptionKind, o: AgentOptions, value: string): Choice[] {
+  const list = listOf(o, kind);
+  const out = list.some((c) => c.value === "") ? [...list] : [{ value: "", label: DEFAULTS[kind] }, ...list];
+  return value && !out.some((c) => c.value === value) ? [...out, { value, label: value, detail: "Not offered any more" }] : out;
+}
+
+// A model list longer than this has a search box
+export const SEARCH_FROM = 8;
+
+export interface ModelRow extends Choice { starred: boolean; isDefault: boolean }
+
+/** A model menu's rows for what's typed in its search box: the starred ones (in the list's order), then the others.
+ * defaultValue: the model new chats start with (marked) */
+export function modelRows(choices: readonly Choice[], starred: readonly string[], defaultValue: string, query = ""): { starred: ModelRow[]; others: ModelRow[] } {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = choices
+    .filter((c) => words.every((w) => `${c.label} ${c.value} ${c.detail ?? ""}`.toLowerCase().includes(w)))
+    .map((c) => ({ ...c, starred: !!c.value && starred.includes(c.value), isDefault: c.value === defaultValue }));
+  return { starred: rows.filter((r) => r.starred), others: rows.filter((r) => !r.starred) };
+}

@@ -51,11 +51,12 @@ import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter, type Disposable, type Event } from "../../events";
 import { hostLabel, shortLine, UNSEEN_CHARS, wordList } from "../../shared/model";
 import type { Picture } from "../../chatDriver";
+import { OPTION_KINDS, type OptionKind, type StartsWith } from "../../shared/agentOptions";
 import type { Answers } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
-import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, newChatState, turnEnded, turnStarted, type AcpChatState,
+import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, newChatState, shownOptions, turnEnded, turnStarted, type AcpChatState,
          type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst } from "./find";
@@ -65,6 +66,7 @@ import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, type Machine, type MachineDeps } from "./machine";
 import { consentIdOf, forClient, removeRunConfig, serverAgentId, serverIdOf, serverRun, ServerRunError, type ServerRun, type ServerRunDeps } from "./opencode";
+import { KeptOptions, modelValue, optionOfKind } from "./options";
 import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
@@ -208,12 +210,14 @@ export interface StartChat {
   env?: Record<string, string>; // overrides for the agent's process (part of its process's key)
   text?: string; // the first message
   config?: Record<string, string | boolean>; // its session config options, set before the first message
+  with?: Partial<StartsWith>; // the model, reasoning effort and permission mode it starts with ("": the agent's own default)
   servers?: readonly ModelServer[]; // (a model server's agent: the servers of the window that starts it, as its settings list them now)
   client?: ClientKind; // (the window's: a message why it didn't start is worded for it, opencode.ts forClient)
 }
 
-// A start's answer: the chat's key (unsent: why its first message wasn't sent nor queued), or why it didn't start
-export type Started = { ok: true; key: string; unsent?: string } | { ok: false; message: string; signIn?: AuthAction[] };
+// A start's answer: the chat's key (unsent: why its first message wasn't sent nor queued; missed: what of its model,
+// effort and mode it couldn't start with), or why it didn't start
+export type Started = { ok: true; key: string; unsent?: string; missed?: OptionKind[] } | { ok: false; message: string; signIn?: AuthAction[] };
 
 export type HostDeps = MachineDeps & {
   stateDir: string; // Talpy Den's state folder: the chats' record and the yeses to commands
@@ -357,6 +361,7 @@ export class AcpHost implements Disposable {
   private readonly now: () => number;
   private pending = 0; // starts in flight
   private recordsFile?: ChatRecords;
+  private optionsKept?: KeptOptions;
   private consentFile?: Consent;
   private disposed = false;
 
@@ -440,16 +445,18 @@ export class AcpHost implements Disposable {
       chat.proc = proc;
       chat.offers = proc.offers ?? null;
       setUp(chat.state, r);
+      this.options().note(machineKey(o.machine), o.agent, shownOptions(chat.state), true);
       chat.state.state = "idle";
       for (const u of earlyOf(proc, sessionId)) applyUpdate(chat.state, u, now);
       this.chatList.set(chat.key, chat);
       this.record(chat, true);
       this.changed(chat);
       for (const [id, value] of Object.entries(o.config ?? {})) await this.setConfig(chat.key, id, value);
-      await this.serverModel(chat, proc, o.config);
+      if (!o.with?.model) await this.serverModel(chat, proc, o.config);
+      const missed = await this.startWith(chat, o.with ?? {});
       // (its first message not sent nor queued: the chat started, the caller keeps the text and says why)
       const sent = o.text ? await this.send(chat.key, o.text) : null;
-      return { ok: true, key: chat.key, ...(sent && !sent.ok ? { unsent: sent.message } : {}) };
+      return { ok: true, key: chat.key, ...(sent && !sent.ok ? { unsent: sent.message } : {}), ...(missed.length ? { missed } : {}) };
     } finally {
       this.pending--;
       this.unclaim(proc);
@@ -1109,6 +1116,27 @@ export class AcpHost implements Disposable {
     if (option.options?.some((c) => c.value === model)) await this.setConfig(chat.key, option.id, model);
   }
 
+  // The model, effort and mode a chat starts with (the model first: an agent may offer other efforts for another
+  // model): those the agent doesn't offer (any more), or didn't take
+  private async startWith(chat: Chat, w: Partial<StartsWith>): Promise<OptionKind[]> {
+    const missed: OptionKind[] = [];
+    for (const kind of OPTION_KINDS) {
+      const value = kind === "model" && w.model ? modelValue(chat.agent, w.model) : w[kind];
+      if (!value) continue;
+      const o = optionOfKind(shownOptions(chat.state), kind);
+      if (o?.value === value) continue;
+      const set = !o?.options?.some((c) => c.value === value) ? null
+        : o.id === MODE_OPTION && !chat.state.config.some((x) => x.id === MODE_OPTION) ? await this.setMode(chat.key, value)
+        : await this.setConfig(chat.key, o.id, value);
+      if (!set?.ok) missed.push(kind);
+    }
+    return missed;
+  }
+
+  private options(): KeptOptions {
+    return (this.optionsKept ??= new KeptOptions(this.deps.stateDir, this.deps.log, this.now));
+  }
+
   private unclaim(proc: Proc): void {
     proc.users--;
     this.idleCheck(proc);
@@ -1529,6 +1557,7 @@ export class AcpHost implements Disposable {
           const answer = await this.within(p.agent.request(acp.methods.agent.session.load, params), chat.launch);
           if (answer === LATE) throw new Late();
           setUp(chat.state, answer);
+          this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
           loaded = replayed = true;
         } catch (error) {
           if (error instanceof Late || !offers.resume || chat.proc !== proc) throw error;
@@ -1648,6 +1677,7 @@ export class AcpHost implements Disposable {
     if (chat.proc !== proc || chat.closed) return;
     applyUpdate(chat.state, n.update, this.now());
     if (n.update.sessionUpdate === "session_info_update") chat.unrecorded = true;
+    if (n.update.sessionUpdate === "config_option_update") this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
     this.changed(chat);
   }
 

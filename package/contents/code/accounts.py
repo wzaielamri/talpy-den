@@ -543,6 +543,7 @@ def list_accounts(home, extra, check=False):
         })
     switchable = vscode_state(home, profiles)[0]
     return True, "", {"accounts": accounts, "canCheck": found is not None, "linked": default_link(home),
+                      "version": td.claude_version(found) or "" if found else "",
                       "vscodeInstalled": bool(installed),
                       # Make Default can point VS Code's Claude or plain claude somewhere
                       "canDefault": bool(switchable) or default_link(home)}

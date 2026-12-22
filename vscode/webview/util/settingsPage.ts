@@ -88,6 +88,12 @@ export function settingSections(settings: readonly SettingSpec[], values: Record
   return sections.map((s, i) => ({ s, i })).sort((a, b) => first(a.s.title) - first(b.s.title) || a.i - b.i).map(({ s }) => s);
 }
 
+// The sections (titles, in order) shown before Agents: those before Chats
+export function agentsAt(titles: readonly string[]): string[] {
+  const chats = titles.indexOf("Chats");
+  return titles.slice(0, chats < 0 ? titles.length : chats);
+}
+
 // A row's title as VS Code's Settings editor shows a setting's: its category ("General: "), then its label, both bold
 export function rowTitle(row: SettingRow): { category: string; label: string } {
   return { category: `${row.spec.section}: `, label: row.spec.title };

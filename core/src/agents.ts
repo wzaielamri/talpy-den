@@ -22,6 +22,12 @@ export function registryIdOf(id: AcpAgentId): string {
   return id.slice("acp:".length);
 }
 
+/** The name an agent's own settings go by (talpyDen.newChatAgent, agentStartsWith, starredModels): "claude-code", else
+ * its registry id (a model server's: "server-<its id>") */
+export function agentKeyOf(id: AgentId): string {
+  return isAcp(id) ? registryIdOf(id) : id;
+}
+
 // What an agent offers, so the UI can hide what it can't do.
 export interface Capabilities {
   accounts: boolean; // several logins side by side

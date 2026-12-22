@@ -1255,13 +1255,13 @@ test("no agent used, none added, no record of a chat: no group of theirs, a feat
   const file = recordsPath(process.env);
   try {
     dash.useAgents(() => undefined);
-    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"], "the featured agents offered, none shown for that");
+    assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"], "none added");
     fake.set("agents", { goose: false });
     assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"], "one removed: still none");
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s 1", chatId: chatIdOf("s 1"), cwd: "/work/api", title: "Fix it", startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
-    // (an agent you added: this computer's; the rows made again. One removed, "*", one the registry hasn't: none)
-    fake.set("agents", { cline: true, opencode: false, "*": true, "no-such-agent": true });
+    // (an agent you added: this computer's; the rows made again. One removed, one the registry hasn't: none)
+    fake.set("agents", { cline: true, opencode: false, "no-such-agent": true });
     const groups = dash.state().status!.groups;
     assert.deepEqual(groups.map((g) => g.agent), ["claude-code", GEMINI, "acp:cline"]);
     assert.deepEqual(groups[1].recent.map((r) => [r.name, r.sessionId]), [["Fix it", chatIdOf("s 1")]], "a record's chat");
@@ -1358,7 +1358,7 @@ test("a session with no agents (the app's own, its core not there): none of thei
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify([{ machine: "", agent: GEMINI, sessionId: "s1", chatId: "s1", cwd: "/work/api", title: null, startedAt: NOW - HOUR, lastAt: NOW - MIN }]));
-    fake.set("agents", { "*": false, gemini: true });
+    fake.set("agents", { gemini: true });
     assert.deepEqual(dash.state().status!.groups.map((g) => g.agent), ["claude-code"]);
   } finally {
     fs.rmSync(file, { force: true });

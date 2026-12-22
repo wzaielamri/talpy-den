@@ -98,7 +98,7 @@ test("modelServers: the setting's servers, checked, with their ids; none set, no
   assert.deepEqual(settings.modelServers(), [], "a value it doesn't take: none");
 });
 
-// Which coding agents New chat offers (true or false by registry id, "*" for the rest; entry by entry), the commands
+// Which coding agents New chat offers (true or false by registry id, entry by entry), the commands
 // you gave some of them (an argv each, no shell), and where the local model servers answer (each address its default
 // where it isn't set)
 test("agents, agentCommands and localModels: what's set, checked; else their defaults", () => {
@@ -107,9 +107,7 @@ test("agents, agentCommands and localModels: what's set, checked; else their def
   assert.deepEqual(settings.agentCommands(), {});
   assert.deepEqual(settings.localModels(), { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
   fake.set("agents", { gemini: false, cline: true, "*": false, goose: "yes", kimi: 1, "-rf": true, "a/b": true, " qwen-code ": false });
-  assert.deepEqual(settings.agents(), { gemini: false, cline: true, "*": false }, "true or false by an id, or \"*\"; nothing else");
-  fake.set("agents", { gemini: false, "*": true });
-  assert.deepEqual(settings.agents(), { gemini: false }, "\"*\" takes only false");
+  assert.deepEqual(settings.agents(), { gemini: false, cline: true }, "true or false by an id; nothing else");
   for (const v of [["gemini"], "gemini", null]) {
     fake.set("agents", v);
     assert.deepEqual(settings.agents(), {}, `${JSON.stringify(v)}: as not set`);
@@ -124,6 +122,21 @@ test("agents, agentCommands and localModels: what's set, checked; else their def
   assert.deepEqual(settings.agentCommands(), {});
   fake.set("localModels", { ollama: "http://127.0.0.1:11500", lmstudio: 5 });
   assert.deepEqual(settings.localModels(), { ollama: "http://127.0.0.1:11500", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" });
+});
+
+test("what new chats start with: the default agent, each one's model, effort and mode, its starred models; Claude's its own three settings", () => {
+  const { fake, settings } = make();
+  assert.deepEqual([settings.newChatAgent(), settings.startsWith("goose"), settings.starredModels("goose")], ["", { model: "", effort: "", mode: "" }, []]);
+  assert.deepEqual(settings.startsWith("claude-code"), { model: "opus", effort: "xhigh", mode: "" });
+  fake.set("newChatAgent", "goose");
+  fake.set("agentStartsWith", { goose: { model: "m", effort: 3 }, "claude-code": { model: "haiku" } });
+  fake.set("starredModels", { goose: ["a", "a", 5, ""], codex: "a" });
+  assert.deepEqual([settings.newChatAgent(), settings.startsWith("goose"), settings.starredModels("goose"), settings.starredModels("codex")], ["goose", { model: "m", effort: "", mode: "" }, ["a"], []]);
+  assert.equal(settings.startsWith("claude-code").model, "opus");
+  for (const v of ["claude-code", "-x", 5, "a/b"]) {
+    fake.set("newChatAgent", v);
+    assert.equal(settings.newChatAgent(), "", JSON.stringify(v));
+  }
 });
 
 test("setSshHosts writes talpyDen.sshHosts", async () => {

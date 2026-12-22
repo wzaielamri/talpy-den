@@ -1,12 +1,12 @@
 // Another coding agent's chat in the real app and its core (support/world.ts: a home of made-up chats, a desktop with a
 // notification server, and a gemini command that's the fake agent, core/test/support/fakeAcpAgent.ts, playing SCENARIO):
-// New chat with Gemini CLI, its reply in Talpy Chat, its permission prompt answered from the desktop notification's
+// Gemini CLI added from New chat's Add Agent…, a chat with it, its reply in Talpy Chat, its permission prompt answered from the desktop notification's
 // button, Stop while it works; then the app and its core started again, the chat reopened from Gemini CLI's Recent
 // chats (with a chat the agent lists that was started in its own terminal), its messages replayed by the agent
 // (session/load). Started again with those Recent chats open: the agent asked for its list with no click. In the chat
 // area and started again: its tile says the chat is closed, and its Reopen opens it. Then with no core service (the app
-// runs the core itself): Settings → Agents, a model server's key and its Remove Key, the section's dialog and the
-// keyboard, an agent's chat started there, and Quit's question; on a desktop with no tray, closing the last window asks
+// runs the core itself): Settings → Agents, a model server added with a key and its Remove Key, the section's windows and
+// the keyboard, an agent's chat started there, and Quit's question; on a desktop with no tray, closing the last window asks
 // it too while an agent chat waits, and quits at once with none.
 
 import assert from "node:assert/strict";
@@ -47,6 +47,8 @@ const got = (method: string): Record<string, any>[] => !fs.existsSync(world!.age
   : fs.readFileSync(world!.agentRecord, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>)
     .filter((l) => l.got?.method === method).map((l) => l.got);
 
+const settingsNow = () => JSON.parse(fs.readFileSync(path.join(world!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json"), "utf8")) as Record<string, unknown>;
+
 before(async () => {
   if ("skip" in shown) return;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-agents-go-"));
@@ -75,20 +77,38 @@ after(async () => {
   if (go) fs.rmSync(path.dirname(go), { recursive: true, force: true });
 });
 
-step("1. New chat with Gemini CLI: its reply shows in Talpy Chat", async () => {
+// New chat's folder: the home folder, whether it knows others or not
+async function inHome(): Promise<void> {
+  if (await dash.locator(".nc-select").count()) await dash.locator('[data-menu="folder"]').click();
+  await dash.locator(".nc-pick:not(.nc-select), .nc-menu-row").filter({ hasText: "Home (~)" }).click();
+}
+const agentShown = () => dash.locator('[data-menu="agent"] .nc-text').innerText();
+
+step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; its reply shows in Talpy Chat", async () => {
   app = await world!.launch();
   dash = await app.firstWindow();
   await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
-  // New Chat… (its run ends as the dialog does): the agent found, gemini on PATH, offered beside Claude
+  // New Chat… (its run ends as the dialog does): Claude's account alone, gemini on PATH all the same (nobody added it)
   void app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.session.run({ call: "newChat" })).catch(() => undefined);
-  const agent = dash.locator('[data-menu="agent"]');
-  await agent.waitFor({ timeout: 60000 });
-  await agent.click();
-  await dash.locator(".nc-menu-row", { hasText: "Gemini CLI" }).click();
-  assert.equal(await dash.locator('[data-menu="agent"] .nc-text').textContent(), "Gemini CLI");
-  const task = dash.locator(".nc-task");
-  await task.fill(TASK);
-  await dash.locator(".nc-pick", { hasText: "Home (~)" }).click();
+  await dash.locator('[data-menu="agent"]').click({ timeout: 60000 });
+  await new Promise((r) => setTimeout(r, 1500)); // (one found in the meantime would be in)
+  assert.deepEqual(await dash.locator(".nc-menu-row .nc-menu-label").allInnerTexts(), [await agentShown(), "Add Agent…"]);
+  // Add Agent…: Settings → Agents with its window; Gemini CLI found by its name, added, and what's left to do there
+  await dash.locator(".nc-menu-row", { hasText: "Add Agent…" }).click();
+  const add = dash.locator(".agents-dialog .add-agent");
+  await add.locator('[data-agent="gemini"]').waitFor({ timeout: 60000 });
+  await add.locator(".add-agent-search").fill("gemini");
+  await dash.keyboard.press("Enter");
+  await add.locator("li.now", { hasText: "2 Sign in" }).waitFor({ timeout: 60000 });
+  await add.getByRole("button", { name: "Continue" }).click();
+  assert.match(await add.locator(".add-agent-body").innerText(), /Gemini CLI is ready on this computer\. New chat lists it now\./);
+  assert.ok(await until(() => JSON.stringify(settingsNow().agents) === '{"gemini":true}', 10000), JSON.stringify(settingsNow()));
+  // its New Chat: the dialog, on it
+  await add.getByRole("button", { name: "New Chat" }).click();
+  await dash.locator(".nc-task").waitFor({ timeout: 60000 });
+  assert.ok(await until(async () => (await agentShown()) === "Gemini CLI", 30000), await agentShown());
+  await dash.locator(".nc-task").fill(TASK);
+  await inHome();
   const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 60000 });
   await dash.locator(".nc-start").click();
   chat = await opened;
@@ -211,11 +231,11 @@ step("6. in the chat area, started again: its tile says the chat is closed, and 
 });
 
 // The app with no core service (TALPY_DEN_CORE=off: it runs the core itself, as when the service isn't set up or is
-// stopped): its own agents' host, as a VS Code window's own. The Agents section leaves Checking…; a model server added
+// stopped): its own agents' host, as a VS Code window's own. The agents' cards leave Checking…; a model server added
 // with a key keeps it (a keyring of the test's own: a secret-tool that keeps each key in a file); Remove Key asks first
 // and deletes the key alone, the server's saved address kept (an edit of the form not saved isn't taken). The section's
-// Command… dialog keeps Tab inside it, and gives the keyboard back as it closes: to Command…, or to the agent's row when
-// its Save turned the buttons off
+// Command… dialog keeps Tab inside it, and gives the keyboard back as it closes: to Command…, or to the agent's card
+// when its Save turned the buttons off
 step("7. with no core service: the Agents page answers; a key is kept, and Remove Key asks first; the Command… dialog keeps the keyboard", async () => {
   const pid = app.process().pid!;
   await app.close();
@@ -239,51 +259,53 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   app = await world!.launch();
   dash = await app.firstWindow();
   await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
-  // the Agents section: its answers come (none would leave it on Checking…), Gemini CLI found
+  // the Agents section: its answers come (none would leave it on Checking…), Gemini CLI ready
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.setContentSize(1000, 900)); // (room to click in)
   await dash.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
-  const on = dash.locator('.setting-item[data-key="agents.on"]');
-  await on.scrollIntoViewIfNeeded({ timeout: 30000 });
-  const gemini = dash.locator(".agents-agent", { hasText: "Gemini CLI" }).first();
+  const section = dash.locator('.settings-group[data-section="Agents"]');
+  await section.scrollIntoViewIfNeeded({ timeout: 30000 });
+  const gemini = section.locator('.agent-card[data-agent="gemini"]');
   await gemini.waitFor({ timeout: 60000 });
-  assert.ok(await until(async () => !(await on.innerText()).includes("Checking…"), 60000), await on.innerText());
-  // a model server with a key: kept in the keyring, said so on its row
-  const form = dash.locator('.setting-item[data-key="agents.servers.add"]');
-  await form.scrollIntoViewIfNeeded();
-  await form.getByRole("textbox", { name: "Name" }).fill("Bench");
-  await form.getByRole("textbox", { name: "Address" }).fill("http://127.0.0.1:9/v1");
-  await form.getByLabel("Key", { exact: true }).fill("sk-bench");
-  await form.getByRole("button", { name: "Add", exact: true }).dispatchEvent("click"); // (the page's header may cover it)
-  const row = dash.locator(".agents-server", { hasText: "Bench" });
-  await row.locator(".setting-item-description", { hasText: "Key: stored in the keyring" }).waitFor({ timeout: 60000 });
-  // (its row right under the Model servers heading, the OpenCode line after the servers)
-  const part = await dash.locator('.setting-item[data-key^="agents.servers"], .agents-server, .setting-item[data-key="agents.opencode"]')
-    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.key ?? "row"));
-  assert.deepEqual(part.slice(0, 3), ["agents.servers", "row", "agents.servers.add"], part.join(", "));
-  assert.equal(part.at(-1), "agents.opencode", part.join(", "));
+  assert.ok(await until(async () => /^Installed/.test(await gemini.locator(".agent-card-line").first().innerText()), 60000), await gemini.innerText());
+  // Add Agent… → a model server, with a key: kept in the keyring, said so on its card
+  const add = section.locator(".agents-add");
+  const window_ = dash.locator(".agents-dialog .add-agent");
+  const field = (label: string) => window_.getByLabel(label, { exact: true });
+  await add.click();
+  await window_.locator('[data-agent="+server"]').click({ timeout: 30000 });
+  await field("Address").fill("http://127.0.0.1:9/v1");
+  await field("Name").fill("Lab models");
+  await field("API key").fill("sk-bench");
+  await window_.getByRole("button", { name: "Add", exact: true }).click();
+  await window_.getByRole("button", { name: "Done" }).click({ timeout: 60000 });
+  const card = section.locator('.agent-card[data-agent^="server-"]');
+  assert.ok(await until(async () => (await card.innerText().catch(() => "")).includes("key saved"), 30000), await section.innerText());
+  // (the cards' order: Claude, the agents added, the model servers)
+  assert.deepEqual(await section.locator(".agent-card-name").allInnerTexts(), ["Claude", "Gemini CLI", "Lab models (OpenCode)"]);
   const kept = fs.readdirSync(keys);
   assert.equal(kept.length, 1);
   assert.equal(fs.readFileSync(path.join(keys, kept[0]), "utf8"), "sk-bench");
   // Remove Key, with the address edited in the form but not saved: asked first, by its saved name; Cancel keeps the key
   // and the form as it was; Remove Key deletes the key alone, the saved address kept
-  await row.getByRole("button", { name: "Edit…" }).dispatchEvent("click");
-  const address = form.getByRole("textbox", { name: "Address" });
+  await card.getByRole("button", { name: "Edit…" }).click();
+  const address = field("Address");
   await address.fill("http://127.0.0.1:10/v1");
   const box = dash.locator(".dialog-box[role=alertdialog]");
-  await form.getByRole("button", { name: "Remove Key" }).dispatchEvent("click");
+  await window_.getByRole("button", { name: "Remove Key" }).click();
   await box.waitFor({ timeout: 30000 });
   assert.deepEqual([await box.locator(".dialog-message").innerText(), await box.locator(".dialog-message-detail").innerText()],
-    ["Remove the key for Bench?", "It's deleted from the keyring."]);
+    ["Remove the key for Lab models?", "It's deleted from the keyring."]);
   assert.deepEqual(await box.locator(".dialog-buttons button").allInnerTexts(), ["Cancel", "Remove Key"]); // (VS Code's order on Linux)
   await box.getByRole("button", { name: "Cancel" }).click();
   await box.waitFor({ state: "detached", timeout: 10000 });
-  assert.ok(await until(() => form.getByRole("button", { name: "Remove Key" }).isEnabled(), 10000));
+  assert.ok(await until(() => window_.getByRole("button", { name: "Remove Key" }).isEnabled(), 10000));
   assert.deepEqual([fs.readdirSync(keys).length, await address.inputValue()], [1, "http://127.0.0.1:10/v1"], "Cancel: the key and the form kept");
-  await form.getByRole("button", { name: "Remove Key" }).dispatchEvent("click");
+  await window_.getByRole("button", { name: "Remove Key" }).click();
   await box.getByRole("button", { name: "Remove Key" }).click();
   assert.ok(await until(() => fs.readdirSync(keys).length === 0, 10000), "the key deleted");
-  const settings = JSON.parse(fs.readFileSync(path.join(world!.env.XDG_CONFIG_HOME!, "talpy-den", "settings.json"), "utf8")) as Record<string, unknown>;
-  assert.deepEqual(settings.modelServers, [{ name: "Bench", url: "http://127.0.0.1:9/v1" }], "the saved address kept");
-  await form.getByRole("button", { name: "Cancel", exact: true }).dispatchEvent("click");
+  assert.deepEqual(settingsNow().modelServers, [{ name: "Lab models", url: "http://127.0.0.1:9/v1" }], "the saved address kept");
+  await window_.getByRole("button", { name: "Cancel", exact: true }).click();
+  await window_.waitFor({ state: "detached", timeout: 10000 });
   // the Command… dialog: the keyboard in its box, Tab and Shift+Tab round its controls (Cancel, Save, as the app's
   // other questions order them, its box again: never the page under it); Escape gives the keyboard back to Command…
   const command = gemini.getByRole("button", { name: "Command…" });
@@ -293,7 +315,7 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   await dialog.waitFor({ timeout: 10000 });
   const focused = () => dash.evaluate(() => {
     const at = document.activeElement as HTMLElement | null;
-    return { inDialog: !!at?.closest(".agents-dialog"), what: at?.tagName === "TEXTAREA" ? "box" : at?.textContent ?? "", row: at?.classList.contains("agents-agent") ?? false };
+    return { inDialog: !!at?.closest(".agents-dialog"), what: at?.tagName === "TEXTAREA" ? "box" : at?.textContent ?? "", row: at?.classList.contains("agent-card") ?? false };
   });
   assert.deepEqual(await focused(), { inDialog: true, what: "box", row: false });
   const round: string[] = [];
@@ -307,7 +329,7 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   await dash.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached", timeout: 10000 });
   assert.equal(await command.evaluate((b) => b === document.activeElement), true, "the keyboard back on Command…");
-  // its Save (no command: the agent's own) turns the row's buttons off while it runs: the keyboard goes to the row
+  // its Save (no command: the agent's own) turns the card's buttons off while it runs: the keyboard goes to the card
   await dash.keyboard.press("Enter");
   await dialog.waitFor({ timeout: 10000 });
   await dialog.getByRole("button", { name: "Save" }).click();
@@ -324,12 +346,10 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
 async function chatWaiting(task: string): Promise<void> {
   const starts = got("session/new").length;
   void app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.session.run({ call: "newChat" })).catch(() => undefined);
-  const agent = dash.locator('[data-menu="agent"]');
-  await agent.waitFor({ timeout: 60000 });
-  await agent.click();
+  await dash.locator('[data-menu="agent"]').click({ timeout: 60000 });
   await dash.locator(".nc-menu-row", { hasText: "Gemini CLI" }).click();
   await dash.locator(".nc-task").fill(task);
-  await dash.locator(".nc-pick", { hasText: "Home (~)" }).click();
+  await inHome();
   const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 60000 });
   await dash.locator(".nc-start").click();
   chat = await opened;

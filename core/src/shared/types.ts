@@ -3,6 +3,7 @@
 
 import type { AgentId, Capabilities } from "../agents";
 import type { SettingAction } from "../app/schema";
+import type { AgentOptions, OptionKind, StartsWith } from "./agentOptions";
 import type { ChatAct } from "./chatMenu";
 import type { DialogHostMessage, DialogPageMessage } from "./dialogs";
 
@@ -1457,14 +1458,20 @@ export type WebviewMessage =
   | { type: "accountsPage"; act: AccountAct; host: string | null; key: string }
   | { type: "accountsPage"; act: "add"; host: string | null; add: AccountAdd }
   // (the app's settings page's Agents section, on this computer (host null) or a host or container shown: load, the
-  // agents there as last found, then found again; refresh, found again now; reset, talpyDen.agents cleared (the featured
-  // agents offered); an act on one agent, by its registry id; command, your own command for it (this computer's; []
-  // none); installOpenCode, Talpy Den's copy of OpenCode installed there for your model servers (asked first). VS Code's
-  // page never posts it: core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; act: "load" | "refresh" | "reset"; host: string | null }
+  // agents there as last found, then found again; refresh, found again now; an act on one agent, by its registry id
+  // (install: Claude Code's too); command, your own command for it (this computer's; [] none); installOpenCode, Talpy
+  // Den's copy of OpenCode installed there for your model servers (asked first). By an agent's settings' key (agents.ts
+  // agentKeyOf: Claude's, a registry agent's, a model server's): default, New chat starts with it; startsWith, what its
+  // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there. VS Code's page never
+  // posts it: core/src/agents/agentsPage.ts)
+  | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
   | { type: "agentsPage"; act: "installOpenCode"; host: string | null }
   | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }
   | { type: "agentsPage"; act: "command"; host: null; agent: string; argv: string[] }
+  | { type: "agentsPage"; act: "default"; host: string | null; key: string }
+  | { type: "agentsPage"; act: "newChat"; host: string | null; key: string }
+  | { type: "agentsPage"; act: "startsWith"; host: string | null; key: string; kind: OptionKind; value: string }
+  | { type: "agentsPage"; act: "star"; host: string | null; key: string; model: string; on: boolean }
   // (its model servers: load, yours and the local ones found, with their models; refresh, their models again; add,
   // edit (key: a new one; null: the one kept; "": none) and remove one of yours (by its id); local, where the local
   // ones answer; sweep, the keys of servers no longer listed deleted from the keyring (asked first). A key is only ever
@@ -1516,21 +1523,23 @@ export interface AccountsOn { host: string | null; label: string; container: boo
 // its install page; open a terminal there with its maker's install command (run when you press Enter there)
 export type AgentAct = "add" | "remove" | "signIn" | "signOut" | "allow" | "revoke" | "trust" | "installPage" | "install";
 
-// A coding agent as the Agents section lists it on a machine. name, description: the registry's, one line each;
-// icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it where it can start
-// (talpyDen.agents: a featured one unless set false, any other set true); found: the path of its own command there ("" none), its
+// A coding agent as the Agents section and Add Agent… list it on a machine. name, description: the registry's, one line
+// each; added: you added it, so New chat offers it where it can start (talpyDen.agents); found: the path of its own command there ("" none), its
 // hidden characters escaped; ask: found, but its name or folder says it may be another program, and you haven't
 // trusted it (askWhy: which, in a sentence); command: your own command, shown (this computer's alone; "" none), and own its words, to edit (none
 // where a word has a line break: that one is edited in the settings file); runner: its npx or uvx launch, the
 // line it runs as the registry has it (its hidden characters, line breaks and tabs too, written as escapes), whether you
 // allowed it and whether that runner is found there; install: how it's installed, its maker's install command
 // ("command": Install…), else its install page ("page": Install Page), else neither (null); signedIn: as it last said
-// there (null: not known); signOut: it can sign out there (its process there said so); ready: New chat can start it there
+// there (null: not known); signOut: it can sign out there (its process there said so); ready: New chat can start it there;
+// installShown: its maker's install command, as the terminal shows it; for one added: what its chats there can start
+// with, as it last said (options), what new ones start with (starts), its starred models
 export interface AgentRow {
-  id: string; name: string; icon: string | null; version: string; license: string; description: string; featured: boolean;
+  id: string; name: string; version: string; license: string; description: string; featured: boolean;
   added: boolean; found: string; ask: boolean; askWhy?: string; command: string; own: string[];
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
-  install: "command" | "page" | null; signedIn: boolean | null; signOut?: true; ready: boolean;
+  install: "command" | "page" | null; installShown?: string; signedIn: boolean | null; signOut?: true; ready: boolean;
+  options?: AgentOptions; starts?: StartsWith; starred?: string[];
 }
 
 // Where the local model servers answer (talpyDen.localModels)
@@ -1554,10 +1563,12 @@ export interface OpenCodeThere { own: string; copy: string; installing: boolean;
 // A model server as the Agents section lists it: yours (talpyDen.modelServers: its id, the sha256 of its address) or
 // a local one found (local: which; no id). key: "stored" once the keyring gave one, "none" for a local one, else what
 // the keyring said (NO_KEY_FOUND, or why it couldn't be read); models: its model ids (null: not asked, or the list
-// failed: problem says why); left: how many more it listed that aren't offered (their names have { or })
+// failed: problem says why); left: how many more it listed that aren't offered (their names have { or }); of yours, its
+// agent's settings' key (agents.ts agentKeyOf) and what its new chats can and do start with, as an agent's
 export interface ServerRow {
   id: string; name: string; url: string; local?: "ollama" | "lmstudio" | "llamacpp"; key: string; models: string[] | null; problem: string;
   left?: number;
+  agent?: string; options?: AgentOptions; starts?: StartsWith; starred?: string[];
 }
 
 // The big Talpy's games (vendor/talpy/games.mjs): the scored ones keep a best
@@ -1593,15 +1604,16 @@ export type HostMessage =
   // plain claude follows the default; canDefault: Make Default can point something there; canCheck: Claude's own
   // login can run there; busy: an act runs (the list comes again once it's done): core/src/accounts.ts)
   | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
-      canCheck: boolean; busy: boolean; problem?: string }
+      canCheck: boolean; version: string; busy: boolean; problem?: string }
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
-  // registry's others by name), how talpyDen.agents is set (agentsSet: not at all, the featured agents offered;
-  // changed, some added or removed; only, "*": false, only those added), still checked there (checking), an act under
-  // way (busy: its agent's id; "*", reset; doing: what it does now, where that's said), the registry snapshot's version and date, what
+  // registry's others by name), the agent New chat starts with (newChatAgent: its settings' key; "": Claude), what
+  // Claude's new chats start with and its maker's install command, your model servers' names, still checked there (checking), an act under way (busy:
+  // its agent's id; doing: what it does now, where that's said), the registry snapshot's version and date, what
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);
   // OpenCode there for your model servers (opencode: your own's path, else Talpy Den's copy's, as found; installing:
   // Install Talpy Den's Copy runs there; said: what it came to): core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; agentsSet: "default" | "changed" | "only"; checking: boolean; busy: string | null; doing?: string;
+  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; newChatAgent: string; claude: { starts: StartsWith; starred: string[]; install: string };
+      servers: { key: string; name: string }[]; checking: boolean; busy: string | null; doing?: string;
       registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string; opencode: OpenCodeThere }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; asking: its question waits for your

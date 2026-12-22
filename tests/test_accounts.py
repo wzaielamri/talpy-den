@@ -260,6 +260,23 @@ class LoginTests(Home):
         out = self.main("--login", ".claude", "--print-command")
         self.assertIn("env -u CLAUDE_CONFIG_DIR", out["command"])
 
+    def test_the_list_has_claudes_version(self):
+        # as its installer lays it out (the command a link to versions/2.1.347): read from there, Claude not run; one that
+        # doesn't say: none; no claude: none
+        def version():
+            return accounts.list_accounts(self.home, [])[2]["version"]
+        self.assertEqual(version(), "")
+        real = self.home / ".local/share/claude/versions/2.1.347"
+        write(real, FAKE_CLAUDE)
+        real.chmod(0o755)
+        self.claude.unlink()
+        self.claude.symlink_to(real)
+        self.assertEqual(version(), "2.1.347")
+        self.assertEqual(self.calls_made(), [])
+        self.claude.unlink()
+        with mock.patch.object(td, "cached_find_claude", lambda *a, **k: None):
+            self.assertEqual(version(), "")
+
     def test_check_asks_claude(self):
         accounts_ = self.listed(check=True)
         self.assertTrue(accounts_[".claude-work"]["checked"])

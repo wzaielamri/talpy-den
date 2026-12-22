@@ -1,108 +1,84 @@
 // The app's settings page's Agents section (webview/util/agentsPage.ts, which components/AgentsPage.tsx draws): an
-// agent's lines and buttons (its ways in where it isn't installed, as New chat's), your own command typed a word a line,
-// and the model servers' lines. Pure: no page.
+// agent's line and buttons, the Add Agent window's list and steps, your own command typed a word a line, and the model
+// servers' lines. Pure: no page.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AgentRow, ServerRow } from "../../core/src/shared/types";
+import type { AccountInfo, AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
-  agentButtons, agentLines, agentLists, agentsMatch, agentsNote, buttonAsk, commandWords, installButtons, keptNote, machines, offeredTag, openCodeLine, orphanNote,
-  canInstallOpenCode, localNote, openCodeNote, registryLine, serverLines, localEdited, toldShown, trustDialog, type AgentsTold,
+  ADD_ACCOUNT, ADD_SERVER, addOther, addRows, agentButtons, agentsMatch, agentState, buttonAsk, canInstallOpenCode, commandWords, defaultAsk, keptNote, localEdited, localNote,
+  machines, openCodeLine, OPENCODE_NOTE, orphanNote, serverLines, startChoices, stepAt, stepButtons, stepOf, stepWords, toldShown, type AgentsTold,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
-  id, name: id, icon: null, version: "1.0.0", license: "MIT", description: "", featured: true, added: false, found: "", ask: false, command: "", own: [],
+  id, name: id, version: "1.0.0", license: "MIT", description: "", featured: true, added: true, found: "", ask: false, command: "", own: [],
   runner: null, install: "page", signedIn: null, ready: false, ...more,
 });
 const GEMINI = agent("gemini", {
-  name: "Gemini CLI", version: "0.73.0", license: "Apache-2.0", install: "command",
+  name: "Gemini CLI", version: "0.73.0", license: "Apache-2.0", install: "command", installShown: "npm install -g @google/gemini-cli",
   runner: { kind: "npx", shown: "npx -y @google/gemini-cli@0.73.0 --acp", allowed: false, found: true },
 });
 const GOOSE = agent("goose", { name: "goose", version: "1.63.0", install: "command" });
 const CURSOR = agent("cursor", { name: "Cursor", version: "0.1.0" });
+const HERE = { ...GEMINI, found: "/home/me/.local/bin/gemini", ready: true };
 const ids = (r: AgentRow, host: string | null = null) => agentButtons(r, host, false).map((b) => b.label);
+const state = (r: AgentRow, host: string | null = null, checking = false, failed = false) => agentState(r, host, checking, failed).text;
 
-test("an npx agent not installed: Install…, and Run with npx where npx is found, what that starts said under it; once allowed, Don't Run with npx", () => {
-  assert.deepEqual(installButtons(GEMINI), ["install", "runner"]);
-  assert.deepEqual(ids(GEMINI), ["Add", "Install…", "Run with npx", "Command…"]);
-  assert.deepEqual(agentLines(GEMINI, null, false).note, "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed. Choosing it here starts it once, to check it.");
-  const tips = agentButtons(GEMINI, "lab", false).map((b) => [b.label, b.tip]);
-  assert.deepEqual(tips.slice(1), [
-    ["Install…", "Opens a terminal on lab with its maker's install command, which downloads it there and runs when you press Enter."],
-    ["Run with npx", "npx -y @google/gemini-cli@0.73.0 --acp"],
-  ]);
-  const noNpx = { ...GEMINI, runner: { ...GEMINI.runner!, found: false } };
-  assert.deepEqual([ids(noNpx, "lab"), agentLines(noNpx, "lab", false).note], [["Add", "Install…"], ""], "npx not found there: no Run with npx");
-  const allowed = { ...GEMINI, runner: { ...GEMINI.runner!, allowed: true } };
-  assert.deepEqual([ids(allowed), agentLines(allowed, null, false).note], [["Add", "Install…", "Don't Run with npx", "Command…"], ""]);
-  assert.deepEqual(agentLines(allowed, null, false).where, "Runs with npx: npx -y @google/gemini-cli@0.73.0 --acp");
-  assert.deepEqual(agentLines({ ...allowed, runner: { ...allowed.runner!, found: false } }, "lab", false).where, "Runs with npx, which isn't found on lab");
-});
-
-test("an agent with no confirmed install command offers its install page", () => {
-  assert.deepEqual(installButtons(CURSOR), ["page"]);
-  assert.deepEqual(ids(CURSOR), ["Add", "Install Page", "Command…"]);
-  assert.deepEqual(ids(CURSOR, "lab"), ["Add", "Install Page"], "your own command: this computer's alone");
-  assert.deepEqual(ids(GOOSE), ["Add", "Install…", "Command…"]);
-});
-
-test("an agent's lines and buttons: where it is found, signed in or not; Allow… for a command that may be another program", () => {
-  const found = { ...GEMINI, found: "/home/me/.local/bin/gemini", ready: true, added: true, signedIn: false };
-  assert.deepEqual(agentLines(found, null, false), { title: "Gemini CLI", about: "0.73.0 · Apache-2.0", where: "/home/me/.local/bin/gemini", note: "", signIn: "Not signed in" });
-  assert.deepEqual(ids(found), ["Remove", "Sign In…", "Command…"], "installed: no way in");
-  // (not known: its ways to sign in; signed in: Sign Out… where the agent offers that)
-  const signedIn = { ...found, signedIn: true };
-  assert.deepEqual([ids({ ...found, signedIn: null }), ids(signedIn), ids({ ...signedIn, signOut: true })],
-    [["Remove", "Sign In…", "Command…"], ["Remove", "Command…"], ["Remove", "Sign Out…", "Command…"]]);
+test("an agent's card: how it is on the machine shown, in a few words, its command on hover; its buttons in one order", () => {
+  assert.deepEqual([state({ ...HERE, signedIn: true }), state({ ...HERE, signedIn: false }), state(HERE), state(HERE, "lab")],
+    ["Signed in", "Not signed in", "Installed on this computer", "Installed on lab"]);
+  assert.equal(agentState(HERE, null, false).tip, "/home/me/.local/bin/gemini");
+  assert.deepEqual(ids({ ...HERE, signedIn: false }), ["Sign In…", "Command…", "Remove"]);
+  assert.deepEqual([ids({ ...HERE, signedIn: true }), ids({ ...HERE, signedIn: true, signOut: true })], [["Command…", "Remove"], ["Sign Out…", "Command…", "Remove"]]);
+  assert.deepEqual(ids(HERE, "lab"), ["Sign In…", "Remove"], "your own command: this computer's alone");
+  // not there yet: Set Up… (the Add Agent window, on it)
+  assert.deepEqual([state(GOOSE, "lab"), ids(GOOSE, "lab"), state(GOOSE, null, true)], ["Not installed on lab", ["Set Up…", "Remove"], "Checking…"]);
   const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true };
-  assert.deepEqual(ids(generic), ["Add", "Allow…", "Command…"]);
-  // (its Allow…: New chat's question before goose's first start there, word for word)
-  const asked = { ...generic, askWhy: "Other programs are also called goose." };
-  assert.deepEqual(trustDialog(asked, null), { title: "Start goose with /usr/bin/goose?", button: "Allow",
-    text: "Other programs are also called goose. Start it only if it's goose. Talpy Den doesn't ask again for this command." });
-  assert.equal(trustDialog(asked, "lab").title, "Start goose with /usr/bin/goose on lab?");
-  assert.equal(agentLines(GOOSE, null, true).where, "Checking…");
-  assert.equal(agentLines(GOOSE, null, false).where, "Not installed");
-  assert.equal(agentLines({ ...GOOSE, command: "/opt/goose acp", ready: true }, null, false).where, "Your command: /opt/goose acp");
-  assert.ok(agentButtons(found, null, true).every((b) => !b.enabled), "all off while an act runs");
+  assert.deepEqual([state(generic), ids(generic)], ["Waits for your OK before its first start", ["Set Up…", "Command…", "Remove"]]);
+  assert.equal(state({ ...GOOSE, command: "/opt/goose acp", ready: true, signedIn: true }), "Signed in · starts with your own command");
+  const npx = { ...GEMINI, ready: true, runner: { ...GEMINI.runner!, allowed: true } };
+  assert.deepEqual([state(npx), ids(npx)], ["Runs with npx", ["Sign In…", "Don't Run with npx", "Command…", "Remove"]]);
+  assert.equal(state({ ...npx, ready: false, runner: { ...npx.runner, found: false } }, "lab"), "Runs with npx, which isn't found on lab");
+  assert.equal(state(HERE, "lab", false, true), "lab didn't answer the last check");
+  assert.ok(agentButtons(HERE, null, true).every((b) => !b.enabled), "all off while an act runs");
+  assert.match(agentButtons(HERE, null, false).at(-1)!.tip, /on every machine\. The agent itself stays installed\.$/);
 });
 
-test("what New chat offers, said as talpyDen.agents is: not set, the featured ones; changed; only those added; none", () => {
-  const what = "The coding agents New chat can start a chat with.";
-  assert.equal(agentsNote("default", 9), `${what} New chat offers the featured agents, each on the machines where it can start. Add other agents to offer them too.`);
-  assert.equal(agentsNote("changed", 9),
-    `${what} New chat offers the featured agents you haven't removed and the agents you added, each on the machines where it can start.`);
-  assert.equal(agentsNote("only", 2), `${what} New chat offers only the agents added here, each on the machines where it can start.`);
-  for (const set of ["only", "changed"] as const) assert.equal(agentsNote(set, 0), `${what} No agents are added, so New chat offers only Claude.`);
-  assert.equal(agentsNote("default", null), agentsNote("default", 9), "not told yet: the default's, never none (the note doesn't change as the list comes)");
-  const remove = (r: typeof GEMINI) => agentButtons({ ...r, added: true }, null, false)[0];
-  assert.deepEqual([remove(GEMINI).label, remove(GEMINI).tip], ["Remove", "New chat stops offering it on every machine."]);
-  assert.equal(remove({ ...GEMINI, featured: false }).tip, "New chat stops offering it on every machine.");
+test("New chat starts with: Claude (its default account, with several), each agent added, each model server; one that's gone is Claude", () => {
+  const told = { agents: [HERE, { ...GOOSE, added: false }], servers: [{ key: "server-1", name: "Work models (OpenCode)" }], newChatAgent: "gemini" };
+  const work = { label: "work", default: true } as AccountInfo;
+  assert.deepEqual(startChoices(told, [work, { label: "personal" } as AccountInfo]),
+    { picked: "gemini", list: [{ value: "", label: "Claude (work)" }, { value: "gemini", label: "Gemini CLI" }, { value: "server-1", label: "Work models (OpenCode)" }] });
+  assert.deepEqual([startChoices({ ...told, newChatAgent: "goose" }, [work]).picked, startChoices(undefined, [work]).list], ["", [{ value: "", label: "Claude" }]]);
+  assert.deepEqual(defaultAsk("lab", ""), { type: "agentsPage", act: "default", host: "lab", key: "claude-code" });
 });
 
-test("an agent New chat offers: In New chat on the machine shown, installed or not; Didn't answer where its check failed; none for one not added", () => {
-  const added = { ...GEMINI, added: true };
-  assert.equal(offeredTag(GEMINI, null), null);
-  assert.deepEqual(offeredTag({ ...added, found: "/home/me/.local/bin/gemini", ready: true }, null), { text: "In New chat", tip: "New chat offers it on this computer." });
-  assert.deepEqual(offeredTag({ ...added, ready: true }, "lab"), { text: "In New chat", tip: "New chat offers it on lab." });
-  assert.deepEqual(offeredTag(added, "lab"), { text: "In New chat", tip: "New chat lists it on lab but can't start it yet: it isn't installed." },
-    "not installed there: listed with its ways in");
-  const npx = { kind: "npx" as const, shown: "npx @google/gemini-cli@0.73.0 --acp", allowed: true, found: false };
-  assert.deepEqual(offeredTag({ ...added, runner: npx }, null),
-    { text: "In New chat", tip: "New chat lists it on this computer but can't start it yet: npx isn't found." }, "Run with npx allowed, npx missing");
-  assert.deepEqual(offeredTag({ ...added, ready: false }, "lab", true),
-    { text: "Didn't answer", tip: "lab didn't answer the last check: New chat can't start it there until it does." }, "as New chat says it there");
-  assert.equal(agentButtons(GEMINI, null, false)[0].tip, "Adds it to New chat, on every machine.");
+test("Add Agent's list: the featured agents first, more under them; a search finds names first, then what they're about", () => {
+  const cline = agent("cline", { name: "Cline", featured: false, description: "Autonomous coding agent" });
+  const codex = agent("codex-acp", { name: "Codex", description: "OpenAI's coding agent" });
+  const all = [{ ...GEMINI, description: "Google's coding agent" }, codex, cline];
+  const names = (q: string) => Object.values(addRows(all, q)).map((l: AgentRow[]) => l.map((r) => r.name));
+  assert.deepEqual([names(""), names("cod"), names("nothing")], [[["Gemini CLI", "Codex"], ["Cline"]], [["Codex"], ["Gemini CLI", "Cline"]], [[], []]]);
+  assert.deepEqual([addOther(ADD_SERVER, "server"), addOther(ADD_SERVER, "claude"), addOther(ADD_ACCOUNT, "claude")], [true, false, true]);
 });
 
-// Featured agents and those you added on top (one added from More agents among them), the registry's others under
-// More agents, which say what Run with npx would start only once added
-test("the lists: featured and added on top, the rest under More agents, the npx note on top only", () => {
-  const cursor = { ...GEMINI, id: "cursor", name: "Cursor", featured: false, added: true };
-  const other = { ...GEMINI, id: "other", name: "Other", featured: false };
-  const { top, more } = agentLists([GEMINI, other, cursor]);
-  assert.deepEqual([top.map((r) => r.id), more.map((r) => r.id)], [["gemini", "cursor"], ["other"]]);
-  assert.equal(agentLines(other, null, false, true).note, "", "under More agents: no npx note");
+test("Add Agent's steps: Install, Sign in, Ready, each with its words and buttons, Allow first for a command that may be another program", () => {
+  const acts = (r: AgentRow, on = false) => stepButtons(r, stepOf(r, on), false).map((b) => b.label);
+  assert.deepEqual([stepOf(GEMINI, false), acts(GEMINI)], ["install", ["Install…", "Run with npx", "Check Again"]]);
+  assert.deepEqual(stepWords(GEMINI, null, "install"), { text: "Gemini CLI isn't installed on this computer.", command: "npm install -g @google/gemini-cli",
+    note: "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed." });
+  assert.deepEqual([acts({ ...GEMINI, runner: { ...GEMINI.runner!, found: false } }), acts(CURSOR)], [["Install…", "Check Again"], ["Install Page", "Check Again"]]);
+  assert.equal(stepWords({ ...GEMINI, runner: { ...GEMINI.runner!, allowed: true, found: false } }, "lab", "install").text,
+    "Gemini CLI isn't installed on lab. It's set to run with npx, which isn't found there.");
+  // (its Allow: New chat's question before goose's first start there, word for word)
+  const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true, askWhy: "Other programs are also called goose." };
+  assert.deepEqual([stepOf(generic, false), acts(generic)], ["allow", ["Allow"]]);
+  assert.deepEqual(stepWords(generic, "lab", "allow"), { text: "Start goose with /usr/bin/goose on lab?", command: "",
+    note: "Other programs are also called goose. Start it only if it's goose. Talpy Den doesn't ask again for this command." });
+  assert.deepEqual([stepOf(HERE, false), acts(HERE), stepOf(HERE, true), stepOf({ ...HERE, signedIn: true }, false)], ["signIn", ["Sign In…", "Continue"], "ready", "ready"]);
+  assert.equal(stepWords({ ...HERE, signedIn: false }, null, "signIn").text, "Gemini CLI isn't signed in on this computer.");
+  assert.deepEqual([stepWords(HERE, null, "ready").text, acts(HERE, true)], ["Gemini CLI is ready on this computer. New chat lists it now.", ["New Chat", "Done"]]);
+  assert.deepEqual((["install", "allow", "signIn", "ready"] as const).map(stepAt), [0, 0, 1, 2]);
 });
 
 test("your own command, a word a line: the program first, never an option", () => {
@@ -117,26 +93,20 @@ test("your own command, a word a line: the program first, never an option", () =
 });
 
 test("a button asks for the machine shown", () => {
-  const generic = { ...GOOSE, found: "/opt/tools/bin/goose", ask: true, ready: true };
-  assert.deepEqual(buttonAsk("trust", generic, "lab"), { type: "agentsPage", act: "trust", host: "lab", agent: "goose" });
-  assert.deepEqual(buttonAsk("install", GEMINI, "lab"), { type: "agentsPage", act: "install", host: "lab", agent: "gemini" });
-  assert.deepEqual(buttonAsk("page", CURSOR, null), { type: "agentsPage", act: "installPage", host: null, agent: "cursor" });
-  assert.deepEqual(buttonAsk("runner", GEMINI, "lab"), { type: "agentsPage", act: "allow", host: "lab", agent: "gemini" });
+  assert.deepEqual(buttonAsk("signIn", GEMINI, "lab"), { type: "agentsPage", act: "signIn", host: "lab", agent: "gemini" });
+  assert.deepEqual(buttonAsk("remove", GOOSE, null), { type: "agentsPage", act: "remove", host: null, agent: "goose" });
   assert.deepEqual(buttonAsk("noRunner", GEMINI, null), { type: "agentsPage", act: "revoke", host: null, agent: "gemini" });
 });
 
-test("model servers: a key said as the keyring said it, never the key; models listed; entries written by hand kept", () => {
-  const s: ServerRow = { id: "a".repeat(64), name: "Work", url: "https://models.example.com/v1", key: "stored", models: ["a", "b"], problem: "" };
-  assert.deepEqual(serverLines(s, false), { title: "Work", url: "https://models.example.com/v1", key: "Key: stored in the keyring", models: "2 models: a, b", problem: "" });
-  const locked = { ...s, key: "No key found in the keyring (it may be locked).", models: null, problem: "Work answered HTTP 401." };
-  assert.deepEqual([serverLines(locked, false).key, serverLines(locked, false).problem], ["No key found in the keyring (it may be locked).", "Work answered HTTP 401."]);
+test("model servers: how many models, a key said as the keyring said it, never the key; what isn't offered; entries written by hand kept", () => {
+  const s: ServerRow = { id: "a".repeat(64), name: "Work models", url: "https://models.example.com/v1", key: "stored", models: ["a", "b"], problem: "", starred: ["a"] };
+  assert.deepEqual(serverLines(s, false), { about: "2 models", state: "Your model server · key saved · 1 starred model", note: "", problem: "" });
+  const locked = { ...s, starred: [], key: "No key found in the keyring (it may be locked).", models: null, problem: "Work models answered HTTP 401." };
+  assert.deepEqual(serverLines(locked, false), { about: "", state: "Your model server", note: "No key found in the keyring (it may be locked).", problem: "Work models answered HTTP 401." });
+  assert.equal(serverLines({ ...locked, problem: "" }, true).about, "Checking…");
   // (models with { or } in their names: not offered, and said)
-  assert.equal(serverLines({ ...s, left: 1 }, false).models, "2 models: a, b. 1 more isn't offered because its name contains { or }.");
-  assert.equal(serverLines({ ...s, models: ["a"], left: 3 }, false).models, "1 model: a. 3 more aren't offered because their names contain { or }.");
-  const many = "abcdefghij".split("");
-  assert.equal(serverLines({ ...s, models: many, left: 1 }, false).models, "10 models: a, b, c, d, e, f, g, h, … 1 more isn't offered because its name contains { or }.");
-  assert.equal(serverLines({ ...s, models: [], left: 2 }, false).models, "2 models listed, none offered because their names contain { or }.");
-  assert.equal(serverLines({ ...s, models: [], left: 1 }, false).models, "1 model listed, none offered because its name contains { or }.");
+  assert.equal(serverLines({ ...s, left: 1 }, false).note, "1 more isn't offered because its name contains { or }.");
+  assert.equal(serverLines({ ...s, left: 3 }, false).note, "3 more aren't offered because their names contain { or }.");
   assert.equal(keptNote(0), "");
   assert.equal(keptNote(2), "2 entries in talpyDen.modelServers aren't model servers. They're kept as they are.");
   assert.equal(keptNote(1), "1 entry in talpyDen.modelServers isn't a model server. It's kept as it is.");
@@ -172,29 +142,23 @@ test("model servers: OpenCode on the machine shown, which one its chats use and 
   for (const o of [{ ...none, own }, { ...none, own, checked: usable }, { ...none, copy }, none]) assert.match(openCodeLine(o, "lab", false).text, /\.$/);
   assert.deepEqual([canInstallOpenCode(none), canInstallOpenCode(undefined), canInstallOpenCode({ ...none, own }), canInstallOpenCode({ ...none, own, checked: usable }),
     canInstallOpenCode({ ...none, copy })], [true, false, false, false, false]);
-  assert.equal(openCodeNote(false), "Your model servers' chats run through OpenCode: your own where it's installed and version 2.5.1 or later " +
+  assert.equal(OPENCODE_NOTE, "Your model servers' chats run through OpenCode: your own where it's installed and version 2.5.1 or later " +
     "(before 3.0), otherwise the copy Talpy Den installs.");
-  assert.equal(openCodeNote(true), "Your model servers' chats run through OpenCode: your own where it's installed and version 2.5.1 or later " +
-    "(before 3.0), otherwise the copy Talpy Den installs, on the machine selected above.");
   assert.equal(orphanNote(0), "");
   assert.equal(orphanNote(1), "1 key in the desktop keyring belongs to a model server that's no longer listed.");
   assert.equal(orphanNote(3), "3 keys in the desktop keyring belong to model servers that are no longer listed.");
-  assert.equal(agentsMatch("opencode install"), true);
 });
 
-test("the section's other words: the machines offered, the registry, a search that finds it", () => {
+test("the section's other words: the machines offered, a search that finds it", () => {
   assert.deepEqual(machines({}, null), [{ host: null, label: "This computer", container: false }]);
-  assert.equal(registryLine({ version: "1.0.0", date: "2026-12-14" }), "From the ACP registry, version 1.0.0 (2026-12-14).");
-  assert.equal(agentsMatch("gemini"), true);
-  assert.equal(agentsMatch("ollama key"), true);
-  assert.equal(agentsMatch("font"), false);
+  assert.deepEqual(["gemini", "ollama key", "claude accounts", "opencode install", "font"].map(agentsMatch), [true, true, true, true, false]);
 });
 
 // A machine picked again (or the section asked again as the page shows): its last word shows as being checked till its
 // answer comes, never as what's true now
 test("a machine picked again: its last word as being checked, without what an act came to, till its answer comes", () => {
   const was: AgentsTold = {
-    type: "agentsPage", host: "lab", on: [{ host: null, label: "This computer", container: false }], agents: [agent("gemini", { added: true, ready: true })], agentsSet: "default", checking: false,
+    type: "agentsPage", host: "lab", on: [{ host: null, label: "This computer", container: false }], agents: [agent("gemini", { added: true, ready: true })], newChatAgent: "", claude: { starts: { model: "", effort: "", mode: "" }, starred: [], install: "" }, servers: [], checking: false,
     busy: "gemini", registry: { version: "1", date: "2026-12-01" }, said: "Done.", saidOn: "gemini", problem: "Couldn't check lab.",
     opencode: { own: "", copy: "", installing: false },
   };

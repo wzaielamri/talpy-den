@@ -190,7 +190,7 @@ test("when follows the context keys and settings as VS Code's menus do", () => {
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "quiet" }, settingsOf({ showPet: true })), [
     [["Talpy: Quiet", levels("Quiet")]],
     ["Open Usage Page on claude.ai"],
-    [["Accounts", ["Claude Accounts…", "Add Claude Account…", "Default Claude Account…"]]],
+    [["Agents", ["Agents…", "Add Agent…", "Default Agent…"]]],
   ]);
   assert.deepEqual(menu({ "talpyDen.talpyLevel": "still" }, settingsOf({ showPet: true }))[0], [["Talpy: Still", levels("Still")]], "still: no games either");
   assert.deepEqual(menu({ "talpyDen.needsYou": true, "talpyDen.hidden.chats": true, "talpyDen.hidden.projects": true, "talpyDen.talpyLevel": "playful" },

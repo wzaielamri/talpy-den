@@ -135,10 +135,9 @@ export interface HostSettings {
 // none: it answers as long as the process runs
 export interface HostAnswers { readonly answering: boolean; readonly lastHeard: number; readonly onDidChange: Event<void> }
 
-// A New chat dialog's form while it's open: the last one, and each newer one as it comes; setup: the page's ask of a
-// way in for an agent that isn't installed (shared/newChat.ts setupAskOf checks it), what it comes to told as a newer
-// form
-export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; setup?(ask: unknown): void }
+// A New chat dialog's form while it's open: the last one, and each newer one as it comes; star: a model starred in its
+// list, or not any more (shared/newChat.ts starOf checks it), told back as a newer form
+export interface NewChatForms { readonly last: NewChatForm; readonly onDidChange: Event<NewChatForm>; star?(ask: unknown): void }
 
 export interface HostServices {
   // Resolves to the action clicked, or undefined when dismissed; an action is its text or an item with a

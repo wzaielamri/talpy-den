@@ -135,7 +135,7 @@ export function serveHost(conn: Connection, host: HostServices, settingKeys: rea
       if (!host.newChatDialog) return null;
       if (typeof id !== "number") return (await host.newChatDialog(form)) ?? null;
       const later = new Emitter<NewChatForm>();
-      const forms = { last: form, onDidChange: later.event, setup: (setup: unknown) => void tellCore(conn, "newChat.setup", { id, setup }) };
+      const forms = { last: form, onDidChange: later.event, star: (star: unknown) => void tellCore(conn, "newChat.star", { id, star }) };
       newChats.set(id, (f) => {
         forms.last = f;
         later.fire(f);

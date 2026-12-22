@@ -1829,8 +1829,7 @@ export class Dashboard implements Disposable {
   // (agents/acp/status.ts reads the agents' registry), while no window used an agent, none is added and Talpy Den has
   // no record of a chat with one
   private acpMade(host: AcpHost | undefined, machines: string[], now: number): Map<string, Group[]> {
-    const choices = this.settings.agents();
-    const added = Object.keys(choices).some((id) => id !== "*" && choices[id]);
+    const added = Object.values(this.settings.agents()).includes(true);
     if (!host && !added && !this.agentRows && !fs.existsSync(recordsPath(process.env))) return new Map();
     return this.loadedRows()?.made(host, machines, now) ?? new Map();
   }

@@ -135,9 +135,8 @@ function shownTexts(fake: FakeHost, page: FakePage): string[] {
     ...fake.recorded.picks.flatMap((p) => [p.options?.title, p.options?.placeHolder, ...p.items.flatMap(item)]),
     ...fake.recorded.quickPicks.flatMap((q) => [q.options.title, q.options.placeHolder, ...q.items.flatMap(item)]),
     ...fake.recorded.inputs.flatMap((i) => [i.title, i.prompt, i.placeHolder]),
-    ...fake.recorded.newChats.flatMap((f) => [f.title, f.taskHint, ...f.accounts.flatMap((a) => [
-      a.label, a.where, a.blocked, a.needsTask, a.otherTalpy, ...a.off, ...a.places.flatMap((p) => [p.hint, p.task]),
-      ...[...a.folders, ...(a.home ? [a.home] : [])].map((x) => x.talpy),
+    ...fake.recorded.newChats.flatMap((f) => [f.title, ...f.machines.map((m) => m.note), ...f.entries.flatMap(({ name, account: a }) => [
+      name, a.needsTask, a.otherTalpy, ...a.off, ...a.places.flatMap((p) => [p.hint, p.task]), ...[...a.folders, ...(a.home ? [a.home] : [])].map((x) => x.talpy),
     ])]),
     ...fake.recorded.status,
     ...statesOf(page.posts).flatMap((s) => [s.actionError, s.actionInfo]),
@@ -686,8 +685,8 @@ for (const mode of MODES) {
       await finding;
       assert.ok(await until(() => asked("jump.py").filter((a) => a[0] === "--remote-edit").length === 3), "picked, it opens in VS Code too");
       // New Chat…: its dialog, a task to start later, in a folder chosen there: the day, then the time (none given)
-      world.fake.answer.newChat = (form) => ({ go: true, account: form.account, task: "Fix the flaky test", folder: { kind: "chosen", path: "/srv/app" },
-                                               place: form.place, when: "schedule", model: form.model, effort: form.effort, mode: form.mode });
+      world.fake.answer.newChat = (form) => ({ go: true, machine: form.machine, entry: form.entry, task: "Fix the flaky test", folder: { kind: "chosen", path: "/srv/app" },
+                                               place: form.place, when: "schedule", ...form.entries[0].starts });
       world.fake.answer.pick = (items) => items[0];
       world.fake.answer.input = () => undefined;
       await session.run({ call: "newChat" });
@@ -874,11 +873,11 @@ for (const mode of MODES) {
       assert.ok(await until(() => asked("jump.py").length > 0), "jump.py reopens it");
       assert.deepEqual(asked("jump.py"), [["--resume", SHORT, "--profile", ".claude", "--vscode"]]);
       // (the made-up account has no project folder of its own yet: one chosen in the dialog's Choose a Folder…)
-      world.fake.answer.newChat = (form) => ({ go: true, account: form.account, task: "", folder: { kind: "chosen", path: path.join(env.home, BENCH_APP) },
-                                               place: "panel", when: "now", model: form.model, effort: form.effort, mode: form.mode });
+      world.fake.answer.newChat = (form) => ({ go: true, machine: form.machine, entry: form.entry, task: "", folder: { kind: "chosen", path: path.join(env.home, BENCH_APP) },
+                                               place: "panel", when: "now", ...form.entries[0].starts });
       await session.run({ call: "newChat" });
-      const form = world.fake.recorded.newChats[0];
-      assert.deepEqual([form.accounts[form.account].folders, form.accounts[form.account].places.map((p) => p.place)], [[], ["talpy", "terminal", "panel"]],
+      const { account } = world.fake.recorded.newChats[0].entries[0];
+      assert.deepEqual([account.folders, account.places.map((p) => p.place)], [[], ["talpy", "terminal", "panel"]],
         "offered as VS Code offers it");
       assert.deepEqual([world.fake.recorded.picks, world.fake.recorded.choices], [[], []], "nothing asked next");
       assert.deepEqual(asked("jump.py")[1], ["--new-chat", ".claude", "--cwd", path.join(env.home, BENCH_APP), "--vscode"]);

@@ -195,7 +195,6 @@ test("a missing agent is offered on each machine that answered without it, with 
     ["acp:goose", "lab", true, undefined],
     ["acp:goose", "box", false, { install: "command", page: installPageOf(registryAgent("goose")!), runner: undefined, checking: false }],
   ]);
-  assert.equal(search.nothingToPick, false, "a missing agent with a way in can be picked");
   assert.equal(search.offers()[0].why, "Not installed on this computer");
 });
 

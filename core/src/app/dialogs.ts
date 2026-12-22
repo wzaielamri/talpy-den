@@ -174,7 +174,7 @@ export class Dialogs implements Pick<HostServices, "message" | "pick" | "pickMan
         void choose().then((chosen) => {
           if (chosen && open()) page.post({ type: "dialogUpdate", id: m.id, chosen });
         }, () => undefined);
-      } else if (m.type === "dialogSetup") later?.setup?.(m.setup);
+      } else if (m.type === "dialogStar") later?.star?.(m.star);
       else if (m.type === "dialogAnswer") done(m.newChat && typeof m.newChat === "object" ? m.newChat : undefined);
     }, later && ((page, id, open) => later.onDidChange((f) => {
       if (open()) page.post({ type: "dialogUpdate", id, form: f });

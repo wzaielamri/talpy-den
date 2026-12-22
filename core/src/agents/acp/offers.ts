@@ -1,8 +1,7 @@
 // New Chat…'s other coding agents: which of them can start a chat on which machine ("" this computer, else an SSH host
 // or a container), looked for as New Chat… opens (never before) and told as each machine answers. What the last search
-// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those
-// talpyDen.agents offers (the featured ones unless set false, any other set true; none: nothing searched), each listed
-// only on the machines where it can start. An agent can start where its own command is found, where your yes covers
+// found shows at once (find.ts foundKept: even an older answer, searched again meanwhile). Which agents: those you
+// added (talpyDen.agents; none: nothing searched). An agent can start where its own command is found, where your yes covers
 // its npx or uvx launch and that runner is found, and on this computer with your own command (talpyDen.agentCommands).
 // Till the offers are first read, they're in the agents' order, each on the machines in theirs (whichever answered
 // first); from then on an offer keeps its place in the list (a page's answer names it by its place): those found later
@@ -20,7 +19,6 @@
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
-import { SIGN_IN_FIRST } from "../../shared/newChat";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo } from "../info";
 import { COPY_ID, findAgents, foundKept, launchOf, lookAgain, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
@@ -28,11 +26,11 @@ import { installCommandOf, installPageOf } from "./installs";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
 import { lookedText } from "./setup";
 import { forClient, gooseOllamaEnv, LOCAL_ADDRESS, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
-import { chosenAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
+import { addedAgents, FEATURED, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
 import { addressIsLocal, type ModelServer } from "./servers";
 
 // An agent on a machine as New Chat… offers it: ready to start there, or why not; signIn: it said it wants a sign-in
-// there (why: SIGN_IN_FIRST, Sign In… offered); looking: that machine hasn't answered yet; found: its own command there;
+// there (why: "Sign in first", Sign In… offered); looking: that machine hasn't answered yet; found: its own command there;
 // launch: how it starts there (where it can); command: that launch to show ("" none): the path of the command found,
 // else the line it runs; dimmed: listed there though it can't start there (a model server at an address on this
 // computer, on a host or in a container where OpenCode is found), why says why
@@ -59,13 +57,6 @@ export interface OfferSetup {
 // Goose's models of a local Ollama offered at most (goose · <model> (Ollama), its name as the registry writes it), in
 // Ollama's order
 export const OLLAMA_MODELS_MAX = 20;
-
-// talpyDen.agents set to offer none ("*": false, none set true that the registry has)
-const NONE_SET = "New chat is set to offer no other coding agents (talpyDen.agents).";
-
-// How an agent stands across the machines: ready on one; else asks for a sign-in on one; else still looked for; else
-// found nowhere
-export type AgentState = "ready" | "signIn" | "looking" | "missing";
 
 export interface SearchDeps extends MachineDeps {
   // whether the agent said it isn't signed in there (the agents' host, if it's made: never made for this)
@@ -109,10 +100,10 @@ interface Known {
   ollama?: Record<string, string>;
 }
 
-/** The agents New Chat… offers: those talpyDen.agents' choices offer (registry.ts agentOffered), the featured ones
- * first; also: an agent's group's (its +), offered too */
+/** The agents New Chat… offers: those you added (talpyDen.agents), the featured ones first; also: one asked for by
+ * name, offered too */
 export function offeredAgents(choices: Readonly<Record<string, boolean>>, also?: AcpAgentId): AcpAgentId[] {
-  const agents = chosenAgents(choices);
+  const agents = addedAgents(choices);
   if (also && registryAgent(registryIdOf(also)) && !agents.includes(also)) agents.push(also);
   return agents;
 }
@@ -174,10 +165,11 @@ export class AgentSearch {
     return this.asking.size > 0 || this.ollamaAsking;
   }
 
-  // Whether nothing can be picked, now or later: no offer ready, asking for a sign-in or with a way in, and every
-  // machine answered
-  get nothingToPick(): boolean {
-    return !this.busy && !this.offers().some((o) => o.ready || o.signIn || !!o.setup);
+  // Why a machine may have more to list, or nothing: it's still checked, or it didn't answer ("": it answered, or nothing
+  // is looked for)
+  noteOn(machine: string): string {
+    return this.asking.has(machine) ? `Checking ${machine ? hostLabel(machine) : "this computer"}…`
+      : this.answers.get(machine) === null ? `${machine ? hostLabel(machine) : "This computer"} didn't answer.` : "";
   }
 
   // Check Again: that agent looked for again on that machine (one that answered without it), and the runner of its
@@ -242,15 +234,6 @@ export class AgentSearch {
     return this.known.find((k) => k.id === id)?.name ?? agentInfo(id as AcpAgentId).name;
   }
 
-  stateOf(id: string): AgentState {
-    const k = this.known.find((x) => x.id === id);
-    if (!k) return "missing";
-    const offers = this.machines.map((m) => this.offerOf(k, m));
-    if (offers.some((o) => o.ready)) return "ready";
-    if (offers.some((o) => o.signIn)) return "signIn";
-    return offers.some((o) => o.looking) ? "looking" : "missing";
-  }
-
   // Why the agent can start nowhere (on: on that machine), in a sentence: where it isn't installed, which machines
   // didn't answer
   missingText(id: string, on?: string): string {
@@ -259,16 +242,6 @@ export class AgentSearch {
     if (!k) return `Talpy Den doesn't know ${name}.`;
     if (k.server) return this.notFound(on === undefined ? this.machines : [on], (found) => !openCodeIn(found), "OpenCode isn't installed", name);
     return this.notFound(on === undefined ? this.machines : [on], (found) => found.every((f) => f.agentId !== k.a.id), `${name} isn't installed`, name);
-  }
-
-  // No agent offered at all (none of those offered can start anywhere, or talpyDen.agents offers none): where none was
-  // found, in a sentence; one agent offered: its own (missingText)
-  noneFoundText(): string {
-    if (!this.known.length) return NONE_SET;
-    if (this.known.length === 1) return this.missingText(this.known[0].id);
-    const featured = this.known.every((k) => FEATURED.includes(k.a.id));
-    const missing = featured ? "None of the featured coding agents is installed" : "None of the coding agents New chat offers is installed";
-    return this.notFound(this.machines, () => true, missing, "other coding agents");
   }
 
   // "<missing> on this computer or on lab." (each machine that answered without it), then which didn't answer (a
@@ -302,12 +275,6 @@ export class AgentSearch {
       : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
       : k.server ? forClient(`OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`, this.deps.client)
       : `${name} isn't installed ${where}.`;
-  }
-
-  // The machines still searched, in a line ("Checking lab and box for other coding agents…"); "": none
-  checkingText(): string {
-    const labels = this.machines.filter((m) => this.asking.has(m)).map((m) => (m ? hostLabel(m) : "this computer"));
-    return labels.length ? `Checking ${listed(labels, "and")} for other coding agents…` : "";
   }
 
   // Till that machine's own answer is in, ms at most (never longer: the rest are told as they come)
@@ -424,7 +391,7 @@ export class AgentSearch {
     const signIn = !!launch && this.deps.signedOut(machineOf(machine), k.agent);
     const label = machine ? hostLabel(machine) : "this computer";
     const away = this.away(k, machine);
-    const why = launch ? (signIn ? SIGN_IN_FIRST : "")
+    const why = launch ? (signIn ? "Sign in first" : "")
       : away ? LOCAL_ADDRESS
       : answer === undefined ? `Checking ${label}…`
       : answer === null ? `${machine ? label : "This computer"} didn't answer`

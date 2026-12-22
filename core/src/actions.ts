@@ -12,13 +12,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import type { AccountSwitch } from "./accountSwitch";
 import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
-import { CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
+import { agentKeyOf, CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost } from "./agents/acp/host";
 import type { SearchDeps } from "./agents/acp/offers";
 import { stateDirOf } from "./agents/acp/recordsPath";
 import { helperEnv, type Answer, type Backend, type FindAnswer, type Holder } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
-import type { AgentChats, ClaudeWays, DialogAgents, SetUpOther } from "./agents/newChat";
+import type { AgentChats, ClaudeRow } from "./agents/newChat";
+import { setStarred } from "./agents/choices";
+import { NewChatDialogForms, type OpensOn } from "./newChatForms";
+import { type Choice, choiceText, CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
 import { wordsFor } from "./clientWords";
 import type { Dashboard } from "./dashboard";
@@ -30,6 +33,7 @@ import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
 import { cacheDir, chatOptionArgsOf, type ChatStartOptions, type Settings, settingsOf } from "./settings";
 import {
+  agentTag,
   ago,
   allGroups,
   clockText,
@@ -42,7 +46,6 @@ import {
   canShare,
   chatRefOf,
   claudeCodeHere,
-  claudeCommandHint,
   claudeGroups,
   cliInstalled,
   containerOf,
@@ -75,10 +78,10 @@ import {
   talpyPlace,
 } from "./shared/model";
 import {
-  AGENTS_GONE, answerOf, claudeAgent, NEW_CHAT_PLACES, NO_ACCOUNT, NO_CLAUDE, setupAskOf, TALPY_CHAT_ONLY, typedTask, type NewChatAccount,
-  type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatForm, type NewChatPlace, type NewChatPlaceOffer, type NewChatSetup, type NewChatSetupAsk,
+  AGENTS_GONE, answerOf, entryId, NEW_CHAT_PLACES, TALPY_CHAT_ONLY, typedTask, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
+  type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
-import { effortWords, NEW_CHAT_EFFORTS, remoteControlPage, ULTRACODE, ULTRACODE_DETAIL, type ChatFind } from "./shared/pane";
+import { remoteControlPage, type ChatFind } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place, terminalLine } from "./terminal";
 
@@ -116,43 +119,11 @@ function claudeLooked(host?: string): string {
     "on the login shell's PATH and in VS Code's Claude Code extension.";
 }
 
-// Set Up Another Agent… at the end of one of New Chat…'s picks (in Title Case, as their other actions): a plain
-// separator, then the item, the agents' icon, told apart when it's picked by other
-function setUpOtherItems(other: SetUpOther): (PickItem & { other?: true })[] {
-  return [{ label: "", separator: true }, { label: "$(code) Set Up Another Agent…", description: other.description, other: true }];
-}
+// Add Agent… at the end of Claude's own picks, where New Chat… went straight to them
+const ADD_AGENT_ITEMS: readonly (PickItem & { add?: true })[] = [{ label: "", separator: true }, { label: "$(add) Add Agent…", add: true }];
 
 // Whether two of Claude's accounts are one (its id on its machine)
 const sameGroup = (a: Group | undefined, b: Group): boolean => !!a && a.id === b.id && (a.host ?? "") === (b.host ?? "");
-
-// The New chat dialog's checks of claude for Claude's ways in, by machine ("" this computer): those running now, and
-// where the last one you asked for looked, having found nothing
-interface ClaudeChecks { running: Set<string>; looked: Map<string, string> }
-
-// Claude Code's ways in where claude isn't installed (host: an SSH host or a container; none: this computer): its
-// installer (Install…, never npx), Check Again
-function claudeSetup(host: string | undefined, checks: ClaudeChecks): NewChatSetup {
-  const key = host ?? "";
-  const looked = checks.looked.get(key);
-  return { text: `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`, install: "command",
-           ...(checks.running.has(key) ? { checking: true } : {}), ...(looked ? { looked } : {}) };
-}
-
-// The New chat dialog's forms with Claude alone (a plan's, or with the agents' code not here): the page's ask of one of
-// Claude's ways in (act), and each newer form told
-class ClaudeForms implements NewChatForms {
-  private readonly changed = new Emitter<NewChatForm>();
-  readonly onDidChange = this.changed.event;
-  constructor(public last: NewChatForm, private readonly act: (ask: NewChatSetupAsk) => void) {}
-  setup(raw: unknown): void {
-    const ask = setupAskOf(raw, this.last);
-    if (ask) this.act(ask);
-  }
-  tell(form: NewChatForm): void {
-    this.last = form;
-    this.changed.fire(form);
-  }
-}
 
 // New Chat… with another coding agent (agents/newChat.ts), loaded as first used: a require() of the agents' own file,
 // read only when it's called, as the agents' other code is (agents/agentHost.ts)
@@ -199,28 +170,9 @@ function listedFolders(o: NewChatOffer): Project[] {
   return o.folders.filter((f) => f.short !== "~" && !seen.has(f.path) && (seen.add(f.path), true));
 }
 
-// The models, reasoning efforts and permission modes a new chat can start
-// with (claude --model, --effort, --permission-mode; "": Claude's own default). The efforts are
-// Talpy Chat's ⚙ line's: Ultracode after Max (claude --effort ultracode), its detail saying what it is
-const MODELS: [string, string][] = [["opus", "Opus"], ["sonnet", "Sonnet"], ["fable", "Fable"], ["haiku", "Haiku"], ["", "Claude's default model"]];
-const EFFORTS = NEW_CHAT_EFFORTS;
-const effortDetail = (value: string) => (value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {});
-const MODES: [string, string, string][] = [
-  ["default", "Manual", "asks you before it edits files or runs commands"],
-  ["acceptEdits", "Accept edits", "edits files without asking; other actions still ask you"],
-  ["plan", "Plan mode", "looks around and writes a plan, changes nothing until you approve it"],
-  ["auto", "Auto mode", "goes ahead with what it judges safe, asks you about the rest"],
-  ["dontAsk", "Don't ask", "what isn't allowed already is refused, without asking you"],
-  ["bypassPermissions", "Bypass permissions", "runs everything without asking"],
-  ["", "Claude's default mode", "the one your Claude settings start chats in"],
-];
-
 // "Opus · Extra high effort · Auto mode" (or "Opus · Ultracode · Auto mode"): what new chats start with
 export function chatOptionsText(model: string, effort: string, mode = ""): string {
-  const m = MODELS.find(([v]) => v === model)?.[1] ?? model;
-  const e = EFFORTS.find(([v]) => v === effort)?.[1] ?? effort;
-  const p = MODES.find(([v]) => v === mode)?.[1] ?? mode;
-  return `${m} · ${effortWords(effort, e)} · ${p}`;
+  return ([["model", model], ["effort", effort], ["mode", mode]] as const).map(([kind, value]) => choiceText(kind, CLAUDE_OPTIONS, value)).join(" · ");
 }
 
 // The plain chat command inside "cd FOLDER 2>/dev/null; COMMAND" (how the
@@ -284,11 +236,14 @@ export class Actions {
   agentLookMs?: number;
   agentStateDir?: string; // (where your yeses to agent commands are kept: a test's own)
   agentChatsCode?: () => typeof import("./agents/newChat"); // (how New Chat…'s agent code is loaded: a test's own)
+  // Add Claude Account… (Accounts.add) and a model server added by its address and key, the session's
+  addAccount?: (host?: string) => Promise<void>;
+  addServer?: () => Promise<void>;
 
   // New Chat… with another coding agent (agents/newChat.ts), made as New Chat… first opens; none, said
   // (AGENTS_FAILED), when its code can't be loaded or made: asked again at the next New Chat…
   private agentChats?: AgentChats;
-  private get withAgents(): AgentChats | undefined {
+  get withAgents(): AgentChats | undefined {
     if (this.agentChats) return this.agentChats;
     try {
       return this.madeAgentChats();
@@ -323,6 +278,7 @@ export class Actions {
       fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       signIn: (agent, methodId, host) => this.agentSignIn(agent, methodId, host),
       install: (id, name, host) => this.agentInstall(id, name, host),
+      addAgent: (host) => this.addAgent(host), addAccount: (host) => this.addClaudeAccount(host), addServer: () => this.addServer?.() ?? Promise.resolve(),
       task: { get: () => this.unsentTask, set: (text) => void (this.unsentTask = text) },
     }));
   }
@@ -1431,51 +1387,41 @@ export class Actions {
   // not. here: one of them (newChatHere): the chat starts there at once, in
   // Talpy Chat where it can (else a terminal), with no list to pick from.
   // That's VS Code's quick pick; the app asks it all in one dialog (newChatInDialog), from the same offer
-  // (newChatOffer), its answer started as the quick pick's item for it is (startNewChat). Where another coding agent
-  // is offered (agents/newChat.ts), New Chat… asks which agent first (Claude's steps as they are, once it's picked);
-  // an agent's group (its +): a chat with that agent there.
+  // (newChatOffer), its answer started as the quick pick's item for it is (startNewChat). With no account given, both
+  // first list who it can be with: each Claude account and each agent ready on each machine (agents/newChat.ts); an
+  // agent's group: a chat with that agent there
   async newChat(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: Project, here?: string): Promise<void> {
     if (this.demoOnly()) return;
-    const ofAgent = groupAgent(groupId); // (an agent's group: only one the dashboard shows, on its machine)
-    if (ofAgent) {
-      const shown = agentGroupShown(this.dash, groupId!, ofAgent, host ?? ""); // (before its code is loaded)
+    const agent = plan || here !== undefined ? null : groupAgent(groupId); // (only one the dashboard shows, on its machine)
+    if (agent) {
+      const shown = agentGroupShown(this.dash, groupId!, agent, host ?? ""); // (before its code is loaded)
       if (!shown.ok) return shown.message ? this.fail(shown.message) : undefined;
       if (!this.withAgents) return; // (its code not loaded: said)
     }
-    if (this.app && this.host.newChatDialog && here === undefined) return this.newChatInDialog(groupId, host, plan, task, first);
-    const agent = plan || here !== undefined ? null : groupAgent(groupId);
-    if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
-    // (other: Set Up Another Agent…, the last item of Claude's first pick, set apart, where an agent is offered and none
-    // can start)
-    let other: SetUpOther | undefined;
-    if (groupId === undefined && !plan && task === undefined && !first && here === undefined) {
-      const was = this.dash.state();
-      const agents = this.withAgents; // (none: said, and Claude's steps go on)
-      const claude = claudeGroups(allGroups(was.status, was.hosts)).length > 0;
-      // (no account, and no claude here: Claude's row says so, with its ways in)
-      const noClaude = !claude && !cliInstalled(was.status)
-        ? { text: `Claude Code isn't installed on this computer`, pick: () => this.claudeMissing(undefined, () => this.newChat()) } : undefined;
-      const went = agents ? await agents.first(claude, noClaude) : "claude";
-      if (went === null) return;
-      if (went !== "claude") other = went;
+    if (this.app && this.host.newChatDialog && here === undefined) {
+      const given = this.claudeRows(true).find((c) => c.group.id === groupId && (c.group.host ?? "") === (host ?? ""))?.group;
+      const on: OpensOn = agent ? { entry: entryId(host ?? "", agent) } : given ? { entry: entryId(host ?? "", given.id) } : host !== undefined ? { machine: host } : {};
+      return this.newChatInDialog(on, plan, task, first, given, host);
     }
-    const otherItem = () => (other ? setUpOtherItems(other) : []);
-    const state = this.dash.state();
-    const groups = claudeGroups(allGroups(state.status, state.hosts)); // (another agent's chats: not an account to start one on)
-    let group = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
+    if (agent) return this.withAgents?.onGroup(agent, host ?? "", task);
+    const all = this.claudeRows(true);
+    let group = groupId !== undefined ? all.find((c) => c.group.id === groupId && (c.group.host ?? "") === (host ?? ""))?.group : undefined;
+    let alone = false; // (Claude's own list at once: it ends with Add Agent…)
     if (!group) {
-      if (!groups.length) return cliInstalled(state.status) ? this.fail(NO_ACCOUNT) : this.claudeMissing(undefined, () => this.newChat());
-      if (groups.length === 1) group = groups[0];
+      const agents = plan || first || task !== undefined || here !== undefined ? undefined : this.withAgents; // (none: said, and Claude's accounts alone)
+      const rows = this.claudeRows();
+      if (agents) {
+        const who = await agents.who(rows);
+        if (!who) return;
+        group = who.claude.group;
+        alone = who.alone;
+      } else if (rows.length < 2) group = rows[0]?.group;
       else {
-        const picked = await this.host.pick<PickItem & { group?: Group; other?: true }>(
-          [...groups.map((g) => ({ label: groupLabel(g), description: g.plan ?? "", group: g })), ...otherItem()],
-          { placeHolder: "New chat on which account?" },
-        );
-        if (picked?.other) return other!.run();
-        group = picked?.group;
-        other = undefined; // (shown: Claude's next picks stay as they were)
+        group = (await this.host.pick(rows.map((c) => ({ label: c.group.host ? `${hostLabel(c.group.host)}: ${c.name}` : c.name, description: c.group.plan ?? "", group: c.group })),
+          { placeHolder: "New chat with…" }))?.group;
+        if (!group) return;
       }
-      if (!group) return;
+      if (!group) return this.addAgent(host);
     }
     host = group.host;
     const where = host ? `${group.title} ${hostWhere(host)}` : group.title;
@@ -1490,16 +1436,16 @@ export class Actions {
     }
     const hasTask = !!task || !!plan;
     const offer = await this.newChatOffer(group, plan, first);
-    if (offer.blocked) return this.claudeMissing(host, () => this.newChat(group.id, host, plan, task, first, here), other);
-    const why = offer.blocked || (hasTask ? "" : offer.needsTask);
+    if (offer.blocked) return this.claudeMissing(host, () => this.newChat(group.id, host, plan, task, first, here), alone);
+    const why = hasTask ? "" : offer.needsTask;
     if (why) return this.fail(why);
-    const items: (NewChatItem & { other?: true })[] = [...this.newChatItems(offer, hasTask), ...otherItem()];
+    const items: (NewChatItem & { add?: true })[] = [...this.newChatItems(offer, hasTask), ...(alone ? ADD_AGENT_ITEMS : [])];
     const at = (start: NewChatItem["start"]) => (here ? items.find((i) => i.start === start && i.folder?.path === here) : undefined);
     const pick = at("talpy") ?? at("terminal") ?? await this.host.pick(items, {
       title: plan ? `Carry out “${plan.title}” on ${where}` : task ? `“${task.length > 60 ? task.slice(0, 59) + "…" : task}” on ${where}` : undefined,
       placeHolder: plan || task ? "Start it in…" : `New chat on ${where} in…`,
     });
-    if (pick?.other) return other!.run();
+    if (pick?.add) return this.addAgent();
     if (!pick?.start) return;
     if (pick.start === "options") {
       await this.pickChatOptions();
@@ -1521,18 +1467,50 @@ export class Actions {
     return this.startNewChat(offer, pick, task, plan, this.settings.chatOptionArgs());
   }
 
+  // New Chat… with an agent just added (Add Agent…'s New Chat): opened on it, on its machine
+  async newChatWith(agent: AgentId, host: string): Promise<void> {
+    if (this.demoOnly()) return;
+    if (this.app && this.host.newChatDialog) return this.newChatInDialog(agent === CLAUDE_CODE.id ? { machine: host } : { entry: entryId(host, agent), machine: host });
+    return isAcp(agent) ? this.withAgents?.onGroup(agent, host) : this.newChat();
+  }
+
+  // Claude's accounts as New Chat… lists them, by machine: those signed in there (one not signed in is Add Agent…'s to
+  // sign in, but for one a chat runs on now: an API key, which nothing says). all: every one
+  claudeRows(all = false): ClaudeRow[] {
+    const state = this.dash.state();
+    const every = claudeGroups(allGroups(state.status, state.hosts));
+    const rows = all ? every : every.filter((g) => !g.loggedOut || g.sessions.length > 0);
+    const claude = this.settings.newChatAgent() === "";
+    const defaultOn = new Map([...new Set(rows.map((g) => g.host ?? ""))].map((m) => [m, defaultGroup(rows.filter((g) => (g.host ?? "") === m))]));
+    return rows.map((group) => ({ name: agentTag(group, every), group, isDefault: claude && defaultOn.get(group.host ?? "") === group }));
+  }
+
+  // Add Agent…, on a machine (none: this computer): the app's window for it, on its settings page's Agents; VS Code's
+  // quick pick
+  async addAgent(host = ""): Promise<void> {
+    if (this.demoOnly()) return;
+    if (this.app) return this.host.openSettings(`addAgent:${host}`);
+    return this.withAgents?.addAgent();
+  }
+
+  // One more Claude account (Add Agent…'s Claude Account…), where Claude Code is installed; else its install first
+  private async addClaudeAccount(host?: string): Promise<void> {
+    if (!this.cliOn(host)) return this.claudeMissing(host, () => this.addClaudeAccount(host));
+    await this.addAccount?.(host);
+  }
+
   // New Chat…'s pick where Claude Code's claude isn't found on a machine (host: an SSH host or a container; none: this
-  // computer) and there's no Claude Code panel here: its ways in, as the app's dialog has them: Install… (its maker's
+  // computer) and there's no Claude Code panel here: its ways in, as Add Agent… has them: Install… (its maker's
   // installer, in a terminal there) or Check Again (that machine's check, as the dashboard runs it): found, then() goes
-  // on (Claude's steps again); still not, it says where it looked. other: Set Up Another Agent…, its last item
-  private async claudeMissing(host: string | undefined, then: () => Promise<void>, other?: SetUpOther): Promise<void> {
+  // on (Claude's steps again); still not, it says where it looked. add: Add Agent…, its last item
+  private async claudeMissing(host: string | undefined, then: () => Promise<void>, add = false): Promise<void> {
     const text = `Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`;
-    const pick = await this.host.pick<PickItem & { act?: "install" | "check"; other?: true }>([
+    const pick = await this.host.pick<PickItem & { act?: "install" | "check"; add?: true }>([
       { label: "$(terminal) Install…", description: "Opens a terminal with its maker's install command, which runs when you press Enter.", act: "install" },
       { label: "$(refresh) Check Again", act: "check" },
-      ...(other ? setUpOtherItems(other) : []),
+      ...(add ? ADD_AGENT_ITEMS : []),
     ], { title: text, placeHolder: "Install it, or check again once it's installed" });
-    if (pick?.other) return other!.run();
+    if (pick?.add) return this.addAgent();
     if (pick?.act === "install") {
       const why = await this.agentInstall(CLAUDE_CODE.id, "Claude Code", host);
       return why ? this.fail(why) : undefined;
@@ -1650,82 +1628,65 @@ export class Actions {
   }
 
   // The app's New Chat…: one dialog with every choice (shared/newChat.ts; its page draws it, NewChatDialog.tsx) instead
-  // of the quick pick: the account (each one's offer, as the quick pick has it: newChatOffer), the task, the folder,
-  // where it opens and what it starts with. Its answer is the quick pick's item for it (dialogPick), started as that one
-  // is (startNewChat), with that model, effort and mode for this chat alone. A task typed and cancelled is offered
-  // again next time; where it opened, too. plan: its account's alone
-  // Other coding agents are offered beside Claude (its Agent: agents/newChat.ts), each on a machine in its account's
-  // place. They're looked for as it opens: this computer's answer waited for briefly, each host's told to the dialog as
-  // it comes (a newer form, its agents filled in); never waited for, with no Claude account too. An agent's answer
-  // starts its chat there, or its Sign In…; an agent's group (its +): it opens on that agent there
-  private async newChatInDialog(groupId?: string, host?: string, plan?: PlanItem, task?: string, first?: Project): Promise<void> {
-    const state = this.dash.state();
-    const groups = claudeGroups(allGroups(state.status, state.hosts));
-    const fromGroup = plan ? null : groupAgent(groupId);
-    const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog offers Claude alone)
-    if (fromGroup && !agents) return; // (an agent's +: that agent's why alone, said)
-    // (nothing it could start: 1.32.0's why; claude not installed here, its ways in, in the dialog with Claude alone)
-    if (!groups.length && (plan || !agents) && cliInstalled(state.status)) return this.fail(NO_ACCOUNT);
-    const search = agents?.search(fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined); // (started now: while Claude's offers are read)
-    const given = groupId !== undefined ? groups.find((g) => g.id === groupId && (g.host ?? "") === (host ?? "")) : undefined;
-    // (claude not installed where an account is, or on this computer with none: its ways in)
-    const checks: ClaudeChecks = { running: new Set(), looked: new Map() };
-    let made = await this.dialogAccounts(plan, given, first, checks);
-    const opened = given ?? defaultGroup(claudeGroups(state.status?.groups ?? [])) ?? groups[0];
-    const at = (shown: Group[]) => Math.max(0, shown.findIndex((g) => sameGroup(opened, g)));
+  // of the quick pick: who it's with and on which machine (each Claude account that can start one: its offer, as the
+  // quick pick has it, newChatOffer; each other agent ready there: agents/newChat.ts), the task, the folder, where it
+  // opens and what it starts with. A Claude account's answer is the quick pick's item for it (dialogPick), started as
+  // that one is (startNewChat), with that model, effort and mode for this chat alone; an agent's starts its chat there.
+  // A task typed and cancelled is offered again next time; where it opened, too. plan: its account's alone (given).
+  // The agents are looked for as it opens: this computer's answer waited for briefly, each host's told to the dialog as
+  // it comes. on: what it opens on, else the default; first: a project folder, listed first on its machine (host)
+  private async newChatInDialog(on: OpensOn, plan?: PlanItem, task?: string, first?: Project, given?: Group, host?: string): Promise<void> {
+    const agents = plan ? undefined : this.withAgents; // (none: said, and the dialog has Claude's accounts alone)
+    const wanted = on.entry?.split("\t")[1] as AgentId | undefined;
+    const pinned = isAcp(wanted) ? wanted : undefined;
+    if (pinned && !agents) return;
+    const search = agents?.search(pinned ? { agent: pinned, host: host ?? on.machine ?? "" } : undefined); // (started now: while Claude's offers are read)
+    const rows = this.claudeRows(true).filter((c) => (plan && given ? sameGroup(given, c.group) : sameGroup(given, c.group) || this.claudeRows().some((x) => sameGroup(c.group, x.group))));
+    const offers = await Promise.all(rows.map(async (row) => ({ row, offer: await this.newChatOffer(row.group, plan, first && (row.group.host ?? "") === (host ?? "") ? first : undefined) })));
+    const can = offers.filter((o) => !o.offer.blocked);
+    if (plan && !can.length) {
+      search?.stop();
+      return this.noClaudeFor(given?.host);
+    }
+    const starts = () => this.settings.startsWith(CLAUDE_CODE.id);
+    const claude = (): NewChatEntry[] => can.map(({ row, offer }) => ({
+      id: entryId(row.group.host ?? "", row.group.id), agent: CLAUDE_CODE.id, name: row.name, machine: row.group.host ?? "", isDefault: row.isDefault,
+      account: this.dialogAccount(offer), options: CLAUDE_OPTIONS, starts: starts(), starred: this.settings.starredModels(CLAUDE_CODE.id),
+    }));
+    await search?.heard("", this.agentLookMs ?? agentsNewChat().lookHereMs(process.env));
+    if (this.disposed) return search?.stop();
+    if (pinned && search && !search.offers().some((o) => o.id === pinned && o.machine === (host ?? on.machine ?? "") && (o.ready || o.looking))) {
+      search.stop();
+      return agents!.whyNot(search, pinned, host ?? on.machine ?? "");
+    }
     const kept = this.host.state.get<unknown>(NEW_CHAT_PLACE, "talpy");
-    let base: Omit<NewChatForm, "agents" | "agent"> = {
-      title: plan ? `Carry out “${plan.title}”` : "New chat",
-      plan: !!plan,
-      task: task ?? (plan ? "" : this.unsentTask),
-      taskHint: plan ? "Anything to add? (optional: the plan is its first message)" : groups.length ? "What should Claude do? (optional)" : "What should the agent do? (optional)",
-      accounts: made.accounts,
-      account: at(made.groups),
-      fixed: !!plan && !!given,
+    const forms = new NewChatDialogForms({
+      title: plan ? `Carry out “${plan.title}”` : "New chat", plan: !!plan, task: task ?? (plan ? "" : this.unsentTask), fixed: !!plan && !!given,
       place: NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
-      model: this.settings.newChatModel(), effort: this.settings.newChatEffort(), mode: this.settings.newChatMode(),
-      models: MODELS.map(([value, label]) => ({ value, label })),
-      efforts: EFFORTS.map(([value, label]) => ({ value, label, ...effortDetail(value) })),
-      modes: MODES.map(([value, label, detail]) => ({ value, label, detail })),
-    };
-    let others: DialogAgents | undefined;
-    let alone: ClaudeForms | undefined;
-    const act = this.claudeDialogWays(checks, () => made.offers, async () => {
-      made = await this.dialogAccounts(plan, given, first, checks);
-      base = { ...base, accounts: made.accounts, account: at(made.groups) };
-      if (others) others.rebase(base, made.groups.length > 0, ways());
-      else alone?.tell({ ...base, agents: [claudeAlone()] });
-    });
-    // (Claude in the dialog with it alone: with no account, where claude isn't installed here, its ways in; found, why
-    // it can't start yet)
-    const claudeAlone = (): NewChatAgent => {
-      const setup = made.groups.length ? undefined : this.claudeless(checks);
-      return made.groups.length ? claudeAgent() : claudeAgent(setup?.text ?? NO_CLAUDE, setup);
-    };
-    const ways = (): ClaudeWays => ({ setup: this.claudeless(checks), act: (ask) => void act(ask) });
-    others = agents && search && (await agents.dialog(search, groups.length > 0, base, fromGroup ? { agent: fromGroup, host: host ?? "" } : undefined, ways()));
-    if (search && !others) return search.stop(); // (nothing can start: said)
-    if (!others) alone = new ClaudeForms({ ...base, agents: [claudeAlone()] }, (ask) => void act(ask));
-    const form: NewChatForm = (others ?? alone)!.last;
+    }, claude, agents && search ? {
+      entries: () => agents.entries(search, first && { host: host ?? "", folder: first }), machines: search.machines, noteOn: (m) => search.noteOn(m),
+    } : undefined, on, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred));
+    const heard = search?.onDidChange(() => forms.tell());
     let raw: unknown;
     try {
-      raw = await this.host.newChatDialog?.(form, others ?? alone);
+      raw = await this.host.newChatDialog?.(forms.last, forms);
     } finally {
-      others?.stop();
+      heard?.dispose();
+      search?.stop();
+      forms.dispose();
     }
-    // (over: nothing could start, whatever the answer: why is said once, below)
-    const answer = others?.over ? null : others ? await others.answerOf(raw) : answerOf(raw, alone?.last ?? form);
+    const answer = answerOf(raw, forms.last);
     const typed = answer?.task ?? typedTask(raw);
     if (!plan && typed !== null) this.unsentTask = typed.trim(); // (till it starts with it: every question after answered; kept on a Cancel)
-    if (others?.over) return others.sayNothing();
-    if (!answer) return;
+    if (answer?.add) return this.addAgent(answer.machine);
+    if (!answer?.go) return;
     const text = answer.task.trim();
-    if (answer.agent !== undefined) return others?.answered(answer, text);
-    if (!answer.go) return;
-    const o = made.offers[answer.account];
+    const entry = forms.last.entries.find((e) => e.id === answer.entry)!;
+    if (isAcp(entry.agent)) return agents?.answered(search!, entry, answer, text);
+    const o = can.find((c) => entryId(c.row.group.host ?? "", c.row.group.id) === entry.id)?.offer;
     if (!o) return;
     const hasTask = !!text || !!plan;
-    const why = o.blocked || (hasTask ? "" : o.needsTask);
+    const why = hasTask ? "" : o.needsTask;
     if (why) return this.fail(why);
     void this.host.state.update(NEW_CHAT_PLACE, answer.place);
     const picked = this.dialogPick(o, answer, hasTask);
@@ -1734,63 +1695,15 @@ export class Actions {
     return this.startNewChat(o, picked.pick, text || undefined, plan, chatOptionArgsOf(options), { options, vscodeFolder: picked.vscodeFolder });
   }
 
-  // The dialog's accounts as the dashboard has them now: each one's offer (newChatOffer) and its account (dialogAccount);
-  // plan: its account's alone, where it has one (given); first: a project folder the search found, first on given's.
-  // Made as it opens, and again once Claude's Check Again ran
-  private async dialogAccounts(plan: PlanItem | undefined, given: Group | undefined, first: Project | undefined, checks: ClaudeChecks)
-    : Promise<{ groups: Group[]; offers: NewChatOffer[]; accounts: NewChatAccount[] }> {
-    const state = this.dash.state();
-    const all = claudeGroups(allGroups(state.status, state.hosts));
-    const groups = plan && given ? all.filter((g) => sameGroup(given, g)) : all;
-    const offers = await Promise.all(groups.map((g) => this.newChatOffer(g, plan, sameGroup(given, g) ? first : undefined)));
-    return { groups, offers, accounts: offers.map((o) => this.dialogAccount(o, checks)) };
-  }
-
-  // Claude's ways in from the New chat dialog (claude not installed where an account is, or on this computer with
-  // none): Install… there; Check Again, that machine's check as the dashboard runs it, one at a time, its accounts then
-  // made again and told (told). One as the window got the focus back (auto) first looks for claude there the cheap way
-  // (claudeThere), and asks the dashboard only once it's there; it says nothing when it isn't
-  private claudeDialogWays(checks: ClaudeChecks, offers: () => NewChatOffer[], told: () => Promise<void>): (ask: NewChatSetupAsk) => Promise<void> {
-    return async (ask) => {
-      const on = ask.account >= 0 ? offers()[ask.account]?.host : undefined;
-      if (ask.act === "install") {
-        const why = await this.agentInstall(CLAUDE_CODE.id, "Claude Code", on);
-        return why ? this.fail(why) : undefined;
-      }
-      const key = on ?? "";
-      if (ask.act !== "check" || checks.running.has(key)) return;
-      // (another check may have started while it looked)
-      if (ask.auto && (!(await this.claudeThere(on)) || checks.running.has(key))) return;
-      checks.running.add(key);
-      await told();
-      try {
-        await (on ? this.dash.pollHost(on) : this.dash.refresh());
-      } finally {
-        checks.running.delete(key);
-      }
-      if (ask.auto || this.cliOn(on)) checks.looked.delete(key);
-      else checks.looked.set(key, claudeLooked(on));
-      await told();
-    };
-  }
-
-  // Whether a claude command is on a machine now, looked for as an agent's command is (agents/acp/find.ts: PATH, then
-  // the folders agents are installed in; a host's or a container's in one call there): the cheap look before a check
-  // the window's focus asked for. Its code the agents' (none here: false)
-  private async claudeThere(host?: string): Promise<boolean> {
-    try {
-      const { whichOn } = require("./agents/acp/find") as typeof import("./agents/acp/find");
-      const { machineOf } = require("./agents/acp/machine") as typeof import("./agents/acp/machine");
-      const deps = { env: this.agentEnv ?? helperEnv(process.env), backendJson: (argv: string[], ms: number) => this.backend.helperJson(argv, ms) };
-      return (await whichOn(machineOf(host ?? ""), "claude", deps)) !== null;
-    } catch {
-      return false;
-    }
+  // A plan's account whose machine has no claude: said, with Add Agent… to install it
+  private async noClaudeFor(host: string | undefined): Promise<void> {
+    const said = await this.host.message("info", noLinks(`Claude Code isn't installed ${host ? hostWhere(host) : "on this computer"}.`), {}, "Add Agent…");
+    if (said) await this.addAgent(host);
   }
 
   // An account as the dialog offers it: its folders (each once; a host's ~ is its Home), where its chats can open and
   // what happens there, in the quick pick's words where it has them
-  private dialogAccount(o: NewChatOffer, checks?: ClaudeChecks): NewChatAccount {
+  private dialogAccount(o: NewChatOffer): NewChatAccount {
     const { group, host } = o;
     const homeDir = (host ? folderOf(o.home) : os.homedir()) ?? "";
     const note = (f: Project) => (o.canTrust(f) ? "" : `Opens in a terminal: Claude ${f.trusted === false ? "doesn't trust this folder" : "may not trust this folder"} yet`);
@@ -1815,9 +1728,6 @@ export class Actions {
     const reset = limitReset(group, Date.now());
     const at = reset ? clockText(reset.at) : "";
     return {
-      label: group.title,
-      where: host ? hostWhere(host) : "",
-      machine: host ? hostLabel(host) : "This computer",
       folders,
       home,
       other: o.canBrowse ? "choose" : "type",
@@ -1826,20 +1736,10 @@ export class Actions {
       otherBackground: o.cli && !host,
       places,
       off,
-      blocked: o.blocked,
       needsTask: o.needsTask,
       limit: reset && o.cli ? `in ${duration(reset.at - Date.now())}, at ${at}` : "",
       later: o.cli,
-      ...(o.cli ? {} : { cliHint: claudeCommandHint(host) }),
-      ...(checks && o.blocked ? { setup: claudeSetup(host, checks) } : {}),
     };
-  }
-
-  // Claude's own entry's ways in, with no account anywhere: where claude isn't installed on this computer (as its
-  // last check said: unknown, none)
-  private claudeless(checks: ClaudeChecks): NewChatSetup | undefined {
-    const state = this.dash.state();
-    return !claudeGroups(allGroups(state.status, state.hosts)).length && !cliInstalled(state.status) ? claudeSetup(undefined, checks) : undefined;
   }
 
   // The dialog's answer as the quick pick's item for it (with the folder VS Code's Claude Code chat tab opens in), as
@@ -2083,21 +1983,22 @@ export class Actions {
   }
 
   // The model, effort and permission mode new chats start with: picked, and kept for the next ones
-  private async pickChatOptions(): Promise<void> {
+  async pickChatOptions(): Promise<void> {
+    const rows = (list: readonly Choice[], now: string) => list.map((c) => ({ ...c, description: c.value === now ? "now" : "" }));
     const model = await this.host.pick(
-      MODELS.map(([value, label]) => ({ label, value, description: value === this.settings.newChatModel() ? "now" : "" })),
+      rows(CLAUDE_OPTIONS.models, this.settings.newChatModel()),
       { title: "New chats start with the model…", placeHolder: "the model (claude --model; /model changes it in the chat)" },
     );
     if (!model) return;
     const effort = await this.host.pick(
-      EFFORTS.map(([value, label]) => ({ label, value, ...effortDetail(value), description: value === this.settings.newChatEffort() ? "now" : "" })),
+      rows(CLAUDE_OPTIONS.efforts, this.settings.newChatEffort()),
       { title: `…${model.label}, with the reasoning effort…`, placeHolder: "how hard it thinks (claude --effort; /effort changes it in the chat)" },
     );
     if (!effort) return;
     const mode = await this.host.pick(
-      MODES.map(([value, label, detail]) => ({ label, value, detail, description: value === this.settings.newChatMode() ? "now" : "" })),
+      rows(CLAUDE_OPTIONS.modes, this.settings.newChatMode()),
       {
-        title: `…${model.label} and ${effortWords(effort.value, effort.label).toLowerCase()}, in the permission mode…`,
+        title: `…${model.label} and ${choiceText("effort", CLAUDE_OPTIONS, effort.value).toLowerCase()}, in the permission mode…`,
         placeHolder: "how freely it may act (claude --permission-mode; Shift+Tab changes it in the chat)",
       },
     );
@@ -2149,8 +2050,8 @@ export class Actions {
     const row = machineStatus(this.dash.state(), chat.host)?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
     if (!modeSwitch(row ?? chat)) return this.outcome({ ok: false, message: "in its terminal, Shift+Tab changes it" }, "Permission mode");
     const now = row?.peek?.mode ?? "";
-    const items = MODES.filter(([value]) => (MODE_PICKS as readonly string[]).includes(value))
-      .map(([value, , detail]) => ({ label: modeText(value), value, detail, description: value === now ? "now" : "" }));   // (as its tag says them)
+    const items = CLAUDE_OPTIONS.modes.filter((m) => (MODE_PICKS as readonly string[]).includes(m.value))
+      .map((m) => ({ ...m, label: modeText(m.value), description: m.value === now ? "now" : "" }));   // (as its tag says them)
     const running = (row ?? chat).pid != null;
     const pick = await this.host.pick(items, {
       title: `Permission mode of “${chat.name}”`,

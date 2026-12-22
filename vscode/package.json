@@ -279,6 +279,21 @@
         "category": "Talpy Den"
       },
       {
+        "command": "talpyDen.agents",
+        "title": "Agents…",
+        "category": "Talpy Den"
+      },
+      {
+        "command": "talpyDen.addAgent",
+        "title": "Add Agent…",
+        "category": "Talpy Den"
+      },
+      {
+        "command": "talpyDen.defaultAgent",
+        "title": "Default Agent…",
+        "category": "Talpy Den"
+      },
+      {
         "command": "talpyDen.accounts",
         "title": "Claude Accounts…",
         "category": "Talpy Den",
@@ -642,8 +657,8 @@
         "label": "Games"
       },
       {
-        "id": "talpyDen.accountsMenu",
-        "label": "Accounts"
+        "id": "talpyDen.agentsMenu",
+        "label": "Agents"
       },
       {
         "id": "talpyDen.talpy.playful",
@@ -756,23 +771,23 @@
           "group": "1_view@9"
         },
         {
-          "submenu": "talpyDen.accountsMenu",
+          "submenu": "talpyDen.agentsMenu",
           "when": "view == talpyDen.view",
-          "group": "3_accounts@1"
+          "group": "3_agents@1"
         }
       ],
-      "talpyDen.accountsMenu": [
+      "talpyDen.agentsMenu": [
         {
-          "command": "talpyDen.accounts",
-          "group": "1_accounts@1"
+          "command": "talpyDen.agents",
+          "group": "1_agents@1"
         },
         {
-          "command": "talpyDen.addAccount",
-          "group": "1_accounts@2"
+          "command": "talpyDen.addAgent",
+          "group": "1_agents@2"
         },
         {
-          "command": "talpyDen.switchAccount",
-          "group": "1_accounts@3"
+          "command": "talpyDen.defaultAgent",
+          "group": "1_agents@3"
         }
       ],
       "talpyDen.games": [
@@ -1526,21 +1541,57 @@
             "talpyDen.agents": {
               "scope": "application",
               "type": "object",
-              "properties": {
-                "*": {
-                  "type": "boolean",
-                  "enum": [
-                    false
-                  ],
-                  "markdownDescription": "`false`: New chat offers only the agents set to `true`."
-                }
-              },
               "additionalProperties": {
                 "type": "boolean"
               },
               "default": {},
-              "markdownDescription": "Which coding agents New chat offers besides Claude, by registry id: `true` adds one, `false` removes one (`\"cline\": true`, `\"goose\": false`). The featured agents are offered unless set to `false`, any other agent only when set to `true`, and `\"*\": false` offers only those set to `true` (`\"*\"` takes only `false`). Each is offered on the machines where it can start. In the app, its Settings → Agents changes it.",
+              "markdownDescription": "Which coding agents New chat offers besides Claude, by registry id (`\"goose\": true`). Each is offered on the machines where it's installed and signed in. **New Chat…** → **Add Agent…** adds one.",
               "order": 1
+            },
+            "talpyDen.newChatAgent": {
+              "scope": "application",
+              "type": "string",
+              "default": "",
+              "markdownDescription": "The agent New chat starts with, by its registry id. Empty: Claude, on its default account.",
+              "order": 2
+            },
+            "talpyDen.agentStartsWith": {
+              "scope": "application",
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "The model, as the agent names it."
+                  },
+                  "effort": {
+                    "type": "string",
+                    "description": "The reasoning effort, as the agent names it."
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "The permission mode, as the agent names it."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "default": {},
+              "markdownDescription": "The model, reasoning effort and permission mode a new chat with each agent starts with, by registry id (`\"goose\": { \"model\": \"…\" }`), as the agent names them. One left out is the agent's own default. For Claude, see `#talpyDen.newChatModel#`, `#talpyDen.newChatEffort#` and `#talpyDen.newChatMode#`.",
+              "order": 3
+            },
+            "talpyDen.starredModels": {
+              "scope": "application",
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default": {},
+              "markdownDescription": "The models you starred, by agent (`\"goose\": [\"…\"]`). They're listed first where you pick a model.",
+              "order": 4
             },
             "talpyDen.agentCommands": {
               "scope": "application",
@@ -1555,7 +1606,7 @@
               },
               "default": {},
               "markdownDescription": "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (`\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]`), run as it is, without a shell, on this computer. It's used in place of the agent's own command.",
-              "order": 2
+              "order": 5
             },
             "talpyDen.modelServers": {
               "scope": "application",
@@ -1581,7 +1632,7 @@
               },
               "default": [],
               "markdownDescription": "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (`https://…/v1`, or `http://` for one on this computer). Their keys are kept in your desktop keyring, never in this setting.",
-              "order": 3
+              "order": 6
             },
             "talpyDen.localModels": {
               "scope": "application",
@@ -1608,7 +1659,7 @@
                 "llamacpp": "http://127.0.0.1:8080"
               },
               "markdownDescription": "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents, and New chat asks Ollama there for its models when it finds goose on this computer.",
-              "order": 4
+              "order": 7
             }
         }
       },

@@ -499,43 +499,45 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await phone.scrollIntoViewIfNeeded();
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(phoneLists().length, 1, "once a show");
-  // the Agents section, before Accounts: the registry's agents, the featured first, asked for as it comes into view
-  // (none installed in this home), and the registry it lists them from
-  const agentsSection = page.locator('.settings-group[data-section="Agents"]');
-  await agentsSection.scrollIntoViewIfNeeded();
-  await agentsSection.locator(".agents-agent").first().waitFor({ timeout: 20000 });
-  assert.deepEqual([await agentsSection.locator(".agents-on .setting-item-label").innerText(),
-    await agentsSection.locator(".agents-agent .setting-item-label").first().innerText()], ["Agents on this computer", "Gemini CLI"]);
-  assert.match(await agentsSection.locator(".agents-registry").innerText(), /^From the ACP registry, version \S+ \(\d{4}-\d\d-\d\d\)\.$/);
-  // the Accounts section, last: its list asked for as it comes into view (accounts.py --list --check, through the
-  // window's session), and drawn from the core's answer: this home has no account, so the Add form alone, Add and Log
-  // In… on once a name with no problem is typed (the world's claude stand-in found)
-  const accounts = page.locator('.settings-group[data-section="Accounts"]');
-  assert.equal((await page.locator(".settings-toc-entry").allInnerTexts()).at(-1), "Accounts");
-  await accounts.scrollIntoViewIfNeeded();
-  const addName = accounts.locator('.setting-item[data-key="accounts.add.name"] input');
-  await addName.waitFor({ timeout: 20000 });
-  assert.equal(await accounts.locator(".accounts-on .setting-item-label").innerText(), "Accounts on this computer");
-  assert.equal(await accounts.locator(".accounts-account").count(), 0);
-  const add = accounts.getByRole("button", { name: "Add and Sign In…", exact: true });
-  assert.equal(await add.isDisabled(), true, "no name yet");
-  await addName.fill("main");
-  assert.equal(await accounts.locator(".setting-item-validation-message").innerText(),
-    "main is taken: main is what ~/.claude is called, default marks the default account");
-  await addName.fill("work");
-  assert.equal(await add.isDisabled(), false);
-  // a search that leaves the section out hides it, kept as it is: cleared, it's the same section, the name typed still
-  // in its form, and it isn't listed again (drawn anew, it would ask accounts.py as it came into view, and forget what
-  // was picked in On and typed)
+  // the Agents section, before Chats: asked for as it comes into view (accounts.py --list --check among it, through the
+  // window's session), and drawn from the core's answers: Claude's card, with no account in this home, and no other
+  // agent (none added)
+  const agents = page.locator('.settings-group[data-section="Agents"]');
+  assert.deepEqual((await page.locator(".settings-toc-entry").allInnerTexts()).slice(1, 4), ["General", "Agents", "Chats"]);
+  await agents.scrollIntoViewIfNeeded();
+  const addAccount = agents.locator(".agent-card").getByRole("button", { name: "Add Account…", exact: true });
+  await addAccount.waitFor({ timeout: 20000 });
+  assert.deepEqual([await agents.locator(".agent-card-name").allInnerTexts(), await agents.locator(".agent-account-name").count()], [["Claude"], 0]);
+  // Add Agent…: the registry's agents, the featured first, then a model server and one more Claude account, all in one
+  // list; a Claude account: Add and Sign In… on once a name with no problem is typed (the world's claude stand-in found)
+  await agents.locator(".agents-add").click();
+  const add = page.locator(".agents-dialog .add-agent");
+  await add.locator('[data-agent="gemini"]').waitFor({ timeout: 20000 });
+  assert.equal(await add.locator(".nc-menu-row .nc-menu-label").first().innerText(), "Gemini CLI");
+  await add.locator('[data-agent="+claude"]').click();
+  const signIn = add.getByRole("button", { name: "Add and Sign In…", exact: true });
+  assert.equal(await signIn.isDisabled(), true, "no name yet");
+  await add.getByRole("textbox", { name: "Name" }).fill("main");
+  assert.equal(await add.locator(".add-agent-note.error").innerText(), "main is taken: main is what ~/.claude is called, default marks the default account");
+  await add.getByRole("textbox", { name: "Name" }).fill("work");
+  assert.equal(await signIn.isDisabled(), false);
+  await page.keyboard.press("Escape");
+  await add.waitFor({ state: "detached", timeout: 5000 });
+  assert.equal(await agents.locator(".agents-add").evaluate((e) => e === document.activeElement), true, "the keyboard back on Add Agent…");
+  // a search that leaves the section out hides it, kept as it is: cleared, it's the same section, what was typed in it
+  // still there, and it isn't asked again (drawn anew, it would ask as it came into view)
   type Kept = HTMLElement & { kept?: boolean };
-  await accounts.evaluate((e) => void ((e as Kept).kept = true));
+  await agents.evaluate((e) => void ((e as Kept).kept = true));
+  const ollama = agents.locator(".agents-local-field input").first();
+  await ollama.waitFor({ timeout: 20000 });
+  await ollama.fill("http://127.0.0.1:99");
   await search.fill("pane");
-  assert.ok(await until(async () => await accounts.isHidden(), 5000), "left out");
-  assert.equal(await page.locator('.settings-toc-entry[data-section="Accounts"]').count(), 0);
+  assert.ok(await until(async () => await agents.isHidden(), 5000), "left out");
+  assert.equal(await page.locator('.settings-toc-entry[data-section="Agents"]').count(), 0);
   await search.fill("");
-  await accounts.scrollIntoViewIfNeeded();
-  assert.deepEqual([await accounts.evaluate((e) => (e as Kept).kept === true), await addName.inputValue()], [true, "work"], "the same section, its form kept");
-  await addName.fill("");
+  await agents.scrollIntoViewIfNeeded();
+  assert.deepEqual([await agents.evaluate((e) => (e as Kept).kept === true), await ollama.inputValue()], [true, "http://127.0.0.1:99"], "the same section, its form kept");
+  await ollama.fill("http://127.0.0.1:9");
   // Back: the dashboard, as it was
   await back().click();
   assert.deepEqual(await pageShows(), { settings: false, dashboard: true });
@@ -553,7 +555,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   // and the row highlighted, in view
   await page.evaluate(() => window.postMessage({ type: "appShow", what: "settings", key: "talpyDen.oldChats" }, "*"));
   assert.ok(await until(async () => (await search.inputValue()) === "talpyDen.oldChats", 5000));
-  // (the rows shown: the Accounts section is kept, hidden, while a search leaves it out)
+  // (the rows shown: the Agents section is kept, hidden, while a search leaves it out)
   assert.deepEqual(await page.locator(".setting-item:visible").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.key)), ["oldChats", "oldChatsDays"]);
   assert.equal(await page.locator(".settings-count").innerText(), "2 Settings Found");
   const linked = page.locator('.setting-item[data-key="oldChats"]');
@@ -602,7 +604,7 @@ test("the settings page lists its sections: a click shows one, the keys go throu
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     const entries = page.locator(".settings-toc-entry");
     assert.deepEqual(await entries.allInnerTexts(),
-      ["Appearance", "General", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App", "Agents", "Accounts"]);
+      ["Appearance", "General", "Agents", "Chats", "Notifications", "Usage & limits", "Talpy", "Recap", "Hosts", "Advanced", "App"]);
     assert.equal(await marked(), "Appearance");
     // narrow: a strip under the search box, as wide as the page
     assert.ok(await page.evaluate(() => {
@@ -638,11 +640,11 @@ test("the settings page lists its sections: a click shows one, the keys go throu
       const list = document.querySelector<HTMLElement>(".settings-list")!;
       return toc.offsetWidth === 200 && list.getBoundingClientRect().left >= toc.getBoundingClientRect().right;
     }), 5000), "a column at the left");
-    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
+    await page.locator('.settings-toc-entry[data-section="App"]').click();
     // (the last section can't scroll to the top: the click's stays marked while the page is where the click put it)
-    assert.equal(await marked(), "Accounts");
+    assert.equal(await marked(), "App");
     await page.waitForTimeout(300);
-    assert.equal(await marked(), "Accounts");
+    assert.equal(await marked(), "App");
     // a search: only the sections it found something in, with their counts
     await page.locator(".settings-search-input").fill("sound");
     assert.ok(await until(async () => JSON.stringify(await entries.allInnerTexts()) === JSON.stringify(["Notifications (5)"]), 5000),
@@ -656,75 +658,66 @@ test("the settings page lists its sections: a click shows one, the keys go throu
   }
 });
 
-// The last section clicked stays shown and marked while a section above it changes height, as the Agents section does
-// when its answers come (its rows, the first time the page is shown; its Checking… line, there while the core
-// searches): its heading stays where the click put it, though the page's scroll may move (Chromium keeps what's in
-// view in place as a line comes above it). Scrolled, the mark follows the page again
-test("the settings page's last section clicked stays shown and marked while a section above it changes height", skip, async () => {
+// A section clicked stays shown and marked while the one above it changes height, as the Agents section does when its
+// answers come (its cards): its heading stays where the click put it, though the page's scroll may move (Chromium keeps
+// what's in view in place as something comes above it). Scrolled, the mark follows the page again
+test("the settings page's section clicked stays shown and marked while the one above it changes height", skip, async () => {
   const size = (width: number, height: number) =>
     app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
   const marked = () => page.locator(".settings-toc-entry.selected").innerText();
   type Seen = { sectionsTold?: Record<string, Record<string, unknown>> };
   const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).sectionsTold?.[t], type);
   const scrollTop = () => page.evaluate(() => (document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!).scrollTop);
-  const heading = () => page.evaluate(() => document.querySelector('.settings-group[data-section="Accounts"]')!.getBoundingClientRect().top);
+  const heading = () => page.evaluate(() => document.querySelector('.settings-group[data-section="Chats"]')!.getBoundingClientRect().top);
   const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   // (the sections' answers, as the page's window gets them: the last of each)
   await page.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
     const w = window as unknown as Seen;
     if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.sectionsTold = { ...w.sectionsTold, [e.data.type]: e.data };
   }));
-  // (tall enough that the local servers' addresses, above the OpenCode line at the Agents section's end, show with
-  // Accounts at the page's end)
   try {
     await size(1000, 900);
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
-    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
-    assert.equal(await marked(), "Accounts");
-    const put = await heading();
-    // the sections asked as they came into view (the Agents section, its model servers if the click brought them into
-    // view, the accounts): each answer drawn, the heading where the click put it
-    const servers = await page.evaluate(() => {
-      const r = document.querySelector('.setting-item[data-key="agents.servers"]')!.getBoundingClientRect();
-      return r.bottom > 0 && r.top < innerHeight;
-    });
-    assert.ok(await until(async () => (await told("agentsPage"))?.checking === false && (!servers || (await told("agentServers"))?.checking === false)
-      && Array.isArray((await told("accountsPage"))?.accounts), 20000), "the sections' answers");
+    // (the Agents section answered, its cards drawn)
+    await page.locator('.settings-toc-entry[data-section="Agents"]').click();
+    assert.ok(await until(async () => (await told("agentsPage"))?.checking === false && (await told("agentServers"))?.checking === false
+      && Array.isArray((await told("accountsPage"))?.accounts), 20000), "the section's answers");
+    await page.locator('.settings-toc-entry[data-section="Chats"]').click();
+    assert.equal(await marked(), "Chats");
     await frames();
-    assert.ok(Math.abs((await heading()) - put) <= 1, `where the click put it: ${put}, now ${await heading()}`);
-    assert.equal(await marked(), "Accounts", "as the answers came");
-    // the Agents section's Checking… line again, above what's in view: the page's scroll moves with it, the mark stays
-    const agents = (await told("agentsPage"))!;
+    const put = await heading();
+    // an agent's card more above what's in view: the page's scroll moves with it, the mark stays
+    const agents = (await told("agentsPage"))! as { agents: { id: string; added: boolean }[] };
     const before = await scrollTop();
-    await page.evaluate((m) => window.postMessage({ ...m, checking: true }, "*"), agents);
+    await page.evaluate((m) => window.postMessage(m, "*"), { ...agents, agents: agents.agents.map((r) => (r.id === "gemini" ? { ...r, added: true } : r)) });
     assert.ok(await until(async () => (await scrollTop()) > before, 5000), "the page kept what's in view where it was");
     await frames();
     assert.ok(Math.abs((await heading()) - put) <= 1);
-    assert.equal(await marked(), "Accounts", "a line added above");
+    assert.equal(await marked(), "Chats", "a card added above");
     await page.evaluate((m) => window.postMessage(m, "*"), agents);
     assert.ok(await until(async () => (await scrollTop()) === before, 5000));
     await frames();
-    assert.equal(await marked(), "Accounts", "and gone again");
+    assert.equal(await marked(), "Chats", "and gone again");
     // made narrow (the sections' list the strip under the header, which moves the line under it) and wide again: its
     // heading put back under that line where the click put it, still marked
     const under = () => page.evaluate(() => {
       const toc = document.querySelector<HTMLElement>(".settings-toc")!;
       const strip = toc.offsetWidth >= toc.parentElement!.clientWidth - 1;
       const line = Math.max(document.querySelector(".settings-header")!.getBoundingClientRect().bottom, strip ? toc.getBoundingClientRect().bottom : 0);
-      return document.querySelector('.settings-group[data-section="Accounts"]')!.getBoundingClientRect().top - line;
+      return document.querySelector('.settings-group[data-section="Chats"]')!.getBoundingClientRect().top - line;
     });
     const at = await under();
     await size(600, 780);
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth > 200), 5000), "narrow");
     await frames();
-    assert.equal(await marked(), "Accounts", "made narrow");
+    assert.equal(await marked(), "Chats", "made narrow");
     assert.ok(Math.abs((await under()) - at) <= 1, `under the strip where the click put it: ${at}, now ${await under()}`);
     await size(1000, 780);
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide again");
     await frames();
-    assert.equal(await marked(), "Accounts", "wide again");
+    assert.equal(await marked(), "Chats", "wide again");
     assert.ok(Math.abs((await under()) - at) <= 1, `where the click put it: ${at}, now ${await under()}`);
     // scrolled up: the section at the top marked
     await pageScrollTo((await scrollTop()) - 300);
@@ -736,65 +729,50 @@ test("the settings page's last section clicked stays shown and marked while a se
   }
 });
 
-// The last section clicked stays marked as it gets shorter itself (an account removed, or its list failing on a later
-// ask, as here, after a click in it): the page, at its end, scrolls up with it, as it can't scroll as far any more; so
-// too when the page is laid out before the frame (something on it reading where a row is), which moves its scroll
-// before the heading can be put back. Scrolled, the mark follows the page again
+// The last section clicked stays marked as it gets shorter itself (two of its rows gone, as here, after a click in it):
+// the page, at its end, scrolls up with it, as it can't scroll as far any more; so too when the page is laid out before
+// the frame (something on it reading where a row is), which moves its scroll before the heading can be put back.
+// Scrolled, the mark follows the page again
 test("the settings page's last section clicked stays marked as it gets shorter, the page at its end", skip, async () => {
   const size = (width: number, height: number) =>
     app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
   const marked = () => page.locator(".settings-toc-entry.selected").innerText();
-  type Seen = { sectionsTold?: Record<string, Record<string, unknown>>; layingOut?: MutationObserver };
-  const told = (type: string) => page.evaluate((t) => (window as unknown as Seen).sectionsTold?.[t], type);
+  type Seen = { layingOut?: MutationObserver };
   const scroll = () => page.evaluate(() => {
     const el = document.documentElement.classList.contains("app-titled") ? document.body : document.scrollingElement!;
     return { top: el.scrollTop, end: el.scrollTop >= el.scrollHeight - el.clientHeight - 1 };
   });
   const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  // (the sections' answers, as the page's window gets them: the last of each)
-  await page.evaluate(() => window.addEventListener("message", (e: MessageEvent) => {
-    const w = window as unknown as Seen;
-    if (["agentsPage", "agentServers", "accountsPage"].includes(e.data?.type)) w.sectionsTold = { ...w.sectionsTold, [e.data.type]: e.data };
-  }));
-  // (tall enough that the local servers' addresses, above the OpenCode line at the Agents section's end, show with
-  // Accounts at the page's end)
   try {
     await size(1000, 900);
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
-    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
-    const servers = await page.evaluate(() => {
-      const r = document.querySelector('.setting-item[data-key="agents.servers"]')!.getBoundingClientRect();
-      return r.bottom > 0 && r.top < innerHeight;
-    });
-    assert.ok(await until(async () => (await told("agentsPage"))?.checking === false && (!servers || (await told("agentServers"))?.checking === false)
-      && Array.isArray((await told("accountsPage"))?.accounts), 20000), "the sections' answers");
-    // (clicked again, the sections above it filled in: as far as the page scrolls)
-    await page.locator('.settings-toc-entry[data-section="Accounts"]').click();
+    await page.locator('.settings-toc-entry[data-section="App"]').click();
     await frames();
-    assert.equal(await marked(), "Accounts");
+    assert.equal(await marked(), "App");
     const before = await scroll();
     assert.ok(before.end, "the page at its end");
     // (the page laid out as soon as the section changes, before the frame)
     await page.evaluate(() => {
       const w = window as unknown as Seen;
       w.layingOut = new MutationObserver(() => void document.body.getBoundingClientRect());
-      w.layingOut.observe(document.querySelector('.settings-group[data-section="Accounts"]')!, { childList: true, subtree: true });
+      w.layingOut.observe(document.querySelector('.settings-group[data-section="App"]')!, { attributes: true, subtree: true });
     });
-    // (a click in the section itself, as on an account's Remove…: still held, nothing above it changed)
-    await page.locator('.setting-item[data-key="accounts.add.name"] input').click();
-    // its list failing: its rows and the form to add one gone, the page's scroll up with them
-    const accounts = (await told("accountsPage"))!;
-    await page.evaluate((m) => window.postMessage({ ...m, accounts: null, problem: "Couldn't list the accounts." }, "*"), accounts);
+    // (a click in the section itself: still held, nothing above it changed)
+    await page.locator('.settings-group[data-section="App"] .setting-item-label').first().click();
+    const rows = (display: string) => page.evaluate((d) => {
+      const all = [...document.querySelectorAll<HTMLElement>('.settings-group[data-section="App"] .setting-item')];
+      for (const r of all.slice(-2)) r.style.display = d;
+    }, display);
+    await rows("none");
     assert.ok(await until(async () => (await scroll()).top < before.top, 5000), "the page scrolled up with it");
     await frames();
-    assert.equal(await marked(), "Accounts", "shorter");
-    // listed again: as long as before, still marked
-    await page.evaluate((m) => window.postMessage(m, "*"), accounts);
-    assert.ok(await until(() => page.locator('.setting-item[data-key="accounts.add.name"]').isVisible(), 5000));
+    assert.equal(await marked(), "App", "shorter");
+    // as long as before again: still marked
+    await rows("");
     await frames();
-    assert.equal(await marked(), "Accounts", "listed again");
+    assert.equal(await marked(), "App", "as it was");
     // scrolled up: the section at the top marked
     await pageScrollTo(0);
     assert.ok(await until(async () => (await marked()) === "Appearance", 5000), "scrolled");
@@ -807,49 +785,44 @@ test("the settings page's last section clicked stays marked as it gets shorter, 
 });
 
 // What you change in the settings above the section clicked stays where it is: the section's heading is no longer
-// kept where the click put it, as when the page is scrolled. Typed into a Local servers address (the Agents section's
-// end, in view above Accounts clicked), the Save under it comes without the page scrolling the field away
+// kept where the click put it, as when the page is scrolled. A number out of its range typed in Advanced (in view above
+// App clicked): what's wrong with it, said under it, comes without the page scrolling the field away
 test("the settings page: an edit above the section clicked stays where it is", skip, async () => {
   const size = (width: number, height: number) =>
     app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows().find((win) => win.getTitle() === "Talpy Den")!.setContentSize(w, h), [width, height]);
   const marked = () => page.locator(".settings-toc-entry.selected").innerText();
   const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   const top = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().top);
-  // (tall enough that the local servers' addresses, above the OpenCode line at the Agents section's end, show with
-  // Accounts at the page's end)
   try {
-    await size(1000, 900);
+    await size(1000, 1300); // (tall enough that Advanced shows over App at the page's end)
     await gear();
     await page.locator(".settings-page .setting-item").first().waitFor({ timeout: 10000 });
     assert.ok(await until(() => page.evaluate(() => document.querySelector<HTMLElement>(".settings-toc")!.offsetWidth === 200), 5000), "wide");
-    const accounts = page.locator('.settings-toc-entry[data-section="Accounts"]');
-    await accounts.click();
-    const ollama = page.locator('.setting-item[data-key="agents.localModels"] .agents-local-field input').first();
-    await ollama.waitFor({ timeout: 20000 });
-    // (clicked again, the sections above it filled in)
-    await accounts.click();
+    const last = page.locator('.settings-toc-entry[data-section="App"]');
+    await last.click();
     await frames();
-    assert.equal(await marked(), "Accounts");
+    assert.equal(await marked(), "App");
+    const row = page.locator('.setting-item[data-key="idlePollInterval"]');
+    const field = row.locator("input");
+    const was = await field.inputValue();
     const header = await page.locator(".settings-header").evaluate((e) => e.getBoundingClientRect().bottom);
-    const at = await top(ollama);
-    assert.ok(at > header && at < 900 - 30, `the address in view: ${at}`);
-    await ollama.click();
-    await page.keyboard.press("End");
-    await page.keyboard.type("0");
-    await page.locator('.setting-item[data-key="agents.localModels"] button', { hasText: "Save" }).waitFor({ timeout: 5000 });
+    const at = await top(field);
+    assert.ok(at > header && at < 1300 - 30, `the field in view: ${at}`);
+    await field.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("1");
+    await row.locator(".setting-item-validation-message").waitFor({ timeout: 5000 });
     await frames();
-    assert.ok(Math.abs((await top(ollama)) - at) <= 1, `where it was: ${at}, now ${await top(ollama)}`);
+    assert.ok(Math.abs((await top(field)) - at) <= 1, `where it was: ${at}, now ${await top(field)}`);
     // the section clicked again: shown and marked, as before
-    await accounts.click();
+    await last.click();
     await frames();
-    assert.equal(await marked(), "Accounts");
-    // (the address as it was again: nothing to save, so no Save, and no edit left over for the tests after it)
-    await ollama.click();
-    await page.keyboard.press("End");
-    await page.keyboard.press("Backspace");
-    assert.ok(await until(async () => (await page.locator('.setting-item[data-key="agents.localModels"] button', { hasText: "Save" }).count()) === 0, 5000), "no Save");
+    assert.equal(await marked(), "App");
+    // (the number as it was again: nothing wrong with it, nothing written)
+    await field.fill(was);
+    assert.ok(await until(async () => (await row.locator(".setting-item-validation-message").count()) === 0, 5000), "nothing wrong");
   } finally {
-    // (closed whatever came, so the tests after it find the dashboard; the address isn't saved)
+    // (closed whatever came, so the tests after it find the dashboard)
     if ((await pageShows()).settings) await back().click();
     await size(440, 780);
   }
@@ -866,8 +839,7 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   assert.ok(said.endsWith(" Talpy Den uses the defaults and changes nothing until it's fixed."), said);
   const box = page.locator('.setting-item[data-key="suggestReplies"] input[type="checkbox"]');
   assert.equal(await box.isDisabled(), true, "every control disabled");
-  // (the Accounts section's aren't the file's: accounts.py's, so they stay)
-  assert.deepEqual(await page.locator('.settings-page .settings-group:not([data-section="Accounts"]) :is(input, select, textarea):not(.settings-search-input):not([disabled])').count(), 0);
+  assert.deepEqual(await page.locator('.settings-page .settings-group :is(input, select, textarea):not(.settings-search-input):not([disabled])').count(), 0);
   await box.click({ force: true });
   await new Promise((done) => setTimeout(done, 1000));
   assert.equal(fs.readFileSync(settingsJson(), "utf8"), "{", "the file left as it is");
@@ -911,7 +883,7 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   assert.deepEqual(items, [
     "Games", "Talpy: Playful",
     "Open Usage Page on claude.ai",
-    "Accounts",
+    "Agents",
     "Command Palette...", "About Talpy Den",
   ], items.join(" | "));
   assert.equal(await page.locator(".toolbar-menu [role=separator]").count(), 3, "a line between groups");

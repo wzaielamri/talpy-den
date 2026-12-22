@@ -7752,7 +7752,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
 }
 
-.dialog-layer .icon.turned {
+.dialog-layer .icon.turned,
+.agent-card .nc-chip .icon.turned {
   transform: rotate(90deg);
 }
 
@@ -8429,11 +8430,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   filter: invert(1);
 }
 
-/* (beside the words of the title line, as faint as they are) */
-.nc-account .nc-agent-icon {
-  opacity: 0.8;
-}
-
 .nc-plain {
   margin-left: 4px;
 }
@@ -8585,6 +8581,14 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   opacity: 0.6;
   cursor: default;
   border-color: var(--vscode-dropdown-border, var(--vscode-widget-border, transparent));
+}
+
+/* (nothing ready on the machine picked: so, and Add Agent…) */
+.nc-nobody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
 /* (an agent that isn't installed there: its ways in, side by side) */
@@ -8775,14 +8779,72 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   min-width: max(100%, 180px);
   max-width: min(420px, calc(100vw - 32px));
   max-height: min(300px, 50vh);
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   padding: 4px;
-  overflow-y: auto;
+  overflow: hidden;
   border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
   border-radius: var(--vscode-cornerRadius-medium, 6px);
   background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526));
   color: var(--vscode-menu-foreground, inherit);
   box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+}
+
+.nc-menu-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* the search box over a long model list, and its words when nothing matches */
+.nc-menu-search {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 220px;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+}
+
+.nc-menu-search::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+.nc-menu-search:focus {
+  outline: none;
+  border-color: var(--vscode-focusBorder);
+}
+
+.nc-menu-none {
+  padding: 4px 10px 4px 26px;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* a model's star: faint till it's on, or under the mouse */
+.nc-menu-star {
+  display: flex;
+  flex: none;
+  width: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.nc-menu-star:hover {
+  opacity: 1;
+}
+
+.nc-menu-star.on {
+  color: var(--vscode-charts-yellow, #e0a800);
+  opacity: 1;
 }
 
 .nc-menu.up {
@@ -8816,8 +8878,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   cursor: default;
 }
 
-.nc-menu-row.disabled .nc-menu-label,
-.nc-menu-row.disabled .nc-agent-icon {
+.nc-menu-row.disabled .nc-menu-label {
   opacity: 0.55;
 }
 
@@ -9232,135 +9293,310 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   margin-left: 27px;
 }
 
-/* The Accounts section (AccountsPage.tsx), in the rows' own look: an account's title line is its name, its
-   Default tag and which Claude runs on it (in the description's colour), its folder at the line's end (each row's
-   folder in one column, at the right), wrapping under a narrow page; its claude-NAME command's checkbox under its
-   buttons; a hidden account's name as the dashboard dims one */
-.setting-item-title.accounts-account-title {
+/* The Agents section (AgentsPage.tsx): its title with Add Agent… at the line's end, the machine and the agent New chat
+   starts with side by side, then a card per agent (Claude's with a line per account), each its name and version, how it
+   is there, the chips its new chats start with, its buttons */
+.agents-title {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
-  row-gap: 2px;
-  overflow: visible;
-}
-
-.setting-item-title.accounts-account-title .setting-item-label {
-  margin-right: 0;
-}
-
-.accounts-account-title .tag {
-  align-self: center;
-}
-
-.accounts-account-runs,
-.accounts-account-folder {
-  color: var(--vscode-descriptionForeground, var(--td-muted));
-  user-select: text;
-}
-
-.accounts-account-folder {
-  margin-left: auto;
-}
-
-.accounts-account-command {
-  margin-top: 10px;
-}
-
-.hidden-account .accounts-account-title .setting-item-label {
-  opacity: 0.7;
-}
-
-/* The Agents section (AgentsPage.tsx), in the Accounts section's look: an agent's title line is its icon, its name,
-   its In New chat tag and its version and licence (in the description's colour, at the line's end); where it is (a path or
-   a command) in the editor's font, wrapping anywhere; More agents a quiet fold, as a heading's twistie; its dialogs'
-   command in a code box that wraps its lines; the model servers' fields side by side, one a line on a narrow page */
-.agents-on-value {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.setting-item-title.agents-agent-title {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  column-gap: 6px;
-  row-gap: 2px;
-  overflow: visible;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 14px;
 }
 
-.setting-item-title.agents-agent-title .setting-item-label {
-  margin-right: 0;
-}
-
-.agents-icon {
+.agents-add {
   flex: none;
-  width: 16px;
-  height: 16px;
+  box-sizing: border-box;
+  min-height: 26px;
+  padding: 3px 12px;
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  font: inherit;
+  font-size: 13px;
+  font-weight: normal;
 }
 
-.agents-about {
+.agents-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 4px 14px 12px 38px;
+}
+
+.agents-pick {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+
+.agents-pick .setting-select {
+  width: 100%;
+}
+
+.agent-card {
+  margin: 0 14px 10px 38px;
+  padding: 10px 12px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--vscode-cornerRadius-medium, 6px);
+}
+
+.agent-card:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #0078d4);
+}
+
+.agent-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-card-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.agent-card-about,
+.agent-account-about {
   margin-left: auto;
   color: var(--vscode-descriptionForeground, var(--td-muted));
-  font-weight: normal;
   overflow-wrap: anywhere;
   user-select: text;
 }
 
-.agents-where.code {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: var(--vscode-editor-font-size, 12px);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  user-select: text;
-}
-
-/* (OpenCode's path wraps where the line ends, not at a hyphen in a folder's name; a command's line still wraps at its
-   spaces) */
-.agents-where.agents-path {
-  word-break: break-all;
-}
-
-.agents-where {
+.agent-card-line {
   margin-top: 4px;
   color: var(--vscode-descriptionForeground, var(--td-muted));
   overflow-wrap: anywhere;
   user-select: text;
 }
 
-.agents-more-toggle {
+.agent-card-line.outside {
+  margin: 0 14px 10px 38px;
+}
+
+.agent-card-line.error,
+.add-agent .error {
+  color: color(from var(--vscode-errorForeground, #f14c4c) var(--td-ink));
+}
+
+.agent-card .nc-chips,
+.agent-card .nc-hint {
+  display: flex;
+  margin-top: 8px;
+}
+
+/* (an account's line: its name, Default, its plan and folder, Sign In… or Sign Out…, its menu; its login under it) */
+.agent-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 24px;
+  margin-top: 6px;
+}
+
+.agent-account-name {
+  overflow-wrap: anywhere;
+}
+
+.agent-account .link {
+  white-space: nowrap;
+}
+
+.agent-account-detail {
+  flex-basis: 100%;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hidden-account .agent-account-name {
+  opacity: 0.7;
+}
+
+.agents-page .link:disabled,
+.add-agent .link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Add Agent…'s window (AddAgent.tsx) and Command…: under the app's own pick lists and questions, which it may bring up */
+.dialog-layer.agents-dialog {
+  z-index: 1990;
+  pointer-events: auto;
+}
+
+.dialog-box.add-agent {
+  display: flex;
+  flex-direction: column;
+  width: min(500px, calc(100vw - 32px));
+  min-width: 0;
+  max-height: calc(100vh - 48px);
+  padding: 12px;
+  gap: 10px;
+}
+
+.add-agent .dialog-message {
+  flex: none;
+  margin: 0;
+}
+
+.add-agent .dialog-buttons-row {
+  padding: 4px 0 0;
+}
+
+.add-agent .dialog-buttons {
+  flex-wrap: wrap;
+  margin: 0 -4px -4px;
+}
+
+.add-agent-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.add-agent-head .dialog-tool {
+  margin-left: auto;
+}
+
+.add-agent-on {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 0;
-  border: none;
-  background: transparent;
-  color: var(--vscode-foreground, inherit);
-  font: inherit;
+  gap: 6px;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.add-agent-on .setting-select {
+  width: auto;
+  min-width: 0;
+  max-width: 180px;
+}
+
+.add-agent-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.add-agent-search {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.add-agent-list {
+  flex: 0 1 340px;
+  min-height: 120px;
+  overflow-y: auto;
+}
+
+/* (one line each: its name, then what it is, cut) */
+.add-agent-list .nc-menu-lines {
+  flex: 1;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.add-agent-list .nc-menu-label {
+  flex: none;
+}
+
+.add-agent-list .nc-menu-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-agent-list .nc-menu-heading {
+  padding-left: 8px;
+}
+
+.add-agent-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* (its class, not li + li: a sibling rule over a plain element has Chromium restyle every list in a chat at each step) */
+.add-agent-steps .next::before {
+  content: "›";
+  margin-right: 6px;
+  font-weight: normal;
+}
+
+.add-agent-steps .now {
+  color: var(--vscode-foreground);
   font-weight: 600;
-  cursor: pointer;
 }
 
-.agents-more-toggle:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder, #0078d4);
-  outline-offset: 2px;
+.add-agent-warning {
+  display: flex;
+  gap: 8px;
 }
 
-.agents-more-toggle .icon.turned {
-  transform: rotate(90deg);
+.add-agent-command {
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-widget-border, transparent);
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
-.agents-registry {
-  padding: 4px 14px 12px 38px;
+.add-agent-note,
+.add-agent-said {
+  color: var(--vscode-descriptionForeground);
 }
 
-.agents-dialog {
-  pointer-events: auto;
+.add-agent-said:empty {
+  display: none;
+}
+
+.add-agent-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.add-agent-field .setting-text-input,
+.add-agent-field .setting-select {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+.agents-where.code {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground, var(--td-muted));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size, 12px);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* (OpenCode's path wraps where the line ends, not at a hyphen in a folder's name) */
+.agents-where.agents-path {
+  word-break: break-all;
 }
 
 .agents-command-input {
   width: 100%;
-  margin-top: 10px;
+  box-sizing: border-box;
   font-family: var(--vscode-editor-font-family, monospace);
 }
 
@@ -9380,10 +9616,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   flex-direction: column;
   gap: 2px;
   color: var(--vscode-descriptionForeground, var(--td-muted));
-}
-
-.agents-models {
-  overflow-wrap: anywhere;
 }
 
 .settings-broken {

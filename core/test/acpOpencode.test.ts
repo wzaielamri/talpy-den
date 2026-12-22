@@ -486,7 +486,6 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   const vs = searchOf(["acp:opencode"], ["box"], { box: [] }, { servers: [SERVER], client: "vscode" });
   await until(() => !vs.busy);
   assert.equal(vs.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it in the Talpy Den app's Settings → Agents.");
-  assert.equal(search.stateOf(serverAgentId(SERVER.id)), "ready");
   // (no servers: none offered, OpenCode's command looked for only as the agent OpenCode is)
   const none = searchOf(["acp:gemini"], [""], { "": [] });
   await until(() => !none.busy);

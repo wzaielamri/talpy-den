@@ -16,7 +16,8 @@ import { Emitter } from "../src/events";
 import type { PickButton, PickItem } from "../src/host";
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../src/shared/dialogs";
 import { isDialogPageMessage } from "../src/shared/dialogs";
-import { answerOf, claudeAgent, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
+import { answerOf, starOf, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
+import { CLAUDE_OPTIONS, NOTHING_SET } from "../src/shared/agentOptions";
 import { demoState } from "../src/shared/demo";
 import { chatRefOf } from "../src/shared/model";
 import { FakeHost } from "./fakeHost";
@@ -463,9 +464,9 @@ test("two dialogs at once: each answer goes to its own caller", async () => {
 // back once; a page that goes, as dismissed
 test("newChat: Choose a Folder… is told back while it's open; its answer comes back once", async () => {
   const { page, dialogs, asked } = setup();
-  const form = { title: "New chat", accounts: [] } as unknown as NewChatForm;
+  const form = { title: "New chat", entries: [] } as unknown as NewChatForm;
   let folders = ["/srv/new"];
-  const answer = { go: true, account: 0, task: "Fix it", folder: { kind: "chosen", path: "/srv/new" }, place: "terminal", when: "now", model: "", effort: "", mode: "" } as NewChatAnswer;
+  const answer: NewChatAnswer = { go: true, machine: "", entry: "e", task: "Fix it", folder: { kind: "chosen", path: "/srv/new" }, place: "terminal", when: "now", model: "", effort: "", mode: "" };
   const asking = dialogs.newChat(form, async () => folders.shift());
   await turns();
   const d = page.last("newChat");
@@ -491,7 +492,7 @@ test("newChat: Choose a Folder… is told back while it's open; its answer comes
 // (dialogUpdate's form), and none once it's answered
 test("newChat: a newer form is told while it's open, none after", async () => {
   const { page, dialogs } = setup();
-  const form = { title: "New chat", accounts: [], agents: [] } as unknown as NewChatForm;
+  const form = { title: "New chat", entries: [] } as unknown as NewChatForm;
   const later = new Emitter<NewChatForm>();
   const forms = { last: { ...form, task: "as it opens" }, onDidChange: later.event };
   const asking = dialogs.newChat(form, async () => undefined, forms);
@@ -511,13 +512,19 @@ test("newChat: a newer form is told while it's open, none after", async () => {
 // What the core takes of the New chat dialog's answer: only what its form offered
 test("newChat: an answer with anything the form didn't offer is refused", () => {
   const account = { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "type", homeDir: "/home/me" };
+  const claude = { id: "a", agent: "claude-code", name: "Claude", machine: "", account, options: CLAUDE_OPTIONS, starts: { model: "opus", effort: "", mode: "from-its-settings" }, starred: ["opus"] };
+  const codex = { ...claude, id: "x", agent: "acp:codex-acp", name: "Codex", options: { models: [{ value: "m", label: "m" }], efforts: [], modes: [] }, starts: NOTHING_SET, starred: [] };
   const form = {
-    accounts: [account, { ...account, other: "choose" }], account: 0, agents: [claudeAgent()], fixed: false,
-    models: [{ value: "opus" }], efforts: [{ value: "" }], modes: [{ value: "" }],
+    machines: [{ id: "", label: "This computer", note: "" }, { id: "lab", label: "lab", note: "" }],
+    entries: [claude, { ...claude, id: "b", account: { ...account, other: "choose" } }, codex], entry: "a", machine: "", fixed: false,
   } as unknown as NewChatForm;
-  const good: NewChatAnswer = { go: true, account: 0, task: "", folder: { kind: "typed", text: "~/proj" }, place: "talpy", when: "now", model: "opus", effort: "", mode: "" };
+  const good: NewChatAnswer = { go: true, machine: "", entry: "a", task: "", folder: { kind: "typed", text: "~/proj" }, place: "talpy", when: "now", model: "opus", effort: "", mode: "" };
   assert.deepEqual(answerOf(good, form), good);
-  assert.deepEqual(answerOf({ ...good, account: 1, folder: { kind: "chosen", path: "/srv/x" } }, form)?.folder, { kind: "chosen", path: "/srv/x" });
+  assert.deepEqual(answerOf({ ...good, entry: "b", folder: { kind: "chosen", path: "/srv/x" } }, form)?.folder, { kind: "chosen", path: "/srv/x" });
+  assert.equal(answerOf({ ...good, mode: "from-its-settings" }, form)?.mode, "from-its-settings", "what it's set to start with, listed or not");
+  assert.deepEqual(answerOf({ ...good, entry: "x", model: "m" }, form)?.entry, "x");
+  const added = { go: false, add: true, machine: "lab", entry: "", task: "left" };
+  assert.deepEqual([answerOf(added, form)?.add, answerOf(added, form)?.machine, answerOf(added, form)?.task], [true, "lab", "left"], "Add Agent… on a machine with nothing ready");
   for (const bad of [
     { ...good, folder: { kind: "typed", text: "proj" } }, // (not a full path)
     { ...good, folder: { kind: "chosen", path: "/srv/x" } }, // (this account's are typed)
@@ -526,14 +533,20 @@ test("newChat: an answer with anything the form didn't offer is refused", () => 
     { ...good, place: "elsewhere" },
     { ...good, when: "never" },
     { ...good, model: "gpt" },
-    { ...good, account: 2 },
+    { ...good, entry: "c" },
+    { ...good, machine: "box" }, // (not shown)
     { ...good, go: "yes" },
-    { ...good, agent: "claude-code" }, // (an agent's answer is another agent's)
-    { ...good, agent: "acp:gemini" }, // (not offered)
-    { ...good, signIn: true, go: false }, // (Claude's has no Sign In…)
+    { ...good, add: true }, // (Start and Add Agent… at once)
+    { ...good, entry: "x", model: "opus" }, // (another agent's model)
+    { ...good, entry: "x", model: "", place: "terminal" }, // (another agent's chat opens in Talpy Chat, now)
+    { ...good, entry: "x", model: "", when: "background" },
     null,
   ]) assert.equal(answerOf(bad, form), null, JSON.stringify(bad));
-  assert.equal(answerOf({ ...good, account: 1, folder: { kind: "chosen", path: "/srv/x" } }, { ...form, fixed: true }), null, "a plan's account stays");
+  assert.equal(answerOf({ ...good, entry: "b", folder: { kind: "chosen", path: "/srv/x" } }, { ...form, fixed: true }), null, "a plan's agent stays");
+  // a model starred: one its entry offers, or one starred before
+  assert.deepEqual([starOf({ entry: "x", model: "m", on: true }, form)?.entry.id, starOf({ entry: "a", model: "opus", on: false }, form)?.on], ["x", false]);
+  for (const bad of [{ entry: "x", model: "opus", on: true }, { entry: "nobody", model: "m", on: true }, { entry: "x", model: "m" }, { entry: "x", model: "", on: true }, null])
+    assert.equal(starOf(bad, form), null, JSON.stringify(bad));
 });
 
 test("nowhere to ask: dismissed at once", async () => {

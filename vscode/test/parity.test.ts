@@ -437,6 +437,7 @@ async function leg(t: TestContext, mode: Mode, place: Place, scenario: (w: Windo
     end();
     rec.dispose();
     stub.overrides.delete("recentChats");
+    stub.overrides.delete("agents");
     stub.overrides.delete("pollInterval");
     stub.overrides.delete("idlePollInterval");
     stub.answers.delete("executeCommand");
@@ -479,13 +480,16 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
   await rec.quiet();
   rec.record("Find Chat: Escape");
 
-  // New Chat: with Gemini CLI installed here (agentBin), the Agent step first: Escape there; Claude in it below
+  // New Chat: with Gemini CLI added (talpyDen.agents) and installed here (agentBin), its first step asks which one:
+  // Escape there; Claude in it below
   const agentStep = (from: number) =>
-    rec.quickPicks().slice(from).find((q) => q.visible && q.placeholder === "New chat with which agent?");
+    rec.quickPicks().slice(from).find((q) => q.visible && q.placeholder === "New chat with…");
+  stub.overrides.set("agents", { gemini: true });
+  stub.changeSettings("talpyDen.agents");
   const before = stub.calls.length;
   const picksBefore = rec.quickPicks().length;
   run("talpyDen.newChat");
-  assert.ok(await until(() => !!agentStep(picksBefore)?.items.some((i) => i.label === "Gemini CLI"), 20000), "New Chat asks the agent first");
+  assert.ok(await until(() => !!agentStep(picksBefore)?.items.some((i) => i.label === "Gemini CLI"), 20000), "New Chat asks which one first");
   assert.deepEqual([asked("showQuickPick", before).length, asked("showOpenDialog", before).length], [0, 0], "nothing of Claude's asked yet");
   agentStep(picksBefore)!.hide();
   await rec.quiet();
@@ -503,7 +507,7 @@ async function inTabs({ run, rec, views }: Window): Promise<void> {
     const opened = stub.calls.length;
     const picksAt = rec.quickPicks().length;
     run("talpyDen.newChat");
-    assert.ok(await until(() => !!agentStep(picksAt), 20000), "the Agent step");
+    assert.ok(await until(() => !!agentStep(picksAt), 20000), "its first step");
     const step = agentStep(picksAt)!;
     step.select(step.items.filter((i) => i.label === "Claude"));
     step.accept();

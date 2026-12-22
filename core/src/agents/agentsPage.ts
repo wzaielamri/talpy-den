@@ -3,15 +3,15 @@
 // - The agents, on this computer or a host or container shown ("On:"): the registry's, the featured first. What the
 //   last search there found shows at once; the machine is searched again as the section loads (find.ts keeps an
 //   answer 10 minutes; Refresh forgets it), each row filled in when it answers. Never on a timer, never at startup.
-// - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it from New chat, on every machine
-//   (talpyDen.agents, true or false by registry id: the featured agents are offered unless set false, any other only
-//   set true; "*": false offers only those set true). Each writes that agent's entry alone, so an agent featured
-//   later is offered with nothing written; reset clears the setting. Sign In… (its ways, its process started for them
-//   if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
+// - Each agent's acts (revoke: its npx or uvx yes alone): Add or Remove it, on every machine (talpyDen.agents, true by
+//   registry id: New chat offers those alone, and each write changes that agent's entry alone); Sign In… (its ways, its
+//   process started for them if it hasn't run there); allow (revoke) its npx or uvx launch, the line it runs as the
 //   registry has it (consent.ts; the page never names the command: the core takes it from the registry); trust its
 //   command found, which may be another program (the path the core found, never one the page names); its install
 //   page (the registry's website, else its repository, https:// alone); your own command (this computer's,
 //   talpyDen.agentCommands: an argv, no shell).
+// - What new chats start with, for Claude, every agent added and every model server alike (choices.ts): the agent New
+//   chat starts with, each one's model, effort and mode (what it last said it offers: acp/options.ts), its starred models.
 // - Your model servers (talpyDen.modelServers) and the local ones found at their addresses (talpyDen.localModels),
 //   with their models, asked for as the section loads and on Refresh. A server's key is kept in the desktop keyring
 //   (keyring.ts) and never leaves the core: the page is told "stored", or what the keyring said (NO_KEY_FOUND, never
@@ -31,11 +31,12 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { acpId, type AcpAgentId } from "../agents";
+import { acpId, agentKeyOf, CLAUDE_CODE, type AcpAgentId, type AgentId } from "../agents";
 import { stripJsonc } from "../app/importSettings";
 import { problemWith, specOf } from "../app/schema";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
+import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
 import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
@@ -45,11 +46,13 @@ import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
-import { removeConfig } from "./acp/opencode";
+import { removeConfig, serverAgentId, serverAgentName } from "./acp/opencode";
+import { KeptOptions } from "./acp/options";
 import { vsCodeDataFolders } from "./acp/vscodeCopilot";
-import { agentOffered, FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
+import { FEATURED, packageLaunches, REGISTRY_FETCHED, REGISTRY_VERSION, registryAgent, registryAgents, type Launch, type RegistryAgent } from "./acp/registry";
 import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
+import { setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
 import { helperEnv } from "./claudeCode/backend";
 
 export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
@@ -65,11 +68,10 @@ const NAME_MAX = 120; // (a server's name)
 const URL_MAX = 2048; // (an address)
 const KEY_MAX = 8192; // (a key)
 const SERVER_ID = /^[0-9a-f]{64}$/;
-const ICON = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/;
-const ICON_MAX = 64 * 1024;
+const SERVER_KEY = /^server-[0-9a-f]{64}$/; // (a model server's agent, by its settings' key)
+const CHOICE_MAX = 1024; // (a model's, an effort's or a mode's value)
 const LOCAL_KINDS = Object.keys(LOCAL_NAMES) as LocalKind[];
 const REFUSED = "That request isn't valid.";
-const RESETTING = "*"; // (busy: the setting cleared, no agent's act)
 
 // What the section needs of the window's session: its settings and dialogs (host), the hosts and containers shown
 // (state), remote.py (backendJson: a search there), the agents' environment and state folder, the agents' host
@@ -93,6 +95,7 @@ export interface AgentsPagePorts {
   // Install…: a terminal on the machine (host; none: this computer) with the agent's maker's install command (id: its
   // registry id), run when you press Enter there (actions.ts agentInstall); "": opened, else why not
   installAgent?(id: string, name: string, host?: string): Promise<string>;
+  newChat?(agent: AgentId, host: string): Promise<void>; // (New Chat… on that agent there: Add Agent…'s, once it's ready)
   log?(m: string): void;
 }
 
@@ -104,8 +107,14 @@ export function agentsAsk(m: unknown): AgentsAsk | null {
   if (r.type !== "agentsPage") return null;
   const host = r.host === null ? null : typeof r.host === "string" && r.host && r.host.length <= HOST_MAX ? r.host : undefined;
   if (host === undefined) return null;
-  if (r.act === "load" || r.act === "refresh" || r.act === "reset") return { type: "agentsPage", act: r.act, host };
-  if (r.act === "installOpenCode") return { type: "agentsPage", act: r.act, host };
+  if (r.act === "load" || r.act === "refresh" || r.act === "installOpenCode") return { type: "agentsPage", act: r.act, host };
+  const key = typeof r.key === "string" && (r.key === CLAUDE_CODE.id || SERVER_KEY.test(r.key) || (AGENT_KEY.test(r.key) && registryAgent(r.key))) ? r.key : null;
+  const choice = (v: unknown): v is string => typeof v === "string" && v.length <= CHOICE_MAX && !/[\0\r\n]/.test(v);
+  if (r.act === "newChat" || r.act === "default") return key ? { type: "agentsPage", act: r.act, host, key } : null;
+  const { value, model } = r;
+  if (r.act === "startsWith") return key && OPTION_KINDS.includes(r.kind as OptionKind) && choice(value) ? { type: "agentsPage", act: r.act, host, key, kind: r.kind as OptionKind, value } : null;
+  if (r.act === "star") return key && choice(model) && !!model && typeof r.on === "boolean" ? { type: "agentsPage", act: r.act, host, key, model, on: r.on } : null;
+  if (r.act === "install" && r.agent === CLAUDE_CODE.id) return { type: "agentsPage", act: r.act, host, agent: CLAUDE_CODE.id };
   const agent = typeof r.agent === "string" && AGENT_KEY.test(r.agent) && registryAgent(r.agent) ? r.agent : null;
   if (!agent) return null;
   if (r.act === "command") {
@@ -154,17 +163,9 @@ function argvOf(v: unknown): string[] | null {
   return [...(v as string[])];
 }
 
-/** How talpyDen.agents is set: not at all (the featured agents offered), changed (some added or removed), or only
- * the agents set true ("*": false) */
-export function setOf(choices: Readonly<Record<string, boolean>>): AgentsTold["agentsSet"] {
-  if (choices["*"] === false) return "only";
-  return Object.keys(choices).length ? "changed" : "default";
-}
-
-
 // The section as a window's session makes it (session.ts, as the page first asks): the agents' environment and
 // state folder, the desktop keyring and the model servers' fetch this process's
-export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "installAgent" | "log">): AgentsPage {
+export function agentsPageOf(o: Pick<AgentsPagePorts, "host" | "state" | "backendJson" | "agents" | "agentsIfMade" | "signIn" | "installAgent" | "newChat" | "log">): AgentsPage {
   const env = helperEnv(process.env);
   return new AgentsPage({ ...o, env: () => env, stateDir: () => stateDirOf(env), keyring: () => secretToolKeyring({ env }), fetchJson: () => fetchJsonWith() });
 }
@@ -185,6 +186,7 @@ export class AgentsPage {
   private editing = false;
   private asking = false; // (the running edit's question waits for your answer)
   private editTold?: (told: ServersTold) => void; // (the page the running edit tells)
+  private offered?: KeptOptions;
 
   constructor(private readonly p: AgentsPagePorts) {}
 
@@ -203,19 +205,27 @@ export class AgentsPage {
 
   // ---------------------------------------------------------------- the agents
 
+  /** The agents and the model servers as last known, nothing searched or asked for (VS Code's Agents…) */
+  now(host: string | null = null): { agents: AgentsTold; servers: ServersTold } {
+    return { agents: this.agentsTold(host), servers: this.serversTold() };
+  }
+
   // The section's agents on host as it tells them, with what an act came to (said) and the agent it was on (saidOn)
   private agentsTold(host: string | null, said?: string, saidOn?: string): AgentsTold {
     const machine = host ?? "";
     const problem = this.problems.get(machine);
+    const settings = settingsOf(this.p.host);
     return {
-      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), agentsSet: setOf(settingsOf(this.p.host).agents()),
+      type: "agentsPage", host, on: this.on(), agents: this.rowsOn(machine), newChatAgent: settings.newChatAgent(),
+      claude: { starts: settings.startsWith(CLAUDE_CODE.id), starred: settings.starredModels(CLAUDE_CODE.id), install: installCommandOf(CLAUDE_CODE.id)!.command },
+      servers: settings.modelServers().map((s) => ({ key: agentKeyOf(serverAgentId(s.id)), name: serverAgentName(s) })),
       checking: this.searching.has(machine),
       busy: this.acting.get(machine) ?? null, registry: { version: REGISTRY_VERSION, date: REGISTRY_FETCHED },
       ...(said ? { said, ...(saidOn ? { saidOn } : {}) } : {}), ...(problem ? { problem } : {}), opencode: this.openCodeOn(machine),
     };
   }
 
-  private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold) => void): Promise<void> {
+  private async agentsPage(ask: AgentsAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const machine = ask.host ?? "";
     const answer = (said?: string) => this.agentsTold(ask.host, said);
     if (ask.host !== null && !this.on().some((o) => o.host === ask.host)) {
@@ -234,20 +244,25 @@ export class AgentsPage {
       return tell(answer());
     }
     if (ask.act === "installOpenCode") return this.install(ask.host, tell);
+    if (ask.act === "newChat") return this.p.newChat?.(agentOf(ask.key), machine);
+    if (ask.act === "default" || ask.act === "startsWith" || ask.act === "star") {
+      const said = await this.choose(ask, machine).then(() => "", (e: unknown) => (e instanceof Error ? e.message : String(e)));
+      tell(answer(said));
+      return SERVER_KEY.test(ask.key) ? tell(this.serversTold()) : undefined;
+    }
     if (this.acting.has(machine)) return tell(answer()); // (one act at a time on a machine: told the one running)
-    const act = ask.act === "reset" ? null : (ask as Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" | "installOpenCode" }>);
-    const agent = act?.agent ?? RESETTING;
-    this.acting.set(machine, agent);
+    const act = ask as Extract<AgentsAsk, { agent: string }>;
+    this.acting.set(machine, act.agent);
     let said = "";
     try {
       tell(answer());
-      said = act ? await this.act(act, machine, (doing) => tell({ ...answer(), doing })) : await this.reset();
+      said = await this.act(act, machine, (doing) => tell({ ...answer(), doing }));
     } catch (e) {
       said = e instanceof Error ? e.message : String(e);
     } finally {
       this.acting.delete(machine);
     }
-    tell(this.agentsTold(ask.host, said, act?.agent));
+    tell(this.agentsTold(ask.host, said, act.agent));
   }
 
   // The machines "On:" offers: this computer, then each host and container shown that answered
@@ -290,18 +305,18 @@ export class AgentsPage {
     const consent = this.consent();
     const runners = (this.p.runners ?? runnersKept)(m);
     const acp = this.p.agentsIfMade();
+    const kept = this.options().all();
     return all.map((a) => {
       const f = found.find((x) => x.agentId === a.id);
       const own = Object.hasOwn(custom, a.id) ? launchOf(a, undefined, custom[a.id]) : null;
       const pkg = packageLaunches(a)[0] ?? null;
       const allowed = !!pkg && consent.allowed(a.id, a.version, pkg.kind, Object.keys(pkg.env));
       const runnerFound = !!pkg && !!runners?.has(pkg.kind);
-      const featured = FEATURED.includes(a.id);
+      const added = choices[a.id] === true;
       const ready = !failed && (!!own || !!f || (allowed && runnerFound));
       return {
-        id: a.id, name: shortLine(a.name, 80) || a.id, icon: iconOf(a.icon), version: shortLine(a.version, 40), license: shortLine(a.license, 60),
-        description: shortLine(a.description, 300), featured,
-        added: agentOffered(choices, a.id),
+        id: a.id, name: shortLine(a.name, 80) || a.id, version: shortLine(a.version, 40), license: shortLine(a.license, 60),
+        description: shortLine(a.description, 300), featured: FEATURED.includes(a.id), added,
         found: f ? showControls(f.path) : "",
         ...(f && askFirst(f.path, m, this.p.env()) && !consent.commandAllowed(a.id, f.path) ? { ask: true, askWhy: askWhy(f.path) } : { ask: false }),
         command: own ? showControls(own.shown) : "",
@@ -309,23 +324,53 @@ export class AgentsPage {
         // (its line as found and command are: a line break or tab written as an escape, so a wrap never passes for one)
         runner: pkg ? { kind: pkg.kind as "npx" | "uvx", shown: showControls(pkg.shown), allowed, found: runnerFound } : null,
         install: installCommandOf(a.id) ? "command" : installPageOf(a) ? "page" : null,
+        ...(installCommandOf(a.id) ? { installShown: installCommandOf(a.id)!.command } : {}),
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
         ...(acp?.canSignOut?.(m, acpId(a.id)) ? { signOut: true as const } : {}),
         ready,
+        ...(added ? { options: this.options().of(machine, acpId(a.id), kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
       };
     });
   }
 
+  /** What an agent (by its settings' key) last said its chats can start with, on this computer */
+  optionsOf(key: string): AgentOptions {
+    return this.options().of("", agentOf(key) as AcpAgentId);
+  }
+
+  private options(): KeptOptions {
+    return (this.offered ??= new KeptOptions(this.p.stateDir(), (m) => this.p.log?.(m)));
+  }
+
+  // The agent New chat starts with, what an agent's new chats start with (one of its choices there, its own default, or
+  // the one it's set to), a model of its starred
+  private async choose(ask: Extract<AgentsAsk, { act: "default" | "startsWith" | "star" }>, machine: string): Promise<void> {
+    const settings = settingsOf(this.p.host);
+    const offers = (): AgentOptions => (ask.key === CLAUDE_CODE.id ? CLAUDE_OPTIONS : this.options().of(machine, agentOf(ask.key) as AcpAgentId));
+    if (ask.act === "default") return setDefaultAgent(this.p.host, ask.key);
+    if (ask.act === "star") {
+      const known = offers().models.some((c) => c.value === ask.model) || settings.starredModels(ask.key).includes(ask.model);
+      if (!known) throw new Error(REFUSED);
+      return setStarred(this.p.host, ask.key, ask.model, ask.on);
+    }
+    if (ask.value && ask.value !== settings.startsWith(ask.key)[ask.kind] && !listOf(offers(), ask.kind).some((c) => c.value === ask.value)) throw new Error(REFUSED);
+    return setStartsWith(this.p.host, ask.key, ask.kind, ask.value);
+  }
+
   // An act on an agent there: what it came to, in a sentence ("" for nothing to say)
   // (doing: said while it runs, in place of Working…)
-  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" | "installOpenCode" }>, machine: string, tell: (doing: string) => void): Promise<string> {
+  private async act(ask: Extract<AgentsAsk, { agent: string }>, machine: string, tell: (doing: string) => void): Promise<string> {
+    if (ask.agent === CLAUDE_CODE.id) return (await this.p.installAgent?.(ask.agent, "Claude Code", machine || undefined)) ?? "";
     const a = registryAgent(ask.agent)!;
     const name = shortLine(a.name, 80) || a.id;
     const where = machine ? hostWhere(machine) : "on this computer";
     switch (ask.act) {
       case "add":
       case "remove":
-        return this.choose(a.id, ask.act === "add");
+        await setAdded(this.p.host, a.id, ask.act === "add");
+        // (New chat starts with Claude again, once the agent it started with is gone)
+        if (ask.act === "remove" && settingsOf(this.p.host).newChatAgent() === a.id) await setDefaultAgent(this.p.host, "");
+        return "";
       case "allow": {
         const pkg = packageLaunches(a)[0];
         if (!pkg) return `${name} has no npx or uvx command.`;
@@ -358,27 +403,6 @@ export class AgentsPage {
       case "command":
         return this.command(a.id, ask.argv);
     }
-  }
-
-  // talpyDen.agents with one agent's entry changed, its other entries as they are (one written by hand that isn't true
-  // or false, too: never dropped). Add: a featured agent's false taken out (offered as featured ones are), unless "*"
-  // is false; any other set true. Remove: a featured agent set false; any other's entry taken out. None left: unset
-  private async choose(id: string, add: boolean): Promise<string> {
-    const raw = this.p.host.settings.inspect("agents")?.global;
-    const next: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
-    const featured = FEATURED.includes(id);
-    if (add && featured && next["*"] !== false) delete next[id];
-    else if (add) next[id] = true;
-    else if (featured) next[id] = false;
-    else delete next[id];
-    await this.p.host.settings.update("agents", Object.keys(next).length ? next : undefined);
-    return "";
-  }
-
-  // talpyDen.agents cleared: the featured agents offered, and no other
-  private async reset(): Promise<string> {
-    await this.p.host.settings.update("agents", undefined);
-    return "";
   }
 
   private async signIn(a: RegistryAgent, name: string, machine: string, where: string): Promise<string> {
@@ -530,13 +554,17 @@ export class AgentsPage {
 
   // The model servers as the section tells them, with what an edit came to (said)
   private serversTold(said?: string): ServersTold {
+    const settings = settingsOf(this.p.host);
+    const kept = this.options().all();
+    const servers = this.servers.map((s) => (s.agent
+      ? { ...s, options: this.options().of("", agentOf(s.agent) as AcpAgentId, kept), starts: settings.startsWith(s.agent), starred: settings.starredModels(s.agent) } : s));
     return {
-      type: "agentServers", servers: this.servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
+      type: "agentServers", servers, local: this.local, addresses: settingsOf(this.p.host).localModels(), keyring: this.keyringThere,
       checking: !!this.reading, busy: this.editing, ...(this.asking ? { asking: true } : {}), kept: this.kept, orphans: this.orphans, ...(said ? { said } : {}),
     };
   }
 
-  private async serversPage(ask: ServersAsk, tell: (told: ServersTold) => void): Promise<void> {
+  private async serversPage(ask: ServersAsk, tell: (told: AgentsTold | ServersTold) => void): Promise<void> {
     const answer = (said?: string) => this.serversTold(said);
     if (ask.act === "load" || ask.act === "refresh") {
       const reading = this.read();
@@ -558,6 +586,8 @@ export class AgentsPage {
       this.asking = false;
       this.editTold = undefined;
     }
+    // (each machine's page names your servers, and the agent New chat starts with: one added, renamed or taken off)
+    for (const o of this.on()) if (o.host === null || this.found.has(o.host)) tell(this.agentsTold(o.host));
     const reading = this.read();
     tell(answer(said));
     await reading;
@@ -602,6 +632,7 @@ export class AgentsPage {
       this.orphans = this.keyringThere ? (await this.orphanIds(keyring).catch(() => [])).length : 0;
       const local = await locals;
       this.servers = servers;
+      for (const s of servers) if (s.agent && s.models?.length) this.options().noteModels(agentOf(s.agent) as AcpAgentId, s.models);
       this.local = local.map((s) => this.shown(s, "none", s.models, "", s.left));
     })().finally(() => {
       if (this.reading === reading) this.reading = undefined;
@@ -612,7 +643,7 @@ export class AgentsPage {
 
   private shown(s: ModelServer, key: string, models: string[] | null, problem: string, left?: number): ServerRow {
     return {
-      id: s.local ? "" : s.id, name: shortLine(s.name, NAME_MAX) || s.url, url: showControls(s.url), ...(s.local ? { local: s.local } : {}),
+      id: s.local ? "" : s.id, ...(s.local ? {} : { agent: agentKeyOf(serverAgentId(s.id)) }), name: shortLine(s.name, NAME_MAX) || s.url, url: showControls(s.url), ...(s.local ? { local: s.local } : {}),
       key, models: models?.map((m) => shortLine(m, 256)) ?? null, problem: shortLine(problem, 300), ...(models && left ? { left } : {}),
     };
   }
@@ -650,6 +681,8 @@ export class AgentsPage {
         return `${e instanceof Error ? e.message : String(e)} ${name} is kept.`;
       }
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
+      const key = agentKeyOf(serverAgentId(s.id));
+      if (settingsOf(this.p.host).newChatAgent() === key) await setDefaultAgent(this.p.host, "");
       // (its agent's processes hold its key: they end once nothing at work uses them)
       this.p.agentsIfMade()?.retireServer(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
@@ -805,7 +838,5 @@ function itemId(item: unknown): string {
   return serversOf([item])[0]?.id ?? "";
 }
 
-// The registry's icon, when it's an SVG data URL of a sensible size (drawn only as an <img>)
-function iconOf(icon: string | null): string | null {
-  return icon && icon.length <= ICON_MAX && ICON.test(icon) ? icon : null;
-}
+// The agent a settings' key names (agents.ts agentKeyOf)
+const agentOf = (key: string): AgentId => (key === CLAUDE_CODE.id ? CLAUDE_CODE.id : acpId(key));

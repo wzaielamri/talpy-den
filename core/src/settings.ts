@@ -5,8 +5,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { CLAUDE_CODE } from "./agents";
 import type { ModelServer } from "./agents/acp/servers";
 import type { HostServices, HostSettings, SettingScope } from "./host";
+import type { StartsWith } from "./shared/agentOptions";
 import { zoomOf } from "./shared/pane";
 import { type ChatsOpenIn, type Clock, type ReopenIn, type SshUsage, TALPY_LEVELS, type TalpyLevel, type ViewSettings } from "./shared/types";
 
@@ -86,15 +88,37 @@ export class Settings {
     const { serversOf } = require("./agents/acp/servers") as typeof import("./agents/acp/servers");
     return serversOf(this.values.get<unknown>("modelServers", []));
   }
-  // Which coding agents New chat offers: true or false by registry id (as an agent's id takes them: AGENT_KEY), and
-  // "*": false for only those set true (registry.ts agentOffered); read entry by entry, one that isn't true or false
-  // left out, and "*" unless it's false
+  // The coding agents you added (true) by registry id (as an agent's id takes them: AGENT_KEY); read entry by entry, one
+  // that isn't true or false left out
   agents(): Record<string, boolean> {
     const v = this.values.get<unknown>("agents", {});
     const out: Record<string, boolean> = {};
     if (!v || typeof v !== "object" || Array.isArray(v)) return out;
-    for (const [k, on] of Object.entries(v)) if (k === "*" ? on === false : AGENT_KEY.test(k) && typeof on === "boolean") out[k] = on;
+    for (const [k, on] of Object.entries(v)) if (AGENT_KEY.test(k) && typeof on === "boolean") out[k] = on;
     return out;
+  }
+  // The agent New chat starts with, by its key (agents.ts agentKeyOf); "": Claude, on its default account
+  newChatAgent(): string {
+    const v = this.values.get<unknown>("newChatAgent", "");
+    return typeof v === "string" && AGENT_KEY.test(v) && v !== CLAUDE_CODE.id ? v : "";
+  }
+  // What a new chat with an agent (its key) starts with: Claude's by its own three settings, another's by
+  // talpyDen.agentStartsWith ("": the agent's own default)
+  startsWith(key: string): StartsWith {
+    if (key === CLAUDE_CODE.id) return { model: this.newChatModel(), effort: this.newChatEffort(), mode: this.newChatMode() };
+    const all = this.values.get<unknown>("agentStartsWith", {});
+    const v = all && typeof all === "object" && Object.hasOwn(all, key) ? (all as Record<string, unknown>)[key] : undefined;
+    const text = (k: string) => {
+      const x = v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined;
+      return typeof x === "string" ? x : "";
+    };
+    return { model: text("model"), effort: text("effort"), mode: text("mode") };
+  }
+  // The models you starred of an agent (its key), each once
+  starredModels(key: string): string[] {
+    const all = this.values.get<unknown>("starredModels", {});
+    const v = all && typeof all === "object" && Object.hasOwn(all, key) ? (all as Record<string, unknown>)[key] : undefined;
+    return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && !!x))] : [];
   }
   // Your own commands for coding agents, by registry id: an argv each (its program a word, never an option), run with no
   // shell, on this computer

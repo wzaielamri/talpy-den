@@ -1,11 +1,12 @@
 // The app's New chat dialog (vscode/webview/components/NewChatDialog.tsx), drawn alone on a page of real Electron
 // (vscode/dev/newChatHarness.tsx, bundled by vscode/esbuild.mjs --harness), its form a made-up one (dev/newChatForm.ts).
 // Checked: it opens with the keyboard in the task; Tab goes round task → folder → where it opens → the chips → Start
-// (→ its ▾ → Cancel → the account), never out of it; ← → pick where it opens; ↓ opens a menu on what's picked, ↑ ↓ and
-// Enter pick, Escape closes the menu alone; Enter in the task starts it with what's picked (Shift+Enter: a new line),
-// Escape cancels with the task kept in its answer; no key reaches the page; with no folder known Start waits, Choose a
-// folder… asks the app and takes what it picked, a host's Type a Folder… takes a full path only; a click on the dimmed
-// page keeps it; at 380 px it and its menus stay in the window. Its look: the renders of the work folder (light, dark).
+// (→ its ▾ → Cancel → the agent → the machine), never out of it; ← → pick where it opens; ↓ opens a menu on what's
+// picked, ↑ ↓ and Enter pick, Escape closes the menu alone; Enter in the task starts it with what's picked (Shift+Enter:
+// a new line), Escape cancels with the task kept in its answer; no key reaches the page; with no folder known Start
+// waits, Choose a Folder… asks the app and takes what it picked, a host's Type a Folder… takes a full path only; the
+// Agent menu lists what's ready on the machine picked, then Add Agent…; the models an agent offers, starred first,
+// searched where there are many; a click on the dimmed page keeps it; at 380 px it and its menus stay in the window.
 // The window is never shown; it needs no display (Chromium's headless platform).
 
 import assert from "node:assert/strict";
@@ -16,14 +17,15 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
+import { entryId } from "../../core/src/shared/newChat";
 
 const APP = path.resolve(__dirname, "..", "..");
 const VSCODE = path.resolve(APP, "..", "vscode");
 const ELECTRON: string = require("electron");
 const skip = { skip: fs.existsSync(ELECTRON) ? false : "no Electron binary (run node node_modules/electron/install.js)" };
 
-interface Post { type: string; id: number; newChat?: Record<string, unknown> }
-type Win = { seen: { posts: Post[]; keys: string[] }; showNewChat(): void };
+interface Post { type: string; id: number; newChat?: Record<string, unknown>; star?: unknown }
+type Win = { seen: { posts: Post[]; keys: string[] }; showNewChat(): void; tellForm(query: string): void };
 
 let root = "";
 let app: ElectronApplication;
@@ -63,6 +65,7 @@ const load = async (query = "", w = 900, h = 700) => {
   await page.locator(".new-chat").waitFor({ timeout: 20000 });
   await page.waitForFunction(() => document.activeElement?.classList.contains("nc-task"));
 };
+const HERE = entryId("", "Claude (work)");
 const seen = () => page.evaluate(() => (window as unknown as Win).seen);
 const answers = async () => (await seen()).posts.filter((p) => p.type === "dialogAnswer").map((p) => p.newChat);
 // (what has the keyboard: a menu's control by its menu, where it opens by its place, else its class)
@@ -75,14 +78,14 @@ const on = () => page.evaluate(() => {
 test("the keyboard: in the task as it opens; Tab round its controls in order, never out of it; ← → where it opens", skip, async () => {
   await load();
   const order: string[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 11; i++) {
     await page.keyboard.press("Tab");
     order.push(await on());
   }
   assert.deepEqual(order, ["menu:folder", "talpy", "menu:model", "menu:effort", "menu:mode", "btn nc-start joined", "menu:later", "btn secondary",
-    "menu:account", "nc-task"]);
+    "menu:agent", "menu:machine", "nc-task"]);
   await page.keyboard.press("Shift+Tab");
-  assert.equal(await on(), "menu:account");
+  assert.equal(await on(), "menu:machine");
   for (const k of ["Tab", "Tab", "Tab"]) await page.keyboard.press(k);
   assert.equal(await on(), "talpy");
   await page.keyboard.press("ArrowRight");
@@ -123,7 +126,7 @@ test("Enter in the task starts it with what's picked, Shift+Enter is a new line;
   await page.keyboard.type("now");
   await page.keyboard.press("Enter");
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual(await answers(), [{ go: true, account: 0, task: "Fix it\nnow", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
+  assert.deepEqual(await answers(), [{ go: true, machine: "", entry: HERE, task: "Fix it\nnow", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
     model: "opus", effort: "xhigh", mode: "auto" }]);
   assert.equal(await on(), "before", "the keyboard back where it was");
   await page.evaluate(() => (window as unknown as Win).showNewChat());
@@ -131,7 +134,7 @@ test("Enter in the task starts it with what's picked, Shift+Enter is a new line;
   await page.keyboard.type("Later");
   await page.keyboard.press("Escape");
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual((await answers())[1], { go: false, account: 0, task: "Later", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
+  assert.deepEqual((await answers())[1], { go: false, machine: "", entry: HERE, task: "Later", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
     model: "opus", effort: "xhigh", mode: "auto" });
   assert.deepEqual((await seen()).keys, [], "no key reached the page");
 });
@@ -146,7 +149,7 @@ test("no folder known: Start waits; Choose a Folder… takes the folder picked; 
   assert.ok((await seen()).posts.some((p) => p.type === "dialogChoose"), "the app's folder dialog asked");
   await page.locator(".nc-start").click();
   assert.deepEqual((await answers()).map((a) => a?.folder), [{ kind: "chosen", path: "/home/alice/projects/new-thing" }]);
-  await load("host=1");
+  await load("entry=4");
   assert.deepEqual(await page.locator(".nc-seg-item").allTextContents(), ["Talpy Chat", "Terminal"], "what works there");
   await page.locator(".nc-none .nc-prominent").click();
   assert.equal(await on(), "nc-typed");
@@ -157,7 +160,7 @@ test("no folder known: Start waits; Choose a Folder… takes the folder picked; 
   await page.locator(".nc-typed").fill("~/proj");
   await page.keyboard.press("Enter");
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual((await answers()).map((a) => [a?.account, a?.folder]), [[2, { kind: "typed", text: "~/proj" }]]);
+  assert.deepEqual((await answers()).map((a) => [a?.machine, a?.folder]), [["gpu-lab", { kind: "typed", text: "~/proj" }]]);
 });
 
 test("a task with no window, after the limit resets: Start's ▾", skip, async () => {
@@ -178,7 +181,7 @@ test("at 380 px it and its menus stay in the window", skip, async () => {
     assert.ok(box.x >= 0 && box.x + box.width <= 380 && box.y >= 0 && box.y + box.height <= 700, `${selector}: ${JSON.stringify(box)}`);
   };
   await inside(".new-chat");
-  for (const menu of ["account", "folder", "mode"]) {
+  for (const menu of ["agent", "machine", "folder", "mode"]) {
     await page.locator(`[data-menu="${menu}"]`).click();
     await inside(".nc-menu");
     await page.keyboard.press("Escape");
@@ -186,153 +189,127 @@ test("at 380 px it and its menus stay in the window", skip, async () => {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
 });
 
-// Whatever is picked, the same rows in the same order (one not installed there: its Folder row too, its ways in on a
-// row of their own under Open in) and the controls at one place; narrow, the machine menu stays in the window
-test("the same rows for every agent, the controls at one place; narrow, the machine menu stays in the window", skip, async () => {
+// Whatever is picked, the same rows in the same order (where it opens only where there's a choice) and the controls at
+// one place; an agent whose models aren't known says when they come
+test("the same rows for every agent, the controls at one place", skip, async () => {
   const rows = () => page.locator(".nc-fields > .nc-label").evaluateAll((ls) => ls.map((l) => [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("")));
   const at = () => page.locator(".nc-fields > .nc-control").first().evaluate((c) => Math.round(c.getBoundingClientRect().left));
-  await load("agents=1");
+  const chips = () => page.locator(".nc-chip .nc-text").allTextContents();
+  await load();
   const claude = await at();
-  assert.deepEqual(await rows(), ["Folder", "Open in", "Starts with"]);
-  await load("agents=1&agent=1");
-  assert.deepEqual([await rows(), await at()], [["Folder", "Open in"], claude]);
-  await load("agents=1&agent=6");
-  assert.deepEqual([await rows(), await at(), await page.locator(".nc-select .nc-text").textContent(), await page.locator(".nc-setup .nc-ways").count()],
-    [["Folder", "Open in", ""], claude, "~/projects/webapp", 1]);
-  await load("agents=1&agent=1", 380, 700);
-  await page.locator('[data-menu="account"]').click();
-  const box = (await page.locator(".nc-menu").boundingBox())!;
-  assert.ok(box.x >= 0 && box.x + box.width <= 380, JSON.stringify(box));
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "nothing wider than the window");
+  assert.deepEqual([await rows(), await chips()], [["Folder", "Open in", "Starts with"], ["Opus", "Extra high effort", "Auto mode"]]);
+  await load("entry=2");
+  assert.deepEqual([await rows(), await at(), await chips()], [["Folder", "Starts with"], claude, ["Default model", "Default effort", "Default mode"]]);
+  await load("entry=5");
+  assert.deepEqual([await rows(), await at(), await chips()], [["Folder", "Starts with"], claude, []]);
+  assert.equal(await page.locator(".nc-chips .nc-hint").textContent(), "Its models and modes show here after its first chat on this machine.");
 });
 
-// An agent not installed here: listed under Not installed (it can be picked); picked, it says so in plain words (not
-// as a problem) with its ways in, Start held back; each way asks the core (dialogSetup), and the window's focus back
-// asks a Check Again of its own; npx not found there: no Run with npx; no command confirmed: Install Page; Claude
-// where claude isn't installed: Install… and Check Again, never npx
-test("a missing agent: its ways in, in plain words; each asks the core; the focus back checks again", skip, async () => {
-  await load("agents=1");
-  await page.locator('[data-menu="agent"]').click();
-  assert.deepEqual([await page.locator(".nc-menu-heading").allTextContents(), await page.locator(".nc-menu-row", { hasText: "Codex" }).getAttribute("class")],
-    [["Not installed"], "nc-menu-row"]);
-  await page.locator(".nc-menu-row", { hasText: "Codex" }).click();
-  const ways = () => page.locator(".nc-ways .nc-pick").allTextContents();
-  assert.deepEqual([await ways(), await page.locator(".nc-note.problem").count(), await page.locator(".nc-start").isDisabled()], [["Install…", "Run with npx", "Check Again"], 0, true]);
-  assert.deepEqual(await page.locator(".nc-control .nc-hint").allTextContents(),
-    ["Codex isn't installed on this computer.", "Run with npx starts Codex 0.10.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed."]);
-  for (const way of ["Install…", "Run with npx", "Check Again"]) await page.locator(".nc-ways .nc-pick", { hasText: way }).click();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  const asked = async () => (await seen()).posts.filter((m) => m.type === "dialogSetup").map((m) => (m as unknown as { setup: unknown }).setup);
-  assert.deepEqual(await asked(), [{ agent: 6, account: -1, act: "install" }, { agent: 6, account: -1, act: "runner" }, { agent: 6, account: -1, act: "check" },
-    { agent: 6, account: -1, act: "check", auto: true }]);
-  await load("agents=1&agent=6&npx=0&looked=1");
-  assert.deepEqual([await ways(), await page.locator(".nc-control .nc-hint").nth(1).textContent()],
-    [["Install…", "Check Again"], "Not found: Talpy Den looked for codex-acp on its PATH, in ~/.local/bin, ~/.npm-global/bin, ~/.bun/bin, ~/.opencode/bin, ~/.volta/bin and the Node folders of fnm and nvm."]);
-  await load("agents=1&agent=7");
-  assert.deepEqual(await ways(), ["Install Page", "Check Again"]);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await load("agents=1");
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  assert.deepEqual(await asked(), [], "Claude here, installed: nothing checked as the focus comes back");
-  await load("claude=0&cli=0");
-  assert.deepEqual([await ways(), await page.locator(".nc-control .nc-hint").first().textContent(), await page.locator(".nc-why").count()],
-    [["Install…", "Check Again"], "Claude Code isn't installed on this computer.", 0]);
-  await page.locator(".nc-ways .nc-pick", { hasText: "Install…" }).click();
-  assert.deepEqual(await asked(), [{ agent: 0, account: -1, act: "install" }]);
+// The Agent menu: what's ready on the machine picked, the same icon for each, the default marked, Add Agent… last. The
+// Machine menu: the same agent there, where it's ready there too. Another agent: Talpy Chat alone, nothing of Claude's
+test("the agent and the machine: what's ready there; another agent starts with its own", skip, async () => {
+  await load();
+  const agent = page.locator('[data-menu="agent"]');
+  const machine = page.locator('[data-menu="machine"]');
+  const labels = () => page.locator(".nc-menu-row .nc-menu-label").allTextContents();
+  await agent.focus();
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual(await labels(), ["Claude (work)", "Claude (personal)", "GitHub Copilot", "Work models (OpenCode)", "Add Agent…"]);
+  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-detail").allTextContents(), ["Default"]);
+  assert.equal(new Set(await page.locator(".nc-menu-row .nc-menu-icon").evaluateAll((els) => els.map((e) => e.innerHTML))).size, 1, "one icon for all of them");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.deepEqual([await agent.locator(".nc-text").textContent(), await on(), await page.locator(".nc-start-more").count()], ["GitHub Copilot", "menu:agent", 0]);
+  assert.equal(await page.locator(".nc-task").getAttribute("placeholder"), "What should GitHub Copilot do? (optional)");
+  // a machine without it: the default one there, its folder typed there
+  await machine.click();
+  assert.deepEqual(await labels(), ["This computer", "gpu-lab", "build-box", "web on gpu-lab"]);
+  await page.locator(".nc-menu-row", { hasText: /^gpu-lab/ }).click();
+  assert.deepEqual([await agent.locator(".nc-text").textContent(), await machine.locator(".nc-text").textContent()], ["Claude (work)", "gpu-lab"]);
+  await agent.click();
+  assert.deepEqual(await labels(), ["Claude (work)", "Gemini CLI", "Add Agent…"]);
+  await page.keyboard.press("Escape");
+  // back here, with Copilot, its model picked: the answer says all of it
+  await machine.click();
+  await page.locator(".nc-menu-row", { hasText: "This computer" }).click();
+  await agent.click();
+  await page.locator(".nc-menu-row", { hasText: "GitHub Copilot" }).click();
+  await page.locator('[data-menu="model"]').click();
+  await page.locator(".nc-menu-row", { hasText: "gpt-5-mini" }).click();
+  await page.locator(".nc-task").fill("Fix the flaky test");
+  await page.keyboard.press("Enter");
+  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
+  assert.deepEqual(await answers(), [{ go: true, machine: "", entry: entryId("", "acp:github-copilot-cli"), task: "Fix the flaky test",
+    folder: { kind: "listed", index: 0 }, place: "talpy", when: "now", model: "gpt-5-mini", effort: "", mode: "" }]);
+  assert.deepEqual((await seen()).keys, [], "no key reached the page");
 });
 
-// Agents found while it's open (a newer form): the Agent menu comes, what's typed and picked stays
-test("agents found while it's open: the Agent menu comes, the task typed and the folder picked stay", skip, async () => {
-  await load("");
-  assert.equal(await page.locator('[data-menu="agent"]').count(), 0, "Claude alone: no Agent menu");
+// A machine with nothing ready: so, or that it's still looked at, with Add Agent… (its answer keeps the task)
+test("a machine with nothing ready: it says so, with Add Agent…", skip, async () => {
+  await load();
+  await page.locator(".nc-task").fill("Fix the flaky test");
+  const go = async (name: string | RegExp) => {
+    await page.locator('[data-menu="machine"]').click();
+    await page.locator(".nc-menu-row", { hasText: name }).click();
+  };
+  await go("build-box");
+  assert.deepEqual([await page.locator(".nc-nobody .nc-hint").textContent(), await page.locator(".nc-start").isDisabled(), await page.locator(".nc-fields").isVisible()],
+    ["Checking…", true, false]);
+  await go("web on gpu-lab");
+  assert.match((await page.locator(".nc-nobody .nc-hint").textContent()) ?? "", /^No agent is ready /);
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await answers(), [], "Enter starts nothing");
+  await page.locator(".nc-nobody .nc-pick", { hasText: "Add Agent…" }).click();
+  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
+  assert.deepEqual((await answers()).map((a) => [a?.go, a?.add, a?.machine, a?.entry, a?.task]), [[false, true, "web", "", "Fix the flaky test"]]);
+});
+
+// Agents that come in while it's open (a newer form): what's typed and picked stays; nothing picked yet: the default
+test("a newer form: what's typed and picked stays; with nothing ready before, the default comes in", skip, async () => {
+  await load("accounts=1");
   await page.locator(".nc-task").fill("Fix the flaky test");
   await page.locator('[data-menu="folder"]').click();
   await page.locator(".nc-menu-row", { hasText: "~/projects/api" }).click();
-  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("agents=1"));
-  await page.locator('[data-menu="agent"]').waitFor();
-  assert.deepEqual([await page.locator('[data-menu="agent"] .nc-text').textContent(), await page.locator(".nc-task").inputValue(),
-    await page.locator(".nc-select .nc-text").textContent()], ["Claude", "Fix the flaky test", "~/projects/api"]);
-  await page.locator('[data-menu="agent"]').click();
-  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["Claude", "Gemini CLI", "goose", "Qwen Code", "Codex", "Cursor"]);
+  assert.equal(await page.locator('[data-menu="machine"]').count(), 0, "one machine: no menu of them");
+  const tell = (query: string) => page.evaluate((q) => (window as unknown as Win).tellForm(q), query);
+  await tell("entry=0");
+  await page.locator('[data-menu="machine"]').waitFor();
+  assert.deepEqual([await page.locator(".nc-task").inputValue(), await page.locator(".nc-select .nc-text").textContent()], ["Fix the flaky test", "~/projects/api"]);
+  await load("none=1");
+  await page.locator(".nc-task").fill("Fix the flaky test");
+  assert.equal(await page.locator('[data-menu="agent"] .nc-text').textContent(), "No agent");
+  await tell("entry=0");
+  await page.waitForFunction(() => document.querySelector('[data-menu="agent"] .nc-text')?.textContent === "Claude (work)");
+  assert.deepEqual([await page.locator(".nc-task").inputValue(), await page.locator(".nc-start").isDisabled()], ["Fix the flaky test", false]);
 });
 
-// No Claude account: Claude greyed, why under Start (with the machines still checked, once a form names them), nothing
-// else to pick yet (the task's hint names no one); an agent found (a newer form naming it) takes its place, the task
-// typed kept; nothing to start once all answered (a newer form, over): it closes as Cancel does, the task typed in its
-// answer
-test("no Claude account: it opens all the same, Claude greyed with why; an agent found moves it there; none: it closes", skip, async () => {
-  await load("claude=0");
-  assert.deepEqual([await page.locator('[data-menu="agent"]').count(), await page.locator(".nc-fields").isVisible(), await page.locator(".nc-start").isDisabled(),
-    await page.locator(".nc-why").textContent(), await page.locator(".nc-task").getAttribute("placeholder")],
-    [0, false, true, "No Claude Code account found yet", "What should the agent do? (optional)"]);
-  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&checking=1"));
-  await page.locator(".nc-why", { hasText: "Checking" }).waitFor();
-  assert.equal(await page.locator(".nc-why").textContent(), "No Claude Code account found yet. Checking gpu-lab for other coding agents…", "machines still checked: said under Start");
-  await page.locator(".nc-task").fill("Fix the flaky test");
-  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&agents=1&agent=1"));
-  await page.locator('[data-menu="agent"]').waitFor();
-  assert.deepEqual([await page.locator('[data-menu="agent"] .nc-text').textContent(), await page.locator('[data-menu="account"] .nc-text').textContent(),
-    await page.locator(".nc-task").inputValue(), await page.locator(".nc-start").isDisabled()], ["Gemini CLI", "This computer", "Fix the flaky test", false]);
-  await load("claude=0");
-  await page.locator(".nc-task").fill("Fix the flaky test");
-  await page.evaluate(() => (window as unknown as Win & { tellForm(q: string): void }).tellForm("claude=0&over=1"));
-  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual((await answers()).map((a) => [a?.go, a?.task]), [[false, "Fix the flaky test"]]);
-});
-
-test("another agent: the Agent menu (one found nowhere greyed, why), its machines in the account's place, Talpy Chat alone; Sign In…", skip, async () => {
-  await load("agents=1");
-  const order: string[] = [];
-  for (let i = 0; i < 11; i++) {
-    await page.keyboard.press("Tab");
-    order.push(await on());
-  }
-  assert.deepEqual(order, ["menu:folder", "talpy", "menu:model", "menu:effort", "menu:mode", "btn nc-start joined", "menu:later", "btn secondary",
-    "menu:agent", "menu:account", "nc-task"], "the agent after Cancel, before the account");
-  assert.equal(await page.locator('[data-menu="agent"] .nc-text').textContent(), "Claude");
-  // ↓ opens it on Claude; ↓ ↓ skip goose (found nowhere: greyed, why); Enter picks
-  await page.locator('[data-menu="agent"]').focus();
-  await page.keyboard.press("ArrowDown");
-  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["Claude", "Gemini CLI", "goose", "Qwen Code", "Codex", "Cursor"]);
-  assert.deepEqual(await page.locator(".nc-menu-row.disabled").allTextContents(), ["gooseNot installed on this computer"]);
-  assert.equal(await page.locator(".nc-menu-row", { hasText: "Qwen Code" }).textContent(), "Qwen CodeSign in first", "why, and it can be picked");
-  assert.equal(await page.locator(".nc-menu-row.active .nc-menu-label").textContent(), "Claude");
-  assert.match((await page.locator(".nc-menu-row img").first().getAttribute("src")) ?? "", /^data:image\/svg\+xml;base64,/, "an agent's icon: an image");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  assert.equal(await page.locator(".nc-menu-row.active .nc-menu-label").textContent(), "Qwen Code", "past goose");
-  await page.keyboard.press("ArrowUp");
+// Many models: the starred first, then all; its search box has the keyboard; Alt+S and a press on the star star one
+test("a long model list: starred first, searched, a model starred from its row", skip, async () => {
+  await load("entry=3");
+  await page.locator('[data-menu="model"]').click();
+  const labels = () => page.locator(".nc-menu-row .nc-menu-label").allTextContents();
+  assert.deepEqual([await page.locator(".nc-menu-heading").allTextContents(), (await labels()).slice(0, 3)], [["Starred", "All models"], ["qwen3-coder", "gpt-oss-120b", "Default model"]]);
+  assert.deepEqual([await page.locator(".nc-menu-search").getAttribute("placeholder"), await on()], ["Search 23 models", "nc-menu-search"]);
+  await page.keyboard.type("gemma");
+  assert.deepEqual(await labels(), ["gemma-4-27b"]);
+  await page.keyboard.press("Alt+s");
+  assert.deepEqual((await seen()).posts.filter((p) => p.type === "dialogStar").map((p) => p.star),
+    [{ entry: entryId("", "acp:server-0123456789abcdef"), model: "gemma-4-27b", on: true }]);
   await page.keyboard.press("Enter");
-  // Gemini CLI: on This computer (its machines in the account's place), Talpy Chat alone, nothing of Claude's options
-  assert.deepEqual([await page.locator('[data-menu="agent"] .nc-text').textContent(), await page.locator('[data-menu="account"] .nc-text').textContent()],
-    ["Gemini CLI", "This computer"]);
-  assert.deepEqual(await page.locator(".nc-seg-item").allTextContents(), ["Talpy Chat"]);
-  assert.deepEqual([await page.locator(".nc-chip").count(), await page.locator(".nc-start-more").count()], [0, 0]);
-  assert.equal(await page.locator(".nc-task").getAttribute("placeholder"), "What should Gemini CLI do? (optional)");
-  await page.locator('[data-menu="account"]').click();
-  assert.deepEqual(await page.locator(".nc-menu-row .nc-menu-label").allTextContents(), ["This computer", "gpu-lab"]);
+  assert.deepEqual([await page.locator('[data-menu="model"] .nc-text').textContent(), await on()], ["gemma-4-27b", "menu:model"]);
+  await page.locator('[data-menu="model"]').click();
+  await page.locator(".nc-menu-search").fill("no such");
+  assert.equal(await page.locator(".nc-menu-none").textContent(), "No model matches");
   await page.keyboard.press("Escape");
-  await page.locator(".nc-task").fill("Fix the flaky test");
+  assert.deepEqual([await page.locator(".nc-menu").count(), await page.locator(".new-chat").count(), (await seen()).keys], [0, 1, []]);
+});
+
+// A plan carried out: by the account it was made with, named, nothing to pick
+test("a plan: its account and machine named, not picked", skip, async () => {
+  await load("plan=1");
+  assert.deepEqual([await page.locator('[data-menu="agent"], [data-menu="machine"]').count(), await page.locator(".nc-account.nc-plain .nc-text").allTextContents(),
+    await page.locator(".nc-task").getAttribute("placeholder")], [0, ["Claude (work)", "This computer"], "Anything to add to the plan? (optional)"]);
   await page.keyboard.press("Enter");
-  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual(await answers(), [{ go: true, account: 1, agent: "acp:gemini", task: "Fix the flaky test", folder: { kind: "listed", index: 0 }, place: "talpy",
-    when: "now", model: "opus", effort: "xhigh", mode: "auto" }]);
-
-  // Qwen Code asks for a sign-in there: Start waits, why, and its Sign In… answers for it (nothing starts)
-  await load("agents=1&agent=5");
-  assert.deepEqual([await page.locator(".nc-start").isDisabled(), await page.locator(".nc-note.problem").textContent()], [true, "Sign in first"]);
-  await page.locator(".nc-pick", { hasText: "Sign In…" }).click();
-  await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual((await answers()).map((a) => [a?.go, a?.signIn, a?.agent, a?.account]), [[false, true, "acp:qwen-code", 5]]);
-  assert.deepEqual((await seen()).keys, [], "no key reached the page");
-
-  // at 380 px: its title line and both menus stay in the window
-  await load("agents=1", 380, 700);
-  for (const menu of ["agent", "account"]) {
-    await page.locator(`[data-menu="${menu}"]`).click();
-    const box = (await page.locator(".nc-menu").boundingBox())!;
-    assert.ok(box.x >= 0 && box.x + box.width <= 380, `${menu}: ${JSON.stringify(box)}`);
-    await page.keyboard.press("Escape");
-  }
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "nothing wider than the window");
+  assert.deepEqual((await answers()).map((a) => [a?.go, a?.entry]), [[true, HERE]]);
 });

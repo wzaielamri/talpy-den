@@ -124,15 +124,14 @@ export function hostContract(label: string, make: MakeHostWorld): void {
     test("newChatDialog shows the form and returns the page's answer, undefined when its page went", async () => {
       const { host, fake, settle } = make();
       const form: NewChatForm = {
-        title: "New chat", plan: false, task: "", taskHint: "What should Claude do? (optional)",
-        accounts: [{ label: "work · Team", where: "", machine: "This computer", folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }],
-                     home: null, other: "choose", homeDir: "/home/me", otherTalpy: "", otherBackground: true,
-                     places: [{ place: "terminal", hint: "a", task: "b" }], off: [], blocked: "", needsTask: "", limit: "", later: true }],
-        account: 0, agents: [{ agent: "claude-code", name: "Claude", icon: null, machine: "", ready: true, signIn: false, why: "" }], fixed: false, place: "talpy",
-        model: "opus", effort: "", mode: "",
-        models: [{ value: "opus", label: "Opus" }], efforts: [{ value: "", label: "Claude's default effort" }], modes: [{ value: "", label: "Claude's default mode" }],
+        title: "New chat", plan: false, task: "", machines: [{ id: "", label: "This computer", note: "" }], machine: "", entry: "a",
+        entries: [{ id: "a", agent: "claude-code", name: "Claude (work)", machine: "", isDefault: true,
+                    account: { folders: [{ path: "/w/app", short: "~/app", talpy: "", background: true }], home: null, other: "choose", homeDir: "/home/me", otherTalpy: "",
+                               otherBackground: true, places: [{ place: "terminal", hint: "a", task: "b" }], off: [], needsTask: "", limit: "", later: true },
+                    options: { models: [{ value: "opus", label: "Opus" }], efforts: [], modes: [] }, starts: { model: "opus", effort: "", mode: "" }, starred: [] }],
+        fixed: false, place: "talpy",
       };
-      const answer: NewChatAnswer = { go: true, account: 0, task: "Fix it", folder: { kind: "listed", index: 0 }, place: "terminal", when: "now", model: "opus", effort: "", mode: "" };
+      const answer: NewChatAnswer = { go: true, machine: "", entry: "a", task: "Fix it", folder: { kind: "listed", index: 0 }, place: "terminal", when: "now", model: "opus", effort: "", mode: "" };
       fake.answer.newChat = () => answer;
       assert.deepEqual(await host.newChatDialog?.(form), answer);
       assert.deepEqual(fake.recorded.newChats, [form]);

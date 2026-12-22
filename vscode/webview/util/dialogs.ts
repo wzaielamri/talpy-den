@@ -17,6 +17,7 @@ export const TOASTS_SHOWN = 3;
 // icon drawn for each (icons.tsx); one not here is dropped, its text shown alone
 export const CODICONS: Readonly<Record<string, IconName>> = {
   account: "user",
+  add: "add",
   check: "check",
   checklist: "task",
   "chevron-down": "chevron", // (turned down: DialogLayer)
@@ -53,6 +54,7 @@ export const CODICONS: Readonly<Record<string, IconName>> = {
   server: "server",
   "settings-gear": "gear",
   "sign-out": "logout",
+  "star-empty": "star",
   "star-full": "starFull",
   sync: "refresh",
   terminal: "terminal",

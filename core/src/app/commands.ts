@@ -57,6 +57,9 @@ export const SESSION_COMMANDS: Record<string, SessionCall> = {
   "talpyDen.switchAccount": { call: "switchAccount" },
   "talpyDen.accounts": { call: "accounts" },
   "talpyDen.addAccount": { call: "addAccount" },
+  "talpyDen.agents": { call: "agents" },
+  "talpyDen.addAgent": { call: "addAgent" },
+  "talpyDen.defaultAgent": { call: "defaultAgent" },
   "talpyDen.nextChat": { call: "nextChat" },
   "talpyDen.talpyChatNeedsYou": { call: "nextChat", needsYou: true },
   // Talpy Chat's keys (keys.mjs): each a command, to the chat in front
@@ -181,6 +184,9 @@ export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.switchAccount", "Default Claude Account…"),
   session("talpyDen.forgetRecapHistory", "Delete the Recap's Saved History…"),
   session("talpyDen.oldChats", "Old Chats"),
+  session("talpyDen.agents", "Agents…"),
+  session("talpyDen.addAgent", "Add Agent…"),
+  session("talpyDen.defaultAgent", "Default Agent…"),
   session("talpyDen.accounts", "Claude Accounts…"),
   session("talpyDen.addAccount", "Add Claude Account…"),
   session("talpyDen.allowOldest", "Allow the Oldest Prompt"),
@@ -204,10 +210,10 @@ export const APP_SUBMENUS: readonly AppSubmenu[] = [
   { id: "talpyDen.games", label: "Games", menuWhen: PLAYFUL, menu: "1_view@8",
     items: [{ id: "talpyDen.playPeekaboo", menu: "1_games@1" }, { id: "talpyDen.runWithTalpy", menu: "1_games@2" },
             { id: "talpyDen.digWithTalpy", menu: "1_games@3" }] },
-  // (the accounts' three under one, as Games)
-  { id: "talpyDen.accountsMenu", label: "Accounts", menu: "3_accounts@1",
-    items: [{ id: "talpyDen.accounts", menu: "1_accounts@1" }, { id: "talpyDen.addAccount", menu: "1_accounts@2" },
-            { id: "talpyDen.switchAccount", menu: "1_accounts@3" }] },
+  // (the agents' three under one, as Games)
+  { id: "talpyDen.agentsMenu", label: "Agents", menu: "3_agents@1",
+    items: [{ id: "talpyDen.agents", menu: "1_agents@1" }, { id: "talpyDen.addAgent", menu: "1_agents@2" },
+            { id: "talpyDen.defaultAgent", menu: "1_agents@3" }] },
   ...(["Playful", "Quiet", "Still"] as const).map((word): AppSubmenu => ({
     id: `talpyDen.talpy.${word.toLowerCase()}`, label: `Talpy: ${word}`, menuWhen: `config.talpyDen.showPet && ${levelIs(word.toLowerCase())}`,
     menu: "1_view@9", items: LEVEL_ITEMS,

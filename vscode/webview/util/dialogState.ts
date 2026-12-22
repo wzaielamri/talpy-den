@@ -3,7 +3,7 @@
 // post an answer, draw again, tell the time and whether the page shows, and keep the keyboard's place to put it back.
 
 import type { Dialog, DialogHostMessage, DialogPageMessage } from "../../../core/src/shared/dialogs";
-import type { NewChatAnswer, NewChatSetupAsk } from "../../../core/src/shared/newChat";
+import type { NewChatAnswer, NewChatStar } from "../../../core/src/shared/newChat";
 import { groupStep, nextActive, TOAST_MS, toastExpires, TOASTS_SHOWN, ToastClock, visibleRows } from "./dialogs";
 
 export type Of<K extends Dialog["kind"]> = Extract<Dialog, { kind: K }>;
@@ -104,10 +104,9 @@ export class Shown {
     if (this.newChat === n) this.post({ type: "dialogChoose", id: n.d.id });
   }
 
-  // One of the ways in of an agent (or Claude) that isn't installed there: Install…, Install Page, Run with npx, Check
-  // Again (what it comes to: a newer form)
-  newChatSetup(n: NewChatOpen, setup: NewChatSetupAsk): void {
-    if (this.newChat === n) this.post({ type: "dialogSetup", id: n.d.id, setup });
+  // A model starred in its list, or not any more (told back as a newer form)
+  newChatStar(n: NewChatOpen, star: NewChatStar): void {
+    if (this.newChat === n) this.post({ type: "dialogStar", id: n.d.id, star });
   }
 
   // A title bar button pressed: its number

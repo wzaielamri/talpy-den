@@ -101,7 +101,7 @@ function helper(lists: Record<string, AccountInfo[] | string> = { "": three() })
       if (args[0] === "--list") {
         const list = lists[host ?? ""];
         return typeof list === "string" || !list ? { ok: false, message: list ?? "no such host" }
-          : { ok: true, accounts: list, linked: true, canDefault: true, canCheck: true };
+          : { ok: true, accounts: list, linked: true, canDefault: true, canCheck: true, version: "2.1.347" };
       }
       if (args[0] === "--add") return { ok: true, message: `Added ${args[1]}.`, key: `.claude-${args[1]}`, command: `claude-${args[1]}-login` };
       if (args[0] === "--login") return { ok: true, command: `login ${args[1]}` };
@@ -139,8 +139,8 @@ test("listOn gives the accounts of this computer or a host", async () => {
   const fake = new FakeHost({ client: "app" });
   const { backend, calls } = helper({ "": three(), lab: [main], down: "ssh: Could not resolve hostname down" });
   const accounts = new Accounts(fake, backend, viewOf().dash, new FakeTerminals(), switcher().sw);
-  assert.deepEqual(await accounts.listOn(), { accounts: three(), linked: true, canDefault: true, canCheck: true });
-  assert.deepEqual(await accounts.listOn("lab"), { accounts: [main], linked: true, canDefault: true, canCheck: true });
+  assert.deepEqual(await accounts.listOn(), { accounts: three(), linked: true, canDefault: true, canCheck: true, version: "2.1.347" });
+  assert.deepEqual(await accounts.listOn("lab"), { accounts: [main], linked: true, canDefault: true, canCheck: true, version: "2.1.347" });
   assert.deepEqual(await accounts.listOn("down"), { problem: "Couldn't list the Claude accounts on down: ssh: Could not resolve hostname down" });
   assert.deepEqual(calls, [{ args: ["--list", "--check"] }, { args: ["--list", "--check"], host: "lab" }, { args: ["--list", "--check"], host: "down" }]);
   assert.deepEqual([fake.recorded.progress, fake.recorded.messages], [[], []]);
@@ -250,7 +250,7 @@ test("the Accounts section: the machines shown, a list per load, busy while an a
   const tell = (m: AccountsTold) => void told.push(m);
   await Promise.all([accounts.page({ type: "accountsPage", act: "load", host: null }, tell), accounts.page({ type: "accountsPage", act: "load", host: null }, tell)]);
   const on = [{ host: null, label: "This computer", container: false }, { host: "lab", label: "lab", container: false }, { host: "docker:web@lab", label: "web on lab", container: true }];
-  const listed = { type: "accountsPage", host: null, on, accounts: three(), linked: true, canDefault: true, canCheck: true, busy: false };
+  const listed = { type: "accountsPage", host: null, on, accounts: three(), linked: true, canDefault: true, canCheck: true, version: "2.1.347", busy: false };
   assert.deepEqual(told, [listed, listed]);
   assert.equal(calls.length, 1, "two loads at once: one list");
 

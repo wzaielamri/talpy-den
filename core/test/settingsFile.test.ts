@@ -250,8 +250,8 @@ test("an object of commands or choices keeps the entries it takes; one that isn'
   assert.deepEqual(lines, ["settings: agentCommands: 2 items it doesn't take are left out"]);
   const { settings: none } = setup("app", JSON.stringify({ agentCommands: ["gemini"] }));
   assert.deepEqual(none.get("agentCommands", { fallback: [] }), {}, "not an object: the default");
-  const { settings: agents, lines: said } = setup("app", JSON.stringify({ agents: { gemini: false, cline: "yes", "*": false } }));
-  assert.deepEqual(agents.get("agents", {}), { gemini: false, "*": false });
+  const { settings: agents, lines: said } = setup("app", JSON.stringify({ agents: { gemini: false, cline: "yes", goose: true } }));
+  assert.deepEqual(agents.get("agents", {}), { gemini: false, goose: true });
   assert.deepEqual(said, ["settings: agents: 1 item it doesn't take is left out"]);
 });
 

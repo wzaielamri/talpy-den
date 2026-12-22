@@ -42,6 +42,11 @@ export interface SettingSpec {
   argvs?: true;
   // An object of choices: each value true or false, by its key (VS Code's additionalProperties: a boolean)
   booleans?: true;
+  // An object of lists: each value a list of text (additionalProperties: an array of strings)
+  lists?: true;
+  // An object of objects: each value has any of these fields, each text, and nothing else (additionalProperties: an
+  // object with those properties, its own additionalProperties false)
+  each?: readonly string[];
   // No row on the app's settings page: a page of its own edits it, with what goes beside it (the Agents section: Model
   // servers' keys, which go to the keyring, never to the settings file). VS Code's Settings editor shows it as it
   // does any list or object (Edit in settings.json)
@@ -69,9 +74,9 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "reopenIn", section: "Chats", type: "string", default: "terminal", title: "Reopen in", description: "Replaced by \"Click opens\", which is read first; this one still counts where it isn't set.", enum: ["talpyChat", "terminal", "claudeCode"], enumLabels: ["Talpy Chat", "Terminal", "Claude Code panel"], hidden: true },
   { key: "clickOpensPane", section: "Chats", type: "boolean", default: true, title: "Click opens pane", description: "Replaced by \"Click opens\", which is read first; this one still counts where it isn't set.", hidden: true },
   { key: "chatPlace", section: "Chats", type: "string", default: "sideBar", title: "Chat place", description: "Where Talpy Chat shows a chat you open: in its view in the secondary side bar, beside Claude Code's and Copilot's chats (one chat at a time), or in an editor tab of its own for each chat. A chat's ⋯ menu → Open in shows one chat in the other place (VS Code 1.106 or later). You can drag that view to another place, as any view.", enum: ["sideBar", "tab"], enumLabels: ["Side bar", "Editor tab"], clients: ["vscode"] },
-  { key: "newChatModel", section: "Chats", type: "string", default: "opus", title: "New chat model", description: "The model new chats in a terminal or in the background start with (claude --model; New Chat… changes it). Not for a Claude Code panel: that has its own model setting.", enum: ["opus", "sonnet", "fable", "haiku", ""], enumLabels: ["Opus", "Sonnet", "Fable", "Haiku", "Claude's default"] },
-  { key: "newChatEffort", section: "Chats", type: "string", default: "xhigh", title: "New chat effort", description: "The reasoning effort new chats in a terminal or in the background start with (claude --effort; New Chat… changes it). Ultracode is Extra high effort with ultracode on.", enum: ["low", "medium", "high", "xhigh", "max", "ultracode", ""], enumLabels: ["Low", "Medium", "High", "Extra high", "Max", "Ultracode", "Claude's default"] },
-  { key: "newChatMode", section: "Chats", type: "string", default: "", title: "New chat mode", description: "The permission mode new chats in a terminal or in the background start in (claude --permission-mode; New Chat… changes it, Shift+Tab in the chat too). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.", enum: ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions", ""], enumLabels: ["Manual", "Accept edits", "Plan mode", "Auto mode", "Don't ask", "Bypass permissions", "Claude's default"] },
+  { key: "newChatModel", section: "Chats", type: "string", default: "opus", title: "New chat model", description: "The model new chats in a terminal or in the background start with (claude --model; New Chat… changes it). Not for a Claude Code panel: that has its own model setting.", enum: ["opus", "sonnet", "fable", "haiku", ""], enumLabels: ["Opus", "Sonnet", "Fable", "Haiku", "Claude's default"], ownPage: true },
+  { key: "newChatEffort", section: "Chats", type: "string", default: "xhigh", title: "New chat effort", description: "The reasoning effort new chats in a terminal or in the background start with (claude --effort; New Chat… changes it). Ultracode is Extra high effort with ultracode on.", enum: ["low", "medium", "high", "xhigh", "max", "ultracode", ""], enumLabels: ["Low", "Medium", "High", "Extra high", "Max", "Ultracode", "Claude's default"], ownPage: true },
+  { key: "newChatMode", section: "Chats", type: "string", default: "", title: "New chat mode", description: "The permission mode new chats in a terminal or in the background start in (claude --permission-mode; New Chat… changes it, Shift+Tab in the chat too). A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal.", enum: ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions", ""], enumLabels: ["Manual", "Accept edits", "Plan mode", "Auto mode", "Don't ask", "Bypass permissions", "Claude's default"], ownPage: true },
   { key: "diffSideBySide", section: "Chats", type: "boolean", default: true, title: "Diff side by side", description: "Show a change in Talpy Chat side by side (before | after) where its tab is wide enough, else removed and added lines one after the other. The switch in a change's corner sets it too." },
   { key: "chatTextScale", section: "Chats", type: "number", default: 1.15, title: "Chat text scale", description: "Text size in Talpy Chat, times the base font size. Its A− / A+ buttons and Ctrl+wheel change it.", minimum: 0.8, maximum: 2 },
   { key: "chatFont", section: "Chats", type: "string", default: "terminal", title: "Chat font", description: "The font of Talpy Chat: the conversation and your reply.", enum: ["terminal", "editor", "ui"], enumLabels: ["Terminal font", "Editor font", "Interface font"] },
@@ -108,7 +113,10 @@ export const SETTINGS: readonly SettingSpec[] = [
   { key: "sshUsage", section: "Hosts", type: "string", default: "once", title: "SSH usage", description: "Plan usage on SSH hosts' accounts.", enum: ["once", "all", "none"], enumLabels: ["Once per account", "On every host", "Not on hosts"] },
   { key: "showContainers", section: "Hosts", type: "boolean", default: true, title: "Show containers", description: "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in Talpy Den: Show Claude on SSH Hosts and Containers…. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs python3 there. Off, Talpy Den never runs docker, podman or nerdctl." },
   { key: "containerDays", section: "Hosts", type: "integer", default: 30, title: "Container days", description: "The containers listed: the running ones and those started or stopped in the last this many days (0: only the running ones). One you picked is always listed.", minimum: 0, maximum: 365 },
-  { key: "agents", section: "Agents", type: "object", default: {}, booleans: true, title: "Agents", description: "Which coding agents New chat offers besides Claude, by registry id: true adds one, false removes one (\"cline\": true, \"goose\": false). The featured agents are offered unless set to false, any other agent only when set to true, and \"*\": false offers only those set to true (\"*\" takes only false). Each is offered on the machines where it can start. In the app, its Settings → Agents changes it.", ownPage: true },
+  { key: "agents", section: "Agents", type: "object", default: {}, booleans: true, title: "Agents", description: "Which coding agents New chat offers besides Claude, by registry id (\"goose\": true). Each is offered on the machines where it's installed and signed in. New Chat… → Add Agent… adds one.", ownPage: true },
+  { key: "newChatAgent", section: "Agents", type: "string", default: "", title: "New chat agent", description: "The agent New chat starts with, by its registry id. Empty: Claude, on its default account.", ownPage: true },
+  { key: "agentStartsWith", section: "Agents", type: "object", default: {}, each: ["model", "effort", "mode"], title: "Agents start with", description: "The model, reasoning effort and permission mode a new chat with each agent starts with, by registry id (\"goose\": { \"model\": \"…\" }), as the agent names them. One left out is the agent's own default. For Claude, see \"New chat model\", \"New chat effort\" and \"New chat mode\".", ownPage: true },
+  { key: "starredModels", section: "Agents", type: "object", default: {}, lists: true, title: "Starred models", description: "The models you starred, by agent (\"goose\": [\"…\"]). They're listed first where you pick a model.", ownPage: true },
   { key: "agentCommands", section: "Agents", type: "object", default: {}, title: "Agent commands", description: "Your own command for a coding agent, by its registry id: the program and each of its arguments as a list (\"gemini\": [\"/opt/gemini/bin/gemini\", \"--acp\"]), run as it is, without a shell, on this computer. It's used in place of the agent's own command.", argvs: true, ownPage: true },
   { key: "modelServers", section: "Agents", type: "array", default: [], title: "Model servers", description: "Your own OpenAI-compatible model servers, online or on this computer: each a name and its base address (https://…/v1, or http:// for one on this computer). Their keys are kept in your desktop keyring, never in this setting.", fields: ["name", "url"], ownPage: true },
   { key: "localModels", section: "Agents", type: "object", default: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" }, title: "Local model servers", description: "Where the model servers on this computer answer: Ollama, LM Studio and llama.cpp. Talpy Den looks for them there when you open the app's Settings → Agents, and New chat asks Ollama there for its models when it finds goose on this computer.", fields: ["ollama", "lmstudio", "llamacpp"], ownPage: true },
@@ -205,11 +213,11 @@ export function itemsTaken(spec: SettingSpec, value: unknown): { items: unknown[
   return { items, dropped: value.length - items.length };
 }
 
-// An object's entries the setting takes (an argvs setting: each an argv; a booleans one: each true or false) and how
-// many it leaves out, as VS Code's settings.ts reads them one by one; null for another setting, or a value that isn't
+// An object's entries the setting takes (an argvs setting: each an argv; a booleans one: each true or false; a lists
+// one: each a list; an each one: each an object of its fields) and how many it leaves out, as VS Code's settings.ts reads them one by one; null for another setting, or a value that isn't
 // an object
 export function entriesTaken(spec: SettingSpec, value: unknown): { entries: Record<string, unknown>; dropped: number } | null {
-  if (!(spec.argvs || spec.booleans) || !value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!(spec.argvs || spec.booleans || spec.lists || spec.each) || !value || typeof value !== "object" || Array.isArray(value)) return null;
   const entries = Object.entries(value as Record<string, unknown>);
   const taken = entries.filter(([k, v]) => problemWith(spec, { [k]: v }) === null);
   return { entries: Object.fromEntries(taken), dropped: entries.length - taken.length };
@@ -237,11 +245,17 @@ export function problemWith(spec: SettingSpec, value: unknown): string | null {
       }
       if (spec.booleans) {
         const fine = object && Object.values(value as Record<string, unknown>).every((v) => typeof v === "boolean");
-        if (!fine) return `${spec.key} must be an object of true or false values`;
-        // ("*" sets every entry not set apart from the others: false offers only those set true; true, nothing)
-        return (value as Record<string, unknown>)["*"] === true ? `${spec.key}: "*" takes only false` : null;
+        return fine ? null : `${spec.key} must be an object of true or false values`;
       }
-      const fine = object && Object.values(value as Record<string, unknown>).every((v) => Array.isArray(v) && v.length > 0 && v.every((w) => typeof w === "string"));
+      const each = spec.each;
+      if (each) {
+        const fine = object && Object.values(value as Record<string, unknown>).every((v) => !!v && typeof v === "object" && !Array.isArray(v)
+          && Object.entries(v).every(([k, x]) => each.includes(k) && typeof x === "string"));
+        return fine ? null : `${spec.key} must be an object of objects, each with ${wordsList(each.map((f) => `"${f}"`))} as text and nothing else`;
+      }
+      const texts = (v: unknown) => Array.isArray(v) && v.every((w) => typeof w === "string");
+      if (spec.lists) return object && Object.values(value as Record<string, unknown>).every(texts) ? null : `${spec.key} must be an object of lists of text`;
+      const fine = object && Object.values(value as Record<string, unknown>).every((v) => texts(v) && (v as unknown[]).length > 0);
       return fine ? null : `${spec.key} must be an object of commands, each a list of text`;
     }
     case "array": {

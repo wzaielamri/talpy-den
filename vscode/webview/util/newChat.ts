@@ -3,19 +3,21 @@
 // (core/src/shared/newChat.ts). The core sent every choice and its words; this only keeps track of what's picked.
 
 import { isAcp, type AgentId } from "../../../core/src/agents";
+import { choiceText, listOf, menuChoices, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
+import { hostWhere } from "../../../core/src/shared/model";
 import {
-  type NewChatAccount, type NewChatAgent, type NewChatAnswer, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace,
-  type NewChatSetup, type NewChatSetupAct, type NewChatSetupAsk, type NewChatWhen, choiceOf, pickable, setupAt, startable, taskWho, tildePath, typedPath,
+  type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
+  taskWho, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
-import { effortWords } from "../../../core/src/shared/pane";
 
-// What's picked: the agent (its index in the form's agents: Claude's, or another agent's on a machine, whose account
-// that machine is), Claude's account (its index), the task, the folder, where it opens (as picked: shown where the
-// account offers it, placeShown), the model, effort and mode; typed: what's typed in Type a Folder…, kept while it's
-// away; chosen: the folder Choose a Folder… picked last
+// What's picked: the machine and the entry there (its id; "": none can start there), the task, the folder, where it
+// opens (as picked: shown where the entry offers it, placeShown), the model, effort and mode; touched: you picked the
+// agent or the machine (a newer form's default doesn't change it then); typed: what's typed in Type a Folder…, kept
+// while it's away; chosen: the folder Choose a Folder… picked last
 export interface NewChatState {
-  agent: number;
-  account: number;
+  machine: string;
+  entry: string;
+  touched: boolean;
   task: string;
   folder: NewChatFolderAnswer;
   typed: string;
@@ -38,19 +40,21 @@ export const WORDS = {
   typedProblem: "The folder's full path, e.g. /home/you/project or ~/project",
   noFolder: "Choose the folder it starts in",
   startOther: "Other ways to start",
-  account: "Account",
   agent: "Agent",
   machine: "Machine",
-  signIn: "Sign In…",
-  install: "Install…",
-  installPage: "Install Page",
-  runWith: (kind: string) => `Run with ${kind}`,
-  checkAgain: "Check Again",
-  checking: "Checking…",
-  notInstalled: "Not installed",
+  isDefault: "Default",
+  addAgent: "Add Agent…",
+  noAgent: "No agent",
   model: "Model",
   effort: "Reasoning effort",
   mode: "Permission mode",
+  starred: "Starred",
+  allModels: "All models",
+  star: "Star",
+  unstar: "Remove star",
+  search: (n: number) => `Search ${n} models`,
+  noModels: "No model matches",
+  afterFirst: "Its models and modes show here after its first chat on this machine.",
   places: { talpy: "Talpy Chat", terminal: "Terminal", panel: "Claude Code" } as Record<NewChatPlace, string>,
   placeTitles: {
     talpy: "A Talpy Chat window: the chat runs in the background",
@@ -67,26 +71,15 @@ export const WORDS = {
   noPlace: "No chat can open here",
 };
 
-// Another agent picked, on its machine (null: Claude)
-export function agentOf(form: NewChatForm, s: NewChatState): NewChatAgent | null {
-  const e = form.agents[s.agent];
-  return e?.account && isAcp(e.agent) ? e : null;
-}
+// The entry picked (null: none can start on the machine picked)
+export const entryOf = (form: NewChatForm, s: NewChatState): NewChatEntry | null => form.entries.find((e) => e.id === s.entry) ?? null;
 
-// The account it starts on: Claude's picked, or the agent's machine; Claude with none (none found yet): nothing to
-// start on, Claude's why (and the machines still checked, the form's checking)
-export function accountOf(form: NewChatForm, s: NewChatState): NewChatAccount {
-  return agentOf(form, s)?.account ?? form.accounts[s.account] ?? form.accounts[0] ?? noAccount(form);
-}
+const NOWHERE: NewChatAccount = {
+  folders: [], home: null, other: "choose", homeDir: "", otherTalpy: "", otherBackground: false, places: [], off: [], needsTask: "", limit: "", later: false,
+};
 
-function noAccount(form: NewChatForm): NewChatAccount {
-  const why = form.agents[0]?.why || WORDS.noPlace;
-  return {
-    label: "", where: "", machine: "", folders: [], home: null, other: "choose", homeDir: "", otherTalpy: "", otherBackground: false,
-    places: [], off: [], blocked: form.checking ? `${why}. ${form.checking}` : why, needsTask: "", limit: "", later: false,
-    ...(form.agents[0]?.setup ? { setup: form.agents[0].setup } : {}),
-  };
-}
+// Where its chat can start (none picked: nowhere)
+export const accountOf = (form: NewChatForm, s: NewChatState): NewChatAccount => entryOf(form, s)?.account ?? NOWHERE;
 
 // The folder an account opens on: its newest one; none known: none (Choose a Folder… and Home are offered)
 export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
@@ -95,134 +88,89 @@ export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
 
 export function initialState(form: NewChatForm): NewChatState {
   const s: NewChatState = {
-    agent: form.agent !== undefined && form.agents[form.agent] ? form.agent : 0,
-    account: form.accounts[form.account] ? form.account : 0,
-    task: form.task,
-    folder: { kind: "none" },
-    typed: "",
-    chosen: "",
-    place: form.place,
-    model: form.model, effort: form.effort, mode: form.mode,
+    machine: form.machine, entry: "", touched: false, task: form.task, folder: { kind: "none" }, typed: "", chosen: "", place: form.place, model: "", effort: "", mode: "",
   };
-  const a = accountOf(form, s);
-  return a ? { ...s, folder: defaultFolder(a) } : s;
+  return on(form, s, form.entries.find((e) => e.id === form.entry), form.machine);
 }
 
-// Where it opens: the one picked where the account offers it, else its first (null: none offered)
+// Where it opens: the one picked where it's offered, else its first (null: none offered)
 export function placeShown(a: NewChatAccount, s: NewChatState): NewChatPlace | null {
   return a.places.some((p) => p.place === s.place) ? s.place : a.places[0]?.place ?? null;
 }
 
-// Another account: the folder kept when it has it too (one picked by its path, or chosen, where folders are chosen),
-// else its newest
-export function withAccount(form: NewChatForm, s: NewChatState, index: number): NewChatState {
-  const to = form.accounts[index];
-  if (!to || form.fixed) return s;
-  return { ...s, account: index, folder: keptFolder(accountOf(form, s), to, s) };
+// The state on another entry (none: nothing can start on machine): what it starts with, and the folder kept where it
+// has it too, else its newest
+function on(form: NewChatForm, s: NewChatState, to: NewChatEntry | undefined, machine: string): NewChatState {
+  if (!to) return { ...s, entry: "", machine, folder: { kind: "none" }, model: "", effort: "", mode: "" };
+  const folder = s.entry ? keptFolder(accountOf(form, s), to.account, s, s.machine === to.machine) : defaultFolder(to.account);
+  return { ...s, entry: to.id, machine: to.machine, folder, model: to.starts.model, effort: to.starts.effort, mode: to.starts.mode };
 }
 
-// Another agent, or the same on another machine (index: its entry in the form's agents; Claude's: its account as
-// picked), as another account keeps the folder; a plan's stays Claude's
-export function withAgent(form: NewChatForm, s: NewChatState, index: number): NewChatState {
-  if (!form.agents[index] || form.fixed) return s;
-  const next = { ...s, agent: index };
-  const to = accountOf(form, next);
-  return to ? { ...next, folder: keptFolder(accountOf(form, s), to, s) } : next;
+// Another agent (or another of Claude's accounts) of the machine picked; a plan's stays as it is
+export function withEntry(form: NewChatForm, s: NewChatState, id: string): NewChatState {
+  const to = form.entries.find((e) => e.id === id);
+  return !to || form.fixed || id === s.entry ? s : { ...on(form, s, to, to.machine), touched: true };
 }
 
-// The folder another account opens on: the one picked, where it's on the same machine and has it too, else its newest
-function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState): NewChatFolderAnswer {
-  const same = from.where === to.where; // (one machine: its paths name the same folders)
+// Another machine: the same agent there (a Claude account by its name, else any of Claude's), else the default one
+// there, else its first
+export function withMachine(form: NewChatForm, s: NewChatState, id: string): NewChatState {
+  if (form.fixed || id === s.machine || !form.machines.some((m) => m.id === id)) return s;
+  const was = entryOf(form, s);
+  const there = form.entries.filter((e) => e.machine === id);
+  const same = there.filter((e) => e.agent === was?.agent);
+  return { ...on(form, s, same.find((e) => e.name === was?.name) ?? same.find((e) => e.isDefault) ?? same[0] ?? there.find((e) => e.isDefault) ?? there[0], id), touched: true };
+}
+
+// The folder another entry opens on: the one picked, where it's on the same machine and has it too, else its newest
+function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState, same: boolean): NewChatFolderAnswer {
   if (same && s.folder.kind === "chosen" && to.other === "choose") return s.folder;
   if (same && s.folder.kind === "typed" && to.other === "type") return s.folder;
   if (same && s.folder.kind === "home" && to.home) return { kind: "home" };
-  const path = folderPath(from, s);
+  const path = folderPicked(from, s)?.path ?? "";
   const at = same && path ? to.folders.findIndex((f) => f.path === path) : -1;
   return at >= 0 ? { kind: "listed", index: at } : defaultFolder(to);
 }
 
-// The Agent menu: Claude, then each agent once, those that can start first, then those installed nowhere (missing:
-// its first under the Not installed heading); picked, the entry it goes to (on the machine picked now where it can
-// start there, else where it's ready, else where it asks for a sign-in; installed nowhere: on the machine picked now,
-// else its first, with its ways in); why: why it doesn't start there right away ("Sign in first"), or where it starts,
-// when that isn't on the machine picked now ("Starts on this computer"); where it starts
-// nowhere, why not on the machine picked now, else on its first (none under the heading: it says it); problem: it
-// can't be picked (that why)
-export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; choice: string; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean; missing?: true }[] {
-  const now = form.agents[s.agent] ?? form.agents[0];
-  const where = accountOf(form, s)?.where;
-  const out: ReturnType<typeof agentChoices> = [];
-  const missing: ReturnType<typeof agentChoices> = [];
-  form.agents.forEach((e, n) => {
-    const choice = choiceOf(e);
-    if (out.some((c) => c.choice === choice) || missing.some((c) => c.choice === choice)) return;
-    const mine = form.agents.map((x, i) => ({ x, i })).filter(({ x }) => choiceOf(x) === choice);
-    const can = mine.filter(({ x }) => startable(x));
-    const set = !can.length ? mine.filter(({ x }) => pickable(x)) : []; // (Claude's: claude isn't installed here, with no account)
-    const here = (list: typeof mine) => list.find(({ x }) => x.account?.where === where);
-    const to = can.length ? here(can) ?? can.find(({ x }) => x.ready) ?? can[0] : here(set) ?? set[0] ?? mine[0];
-    const elsewhere = to.x.account && to.x.account.where !== where ? `Starts ${to.x.account.where || "on this computer"}` : "";
-    const why = can.length ? to.x.why || elsewhere : (here(mine)?.x ?? e).why;
-    const c = { agent: e.agent, choice, index: to.i, name: e.name, icon: e.icon, why, problem: can.length || set.length ? "" : why, checked: !!now && choice === choiceOf(now) };
-    if (set.length && n > 0) missing.push({ ...c, why: "", missing: true });
-    else out.push(c);
-  });
-  return [...out, ...missing];
-}
-
-// The account list with another agent picked: its machines (index: its entry), each with why not where it isn't
-// ready, else the command it starts with there; problem: it can't be picked there at all. Claude's: none (its accounts)
-export function machineChoices(form: NewChatForm, s: NewChatState): { index: number; label: string; why: string; problem: string; checked: boolean }[] {
-  const now = agentOf(form, s);
-  if (!now) return [];
-  return form.agents.flatMap((e, i) =>
-    choiceOf(e) === choiceOf(now) && e.account ? [{ index: i, label: e.account.label, why: e.why || e.command || "", problem: pickable(e) ? "" : e.why, checked: i === s.agent }] : []);
-}
-
-// The agent picked asks you to sign in on its machine first (Start waits; its Sign In… is offered)
-export function needsSignIn(form: NewChatForm, s: NewChatState): boolean {
-  const e = agentOf(form, s);
-  return !!e && !e.ready && e.signIn;
-}
-
-// A newer form (other agents found meanwhile): what's picked stays, unless it can't be picked and the form names an
-// entry that can start (no Claude account: the first agent found); one not installed there, with its ways in, stays
-// (found meanwhile: it starts there, in its machine's newest folder where none was picked)
-export function followForm(form: NewChatForm, s: NewChatState, was?: NewChatForm): NewChatState {
-  // (Claude's accounts told again, another list: the one picked stays picked where it is now)
-  const before = was && was.accounts !== form.accounts ? was.accounts[s.account] : undefined;
-  if (before) {
-    const at = form.accounts.findIndex((a) => a.label === before.label && a.where === before.where);
-    s = { ...s, account: at >= 0 ? at : 0 };
+// A newer form (a machine answered, a model starred): what you picked stays while it can start; nothing picked yet: the
+// form's own (its default came in), the folder picked kept there. A folder listed stays by its path
+export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm): NewChatState {
+  const now = entryOf(form, s);
+  const before = entryOf(was, s);
+  if (!s.touched && form.entry && form.entry !== s.entry) {
+    const to = form.entries.find((e) => e.id === form.entry);
+    const next = on(form, { ...s, entry: "" }, to, form.machine);
+    return to && before ? { ...next, folder: keptFolder(before.account, to.account, s, s.machine === to.machine) } : next;
   }
-  const now = form.agents[s.agent];
-  const to = form.agent !== undefined ? form.agents[form.agent] : undefined;
-  const next = to && startable(to) && !(now && (s.agent > 0 ? pickable(now) : startable(now))) ? withAgent(form, s, form.agent!) : s;
-  // (no folder picked, where its machine's folders weren't known: one not installed there has none; found there now,
-  // or run with npx, its newest)
-  const a = accountOf(form, next);
-  return next.folder.kind === "none" && a.folders.length ? { ...next, folder: defaultFolder(a) } : next;
+  if (!now) {
+    const there = form.entries.filter((e) => e.machine === s.machine);
+    return s.entry || there.length ? on(form, { ...s, entry: "" }, there.find((e) => e.isDefault) ?? there[0], s.machine) : s;
+  }
+  if (!before || s.folder.kind === "none") return { ...s, folder: s.folder.kind === "none" ? defaultFolder(now.account) : s.folder };
+  return s.folder.kind === "listed" ? { ...s, folder: keptFolder(before.account, now.account, s, true) } : s;
 }
 
-// The ways in of what's picked, where it isn't installed (an agent on its machine, Claude on its account, Claude with
-// none); null: it is
-export function pickedSetup(form: NewChatForm, s: NewChatState): NewChatSetup | null {
-  return accountOf(form, s).setup ?? null;
+// The Agent menu: what can start on the machine picked, the default one marked
+export function agentRows(form: NewChatForm, s: NewChatState): { id: string; agent: AgentId; name: string; detail: string; checked: boolean }[] {
+  return form.entries.filter((e) => e.machine === s.machine)
+    .map((e) => ({ id: e.id, agent: e.agent, name: e.name, detail: e.isDefault ? WORDS.isDefault : "", checked: e.id === s.entry }));
 }
 
-// The ask of one of them for the core (dialogSetup): the agent's entry, else Claude's account (-1: none); auto: Check
-// Again as the window got the focus back. null: nothing picked has them
-export function setupAsk(form: NewChatForm, s: NewChatState, act: NewChatSetupAct, auto = false): NewChatSetupAsk | null {
-  const e = agentOf(form, s);
-  const agent = e ? s.agent : 0;
-  const account = e ? -1 : form.accounts[s.account] ? s.account : form.accounts.length ? 0 : -1;
-  return setupAt(form, agent, account) ? { agent, account, act, ...(auto ? { auto: true } : {}) } : null;
+export const machineLabel = (form: NewChatForm, s: NewChatState): string => form.machines.find((m) => m.id === s.machine)?.label ?? "";
+
+// Nothing can start on the machine picked: so (or that it's still looked at, or didn't answer)
+export function noneReady(form: NewChatForm, s: NewChatState): string {
+  if (entryOf(form, s)) return "";
+  const m = form.machines.find((x) => x.id === s.machine);
+  if (m?.note) return m.note;
+  return `No agent is ready ${m?.id ? hostWhere(m.id) : "on this computer"}.`;
 }
 
-// The task box's placeholder: Claude's (the core's words), or what the agent picked should do
+// The task box's placeholder: what the agent picked should do (a plan's: what you add to it)
 export function taskHint(form: NewChatForm, s: NewChatState): string {
-  const e = agentOf(form, s);
-  return e ? `What should ${taskWho(e.agent, e.name)} do? (optional)` : form.taskHint;
+  if (form.plan) return "Anything to add to the plan? (optional)";
+  const e = entryOf(form, s);
+  return `What should ${!e ? "the agent" : isAcp(e.agent) ? taskWho(e.agent, e.name) : "Claude"} do? (optional)`;
 }
 
 // The folder picked, as the account lists it (chosen or typed: as the account takes those); null: none, or a typed one
@@ -243,10 +191,6 @@ export function folderPicked(a: NewChatAccount, s: NewChatState): NewChatFolder 
     default:
       return null;
   }
-}
-
-function folderPath(a: NewChatAccount, s: NewChatState): string {
-  return folderPicked(a, s)?.path ?? "";
 }
 
 // What the folder control shows: the folder's short name and whether it's the home folder; null: none picked
@@ -271,8 +215,9 @@ export function placeHint(form: NewChatForm, s: NewChatState): { hint: string; n
 
 // Why Start can't go now ("": it can): when, now or with no window (background, queue, schedule)
 export function startProblem(form: NewChatForm, s: NewChatState, when: NewChatWhen = "now"): string {
+  const none = noneReady(form, s);
+  if (none) return none;
   const a = accountOf(form, s);
-  if (a.blocked) return a.blocked;
   if (s.folder.kind === "typed" && !folderPicked(a, s)) return WORDS.typedProblem;
   const f = folderPicked(a, s);
   if (!f) return WORDS.noFolder;
@@ -299,34 +244,50 @@ export function laterChoices(form: NewChatForm, s: NewChatState): { when: Exclud
   });
 }
 
-// The answer for the core: go (Start) or not (cancelled: the task kept for next time), and when; another agent's: its
-// entry for the account, and the agent
-export function answerFor(form: NewChatForm, s: NewChatState, go: boolean, when: NewChatWhen = "now"): NewChatAnswer {
-  const a = accountOf(form, s);
-  const e = agentOf(form, s);
+// The answer for the core: go (Start) or not (cancelled: the task kept for next time), and when; add: Add Agent… on
+// the machine picked
+export function answerFor(form: NewChatForm, s: NewChatState, go: boolean, when: NewChatWhen = "now", add = false): NewChatAnswer {
   return {
     go,
-    account: e ? s.agent : s.account,
-    ...(e ? { agent: e.agent } : {}),
+    ...(add ? { add: true as const } : {}),
+    machine: s.machine,
+    entry: s.entry,
     task: s.task,
     folder: s.folder,
-    place: placeShown(a, s) ?? s.place,
+    place: placeShown(accountOf(form, s), s) ?? s.place,
     when,
     model: s.model, effort: s.effort, mode: s.mode,
   };
 }
 
-// The agent's Sign In… as the answer (nothing starts, the task kept for next time)
-export function signInAnswer(form: NewChatForm, s: NewChatState): NewChatAnswer {
-  return { ...answerFor(form, s, false), signIn: true };
+// The chips of what it starts with: the kinds the agent offers (or that are set), in words; none known yet: hint says
+// when they come (another agent's)
+export function chipsOf(form: NewChatForm, s: NewChatState): { chips: { kind: OptionKind; label: string; text: string }[]; hint: string } {
+  const e = entryOf(form, s);
+  if (!e) return { chips: [], hint: "" };
+  const chips = OPTION_KINDS.filter((k) => listOf(e.options, k).length || s[k]).map((kind) => ({ kind, label: WORDS[kind], text: choiceText(kind, e.options, s[kind]) }));
+  return { chips, hint: chips.length ? "" : WORDS.afterFirst };
 }
 
-// The words a choice of the model, effort or mode shows on its chip (the effort's with "effort" but Ultracode, as New
-// Chat…'s line says it)
-export function chipText(kind: "model" | "effort" | "mode", form: NewChatForm, value: string): string {
-  const list = kind === "model" ? form.models : kind === "effort" ? form.efforts : form.modes;
-  const label = list.find((c) => c.value === value)?.label ?? value;
-  return kind === "effort" ? effortWords(value, label) : label;
+// A choice of a menu of what it starts with; section: the heading over it ("": a line); star: it can be starred
+export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean }
+
+/** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
+ * headings where there are), what new chats start with marked; query: what's typed in its search box */
+export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
+  const all = menuChoices(kind, e.options, value);
+  const rows = modelRows(all, kind === "model" ? e.starred : [], e.starts[kind], query);
+  const row = (r: (typeof rows.others)[number], section?: string): OptionRow => ({
+    value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
+    ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}),
+  });
+  return [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...rows.others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];
+}
+
+/** The search box's words over a model list worth searching (its models), else "" */
+export function searchHint(kind: OptionKind, e: Pick<NewChatEntry, "options">): string {
+  const n = kind === "model" ? listOf(e.options, "model").filter((c) => c.value).length : 0;
+  return n >= SEARCH_FROM ? WORDS.search(n) : "";
 }
 
 // The next row of a menu ↑ (-1) or ↓ (1) goes to, past those that can't be picked, round; none yet: the first (↓) or

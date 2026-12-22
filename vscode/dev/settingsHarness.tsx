@@ -9,20 +9,20 @@
 // would, with the demo's accounts: this computer's personal (the default, a chat running) and work (its claude-work
 // command made), and the SSH host build-server's team (the default) and old (logged out, hidden); an act is told running,
 // then done (?acting=1: it stays running). The Agents section (core/src/agents/agentsPage.ts) is answered with made-up
-// agents, each with its registry icon (Gemini CLI found and signed in, goose found by a name other programs use too,
-// here and on build-server, Codex and Copilot not installed, OpenCode on build-server; Install page says what it came to
-// under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add, Remove and Reset to Default
-// change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here; OpenCode not
-// installed here, so Install Talpy Den's Copy… shows, which is told running, then Talpy Den's copy found; ?orphans=N: keys of
-// servers no longer listed; ?own=old|new: your own OpenCode here too, its version read at a chat's start: 1.1.1, which
+// agents (Gemini CLI found and signed in, goose found by a name other programs use too, Codex and Copilot not installed,
+// OpenCode on build-server; ?added=gemini,goose: those added, Gemini CLI and Copilot unless said; an install or a
+// sign-in is done as the page gets the focus back) and model servers (one with a key stored, one the keyring gave none
+// for, Ollama found here; OpenCode not installed here, so Install Talpy Den's Copy… shows, which is told running, then
+// Talpy Den's copy found; ?servers=0: none; ?orphans=N: keys of servers no longer listed; ?own=old|new: your own
+// OpenCode here too, its version read at a chat's start: 1.1.1, which
 // can't run them, or 2.6.3, which can). What the page posts is kept in window.hostPosts.
 
 import "../webview/styles.css";
 import "../webview/main";
-import { registryAgent } from "../../core/src/agents/acp/registry";
 import { SETTINGS } from "../../core/src/app/schema";
 import type { AppHostMessage } from "../../core/src/shared/app";
 import type { AppTheme } from "../../core/src/shared/theme";
+import { NOTHING_SET, type AgentOptions, type OptionKind, type StartsWith } from "../../core/src/shared/agentOptions";
 import type { AccountInfo, AgentRow, HostMessage, ServerRow } from "../../core/src/shared/types";
 
 type AccountsTold = Extract<HostMessage, { type: "accountsPage" }>;
@@ -72,60 +72,65 @@ const accountsOn: Record<string, AccountInfo[]> = {
   ],
 };
 const accountsAnswer = (host: string | null, busy: boolean): AccountsTold => ({
-  type: "accountsPage", host, on: machines, accounts: accountsOn[host ?? ""] ?? null, linked: true, canDefault: true, canCheck: true, busy,
+  type: "accountsPage", host, on: machines, accounts: accountsOn[host ?? ""] ?? null, linked: true, canDefault: true, canCheck: params.get("claude") !== "0", version: "2.1.353", busy,
 });
 
-// (the Agents section's answers, as agentsPage.ts gives them: made-up agents and servers, each with the registry's own
-// icon, drawn in one colour as the real ones are)
+// (the Agents section's answers, as agentsPage.ts gives them: made-up agents and servers)
+const list = (values: [string, string, string?][]) => values.map(([value, label, detail]) => ({ value, label, ...(detail ? { detail } : {}) }));
+const OFFERS: AgentOptions = {
+  models: list([["", "Default model", "Pro"], ["pro", "Pro"], ["flash", "Flash", "Faster and cheaper"]]), efforts: list([["low", "Low"], ["medium", "Medium"], ["high", "High"]]), modes: [],
+};
+const starts: Record<string, StartsWith> = { "claude-code": { model: "opus", effort: "high", mode: "" }, gemini: { ...NOTHING_SET, model: "pro" } };
+const starred: Record<string, string[]> = {};
+let newChatAgent = "";
+const added = new Set((params.get("added") ?? "gemini,github-copilot-cli").split(",").filter(Boolean));
+const done = new Set<string>(); // (installed or signed in since)
 const agentRow = (id: string, name: string, more: Partial<AgentRow>): AgentRow => ({
-  id, name, icon: registryAgent(id)?.icon ?? null, version: "1.0.0", license: "Apache-2.0", description: "", featured: true, added: false, found: "", ask: false, command: "",
+  id, name, version: "1.0.0", license: "Apache-2.0", description: "", featured: true, added: added.has(id), found: "", ask: false, command: "",
   own: [], runner: null, install: "page", signedIn: null, ready: false, ...more,
+  ...(done.has(id) ? { found: `/home/alice/.local/bin/${id}`, ready: true, ask: false } : {}), ...(done.has(`${id}+`) ? { signedIn: true } : {}),
+  ...(added.has(id) ? { options: OFFERS, starts: starts[id] ?? NOTHING_SET, starred: starred[id] ?? [] } : {}),
 });
 const npx = (pkg: string, allowed = false) => ({ kind: "npx" as const, shown: `npx -y ${pkg} --acp`, allowed, found: true });
-// (talpyDen.agents as ?offers= sets it: default, not set; changed, goose removed and Cline added; only, Gemini CLI
-// and Cline alone; none, no agent. Add, Remove and Reset to Default change it as the core does)
-const OFFERS: Record<string, Record<string, boolean>> = { default: {}, changed: { goose: false, cline: true }, only: { "*": false, gemini: true, cline: true }, none: { "*": false } };
-let choices: Record<string, boolean> = { ...(OFFERS[params.get("offers") ?? "default"] ?? {}) };
-const offered = (r: AgentRow) => (Object.hasOwn(choices, r.id) ? choices[r.id] : choices["*"] !== false && r.featured);
-const agentsSet = (): AgentsTold["agentsSet"] => (choices["*"] === false ? "only" : Object.keys(choices).length ? "changed" : "default");
-const choose = (act: string, row: AgentRow | undefined) => {
-  if (act === "reset") choices = {};
-  if (!row || (act !== "add" && act !== "remove")) return;
-  const next = { ...choices };
-  if (act === "add" && row.featured && next["*"] !== false) delete next[row.id];
-  else if (act === "add") next[row.id] = true;
-  else if (row.featured) next[row.id] = false;
-  else delete next[row.id];
-  choices = next;
-};
 const agentsOn = (host: string | null): AgentRow[] => [
-  agentRow("gemini", "Gemini CLI", { version: "0.73.0", description: "Google's open-source coding agent.", runner: npx("@google/gemini-cli@0.73.0"), install: "command",
-    ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, signedIn: true }) }),
-  agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@zed-industries/codex-acp@2.15.0"), install: "command" }),
-  agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", install: "command",
+  agentRow("gemini", "Gemini CLI", { version: "0.73.0", description: "Google's open-source coding agent.", runner: npx("@google/gemini-cli@0.73.0"), install: "command", installShown: "npm install -g @google/gemini-cli",
+    ...(host ? {} : { found: "/home/alice/.local/bin/gemini", ready: true, signedIn: true, signOut: true }) }),
+  agentRow("codex-acp", "Codex", { version: "2.15.0", description: "OpenAI's coding agent, through its ACP adapter.", runner: npx("@agentclientprotocol/codex-acp@2.15.0"), install: "command",
+    installShown: "npm install -g @agentclientprotocol/codex-acp" }),
+  agentRow("opencode", "OpenCode", { version: "2.5.1", license: "MIT", description: "The open source coding agent.", install: "command", installShown: "curl -fsSL https://opencode.ai/v2/install | bash",
     ...(host || ownHere ? { found: "/home/alice/.opencode/bin/opencode", ready: true } : {}) }),
-  agentRow("goose", "goose", { version: "1.63.0", install: "command", found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true,
+  agentRow("goose", "goose", { version: "1.63.0", description: "A local, extensible, open source AI agent that automates engineering tasks.", install: "command", found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true,
                                askWhy: "Other programs are also called goose.", ready: true }),
-  agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", runner: npx("@github/copilot@1.0.4"), install: "command" }),
-  agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
-  agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
-].map((r) => ({ ...r, added: offered(r) }));
+  agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", description: "GitHub's AI pair programmer.", runner: npx("@github/copilot@1.0.4"), install: "command",
+    installShown: "curl -fsSL https://gh.io/copilot-install | bash" }),
+  agentRow("cline", "Cline", { featured: false, description: "Autonomous coding agent CLI.", runner: npx("cline@2.1.0") }),
+  agentRow("fast-agent", "fast-agent", { featured: false, description: "Code and build agents with comprehensive multi-provider support.", runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
+];
 let copied = false; // (Install Talpy Den's Copy done here)
 const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }, installing = false): AgentsTold => ({
-  type: "agentsPage", host, on: machines, agents: agentsOn(host), agentsSet: agentsSet(), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
+  type: "agentsPage", host, on: params.get("machines") === "1" ? machines.slice(0, 1) : machines, agents: agentsOn(host), newChatAgent, checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
+  claude: { starts: starts["claude-code"], starred: starred["claude-code"] ?? [], install: "curl -fsSL https://claude.ai/install.sh | bash" },
+  servers: myServers().map((x) => ({ key: x.agent!, name: `${x.name} (OpenCode)` })),
   opencode: host ? { own: "/home/alice/.opencode/bin/opencode", copy: "", installing: false }
     : { own: ownHere ? "/home/alice/.opencode/bin/opencode" : "", copy: copied ? "/home/alice/.local/share/talpy-den/agents/opencode/2.5.1/opencode" : "", installing,
         ...(ownHere ? { checked: ownHere } : {}) },
 });
-const server = (name: string, url: string, more: Partial<ServerRow>): ServerRow => ({
-  id: name.toLowerCase().padEnd(64, "0"), name, url, key: "stored", models: [], problem: "", ...more,
-});
+const server = (name: string, url: string, models: string[] | null, more: Partial<ServerRow> = {}): ServerRow => {
+  const id = name.toLowerCase().replace(/ /g, "").padEnd(64, "0");
+  const key = `server-${id}`;
+  return {
+    id, name, url, key: "stored", models, problem: "", agent: key, starts: starts[key] ?? NOTHING_SET, starred: starred[key] ?? [],
+    options: { models: models ? list([["", "Default model", models[0]], ...models.map((m): [string, string] => [m, m])]) : [], efforts: [], modes: [] }, ...more,
+  };
+};
+const more: ServerRow[] = [];
+const myServers = () => (params.get("servers") === "0" ? [] : [
+  server("Work models", "https://models.example.com/v1", ["qwen3-coder", "gpt-oss-120b", "deepseek-v3.2", "gemma-4-27b", "llama-4-scout", "mistral-large-3", "phi-5", "glm-5-air", "kimi-k3", "embed-1"]),
+  server("Lab box", "https://lab.example.org/v1", null, { key: "No key found in the keyring (it may be locked).", problem: "Lab box answered HTTP 401." }),
+]).concat(more);
 const serversAnswer = (busy: boolean): ServersTold => ({
   type: "agentServers", keyring: true, checking: false, busy, kept: 0, orphans: Number(params.get("orphans")) || 0,
-  servers: [
-    server("Work models", "https://models.example.com/v1", { models: ["coder-large", "coder-small", "embed-1"] }),
-    server("Lab box", "https://lab.example.org/v1", { key: "No key found in the keyring (it may be locked).", models: null, problem: "Lab box answered HTTP 401." }),
-  ],
+  servers: myServers(),
   local: [{ id: "", name: "Ollama", url: "http://127.0.0.1:11434/v1", local: "ollama", key: "none", models: ["llama3.2", "qwen2.5-coder"], problem: "" }],
   addresses: { ollama: "http://127.0.0.1:11434", lmstudio: "http://127.0.0.1:1234", llamacpp: "http://127.0.0.1:8080" },
 });
@@ -151,12 +156,21 @@ posts.push = (...ms: unknown[]) => {
       else if (ask.act === "installOpenCode") {
         setTimeout(() => send(agentsAnswer(host, null, undefined, true)), 20);
         if (params.get("acting") !== "1") setTimeout(() => (copied = true, send(agentsAnswer(host, null))), 400);
-      } else {
-        const agent = ask.act === "reset" ? "*" : (m as { agent: string }).agent;
+      } else if (ask.act === "default" || ask.act === "startsWith" || ask.act === "star") {
+        const a = m as { key: string; kind: OptionKind; value: string; model: string; on: boolean };
+        if (ask.act === "default") newChatAgent = a.key === "claude-code" ? "" : a.key;
+        else if (ask.act === "startsWith") starts[a.key] = { ...(starts[a.key] ?? NOTHING_SET), [a.kind]: a.value };
+        else starred[a.key] = [...(starred[a.key] ?? []).filter((x) => x !== a.model), ...(a.on ? [a.model] : [])];
+        setTimeout(() => (send(agentsAnswer(host, null)), send(serversAnswer(false))), 20);
+      } else if (ask.act !== "newChat") {
+        const agent = (m as { agent: string }).agent;
         setTimeout(() => send(agentsAnswer(host, agent)), 20);
-        // (Install page: what it came to, under its row)
+        // (Install page: what it came to, under its card)
         setTimeout(() => {
-          choose(ask.act!, agentsOn(host).find((r) => r.id === agent));
+          if (ask.act === "add") added.add(agent);
+          if (ask.act === "remove") added.delete(agent);
+          if (ask.act === "install" || ask.act === "allow" || ask.act === "trust") done.add(agent);
+          if (ask.act === "signIn") done.add(`${agent}+`);
           send(agentsAnswer(host, null, ask.act === "installPage" ? { said: "Couldn't open the install page.", saidOn: agent } : undefined));
         }, 400);
       }
@@ -165,6 +179,8 @@ posts.push = (...ms: unknown[]) => {
       if (ask.act === "load" || ask.act === "refresh") setTimeout(() => send(serversAnswer(false)), 20);
       else {
         setTimeout(() => send(serversAnswer(true)), 20);
+        const a = m as { name?: string; url?: string };
+        if (ask.act === "add") more.push(server(a.name || "Added", a.url!, ["llama3.2"]));
         setTimeout(() => send(serversAnswer(false)), 400);
       }
     }

@@ -14,8 +14,8 @@ import { test } from "node:test";
 
 const VSCODE = path.resolve(__dirname, "..", "..");
 const BUDGETS: Record<string, number> = {
-  "dist/extension.js": 552_500, // (536,585: the fixes to sharing and to other agents' chats)
-  "dist/extension-agents.js": 426_000, // (387,520)
+  "dist/extension.js": 557_500, // (540,975: with the agents one way in New chat, their page and their menus)
+  "dist/extension-agents.js": 471_500, // (428,630: with Add Agent… and what each agent starts with)
   "dist/webview.js": 926_000, // (842,248)
   "dist/chat.js": 402_500, // (366,274)
   "dist/doc.js": 32_500, // (29,576)

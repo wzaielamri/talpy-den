@@ -1042,7 +1042,7 @@ test("a dialog answer from a page never reaches the session", () => {
     dialogSelection: { type: "dialogSelection", id: 1, version: 1, indices: [0] },
     dialogButton: { type: "dialogButton", id: 1, index: 0 },
     dialogChoose: { type: "dialogChoose", id: 1 },
-    dialogSetup: { type: "dialogSetup", id: 1, setup: { agent: 1, account: -1, act: "check" } },
+    dialogStar: { type: "dialogStar", id: 1, star: { entry: "a", model: "opus", on: true } },
   };
   const appKinds: AppPageMessage[] = [
     { type: "appSetting", key: "recentChats", value: 7 },

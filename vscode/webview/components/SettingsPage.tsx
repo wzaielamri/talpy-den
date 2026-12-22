@@ -33,24 +33,21 @@
 //   answers, Pick SSH Hosts and Containers…): each asked for once each time the page is shown, as it comes into view
 //   (settingRow load, to the window's session, not the app's host), drawn from what the session tells (settingRow),
 //   each ask of theirs the session's to decide;
-// - then the Agents section (AgentsPage.tsx: the coding agents on each machine and the model servers), and last the
-//   Accounts section (AccountsPage.tsx: the Plasma widget's Accounts page), the window's session's too, none of it the
-//   settings file's (a file that can't be read leaves them on); a search lists each when its words are about it,
-//   counted as one.
+// - before Chats, the Agents section (AgentsPage.tsx: Claude and its accounts, the agents you added on each machine, the
+//   model servers), the window's session's too (a file that can't be read leaves its sign-ins on); a search lists it when
+//   its words are about it, counted as one; Agents… and Add Agent… open the page at it (AT_AGENTS, ADD_AGENT_ON).
 // VS Code's page never shows it: VS Code never sends appShow or appSettings (its gear opens VS Code's own editor).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppHostMessage, AppPageMessage } from "../../../core/src/shared/app";
-import { ACCOUNTS_SECTION, accountsMatch } from "../util/accountsPage";
 import { AGENTS_SECTION, agentsMatch } from "../util/agentsPage";
 import { CODICONS } from "../util/dialogs";
-import { AccountsPage } from "./AccountsPage";
 import { AgentsPage } from "./AgentsPage";
 import { ContextMenu } from "./ContextMenu";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import {
-  actionAsk, brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, type LiveRow, loadAsk, matches,
+  actionAsk, agentsAt, brokenText, CLEAR_SEARCH, CLOSE, type Draft, draftsDueIn, fieldText, fieldValue, foundText, keptDrafts, keptProblems, type LiveRow, loadAsk, matches,
   MODIFIED, MORE_ACTIONS, MORE_ACTIONS_TITLE, type Problem, problemAbout, queriedKey, rowActions, type RowAsk, rowChoices, rowDescription, rowKind, rowTitle,
   rowValue, rowWaits, SEARCH_PLACEHOLDER, settingMenu, settingSections, type SettingRow, switchAsk, themeLine, toldRow, typedWriteMs,
 } from "../util/settingsPage";
@@ -78,6 +75,11 @@ export function gotSettingRow(m: Extract<HostMessage, { type: "settingRow" }>): 
 const TICK = CODICONS.check;
 const GEAR = CODICONS["settings-gear"];
 const CLEAR = CODICONS["clear-all"];
+
+// (what Open Settings is asked for, for the Agents section: at it; its Add Agent… window, on a machine ("" this
+// computer), by its id after it. The session's: session.ts agents, actions.ts addAgent)
+const AT_AGENTS = "agents:";
+const ADD_AGENT_ON = "addAgent:";
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -117,7 +119,8 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
   const [problems, setProblems] = useState<Record<string, Problem>>({}); // (why a row's value isn't written, and what about)
   const [menu, setMenu] = useState<string | null>(null); // (the row whose gear's menu is open)
   const search = useRef<HTMLInputElement>(null);
-  const [reveal, setReveal] = useState<{ key: string; at: number } | null>(null); // (a row to bring into view, each time a link asks)
+  const [reveal, setReveal] = useState<{ key: string; at: number } | null>(null); // (a row to bring into view, each time a link asks; "": Agents)
+  const [adding, setAdding] = useState<{ host: string; at: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(page);
 
@@ -145,7 +148,12 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
       setQuery("");
       return;
     }
-    if (shown.key) {
+    const agents = shown.key === AT_AGENTS || shown.key?.startsWith(ADD_AGENT_ON);
+    if (agents) {
+      setQuery("");
+      setReveal({ key: "", at: shown.at });
+      setAdding(shown.key!.startsWith(ADD_AGENT_ON) ? { host: shown.key!.slice(ADD_AGENT_ON.length), at: shown.at } : null);
+    } else if (shown.key) {
       setQuery(shown.key);
       const key = queriedKey(shown.key);
       if (key) {
@@ -192,7 +200,7 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
   // (once its row is drawn: the settings may come after the link)
   useLayoutEffect(() => {
     if (!reveal) return;
-    const row = document.querySelector(`.setting-item[data-key="${CSS.escape(reveal.key)}"]`);
+    const row = reveal.key ? document.querySelector(`.setting-item[data-key="${CSS.escape(reveal.key)}"]`) : sectionEl(AGENTS_SECTION);
     if (!row) return;
     setReveal(null);
     // (at the top, under the search box: as VS Code reveals a setting it was asked for)
@@ -207,12 +215,13 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
   const shownSections = sections
     .map((s) => ({ title: s.title, rows: s.rows.filter((row) => matches(row, query)) }))
     .filter((s) => s.rows.length > 0);
-  // (the Agents section, then the Accounts section, last: once the settings are there, and while a search's words are
-  // about them)
+  // (the Agents section, before Chats: once the settings are there, and while a search's words are about it)
   const agents = !!told && agentsMatch(query);
-  const accounts = !!told && accountsMatch(query);
-  const toc = [...shownSections.map((s) => ({ title: s.title, count: s.rows.length })), ...(agents ? [{ title: AGENTS_SECTION, count: 1 }] : []),
-    ...(accounts ? [{ title: ACCOUNTS_SECTION, count: 1 }] : [])];
+  const before = agentsAt(sections.map((s) => s.title));
+  const first = shownSections.filter((s) => before.includes(s.title));
+  const rest = shownSections.filter((s) => !before.includes(s.title));
+  const entries = (list: typeof shownSections) => list.map((s) => ({ title: s.title, count: s.rows.length }));
+  const toc = [...entries(first), ...(agents ? [{ title: AGENTS_SECTION, count: 1 }] : []), ...entries(rest)];
   const found = toc.reduce((n, s) => n + s.count, 0);
   const broken = told?.broken ?? null;
 
@@ -240,6 +249,22 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
     return next;
   });
 
+  const section = (group: (typeof shownSections)[number]) => (
+    <section key={group.title} class="settings-group" data-section={group.title}>
+      <h2 class="settings-group-title">{group.title}</h2>
+      {group.rows.map((row) => (
+        <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
+          live={live[row.spec.key]}
+          note={row.spec.key === THEME_SETTING && theme ? themeLine(theme) : undefined}
+          focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
+          onFocus={() => setFocused(row.spec.key)}
+          onMenu={(open) => setMenu(open ? row.spec.key : null)}
+          onSet={(value) => set(row.spec.key, value)}
+          onAsk={postCore}
+          onProblem={(why) => problem(row.spec.key, why)} />
+      ))}
+    </section>
+  );
   return (
     // (Escape, wherever the keyboard is on it: closed, as VS Code's Settings modal; what holds its own Escape, a row's
     // gear's menu, stops it first)
@@ -273,25 +298,10 @@ export function SettingsPage({ post, postCore, onBack }: { post: (m: AppPageMess
       <div class="settings-body">
         {toc.length ? <SettingsToc sections={toc} searching={!!query.trim()} active={shown !== null} /> : null}
         <div class="settings-list">
-          {shownSections.map((section) => (
-            <section key={section.title} class="settings-group" data-section={section.title}>
-              <h2 class="settings-group-title">{section.title}</h2>
-              {section.rows.map((row) => (
-                <SettingItem key={row.spec.key} row={{ ...row, problem: problems[row.spec.key]?.why }} disabled={broken !== null}
-                  live={live[row.spec.key]}
-                  note={row.spec.key === THEME_SETTING && theme ? themeLine(theme) : undefined}
-                  focused={focused === row.spec.key} menuOpen={menu === row.spec.key}
-                  onFocus={() => setFocused(row.spec.key)}
-                  onMenu={(open) => setMenu(open ? row.spec.key : null)}
-                  onSet={(value) => set(row.spec.key, value)}
-                  onAsk={postCore}
-                  onProblem={(why) => problem(row.spec.key, why)} />
-              ))}
-            </section>
-          ))}
+          {first.map(section)}
           {/* (kept while a search leaves it out, hidden: what's picked and typed in it stays, and it isn't asked again) */}
-          {told ? <AgentsPage shown={shown} post={postCore} hidden={!agents} fileBroken={broken !== null} /> : null}
-          {told ? <AccountsPage shown={shown} post={postCore} hidden={!accounts} /> : null}
+          {told ? <AgentsPage shown={shown} adding={adding} post={postCore} hidden={!agents} fileBroken={broken !== null} /> : null}
+          {rest.map(section)}
           {told && found === 0 ? <div class="settings-none">{foundText(0)}</div> : null}
         </div>
       </div>
@@ -321,7 +331,7 @@ function useNarrow(el: { current: HTMLElement | null }): boolean {
 // tabs under the header, wrapping, the one at the top marked as the dashboard's tabs mark theirs (styles.css). The
 // section at the top is the one of the first row in view under the header (VS Code's), or the one clicked while the
 // page is where the click put it: kept there while the settings change height around it (a section's answer coming,
-// such as the Agents section's rows above Accounts, or the section itself getting shorter at the page's end) and as
+// such as the Agents section's cards above Chats, or the section itself getting shorter at the page's end) and as
 // the page is resized (made narrow, its list the strip under the header, or wide again), till the page is scrolled or
 // you change something above it; followed only while the page shows, a frame at most per scroll, resize or change of
 // height, never on a timer, and only the list draws again. One stop for Tab, the highlighted section (or

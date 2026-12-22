@@ -8,13 +8,21 @@ This works in the app and in VS Code. The Plasma widget and the GNOME extension 
 
 Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Talpy Den's copy of OpenCode](#talpy-dens-copy-of-opencode)).
 
-**An agent that isn't installed** still shows in the app's New chat under *Not installed*. In VS Code, New Chat…'s Agent step lists it under *Not installed*; that step comes when an agent can start or when there's no Claude account. Otherwise Claude's first list ends with **Set Up Another Agent…**, which lists them (where `claude` isn't installed, it comes after **Install…** and **Check Again**). Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter alone there, after which it says whether the agent is installed, and on a host stays at a shell there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
+**Add an agent** before you start chats with it: Claude is always there, and Talpy Den lists the other agents you add. **Add Agent…** is in New chat's Agent menu, in the app's Settings → Agents, and in VS Code at the end of **New Chat…**'s list and in the view's **⋯** menu under **Agents**. It lists the featured agents first, then **Model Server…** and **Claude Account…**, then every other agent in the registry. In the app, a search box finds them by name or by what they're about.
+
+Once you pick one, Talpy Den shows what's left to do on the machine shown (this computer, an SSH host or a container), one step at a time:
+
+1. **Install:** **Install…** opens a terminal on that machine with the maker's own install command (every featured agent but Kimi Code). It runs only when you press Enter there. For the others, **Install Page** opens the agent's page in your browser. **Run with npx** (or uvx) starts the agent without installing it, where that machine has npx or uvx. **Check Again** looks again; the app also does that when its window gets the focus back.
+2. **Sign in:** **Sign In…** shows the agent's own ways to sign in. If you're signed in to it already, pick **Continue**. An agent that says it's signed in skips this step.
+3. **Ready:** New chat lists the agent on that machine from now on.
+
+New chat shows only what can start on the machine you pick there. When nothing can, it says so and offers **Add Agent…**. Without `claude`, it offers Claude Code's own installer the same way, never npx.
 
 An install command that uses npm (Gemini CLI, Codex, pi ACP) puts the agent in `~/.local` where your account can't write to npm's global folder, as with a Linux distribution's own npm: the terminal says so and shows the command with `--prefix "$HOME/.local"`. Where there's no npm, it says to install Node.js first.
 
-**The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
+**The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself.
 
-**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. New chat offers these wherever they're installed. The registry's other agents are under **More agents** in Settings → Agents: **Add** one there to have New chat offer it (it then joins the featured ones at the top of the list), and **Remove** takes an agent off New chat. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id, `false` removes one, and `"*": false` offers only the agents set to `true` (`"*"` takes only `false`). Each agent New chat offers is tagged *In New chat*, or *Didn't answer* on a machine whose last check got no answer.
+**Featured agents:** Gemini CLI, Codex, OpenCode, goose, GitHub Copilot, Qwen Code, Mistral Vibe, Kimi Code and pi ACP. **Add Agent…** lists these first and the registry's others under **More agents**. **Remove** takes an agent off the list and off New chat on every machine; the agent itself stays installed. Both change the `talpyDen.agents` setting, which VS Code has too: `true` adds an agent by its registry id.
 
 ### How an agent starts
 
@@ -22,32 +30,38 @@ Talpy Den starts an agent on a machine with the first of these that it finds the
 
 1. **Your own command** for it (**Command…** in Settings → Agents, or `talpyDen.agentCommands`): the program and its arguments, run without a shell, on this computer only.
 2. **The agent's own command**, such as `gemini --acp`, found on PATH or in the folders agents and Node.js are usually installed in under your home folder: `~/.local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.opencode/bin`, `~/.volta/bin`, fnm's default (`~/.local/share/fnm/aliases/default/bin`) and nvm's versions (`~/.nvm/versions/node/*/bin`, newest first). Talpy Den looks in those folders because its core may run as a service, which doesn't read your `~/.bashrc`. On an SSH host or in a container, the same search runs there, with the PATH your `~/.profile` sets there.
-3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Run with npx** (or uvx) in New chat or on the agent's row in Settings → Agents allows it (the button's tooltip shows the command; in Settings → Agents, Talpy Den then starts it once and says its version, or why it didn't start), and **Don't Run with npx** takes that back. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
+3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Run with npx** (or uvx) in **Add Agent…** allows it (the button's tooltip shows the command; Talpy Den then starts it once and says its version, or why it didn't start), and **Don't Run with npx** on the agent's card in Settings → Agents takes that back. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
 
 VS Code puts a `copilot` of its own on PATH that only offers to install the Copilot CLI. Talpy Den doesn't take it for the agent: it looks past it for the real one.
 
 Some starts are asked about first, once, and your answer is kept:
 
-- A command found by a name other programs use too (`goose`, for example), or found outside the folders above, may be another program. New chat asks before its first start, and Settings → Agents has **Allow…** for it.
+- A command found by a name other programs use too (`goose`, for example), or found outside the folders above, may be another program. **Add Agent…** asks about it with **Allow**; in Settings → Agents its card says *Waits for your OK before its first start*, and **Set Up…** asks. If you haven't answered by its first start, New chat asks then.
 - A start that sets a variable that changes how programs start (`PATH`, `LD_*`, `NODE_OPTIONS`, `PYTHON*` or a proxy variable), from the agent's registry entry or for the chat.
 
 Opening a Copilot CLI chat that VS Code started, while VS Code is open, asks first too (see [GitHub Copilot](#github-copilot)).
 
 Two registry agents start only from your own command, because another program or another agent answers to their command: Google Antigravity (`antigravity-acp`) and Kimi CLI (Legacy) (`kimi`, whose `kimi acp` is Kimi Code's command too).
 
-What New chat found on a machine is kept for 10 minutes. **Refresh** in Settings → Agents looks again.
+What New chat found on a machine is kept for 10 minutes. **Check Again** in **Add Agent…** (or **Set Up…** on an agent's card) looks again.
 
 ### Settings → Agents (the app)
 
-The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign In…** (not where it says it's signed in; **Sign Out…** where the agent offers that), **Install…** or **Install Page**, **Run with npx** (or uvx) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
+The app's settings have an **Agents** section, before **Chats**. **On** picks the machine it shows (this computer, or an SSH host or container the dashboard shows), and **New chat starts with** picks your default agent. Then comes a card for each agent, the same for all of them:
 
-VS Code has the same settings under **Talpy Den → Agents** in its Settings editor ([In VS Code](vscode.md#agents)), kept apart from the app's. A model server's key is added in the app's Settings → Agents.
+- **Claude** first, with its accounts: each one's plan and folder, **Sign In…** or **Sign Out…**, and a **⋯** menu to make it the default, give it its `claude-NAME` command, hide it or remove it ([Accounts](usage.md#accounts)). **Add Account…** adds one more.
+- **Each agent you added**, with its version, whether it's installed there and whether it's signed in, where the agent says so (its tooltip shows the command it starts with). Its buttons, as they apply: **Set Up…** where something's left to do before it can start there, **Sign In…** or **Sign Out…**, **Don't Run with npx**, **Command…** (this computer only) and **Remove**.
+- **Each of [your model servers](#your-model-servers-as-coding-agents)**, with how many models it has, and **Edit…**, **Refresh Models** and **Remove…**.
+
+**What new chats start with** is on each card too: the model, the reasoning effort and the permission mode, as far as the agent has them. An agent's own models and modes show after its first chat on a machine. In a model list, the star next to a model (or Alt+S on it) puts it first from then on, here and in New chat; a long list has a search box.
+
+In VS Code, **Agents…** (the Command Palette, or the view's **⋯** menu) lists the same agents and changes the same things, and **Default Agent…** picks the one New Chat… starts with. VS Code keeps its own settings ([In VS Code](vscode.md#agents)), apart from the app's. A model server's key is the same in both: it's in your desktop keyring.
 
 ## Signing in
 
 Each agent keeps its own login, as it does in a terminal. Talpy Den never stores an agent's login.
 
-When an agent refuses to start a chat until you sign in, New chat says so (*Sign in first*), with a **Sign In…** button. Settings → Agents has **Sign In…** on the agent's row, and says *Signed in* or *Not signed in* where the agent tells (Codex does). An agent offers its own ways to sign in, and Talpy Den shows them by the agent's own names:
+**Sign In…** is a step of **Add Agent…** and a button on the agent's card in Settings → Agents, which says *Signed in* or *Not signed in* where the agent tells (Codex does). When an agent refuses to start a chat until you sign in, New chat leaves it out on that machine until you have. An agent offers its own ways to sign in, and Talpy Den shows them by the agent's own names:
 
 - **The agent signs in by itself**, usually in your browser. On this computer, Talpy Den asks the agent to sign in with the way you pick and waits up to 5 minutes. A link the agent asks to open meanwhile (a device code's page, say) is shown to you first.
 - **In a terminal:** Talpy Den runs the agent's sign-in command (the agent's own command with the arguments it names, such as `opencode acp --login`) in a terminal on that machine. The next chat starts the agent again, so it reads the new login.
@@ -252,16 +266,16 @@ Last checked: —
 
 ## Your model servers as coding agents
 
-- **Settings → Agents → Model servers** lists your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each). A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page. **Edit…** changes a server's name, address or key; there, **Remove Key** deletes its key from the keyring after you confirm, and keeps the server. **Remove…** takes the server off the list and deletes its key, after you confirm.
+- **Add Agent… → Model Server…** adds one of your OpenAI-compatible servers (`talpyDen.modelServers`: a name and an address each), and its key if it has one. It then has a card of its own in the app's Settings → Agents, as every agent has. A server's key is kept only in your desktop keyring (the Secret Service, through `secret-tool`), under the attributes `service=talpy-den` and `server=<the sha256 of its address>`. It is never written to a settings file, a log or a page. **Edit…** changes a server's name, address or key; there, **Remove Key** deletes its key from the keyring after you confirm, and keeps the server. **Remove…** takes the server off the list and deletes its key, after you confirm.
 - **When Talpy Den asks a server for its models** (`GET <address>/models`, with its key): when the model servers come into view in Settings → Agents; when you click **Refresh Models**, add, save or remove a server or its key, save the **Local servers** addresses, or answer **Delete Keys…** there; and as one of its chats starts. Ollama, LM Studio and llama.cpp on this computer are looked for at their addresses (`talpyDen.localModels`, loopback addresses only) at those same times in Settings → Agents, and New chat asks your local Ollama for its models when it finds goose on this computer (see [Goose with a local Ollama](#goose-with-a-local-ollama)).
-- **New chat** offers each server as *`<name>` (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. A server whose address is on this computer (`localhost`, `127.0.0.1`, `[::1]`) is offered on this computer only: on an SSH host or in a container that address is the machine's own, so New chat shows the server dimmed there, saying *Its address is on this computer.*, and never sends its key or a chat there. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
+- **New chat** offers each server as *`<name>` (OpenCode)* on every machine where OpenCode is installed: your own `opencode` or Talpy Den's copy. A server whose address is on this computer (`localhost`, `127.0.0.1`, `[::1]`) is offered on this computer only: on an SSH host or in a container that address is the machine's own, so New chat never sends its key or a chat there. As the chat starts, it uses your own if that's version 2.5.1 or later (before 3.0), otherwise Talpy Den's copy (see "Which OpenCode" and "Install OpenCode" below). Plain *OpenCode* in New chat is always your own OpenCode: Talpy Den's copy is used only for your servers.
 - When one of these chats starts, Talpy Den does the following:
   1. It reads the key from the keyring and asks the server for its models (`GET <address>/models`, with the key).
   2. It writes OpenCode a settings file for this start, with no key in it. Its name ends in a tag made at random for the start:
      - On this computer: `$XDG_STATE_HOME/talpy-den/agents/opencode-<id>-<tag>.json` (0600, in a folder only you can read).
      - On an SSH host or in a container: `~/.cache/talpy-den/opencode-<id>-<tag>.json`. Talpy Den's helper there writes it from its input (0600). It refuses a `~/.cache/talpy-den` that is a link or isn't yours alone.
   3. It starts `opencode acp` with `OPENCODE_CONFIG` set to that file, and with a project's own OpenCode config turned off (see below). The key goes in `TALPY_DEN_KEY_<TAG>`, a variable named for this start alone, in the agent's own environment only. For a host or a container, the key travels on the input of the ssh (or `exec`) line, never on a command line. The helper there exports it for the agent's process alone.
-  4. Once the chat starts, it sets the chat's model to the server's first model through OpenCode's `model` option.
+  4. Once the chat starts, it sets the chat's model through OpenCode's `model` option: the one New chat was started with, or else the server's first model.
   5. When the agent ends, its settings file is removed: here by Talpy Den, on a host or in a container by Talpy Den's helper there (from `~/.cache/talpy-den` only while that's still a folder of yours, not a link). After a crash a settings file can stay until the server is removed (here) or removed by hand (on a host); it never holds the key.
 
 The settings file looks like this:
@@ -351,4 +365,4 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 
 ## Goose with a local Ollama
 
-When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, New chat offers goose with each of its models, up to 20: *goose · `<model>` (Ollama)*. Such a chat starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.
+When New chat finds goose on this computer, it asks Ollama at its address (`talpyDen.localModels`) for its models. If Ollama answers, its models (up to 20) are in goose's model list on this computer, marked *Ollama*. A chat with one of them starts goose with `GOOSE_PROVIDER=ollama`, `GOOSE_MODEL=<model>` and `OLLAMA_HOST=<Ollama's address>`, and with no other variable of Talpy Den's.

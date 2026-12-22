@@ -1312,50 +1312,46 @@ describe("a chat's changes: ±N opens its Review tab", () => {
   });
 });
 
-// Settings → Agents (settings.html, its made-up agents: goose found by a name other programs use too, Cline added from
-// More agents): Allow… asks as New chat does, its warning read out with its question, and closes from its × too, the
-// keyboard back on Allow…; Remove of an agent you added moves it back under More agents, folded, and the keyboard goes
-// to More agents, never to the page
+// Settings → Agents (settings.html, its made-up agents: goose found by a name other programs use too): Set Up… opens Add
+// Agent…'s window on what's left to do, its warning in it, and closes from its × too, the keyboard back on Set Up…;
+// Remove takes the agent's card away, and the keyboard goes to Add Agent…, never to the page
 describe("Settings → Agents", () => {
-  test("Allow…'s question reads out its warning and closes from its ×; after Remove, the keyboard is on More agents", skip, async () => {
+  test("Set Up…'s window warns, keeps the keyboard and gives it back; after Remove, the keyboard is on Add Agent…", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 900));
-    await page.goto(`${pathToFileURL(path.join(root, "dev", "settings.html")).href}?theme=dark-plus&offers=changed`);
-    const goose = page.locator('.agents-agent[data-agent="goose"]');
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "settings.html")).href}?theme=dark-plus&added=gemini,goose`);
+    const goose = page.locator('.agent-card[data-agent="goose"]');
     await page.locator(".agents-page").scrollIntoViewIfNeeded({ timeout: 20000 });
     await goose.waitFor({ timeout: 20000 });
-    await goose.scrollIntoViewIfNeeded();
-    const allow = goose.getByRole("button", { name: "Allow…" });
-    await allow.click();
+    const setUp = goose.getByRole("button", { name: "Set Up…" });
+    await setUp.click();
     const box = page.locator(".agents-dialog .dialog-box");
     await box.waitFor({ timeout: 10000 });
-    const said = await box.evaluate((b) => ({
-      role: b.getAttribute("role"),
-      question: document.getElementById(b.getAttribute("aria-labelledby") ?? "")?.textContent ?? "",
-      warning: document.getElementById(b.getAttribute("aria-describedby") ?? "")?.textContent ?? "",
-    }));
-    assert.equal(said.role, "alertdialog");
-    assert.match(said.question, /^Start goose with /);
-    assert.match(said.warning, /Other programs are also called goose/);
-    // (× isn't a Tab stop, as on the app's other boxes: Tab goes round Cancel and Allow)
-    const at = () => page.evaluate(() => document.activeElement?.textContent ?? "");
-    const round: string[] = [];
-    for (let i = 0; i < 2; i++) {
+    assert.deepEqual([await box.getAttribute("role"), await box.locator("#agents-dialog-title").textContent()], ["dialog", "Add goose"]);
+    assert.match((await box.locator(".add-agent-warning").textContent()) ?? "", /^Start goose with /);
+    assert.match((await box.locator(".add-agent-note").textContent()) ?? "", /Other programs are also called goose/);
+    // (× isn't a Tab stop, as on the app's other boxes: Tab goes round the machine, Close and Allow)
+    const at = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.tagName === "SELECT" ? "machine" : document.activeElement?.textContent ?? "");
+    const round: string[] = [await at()];
+    for (let i = 0; i < 3; i++) {
       await page.keyboard.press("Tab");
       round.push(await at());
     }
-    assert.deepEqual(round, ["Cancel", "Allow"]);
+    assert.deepEqual(round, ["Allow", "machine", "Close", "Allow"]);
     await box.getByRole("button", { name: "Close Dialog" }).click();
     await box.waitFor({ state: "detached", timeout: 10000 });
-    assert.equal(await allow.evaluate((b) => b === document.activeElement), true, "the keyboard back on Allow…");
-    // Remove of one you added: under More agents again, folded; the keyboard there
-    const cline = page.locator('.agents-agent[data-agent="cline"]');
-    await cline.getByRole("button", { name: "Remove" }).focus();
+    assert.equal(await setUp.evaluate((b) => b === document.activeElement), true, "the keyboard back on Set Up…");
+    // Allow, and it's ready to go on
+    await setUp.click();
+    await box.getByRole("button", { name: "Allow" }).click();
+    await box.locator("li.now", { hasText: "2 Sign in" }).waitFor({ timeout: 10000 });
+    await page.keyboard.press("Escape");
+    await box.waitFor({ state: "detached", timeout: 10000 });
+    // Remove: its card gone; the keyboard on Add Agent…
+    await goose.getByRole("button", { name: "Remove" }).focus();
     await page.keyboard.press("Enter");
-    await cline.waitFor({ state: "detached", timeout: 10000 });
-    const more = page.locator(".agents-more-toggle");
-    assert.ok(await until(() => more.evaluate((b) => b === document.activeElement), 5000),
-      `the keyboard on More agents, not on ${await page.evaluate(() => document.activeElement?.className || document.activeElement?.tagName)}`);
-    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    await goose.waitFor({ state: "detached", timeout: 10000 });
+    assert.ok(await until(() => page.locator(".agents-add").evaluate((b) => b === document.activeElement), 5000),
+      `the keyboard on Add Agent…, not on ${await page.evaluate(() => document.activeElement?.className || document.activeElement?.tagName)}`);
   });
 });
 

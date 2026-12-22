@@ -66,9 +66,9 @@ export type DialogPageMessage =
   | { type: "dialogButton"; id: number; index: number }
   // a New chat dialog's Choose a Folder…: the folder dialog shown, the folder picked told back (dialogUpdate's chosen)
   | { type: "dialogChoose"; id: number }
-  // a New chat dialog's way in for an agent that isn't installed there (shared/newChat.ts NewChatSetupAsk: Install…,
-  // Install Page, Run with npx, Check Again), checked by the core; what it comes to is told as a newer form
-  | { type: "dialogSetup"; id: number; setup: unknown };
+  // a model starred in a New chat dialog's list, or not any more (shared/newChat.ts NewChatStar), checked by the core;
+  // told back as a newer form
+  | { type: "dialogStar"; id: number; star: unknown };
 
 // How long a toast shows before it goes, by its level, as VS Code's (NotificationsToasts.PURGE_TIMEOUT): a page's toast
 // counted from when it came while the page is visible (vscode/webview/util/dialogs.ts toastExpires), the app's desktop
@@ -81,7 +81,7 @@ export function toastSticky(d: { kind: "message"; level: "info" | "warning" | "e
   return d.kind === "progress" || (d.level === "error" && d.actions.length > 0);
 }
 
-const PAGE_TYPES: ReadonlySet<string> = new Set<DialogPageMessage["type"]>(["dialogAnswer", "dialogValue", "dialogActive", "dialogSelection", "dialogButton", "dialogChoose", "dialogSetup"]);
+const PAGE_TYPES: ReadonlySet<string> = new Set<DialogPageMessage["type"]>(["dialogAnswer", "dialogValue", "dialogActive", "dialogSelection", "dialogButton", "dialogChoose", "dialogStar"]);
 
 // Whether a page's message is one of these: its host's to answer, never the dashboard's or a chat's
 export function isDialogPageMessage(m: unknown): m is DialogPageMessage {

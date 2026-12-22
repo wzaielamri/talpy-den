@@ -28,8 +28,8 @@ export { accountDetail } from "./shared/model";
 
 // The accounts on a machine as accounts.py --list --check said them last: linked, ~/.claude there is a link (plain
 // claude follows the default); canDefault, Make Default can point something there; canCheck, Claude's own login runs
-// there (the claude command is found)
-export interface AccountsListed { accounts: AccountInfo[]; linked: boolean; canDefault: boolean; canCheck: boolean }
+// there (the claude command is found); version, Claude Code's there ("": where it's installed doesn't say)
+export interface AccountsListed { accounts: AccountInfo[]; linked: boolean; canDefault: boolean; canCheck: boolean; version: string }
 
 // The Accounts section's asks and answers (shared/types.ts accountsPage)
 export type AccountsAsk = Extract<WebviewMessage, { type: "accountsPage" }>;
@@ -104,7 +104,7 @@ export class Accounts {
       return { problem: `Couldn't list the Claude accounts${this.where(host)}: ${String(r.message ?? "no answer")}` };
     const accounts = (r.accounts as unknown[]).filter((a): a is AccountInfo => !!a && typeof a === "object"
       && typeof (a as AccountInfo).key === "string" && typeof (a as AccountInfo).label === "string" && typeof (a as AccountInfo).folder === "string");
-    const listed = { accounts, linked: r.linked === true, canDefault: r.canDefault !== false, canCheck: r.canCheck !== false };
+    const listed = { accounts, linked: r.linked === true, canDefault: r.canDefault !== false, canCheck: r.canCheck !== false, version: typeof r.version === "string" ? r.version : "" };
     this.listed.set(host ?? "", listed);
     return listed;
   }
@@ -288,7 +288,7 @@ export class Accounts {
       const listed = got && !("problem" in got) ? got : undefined;
       return {
         type: "accountsPage", host: ask.host, on: this.on(), accounts: listed?.accounts ?? null, linked: listed?.linked ?? false,
-        canDefault: listed?.canDefault ?? false, canCheck: listed?.canCheck ?? true, busy, ...(got && "problem" in got ? { problem: got.problem } : {}),
+        canDefault: listed?.canDefault ?? false, canCheck: listed?.canCheck ?? true, version: listed?.version ?? "", busy, ...(got && "problem" in got ? { problem: got.problem } : {}),
       };
     };
     if (ask.host !== null && !on.some((o) => o.host === ask.host))

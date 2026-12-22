@@ -1009,6 +1009,13 @@ export function groupLabel(g: Group): string {
   return g.host ? `${hostLabel(g.host)}: ${g.name}` : g.name;
 }
 
+/** An agent or account as New chat and a chat's tag name it: another agent by its name; Claude with its account,
+ * "Claude (work)", or just "Claude" while every Claude account there is (all) has one name */
+export function agentTag(g: Pick<Group, "agent" | "agentName" | "name">, all: readonly Pick<Group, "agent" | "name">[]): string {
+  if (isAcp(g.agent)) return g.agentName ?? g.name;
+  return new Set(all.filter((x) => !isAcp(x.agent)).map((x) => x.name)).size > 1 ? `Claude (${g.name})` : "Claude";
+}
+
 // Accounts close to their 5-hour limit, e.g. "work: 100% of the 5-hour limit!"
 export function highUsageText(groups: Group[]): string {
   const parts: string[] = [];

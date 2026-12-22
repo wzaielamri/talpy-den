@@ -11,30 +11,32 @@
   their own choices and what else they ask, their context left, model and mode pickers, / commands and Review tab. It
   sends them your messages and pictures (one sent while the agent works waits for its turn, and Cancel puts it back in
   the box), Stop and your answers; a notification's Reply… sends there too.
-- New chat can start a chat with another coding agent, here or on a host: the featured ones and any you've added, each
-  where it's installed. No Claude Code account is needed: New chat offers the agents found, and with none anywhere, it
-  says why.
+- New Chat… starts a chat with any agent the same way: it asks with whom first (your Claude accounts, the agents you
+  added and your model servers, by machine, each where it's ready), then where. With one Claude account and nothing
+  else ready, it goes right on with that account. No Claude Code account is needed.
+- Add Agent… (at the end of that list, and in the view's **⋯** menu under **Agents**) lists the agents, a model server
+  and one more Claude account in one place, then what's left to do on each machine: install it, sign in, and the
+  folders a chat can start in.
+- Agents… lists your agents, Claude first: what each one's new chats start with (model, reasoning effort, permission
+  mode), its starred models, its sign-in, and Remove. Default Agent… picks the one New Chat… starts with.
+- Star the models you use: they come first where you pick a model.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
   Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat
   started in VS Code asks first while VS Code is open, since both would write to it.
-- Signing in to an agent: when one needs a sign-in first, New chat says so, with a Sign In… button.
-- A missing agent can be set up from New Chat…: the Agent step lists it under Not installed when an agent can start or
-  there's no Claude account; otherwise Claude's first list ends with Set Up Another Agent…, which lists it. Install…
-  opens a terminal on that machine with its maker's install command, run when you press Enter; or Install Page, Run
-  with npx and Check Again. Claude Code too, when `claude` isn't found.
-- Settings for other coding agents: `talpyDen.agents` (which agents New chat offers: the featured ones unless set to
-  `false`, any other set to `true`), `talpyDen.agentCommands` (your own command for one) and `talpyDen.localModels`
-  (where the model servers on this computer answer).
-- New chat shows the command an agent starts with on each machine, and starts an agent with your own command
-  (`talpyDen.agentCommands`) or through npx or uvx once you've allowed it. A command found by a name other programs use
-  too, or outside the folders agents are installed in, is asked about once before it starts. While machines are still
-  checked, the Agent step says which.
+- Install…, Install Page and Run with npx for an agent that's missing: Install… opens a terminal on that machine with
+  its maker's install command, run when you press Enter there. Claude Code too, when `claude` isn't found.
+- Settings for the agents: `talpyDen.agents` (the ones you added), `talpyDen.newChatAgent`,
+  `talpyDen.agentStartsWith`, `talpyDen.starredModels`, `talpyDen.agentCommands` (your own command for one) and
+  `talpyDen.localModels` (where the model servers on this computer answer).
+- New Chat… shows the command an agent starts with on each machine. It can be your own (`talpyDen.agentCommands`), or
+  npx or uvx once you've allowed it. A command found by a name other programs use too, or outside the folders agents
+  are installed in, is asked about once before it starts.
 - Your model servers (`talpyDen.modelServers`) run as coding agents through OpenCode, here, on SSH hosts and in
   containers (one whose address is on this computer, here only), with their keys from your desktop keyring; a server's
   chat runs OpenCode with a project's own config and plugins turned off, and OpenCode sends the key only to the server's
   address, though the commands the agent runs can see it. Your own OpenCode runs these chats at version 2.5.1 or later,
   before 3.0 (its version checked again at the next start once it changes); otherwise Talpy Den's copy does.
-- New chat offers goose with each model of your local Ollama (*goose · qwen2.5-coder (Ollama)*).
+- Goose can use your local Ollama: its models are in goose's own model list when New Chat… asks what it starts with.
 - With no window open, agent chats still at work say on the desktop when one asks for permission (answered from the
   notification), finishes, or fails with the agent's error, with your notification sounds and Talpy's poses.
 - An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,

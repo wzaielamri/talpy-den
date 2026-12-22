@@ -199,7 +199,7 @@ test("VS Code's model servers with no item the app takes are skipped, not brough
 test("VS Code's agents and agent commands come over entry by entry: the ones the app takes, the others left out by count", () => {
   const w = world();
   try {
-    w.vscode(JSON.stringify({ "talpyDen.agents": { cline: true, goose: false, kimi: "SECRET-YES", "*": true },
+    w.vscode(JSON.stringify({ "talpyDen.agents": { cline: true, goose: false, kimi: "SECRET-YES", pi: 1 },
                               "talpyDen.agentCommands": { gemini: ["/opt/gemini/bin/gemini", "--acp"], goose: "SECRET-COMMAND --acp" } }));
     w.run();
     const file = w.read(settingsPath(w.env));
