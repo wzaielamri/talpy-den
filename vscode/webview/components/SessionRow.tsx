@@ -40,7 +40,7 @@ import { isAcp } from "../../../core/src/agents";
 import type { Group, Session } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
-import { APART_TAG, apartTitle, chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
+import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, chatRefOf, isBackground, openHint, rowKeyOf, sharedTagTitle, stopTitle } from "../util/chat";
 import { dragSource } from "../area/drag";
 import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
@@ -212,6 +212,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
             <SharedTag shared={s.shared} title={sharedTagTitle(s)} share={menu.facts.share} why={menu.facts.moveWhy}
               onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />
           ) : null}
+          {s.alsoOn?.length ? <Tag icon={I.share} caution text={alsoOnTag(s.alsoOn)} title={alsoOnTitle(s.alsoOn)} /> : null}
           {s.apart?.length ? (
             <Tag icon={I.share} caution text={APART_TAG} title={apartTitle(s.apart)}
               onClick={menu.facts.moveAccount || menu.facts.share ? () => post({ type: "chatAct", chat, act: { act: "moveAccount" } }) : undefined} />

@@ -1451,6 +1451,7 @@ class Pane implements Disposable, ReadPlace {
       // (one that isn't running is shared all the same)
       shared: session ? session.shared ?? null : recent?.shared ? { profiles: recent.sharedOn ?? [], openIn: null } : null,
       ...((session ?? recent)?.apart ? { apart: (session ?? recent)!.apart } : {}),
+      ...(session?.alsoOn ? { alsoOn: session.alsoOn } : {}),
       mode: session?.peek?.mode ?? "",
       modeSwitch: modeSwitch(session),
       plan: session?.plan ? { title: session.plan.title } : null,

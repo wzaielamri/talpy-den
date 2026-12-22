@@ -4330,8 +4330,10 @@ def pid_alive(pid):
 
 
 def permission_requests(cache_root, now_ms=None, old=False):
-    """{session id: its newest open request} of the requests the hook wrote
-    (relayed), whose hook still waits; the files of the others are removed.
+    """{(session id, its Claude's pid): its newest open request} of the
+    requests the hook wrote (relayed), whose hook still waits; the files of
+    the others are removed. By process too: a shared chat open on two
+    accounts is one id, and what one Claude asks the other doesn't.
     The newest: a prompt answered in the chat leaves its hook waiting until
     the chat stops waiting, so when the chat asks again at once, the older
     request is one it doesn't show any more. old: an SSH host's run, which
@@ -4353,9 +4355,23 @@ def permission_requests(cache_root, now_ms=None, old=False):
                     pass
             continue
         sid = req.get("sessionId")
-        if valid_id(sid or "") and (sid not in out or req.get("at", 0) >= out[sid].get("at", 0)):
-            out[sid] = req
+        if not valid_id(sid or ""):
+            continue
+        who = (sid, req.get("pid") if isinstance(req.get("pid"), int) else None)
+        if who not in out or req.get("at", 0) >= out[who].get("at", 0):
+            out[who] = req
     return out
+
+
+def request_of(requests, s, pids):
+    """What the row s's own Claude asks (permission_requests), or None. One
+    by a process none of the listed rows is (pids: theirs; a hook whose
+    Claude it couldn't tell notes the shell it ran in) is its too."""
+    own = requests.get((s["sessionId"], s.get("pid")))
+    if own is not None:
+        return own
+    return max((r for (sid, pid), r in requests.items() if sid == s["sessionId"] and pid not in pids),
+               key=lambda r: r.get("at") or 0, default=None)
 
 
 def request_view(req):
@@ -4373,13 +4389,14 @@ def note_permissions(groups, ctx, requests):
     tmux, or ""; a question: "hook" or "") and "toolUse": the id of the tool
     call it's about, or None (pane.py --keys --expect checks it's still the
     one asked about before it presses a key)."""
+    pids = {s["pid"] for g in groups for s in g["sessions"] if s.get("pid") is not None} if requests else ()
     for g in groups:
         for s in g["sessions"]:
             s["permission"] = None
             wait = s.get("waitingFor")
             if s["state"] != "waiting" or wait not in PERMISSION_WAITS:
                 continue
-            req = requests.get(s["sessionId"])
+            req = request_of(requests, s, pids)
             if req is not None:
                 if wait != QUESTION_WAIT or req.get("tool") == ASK_TOOL:
                     view = request_view(req)
@@ -5930,6 +5947,33 @@ def note_apart(groups, ctx):
                 p.label for ps in by_file.values() if all(p.key != row["profileDir"] for p in ps) for p in ps]
             if others and any(p.key == row["profileDir"] for ps in by_file.values() for p in ps):
                 row["apart"] = list(dict.fromkeys(others))
+
+
+def note_open_twice(groups):
+    """The rows of a chat Claude has open on two accounts at once: each says
+    where else ("alsoOn": those accounts' labels)."""
+    rows = {}
+    for g in groups:
+        for s in g["sessions"]:
+            if s.get("pid") is not None:
+                rows.setdefault(s.get("chatId") or s["sessionId"], []).append(s)
+    for same in rows.values():
+        for s in same:
+            others = list(dict.fromkeys(o["profile"] for o in same if o["profileDir"] != s["profileDir"]))
+            if others:
+                s["alsoOn"] = others
+
+
+def count_chats(groups):
+    """{state: how many chats}: one listed twice (open on two accounts, or
+    in two terminals) counts once, by its most urgent row."""
+    states = {}
+    for g in groups:
+        for s in g["sessions"]:
+            chat = s.get("chatId") or s["sessionId"]
+            if chat not in states or STATE_ORDER[s["state"]] < STATE_ORDER[states[chat]]:
+                states[chat] = s["state"]
+    return {state: sum(1 for s in states.values() if s == state) for state in STATE_ORDER}
 
 
 def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
@@ -14854,9 +14898,8 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         except Exception as exc:
             errors.append(f"{g['title']}: memories: {exc}")
             g["memories"], g["instructions"] = [], []
-    for g in groups:
-        for s in g["sessions"]:
-            counts[s["state"]] += 1
+    note_open_twice(groups)
+    counts = count_chats(groups)
     ctx.agents.save()
     ctx.workflows.save()
     ctx.links.save()

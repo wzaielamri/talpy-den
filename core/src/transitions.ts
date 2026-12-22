@@ -3,7 +3,7 @@
 // source is "" for this computer and "ssh:<host>" for an SSH host; each keeps
 // its own memory, so one poll never decides for another.
 
-import { duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, stopOf, stopText, stopWords } from "./shared/model";
+import { chatOf, chatRows, duration, hostLabel, markIdOf, petKeyOf, plural, reasonText, stopOf, stopText, stopWords } from "./shared/model";
 import { sameAsk, shownAsk } from "./shared/pane";
 import type { AskShown, Group, PermissionAsk, PetEventKind, Session, SessionState, Stop } from "./shared/types";
 
@@ -129,6 +129,7 @@ export class TransitionTracker {
   private lastWindows = new Map<string, number>();
   private toldAsks = new Map<string, AskShown>(); // chats told about with Allow / Deny buttons while they wait: the prompt told
   private snoozedTill = new Map<string, number>(); // chats snoozed as last tracked: when their snooze ends
+  private trackedAs = new Map<string, Map<string, string>>(); // source -> chat (chatOf) -> the key it's tracked under: its first row's
   private unlearned = new Set<string>(); // chats told as new at their next track, their source's first too (tellAgain)
 
   // now: the clock its owner goes by (a snooze's end is judged by it too, as by the status's time)
@@ -151,6 +152,8 @@ export class TransitionTracker {
     const starts = new Map<string, number>();
     const ends = new Map<string, { took: number; at: number }>();
     const before = this.lastStates.get(source);
+    const tracked = this.trackedAs.get(source);
+    const tracks = new Map<string, string>();
     const startedAt = this.turnStarts.get(source) ?? new Map<string, number>();
     const ended = this.lastEnded.get(source) ?? new Map<string, { took: number; at: number }>();
     const primed = before !== undefined; // the first poll of a source only learns
@@ -158,103 +161,104 @@ export class TransitionTracker {
     const queueSound = (kind: SoundKind) => {
       if (SOUND_RANK[kind] > SOUND_RANK[changes.sound]) changes.sound = kind;
     };
-    for (const g of groups) {
-      for (const s of g.sessions) {
-        // Tracked by account and chat (petKeyOf), not the chat id alone: a
-        // chat shared across profiles is listed once per profile with the same
-        // id. A chat listed twice: its most urgent row (they come first) counts.
-        const sid = petKeyOf(s, host);
-        if (next.has(sid)) continue;
-        const prev = before?.get(sid);
-        const quiet = !!opts.quiet?.(markIdOf(s));
-        next.set(sid, s.state);
-        // A turn runs from leaving idle/done until coming back to it.
-        if (s.state === "working" || s.state === "waiting") starts.set(sid, startedAt.get(sid) ?? s.since ?? nowMs);
-        // A chat you put aside (Mark as done, Snooze): its permission prompt counts as told while that holds, so taking
-        // the hold back, or the chat saying something new under Mark as done, tells nothing; a snooze that ended by its
-        // time tells it again (quietly: no sound). (Its end by the clock too: a status made just before it can come in
-        // just after)
-        const snoozedTill = this.snoozedTill.get(sid);
-        if (s.held?.kind === "snooze" && s.held.until !== null) this.snoozedTill.set(sid, s.held.until);
-        else this.snoozedTill.delete(sid);
-        if (!s.held && snoozedTill !== undefined && snoozedTill <= Math.max(nowMs, this.now())) this.toldAsks.delete(sid);
-        if (s.held && s.state === "waiting" && answersHere(s.permission)) this.toldAsks.set(sid, shownAsk(s.permission)!);
-        if (!primed && !this.unlearned.has(sid)) continue;
-        this.unlearned.delete(sid);
-        const stop = stopOf(s);
-        const endedTurn = ended.get(sid);
-        if (stop && endedTurn) {
-          // Claude writes its transcript a moment after the turn ends, so the
-          // usage limit that ended it can show a poll later: it didn't finish after all
-          this.turnEnded(changes, sid, s, host, endedTurn.took, nowMs, opts, queueSound);
-          continue;
-        }
-        // (a poll or two later too, with polls coming quickly: for a minute,
-        // while it stays idle or done)
-        if (endedTurn && (s.state === "idle" || s.state === "done") && nowMs - endedTurn.at < 60000) ends.set(sid, endedTurn);
-        const asks = s.state === "waiting" && answersHere(s.permission);
-        if (s.state !== "waiting") this.toldAsks.delete(sid);
-        const told = this.toldAsks.get(sid);
-        if (prev === "waiting" && asks) {
-          // a new prompt the minute's quiet held back (nothing told it apart from the last one alerted then: the hook's
-          // request came a poll later): alerted now, as the widget's alertWaiting, its pet and your phone too
-          const last = this.lastWaitingAlert.get(sid);
-          const heldBack = !!last?.heldBack && !s.held && !(last.ask && sameAsk(last.ask, s.permission!));
-          if (heldBack) {
-            this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission), source });
-            changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: petKeyOf(s, host) });
-            if (!quiet) (changes.alerts ??= []).push({ id: sid, session: s, host });
-          }
-          // the hook's request came a poll after the chat began to wait, or it
-          // asks something else now (answered in the chat, then the next
-          // prompt): told, with buttons that answer this prompt
-          if ((heldBack || !told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet && !s.held) {
-            changes.notices.push({ key: sid, kind: "waiting", title: askTitle(s),
-                                   body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
-            if (heldBack) queueSound("waiting");
-          }
-          this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
-        }
-        if (prev === s.state) continue;
-        const pk = petKeyOf(s, host);
-        if (s.state === "waiting") {
-          if (s.held) continue; // (you put it aside: no alert while that holds, Dashboard's holds)
-          (changes.waited ??= []).push(sid); // (the tray's icon blinks for it till you look: within the minute's quiet too)
-          // At most one "needs input" alert per session per minute, unless it
-          // asks something new (the next command after you allowed one)
-          const last = this.lastWaitingAlert.get(sid);
-          const newAsk = !!s.permission && !(last?.ask && sameAsk(last.ask, s.permission));
-          if (last && nowMs - last.at < WAITING_QUIET_MS && !newAsk) {
-            if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!); // (the same prompt: told within the minute)
-            this.lastWaitingAlert.set(sid, { ...last, heldBack: true }); // (a new prompt seen a poll later: alerted then)
-            continue;
-          }
+    for (const { session: s } of chatRows(groups)) {
+      // A chat is told of once, wherever it's open: one open on two accounts
+      // has a row on each, and its most urgent row counts. It's remembered
+      // under the key of the row it was first seen by, so it stays one chat
+      // when another row counts, or it moves to another account; what's told
+      // of it names the row it's about (pk).
+      const pk = petKeyOf(s, host), chat = chatOf(s, host);
+      const sid = tracked?.get(chat) ?? pk;
+      tracks.set(chat, sid);
+      const prev = before?.get(sid);
+      const quiet = !!opts.quiet?.(markIdOf(s));
+      next.set(sid, s.state);
+      // A turn runs from leaving idle/done until coming back to it.
+      if (s.state === "working" || s.state === "waiting") starts.set(sid, startedAt.get(sid) ?? s.since ?? nowMs);
+      // A chat you put aside (Mark as done, Snooze): its permission prompt counts as told while that holds, so taking
+      // the hold back, or the chat saying something new under Mark as done, tells nothing; a snooze that ended by its
+      // time tells it again (quietly: no sound). (Its end by the clock too: a status made just before it can come in
+      // just after)
+      const snoozedTill = this.snoozedTill.get(sid);
+      if (s.held?.kind === "snooze" && s.held.until !== null) this.snoozedTill.set(sid, s.held.until);
+      else this.snoozedTill.delete(sid);
+      if (!s.held && snoozedTill !== undefined && snoozedTill <= Math.max(nowMs, this.now())) this.toldAsks.delete(sid);
+      if (s.held && s.state === "waiting" && answersHere(s.permission)) this.toldAsks.set(sid, shownAsk(s.permission)!);
+      if (!primed && !this.unlearned.has(sid)) continue;
+      this.unlearned.delete(sid);
+      const stop = stopOf(s);
+      const endedTurn = ended.get(sid);
+      if (stop && endedTurn) {
+        // Claude writes its transcript a moment after the turn ends, so the
+        // usage limit that ended it can show a poll later: it didn't finish after all
+        this.turnEnded(changes, s, host, endedTurn.took, nowMs, opts, queueSound);
+        continue;
+      }
+      // (a poll or two later too, with polls coming quickly: for a minute,
+      // while it stays idle or done)
+      if (endedTurn && (s.state === "idle" || s.state === "done") && nowMs - endedTurn.at < 60000) ends.set(sid, endedTurn);
+      const asks = s.state === "waiting" && answersHere(s.permission);
+      if (s.state !== "waiting") this.toldAsks.delete(sid);
+      const told = this.toldAsks.get(sid);
+      if (prev === "waiting" && asks) {
+        // a new prompt the minute's quiet held back (nothing told it apart from the last one alerted then: the hook's
+        // request came a poll later): alerted now, as the widget's alertWaiting, its pet and your phone too
+        const last = this.lastWaitingAlert.get(sid);
+        const heldBack = !!last?.heldBack && !s.held && !(last.ask && sameAsk(last.ask, s.permission!));
+        if (heldBack) {
           this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission), source });
           changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: pk });
-          if (!quiet) (changes.alerts ??= []).push({ id: sid, session: s, host });
-          if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!);
-          if (opts.notifyWaiting && !quiet) {
-            changes.notices.push({
-              key: sid,
-              kind: "waiting",
-              title: s.permission ? askTitle(s) : `${s.name} needs your input`,
-              body: `${s.permission ? askText(s) : s.detail || reasonText(s.reason)} · ${s.cwdShort}${where}`,
-              session: s,
-              host,
-            });
-            queueSound("waiting");
-          }
-        } else if ((prev === "working" || (prev === "waiting" && (stop || agentEnded(s)))) && (s.state === "idle" || s.state === "done")) {
-          // (a background session a limit stops can say it waits for a moment first; another agent's chat whose
-          // process ended while it asked you, or whose turn ended with its ask open: its turn ended, as it did)
-          const took = (s.since ?? nowMs) - (startedAt.get(sid) ?? nowMs);
-          this.turnEnded(changes, sid, s, host, took, nowMs, opts, queueSound);
-          if (!stop) ends.set(sid, { took, at: nowMs });
+          if (!quiet) (changes.alerts ??= []).push({ id: pk, session: s, host });
         }
+        // the hook's request came a poll after the chat began to wait, or it
+        // asks something else now (answered in the chat, then the next
+        // prompt): told, with buttons that answer this prompt
+        if ((heldBack || !told || !sameAsk(told, s.permission!)) && opts.notifyWaiting && !quiet && !s.held) {
+          changes.notices.push({ key: pk, kind: "waiting", title: askTitle(s),
+                                 body: `${askText(s)} · ${s.cwdShort}${where}`, session: s, host });
+          if (heldBack) queueSound("waiting");
+        }
+        this.toldAsks.set(sid, shownAsk(s.permission)!); // (as it's known now: with the request that came for it, say)
+      }
+      if (prev === s.state) continue;
+      if (s.state === "waiting") {
+        if (s.held) continue; // (you put it aside: no alert while that holds, Dashboard's holds)
+        (changes.waited ??= []).push(pk); // (the tray's icon blinks for it till you look: within the minute's quiet too)
+        // At most one "needs input" alert per session per minute, unless it
+        // asks something new (the next command after you allowed one)
+        const last = this.lastWaitingAlert.get(sid);
+        const newAsk = !!s.permission && !(last?.ask && sameAsk(last.ask, s.permission));
+        if (last && nowMs - last.at < WAITING_QUIET_MS && !newAsk) {
+          if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!); // (the same prompt: told within the minute)
+          this.lastWaitingAlert.set(sid, { ...last, heldBack: true }); // (a new prompt seen a poll later: alerted then)
+          continue;
+        }
+        this.lastWaitingAlert.set(sid, { at: nowMs, ask: shownAsk(s.permission), source });
+        changes.petEvents.push({ kind: "waiting", text: `${s.name} needs you!`, key: pk });
+        if (!quiet) (changes.alerts ??= []).push({ id: pk, session: s, host });
+        if (asks) this.toldAsks.set(sid, shownAsk(s.permission)!);
+        if (opts.notifyWaiting && !quiet) {
+          changes.notices.push({
+            key: pk,
+            kind: "waiting",
+            title: s.permission ? askTitle(s) : `${s.name} needs your input`,
+            body: `${s.permission ? askText(s) : s.detail || reasonText(s.reason)} · ${s.cwdShort}${where}`,
+            session: s,
+            host,
+          });
+          queueSound("waiting");
+        }
+      } else if ((prev === "working" || (prev === "waiting" && (stop || agentEnded(s)))) && (s.state === "idle" || s.state === "done")) {
+        // (a background session a limit stops can say it waits for a moment first; another agent's chat whose
+        // process ended while it asked you, or whose turn ended with its ask open: its turn ended, as it did)
+        const took = (s.since ?? nowMs) - (startedAt.get(sid) ?? nowMs);
+        this.turnEnded(changes, s, host, took, nowMs, opts, queueSound);
+        if (!stop) ends.set(sid, { took, at: nowMs });
       }
     }
     for (const [key, alert] of [...this.lastWaitingAlert]) if (alert.source === source && !next.has(key)) this.lastWaitingAlert.delete(key);
     this.lastStates.set(source, next);
+    this.trackedAs.set(source, tracks);
     this.turnStarts.set(source, starts);
     this.lastEnded.set(source, ends);
     return changes;
@@ -265,7 +269,6 @@ export class TransitionTracker {
   // login, the network or a too old Claude Code broke off didn't finish.
   private turnEnded(
     changes: Changes,
-    sid: string,
     s: Session,
     host: string | undefined,
     took: number,
@@ -282,12 +285,12 @@ export class TransitionTracker {
     else if (s.reason === "stopped") changes.petEvents.push({ kind: "stopped", text: `${s.name} was stopped.`, key: pk });
     else changes.petEvents.push({ kind: "done", text: `${s.name} is done!`, key: pk });
     const quiet = !!opts.quiet?.(markIdOf(s));
-    changes.finished.push({ id: sid, session: s, host, took, at: nowMs, stop, ...(quiet ? { quiet: true as const } : {}) });
+    changes.finished.push({ id: pk, session: s, host, took, at: nowMs, stop, ...(quiet ? { quiet: true as const } : {}) });
     if (quiet || !opts.notifyDone || took < opts.notifyDoneMinSeconds * 1000) return;
     if (stop) {
       const kept = stop === "limit" && !!opts.kept?.(s.chatId || s.sessionId);
       changes.notices.push({
-        key: sid,
+        key: pk,
         kind: "stopped",
         title: stop === "limit" ? `${s.name} hit the usage limit` : `${s.name} stopped: ${stopWords(stop)}`,
         // (Claude's words, else, for the network or an old Claude Code, what to do: Claude's may say "Please run /login")
@@ -302,7 +305,7 @@ export class TransitionTracker {
     const title =
       s.reason === "failed" ? `${s.name} failed` : s.reason === "stopped" ? `${s.name} was stopped` : `${s.name} finished`;
     changes.notices.push({
-      key: sid,
+      key: pk,
       kind: "done",
       title,
       body: `${s.detail ? s.detail + " · " : ""}Took ${duration(took)} · ${s.cwdShort}${where}`,

@@ -330,6 +330,7 @@ export interface Session {
   workflows?: Workflows | null;
   shared: SharedInfo | null;
   apart?: string[]; // accounts with a copy of this chat that doesn't follow it any more (Claude wrote its file anew): it can be joined
+  alsoOn?: string[]; // the other accounts Claude has it open on now: both write its file
   movedAt?: number; // when you moved it to this account, till it's used on another again
   jobId: string | null;
   jobSessionId: string | null;

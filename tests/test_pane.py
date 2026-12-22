@@ -37,6 +37,13 @@ from test_talpy_den import Fixture, iso, session, write  # noqa: E402
 from test_tasks import FAKE_CLAUDE, lines, prompt  # noqa: E402
 
 SID = "5c1d7a6e-0d4f-4a8b-9a51-1f2e3d4c5b6a"
+
+
+def asked_by(sid, cache, **kw):
+    """The newest open request of the chat sid, whichever Claude asks it."""
+    return max((r for (s, _), r in td.permission_requests(cache, **kw).items() if s == sid), key=lambda r: r["at"], default=None)
+
+
 # An AskUserQuestion call's input (as Claude Code 2.1.310 asks), with some junk
 QUESTIONS = {"questions": [
     {"question": "Pick a color", "header": "Color", "multiSelect": False,
@@ -1378,8 +1385,8 @@ class HookTests(unittest.TestCase):
               {"id": fake, "at": int(time.time() * 1000) + 60000, "pid": alive, "hookPid": alive, "sessionId": SID, "transcript": None,
                "cwd": str(self.home), "tool": "Read", "input": {"file_path": str(self.home / "README.md")}, "suggestions": []})
         self.assertEqual(td.request_dirs(cache), [td.requests_dir(cache)])
-        self.assertEqual(td.permission_requests(cache)[SID]["id"], request["id"])
-        self.assertEqual(td.permission_requests(cache, old=True)[SID]["id"], fake)   # (a host's run)
+        self.assertEqual(asked_by(SID, cache)["id"], request["id"])
+        self.assertEqual(asked_by(SID, cache, old=True)["id"], fake)   # (a host's run)
         self.assertEqual(pane.answer_request(cache, request["id"], "deny"), (True, "Denied"))
         self.assertEqual(json.loads(hook.stdout.read())["hookSpecificOutput"]["decision"]["behavior"], "deny")
         self.assertTrue((cache / "permissions" / (fake + ".json")).exists())   # (not even tidied: never read here)
@@ -1476,7 +1483,7 @@ class HookTests(unittest.TestCase):
                                      "cwd": "/tmp", "permission_suggestions": []}).encode())
         hook.stdin.close()
         deadline = time.time() + 5
-        while time.time() < deadline and sid not in td.permission_requests(self.cache / "talpy-den"):
+        while time.time() < deadline and not asked_by(sid, self.cache / "talpy-den"):
             time.sleep(0.05)
         time.sleep(0.01)   # (the next one is younger)
         return hook
@@ -1536,12 +1543,12 @@ class HookTests(unittest.TestCase):
         # (its status stayed "waiting"): the first one's hook may still wait
         cache = self.cache / "talpy-den"
         first = self.hook_for(SID, "Bash", {"command": "make first"})
-        old = td.permission_requests(cache)[SID]
+        old = asked_by(SID, cache)
         second = self.hook_for(SID, "Bash", {"command": "make second"})
         deadline = time.time() + 5
-        while time.time() < deadline and td.permission_requests(cache)[SID]["id"] == old["id"]:
+        while time.time() < deadline and asked_by(SID, cache)["id"] == old["id"]:
             time.sleep(0.05)
-        new = td.permission_requests(cache)[SID]
+        new = asked_by(SID, cache)
         self.assertEqual(new["input"], {"command": "make second"})   # what the row, pane and notification show
         later = int(time.time() * 1000) + pane.PROMPT_SETTLE_MS
         self.assertEqual(pane.oldest_request(cache, self.home, now_ms=later)[0]["id"], new["id"])   # (and what the keys answer)
@@ -1598,9 +1605,9 @@ class HookTests(unittest.TestCase):
                                       "tool_input": {"command": "ls"}}).encode())
         named.stdin.close()
         deadline = time.time() + 5
-        while time.time() < deadline and "named" not in td.permission_requests(self.cache / "talpy-den"):
+        while time.time() < deadline and not asked_by("named", self.cache / "talpy-den"):
             time.sleep(0.05)
-        request = td.permission_requests(self.cache / "talpy-den")["named"]
+        request = asked_by("named", self.cache / "talpy-den")
         self.assertEqual((request["toolUse"], td.request_view(request)["toolUse"]), ("toolu_7", "toolu_7"))
 
     def test_run_through_a_shell_it_finds_its_claude(self):

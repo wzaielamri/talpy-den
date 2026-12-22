@@ -125,6 +125,11 @@ test("the focus view lists what waits for you, what finished that you haven't op
   // a chat listed twice (a shared chat) counts once
   const twice = focusLists([...groups, groups[0]]);
   assert.equal(twice.needs.length + twice.working.length, lists.needs.length + lists.working.length);
+  assert.deepEqual(countStates([...groups, groups[0]]), countStates(groups));
+  // open on two accounts, by its most urgent row
+  const open = groups.flatMap((x) => x.sessions).find((x) => x.state === "waiting")!;
+  const other = { ...groups[0], id: "other", host: undefined, sessions: [{ ...open, profileDir: ".claude-other", state: "working" as const }] };
+  assert.deepEqual(countStates([other, { ...other, sessions: [open] }]), { waiting: 1, working: 0, idle: 0, done: 0, limit: 0 });
 });
 
 // Before this computer's check answers, or while it fails, the dashboard lists its other agents' chats alone

@@ -93,7 +93,15 @@ export function sharedTagTitle(s: Session): string {
   const stopped = info.stoppedCopies?.length ? `\nIts background chat on ${info.stoppedCopies.join(", ")} was stopped.` : "";
   if (info.forkOf) return `Copy of a shared chat\nForked on ${s.profile}: new messages are saved on ${s.profile} only.` + stopped;
   return `Shared with ${(info.profiles ?? []).join(", ")}\nIt continues on whichever account opens it. Only one can have it open at a time.` +
-    (info.openIn ? `\nOpen in ${info.openIn}.` : "") + stopped;
+    (info.openIn && !s.alsoOn?.length ? `\nOpen in ${info.openIn}.` : "") + stopped;
+}
+
+// A chat Claude has open on another account too (Session.alsoOn): its tag and that tag's tooltip
+export function alsoOnTag(on: string[]): string {
+  return `Also open on ${on.join(", ")}`;
+}
+export function alsoOnTitle(on: string[]): string {
+  return `${alsoOnTag(on)}\n${on.length > 1 ? "Several Claudes write" : "Two Claudes write"} to this chat at once, and neither sees what the other does. Exit it on one account.`;
 }
 
 // A chat with copies that don't follow it any more (Session.apart): its tag and that tag's tooltip

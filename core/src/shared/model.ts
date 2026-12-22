@@ -508,14 +508,35 @@ export function claudeCodeReopenHint(g: Pick<Group, "host" | "vscodeHere" | "pro
   return "Opens the chat in a Claude Code panel, in the VS Code window that has the chat's folder (opened if it isn't).";
 }
 
-// (a chat you put aside counts as it shows: shownState)
+// One row for each chat, its most urgent: Claude can have a chat open on two accounts (or in two terminals) at once, a
+// row for each. The one that waits for you (the longest), else one at work (the longest), else the one that came to
+// rest last
+const URGENCY: Record<string, number> = { waiting: 0, working: 1 };
+export function chatRows(groups: Group[]): { session: Session; group: Group }[] {
+  const rows = new Map<string, { session: Session; group: Group }>();
+  for (const group of groups)
+    for (const session of group.sessions) {
+      const chat = chatOf(session, group.host);
+      const other = rows.get(chat)?.session;
+      const rank = URGENCY[session.state] ?? 2, than = other ? URGENCY[other.state] ?? 2 : 3;
+      const later = (session.since ?? 0) - (other?.since ?? 0);
+      if (rank < than || (rank === than && (rank === 2 ? later > 0 : later < 0))) rows.set(chat, { session, group });
+    }
+  return [...rows.values()];
+}
+
+// A chat on its machine, whichever account its row is under
+export function chatOf(s: Pick<Session, "sessionId" | "key"> & { chatId?: string }, host?: string): string {
+  return `${host ?? ""}|${s.chatId || s.sessionId || s.key}`;
+}
+
+// (a chat you put aside counts as it shows: shownState; one listed twice, once)
 export function countStates(groups: Group[]): Counts {
   const c: Counts = { waiting: 0, working: 0, idle: 0, done: 0, limit: 0 };
-  for (const g of groups)
-    for (const s of g.sessions) {
-      const state = shownState(s);
-      if (atLimit(s)) c.limit += 1; else if (state in c) c[state] += 1;
-    }
+  for (const { session: s } of chatRows(groups)) {
+    const state = shownState(s);
+    if (atLimit(s)) c.limit += 1; else if (state in c) c[state] += 1;
+  }
   return c;
 }
 
@@ -594,7 +615,7 @@ export function stopOf(s: Pick<Session, "state" | "stopped">): Stop["kind"] | ""
 // waiting longest first), the ones that finished a turn you haven't opened
 // yet (finished: Dashboard's, as the widget's; newest first), the ones at
 // work (longest first), the rest counted, and each account's 5-hour usage.
-// A chat listed twice counts once, its first (most urgent) row.
+// A chat listed twice counts once, its most urgent row (chatRows).
 export interface FocusItem {
   key: string;
   session: Session;
@@ -609,23 +630,20 @@ export interface FocusLists {
 }
 export function focusLists(groups: Group[], finished: readonly string[] = []): FocusLists {
   const out: FocusLists = { needs: [], finished: [], working: [], rest: { idle: 0, done: 0, limit: 0 }, usage: [] };
-  const seen = new Set<string>();
   const unopened = new Set(finished);
   for (const g of groups) {
     const five = g.limits?.windows.find((w) => w.key === "five_hour");
     if (five) out.usage.push({ name: (g.host ? g.host + ": " : "") + g.title, pct: five.pct });
-    for (const s of g.sessions) {
-      const key = petKeyOf(s, g.host);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const item = { key, session: s, group: g };
-      const state = shownState(s); // (one you put aside: as it shows)
-      if (state === "waiting") out.needs.push(item);
-      else if (state === "working") out.working.push(item);
-      else if (unopened.has(key)) out.finished.push(item);
-      else if (atLimit(s)) out.rest.limit += 1;
-      else out.rest[state === "idle" ? "idle" : "done"] += 1;
-    }
+  }
+  for (const { session: s, group: g } of chatRows(groups)) {
+    const key = petKeyOf(s, g.host);
+    const item = { key, session: s, group: g };
+    const state = shownState(s); // (one you put aside: as it shows)
+    if (state === "waiting") out.needs.push(item);
+    else if (state === "working") out.working.push(item);
+    else if (unopened.has(key)) out.finished.push(item);
+    else if (atLimit(s)) out.rest.limit += 1;
+    else out.rest[state === "idle" ? "idle" : "done"] += 1;
   }
   const since = (i: FocusItem) => i.session.since ?? 0;
   out.needs.sort((a, b) => since(a) - since(b));
@@ -999,10 +1017,10 @@ export function highUsageText(groups: Group[]): string {
   return parts.join(" ");
 }
 
-// A chat's key: its account and conversation, so its pet, its notifications
-// and whether you've seen it stay the same while its row changes (e.g. a
-// background session's row from running to finished, …/live to …/job). A
-// chat shared with two accounts is two chats here.
+// A row's key: its account and conversation, so its pet, its notifications
+// and whether you've seen it stay the same while the row changes (e.g. a
+// background session's from running to finished, …/live to …/job). A chat
+// open on two accounts has two; chatOf is the chat's.
 export function petKeyOf(session: Pick<Session, "sessionId" | "key"> & { chatId?: string; profileDir?: string }, host?: string): string {
   return `${host ? `ssh:${host}|` : ""}${session.profileDir ?? ""}/${session.chatId || session.sessionId || session.key}`;
 }

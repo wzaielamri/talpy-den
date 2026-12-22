@@ -44,7 +44,7 @@ import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE
 import { Diff, Listing } from "../components/CodeView";
 import type { Answers, Decision, Session } from "../../../core/src/shared/types";
 import { agentsNow, agentStatusText, clockText, formatTokens, modeTagTitle, setClock, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
-import { APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
+import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
 import { SidePanel } from "../components/SidePanel";
@@ -3774,9 +3774,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         ) : null}
         {/* shared: a click opens its menu's Share or move to another account…, where the menu has it */}
         {chat?.shared ? (
-          <SharedTag shared={chat.shared} title={sharedTagTitle({ shared: chat.shared, profile: chat.profile } as Session)} share={!!chat.menu?.share} why={chat.menu?.moveWhy}
+          <SharedTag shared={chat.shared} title={sharedTagTitle({ shared: chat.shared, profile: chat.profile, alsoOn: chat.alsoOn } as Session)} share={!!chat.menu?.share} why={chat.menu?.moveWhy}
             onClick={chat.menu?.moveAccount || chat.menu?.share ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
         ) : null}
+        {chat?.alsoOn?.length ? <Tag icon={I.share} caution text={alsoOnTag(chat.alsoOn)} title={alsoOnTitle(chat.alsoOn)} /> : null}
         {chat?.apart?.length ? (
           <Tag icon={I.share} caution text={APART_TAG} title={apartTitle(chat.apart)}
             onClick={chat.menu?.moveAccount || chat.menu?.share ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />

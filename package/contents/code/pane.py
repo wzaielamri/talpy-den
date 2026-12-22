@@ -1474,7 +1474,7 @@ def answer_request(cache_root, request_id, decision, note="", answers=None, old=
     req = td.read_json(folder / (request_id + ".json"))
     if not isinstance(req, dict) or not td.pid_alive(req.get("hookPid")):
         return False, NOT_ASKING
-    now = td.permission_requests(cache_root, old=old).get(req.get("sessionId"))
+    now = td.permission_requests(cache_root, old=old).get((req.get("sessionId"), req.get("pid")))
     if now is not None and now.get("id") != request_id:
         return False, ASKS_ELSE   # (it asked again since: that one was answered in the chat)
     inp, given = None, None

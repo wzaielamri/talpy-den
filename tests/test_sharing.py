@@ -4,6 +4,7 @@ with then."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import json
 import os
+import subprocess
 import time
 import unittest
 
@@ -335,6 +336,46 @@ class WhoHasItTests(SharedFixture):
     def test_the_command_a_window_and_a_host_ask_with(self):
         ok, _, more = jump.who_has(self.home, [], self.CHAT)
         self.assertEqual((ok, [a["name"] for a in more["on"]]), (True, ["work"]))
+
+
+class OpenOnTwoAccountsTests(SharedFixture):
+    """A shared chat Claude has open on two accounts at once: one chat, each account's question under its own row."""
+
+    def ask(self, rid, pid, command):
+        write(td.requests_dir(self.cache_root()) / f"{rid}.json", {
+            "id": rid, "at": int(self.now * 1000), "pid": pid, "hookPid": os.getpid(), "sessionId": self.CHAT, "cwd": str(self.folder),
+            "tool": "Bash", "input": {"command": command}, "suggestions": []})
+
+    def rows(self):
+        r = td.collect(self.home, self.cache_root(), with_tokens=False, now=self.now)
+        listed = [s for g in r["groups"] for s in g["sessions"]]
+        chats = {s["chatId"] or s["sessionId"] for s in listed if s["state"] == "waiting"}
+        self.assertEqual(r["counts"]["waiting"], len(chats))
+        return {s["profile"]: s for s in listed if s["chatId"] == self.CHAT}
+
+    def test_it_counts_once_and_each_asks_its_own(self):
+        self.move(PERSONAL)
+        other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        self.open_on(WORK, status="waiting", waitingFor="permission prompt")
+        write(self.home / PERSONAL / "sessions/78.json", dict(
+            session(self.CHAT, cwd=str(self.folder), status="waiting", waitingFor="permission prompt"), pid=other.pid,
+            procStart=td.proc_start_time(other.pid)))
+        self.ask("1-aaaaaaaa", os.getpid(), "make here")
+        rows = self.rows()
+        self.assertEqual({p: s["alsoOn"] for p, s in rows.items()}, {"work": ["personal"], "personal": ["work"]})
+        self.assertEqual(rows["work"]["permission"]["request"], "1-aaaaaaaa")
+        self.assertIsNone((rows["personal"]["permission"] or {}).get("request"))   # (nothing there to answer with a button)
+        self.ask("2-bbbbbbbb", other.pid, "make there")
+        rows = self.rows()
+        self.assertEqual([rows[p]["permission"]["command"] for p in ("work", "personal")], ["make here", "make there"])
+
+    def test_a_question_whose_claude_the_hook_couldnt_tell_is_the_chats(self):
+        self.open_on(WORK, status="waiting", waitingFor="permission prompt")
+        self.ask("1-aaaaaaaa", 4_000_000, "make here")
+        rows = self.rows()
+        self.assertEqual(rows["work"]["permission"]["request"], "1-aaaaaaaa")
+        self.assertNotIn("alsoOn", rows["work"])
 
 
 if __name__ == "__main__":

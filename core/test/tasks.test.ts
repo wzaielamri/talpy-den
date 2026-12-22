@@ -73,13 +73,13 @@ test("a chat the network blocked, or a Claude Code too old for its model: not a 
   assert.equal(stopText(old("API Error: Claude Code 2.1.168 is older than the minimum version required by your organization's policy")),
                "Claude Code is older than your organization allows: update it (claude update), then tell it to go on.");
   // (neither waits for a usage limit)
-  assert.deepEqual(countStates([{ ...demoState(NOW).status!.groups[0], sessions: [chat({ stopped: network }), chat({ key: "c2", stopped: model })] }]),
+  assert.deepEqual(countStates([{ ...demoState(NOW).status!.groups[0], sessions: [chat({ stopped: network }), chat({ key: "c2", chatId: "c2", stopped: model })] }]),
                    { waiting: 0, working: 0, idle: 2, done: 0, limit: 0 });
 });
 
 test("a chat that waits for its limit doesn't count as your turn, nor as done", () => {
   const stopped = chat({ stopped: limit() });
-  const g = { ...demoState(NOW).status!.groups[0], sessions: [stopped, chat({ key: "c2", chatId: "c2" }), { ...stopped, key: "c3", state: "done" as const }] };
+  const g = { ...demoState(NOW).status!.groups[0], sessions: [stopped, chat({ key: "c2", chatId: "c2" }), { ...stopped, key: "c3", chatId: "c3", state: "done" as const }] };
   const counts = countStates([g]);
   assert.deepEqual(counts, { waiting: 0, working: 0, idle: 1, done: 0, limit: 2 });
   assert.equal(summaryText(counts), "1 idle · 2 at the usage limit");

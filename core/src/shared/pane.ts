@@ -361,6 +361,7 @@ export interface PaneChat {
   account?: string; // the account it goes on with ("work · Max"), where its machine has more than one, else ""
   shared: Session["shared"];
   apart?: string[]; // accounts whose copy of it doesn't follow it any more (its row's)
+  alsoOn?: string[]; // the other accounts Claude has it open on (its row's)
   mode: string;
   modeSwitch: boolean; // a click on its mode tag picks another (modeSwitch: a background chat's)
   plan: { title: string } | null;

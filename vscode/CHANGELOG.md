@@ -90,6 +90,8 @@
 - Where a chat can move, the account with the most room is always first, each with the limit it has used the most of,
   weekly ones too; one at its limit and one that isn't signed in are last, and say so. Only a chat a limit had stopped
   was sorted, by its 5-hour use.
+- A chat open on two accounts at once is one chat: it counted twice and notified twice, and one account's permission
+  prompt showed on the other's row too, with Allow once. Each row now asks only its own, and says *Also open on …*.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

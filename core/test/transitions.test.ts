@@ -400,3 +400,29 @@ test("an overlap notifies unless both chats are quiet", () => {
     assert.equal(r.petEvents.length, 1, "the pets wave all the same");
   }
 });
+
+// A shared chat open on two accounts has a row on each: one chat, told of once, by the row that calls for you
+test("a chat open on two accounts is told of once, by its most urgent row, and stays one when it moves", () => {
+  const [work] = oneChat("idle", NOW), OTHER = ".claude-other";
+  const on = (a: [SessionState, number], b?: [SessionState, number]): Group[] => [
+    { ...work, sessions: [{ ...work.sessions[0], state: a[0], since: a[1] }] },
+    ...(b ? [{ ...work, id: "other", sessions: [{ ...work.sessions[0], profileDir: OTHER, state: b[0], since: b[1] }] }] : []),
+  ];
+  const there = petKeyOf({ ...work.sessions[0], profileDir: OTHER });
+  const t = new TransitionTracker();
+  t.track("", on(["working", NOW - 60000], ["working", NOW - 50000]), NOW, undefined, OPTS);
+  const asks = t.track("", on(["working", NOW - 60000], ["waiting", NOW + 1000]), NOW + 1000, undefined, OPTS);
+  assert.deepEqual(asks.notices.map((n) => [n.kind, n.key]), [["waiting", there]], "named by the row that asks");
+  const both = t.track("", on(["waiting", NOW + 2000], ["waiting", NOW + 1000]), NOW + 2000, undefined, OPTS);
+  assert.equal(both.notices.length, 0, "it needs you already");
+  // one ends while the other works: not finished yet; then both rest: finished, once, with the whole turn's time
+  assert.equal(t.track("", on(["idle", NOW + 60000], ["working", NOW + 3000]), NOW + 60000, undefined, OPTS).notices.length, 0);
+  const done = t.track("", on(["idle", NOW + 60000], ["done", NOW + 120000]), NOW + 120000, undefined, OPTS);
+  assert.deepEqual([done.notices.map((n) => [n.kind, n.key]), done.finished.length], [[["done", there]], 1]);
+  assert.match(done.notices[0].body, /Took 3m/);
+  // moved while it worked: still the one chat, finished on the other account
+  const m = new TransitionTracker();
+  m.track("", on(["working", NOW]), NOW, undefined, OPTS);
+  m.track("", [on(["idle", NOW], ["working", NOW + 1000])[1]], NOW + 1000, undefined, OPTS);
+  assert.deepEqual(m.track("", [on(["idle", NOW], ["idle", NOW + 60000])[1]], NOW + 60000, undefined, OPTS).notices.map((n) => n.key), [there]);
+});

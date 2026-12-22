@@ -93,7 +93,7 @@ test("a static import of the agents' code from the first file's stops the build,
 // The budgets: 1.32.0's service bundle was 792,600 bytes, one file; each limit here is its file's size as measured with
 // the agents' code split off, plus 3 % for talpy-den-core.js (every start with Claude Code alone loads it), plus 10 %
 // for the agents' file
-const MAIN_LIMIT = 904_000; // (877,800)
+const MAIN_LIMIT = 936_000; // (908,800)
 const AGENTS_LIMIT = 906_000; // (823,767)
 
 test("the core's service: talpy-den-core.js has none of the agents' code, and each file stays within its budget", async () => {
