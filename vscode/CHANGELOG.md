@@ -75,6 +75,8 @@
 - Installing an agent says how it went, and on a host its terminal stays at a shell there. An agent installed with npm
   goes to `~/.local` where npm's global folder isn't yours to write to (it failed with *EACCES*).
 - VS Code's own `copilot` no longer counts as the GitHub Copilot CLI: its chats failed or waited on an install question.
+- Find a Chat finds other agents' chats too, by name and folder, and by what was said in one that's open.
+- Hide takes another agent's idle chat off the list; it moves to the recent chats and comes back once it works again.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

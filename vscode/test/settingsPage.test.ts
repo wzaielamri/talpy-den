@@ -99,11 +99,11 @@ test("search finds by title, description or key", () => {
 });
 
 test("a row set to its default shows as set, with Reset", () => {
-  const general = settingSections(SETTINGS, { showUsageInStatusBar: true, recentChats: 5 }, ["showUsageInStatusBar"], "app").find((s) => s.title === "General")!;
-  const usage = general.rows.find((r) => r.spec.key === "showUsageInStatusBar")!;
+  const rows = settingSections(SETTINGS, { suggestReplies: true, recentChats: 5 }, ["suggestReplies"], "app").flatMap((s) => s.rows);
+  const usage = rows.find((r) => r.spec.key === "suggestReplies")!;
   assert.deepEqual([usage.value, usage.set], [true, true], "the file sets it, to its default");
   assert.deepEqual(settingMenu(usage), [{ id: "reset", label: "Reset Setting", enabled: true }]);
-  const recent = general.rows.find((r) => r.spec.key === "recentChats")!;
+  const recent = rows.find((r) => r.spec.key === "recentChats")!;
   assert.deepEqual([recent.value, recent.set], [5, false]);
   assert.deepEqual(settingMenu(recent), [{ id: "reset", label: "Reset Setting", enabled: false }], "nothing to reset");
 });
@@ -122,15 +122,15 @@ const told = (values: Record<string, unknown>, o: Partial<Told> = {}): Told =>
 // A value set on the page shows at once; until the host tells it back (the file says it, or it's refused) a post about
 // something else doesn't flip it back, for DRAFT_MS at most
 test("a row's draft stays while its write is on its way; an unrelated post doesn't flip it back", () => {
-  const drafts = { showUsageInStatusBar: { value: false, at: 1000 } };
-  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: true }), 1500, "app"), drafts, "an unrelated post: kept");
-  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: false }), 1500, "app"), {}, "told back");
-  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: true }, { problems: { showUsageInStatusBar: "it can't be written" } }), 1500, "app"), {}, "refused");
-  assert.deepEqual(keptDrafts(drafts, told({ showUsageInStatusBar: true }), 1000 + DRAFT_MS + 1, "app"), {}, "not told back in time");
+  const drafts = { suggestReplies: { value: false, at: 1000 } };
+  assert.deepEqual(keptDrafts(drafts, told({ suggestReplies: true }), 1500, "app"), drafts, "an unrelated post: kept");
+  assert.deepEqual(keptDrafts(drafts, told({ suggestReplies: false }), 1500, "app"), {}, "told back");
+  assert.deepEqual(keptDrafts(drafts, told({ suggestReplies: true }, { problems: { suggestReplies: "it can't be written" } }), 1500, "app"), {}, "refused");
+  assert.deepEqual(keptDrafts(drafts, told({ suggestReplies: true }), 1000 + DRAFT_MS + 1, "app"), {}, "not told back in time");
   // Reset Setting (undefined): told back as the default
-  assert.deepEqual(keptDrafts({ showUsageInStatusBar: { value: undefined, at: 1000 } }, told({ showUsageInStatusBar: true }), 1500, "app"), {});
-  assert.deepEqual(keptDrafts({ showUsageInStatusBar: { value: undefined, at: 1000 } }, told({ showUsageInStatusBar: false }), 1500, "app"),
-    { showUsageInStatusBar: { value: undefined, at: 1000 } });
+  assert.deepEqual(keptDrafts({ suggestReplies: { value: undefined, at: 1000 } }, told({ suggestReplies: true }), 1500, "app"), {});
+  assert.deepEqual(keptDrafts({ suggestReplies: { value: undefined, at: 1000 } }, told({ suggestReplies: false }), 1500, "app"),
+    { suggestReplies: { value: undefined, at: 1000 } });
 });
 
 // The line under the Color theme setting: the theme the app's colours are (appTheme,
@@ -168,17 +168,17 @@ test("the settings page says which theme the colours are, and how it came", () =
 // Why a row's value isn't written stays while it's about what is: gone once the row's value changes (an outside
 // change reset the field) or the file is read again as it wasn't (fixed: the host no longer refuses)
 test("a row's problem goes once what it was about changes, or the host no longer refuses", () => {
-  const broken = told({ showUsageInStatusBar: true, recentChats: 5 }, { broken: "settings.json isn't JSON", problems: { showUsageInStatusBar: "settings.json isn't JSON" } });
+  const broken = told({ suggestReplies: true, recentChats: 5 }, { broken: "settings.json isn't JSON", problems: { suggestReplies: "settings.json isn't JSON" } });
   const refused = keptProblems({}, broken);
-  assert.deepEqual(Object.keys(refused), ["showUsageInStatusBar"]);
-  assert.equal(refused.showUsageInStatusBar.why, "settings.json isn't JSON");
-  assert.deepEqual(keptProblems(refused, told({ showUsageInStatusBar: true, recentChats: 5 }, { broken: "settings.json isn't JSON" })), refused, "still broken: kept");
-  assert.deepEqual(keptProblems(refused, told({ showUsageInStatusBar: true, recentChats: 5 })), {}, "fixed: gone");
+  assert.deepEqual(Object.keys(refused), ["suggestReplies"]);
+  assert.equal(refused.suggestReplies.why, "settings.json isn't JSON");
+  assert.deepEqual(keptProblems(refused, told({ suggestReplies: true, recentChats: 5 }, { broken: "settings.json isn't JSON" })), refused, "still broken: kept");
+  assert.deepEqual(keptProblems(refused, told({ suggestReplies: true, recentChats: 5 })), {}, "fixed: gone");
   // the page's own (a number field's): kept through an unrelated post, gone once the value changes outside
-  const now = told({ showUsageInStatusBar: true, recentChats: 5 });
+  const now = told({ suggestReplies: true, recentChats: 5 });
   const typed = { recentChats: { why: "Value must be less than or equal to 20.", about: problemAbout("recentChats", now) } };
-  assert.deepEqual(keptProblems(typed, told({ showUsageInStatusBar: false, recentChats: 5 })), typed);
-  assert.deepEqual(keptProblems(typed, told({ showUsageInStatusBar: true, recentChats: 7 })), {});
+  assert.deepEqual(keptProblems(typed, told({ suggestReplies: false, recentChats: 5 })), typed);
+  assert.deepEqual(keptProblems(typed, told({ suggestReplies: true, recentChats: 7 })), {});
 });
 
 // A number setting's bounds are decided once, in the core (core/src/app/schema.ts), and
@@ -256,11 +256,11 @@ test("a row with choices from the core shows them once told, the saved value kep
   // the saved one not among them (set elsewhere meanwhile): kept, as it is
   assert.deepEqual(rowChoices({ ...phone, value: "zzz" }, told), [...told.choices, { value: "zzz", label: "zzz" }]);
   // a row of its own enum, or a plain one: nothing asked, never waiting
-  for (const key of ["sshUsage", "showUsageInStatusBar", "soundDone"]) {
+  for (const key of ["sshUsage", "suggestReplies", "soundDone"]) {
     assert.equal(loadAsk(spec(key)), null, key);
     assert.equal(rowWaits(row(key), undefined), false, key);
   }
-  assert.deepEqual(["sshUsage", "showUsageInStatusBar", "soundDone", "sshHosts", "recentChats"].map((k) => rowKind(spec(k))), ["enum", "bool", "text", "list", "number"]);
+  assert.deepEqual(["sshUsage", "suggestReplies", "soundDone", "sshHosts", "recentChats"].map((k) => rowKind(spec(k))), ["enum", "bool", "text", "list", "number"]);
 });
 
 test("an action's button posts run and shows what the core said under the row", () => {
@@ -280,7 +280,7 @@ test("an action's button posts run and shows what the core said under the row", 
   assert.deepEqual(rowActions(hosts, { busy: true }).map((a) => a.disabled), [true]);
   assert.deepEqual(rowValue(hosts, { busy: false }), [], "the file's");
   assert.deepEqual(actionAsk(hosts, "pickHosts"), { type: "settingRow", key: "sshHosts", act: "run", id: "pickHosts" });
-  assert.deepEqual(rowActions(row("showUsageInStatusBar"), undefined), []);
+  assert.deepEqual(rowActions(row("suggestReplies"), undefined), []);
 });
 
 test("a system row has no Reset Setting and no modified bar", () => {
@@ -297,6 +297,6 @@ test("a system row has no Reset Setting and no modified bar", () => {
   assert.equal(rowWaits(keys, { value: true, busy: true }), true);
   assert.deepEqual(switchAsk(keys, false), { type: "settingRow", key: "keyboardAnswers", act: "set", value: false });
   // a row of the file's keeps its bar and its Reset, its value the file's
-  const usage = settingSections(SETTINGS, { showUsageInStatusBar: false }, ["showUsageInStatusBar"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "showUsageInStatusBar")!;
+  const usage = settingSections(SETTINGS, { suggestReplies: false }, ["suggestReplies"], "app").flatMap((s) => s.rows).find((r) => r.spec.key === "suggestReplies")!;
   assert.deepEqual([usage.set, settingMenu(usage).length, rowValue(usage, { value: true })], [true, 1, false]);
 });

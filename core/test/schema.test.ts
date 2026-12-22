@@ -72,7 +72,7 @@ test("every VS Code setting is in the schema with its type, default, enum, bound
   assert.deepEqual(SETTINGS.slice(56).map((s) => s.key), ["markdownApp", "startAtLogin", "updateCheck", "trayBlink", "chatOpensIn", "colorTheme", "titleBar", "trayIcon",
     "phoneWhileAway", "phoneFinished", "phoneDevice", "shortcutGoesToChat", "shortcutTalpyChat", "shortcutKey", "keyboardAnswers"]);
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length, "no key twice");
-  assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["openIn", "chatPlace", "playfulTalpy", "includeCurrentRemote"]);
+  assert.deepEqual(SETTINGS.filter((s) => s.clients?.[0] === "vscode").map((s) => s.key), ["showUsageInStatusBar", "openIn", "chatPlace", "playfulTalpy", "includeCurrentRemote"]);
   assert.equal(specOf("markdownApp")?.clients?.[0], "app");
   assert.equal(specOf("nope"), undefined);
 });
@@ -272,7 +272,7 @@ test("no setting the app shows has VS Code in the text the app shows", () => {
     assert.ok(!/VS ?Code|Visual Studio/i.test(descriptionFor(spec, "app")), `${spec.key}'s description for the app`);
     assert.ok(!/VS ?Code/i.test(spec.title), `${spec.key}'s title`);
   }
-  assert.equal(shown, 56 - 4 - 2 - 4 + 15, "VS Code's but its own four, its two hidden ones and the four a page of its own edits, and the app's own fifteen");
+  assert.equal(shown, 56 - 5 - 2 - 4 + 15, "VS Code's but its own five, its two hidden ones and the four a page of its own edits, and the app's own fifteen");
   assert.deepEqual(SETTINGS.filter((s) => s.hidden).map((s) => s.key), ["reopenIn", "clickOpensPane"]);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "app").includes("screen"), true);
   assert.equal(descriptionFor(specOf("awayMinutes")!, "vscode").includes("window"), true);

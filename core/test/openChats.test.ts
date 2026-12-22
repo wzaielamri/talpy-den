@@ -112,6 +112,9 @@ test("a Not running row says so, can be hidden and deleted, and reopens where it
   assert.equal(stateText({ ...s, stopped: { kind: "limit", window: "five_hour", text: "", at: NOW - 60_000, resetsAt: NOW + 7_200_000 } }, NOW),
     "Limit · resets in 2h 0m", "a usage limit says more");
   assert.equal(canHide(s), true);
+  // another agent's idle chat too (nothing else takes it off the list), not while it works or asks
+  const agents = { ...s, notRunning: undefined, profileDir: "acp:gemini", state: "idle" as const };
+  assert.deepEqual((["idle", "working", "waiting"] as const).map((state) => canHide({ ...agents, pid: 1, state })), [true, false, false]);
   const facts = chatMenuFacts({ session: s }, work, undefined, state);
   assert.deepEqual([facts.hide, facts.remove, facts.notRunning, facts.stop, facts.rename], [true, true, true, null, true]);
   const items = chatMenu(facts, "row", "vscode").flat().map((i) => i.id);

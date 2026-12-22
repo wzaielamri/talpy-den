@@ -1261,6 +1261,11 @@ export class Actions {
       let first = true;
       const land = (source: number, answer: FindAnswer, inReplies: boolean) => {
         if (closed || mine !== asked) return; // closed, or you typed on meanwhile
+        // (the other agents' chats there beside Claude's, by when each was last used; one of Claude's own, run as an
+        // agent, is in the answer already)
+        const agents = inReplies ? [] : this.dash.findAgentChats(source ? hosts[source - 1] : "", query)
+          .filter((c) => !answer.results.some((r) => r.sessionId === c.sessionId));
+        if (agents.length) answer = { ...answer, results: [...answer.results, ...agents].sort((a, b) => b.lastActive - a.lastActive) };
         (inReplies ? nextReplies : next)[source] = answer;
         if (inReplies && next[source] === null) return; // (shown with that source's own answer, after its chats)
         const on = qp.activeItems[0];
@@ -1359,7 +1364,7 @@ export class Actions {
     for (const g of machine?.groups ?? [])
       for (const s of g.sessions)
         if (s.chatId === found.sessionId || s.sessionId === found.sessionId) {
-          if ((g.profileKeys ?? []).includes(found.profileDir)) return this.openListed(chatRefOf(s, host), find);
+          if (s.profileDir === found.profileDir || (g.profileKeys ?? []).includes(found.profileDir)) return this.openListed(chatRefOf(s, host), find);
           other = other ?? { s };
         }
     if (other) return this.openListed(chatRefOf(other.s, host), find);

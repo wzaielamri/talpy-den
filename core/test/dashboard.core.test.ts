@@ -1466,6 +1466,31 @@ test("more recent chats of an agent's group: from Talpy Den's records, no check 
   }
 });
 
+// Find a Chat's part of it: by every word, in a chat's name or folder, from the same records
+test("Find a Chat among an agent's chats: by name or folder, a machine's own, no check run", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, { status: async () => assert.fail("no check") } as unknown as Backend, notifier);
+  const file = recordsPath(process.env);
+  const record = (sessionId: string, title: string, cwd: string, ago: number, machine = "") => ({ machine, agent: GEMINI, sessionId, chatId: sessionId, cwd, title, startedAt: NOW - HOUR, lastAt: NOW - ago });
+  const found = (machine: string, query: string) => dash.findAgentChats(machine, query).map((c) => c.name);
+  try {
+    assert.deepEqual(found("", "parser"), [], "none started");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify([record("s1", "Old parser", "/work/api", 9 * MIN), record("s2", "Fix the PARSER", "/work/web", MIN), record("s3", "Docs", "/work/parser", 5 * MIN),
+                                           record("s4", "Parser there", "/srv", MIN, "lab")]));
+    dash.useAgents(() => undefined);
+    assert.deepEqual(found("", "parser"), ["Fix the PARSER", "Docs", "Old parser"]);
+    assert.deepEqual(found("", "parser web"), ["Fix the PARSER"]);
+    assert.deepEqual([found("", " "), found("", "nothing")], [[], []]);
+    assert.deepEqual(found("lab", "parser"), ["Parser there"]);
+    const [c] = dash.findAgentChats("", "docs");
+    assert.deepEqual([c.sessionId, c.profileDir, c.groupId, c.cwd, c.match], ["s3", GEMINI, `${GEMINI}@`, "/work/parser", ""]);
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
 // An ask answered or let go (the host's askGone): its row no longer asks, nothing needs you, its notification withdrawn
 test("an agent's ask gone: its row's permission cleared, nothing needs you, its notification withdrawn", async () => {
   const fake = new FakeHost({ client: "app", notices: true });

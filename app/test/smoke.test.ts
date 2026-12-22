@@ -864,7 +864,7 @@ test("a broken settings file: the page says so and changes nothing", skip, async
   const said = await banner.innerText();
   assert.ok(said.startsWith(`settings.json can't be read: ${settingsJson()} isn't JSON`), said);
   assert.ok(said.endsWith(" Talpy Den uses the defaults and changes nothing until it's fixed."), said);
-  const box = page.locator('.setting-item[data-key="showUsageInStatusBar"] input[type="checkbox"]');
+  const box = page.locator('.setting-item[data-key="suggestReplies"] input[type="checkbox"]');
   assert.equal(await box.isDisabled(), true, "every control disabled");
   // (the Accounts section's aren't the file's: accounts.py's, so they stay)
   assert.deepEqual(await page.locator('.settings-page .settings-group:not([data-section="Accounts"]) :is(input, select, textarea):not(.settings-search-input):not([disabled])').count(), 0);
@@ -1041,11 +1041,11 @@ test("the settings page closes as VS Code 1.147's Settings: Escape, its close bu
     await closed("Escape in the search box, with words in it");
     await open();
     assert.ok(await until(async () => (await page.locator(".settings-search-input").inputValue()) === "", 5000), "opened again: an empty search, as VS Code's");
-    await page.locator('.setting-item[data-key="showUsageInStatusBar"] input[type="checkbox"]').focus();
+    await page.locator('.setting-item[data-key="suggestReplies"] input[type="checkbox"]').focus();
     await page.keyboard.press("Escape");
     await closed("Escape on a row's control");
     await open();
-    const row = page.locator('.setting-item[data-key="showUsageInStatusBar"]');
+    const row = page.locator('.setting-item[data-key="suggestReplies"]');
     await row.hover();
     await row.getByRole("button", { name: "More Actions..." }).click();
     await page.getByRole("menu").waitFor({ timeout: 5000 });
@@ -1736,7 +1736,7 @@ test("the settings row's menu is VS Code's context menu, Shift+F9 opens it; Esca
   try {
     await page.keyboard.press("Control+,");
     assert.ok(await until(async () => (await pageShows()).settings, 10000));
-    const row = page.locator('.setting-item[data-key="showUsageInStatusBar"]');
+    const row = page.locator('.setting-item[data-key="suggestReplies"]');
     const gear = row.locator(".setting-gear");
     assert.equal(await gear.getAttribute("title"), "More Actions... (Shift+F9)");
     await row.locator('input[type="checkbox"]').focus();

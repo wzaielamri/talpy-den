@@ -33,7 +33,7 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
-import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan } from "./shared/types";
+import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -1862,6 +1862,13 @@ export class Dashboard implements Disposable {
   agentChatOf(machine: string, agent: AcpAgentId, chatId: string): { sessionId: string; cwd: string; title: string | null } | null {
     if (!this.agentRows && !fs.existsSync(recordsPath(process.env))) return null;
     return this.rows().chatOf(machine, agent, chatId);
+  }
+
+  // The other agents' chats on a machine with every word of query, for Find a Chat (AgentRows.find): from what Talpy Den
+  // has of them, never a check
+  findAgentChats(machine: string, query: string): FoundChat[] {
+    if (this.demoPhase !== null || (!this.agentRows && !this.acpPeek?.() && !fs.existsSync(recordsPath(process.env)))) return [];
+    return this.rows().find(machine, query);
   }
 
   // An agent's group's recent chats past what the dashboard lists ("Show N more": AgentRows.recentMore), never a check;

@@ -10,7 +10,7 @@ import { registryIdOf, type AcpAgentId } from "../../agents";
 import { helperEnv, type Backend } from "../claudeCode/backend";
 import type { Settings } from "../../settings";
 import { countStates, hostLabel, overallState, type RecentMore } from "../../shared/model";
-import type { Group, HostState, RecentChat, Status } from "../../shared/types";
+import type { FoundChat, Group, HostState, RecentChat, Status } from "../../shared/types";
 import { Consent, CONSENT_FILE } from "./consent";
 import type { AcpChatView, AcpHost, HostEvent } from "./host";
 import { chatIdOf } from "./ids";
@@ -19,7 +19,7 @@ import { ChatRecords, type ChatRecord } from "./records";
 import { recordsPath } from "./recordsPath";
 import type { Launch } from "./registry";
 import { launchThere } from "./find";
-import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, listedChats, nameServerGroups, newestListed, type ListedChat } from "./status";
+import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, listedChats, nameServerGroups, newestListed, rowText, type ListedChat } from "./status";
 import { nameServerAgents } from "../info";
 
 export const ACP_LIST_MS = 60000; // an agent's own list of its chats, kept this long before it's asked again
@@ -214,9 +214,44 @@ export class AgentRows {
     const agents = this.p.peek();
     const records = this.recordsIfThere()?.all() ?? [];
     if (!records.length && !agents && !this.listed.size) return null;
-    const g = this.groupsOn(machine, agents?.chats() ?? [], records, Date.now(), { enabled: [], recentMax: count }).find((x) => x.id === groupId);
-    return g ? { recent: g.recent ?? [], asked: count } : null;
+    const groups = this.groupsOn(machine, agents?.chats() ?? [], records, Date.now(), { enabled: [], recentMax: count });
+    agentMarksOn(groups, machine, this.p.status());
+    const g = groups.find((x) => x.id === groupId);
+    return g ? { recent: (g.recent ?? []).slice(0, count), asked: count } : null;
   }
+
+  // The agents' chats on a machine with every word of query (Find a Chat): in their names or folders, or, of one open
+  // now, in your messages and the agent's replies (what an agent keeps of its other chats isn't read); the newest first
+  find(machine: string, query: string): FoundChat[] {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const open = new Map((this.p.peek()?.chats() ?? []).map((c) => [c.key, c]));
+    const groups = this.groupsOn(machine, [...open.values()], this.recordsIfThere()?.all() ?? [], Date.now(), { enabled: [], recentMax: Infinity });
+    nameServerGroups(groups, this.p.settings.modelServers());
+    const has = (text: string) => { const t = text.toLowerCase(); return words.every((w) => t.includes(w)); };
+    const found: FoundChat[] = [];
+    for (const g of groups) {
+      const chats = [...g.sessions.map((s) => ({ ...s, sessionId: s.chatId, lastActive: open.get(s.key)?.state.lastAt || s.since || 0 })), ...(g.recent ?? [])];
+      for (const c of chats) {
+        // (what was said in it, the newest first)
+        const said = (open.get(c.key)?.state.entries ?? []).flatMap((e) => (e.kind === "you" || e.kind === "reply" ? [e.text] : [])).reverse();
+        if (!has([c.name, c.cwd, ...said].join("\n"))) continue;
+        const at = said.find(has) ?? said.find((t) => words.some((w) => t.toLowerCase().includes(w)));
+        found.push({ key: c.key, sessionId: c.sessionId, name: c.name, cwd: c.cwd, cwdShort: c.cwdShort, lastActive: c.lastActive, profile: g.name, profileDir: c.profileDir,
+                     groupId: g.id, account: g.name, shared: false, match: at && at.trim() !== c.name.trim() ? around(at, words) : "" });
+      }
+    }
+    return found.sort((a, b) => b.lastActive - a.lastActive);
+  }
+}
+
+// The part of text around the first of words it has, one line (talpy_den.py snippet's)
+function around(text: string, words: readonly string[]): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  const low = line.toLowerCase();
+  const at = Math.min(...words.map((w) => low.indexOf(w)).filter((i) => i >= 0), line.length);
+  const from = Math.max(0, at - 40);
+  return rowText(`${from ? "…" : ""}${line.slice(from, from + 110)}${from + 110 < line.length ? "…" : ""}`);
 }
 
 // A machine's agents' group while the machine isn't answering (said: why): the group says so, and each row whose agent

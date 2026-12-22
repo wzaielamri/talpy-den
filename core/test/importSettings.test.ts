@@ -347,7 +347,7 @@ test("the counts are kept in the state for the first start", () => {
   const w = world();
   try {
     w.plasma({ recentChats: 9, chatPets: 2 });
-    w.vscode('{"talpyDen.showUsageInStatusBar": false, "talpyDen.showTokens": false}');   // (Show tokens: VS Code's no more, not taken)
+    w.vscode('{"talpyDen.suggestReplies": false, "talpyDen.showTokens": false}');   // (Show tokens: VS Code's no more, not taken)
     const first = w.run();
     assert.deepEqual({ p: first.plasma, v: first.vscode }, { p: 2, v: 1 });
     const again = w.run();   // (a later start: nothing new, the counts stay until the first start says them)

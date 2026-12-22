@@ -31,6 +31,9 @@
 - **VS Code's own `copilot` no longer counts as the GitHub Copilot CLI:** its chats failed or waited on an install question. Talpy Den looks for the real one, here and on hosts.
 - **OpenCode's two installs have different names:** the agent's **Install…** runs its maker's script on the machine; **Install Talpy Den's Copy…**, under Model servers, sends a copy from this computer for your model servers' chats.
 - **New chat's Agent menu says where an agent starts** when that isn't the machine you picked (*Starts on this computer*).
+- **Find a Chat finds other agents' chats:** by name and folder, and by what was said in one that's open. It listed Claude's alone.
+- **Hide takes another agent's idle chat off the list,** as it does Claude's; it moves to the account's recent chats and comes back once it works again.
+- **The app's settings no longer list *Show usage in status bar*:** the app has no status bar, so it did nothing there. VS Code's keeps it.
 - **Talpy Chat's Show more and Show less point where they go:** ⌄ to show more of a long text, a question's options or a plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
 - **A key answers only the prompt shown, once:** Talpy Chat's Alt+Y, Alt+A and Alt+N answered the next prompt the chat asked too, with the same key press, and one Alt+Y on Claude's questions could send the answers twice.
 - **The app closes a waiting chat's notice in its window once the chat no longer waits:** answered in the chat, its row or elsewhere, the notice in the window you look at (or on the dashboard, also where the desktop can't show notifications) kept its buttons; it now closes, as the desktop's notification does. Where the desktop can't show notifications, a chat's notice replaced by a newer one in a window no longer comes up on the dashboard as well.

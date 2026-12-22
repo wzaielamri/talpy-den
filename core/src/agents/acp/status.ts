@@ -273,7 +273,7 @@ function recentOf(machine: string, agent: AcpAgentId, profile: string, sessionId
  * them (agentStars, agentHidden: by profile and id, markIdOf, a host's or a container's Hide with its machine after an
  * "@", hiddenIdOf; a Claude chat's by its id alone are never these): rows and recent lines starred; a row hidden while
  * it's as it was when you hid it (Claude's rule, talpy_den.py row_over: it comes back once it runs again: at work, or
- * changed since). How many rows were hidden */
+ * changed since), and a line of its group's recent chats meanwhile, as Claude's are. How many rows were hidden */
 export function agentMarksOn(groups: Group[], host: string, status: Pick<Status, "agentStars" | "agentHidden"> | null | undefined): number {
   const stars = agentStarsOn(status, host);
   const hidden = status?.agentHidden ?? {};
@@ -288,8 +288,15 @@ export function agentMarksOn(groups: Group[], host: string, status: Pick<Status,
       const at = Object.hasOwn(hidden, id) ? hidden[id] : undefined;
       return typeof at !== "number" || s.state === "working" || (s.since ?? 0) > at;
     });
-    gone += g.sessions.length - shown.length;
+    const off = g.sessions.filter((s) => !shown.includes(s));
+    if (!off.length) continue;
+    gone += off.length;
     g.sessions = shown;
+    g.recent = [...(g.recent ?? []), ...off.map((s): RecentChat => ({
+      key: s.key, sessionId: s.chatId, name: s.name, cwd: s.cwd, cwdShort: s.cwdShort, lastActive: s.since ?? s.startedAt ?? 0, profile: s.profile,
+      profileDir: s.profileDir, shared: false, ...(s.starred ? { starred: true } : {}),
+    }))].sort((a, b) => b.lastActive - a.lastActive);
+    g.recentCount = (g.recentCount ?? 0) + off.length;
   }
   return gone;
 }

@@ -277,7 +277,8 @@ test("an agent's chats starred or hidden here: by its profile and id, a host's b
   const [claude] = groups;
   assert.deepEqual(claude.sessions.map((s) => [s.chatId, !!s.starred]), [["l1", false], ["k1", false]],
                    "w1 hidden (it waits as it did); k1 at work and l1 asking since: listed");
-  assert.deepEqual(claude.recent.map((r) => [r.sessionId, !!r.starred]), [["r1", true], ["r2", false]]);
+  assert.deepEqual(claude.recent.map((r) => [r.sessionId, !!r.starred]), [["r1", true], ["r2", false], ["w1", true]],
+                   "the hidden one among the recent chats meanwhile");
   // on host lab: its own stars
   const there = acpGroups([], [{ ...record("r2"), machine: "lab" }], new Map(), "lab", NOW);
   assert.equal(agentMarksOn(there, "lab", status), 0);

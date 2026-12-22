@@ -28,7 +28,7 @@ import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
 import { claudeCommandHint } from "../src/shared/model";
 import { answerOf, NO_ACCOUNT, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
-import type { ChatRef, Group, PlanItem } from "../src/shared/types";
+import type { ChatRef, FoundChat, Group, PlanItem } from "../src/shared/types";
 import { FakeHost, type FakeQuickPick } from "./fakeHost";
 import { FakeEditor, FakeTerminals } from "./support/fakePorts";
 import { repoPath } from "./support/repo";
@@ -59,10 +59,11 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // --agent-which: command -> path; a host not in it answers with none found, one null doesn't answer), told once hold
 // is (none: at once). No agent is found on this computer (an empty PATH) unless a test says (agentsOf), nothing
 // found before is known, and New Chat… waits for this computer's answer however long it takes, unless a test says
-// (agentLookMs): a test never depends on how quickly its machine answers
+// (agentLookMs): a test never depends on how quickly its machine answers; agentChats: the other agents' chats Find a
+// Chat finds on this computer
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; replies?: FindAnswer; visible?: boolean;
                        client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean; pickedShown?: boolean;
-                       answering?: string[]; which?: Record<string, Record<string, string> | null>; hold?: Promise<unknown> } = {}) => {
+                       answering?: string[]; which?: Record<string, Record<string, string> | null>; hold?: Promise<unknown>; agentChats?: FoundChat[] } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -101,6 +102,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => opts.answering ?? [],
     hostCheckedAt: (host: string) => (host === "lab" ? LAB_CHECKED_AT : undefined), shownHosts: shownNow,
+    findAgentChats: (machine: string) => (machine ? [] : opts.agentChats ?? []),
     state: () => ({ status: { groups: opts.groups ?? [work()], cli: { installed: opts.cli ?? true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
   const actions = new Actions(fake, terminals, editor, backend, dash, {} as AccountSwitch);
@@ -351,6 +353,28 @@ test("Find a Chat folds its headings: a heading picked folds or unfolds it, the 
   await finding;
   assert.equal(qp.disposed, true);
   assert.deepEqual(fake.recorded.messages, []);
+});
+
+// The other agents' chats beside Claude's, by when each was last used; a Claude chat run as an agent once, as Claude's
+test("Find a Chat lists the other agents' chats too", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const now = Date.now();
+  const chat = (sessionId: string, name: string, ago: number, profileDir: string): FoundChat =>
+    ({ key: `${profileDir}/${sessionId}/chat`, sessionId, name, cwd: "/w/app", cwdShort: "~/app", lastActive: now - ago, profile: "work", profileDir,
+       groupId: profileDir, account: profileDir, shared: false, match: "" });
+  const { fake, actions } = setup({
+    found: { ok: true, more: false, message: "", plans: [], memories: [], projects: [],
+             results: [chat("c1", "Fix the parser", 1000, ".claude-work"), chat("c2", "Parser tests", 9000, ".claude-work")] },
+    agentChats: [chat("g1", "Parser in Go", 5000, "acp:gemini"), chat("c1", "Fix the parser", 1000, "acp:claude-acp")],
+  });
+  const finding = actions.findChat();
+  const qp = fake.recorded.quickPicks[0];
+  qp.type("parser");
+  t.mock.timers.tick(300);
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(qp.items.map((i) => i.label), ["$(chevron-down) Chats (3)", "Fix the parser", "Parser in Go", "Parser tests"]);
+  qp.hide();
+  await finding;
 });
 
 // Enter on words the list isn't for yet
@@ -1854,7 +1878,7 @@ test("New chat: Install… opens a terminal with the maker's command; no npx, no
   const setups = first!.agents.slice(1).map((a) => [a.agent, a.account?.setup?.install, a.account?.setup?.runner]);
   assert.deepEqual(setups, [["acp:gemini", "command", undefined], ["acp:cursor", "page", undefined]]);
   assert.deepEqual(app.terminals.runs.map((r) => [r.key, r.place, r.opts]), [["agent-install||gemini", { kind: "local" }, { private: true, agent: "Gemini CLI" }]]);
-  assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ npm install -g @google\/gemini-cli; \}\)$/);
+  assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \]; then \{ .*else npm install -g @google\/gemini-cli; fi; \}; td_s=\$\?;/);
   assert.deepEqual(app.fake.recorded.external, [registryAgent("cursor")!.website]);
   assert.equal(entryOf(found!, "acp:gemini", ""), entryOf(first!, "acp:gemini", ""), "in its place: the dialog keeps it picked");
   assert.deepEqual([first!.agents[entryOf(first!, "acp:gemini", "")].account!.folders.length > 0, found!.agents[entryOf(found!, "acp:gemini", "")].account!.folders.length > 0],
@@ -1889,7 +1913,7 @@ test("New chat: claude not installed here and no account: Claude's entry offers 
   const text = "Claude Code isn't installed on this computer.";
   assert.deepEqual([claude?.ready, claude?.why, claude?.setup], [false, text, { text, install: "command" }]);
   assert.deepEqual(app.terminals.runs.map((r) => [r.key, r.opts?.agent]), [["agent-install||claude-code", "Claude Code"]]);
-  assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}\)$/);
+  assert.match(app.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \]; then \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}; td_s=\$\?;/);
   assert.deepEqual(app.refreshed, [""], "this computer's check");
   assert.match(checked?.setup?.looked ?? "", /^Not found: Talpy Den looked for claude on PATH, in ~\/\.local\/bin/);
 });
@@ -1958,7 +1982,7 @@ test("VS Code's New chat: claude not installed where the account is: Install… 
     ["$(refresh) Check Again", ""],
   ]]);
   assert.deepEqual(vscode.terminals.runs.map((r) => [r.key, r.place, r.opts?.agent]), [["agent-install||claude-code", { kind: "local" }, "Claude Code"]]);
-  assert.match(vscode.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}\)$/);
+  assert.match(vscode.terminals.runs[0].command, /IFS= read -r td_go && \[ -z "\$td_go" \]; then \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}; td_s=\$\?;/);
 
   vscode.fake.answer.pick = choose("$(refresh) Check Again");
   await vscode.actions.newChat();

@@ -422,9 +422,11 @@ export function canRemove(s: Session): boolean {
 // Hide: a finished row, and one no process runs that a usage limit or an
 // expired login stopped, or that waits for you (talpy_den.row_over: it had no
 // button that took it off the list; it comes back once it runs again); one
-// Talpy Chat has open that Claude doesn't run (openRows: Hide closes it there)
+// Talpy Chat has open that Claude doesn't run (openRows: Hide closes it there);
+// another agent's idle one (its agent's process is the core's, not the chat's:
+// nothing else takes it off the list)
 export function canHide(s: Session): boolean {
-  return canRemove(s) || !!s.notRunning || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
+  return canRemove(s) || !!s.notRunning || (isAcp(s.profileDir as AgentId) && s.state === "idle") || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
 }
 
 // Background jobs with a running process (`claude stop`; a host's come with
