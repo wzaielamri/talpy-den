@@ -1,12 +1,13 @@
 // What Claude made, under the step that made it or the reply that names it (pane.py made.py,
 // Plasma's MadeLine.qml: the same words and rules): "icon.svg · 2 KB", folded, on both tabs.
-// Unfolded: a picture at the tab's width; a plan rendered; a page never drawn here, Open in
-// browser and Show source; another file, Open. What it shows is read only then (the
-// extension: pane.py --made, a picture as a data: URL), again at each unfold (the file as it
-// is now; a picture Claude read: what it saw, from the transcript). A picture's line has Open and
-// Save as… at its right, shown on hover or focus (and in the picture's right-click menu: ChatView's
-// EditMenu), folded or not: an SSH host's picture, or one Claude saw that isn't here any more, is
-// brought here first (the core's madeHere); one that can't be, they say why
+// Unfolded: a picture at the tab's width; a video in a player, which starts when you press play; a
+// plan rendered; a page never drawn here, Open in browser and Show source; another file, Open. What it shows is read only then (the
+// extension: pane.py --made, a picture as a data: URL, a video by its file's address in Talpy
+// Den's folder), again at each unfold (the file as it is now; a picture Claude read: what it saw,
+// from the transcript). A picture's and a video's line has Open and Save as… at its right, shown on
+// hover or focus (and in its right-click menu: ChatView's EditMenu), folded or not: an SSH host's,
+// or a picture Claude saw that isn't here any more, is brought here first (the core's madeHere);
+// one that can't be, they say why
 import { useEffect, useRef, useState } from "preact/hooks";
 import { madeAsk, madeLine, type Made, type PaneHostMessage, type PaneItem, type PaneMessage } from "../../../core/src/shared/pane";
 import { I, Icon } from "../util/icons";
@@ -32,13 +33,14 @@ function ask(post: (m: PaneMessage) => void, path: string, step: string | undefi
   return id;
 }
 
-const ICONS = { picture: I.madePicture, plan: I.plan, page: I.madePage, file: I.madeFile } as const;
+const ICONS = { picture: I.madePicture, plan: I.plan, page: I.madePage, video: I.madeVideo, file: I.madeFile } as const;
 
 export const SAVE_PICTURE_TIP = "Save a copy: in your Downloads folder, or where you pick";
+const CANT_PLAY = "It can't be played here: Open plays it in your video player.";
 
-// Why a picture can't be opened or saved ("" when it can): this computer's own file can, even one too big to show; one
-// gone that Claude didn't read (nothing of it is kept) can't, nor one its unfolding found gone, or too big to bring here
-// from its SSH host (pane.py's cap: 8 MB)
+// Why a picture or a video can't be opened or saved ("" when it can): this computer's own file can, even one too big to
+// show; one gone that Claude didn't read (nothing of it is kept) can't, nor one its unfolding found gone, or too big to
+// bring here from its SSH host (pane.py's caps: 8 MB, a video 100 MB)
 export function pictureCant(m: Made, local: boolean, shown: Shown | null): string {
   if (local && !m.gone) return "";
   if (m.gone && !m.step) return "It isn't there any more";
@@ -47,7 +49,7 @@ export function pictureCant(m: Made, local: boolean, shown: Shown | null): strin
   return "";
 }
 
-// A picture's Open and Save as… (madeHere: brought here first, for an SSH host's)
+// A picture's or a video's Open and Save as… (madeHere: brought here first, for an SSH host's)
 export const openMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "openMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 export const saveMade = (post: (m: PaneMessage) => void, m: Made) => post({ type: "saveMade", path: m.path, ...(m.step ? { step: m.step } : {}) });
 
@@ -58,6 +60,7 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
   const what = madeAsk(m);
   const [shown, setShown] = useState<Shown | null>(null);
   const [source, setSource] = useState(false);   // (a page: its source shown)
+  const [unplayed, setUnplayed] = useState("");   // (a video this player can't show, its address: one read again is tried again)
   const asked = useRef(0);
   // (unfolded: read now, and again at each unfold; a page's source only once asked for)
   const wanted = open && !!what && (m.type !== "page" || source);
@@ -72,11 +75,13 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
       asked.current = 0;
     };
   }, [wanted, m.path, m.step]);
-  const picture = m.type === "picture";
+  const video = !!m.video;
+  const picture = m.type === "picture" || video;   // (either has Open and Save as…)
   const cant = picture ? pictureCant(m, local, shown) : "";
   const openIt = () => (picture ? openMade(post, m) : post({ type: "openMade", path: m.path }));
   const canOpen = local && !m.gone;
-  const opens = m.type === "picture" ? words(shell).openPicture : m.type === "plan" ? words(shell).openPlan : "In the app for it";
+  const cantPlay = video && !!shown?.src && unplayed === shown.src;
+  const opens = m.type === "picture" ? words(shell).openPicture : video ? words(shell).openVideo : m.type === "plan" ? words(shell).openPlan : "In the app for it";
   return (
     <div data-key={item.key} class={`pane-item pane-made ${gap}`} data-picture={picture ? "" : undefined} data-cant={picture ? cant : undefined}>
       <span class="pane-gutter" aria-hidden="true" />
@@ -85,7 +90,7 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
           <button type="button" class="pane-made-line" aria-expanded={open} onClick={onToggle}
             title={m.gone ? `${m.path}\nIt isn't there any more` : `${m.path}\n${open ? "Fold it" : "Click to see it"}`}>
             <Icon name={I.folded} class={"chevron" + (open ? " open" : "")} />
-            <Icon name={ICONS[m.type] ?? I.madeFile} />
+            <Icon name={ICONS[video ? "video" : m.type] ?? I.madeFile} />
             <span class="pane-made-name">{madeLine(item)}</span>
           </button>
           {picture ? (
@@ -102,6 +107,14 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
             {m.type === "picture" && shown?.ok && shown.src ? (
               <img class="pane-made-pic" src={shown.src} alt={m.name} decoding="async" onClick={cant ? undefined : openIt} />
             ) : null}
+            {video && shown?.ok && shown.src && !cantPlay ? (
+              // (its sound without its picture, a format the player has only half of, isn't shown as if it played)
+              <video key={shown.src} class="pane-made-video" src={shown.src} controls preload="metadata" playsInline disablePictureInPicture
+                controlsList="nodownload nofullscreen noremoteplayback" aria-label={m.name} onError={() => setUnplayed(shown.src!)}
+                onLoadedMetadata={(e) => { if (!e.currentTarget.videoWidth) setUnplayed(shown.src!); }} />
+            ) : null}
+            {cantPlay ? <div class="pane-made-note">{CANT_PLAY}</div>
+              : video && shown?.ok && shown.sound && words(shell).videoSound ? <div class="pane-made-note">{words(shell).videoSound}</div> : null}
             {m.type === "plan" && shown?.ok && typeof shown.text === "string" ? (
               <div class="pane-made-text">
                 <Markdown text={shown.text} onCopy={(code) => post({ type: "copy", text: code })} />
@@ -111,10 +124,10 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
             {m.type === "page" && source && shown?.ok && typeof shown.text === "string" ? (
               <pre class="pane-made-text pane-made-source">{shown.text + (shown.cut ? "\n…" : "")}</pre>
             ) : null}
-            {wanted && !shown ? <div class="pane-made-note">Reading it…</div> : null}
+            {wanted && !shown ? <div class="pane-made-note">{video && !local ? "Bringing it here…" : "Reading it…"}</div> : null}
             {shown && !shown.ok ? <div class="pane-made-note">{shown.message}</div> : null}
             {m.gone ? <div class="pane-made-note">It isn't there any more</div> : null}
-            {!local && (m.type === "page" || m.type === "file") ? <div class="pane-made-note">On the SSH host: {m.path}</div> : null}
+            {!local && (m.type === "page" || (m.type === "file" && !video)) ? <div class="pane-made-note">On the SSH host: {m.path}</div> : null}
             <div class="pane-made-tools">
               {m.type === "page" && canOpen ? (
                 <button type="button" class="btn secondary small" title="Pages aren't drawn in Talpy Chat: in your browser" onClick={openIt}>
@@ -127,7 +140,7 @@ export function MadeLine({ item, open, onToggle, gap, local, post }: {
                   <Icon name={I.showSource} />{source ? "Hide source" : "Show source"}
                 </button>
               ) : null}
-              {(m.type === "plan" || m.type === "file") && canOpen ? (
+              {(m.type === "plan" || (m.type === "file" && !video)) && canOpen ? (
                 <button type="button" class="btn secondary small" title={opens} onClick={openIt}>
                   <Icon name={I.openRun} />Open
                 </button>

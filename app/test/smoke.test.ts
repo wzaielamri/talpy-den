@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { after, before, describe, type TestContext, test } from "node:test";
 import type { ElectronApplication, Locator, Page } from "playwright-core";
 import { LISTINGS } from "../../core/test/support/engines";
+import { clip } from "./support/clip";
 import { display, endWithParent, makeWorld, processesOf, running, startOf, until, type World } from "./support/world";
 
 const shown = display();
@@ -1823,6 +1824,42 @@ describe("Talpy Chat's windows", skip, () => {
     // (the find bar's own field has the keyboard: what's typed searches the chat; it takes it on the next frame)
     const active = () => chat.evaluate(() => document.activeElement?.className);
     assert.ok(await until(async () => (await active()) === "pane-find-text", 5000), `the keyboard is in ${await active()}`);
+  });
+
+  // A reply that names a video: its line, as a picture's; unfolded, a player that starts only when you press play and
+  // goes where you do (one over 5 MB, its index at its end), from Talpy Den's folder, never from the file's own place
+  test("a video a chat names unfolds to a player, still till you play it, and goes to where you click", async () => {
+    await chat.keyboard.press("Escape"); // (the find bar)
+    const home = path.join(chatsWorld!.root, "home"), folder = path.join(home, "repos", "bench-app");
+    const film = path.join(folder, "demo.mp4");
+    fs.writeFileSync(film, clip(5_500_000));
+    const transcript = path.join(home, ".claude", "projects", folder.replace(/\//g, "-"), "b0000000-0000-4000-8000-000000000001.jsonl");
+    const last = JSON.parse(fs.readFileSync(transcript, "utf8").trim().split("\n").at(-1)!) as { uuid?: string };
+    fs.appendFileSync(transcript, JSON.stringify({
+      ...last, type: "assistant", uuid: "b0000000-0000-4000-8000-0000000000f1", parentUuid: last.uuid ?? null, timestamp: new Date().toISOString(), cwd: folder,
+      message: { id: "msg_film", type: "message", role: "assistant", model: "claude-opus-5-6", content: [{ type: "text", text: "Recorded: `demo.mp4`" }], stop_reason: "end_turn" },
+    }) + "\n");
+    const line = chat.locator(".pane-made-line", { hasText: "demo.mp4 · 5.2 MB" });
+    await line.waitFor({ timeout: 30000 });
+    assert.equal(await chat.locator("video").count(), 0, "folded: nothing read");
+    await line.click();
+    const player = chat.locator("video.pane-made-video");
+    await player.waitFor({ timeout: 20000 });
+    type Player = HTMLVideoElement;
+    assert.ok(await until(async () => (await player.evaluate((v) => (v as Player).readyState)) >= 1, 20000), "its size and length read");
+    const kept = path.join(home, ".cache", "talpy-den", "images", "videos");
+    const now = await player.evaluate((v) => ({ src: (v as Player).src, size: [(v as Player).videoWidth, (v as Player).videoHeight], long: Math.round((v as Player).duration),
+      paused: (v as Player).paused, controls: (v as Player).controls, wide: v.getBoundingClientRect().right <= innerWidth }));
+    assert.ok(decodeURIComponent(now.src).startsWith(`talpy://pictures/${kept}/made-`), now.src);
+    assert.deepEqual({ ...now, src: "" }, { src: "", size: [96, 54], long: 8, paused: true, controls: true, wide: true });
+    assert.ok(fs.statSync(path.join(kept, fs.readdirSync(kept)[0])).ino === fs.statSync(film).ino, "the file itself, by a second name");
+    await player.evaluate((v) => { (v as Player).currentTime = 6; });
+    assert.ok(await until(() => player.evaluate((v) => !(v as Player).seeking && (v as Player).currentTime === 6), 10000), "it goes where you do");
+    await player.evaluate((v) => { (v as Player).muted = true; void (v as Player).play(); });
+    assert.ok(await until(() => player.evaluate((v) => (v as Player).currentTime > 6.3), 10000), "and plays on from there");
+    // Enter on its controls is the player's; folded, it's gone, and stops
+    await line.click();
+    assert.ok(await until(async () => (await chat.locator("video").count()) === 0, 5000));
   });
 
   // A key VS Code's commands bind comes to the page's own handlers first, then runs as its {type: "key"} message does

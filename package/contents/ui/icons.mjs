@@ -111,6 +111,7 @@ const TABLE = {
     showSource:      ['code-context',                  'code',       'text-x-script-symbolic'],           // a page Claude made: its source, in Talpy Chat
     // ---- what Claude made, folded under its step in Talpy Chat (a plan: plan)
     madePicture:     ['insert-image',                  'image',      'image-x-generic-symbolic'],
+    madeVideo:       ['camera-video',                  'film',       'video-x-generic-symbolic'],         // (Plasma's Talpy Chat has a video as a madeFile)
     madePage:        ['globe',                         'globe',      'text-html-symbolic'],
     madeFile:        ['note',                          'note',       'text-x-generic-symbolic'],
     // ---- things

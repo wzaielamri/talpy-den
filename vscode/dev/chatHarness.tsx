@@ -367,14 +367,17 @@ if (params.get("answers")) {
 
 // ?made=1: what Claude made under its steps and its reply (a picture it wrote, a big one, one it read, a plan, a
 // page, one gone, a PDF); ?made=open: each unfolded (a page's source too); &host=lab: an SSH host's (the big picture
-// can't be brought here: its Open and Save as… say why); a picture's Save as… answers as the core does
+// can't be brought here: its Open and Save as… say why); a picture's Save as… answers as the core does.
+// ?made=video&video=ADDRESS: the videos a chat made, one that plays (from ADDRESS) and one no player here can
 const madeSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2aa198"/>'
   + '<path d="M18 34l9 9 19-21" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>';
-const madeFiles: Record<string, { src?: string; text?: string; cut?: boolean } | { ok: false; message: string; big?: boolean }> = {
+const madeFiles: Record<string, { src?: string; sound?: boolean; text?: string; cut?: boolean } | { ok: false; message: string; big?: boolean }> = {
   "/home/alice/projects/webapp/media/curves.png": params.get("host")
     ? { ok: false, big: true, message: "It's too big to show here (a file of 41 MB)" } : { src: "../media/icon.png" },
   "/home/alice/projects/webapp/media/badge.svg": { src: "data:image/svg+xml;base64," + btoa(madeSvg) },
   "/tmp/shots/week53.png": { src: "../media/icon.png" },
+  "/home/alice/projects/webapp/media/weeks.mp4": { src: params.get("video") ?? "", sound: true },
+  "/home/alice/projects/webapp/media/weeks.avif.mkv": { src: "data:video/x-matroska;base64,AAAA" },
   "/home/alice/.claude/plans/brave-otter.md": { text: "# Fix the week numbers\n\n1. Make `isoWeek` count 53 weeks in a long year.\n2. Add a test for **2026-12-31**.\n3. Check week 1 of 2027." },
   "/home/alice/projects/webapp/report/weeks.html": { text: "<!doctype html>\n<title>Weeks</title>\n<table>\n  <tr><td>2026-W53</td><td>ok</td></tr>\n</table>", cut: true },
 };
@@ -398,6 +401,13 @@ if (params.get("made")) {
     { kind: "claude", key: "m1", text: "The badge is in `media/badge.svg`, and the old one, `/tmp/old-badge.png`, is gone now.", at: now - 300_000 },
     made("m1/made/0", "/tmp/old-badge.png", "picture", 3_880, { gone: true }),
   );
+  if (params.get("made") === "video")
+    items.splice(1, items.length,
+      { kind: "tool", key: "v1", name: "Bash", line: "Bash: npm run record", status: "ok", summary: "", at: now - 390_000 },
+      made("v1/made/0", "/home/alice/projects/webapp/media/weeks.mp4", "file", 6_623_087, { video: true }),
+      made("v1/made/1", "/home/alice/projects/webapp/media/weeks.avif.mkv", "file", 1_204_000, { video: true }),
+      { kind: "claude", key: "m2", text: "Recorded: the report going from week 52 to week 53, in `media/weeks.mp4`.", at: now - 300_000 },
+    );
   if (params.get("made") === "open")
     setTimeout(() => {
       document.querySelectorAll<HTMLButtonElement>(".pane-made-line").forEach((b) => b.click());

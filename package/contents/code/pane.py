@@ -150,14 +150,17 @@ its permission prompt and its review.
         a running background chat gets it at once (Shift+Tab pressed in it
         till Claude says it), one at rest from its next message; one in a
         terminal or VS Code's Claude panel not. {"ok", "message", "how", "mode"}
-  --made CHAT --path PATH [--step ID] [--profile P] [--as-file]
-        a picture, a plan or a page the chat made, as Talpy Chat shows it
+  --made CHAT --path PATH [--step ID] [--profile P] [--as-file] [--offset N]
+        a picture, a video, a plan or a page the chat made, as Talpy Chat shows it
         unfolded (made.py show: only one its transcript names, capped): a
         picture's bytes ("data", base64, "mime"), a plan's or a page's first
         lines ("text", "cut"). --step (a Read's tool call): the picture Claude
         saw there, from the transcript. --as-file (Plasma's): a picture as a
         file here ("file", in place of the bytes): this computer's own once
-        it's known to be a plain file, an SSH host's or one Claude saw a copy
+        it's known to be a plain file, an SSH host's or one Claude saw a copy.
+        A video: always --as-file, a file in Talpy Den's folder that the chat's
+        page may play from (made.py to_play; an SSH host's: bring, its parts
+        asked for there with --offset)
   --type-in CHAT --text T [--session ID] [--profile P] [--no-copy]
         a command that needs Claude's own panel (commands.py), put in the
         chat's own prompt for you to press Enter there: typed into its tmux
@@ -3543,7 +3546,7 @@ def main(argv=None):
                "--relay", "--live", "--oldest", "--shortcuts", "--complete", "--start", "--interrupt", "--replies",
                "--hide-reply", "--type-in", "--reply-text", "--set-options", "--bookmark", "--made",
                "--side-question", "--trust-folder", "--remote-control")
-    osd, suggest, no_copy, keep_copy, as_file, made_path, step = False, False, False, False, False, None, None
+    osd, suggest, no_copy, keep_copy, as_file, made_path, step, offset = False, False, False, False, False, None, None, None
     cwd, model, effort, mode, plan, plan_profile, key = None, None, None, None, None, None, None
     mark_kind, mark_at, reach = "", 0, None   # (--bookmark's --kind and --at; --conversation's --reach)
     seen, away, since, catch_up = 0, False, None, False   # (--conversation's --seen MS, --away, --catch-up and, on a host, --since)
@@ -3569,6 +3572,8 @@ def main(argv=None):
             made_path = args.pop(0)
         elif arg == "--step" and args:
             step = args.pop(0)
+        elif arg == "--offset" and args and args[0].isdigit():
+            offset = int(args.pop(0))
         elif arg == "--text" and args:
             text = args.pop(0)
         elif arg == "--text-file" and args:
@@ -3763,6 +3768,11 @@ def main(argv=None):
                     del rest[at:at + 2]
                 elif there:   # (a stamp of before: as it is)
                     rest[at + 1] = there + "/" + rest[at + 1].partition("/")[2]
+            if action == "--made" and as_file and step is None:
+                import made
+                if made.type_of(made_path or "") == "video":   # (its file here, brought in parts, for the chat's page to play)
+                    return emit(made.bring(str(td.images_dir(home)), host, made_path,
+                                           lambda at: forward(host, [*rest, "--offset", str(at)], action)))
             answer = forward(host, rest, action)
             if action == "--interrupt" and answer.get("ok"):   # (a chat of it that keeps going, kept here: you took over)
                 td.note_user_stop(cache_root, [target, session], host)
@@ -3840,9 +3850,11 @@ def main(argv=None):
         elif action == "--made":
             import made   # (a module of its own, as replies.py: compiled once and kept)
             found = find_transcript(home, config_dirs, target, profile)[1] if td.valid_id(target) else None
-            result = made.show(found, made_path, step, as_file and not remote) if found is not None \
+            result = made.show(found, made_path, step, as_file and not remote, offset if remote else None) if found is not None \
                 else {"ok": False, "missing": True, "message": NO_CHAT}
-            if as_file and not remote:   # (what Claude saw, as a file here, for Plasma's Talpy Chat)
+            if result.get("ok") and result.get("type") == "video" and not remote:   # (a file the chat's page may play)
+                result = made.to_play(str(td.images_dir(home)), made_path)
+            elif as_file and not remote:   # (what Claude saw, as a file here, for Plasma's Talpy Chat)
                 result = made.keep_copy(str(td.images_dir(home)), f"\0{target}\0{step or made_path}", result)
         elif action == "--type-in":
             result = type_in(home, config_dirs, profile, target, text, session, copy=not (remote or no_copy))

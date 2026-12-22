@@ -211,6 +211,39 @@ class MadeItemsTests(MadeFixture):
         keys = [i["key"] for i in items]
         self.assertEqual(keys[keys.index("r1") + 1:], ["r1/made/0", "r1/made/1"])
 
+    def test_a_video_a_command_or_a_reply_names(self):
+        old, new = self.folder / "old.mp4", self.folder / "out/demo.mp4"
+        for f in (old, new):
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(b"video")
+        os.utime(old, (self.t - 60, self.t - 60))   # (there before the turn: not what the command made)
+        items = self.items(
+            tool_use("b1", "Bash", {"command": "ffmpeg …"}, self.at(1), "m1"),
+            tool_result("b1", self.at(2), text="Input #0, from 'old.mp4':\nOutput #0, mp4, to 'out/demo.mp4':"),
+            text_reply("Done: `out/demo.mp4`; clip.mov isn't there. Before: old.mp4", self.at(3), "m2"))
+        # (another file to a window that doesn't play videos, with its Open)
+        self.assertEqual([(i["of"] == "b1", i["text"], i["made"]["type"], i["made"].get("video"), i["made"]["path"], i["made"]["size"])
+                          for i in items if i["kind"] == "made"],
+                         [(True, "demo.mp4", "file", True, str(new), 5), (False, "old.mp4", "file", True, str(old), 5)])
+
+    def test_the_files_claude_sent_you(self):
+        """SendUserFile: each file of a kind Talpy Chat shows, under the step, also one gone since."""
+        video, shot, paper, page = (self.folder / n for n in ("demo.webm", "shot.png", "paper.pdf", "page.html"))
+        for f in (video, shot, paper, page):
+            f.write_bytes(b"bytes")
+        gone = self.folder / "gone.mp4"
+        items = self.items(
+            tool_use("s1", "SendUserFile", {"files": [str(video), "shot.png", str(paper), str(page), str(gone), str(self.folder / "run.sh"), 7],
+                                            "caption": "Here"}, self.at(1), "m1"),
+            tool_result("s1", self.at(2), text="6 files delivered to user."),
+            tool_use("s2", "SendUserFile", {"files": "demo.webm"}, self.at(3), "m2"),   # (not a list: nothing)
+            tool_result("s2", self.at(4), text="?"))
+        self.assertEqual([(i["key"], i["made"]["type"], i["made"].get("video", False), i["made"]["path"], i["made"].get("gone", False))
+                          for i in items if i["kind"] == "made"],
+                         [("s1/made/0", "file", True, str(video), False), ("s1/made/1", "picture", False, str(shot), False),
+                          ("s1/made/2", "file", False, str(paper), False), ("s1/made/3", "page", False, str(page), False),
+                          ("s1/made/4", "file", True, str(gone), True)])
+
     def test_parallel_steps_each_get_theirs(self):
         a, b = self.folder / "a.svg", self.folder / "b.svg"
         write(a, SVG)
@@ -340,6 +373,140 @@ class ShowMadeTests(MadeFixture):
             self.assertEqual(self.cli("--made", SID, "--path", "/srv/app/shot.png", "--host", "devbox")["data"], answer["data"])
 
 
+class ShowVideoTests(MadeFixture):
+    """pane.py --made … --as-file of a video: a name of its own for it in Talpy Den's folder, the only one a chat's
+    page plays from."""
+
+    BYTES = bytes(range(256)) * 40
+
+    def setUp(self):
+        super().setUp()
+        self.video = self.folder / "demo.mp4"
+        self.video.write_bytes(self.BYTES)
+        self.chat(prompt("film it", self.t, cwd=self.cwd), text_reply(f"It's {self.video}", self.at(1), "m1"))
+        self.kept = td.images_dir(self.home) / "videos"
+
+    def show(self, path, *more):
+        return self.cli("--made", SID, "--path", str(path), "--profile", ".claude-work", *more)
+
+    def test_this_computers_video_gets_a_name_in_talpy_dens_folder(self):
+        got = self.show(self.video, "--as-file")
+        at = Path(got["file"])
+        self.assertEqual((got["ok"], got["type"], got["mime"], got["size"]), (True, "video", "video/mp4", len(self.BYTES)))
+        self.assertEqual((at.parent, at.suffix, at.read_bytes()), (self.kept, ".mp4", self.BYTES))
+        self.assertTrue(at.samefile(self.video))   # (the same file, no second copy of it)
+        self.assertEqual(self.kept.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.show(self.video, "--as-file")["file"], got["file"])
+        # written anew: a new name, so no page shows what it was
+        self.video.unlink()
+        self.video.write_bytes(self.BYTES[:100])
+        again = self.show(self.video, "--as-file")
+        self.assertNotEqual(again["file"], got["file"])
+        self.assertEqual(Path(again["file"]).read_bytes(), self.BYTES[:100])
+
+    def test_on_another_disk_its_copied_up_to_a_size(self):
+        with mock.patch("os.link", side_effect=OSError(18, "Invalid cross-device link")):
+            got = self.show(self.video, "--as-file")
+            at = Path(got["file"])
+            self.assertEqual((at.read_bytes(), at.samefile(self.video), at.stat().st_mode & 0o777), (self.BYTES, False, 0o600))
+            self.assertEqual([p.name for p in self.kept.iterdir()], [at.name])   # (no half copy left)
+            at.unlink()
+            with mock.patch.object(made, "VIDEO_COPY_MAX", 1000):
+                big = self.show(self.video, "--as-file")
+            self.assertEqual((big["ok"], big.get("big")), (False, True))
+            self.assertEqual(list(self.kept.iterdir()), [])
+
+    def test_whats_left_of_one_stopped_midway_is_never_written_over(self):
+        """It can be a second name of your own file: writing the copy there would empty yours."""
+        with mock.patch("os.link", side_effect=OSError(18, "Invalid cross-device link")):
+            name = Path(self.show(self.video, "--as-file")["file"])
+        name.unlink()
+        left = Path(f"{name}.{os.getpid()}.part")
+        os.link(self.video, left)
+        with mock.patch("os.link", side_effect=OSError(18, "Invalid cross-device link")):
+            self.assertEqual(Path(self.show(self.video, "--as-file")["file"]).read_bytes(), self.BYTES)
+        self.assertEqual((self.video.read_bytes(), left.exists()), (self.BYTES, False))
+
+    def test_a_link_to_a_video_plays_what_it_leads_to(self):
+        link = self.folder / "latest.mp4"
+        link.symlink_to(self.video)
+        self.chat(prompt("film it", self.t, cwd=self.cwd), text_reply(f"It's {link}", self.at(1), "m1"))
+        at = Path(self.show(link, "--as-file")["file"])
+        self.assertEqual((at.is_symlink(), at.read_bytes()), (False, self.BYTES))
+
+    def test_only_a_plain_video_the_chat_names(self):
+        other = self.folder / "other.mp4"
+        other.write_bytes(self.BYTES)
+        self.assertEqual(self.show(other, "--as-file"), {"ok": False, "message": "Not a file this chat made"})
+        self.video.unlink()
+        self.assertEqual({k: v for k, v in self.show(self.video, "--as-file").items() if k != "message"}, {"ok": False, "gone": True})
+        os.mkfifo(self.video)
+        self.assertEqual(self.show(self.video, "--as-file"), {"ok": False, "message": "It isn't a plain file"})
+        self.assertFalse(self.kept.exists() and list(self.kept.iterdir()))
+
+    def test_names_a_day_old_go(self):
+        old = Path(self.show(self.video, "--as-file")["file"])
+        self.assertTrue(old.exists())
+        later = time.time() + made.VIDEOS_KEEP_S + 5
+        self.video.unlink()
+        self.video.write_bytes(b"new")
+        with mock.patch("time.time", return_value=later):
+            new = Path(made.to_play(str(td.images_dir(self.home)), str(self.video))["file"])
+        self.assertEqual((old.exists(), new.read_bytes()), (False, b"new"))
+
+    def test_whether_a_video_has_sound(self):
+        """VS Code's own player has no sound for most: its page says so for one that has some."""
+        def box(name, *inside):
+            data = b"".join(inside)
+            return (8 + len(data)).to_bytes(4, "big") + name + data
+        def track(kind):
+            return box(b"trak", box(b"mdia", box(b"hdlr", b"\0" * 8, kind, b"\0" * 12)))
+        film = box(b"mdat", b"hdlr" + b"\0" * 8 + b"soun" + b"x" * 500)   # (its pictures' bytes say nothing)
+        long = (1).to_bytes(4, "big") + b"mdat" + (16 + 4).to_bytes(8, "big") + b"data"   # (a box past 4 GB: its size after its name)
+        for whole, sound in ((box(b"ftyp", b"isom") + film + box(b"moov", track(b"vide"), track(b"soun")), True),
+                             (box(b"ftyp", b"isom") + long + box(b"moov", track(b"soun")), True),
+                             (box(b"ftyp", b"isom") + box(b"moov", track(b"vide")) + film, False),
+                             (box(b"ftyp", b"isom") + b"\0\0\0\7moov", False), (b"", False), (b"\x1aE\xdf\xa3webm", False)):
+            self.video.write_bytes(whole)
+            self.assertEqual(self.show(self.video, "--as-file").get("sound", False), sound, whole[:60])
+
+    def host(self, video=None, said=None):
+        """A host that has the video: pane.py --made there, as it answers here."""
+        video = video or self.video
+
+        def answer(host, args, **kw):
+            self.asked.append(args[args.index("--offset") + 1])
+            return said(args) if said else {"message": "", **made.show(str(self.transcript), str(video), offset=int(self.asked[-1]))}
+        self.asked = []
+        return mock.patch("remote.host_answer", side_effect=answer)
+
+    def test_a_hosts_video_is_brought_here_in_parts(self):
+        with mock.patch.object(made, "VIDEO_PART", 4000), self.host():
+            got = self.show(self.video, "--host", "devbox", "--as-file")
+            at = Path(got["file"])
+            self.assertEqual((got["ok"], got["type"], got["size"], self.asked), (True, "video", len(self.BYTES), ["0", "4000", "8000"]))
+            self.assertEqual((at.parent, at.read_bytes(), at.stat().st_mode & 0o777), (self.kept, self.BYTES, 0o600))
+            self.assertEqual([p.name for p in self.kept.iterdir()], [at.name])
+            # unfolded again: what's here, after one look there
+            self.assertEqual((self.show(self.video, "--host", "devbox", "--as-file")["file"], self.asked[3:]), (got["file"], ["0"]))
+
+    def test_a_hosts_video_too_big_changed_meanwhile_or_not_as_said(self):
+        with mock.patch.object(made, "VIDEO_BRING_MAX", 5000), self.host():
+            big = self.show(self.video, "--host", "devbox", "--as-file")
+            self.assertEqual((big["ok"], big.get("big"), self.asked), (False, True, ["0"]))
+            self.assertIn("MB", big["message"])
+        part = {"ok": True, "type": "video", "mime": "video/mp4", "size": 6, "stamp": "1", "data": base64.b64encode(b"abc").decode()}
+        for answers in (lambda a: {**part, "stamp": a[a.index("--offset") + 1]},   # (written anew between its parts)
+                        lambda a: {**part, "data": ""}, lambda a: {**part, "data": "?"}, lambda a: {**part, "size": "6"},
+                        lambda a: {**part, "size": 4}, lambda a: {**part, "size": -1},
+                        lambda a: part if a[-1] == "0" else {"ok": False, "message": "devbox didn't answer"}):
+            with self.host(said=answers):
+                got = self.show(self.video, "--host", "devbox", "--as-file")
+            self.assertEqual((got["ok"], "file" in got, bool(got["message"])), (False, False, True))
+            self.assertLessEqual(len(self.asked), 2)
+            self.assertFalse(self.kept.exists() and list(self.kept.iterdir()))
+
+
 class PathsTests(unittest.TestCase):
     def test_named_paths(self):
         text = ("See /a/b.png, `rel/c.JPG` and ./d.gif or ../e.webp; ![x](f.svg) file:///g/h.png https://i.com/j.png "
@@ -351,8 +518,8 @@ class PathsTests(unittest.TestCase):
         self.assertEqual(len(made.named_paths(" ".join(f"/p/{n}.png" for n in range(50)), "/w")), made.NAMED_MAX)
 
     def test_types(self):
-        self.assertEqual([made.type_of(p) for p in ("/a/x.PNG", "/a/x.htm", "/h/.claude/plans/p.md", "/a/README.md", "/a/x.py")],
-                         ["picture", "page", "plan", None, None])
+        self.assertEqual([made.type_of(p) for p in ("/a/x.PNG", "/a/x.htm", "/h/.claude/plans/p.md", "/a/README.md", "/a/x.py", "/a/x.MP4", "/a/x.webm")],
+                         ["picture", "page", "plan", None, None, "video", "video"])
 
 
 if __name__ == "__main__":

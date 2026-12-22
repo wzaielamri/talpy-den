@@ -9,7 +9,7 @@ import { TONES, memoryMeaning, vscode, type Meaning, type Tone } from "../../ven
 import talpyChatSvg from "../../media/talpy-chat.svg";   // (a data: URL: esbuild's dataurl loader)
 import talpyDenSvg from "../../media/icon.svg";
 
-export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "add" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
+export type IconName = "refresh" | "stop" | "close" | "share" | "chevron" | "server" | "desktop" | "box" | "eye" | "external" | "play" | "film" | "back" | "search" | "logout" | "edit" | "send" | "repeat" | "star" | "add" | "chat" | "move" | "filter" | "chart" | "shield" | "folder" | "mic" | "attach" | "camera" | "newChat" | "gear" | "sliders" | "task" | "user" | "bookmark" | "note" | "trash" | "more" | "eyeClosed" | "clock" | "starFull" | "bookmarkFull" | "warning" | "error" | "window" | "zoomIn" | "zoomOut" | "check" | "checkAll" | "deny" | "globe" | "terminal" | "folderLock" | "plug" | "gauge" | "lightbulb" | "columns" | "rows" | "undo" | "commit" | "export" | "import" | "talpyChat" | "image" | "code" | "compress" | "quote" | "question" | "phone" | "info" | "expandAll" | "collapseAll" | "clearAll" | "ellipsis" | "circleFilled" | "filterFilled" | "target" | "listFlat" | "sidebarLeft" | "sidebarLeftOff" | "viewDashboard" | "viewChats" | "screenFull" | "fold" | "unfold";
 
 const shapes: Record<IconName, JSX.Element> = {
   repeat: (
@@ -58,6 +58,13 @@ const shapes: Record<IconName, JSX.Element> = {
   ),
   chevron: <path d="M6 3.5L10.5 8 6 12.5" />,
   play: <path d="M5 3.25v9.5L12.5 8z" fill="currentColor" />,
+  // a video: a frame with the play triangle
+  film: (
+    <>
+      <rect x="2.25" y="3" width="11.5" height="10" rx="1.25" />
+      <path d="M6.75 5.9v4.2L10.25 8z" fill="currentColor" />
+    </>
+  ),
   back: <path d="M7.5 3.5L3 8l4.5 4.5M3.25 8h9.75" />,
   filter: <path d="M2.5 3.5h11l-4.25 5v4l-2.5 1.25V8.5z" />,
   // VS Code's filter-filled: its filter, filled (a filter that's on: the dashboard's Filter by Color, as VS Code's

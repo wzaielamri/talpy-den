@@ -1656,16 +1656,16 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Test: ConversationTests.test_what_came_of_each_tool_call, test_an_edits_diff_shows_under_it
     (test_pane.py), LiveHookTests.test_a_turn_step_by_step (test_live.py), MadeItemsTests (test_made.py)
     (their fixtures write the names).
-- [ ] **What Claude made (made.py).** Talpy Chat shows a picture (png, jpg, gif, webp, svg), a page (html) or
-  a plan (Markdown in a `plans` folder: `$C/plans`, a project's `.claude/plans`) under the step that made it,
-  all from the transcript. It reads: Write, Edit, MultiEdit and NotebookEdit calls'
+- [ ] **What Claude made (made.py).** Talpy Chat shows a picture (png, jpg, gif, webp, svg), a video (mp4, m4v,
+  webm, mov, mkv), a page (html) or a plan (Markdown in a `plans` folder: `$C/plans`, a project's
+  `.claude/plans`) under the step that made it, all from the transcript. It reads: Write, Edit, MultiEdit and NotebookEdit calls'
   `file_path`/`notebook_path` (an absolute path) and Write's `content`; a Read result's image blocks
   `{type:'image', source:{media_type, data}}` (what Claude saw, kept in the transcript), its `document` blocks
-  (a PDF) and `toolUseResult.file.originalSize`; a Bash result's text naming a picture file newer than the
-  turn; picture paths a reply names. Unfolding one (`pane.py --made`) finds the file's name in the transcript
+  (a PDF) and `toolUseResult.file.originalSize`; a Bash result's text naming a picture or a video newer than the
+  turn; a SendUserFile call's `files` (a list of paths); pictures and videos a reply names. Unfolding one (`pane.py --made`) finds the file's name in the transcript
   as JSON writes it, and a Read's picture by its `tool_use_id`.
   - Used in: made.py Collector.step, Collector.reply, Collector.place, results_of, type_of, in_plans,
-    named_paths, named_in, seen_in, lines_with, show, keep_copy; pane.py conversation, conversation_items,
+    named_paths, named_in, seen_in, lines_with, show, keep_copy, to_play; pane.py conversation, conversation_items,
     --made.
   - Check: in a throwaway chat, ask it to write `a.svg`, Read a png, and run `ls *.png`. Then:
 
@@ -1679,7 +1679,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     show as unknown, or unfolding says the chat didn't make that file.
   - Test: MadeItemsTests.test_a_written_picture_page_and_plan_under_their_steps,
     test_read_results_that_carry_an_image, test_a_command_that_names_a_new_picture,
-    test_pictures_a_reply_names_that_are_there, ShowMadeTests.test_what_claude_saw_comes_from_the_transcript,
+    test_pictures_a_reply_names_that_are_there, test_a_video_a_command_or_a_reply_names,
+    test_the_files_claude_sent_you, ShowMadeTests.test_what_claude_saw_comes_from_the_transcript,
     test_only_a_file_the_chat_made_of_those_types (test_made.py; fixtures); vscode/test/made.test.ts.
 - [ ] **AskUserQuestion and ExitPlanMode as written.** AskUserQuestion's input is
   `{questions:[{question, header, multiSelect, options:[{label, description}]}]}`. Its result's

@@ -88,6 +88,7 @@ export type Meaning =
   | "talpyChatLogo"
   | "showSource"
   | "madePicture"
+  | "madeVideo"
   | "madePage"
   | "madeFile"
   | "chats"

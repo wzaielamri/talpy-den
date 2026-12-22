@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { after, before, describe, test } from "node:test";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
 import { ASK_SETTLE_MS } from "../../core/src/shared/pane";
+import { clip } from "./support/clip";
 import { APP, ELECTRON, until } from "./support/world";
 
 const VSCODE = path.resolve(APP, "..", "vscode");
@@ -171,6 +172,28 @@ describe("a picture's Open and Save as…", () => {
     const gone = acts("m1/made/0").getByRole("button", { name: "Save as…" });
     assert.equal(await gone.getAttribute("aria-disabled"), "true");
     assert.equal(await gone.getAttribute("title"), "It isn't there any more");
+  });
+
+  test("a video's: on its line and in its menu, in its words; one no player here can show says so", skip, async () => {
+    await show(`theme=dark&made=video&video=${encodeURIComponent(`data:video/mp4;base64,${clip().toString("base64")}`)}`);
+    await listen();
+    const path = "/home/alice/projects/webapp/media/weeks.mp4";
+    await act("v1/made/0", "Open");
+    await act("v1/made/0", "Save as…");
+    const row = (n: number) => page.locator(`.pane-list > [data-key="v1/made/${n}"]`);
+    for (const n of [0, 1]) await row(n).locator(".pane-made-line").click();
+    const player = row(0).locator("video");
+    assert.ok(await until(() => player.evaluate((v) => (v as HTMLVideoElement).videoWidth === 96 && (v as HTMLVideoElement).paused), 10000), "a player, still");
+    await player.click({ button: "right", position: { x: 20, y: 10 } });
+    const menu = page.locator(".pane-edit-menu");
+    assert.equal(await menu.getByRole("menuitem", { name: "Open video" }).count(), 1);
+    await menu.getByRole("menuitem", { name: "Save video as…" }).click();
+    assert.ok(await until(async () => (await asked()).length === 3, 2000));
+    assert.deepEqual(await asked(), [{ type: "openMade", path }, { type: "saveMade", path }, { type: "saveMade", path }]);
+    // (VS Code's page: its player has no sound for most; the app's says nothing of it)
+    assert.match((await row(0).locator(".pane-made-note").textContent()) ?? "", /^VS Code plays most videos without their sound/);
+    assert.ok(await until(async () => (await row(1).locator(".pane-made-note").textContent()) === "It can't be played here: Open plays it in your video player.", 10000));
+    assert.equal(await row(1).locator("video").count(), 0);
   });
 
   test("an SSH host's picture too big to bring here: they say why, and ask nothing", skip, async () => {

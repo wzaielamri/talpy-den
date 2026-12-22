@@ -167,6 +167,8 @@ test("the UI's VS Code words are today's", () => {
     typedIn: "In one of this window's terminals, or in tmux, it's typed in for you.",
     interruptWhere: "where it runs in a terminal of this window, or in tmux",
     openPicture: "In VS Code's image viewer",
+    openVideo: "In your video player",
+    videoSound: "VS Code plays most videos without their sound: Open plays it in your video player.",
     openPlan: "In VS Code's editor",
     dropFiles: "Drop files from VS Code's Explorer (hold Shift) to name them; pictures can come from anywhere",
     keysNote: "Each is a command, “Talpy Chat: …”: pick other keys for them in Keyboard Shortcuts.",

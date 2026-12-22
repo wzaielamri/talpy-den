@@ -201,8 +201,8 @@ function EditMenu({ at, room, marked, explain, onDo, marks = true }: {
         <>
           {at.picture ? (
             <>
-              {item("openPicture", "Open picture", !at.picture.cant, at.picture.cant || undefined)}
-              {item("savePicture", "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP)}
+              {item("openPicture", at.picture.made.video ? "Open video" : "Open picture", !at.picture.cant, at.picture.cant || undefined)}
+              {item("savePicture", at.picture.made.video ? "Save video as…" : "Save picture as…", !at.picture.cant, at.picture.cant || SAVE_PICTURE_TIP)}
               <div class="pane-menu-sep" role="separator" />
             </>
           ) : null}
@@ -3280,7 +3280,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       // (a key held down: its repeats never answer, askEnter)
       if (askEnter(e) && agentAskNow.current.enter && !inField(e.target)
-          && !(e.target as HTMLElement | null)?.closest?.("button, a, [role=menuitem], [role=tab]")) {
+          && !(e.target as HTMLElement | null)?.closest?.("button, a, video, [role=menuitem], [role=tab]")) {
         e.preventDefault();
         e.stopPropagation();
         setAskKey({ key: "enter", at: Date.now(), ask: agentAskNow.current.ask });
@@ -3891,7 +3891,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               e.preventDefault();
               const row = t.closest<HTMLElement>(".pane-you[data-key], .pane-claude[data-key]:not(.pane-asked)");
               const it = row ? shownNow.current.find((i) => String(i.key) === row.dataset.key) ?? null : null;
-              // (a picture Claude made or read: its line or the picture itself)
+              // (a picture Claude made or read, a video: its line, or the picture or the player itself)
               const pic = t.closest<HTMLElement>(".pane-made[data-picture]");
               const made = pic ? shownNow.current.find((i) => String(i.key) === pic.dataset.key)?.made ?? null : null;
               setChipMenu(null);

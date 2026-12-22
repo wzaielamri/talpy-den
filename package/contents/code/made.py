@@ -1,6 +1,7 @@
 """What Claude made, in Talpy Chat (pane.py): the pictures, plans and pages a
-chat's steps wrote, edited or read, and the pictures its replies and its
-commands name, each a line of its own under the step or the reply, folded:
+chat's steps wrote, edited or read, the files it sent you, and the pictures and
+videos its replies and its commands name, each a line of its own under the step
+or the reply, folded:
 "icon.svg · 2 KB", "Plan: …", "page.html". All of it comes from the
 transcript, so nothing is added to what Claude reads, and it's there for chats
 started anywhere:
@@ -11,9 +12,10 @@ started anywhere:
 - Read results that carry an image: the picture Claude saw, which the
   transcript keeps (a screenshot in a folder long emptied, a file written
   again since); a PDF's: a file, opened only;
-- a Bash step whose output names a picture file that's there and newer than
-  the turn;
-- picture paths a reply names that are there.
+- the files a SendUserFile step sent you, of those kinds, a video or a PDF;
+- a Bash step whose output names a picture or a video that's there and newer
+  than the turn;
+- pictures and videos a reply names that are there.
 
 (ExitPlanMode's plan is AskedCard's card, already shown in the Chat tab.)
 
@@ -22,7 +24,10 @@ per file at each read (Collector.place; the same file once). Unfolded, the
 front end shows a picture of this computer from its file itself (loaded
 asynchronously, scaled down), and asks show() (pane.py --made) for what Claude
 saw, a page's or a plan's first lines and an SSH host's picture: one file the
-chat's transcript names, of those types, a plain file, capped in size.
+chat's transcript names, of those types, a plain file, capped in size. A video
+plays from a file: a name of its own for it in Talpy Den's folder (to_play), the
+only one a chat's page may load from, or a host's copied there (bring); to a
+front end that doesn't play them it's another file, opened in your video player.
 
 A module of its own, as replies.py: compiled once and kept, where pane.py, run
 as a script, is compiled at every call. Python 3.7+ and the standard library
@@ -33,30 +38,36 @@ import json
 import os
 import re
 import stat
+import time
 
 import talpy_den as td
 
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
             ".webp": "image/webp", ".svg": "image/svg+xml"}
 PICTURE_MIMES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}   # (as Claude sees them)
+VIDEOS = {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska"}
 STEP_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 PAGES = (".html", ".htm")
 PLANS = (".md", ".markdown")
 FILES = {".pdf": "application/pdf"}   # (a Read result's document: opened only, never read here)
 STEP_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-TOOLS = frozenset(STEP_TOOLS + ("Read", "Bash"))   # (the steps that can make or show one: Collector.step)
+TOOLS = frozenset(STEP_TOOLS + ("Read", "Bash", "SendUserFile"))   # (the steps that can make or show one: Collector.step)
 KNOWN = frozenset(tuple(PICTURES) + PAGES + PLANS)   # (the extensions of what a step can make)
 
-# A picture's name in a text: a quick look first (most texts have none), then each path, up
-# to NAMED_MAX of them (a word of the text that ends with a picture's extension: absolute,
+# A picture's or a video's name in a text: a quick look first (most texts have none), then each
+# path, up to NAMED_MAX of them (a word of the text that ends with one's extension: absolute,
 # ~/…, or relative to the chat's folder; "https://…" and globs left out)
-PICTURE_IN = re.compile(r"\.(?:png|jpe?g|gif|webp|svg)(?![\w-])", re.I)
-PICTURE_PATH = re.compile(r"[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg)(?![\w-])", re.I)
+SHOWN_IN = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
+SHOWN_PATH = re.compile(r"[^\s`'\"()\[\]<>{}|,;:=*?]+\.(?:png|jpe?g|gif|webp|svg|mp4|m4v|webm|mov|mkv)(?![\w-])", re.I)
 NAMED_MAX = 12
 NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks of the write and the transcript)
 
 PICTURE_SHOW_MAX = 8 << 20   # bytes of a picture shown unfolded (an SVG: SVG_SHOW_MAX; base64, an SSH host's answer stays under remote.ANSWER_MAX)
 SVG_SHOW_MAX = 2 << 20
+VIDEO_COPY_MAX = 1 << 30   # bytes of a video copied to play it, when it can't have a second name (it's on another disk)
+VIDEO_BRING_MAX = 100 << 20   # of an SSH host's or a container's, brought here
+VIDEO_PART = 8 << 20   # of it in one answer (base64, it stays under remote.ANSWER_MAX)
+VIDEOS_KEEP_S = 86400   # (their names and copies in Talpy Den's folder)
 TEXT_SHOW_BYTES = 256 << 10   # of a page's or a plan's text
 PLAN_LINES = 3000
 SOURCE_LINES = 400
@@ -69,11 +80,13 @@ def in_plans(path):
 
 
 def type_of(path, plans=True):
-    """What a file is to Talpy Chat: "picture", "page", "plan" (plans: Markdown in a plans folder)
-    or None."""
+    """What a file is to Talpy Chat: "picture", "video", "page", "plan" (plans: Markdown in a plans
+    folder) or None."""
     ext = os.path.splitext(path)[1].lower()
     if ext in PICTURES:
         return "picture"
+    if ext in VIDEOS:
+        return "video"
     if ext in PAGES:
         return "page"
     if plans and ext in PLANS and in_plans(path):
@@ -93,13 +106,13 @@ def heading(text):
 
 
 def named_paths(text, cwd):
-    """The picture files a text names (absolute, normalized), each once, at most NAMED_MAX;
-    relative ones from cwd (none without it)."""
+    """The pictures and videos a text names (absolute, normalized), each once, at most
+    NAMED_MAX; relative ones from cwd (none without it)."""
     out = []
-    if not text or not PICTURE_IN.search(text):
+    if not text or not SHOWN_IN.search(text):
         return out
     home = os.path.expanduser("~")
-    for m in PICTURE_PATH.finditer(text):
+    for m in SHOWN_PATH.finditer(text):
         word = m.group(0)
         if word.startswith("//") and not word.startswith("///"):   # (a link's host: https://host/…)
             continue
@@ -170,13 +183,22 @@ class Collector:
                     made = [(path, "picture", None, "made")]
                 elif results_of(block, "document") and ext in FILES:
                     made = [(path, "file", size, "made")]
-        elif name == "Bash" and output and PICTURE_IN.search(output):
-            made = [(p, "picture", None, "new") for p in named_paths(output, cwd)]
+        elif name == "Bash" and output and SHOWN_IN.search(output):
+            made = [(p, type_of(p), None, "new") for p in named_paths(output, cwd)]
+        elif name == "SendUserFile" and isinstance(inp.get("files"), list):
+            made = []
+            for path in inp["files"][:NAMED_MAX]:
+                if not isinstance(path, str) or not (path.startswith("/") or isinstance(cwd, str) and cwd.startswith("/")):
+                    continue
+                path = os.path.normpath(os.path.join(cwd or "/", path))
+                kind = type_of(path) or ("file" if os.path.splitext(path)[1].lower() in FILES else None)
+                if kind is not None:
+                    made.append((path, kind, None, "made"))
         if made:
             self.steps[item["key"]] = made
 
     def reply(self, item, cwd):
-        """A reply of Claude's (its folder, for the pictures it names: place)."""
+        """A reply of Claude's (its folder, for the files it names: place)."""
         if isinstance(cwd, str):
             self.folders[item["key"]] = cwd
 
@@ -192,7 +214,8 @@ class Collector:
     def place(self, items, first=0):
         """items[first:] with what was made after each step and reply that made or named it:
         {"kind": "made", "key": "<its key>/made/<n>", "of": its key, "at", "text" (its name, or
-        "Plan: " and its title), "made": {"path", "type", "name", "size" (bytes, or None),
+        "Plan: " and its title), "made": {"path", "type" (a video's: "file", with "video": True,
+        so a front end that doesn't play it has it as another file), "name", "size" (bytes, or None),
         "gone" (made by a step, not there now), "step" (a Read's: what Claude saw is in the
         transcript, show(step=…))}}. A file shows once a turn, under the first that made or
         named it (a picture Claude read: each other picture it saw there; the first it saw of
@@ -217,8 +240,8 @@ class Collector:
                 continue
             if kind == "tool":
                 found = self.steps.get(it.get("key"))
-            elif kind == "claude" and PICTURE_IN.search(it.get("text") or ""):
-                found = [(p, "picture", None, "named") for p in named_paths(it.get("text"), self.folders.get(it.get("key")))]
+            elif kind == "claude" and SHOWN_IN.search(it.get("text") or ""):
+                found = [(p, type_of(p), None, "named") for p in named_paths(it.get("text"), self.folders.get(it.get("key")))]
             else:
                 continue
             for n, (path, what, size, how) in enumerate(found or ()):
@@ -240,7 +263,8 @@ class Collector:
                 if seen:
                     shown.add((path, how[1]))
                 name = os.path.basename(path)
-                made = {"path": path, "type": what, "name": name, "size": st.st_size if st is not None else size}
+                made = {"path": path, "type": "file" if what == "video" else what, "name": name,
+                        "size": st.st_size if st is not None else size, **({"video": True} if what == "video" else {})}
                 if seen:
                     made["step"] = it["key"]
                 else:
@@ -307,20 +331,209 @@ def not_made():
 def plain_size(path):
     """The size of a plain file (or a link to one), opened without waiting, nothing read; else
     td.NOT_PLAIN, or "" when it isn't there."""
+    fd, st = opened(path)
+    if fd is None:
+        return "" if st.get("gone") else td.NOT_PLAIN
+    os.close(fd)
+    return st.st_size
+
+
+def too_big(size, where="show here"):
+    return {"ok": False, "big": True, "message": f"It's too big to {where} (a file of {max(1, round(size / (1 << 20)))} MB)"}
+
+
+def opened(path):
+    """(fd, its stat) of a plain file (or a link to one), opened without waiting; else (None, why
+    not, as show() says it)."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOCTTY", 0))
     except (OSError, ValueError):
-        return ""
+        return None, {"ok": False, "gone": True, "message": "It isn't there any more"}
+    st = os.fstat(fd)
+    if stat.S_ISREG(st.st_mode):
+        return fd, st
+    os.close(fd)
+    return None, {"ok": False, "message": "It isn't a plain file"}
+
+
+def part_of(path, offset):
+    """An SSH host's video, a part at a time (bring): {"ok", "type", "mime", "size", "stamp"
+    (when it was written), "data" (base64: at most VIDEO_PART bytes from offset)}."""
+    fd, st = opened(path)
+    if fd is None:
+        return st
+    with os.fdopen(fd, "rb") as f:
+        if st.st_size > VIDEO_BRING_MAX:
+            return too_big(st.st_size, "bring here")
+        f.seek(offset)
+        data = f.read(VIDEO_PART)
+    return {"ok": True, "type": "video", "mime": VIDEOS[os.path.splitext(path)[1].lower()], "size": st.st_size,
+            "stamp": str(st.st_mtime_ns), "data": base64.b64encode(data).decode("ascii")}
+
+
+def videos_folder(images):
+    """The folder a chat's page plays videos from (in Talpy Den's of pictures, yours alone), made
+    here; what's been in it for VIDEOS_KEEP_S goes."""
+    folder = os.path.join(images, "videos")
+    os.makedirs(folder, exist_ok=True)
+    os.chmod(images, 0o700)
+    os.chmod(folder, 0o700)
+    cutoff = time.time() - VIDEOS_KEEP_S
+    for old in os.scandir(folder):
+        try:
+            # (when it got its name here: a video's own time is when it was filmed)
+            if old.stat(follow_symlinks=False).st_ctime < cutoff:
+                os.unlink(old.path)
+        except OSError:
+            pass
+    return folder
+
+
+def video_name(folder, ext, *what):
+    """Where a video plays from: named after what it is (its place, size and time), so one
+    written anew has another name."""
+    import hashlib
+    return os.path.join(folder, "made-" + hashlib.sha256("\0".join(map(str, what)).encode("utf-8", "replace")).hexdigest()[:24] + ext)
+
+
+def new_part(target):
+    """A name beside target to make it under, nothing there: what's left of one before goes
+    first, and never by writing over it (it can be a second name of your own file)."""
+    part = f"{target}.{os.getpid()}.part"
+    if os.path.lexists(part):
+        os.unlink(part)
+    return part
+
+
+def to_write(part):
+    return open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+
+
+def there_whole(target, size):
     try:
-        st = os.fstat(fd)
+        st = os.lstat(target)
     except OSError:
-        return ""
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size == size
+
+
+SOUND_TRACK = re.compile(rb"hdlr.{8}soun", re.S)
+MOOV_MAX = 32 << 20
+
+
+def has_sound(video):
+    """Does an MP4 or a MOV have a sound track? From its index (its moov box), wherever it is;
+    False when that can't be told."""
+    try:
+        with open(video, "rb") as f:
+            size, at = os.fstat(f.fileno()).st_size, 0
+            while at + 8 <= size:
+                f.seek(at)
+                head = f.read(16)
+                long = int.from_bytes(head[:4], "big")
+                if long == 1:   # (a long one: its size after its name)
+                    long = int.from_bytes(head[8:16], "big")
+                if head[4:8] == b"moov":
+                    f.seek(at)
+                    return bool(SOUND_TRACK.search(f.read(min(long, MOOV_MAX) if long >= 8 else MOOV_MAX)))
+                if long < 8:   # (0: to the file's end; less: no such box)
+                    return False
+                at += long
+    except OSError:
+        pass
+    return False
+
+
+def played(path, target, size):
+    return {"ok": True, "type": "video", "mime": VIDEOS[os.path.splitext(path)[1].lower()], "file": target, "size": size,
+            **({"sound": True} if has_sound(target) else {})}
+
+
+def to_play(images, path):
+    """This computer's video, for a chat's page to play: {"ok", "type": "video", "mime", "file",
+    "size", "sound" (it has some)}, file a second name of it in Talpy Den's folder (images: td.images_dir), which takes
+    no space; a copy, of at most VIDEO_COPY_MAX, where it can't have one (another disk)."""
+    import shutil
+    fd, st = opened(path)
+    if fd is None:
+        return st
+    part = None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            folder = videos_folder(images)
+            target = video_name(folder, os.path.splitext(path)[1].lower(), path, st.st_size, st.st_mtime_ns)
+            if there_whole(target, st.st_size):
+                return played(path, target, st.st_size)
+            part = new_part(target)
+            try:
+                os.link(os.path.realpath(path), part)
+                now = os.lstat(part)
+                if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):   # (another file took its place meanwhile)
+                    os.unlink(part)
+                    raise OSError("not the file opened")
+            except OSError:
+                if st.st_size > VIDEO_COPY_MAX:
+                    return too_big(st.st_size)
+                with to_write(part) as out:
+                    shutil.copyfileobj(f, out, 1 << 20)
+            os.replace(part, target)
+            # (two names of one file: a rename of one onto the other does nothing, and leaves both)
+            if os.path.lexists(part):
+                os.unlink(part)
+            return played(path, target, st.st_size)
+    except OSError as exc:
+        if part and os.path.lexists(part):
+            os.unlink(part)
+        return {"ok": False, "message": f"It couldn't be made ready to play: {exc.strerror or exc}"}
+
+
+def bring(images, host, path, ask):
+    """An SSH host's or a container's video, copied here a part at a time for a chat's page to
+    play (as to_play's answer): ask(offset) is that host's part_of. Not one over VIDEO_BRING_MAX,
+    nor one written again while it's brought; what the host says is checked, not trusted."""
+    unsaid = {"ok": False, "message": "The video didn't come whole"}
+    first = answer = ask(0)
+    if not answer.get("ok"):
+        return answer
+    size, stamp = first.get("size"), first.get("stamp")
+    if type(size) is not int or size < 0 or not isinstance(stamp, str):
+        return unsaid
+    if size > VIDEO_BRING_MAX:
+        return too_big(size, "bring here")
+    part = None
+    try:
+        folder = videos_folder(images)
+        target = video_name(folder, os.path.splitext(path)[1].lower(), host, path, size, stamp)
+        if there_whole(target, size):
+            return played(path, target, size)
+        part, had = new_part(target), 0
+        with to_write(part) as out:
+            while True:
+                if answer.get("size") != size or answer.get("stamp") != stamp:
+                    return {"ok": False, "message": "It was written again while it came here: unfold it again"}
+                try:
+                    data = base64.b64decode(answer.get("data"), validate=True)
+                except (TypeError, ValueError):
+                    return unsaid
+                had += len(data)
+                if had > size or not data and had < size:
+                    return unsaid
+                out.write(data)
+                if had == size:
+                    break
+                answer = ask(had)
+                if not answer.get("ok"):
+                    return answer
+        os.replace(part, target)
+        return played(path, target, size)
+    except OSError as exc:
+        return {"ok": False, "message": f"Couldn't keep a copy of it here: {exc.strerror or exc}"}
     finally:
-        os.close(fd)
-    return st.st_size if stat.S_ISREG(st.st_mode) else td.NOT_PLAIN
+        if part and os.path.lexists(part):
+            os.unlink(part)
 
 
-def show(transcript, path, step=None, as_file=False):
+def show(transcript, path, step=None, as_file=False, offset=None):
     """--made: a file the chat made, unfolded. A picture: {"ok", "type": "picture", "mime",
     "data" (base64), "size"}; a page or a plan: {"ok", "type", "text" (its first lines),
     "cut" (there's more), "size"}. Only a picture, a page or a plan the transcript names,
@@ -329,7 +542,8 @@ def show(transcript, path, step=None, as_file=False):
     tool call): the picture Claude saw there, from the transcript, whatever became of the
     file since ("seen": True). as_file (Plasma's, this computer's file as it is now): a
     picture's "file" (its path, once it's known to be a plain file within the cap, so
-    Qt's image reader is never given a pipe) in place of its bytes."""
+    Qt's image reader is never given a pipe) in place of its bytes. A video: only its type
+    with as_file (pane.py: to_play), or, on an SSH host, its part from offset (part_of)."""
     if step is not None:
         found = seen_in(transcript, step) if isinstance(step, str) and STEP_ID.match(step) else None
         if found is None:
@@ -346,6 +560,10 @@ def show(transcript, path, step=None, as_file=False):
     what = type_of(path)
     if what is None or not named_in(transcript, path):
         return not_made()
+    if what == "video":
+        if offset is not None:
+            return part_of(path, offset)
+        return {"ok": True, "type": what} if as_file else {"ok": False, "message": "It plays in your video player"}
     ext = os.path.splitext(path)[1].lower()
     if what == "picture" and as_file:
         found = plain_size(path)

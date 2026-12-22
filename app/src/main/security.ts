@@ -1,7 +1,7 @@
 // The app's lockdown, for privacy: its pages are VS Code's, from its own talpy: protocol, and nothing on
 // them reaches the network, Node or the system but through the preload's messages, which the main process checks.
-// - Every response of the protocol carries CSP (pages.ts servePages): scripts, styles, pictures and fonts only from
-//   talpy: (inline styles too: the pets move by element styles, as in VS Code's webview; pictures also as data:), and
+// - Every response of the protocol carries CSP (pages.ts servePages): scripts, styles, pictures, videos and fonts only
+//   from talpy: (inline styles too: the pets move by element styles, as in VS Code's webview; pictures also as data:), and
 //   nothing else at all: no connection (connect-src 'none'), no frame, worker, object or form.
 // - Every window has context isolation, the sandbox and web security on, Node off (in its workers and frames too), no
 //   <webview>, no spellchecker, nothing navigated to by a drop, and devtools only out of the package (webPreferences).
@@ -21,7 +21,7 @@ import { app, type Session, type WebContents, type WebPreferences } from "electr
 import { safeExternal } from "../../../core/src/app/links";
 
 export const CSP = "default-src 'none'; script-src talpy:; style-src talpy: 'unsafe-inline'; img-src talpy: data:; font-src talpy:; "
-  + "connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
+  + "connect-src 'none'; media-src talpy:; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
 
 // The schemes a request may have; any other is cancelled
 const ALLOWED = new Set(["talpy:", "data:", "devtools:"]);

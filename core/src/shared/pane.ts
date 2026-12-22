@@ -79,12 +79,13 @@ export interface PaneItem {
 }
 
 // What Claude made, under the step that made it or the reply that names it (pane.py made.py): a
-// picture, a plan (Markdown in a plans folder), a page (HTML) or another file (a PDF it read).
+// picture, a plan (Markdown in a plans folder), a page (HTML), a video or another file (a PDF it read).
 // Folded, only its name and size; unfolded, the file as it is now (a picture Claude read: what
 // it saw, from the transcript, "step"), asked for then (madeAsk)
 export interface Made {
   path: string; // where it is (on its SSH host, for a host's chat)
   type: "picture" | "plan" | "page" | "file";
+  video?: boolean; // a file it can play (pane.py's type for it is "file": the desktop widget's Talpy Chat only opens it)
   name: string;
   size: number | null; // bytes, when known
   gone?: boolean; // made by a step, not there now
@@ -106,10 +107,10 @@ export function madeLine(it: Pick<PaneItem, "text" | "made">): string {
   return [it.text ?? m?.name ?? "", m?.gone ? "not there any more" : size].filter(Boolean).join(" · ");
 }
 
-// What unfolding it asks the extension for (null: nothing to read: another file, or one gone)
+// What unfolding it asks the extension for (null: nothing to read: another file, not a video, or one gone)
 export function madeAsk(m: Made): { path: string; step?: string } | null {
   if (m.step) return { path: m.path, step: m.step };
-  return m.gone || m.type === "file" ? null : { path: m.path };
+  return m.gone || (m.type === "file" && !m.video) ? null : { path: m.path };
 }
 
 // The files and Read steps a conversation shows as made: the only ones its tab may ask for (the
@@ -563,7 +564,7 @@ export type PaneHostMessage =
   | { type: "copied"; id: number; ok: boolean; message: string } // a copyItem on the clipboard (ok), or why not
   // a made file unfolded (madeAsk; pane.py --made): a picture as a data: URL (src), a plan's or a page's
   // first lines (text; cut: there's more), or why not (gone: not there any more; big: too big to show)
-  | { type: "made"; id: number; ok: boolean; src?: string; text?: string; cut?: boolean; message?: string; gone?: boolean; big?: boolean }
+  | { type: "made"; id: number; ok: boolean; sound?: boolean; src?: string; text?: string; cut?: boolean; message?: string; gone?: boolean; big?: boolean }
   // a bookmark kept or taken away (pane.py --bookmark, the page's id): the chat's whole list and its
   // version, or why not (the page undoes it)
   | { type: "bookmarks"; id: number; chatId: string; ok: boolean; message: string; bookmarks: Bookmark[]; bookmarksV: number }

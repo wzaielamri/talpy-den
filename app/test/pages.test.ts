@@ -7,8 +7,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { protocol } from "./electron-stub";
-import { pictureFile, registerScheme, SCHEME, uiFile } from "../src/main/pages";
+import { protocol, StubSession } from "./electron-stub";
+import { partOf, pictureFile, registerScheme, SCHEME, servePages, uiFile } from "../src/main/pages";
 
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-app-pages-")));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -18,7 +18,7 @@ test("talpy: is a standard, secure scheme of its own, with no fetch, CORS or ser
   assert.equal(SCHEME, "talpy");
   assert.deepEqual(protocol.privileged, [{
     scheme: "talpy",
-    privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, bypassCSP: false, allowServiceWorkers: false, stream: false, codeCache: false },
+    privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, bypassCSP: false, allowServiceWorkers: false, stream: true, codeCache: false },
   }]);
 });
 
@@ -65,6 +65,43 @@ test("a picture is served only from the pictures folder", () => {
     assert.equal(pictureFile(shown, pictures), null, shown);
   }
   assert.equal(pictureFile(url(pasted), path.join(temp, "no-such-folder")), null, "no pictures folder: nothing");
+});
+
+test("the part of a video a player asks for", () => {
+  const all = { start: 0, end: 99 };
+  for (const [range, part] of [
+    [null, all], ["bytes=0-", all], ["bytes=40-", { start: 40, end: 99 }], ["bytes=40-49", { start: 40, end: 49 }], ["bytes=99-500", { start: 99, end: 99 }],
+    ["bytes=-10", { start: 90, end: 99 }], ["bytes=-500", all],
+    ["bytes=100-", null], ["bytes=50-40", null], ["bytes=-0", null], ["bytes=-", null], ["bytes=0-1,5-6", null], ["lines=0-1", null], ["bytes=a-b", null],
+  ] as const) assert.deepEqual(partOf(range, 100), part, String(range));
+  assert.equal(partOf("bytes=0-", 0), null, "an empty file");
+});
+
+// (as Chromium's player reads one: it goes where you do only when told the part's length and place; a page elsewhere,
+// a picture's or not, gets no part of a file outside the folder)
+test("a video is served by the part, from the pictures folder only", async () => {
+  const pictures = path.join(temp, "played", "images"), videos = path.join(pictures, "videos");
+  fs.mkdirSync(videos, { recursive: true });
+  const bytes = Buffer.from(Array.from({ length: 1_300_000 }, (_, i) => i * 7 % 251));
+  const demo = path.join(videos, "made-1.mp4");
+  fs.writeFileSync(demo, bytes);
+  fs.writeFileSync(path.join(temp, "played", "elsewhere.mp4"), bytes);
+  const session = new StubSession();
+  servePages(session as never, path.join(temp, "ui"), () => pictures);
+  const ask = async (file: string, range?: string) => {
+    const r = await session.fetch(`talpy://pictures/${encodeURIComponent(file)}`, range ? { headers: { Range: range } } : {});
+    return { status: r.status, type: r.headers.get("content-type"), length: r.headers.get("content-length"), part: r.headers.get("content-range"),
+             body: Buffer.from(await r.arrayBuffer()) };
+  };
+  assert.deepEqual(await ask(demo, "bytes=0-"), { status: 206, type: "video/mp4", length: "1300000", part: "bytes 0-1299999/1300000", body: bytes });
+  assert.deepEqual(await ask(demo, "bytes=700000-1250000"),
+                   { status: 206, type: "video/mp4", length: "550001", part: "bytes 700000-1250000/1300000", body: bytes.subarray(700000, 1250001) });
+  assert.deepEqual(await ask(demo, "bytes=1300000-"), { status: 416, type: "video/mp4", length: null, part: "bytes */1300000", body: Buffer.alloc(0) });
+  assert.equal((await ask(path.join(temp, "played", "elsewhere.mp4"), "bytes=0-")).status, 404);
+  // cut short while it's played: the answer breaks off, as a file gone would
+  const r = await session.fetch(`talpy://pictures/${encodeURIComponent(demo)}`, { headers: { Range: "bytes=0-" } });
+  fs.truncateSync(demo, 600_000);
+  await assert.rejects(r.arrayBuffer(), /cut short/);
 });
 
 // The dashboard's page is VS Code's (vscode/src/view.ts html()): the stylesheets it links, then its one script, here

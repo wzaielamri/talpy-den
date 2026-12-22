@@ -145,6 +145,21 @@ test("a path outside the pictures folder is never turned into an address", async
   assert.deepEqual(thumbsOf(fakes.chats.opened[0].posts[1]), others.map(() => ({ path: inside, src: "" })));
 });
 
+test("a video unfolded plays from the window surface's own address, one outside the pictures folder from none", async () => {
+  const { ports, fakes, fake, settle } = connect();
+  const folder = picturesDir(fake.environment.variables);
+  const video = path.join(folder, "videos", "made-1.mp4");
+  const surface = ports.chats.open("|abc", "Fix the parser", PAGE);
+  for (const src of [surface.resourceUri(video), "data:image/png;base64,iVBORw0K", surface.resourceUri("/etc/passwd"), `file://${video}`])
+    surface.post({ type: "made", id: 1, ok: true, src });
+  surface.post({ type: "made", id: 2, ok: true, text: "# A plan", cut: false });
+  await settle();
+  assert.deepEqual(fakes.chats.opened[0].posts, [
+    ...[`page-resource:${video}`, "data:image/png;base64,iVBORw0K", "", ""].map((src) => ({ type: "made", id: 1, ok: true, src })),
+    { type: "made", id: 2, ok: true, text: "# A plan", cut: false },
+  ]);
+});
+
 // (only the pictures' addresses are the core's; the rest is the chat's own, posted as it is: a talpy-resource:
 // string there loads nothing, no page taking that scheme)
 test("the chat's own text is posted as it is, also where it starts with talpy-resource:", async () => {

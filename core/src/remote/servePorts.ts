@@ -17,9 +17,9 @@
 //   each view change (a move to the window's other place, surface.move, too), what its page says, and its close. chats.state whenever openLater would answer otherwise or the place a chat opens in
 //   changed (made, shown or hidden: a chat that opens there then starts as it is); what waits for the place is
 //   told ready once it's made (chats.state first). Before a conversation is posted, each of its pictures' addresses
-//   (the one field the core fills with resourceUri) becomes the surface's own address of that file when it's one
-//   in the pictures folder (as the window's environment places it), else "": so a page never loads any other of
-//   this computer's files. The rest of what's posted is the chat's own text, as it is. A picture the page pasted
+//   (and a video's, as it's unfolded: the fields the core fills with resourceUri) becomes the surface's own address of
+//   that file when it's one in the pictures folder (as the window's environment places it), else "": so a page never
+//   loads any other of this computer's files. The rest of what's posted is the chat's own text, as it is. A picture the page pasted
 //   that's too big to send is answered here, as the backend answers one too big to save.
 // - Pages: those open now are in the snapshot, each one that opens after is told (page.open), then what it says,
 //   its visibility and its close.
@@ -280,10 +280,12 @@ function addressOf(src: unknown, pictures: string, surface: PaneSurface): string
   return resolved.startsWith(pictures + path.sep) ? surface.resourceUri(resolved) : "";
 }
 
-// message with its pictures' addresses made the window's: the one field the core fills with resourceUri (Pane.take:
-// a conversation's items' thumbs, each one's src). The rest is the chat's own (your messages, Claude's text, a
-// tool's output), left as it is, also where it starts with RESOURCE (inert: no page loads that)
+// message with its pictures' addresses made the window's: the fields the core fills with resourceUri (a conversation's
+// items' thumbs, each one's src: Pane.show; and a video's, unfolded, where a picture's is a data: URL). The rest is
+// the chat's own (your messages, Claude's text, a tool's output), left as it is, also where it starts with RESOURCE
+// (inert: no page loads that)
 function withPictures(message: PaneHostMessage, address: (src: unknown) => string): PaneHostMessage {
+  if (message.type === "made" && message.src !== undefined && !/^data:/.test(message.src)) return { ...message, src: address(message.src) };
   if (message.type !== "conversation" || !Array.isArray(message.answer?.items)) return message;
   const { items } = message.answer;
   if (!items.some((item) => Array.isArray(item?.thumbs))) return message;

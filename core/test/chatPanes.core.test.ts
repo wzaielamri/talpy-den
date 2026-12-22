@@ -548,6 +548,75 @@ test("Open on a file Claude made: a picture or a plan in the host's viewer, anot
   }
 });
 
+// A video a chat made, sent you or named plays from a file in Talpy Den's folder (pane.py --made --as-file), at the
+// address the page's window gives it: never a file elsewhere, whatever pane.py says. Its Open is your video player's,
+// a host's from its copy here; Save as as a picture's
+test("a video plays from Talpy Den's folder only, opens in your video player, and is saved as a video", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-video-"));
+  const made = (key: string, file: string): PaneItem =>
+    ({ kind: "made", key, of: key.split("/made/")[0], at: NOW, text: path.basename(file),
+       made: { type: "file", video: true, name: path.basename(file), size: 4, path: file } }) as PaneItem;
+  const demo = path.join(home, "demo.mp4"), kept = path.join(home, ".cache", "talpy-den", "images", "videos", "made-1.mp4");
+  const asked: string[][] = [];
+  let answer: Record<string, unknown> = {};
+  const world = (host?: string) => {
+    const w = setup([made("s1/made/0", demo)], (args) => (asked.push(args), answer));
+    w.fake.environment.variables.HOME = home;
+    delete w.fake.environment.variables.XDG_CACHE_HOME;
+    delete w.fake.environment.variables.XDG_CONFIG_HOME;
+    w.panes.open({ profileDir: ".claude", name: "x", key: "v-1", chatId: "v-1", sessionId: "v-1", ...(host ? { host } : {}) } as ChatRef);
+    const surface = w.surfaces.opened[0];
+    surface.say({ type: "ready" });
+    return { ...w, surface };
+  };
+  const unfold = async (surface: ReturnType<typeof world>["surface"], id: number) => {
+    surface.say({ type: "made", id, path: demo });
+    await until(() => surface.of("made").some((m) => (m as { id: number }).id === id), 3000);
+    return surface.of("made").find((m) => (m as { id: number }).id === id);
+  };
+  try {
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
+    fs.writeFileSync(kept, "from the host");
+    fs.writeFileSync(demo, "here");
+    const here = world();
+    try {
+      await tick();
+      answer = { ok: true, type: "video", mime: "video/mp4", file: kept, size: 4, sound: true };
+      assert.deepEqual(await unfold(here.surface, 1), { type: "made", id: 1, ok: true, src: here.surface.resourceUri(kept), sound: true });
+      assert.deepEqual(asked[0].slice(0, 5), ["--made", "v-1", "--path", demo, "--as-file"]);
+      for (const file of [demo, "/etc/passwd", path.join(path.dirname(kept), "..", "..", "x.mp4"), undefined]) {
+        answer = { ok: true, type: "video", mime: "video/mp4", file, size: 4 };
+        assert.deepEqual(await unfold(here.surface, asked.length + 10), { type: "made", id: asked.length + 9, ok: false, message: "It couldn't be read" }, String(file));
+      }
+      answer = { ok: false, big: true, message: "It's too big to show here (a file of 2000 MB)" };
+      assert.deepEqual(await unfold(here.surface, 99), { type: "made", id: 99, ok: false, message: answer.message, big: true });
+      const before = asked.length;
+      here.fake.answer.saveTo = (o) => o.defaultPath;
+      here.surface.say({ type: "openMade", path: demo });
+      here.surface.say({ type: "saveMade", path: demo });
+      await until(() => here.fake.recorded.external.length === 1 && here.surface.of("result").length === 1, 3000);
+      assert.deepEqual([here.fake.recorded.external, here.fake.recorded.files, asked.length], [[pathToFileURL(demo).href], [], before]);
+      const { title, filters } = here.fake.recorded.saves[0];
+      assert.deepEqual({ title, filters }, { title: "Save Video As", filters: { "MP4 video": ["mp4"] } });
+    } finally {
+      here.panes.dispose();
+    }
+    const lab = world("lab");
+    try {
+      await tick();
+      answer = { ok: true, type: "video", mime: "video/mp4", file: kept, size: 13 };
+      assert.equal((await unfold(lab.surface, 1) as { src?: string }).src, lab.surface.resourceUri(kept));
+      lab.surface.say({ type: "openMade", path: demo });
+      await until(() => lab.fake.recorded.external.length === 1, 3000);
+      assert.deepEqual(lab.fake.recorded.external, [pathToFileURL(kept).href]);
+    } finally {
+      lab.panes.dispose();
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 // Open and Save as on a picture Claude made or read: this computer's file itself; an SSH host's, or one Claude saw that
 // isn't here any more, from its copy here (pane.py --made --as-file); Save as in a save dialog in your Downloads folder
 // (user-dirs.dirs), with its name, copied there, said under the box

@@ -58,7 +58,7 @@ export class StubSession {
     const scheme = url.slice(0, url.indexOf(":"));
     const handler = this.handlers.get(scheme);
     if (!handler) throw new Error(`no handler for ${scheme}:`);
-    return handler({ url });
+    return handler({ url, headers: new Headers(init?.headers) } as never);
   }
 
   // Whether the session lets a request to url go (its onBeforeRequest's answer)

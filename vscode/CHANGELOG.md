@@ -26,6 +26,10 @@
   same folder, with a summary of this one in its reply box, which you can read and change before you send it.
 - Rename… in every agent's chat's ⋯ menu: Talpy Den keeps the name and shows it in every list and notification; an
   empty name brings the agent's own back.
+- Videos play in Talpy Chat: one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a
+  player; an SSH host's or a container's too, up to 100 MB. VS Code's player shows only H.264 (MP4, MOV), most without
+  sound, and says so: **Open** plays any video in your video player.
+- Files Claude sends you (its *SendUserFile* step) show in Talpy Chat: pictures, videos, pages and PDFs.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy
   Chat, with the agent started as that chat's was: your own command, npx, or goose's Ollama model. A Copilot CLI chat
   started in VS Code asks first while VS Code is open, since both would write to it.

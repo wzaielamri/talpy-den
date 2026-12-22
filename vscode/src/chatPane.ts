@@ -261,8 +261,8 @@ export class ChatSurfaces implements PaneSurfaces {
 }
 
 // What the side bar's view lets a chat's page do, as a tab does (ChatSurfaces.open): run its script,
-// load the extension's files and the pictures in your messages (Talpy Den's folder of them, as the window's
-// environment places it)
+// load the extension's files, the pictures in your messages and a video you unfold (Talpy Den's folder of
+// them, as the window's environment places it)
 function chatWebviewOptions(uri: vscode.Uri, env: Readonly<NodeJS.ProcessEnv>): vscode.WebviewOptions {
   return { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(uri, "dist"), vscode.Uri.file(picturesDir(env))] };
 }
@@ -402,6 +402,7 @@ function chatHtml(webview: vscode.Webview, root: vscode.Uri, page: ChatPage): st
     "base-uri 'none'",
     "form-action 'none'",
     `img-src ${webview.cspSource} data:`,
+    `media-src ${webview.cspSource}`, // (a video a chat made, from Talpy Den's folder: chatWebviewOptions)
     `style-src ${webview.cspSource} 'unsafe-inline'`,
     `font-src ${webview.cspSource}`,
     `script-src 'nonce-${nonce}'`,
