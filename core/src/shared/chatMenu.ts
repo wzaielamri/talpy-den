@@ -6,7 +6,7 @@
 // core's (chatActs.ts runChatAct); a page only says which act, for which chat. A chat is its id and host, never its
 // name: two chats of one name have their own facts and menu.
 
-import { canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatIdKey, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
+import { atRest, canHide, canMoveToClaudeCode, canRemove, canShare, canShareRecent, canStop, chatIdKey, chatMark, chatRefOf, claudeCodeHere, cliInstalled, clockText, colorName,
          goOnAt, hasTurn, isBackground, keptChat, keptTitle, machineStatus, markIdOf, openChatsIn, openHint, opensInTalpyChat, queuedChat, recentRef, reopensInClaudeCode, shareAccounts,
          cantMoveWhy, moveLabel, moveTitle, SNOOZES, snoozeUntil, startText, talpyPlace, canEndChat, terminalReopenHint, hostWhere, groupOfProfile, agentNameOf, type SnoozeFor } from "./model";
 import { agentStopTitle, remoteSwitchCan, remoteSwitchTitle } from "./pane";
@@ -114,11 +114,11 @@ function stopLabel(s: Pick<Session, "kind" | "pid" | "state" | "entrypoint" | "b
 }
 
 // It can move to another account of its machine (the hand-over: jump.py --continue, after --end-first): handoverTarget's
-// rule without the limit, a chat with no process, or an idle one not in a Claude Code panel whose session is the
+// rule without the limit, a chat with no process, or one at rest (atRest) not in a Claude Code panel whose session is the
 // chat's own (td.end_for_handover refuses the rest); with two accounts or more there
-function movable(s: Pick<Session, "chatId" | "sessionId" | "pid" | "entrypoint" | "state">, accounts: Group[]): boolean {
+function movable(s: Pick<Session, "chatId" | "sessionId" | "pid" | "entrypoint" | "state" | "kind" | "waitingFor" | "permission">, accounts: Group[]): boolean {
   if (!s.chatId || accounts.length < 2) return false;
-  return s.pid == null || (s.entrypoint !== "claude-vscode" && s.state === "idle" && s.sessionId === s.chatId);
+  return s.pid == null || (s.entrypoint !== "claude-vscode" && atRest(s) && s.sessionId === s.chatId);
 }
 
 // (the app's: where a chat opens by default, as Open chats in says; none with Click opens pane off; VS Code's: not there)

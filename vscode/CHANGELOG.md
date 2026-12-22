@@ -63,6 +63,8 @@
 - A chat you moved to another account stays there: its next message, Keep going, a *Go on at …* or a message that
   waited for it could take it back to the account it left, on that account's plan, and end the Claude open on the new
   one. It's listed under the new account at once and opens where your chats open, not always in a terminal.
+- A background chat whose turn is over can be moved to another account: one that finished while its process was still
+  up, and one that says *Needs input* with no permission or question open, had **Move to another account…** greyed.
 - A chat's plan comes along each time it's moved or shared, the newest one: after Claude changed a shared plan, the
   other account kept the older one. That one goes to the Trash, and Talpy Den says when the plan couldn't come along.
 - A shared chat whose copies came apart (Claude wrote its file anew on one account) says *Separate copies*; moving or

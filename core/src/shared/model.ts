@@ -374,11 +374,18 @@ export function canMoveToClaudeCode(s: { kind?: string; pid?: number | null; sta
 // The rules a chat's row had for its buttons, which its menu offers now (shared/chatMenu.ts; the page's rows,
 // vscode/webview/util/chat.ts, take them from here)
 
+// Claude does nothing in it now, nor waits for an answer to a prompt of its own: its turn is over. Idle, finished (its
+// background process may still be up), or a background chat Claude Code calls Needs input (its turn ended with something for
+// you) with no permission or question open
+export function atRest(s: Pick<Session, "state"> & Partial<Pick<Session, "kind" | "waitingFor" | "permission">>): boolean {
+  return s.state === "idle" || s.state === "done" || (s.state === "waiting" && s.kind === "bg" && !s.waitingFor && !s.permission);
+}
+
 // A finished chat can be shared, continued on another account or kept on
 // one, between the accounts of its own machine (this computer, or its SSH
 // host: status is that machine's); not while a session has it open.
 export function canShare(s: Session, status: Status | null | undefined): boolean {
-  return s.pid === null && s.state === "done" && !!s.chatId && shareAccounts(status).length >= 2;
+  return s.pid === null && atRest(s) && !!s.chatId && shareAccounts(status).length >= 2;
 }
 
 export function canShareRecent(status: Status | null | undefined): boolean {

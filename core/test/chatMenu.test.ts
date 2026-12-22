@@ -122,6 +122,12 @@ test("Move to another account isn't offered for a waiting chat, nor one in a Cla
   assert.equal(can({}), true, "idle in its terminal: Claude there quits first");
   assert.equal(can({ state: "waiting" }), false, "it waits for you");
   assert.equal(can({ state: "working" }), false, "it's at work");
+  // a background chat whose turn is over: finished, its process still up, or Needs input with nothing asked in a prompt
+  assert.equal(can({ kind: "bg", state: "done" }), true, "finished");
+  assert.equal(can({ kind: "bg", state: "waiting", detail: "Merge it?" }), true, "its turn ended with something for you");
+  assert.equal(can({ kind: "bg", state: "waiting", waitingFor: "permission prompt" }), false, "it asks a permission");
+  assert.equal(can({ kind: "bg", state: "waiting", permission: { tool: "Bash" } as unknown as Session["permission"] }), false);
+  assert.equal(facts({ kind: "bg", state: "waiting", pid: null }).share, true, "and shared, with no process");
   assert.equal(can({ entrypoint: "claude-vscode" }), false, "in a Claude Code panel");
   assert.equal(can({ sessionId: "s2" }), false, "its session goes on another chat");
   assert.equal(can({ pid: null, kind: "chat", state: "done" }), true, "no process");
