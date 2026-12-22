@@ -938,14 +938,14 @@ export function accountNameProblem(name: string, folders: string[]): string {
   return "";
 }
 
-// An account's login, as its line says it: "not logged in", how it logged in when that isn't claude.ai ("logged in
+// An account's login, as its line says it: "not signed in", how it signed in when that isn't claude.ai ("signed in
 // (console)"), else its email or name and its plan ("me@example.com · Max"); first: the line's first words, our own
-// with a capital ("Not logged in"; an email stays as it is)
+// with a capital ("Not signed in"; an email stays as it is)
 export function accountLogin(a: AccountInfo, first = false): string {
   const own = (text: string) => (first ? text.charAt(0).toUpperCase() + text.slice(1) : text);
-  if (!a.loggedIn) return own("not logged in");
-  if (a.method && a.method !== "claude.ai") return own(`logged in (${a.method})`);
-  return [a.email || a.account || own("logged in"), a.plan].filter((t): t is string => !!t).join(" · ");
+  if (!a.loggedIn) return own("not signed in");
+  if (a.method && a.method !== "claude.ai") return own(`signed in (${a.method})`);
+  return [a.email || a.account || own("signed in"), a.plan].filter((t): t is string => !!t).join(" · ");
 }
 
 // Which Claude runs on an account: plain claude, and VS Code's Claude in VS Code's window (client "app": plain claude
@@ -1413,7 +1413,7 @@ export function peekTitle(s: Pick<Session, "peek" | "tasks" | "changes">, who: s
 // the request came from (Claude Code may say "Please run /login", which changes nothing). An old Claude Code: the
 // version it needs when Claude's message names it.
 export function stopText(stop: Stop): string {
-  if (stop.kind === "login") return "Claude's login expired. Log in again (/login), then tell it to go on.";
+  if (stop.kind === "login") return "Claude's login expired. Sign in again (/login), then tell it to go on.";
   if (stop.kind === "network")
     return "Blocked before it reached Anthropic (Cloudflare 403): a VPN or network issue, not your login. Tell it to go on later; Keep going retries it.";
   if (stop.kind === "update") {

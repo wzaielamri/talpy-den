@@ -466,7 +466,7 @@ def hand_over(profile, profiles, home, preferred=None):
 def not_removable(profile, profiles, home, vscode_on, chats):
     """Why the profile can't be removed here, or ""."""
     if profile.path.parent != home or not profile.path.name.startswith(".claude-"):
-        return (f"{short(profile.path, home)} is your main Claude folder: log out of it instead" if profile.is_default
+        return (f"{short(profile.path, home)} is your main Claude folder: sign out of it instead" if profile.is_default
                 else f"Only ~/.claude-NAME folders are removed here, not {short(profile.path, home)}")
     if profile.path.is_symlink():
         return f"{short(profile.path, home)} is a link to {short(profile.real, home)}: remove it yourself"
@@ -658,9 +658,9 @@ def logout(home, extra, key):
         return False, NO_CLAUDE
     code, said = run_claude(profile, home, claude, ["auth", "logout"])
     if code != 0:
-        return False, f"Couldn't log out of {profile.label}: {said or f'claude exited with {code}'}"
+        return False, f"Couldn't sign out of {profile.label}: {said or f'claude exited with {code}'}"
     note_logged_out(td.cache_dir(home), profile, True)
-    return True, f"Logged out of {profile.label}"
+    return True, f"Signed out of {profile.label}"
 
 
 # ---------------------------------------------------------------- removing
@@ -794,7 +794,7 @@ def remove_account(home, extra, key):
         if profile.account_id is not None or os.path.lexists(str(credentials)):
             code, said = run_claude(profile, home, claude, ["auth", "logout"])
             if code != 0:
-                notes.append(f"couldn't log out first ({said or f'exit {code}'})")
+                notes.append(f"couldn't sign out first ({said or f'exit {code}'})")
     # The Trash gets the folder without the login (after a logout Claude
     # keeps a device id in that file)
     try:

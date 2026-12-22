@@ -29,11 +29,11 @@ test("the card's lines and tags as the widget's", () => {
     { title: "personal", tags: ["Default"], runs: "plain claude", folder: "~/.claude", detail: "alice@example.com · Max · 1 chat running" });
   assert.equal(cardLines(personal, "vscode").runs, "plain claude · VS Code's Claude");
   assert.deepEqual(cardLines(work, "app"), { title: "work", tags: [], runs: "", folder: "~/.claude-work", detail: "Work · Team" });
-  assert.equal(cardLines(old, "app").detail, "Not logged in · hidden");
-  assert.equal(cardLines(acct(".claude-api", { method: "console" }), "app").detail, "Logged in (console)");
+  assert.equal(cardLines(old, "app").detail, "Not signed in · hidden");
+  assert.equal(cardLines(acct(".claude-api", { method: "console" }), "app").detail, "Signed in (console)");
   // each card's four buttons, in the same places (Log in… where Log out… is, Show where Hide is)
-  assert.deepEqual(cardButtons(work, ctx()).map((b) => b.label), ["Make Default", "Log out…", "Hide", "Remove…"]);
-  assert.deepEqual(cardButtons(old, ctx()).map((b) => b.label), ["Make Default", "Log in…", "Show", "Remove…"]);
+  assert.deepEqual(cardButtons(work, ctx()).map((b) => b.label), ["Make Default", "Sign Out…", "Hide", "Remove…"]);
+  assert.deepEqual(cardButtons(old, ctx()).map((b) => b.label), ["Make Default", "Sign In…", "Show", "Remove…"]);
   // the command's switch: its value the core's, what clicking it asks
   assert.deepEqual(cardCommand(work, ctx()), { act: "noCommand", label: "claude-work command", checked: true, enabled: true,
     tip: "~/.local/bin/claude-work runs Claude on this account in any terminal." });
@@ -68,8 +68,8 @@ test("Make Default is off on the default, and while canDefault is false", () => 
 });
 
 test("Log out… is off while chats run on it, with the widget's tip", () => {
-  assert.deepEqual(button(personal, "logout"), { id: "logout", label: "Log out…", enabled: false, tip: "Close its chats first: they'd lose the login." });
-  assert.deepEqual(button(work, "logout"), { id: "logout", label: "Log out…", enabled: true, tip: "Claude deletes this account's login (claude auth logout)." });
+  assert.deepEqual(button(personal, "logout"), { id: "logout", label: "Sign Out…", enabled: false, tip: "Close its chats first: they'd lose the login." });
+  assert.deepEqual(button(work, "logout"), { id: "logout", label: "Sign Out…", enabled: true, tip: "Claude deletes this account's login (claude auth logout)." });
   assert.equal(button(old, "login")?.enabled, true);
   assert.deepEqual([button(old, "login", ctx({ canCheck: false }))?.enabled, button(old, "login", ctx({ canCheck: false }))?.tip],
     [false, "Needs the claude command, which isn't found (on PATH, in ~/.local/bin, npm's or nvm's folders, nor in VS Code's Claude Code extension).\n" +
@@ -107,5 +107,5 @@ test("the name's problem as you type", () => {
   assert.deepEqual([sharePicked(null, accounts), sharePicked("", accounts), sharePicked(".claude-work", accounts), sharePicked(".claude-gone", accounts)],
     [".claude", "", ".claude-work", ".claude"]);
   // (a search finds the section by its words)
-  assert.deepEqual(["", "account", "log out", "default", "phone"].map(accountsMatch), [true, true, true, true, false]);
+  assert.deepEqual(["", "account", "log out", "sign out", "default", "phone"].map(accountsMatch), [true, true, true, true, true, false]);
 });

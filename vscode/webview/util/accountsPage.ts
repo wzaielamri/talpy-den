@@ -53,7 +53,7 @@ export function cardButtons(a: AccountInfo, ctx: CardContext): CardButton[] {
   const plain = ctx.accounts.find((o) => o.main);
   const makeDefault: CardButton = {
     id: "default", label: "Make Default", enabled: on(can.default),
-    tip: !a.loggedIn ? "Log in first: an account that isn't logged in can't be the default."
+    tip: !a.loggedIn ? "Sign in first: an account that isn't signed in can't be the default."
       : a.default && !(ctx.linked && !a.main) ? "It's the default account."
       : ctx.accounts.length < 2 ? "It's the only account."
       : !ctx.canDefault ? "Plain claude stays on ~/.claude, a folder, so there's no default to change here."
@@ -62,9 +62,9 @@ export function cardButtons(a: AccountInfo, ctx: CardContext): CardButton[] {
       : "Lists it first. Plain claude stays on ~/.claude, a folder.",
   };
   const login: CardButton = a.loggedIn
-    ? { id: "logout", label: "Log out…", enabled: on(can.logout),
+    ? { id: "logout", label: "Sign Out…", enabled: on(can.logout),
         tip: a.chats > 0 ? "Close its chats first: they'd lose the login." : "Claude deletes this account's login (claude auth logout)." }
-    : { id: "login", label: "Log in…", enabled: on(can.login && ctx.canCheck),
+    : { id: "login", label: "Sign In…", enabled: on(can.login && ctx.canCheck),
         tip: ctx.canCheck ? "Opens a terminal with Claude's own login (claude auth login): sign in in your browser with the account for this folder." : `${NO_CLAUDE}\n${claudeCommandHint()}` };
   const shown = ctx.accounts.filter((o) => !o.hidden).length;
   const hide: CardButton = a.hidden
@@ -138,20 +138,20 @@ export function addCommandLabel(typed: string, accounts: readonly AccountInfo[])
   return name && !nameLine(name, accounts).problem ? `Add a claude-${name} command` : "Add a claude-NAME command";
 }
 export const ADD_COMMAND_NOTE = "In ~/.local/bin: runs Claude on the new account in any terminal.";
-export const ADD_BUTTON = "Add and Log In…";
+export const ADD_BUTTON = "Add and Sign In…";
 export function addNote(canCheck: boolean): string {
   return canCheck
     ? "A terminal opens with Claude's own login: sign in in your browser with the other account. Claude keeps the login in the new folder; Talpy " +
       "Den never sees it. The account shows up in the view right away."
     : NO_CLAUDE;
 }
-// Whether Add and Log In… is on: a name with no problem, Claude's login there, no act running
+// Whether Add and Sign In… is on: a name with no problem, Claude's login there, no act running
 export function canAdd(typed: string, ctx: CardContext): boolean {
   return !!typed.trim() && !nameLine(typed, ctx.accounts).problem && ctx.canCheck && !ctx.busy;
 }
 
 // Whether a search finds the section (VS Code's search box: each word somewhere in its title or what it's about)
-const ABOUT = "accounts: claude accounts on this computer or a host, log in, log out, login, make default, hide, show, remove, " +
+const ABOUT = "accounts: claude accounts on this computer or a host, sign in, sign out, log in, log out, login, make default, hide, show, remove, " +
   "add an account, claude-name command";
 export function accountsMatch(query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

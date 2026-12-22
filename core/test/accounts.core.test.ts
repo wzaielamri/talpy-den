@@ -50,10 +50,10 @@ test("adding an account asks for its name and shows progress in the window", asy
   assert.deepEqual(fake.recorded.picks.map((p) => p.options?.title), ["Add a Claude Account (2/3): settings", "Add a Claude Account (3/3)"]);
   assert.deepEqual(calls, [["--list", "--check"], ["--add", "work", "--command", "--print-command"]]);
   assert.equal(refreshed, 1);
-  assert.deepEqual(terminals.runs, [{ key: "login||.claude-work", name: "log in to work", command: "claude-work-login", place: { kind: "local" }, opts: { private: true } }]);
+  assert.deepEqual(terminals.runs, [{ key: "login||.claude-work", name: "sign in to work", command: "claude-work-login", place: { kind: "local" }, opts: { private: true } }]);
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
     ["info", "Added work."],
-    ["info", "Log in to work in the terminal: sign in in your browser with the other account. Afterwards, Claude Accounts → work → Make Default makes it the account VS Code's Claude and plain claude run on."],
+    ["info", "Sign in to work in the terminal: your browser opens, sign in there with the other account. Afterwards, Claude Accounts → work → Make Default makes it the account VS Code's Claude and plain claude run on."],
   ]);
 });
 
@@ -168,11 +168,11 @@ test("act runs accounts.py's flag for each act; logout and remove ask first and 
   await accounts.act("remove", ".claude-work");
   assert.deepEqual(calls, [], "cancelled: nothing runs");
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text, m.options?.modal, m.actions]), [
-    ["warning", "Log out of work?", true, ["Log Out"]],
+    ["warning", "Sign out of work?", true, ["Sign Out"]],
     ["warning", "Remove work?", true, ["Remove"]],
   ]);
   fake.recorded.messages.length = 0;
-  answer = "Log Out";
+  answer = "Sign Out";
   await accounts.act("logout", ".claude-work");
   answer = "Remove";
   await accounts.act("remove", ".claude-work");
@@ -200,7 +200,7 @@ test("act runs accounts.py's flag for each act; logout and remove ask first and 
   assert.deepEqual(switched, ["work"], "this computer's Make Default: the account switch's");
   assert.deepEqual(terminals.runs.map((r) => [r.key, r.command, r.place.kind]), [["login||.claude-old", "login .claude-old", "local"]]);
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
-    ["warning", "Log out of work?"], ["info", "--logout .claude-work: done."],
+    ["warning", "Sign out of work?"], ["info", "--logout .claude-work: done."],
     ["warning", "Remove work?"], ["info", "--remove .claude-work: done."],
     ["info", "--show .claude-old: done."], ["info", "--hide .claude-work: done."], ["info", "--command .claude-work: done."],
     ["info", "--no-command .claude-old: done."], ["info", "--default .claude-team: done."],
@@ -226,14 +226,14 @@ test("addNamed adds, then opens the login's terminal", async () => {
     { args: ["--add", "lab2", "--print-command"], host: "lab" },
   ]);
   assert.deepEqual(terminals.runs.map((r) => [r.key, r.name, r.command, r.place]), [
-    ["login||.claude-side", "log in to side", "claude-side-login", { kind: "local" }],
-    ["login|lab|.claude-lab2", "log in to lab2", "claude-lab2-login", { kind: "ssh", host: "lab" }],
+    ["login||.claude-side", "sign in to side", "claude-side-login", { kind: "local" }],
+    ["login|lab|.claude-lab2", "sign in to lab2", "claude-lab2-login", { kind: "ssh", host: "lab" }],
   ]);
   assert.deepEqual(fake.recorded.messages.map((m) => [m.level, m.text]), [
     ["info", "Added side."],
-    ["info", "Log in to side in the terminal: sign in in your browser with the other account. Afterwards, Make Default on its card makes it the account plain claude runs on."],
+    ["info", "Sign in to side in the terminal: your browser opens, sign in there with the other account. Afterwards, Make Default on its card makes it the account plain claude runs on."],
     ["info", "Added lab2."],
-    ["info", "Log in to lab2 on lab in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back. Afterwards, Make Default on its card makes it the account plain claude runs on."],
+    ["info", "Sign in to lab2 on lab in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back. Afterwards, Make Default on its card makes it the account plain claude runs on."],
     ["error", "Couldn't add work: There's an account called work already"],
     ["error", "Couldn't add side2: the account to share settings with isn't there any more"],
   ]);

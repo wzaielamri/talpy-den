@@ -356,8 +356,8 @@ test("with no Claude plan account yet, the skipped status line's step says so", 
   w.answer(setUpAnd());
   assert.equal((await firstStart(w.deps))?.statusLine, "skipped");
   assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
-  assert.equal(w.last()?.detail?.split("\n")[1], "• No Claude plan account is logged in yet, so the status line was not changed. If an " +
-    "account's bars stay empty after you log in, choose Set Up Plan Usage Bars…");
+  assert.equal(w.last()?.detail?.split("\n")[1], "• No Claude plan account is signed in yet, so the status line was not changed. If an " +
+    "account's bars stay empty after you sign in, choose Set Up Plan Usage Bars…");
 });
 
 // The status-line snippet is read only as its step needs it: one that can't be read fails that step alone

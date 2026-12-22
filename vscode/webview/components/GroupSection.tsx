@@ -100,11 +100,11 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
         />
       ) : null}
 
-      {/* Not logged in to an account (a new one, or logged out): Claude's own login, in a terminal */}
+      {/* Not signed in to an account (a new one, or signed out): Claude's own login, in a terminal */}
       {g.loggedOut ? (
         <div class="logged-out small">
           <Icon name={I.accountOut} />
-          <span class="muted">Not logged in</span>
+          <span class="muted">Not signed in</span>
           {g.loginCommand ? (
             <>
               {" "}
@@ -118,7 +118,7 @@ export function GroupSection({ group: g, accounts = 1 }: { group: Group; account
                 }
                 onClick={() => post(host ? { type: "login", groupId: g.id, host } : { type: "login", groupId: g.id })}
               >
-                Log in…
+                Sign In…
               </button>
             </>
           ) : null}

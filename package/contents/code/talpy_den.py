@@ -6743,7 +6743,7 @@ def kept_step(k, turn, row, queued, limits, now_ms, margin=0):
         k["earlyWindow"] = turn.get("window") if s.get("freedEarly") else None
         return go(s["resetsAt"] + 60_000 if not s["over"] else now_ms)
     if turn["kind"] == "login":
-        k["note"] = "Its account's login has expired: log in again, then it can go on"
+        k["note"] = "Its account's login has expired: sign in again, then it can go on"
         return None
     if turn["kind"] == "update":  # (a retry can't work)
         k["note"] = "Its Claude Code is too old for this model: update it (claude update), then it can go on"
@@ -9653,7 +9653,7 @@ def new_chat_command(profile, home=None, claude="claude", options=()):
 def login_command(profile, home=None, claude="claude"):
     """Shell command logging this profile in to a Claude account: Claude's
     own `claude auth login`, which keeps the login in the profile's folder."""
-    note = (f"Log in to Claude for {profile.label} ({short_folder(str(profile.path), home)}): sign in with the "
+    note = (f"Sign in to Claude for {profile.label} ({short_folder(str(profile.path), home)}) with the "
             "account this folder is for. Claude opens your browser; where it can't (over ssh), open the address "
             "it shows and paste the code you get back here.")
     return f"printf '%s\\n\\n' {shlex.quote(note)}; {config_env(profile, home)} {claude_words(claude)} auth login"

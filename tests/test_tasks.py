@@ -2597,7 +2597,7 @@ class KeepGoingTests(TaskFixture):
         self.assertEqual(resumed["note"], "It's open in a chat it was resumed in: it can't go on by itself while that one is open")
         login = dict(k)
         self.assertIsNone(td.kept_step(login, dict(limit, kind="login"), None, False, limits, self.now_ms))
-        self.assertIn("log in again", login["note"])
+        self.assertIn("sign in again", login["note"])
         # a request the network blocked goes on again as an API error does, after a pause; a Claude Code
         # too old for the model never does (a retry can't work)
         network = dict(limit, kind="network", window=None, text="API Error: 403 Attention Required! | Cloudflare")

@@ -354,11 +354,11 @@ const AGENT_NO_KEYS: ReadonlySet<string> = new Set(["chips", "complete", "sendNo
 const AGENT_KEY_WHAT: Record<string, string> = {
   allow: "Its first Allow Once choice, if it offers one (questions: Send Answers)",
   always: "Its first Always Allow choice, if it offers one",
-  deny: "Its first Reject choice, with a note, if it offers one (questions: Decline…)",
+  deny: "Its first Deny choice, with a note, if it offers one (questions: Decline…)",
 };
 const AGENT_ASK_KEYS: [string, string][] = [
   ["Enter", "Its first Allow Once choice, if it offers one (outside the reply box)"],
-  ["Esc", "Its first Reject choice, if it offers one (outside the reply box)"],
+  ["Esc", "Its first Deny choice, if it offers one (outside the reply box)"],
 ];
 function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place: ViewPlace; agent?: { who: string; pictures: boolean } | null }) {
   const shows = (id: string) => !agent || !(AGENT_NO_KEYS.has(id) || (id === "paste" && !agent.pictures));

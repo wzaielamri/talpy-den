@@ -75,7 +75,7 @@ test("the chats that wait as it starts are told once, a moment later, their butt
   assert.deepEqual(shown.map(({ n }) => [n.summary, n.body, n.actions]).sort(), [
     ["form asks you", "Which branch? · /tmp", []],
     ["link asks for a permission", "Run the tests · Opens example.org · /tmp", []],
-    ["perm asks for a permission", "npm test · /tmp", ["Allow", "Deny", "Always allow"]],
+    ["perm asks for a permission", "npm test · /tmp", ["Allow once", "Deny", "Always allow"]],
   ], "each waiting one taken over, in a window's words; a link's and a form's with no buttons");
   const perm = shown.find(({ n }) => n.summary.startsWith("perm"))!;
   // (told once: another chat's change tells them again nothing)
@@ -96,7 +96,7 @@ test("the chats that wait as it starts are told once, a moment later, their butt
 });
 
 // An agent's choice to always allow: said plainly on its button, as no icon or tone says it there
-test("an always choice whose label doesn't say so, or is the allow-once one's: \"(always)\" after it", () => {
+test("an always choice whose label doesn't say so: \"(always)\" after it; a plain yes says Always allow", () => {
   const events = new Emitter<HostEvent>();
   const options = (always: string) => [{ id: "yes", label: "Yes", kind: "allow_once" }, { id: "no", label: "No", kind: "reject_once" },
                                        { id: "always", label: always, kind: "allow_always" }] as AcpAsk["options"];
@@ -106,7 +106,7 @@ test("an always choice whose label doesn't say so, or is the allow-once one's: \
     const notices: Notices = { show: async (n) => (actions.push(n.actions ?? []), null), close: () => undefined, inlineReply: async () => false, dispose: () => undefined };
     new AgentNotices(host, notices, SETTINGS, Date.now, 0).dispose();
   }
-  assert.deepEqual(actions.map((a) => a[2]), ["Yes (always)", "Allow for this session (always)", "Always allow", "ALWAYS"]);
+  assert.deepEqual(actions.map((a) => a[2]), ["Always allow", "Allow for this session (always)", "Always allow", "Always allow"]);
   assert.equal(alwaysTitle("Yes", "Yes"), "Yes (always)");
   assert.equal(alwaysTitle("Always", "Always"), "Always (always)", "the same as allow once's: told apart");
 });

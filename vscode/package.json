@@ -1495,7 +1495,7 @@
                 "none"
               ],
               "enumDescriptions": [
-                "Once per account: an account logged in on this computer and on a host (or on two hosts) has one plan usage, shown where the account is listed first, with the newest numbers of them all.",
+                "Once per account: an account signed in on this computer and on a host (or on two hosts) has one plan usage, shown where the account is listed first, with the newest numbers of them all.",
                 "On every host: each machine's own numbers, under each copy of the account.",
                 "Not on hosts: no SSH host's account shows plan usage."
               ],

@@ -2277,8 +2277,8 @@ export class Actions {
     if (this.demoOnly()) return;
     const state = this.dash.state();
     const group = allGroups(state.status, state.hosts).find((g) => g.id === groupId && (g.host ?? "") === (host ?? ""));
-    if (!group?.loginCommand) return this.fail(`Can't log in to ${group ? groupLabel(group) : "that account"} from here.`);
-    await this.inTerminal(`login|${host ?? ""}|${group.id}`, `log in to ${group.name}`, group.loginCommand, this.place(host), { private: true });
+    if (!group?.loginCommand) return this.fail(`Can't sign in to ${group ? groupLabel(group) : "that account"} from here.`);
+    await this.inTerminal(`login|${host ?? ""}|${group.id}`, `sign in to ${group.name}`, group.loginCommand, this.place(host), { private: true });
   }
 
   // ---------------------------------------------------------------- coding agents

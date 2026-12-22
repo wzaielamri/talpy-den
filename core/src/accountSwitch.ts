@@ -173,7 +173,7 @@ export class AccountSwitch {
     }
     if (groups.length < 2) {
       const add = await this.host.message("info",
-        "There's one Claude account on this computer. Add another one (a ~/.claude-NAME folder, logged in with Claude's own login) to switch between them.",
+        "There's one Claude account on this computer. Add another one (a ~/.claude-NAME folder, signed in with Claude's own login) to switch between them.",
         undefined,
         "Add Account…",
       );
@@ -190,7 +190,7 @@ export class AccountSwitch {
             g.defaultHere ? "$(star-full) default" : "",
             key !== null && g.profileKeys.includes(key) ? words.claude : "",
             g.plainHere ? "plain claude" : "",
-            g.loggedOut ? "not logged in" : "",
+            g.loggedOut ? "not signed in" : "",
           ]
             .filter((d) => d)
             .join(" · "),

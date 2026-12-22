@@ -517,7 +517,7 @@ test("the gear opens the settings; a change is in settings.json and the dashboar
   await addName.waitFor({ timeout: 20000 });
   assert.equal(await accounts.locator(".accounts-on .setting-item-label").innerText(), "Accounts on this computer");
   assert.equal(await accounts.locator(".accounts-account").count(), 0);
-  const add = accounts.getByRole("button", { name: "Add and Log In…", exact: true });
+  const add = accounts.getByRole("button", { name: "Add and Sign In…", exact: true });
   assert.equal(await add.isDisabled(), true, "no name yet");
   await addName.fill("main");
   assert.equal(await accounts.locator(".setting-item-validation-message").innerText(),

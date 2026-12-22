@@ -666,7 +666,7 @@ for (const mode of MODES) {
       assert.ok(await until(() => !!row() && !!shown()?.hosts.find((h) => h.name === LAB)?.ok), "the running chat and the host");
       await session.run({ call: "switchAccount" });
       assert.deepEqual(world.fake.recorded.messages.map((m) => [m.text, m.actions]), [
-        ["There's one Claude account on this computer. Add another one (a ~/.claude-NAME folder, logged in with Claude's own login) to switch between them.", ["Add Account…"]],
+        ["There's one Claude account on this computer. Add another one (a ~/.claude-NAME folder, signed in with Claude's own login) to switch between them.", ["Add Account…"]],
       ]);
       // a chat running elsewhere (XDG_CURRENT_DESKTOP empty: nothing here brings its window up)
       page.say({ type: "open", chat: { key: row()!.key } });

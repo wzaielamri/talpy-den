@@ -97,14 +97,14 @@ step("1. New chat with Gemini CLI: its reply shows in Talpy Chat", async () => {
   assert.equal(got("session/new").length, 1);
 });
 
-step("2. its permission prompt, with no window focused: a desktop notification; its Allow answers it", async () => {
+step("2. its permission prompt, with no window focused: a desktop notification; its Allow once answers it", async () => {
   await app.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.emit("blur");
   });
   fs.writeFileSync(go, "");
   assert.ok(await until(() => world!.notices().length > 0, 60000), "a desktop notification");
   const [notice] = world!.notices();
-  const allow = notice.actions.find((a) => a.title === "Allow");
+  const allow = notice.actions.find((a) => a.title === "Allow once");
   assert.ok(allow, JSON.stringify(notice.actions));
   world!.invoke(notice.id, allow.key);
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });

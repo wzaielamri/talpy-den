@@ -248,7 +248,7 @@ class LoginTests(Home):
         [(cwd, command)] = self.opened
         self.assertEqual(cwd, str(self.home))
         self.assertIn(f"CLAUDE_CONFIG_DIR={shlex.quote(str(self.home / '.claude-side'))} claude auth login", command)
-        self.assertIn("Log in to Claude for side (~/.claude-side)", command)
+        self.assertIn("Sign in to Claude for side (~/.claude-side)", command)
 
     def test_print_command_for_a_terminal_of_your_own(self):
         out = self.main("--login", ".claude-work", "--print-command")
@@ -359,7 +359,7 @@ class RemoveTests(Home):
         os.environ["LOGOUT_FAILS"] = "1"
         ok, message = accounts.remove_account(self.home, [], ".claude-work")
         self.assertTrue(ok)
-        self.assertIn("couldn't log out first", message)
+        self.assertIn("couldn't sign out first", message)
         self.assertFalse(os.path.lexists(self.trash() / "files/.claude-work/.credentials.json"))
 
     def test_refusals(self):

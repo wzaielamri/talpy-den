@@ -334,9 +334,9 @@ export function usageBarsWantedIn(view: { context: Record<string, unknown> } | u
 // (every account's plan usage comes in already: the step not asked)
 const BARS_NOT_WANTED = "Plan usage is already available, so the status line was not changed. If an account's bars stay empty, " +
   "choose Set Up Plan Usage Bars…";
-// (no Claude plan account logged in yet, so none to want them: not asked either)
-const BARS_NO_ACCOUNT = "No Claude plan account is logged in yet, so the status line was not changed. If an account's bars stay " +
-  "empty after you log in, choose Set Up Plan Usage Bars…";
+// (no Claude plan account signed in yet, so none to want them: not asked either)
+const BARS_NO_ACCOUNT = "No Claude plan account is signed in yet, so the status line was not changed. If an account's bars stay " +
+  "empty after you sign in, choose Set Up Plan Usage Bars…";
 
 // Has the window's machine a Claude plan account (its view's context, windowView.ts)? undefined while it hasn't said
 export function planAccountIn(view: { context: Record<string, unknown> } | undefined): boolean | undefined {

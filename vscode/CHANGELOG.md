@@ -77,6 +77,8 @@
 - VS Code's own `copilot` no longer counts as the GitHub Copilot CLI: its chats failed or waited on an install question.
 - Find a Chat finds other agents' chats too, by name and folder, and by what was said in one that's open.
 - Hide takes another agent's idle chat off the list; it moves to the recent chats and comes back once it works again.
+- One wording for every agent: an account signs in and out, Claude's too (*Sign In…*, *Sign Out…*), and a permission
+  prompt's choices say *Allow once*, *Always allow* and *Deny* where the agent's own words say no more.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

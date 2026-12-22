@@ -188,7 +188,7 @@ export class Accounts {
     const accounts = await this.list(host);
     if (!accounts) return;
     const items: Item<() => Promise<void>>[] = [
-      { label: "$(person-add) Add Account…", detail: "A ~/.claude-NAME folder, logged in with Claude's own login", run: () => this.add(accounts, host) },
+      { label: "$(person-add) Add Account…", detail: "A ~/.claude-NAME folder, signed in with Claude's own login", run: () => this.add(accounts, host) },
       { label: `Accounts${host ? ` on ${hostLabel(host)}` : " on this computer"}`, separator: true },
       ...accounts.map((a) => ({
         label: `$(${a.loggedIn ? "account" : "circle-slash"}) ${a.label}`,
@@ -199,7 +199,7 @@ export class Accounts {
     ];
     const pick = await this.host.pick(items, {
       title: `Claude Accounts${this.where(host)}`,
-      placeHolder: "Add an account, or pick one to log in or out, make it the default, remove it, …",
+      placeHolder: "Add an account, or pick one to sign in or out, make it the default, remove it, …",
     });
     if (pick?.run) await pick.run();
   }
@@ -207,7 +207,7 @@ export class Accounts {
   private async actionsFor(a: AccountInfo, host: string | undefined, all: AccountInfo[]): Promise<void> {
     const items: Item<() => Promise<void>>[] = [];
     if (!a.loggedIn)
-      items.push({ label: "$(sign-in) Log In…", detail: "A terminal with Claude's own login: sign in in your browser", run: () => this.login(a.key, host) });
+      items.push({ label: "$(sign-in) Sign In…", detail: "A terminal with Claude's own login: sign in in your browser", run: () => this.login(a.key, host) });
     else if (this.canDefault && (!a.default || (this.linked && !a.main))) {
       const { claude, usage } = wordsFor(this.host);
       const app = this.host.environment.client === "app";
@@ -231,7 +231,7 @@ export class Accounts {
       );
     if (a.loggedIn)
       items.push({
-        label: "$(sign-out) Log Out…",
+        label: "$(sign-out) Sign Out…",
         detail: a.chats > 0 ? "Close its chats first: they'd lose the login" : "Claude deletes this account's login",
         run: () => this.logout(a, host),
       });
@@ -392,12 +392,12 @@ export class Accounts {
       host,
     );
     if (!this.said(r, `Couldn't add ${name}`, host) || typeof r.command !== "string") return;
-    if (!(await this.inTerminal(`login|${host ?? ""}|${r.key}`, `log in to ${name}`, r.command, this.place(host)))) return;
+    if (!(await this.inTerminal(`login|${host ?? ""}|${r.key}`, `sign in to ${name}`, r.command, this.place(host)))) return;
     void this.host.message("info",
       noLinks(
         (host
-          ? `Log in to ${name} on ${hostLabel(host)} in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back.`
-          : `Log in to ${name} in the terminal: sign in in your browser with the other account.`) +
+          ? `Sign in to ${name} on ${hostLabel(host)} in the terminal: open the address Claude shows in your browser, sign in with the other account, and paste the code you get back.`
+          : `Sign in to ${name} in the terminal: your browser opens, sign in there with the other account.`) +
           (onPage ? " Afterwards, Make Default on its card makes it the account " : ` Afterwards, Claude Accounts → ${name} → Make Default makes it the account `) +
           (this.host.environment.client === "app" ? "plain claude runs on." : `${wordsFor(this.host).claude} and plain claude run on.`),
       ),
@@ -406,18 +406,18 @@ export class Accounts {
 
   private async login(key: string, host?: string): Promise<void> {
     const r = await this.call(["--login", key, "--print-command"], host);
-    if (!r.ok || typeof r.command !== "string") return this.fail(`Couldn't log in: ${String(r.message ?? "no answer")}`);
-    await this.inTerminal(`login|${host ?? ""}|${key}`, "log in", r.command, this.place(host));
+    if (!r.ok || typeof r.command !== "string") return this.fail(`Couldn't sign in: ${String(r.message ?? "no answer")}`);
+    await this.inTerminal(`login|${host ?? ""}|${key}`, "sign in", r.command, this.place(host));
   }
 
   private async logout(a: AccountInfo, host?: string): Promise<void> {
     if (a.chats > 0) return this.fail(`${a.chats === 1 ? "A chat runs" : `${a.chats} chats run`} on ${a.label}: close them first, they'd lose the login.`);
     const ok = await this.host.message("warning",
-      `Log out of ${a.label}${this.where(host)}?`,
-      { modal: true, detail: "Claude deletes its login (claude auth logout). Its chats and history stay, and Log In signs it in again, also with another account." },
-      "Log Out",
+      `Sign out of ${a.label}${this.where(host)}?`,
+      { modal: true, detail: "Claude deletes its login (claude auth logout). Its chats and history stay, and Sign In signs it in again, also with another account." },
+      "Sign Out",
     );
-    if (ok === "Log Out") this.said(await this.call(["--logout", a.key], host), `Couldn't log out of ${a.label}`, host);
+    if (ok === "Sign Out") this.said(await this.call(["--logout", a.key], host), `Couldn't sign out of ${a.label}`, host);
   }
 
   private async remove(a: AccountInfo, host?: string): Promise<void> {
@@ -426,7 +426,7 @@ export class Accounts {
       `Remove ${a.label}${this.where(host)}?`,
       {
         modal: true,
-        detail: `It logs out, then moves ${a.folder} to the Trash${host ? ` of ${hostLabel(host)}` : ""} with its chats, history and settings (restore it from there if you change your mind). Chats shared with your other accounts stay on them.${a.handOver ? ` ${a.handOver}` : ""}`,
+        detail: `It signs out, then moves ${a.folder} to the Trash${host ? ` of ${hostLabel(host)}` : ""} with its chats, history and settings (restore it from there if you change your mind). Chats shared with your other accounts stay on them.${a.handOver ? ` ${a.handOver}` : ""}`,
       },
       "Remove",
     );

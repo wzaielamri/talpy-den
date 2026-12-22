@@ -30,13 +30,30 @@ export const LISTED_MAX = 50; // of an agent's own list of its chats, the newest
 // (the longest tool use id an answer from a page carries: shared/pane.ts askShownOf's)
 const TOOL_USE_CHARS = 200;
 
-// An ask's choice with no words of the agent's: its kind's
-const CHOICE_WORDS: Record<NonNullable<PermissionAsk["options"]>[number]["kind"], string> = {
+// An ask's choices in one wording for every agent, Claude's: a choice with no words of the agent's, or whose words
+// say no more than its kind does (PLAIN: Allow, Yes, Reject…), says its kind's; one that says more (Allow for this
+// session) keeps the agent's
+type AskChoice = NonNullable<PermissionAsk["options"]>[number];
+const CHOICE_WORDS: Record<AskChoice["kind"], string> = {
   allow_once: "Allow once",
   allow_always: "Always allow",
   reject_once: "Deny",
   reject_always: "Always deny",
 };
+const PLAIN: Record<AskChoice["kind"], RegExp> = {
+  allow_once: /^(allow|yes)?( ?(just )?(once|this time))?$/i,
+  allow_always: /^(allow|yes|always( allow)?|(allow|yes),? always)?$/i,
+  reject_once: /^(reject|deny|decline|no|don['’]t allow)?( ?(just )?(once|this time))?$/i,
+  reject_always: /^(reject|deny|decline|no|always( (reject|deny|decline))?|(reject|deny|decline|no),? always|never( allow)?)?$/i,
+};
+
+/** An ask's choices as its row, its chat and its notification name them (two that would say the same keep the agent's
+ * words) */
+function choicesOf(ask: AcpAsk): AskChoice[] {
+  const own = ask.options.map((o): AskChoice => ({ id: o.id, label: ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS), kind: o.kind }));
+  const said = own.map((o) => (PLAIN[o.kind].test(o.label) ? CHOICE_WORDS[o.kind] : o.label));
+  return own.map((o, i) => ({ ...o, label: said.indexOf(said[i]) === said.lastIndexOf(said[i]) ? said[i] : o.label || said[i] }));
+}
 
 /** An agent's text as one line of at most max characters (model.ts shortLine) */
 export function rowText(text: string | null | undefined, max = ROW_CHARS): string {
@@ -206,8 +223,8 @@ function modelOf(st: State): string | null {
   return rowText(name, MODEL_CHARS) || null;
 }
 
-/** An ask as a row's permission (answer "acp": through the agents' host, by its id): the agent's choices, by its
- * names for them (a link's Open: Open Link), its step's command and change; a form's questions as asked */
+/** An ask as a row's permission (answer "acp": through the agents' host, by its id): the agent's choices (choicesOf)
+ * (a link's Open: Open Link), its step's command and change; a form's questions as asked */
 export function permissionOf(ask: AcpAsk): PermissionAsk {
   const tool = ask.toolCallId === null ? null : toolKey(ask.toolCallId);
   return {
@@ -223,11 +240,7 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     request: ask.id,
     toolUse: tool && tool.length <= TOOL_USE_CHARS ? tool : null,
     answer: "acp",
-    options: ask.options.map((o) => ({
-      id: o.id,
-      label: ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS) || CHOICE_WORDS[o.kind],
-      kind: o.kind,
-    })),
+    options: choicesOf(ask),
   };
 }
 
