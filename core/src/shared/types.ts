@@ -1093,6 +1093,7 @@ export interface WeekGrant {
   added: boolean; // the Recap tab's Allow put it there
   change: string; // what revoking it does, in words
   agent?: AgentId; // another agent's: a rule of its own list, or your yes to start it (kind "start"); none: Claude's
+  agentName?: string;
   account?: string[]; // the names of the Claude accounts it's for; none: every account's (a folder's settings, the administrator's)
 }
 

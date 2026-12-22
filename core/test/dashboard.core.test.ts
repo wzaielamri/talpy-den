@@ -1826,3 +1826,48 @@ test("an agent's own list: a failed ask is asked again, a host taken off forgets
     dash.dispose();
   }
 });
+
+// The Permissions tab's read: another agent's own list only once GitHub Copilot is one of your agents (nothing of it
+// asked for or looked at before), this computer left out while it's hidden, your yeses once there are any; and an
+// agent's rule is taken back only on a machine shown
+test("the Permissions tab asks for Copilot's list once Copilot is yours; your yeses are listed; its rules are taken back through week.py", async () => {
+  const { fake, editor, notifier } = setup();
+  const asked: string[][] = [];
+  const helper: string[][] = [];
+  const rule = { id: "0123456789ab", title: "Read files" };
+  const list = { where: "~/.copilot/permissions-config.json", problem: "", more: false, rules: [rule] };
+  const status = { ...demoState(NOW).status!, hiddenProjects: 0 };
+  const backend = {
+    status: async () => ({ status: structuredClone(status) }), hostStatus: async () => structuredClone(status),
+    perms: async (args: string[]) => (asked.push(args), { data: { ok: true, granted: [], prompts: null, ...(args.includes("--agents") ? { copilot: list } : {}), hosts: [] } }),
+    helperJson: async (argv: string[]) => (helper.push(argv), argv.includes("--revoke") ? { ok: true, message: "Revoked", running: false } : { ok: true, running: false, copilot: list }),
+  } as unknown as Backend;
+  const consent = path.join(path.dirname(recordsPath(process.env)), "agent-consent.json");
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  try {
+    assert.deepEqual(Object.keys((await dash.perms()).data!).sort(), ["granted", "hosts", "ok", "prompts"], "Claude alone: as it came");
+    const flags = () => asked.at(-1)!.filter((a) => a === "--agents" || a === "--not-here");
+    assert.deepEqual([flags(), dash.ruleWaits()], [[], null]);
+    fs.mkdirSync(path.dirname(consent), { recursive: true });
+    fs.writeFileSync(consent, JSON.stringify({ yes: [{ agent: "gemini", version: "1.0.0", kind: "npx", env: [] }] }));
+    fake.values.set("agents", { "github-copilot-cli": true });
+    const { data } = await dash.perms();
+    assert.deepEqual(flags(), ["--agents"]);
+    assert.deepEqual([data!.granted.map((g) => [g.id, g.agent]), data!.yeses!.map((g) => g.title), "copilot" in data!],
+      [[["0123456789ab", "acp:github-copilot-cli"]], ["Run Gemini CLI with npx"], false]);
+    assert.deepEqual(await dash.agentRevoke("0123456789ab", "lab"), { ok: false, message: "lab isn't one of the SSH hosts and containers shown" });
+    assert.equal(helper.length, 0);
+    assert.equal((await dash.agentRevoke("0123456789ab", "")).ok, true);
+    assert.deepEqual(helper.at(-1), ["week.py", "--agent", "github-copilot-cli", "--revoke", "0123456789ab"]);
+    assert.equal((await dash.agentRevoke("0123456789ab", "", true)).ok, false, "nothing waits");
+    fake.values.set("hideThisComputer", true);
+    fake.set("sshHosts", ["lab"]);
+    await dash.perms();
+    assert.deepEqual(flags(), ["--not-here", "--agents"]);
+    dash.toggleDemo();
+    assert.equal((await dash.agentRevoke("0123456789ab", "")).ok, false);
+  } finally {
+    dash.dispose();
+    fs.rmSync(consent, { force: true });
+  }
+});

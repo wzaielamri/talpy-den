@@ -15,9 +15,10 @@ import { fakePorts, FakePages, FakeWindow } from "./support/fakePorts";
 const NOW = 1_800_000_000_000;
 const SETTINGS = "@ext:talpy-den.test"; // (what Open Settings shows: VS Code's "@ext:<extension id>")
 
-// A dashboard that tells nothing by itself (no state, pet events, live views or usage come in)
+// A dashboard that tells nothing by itself (no state, pet events, live views, usage or waiting revokes come in)
 const quiet = () => ({
   onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
+  onRuleWaits: () => ({ dispose() {} }),
 });
 
 // The pages over a FakeHost and FakePages, with a dashboard that answers from state, the Projects tab's

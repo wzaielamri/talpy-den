@@ -2,7 +2,7 @@
 // Claude Code) and for the webview's dev harness. Nothing here is real: the
 // accounts, folders, hosts and chats are invented, times are relative to now.
 
-import type { HostProjects, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, Agent, ChatStats, Group, HostState, PermsData, Session, Status, ViewState, WeekChat, WorkflowAgent, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
+import type { HostProjects, LimitAccount, LimitHistory, LimitPeriod, ProjectsData, WeekLane, WeekNumbers, Agent, ChatStats, Group, HostState, PermsData, Session, Status, ViewState, WeekChat, WeekGrant, WorkflowAgent, WeekDay, WeekRecap, WeekSpan, WeekTipChat } from "./types";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -660,15 +660,23 @@ export function demoWeek(now: number, back = 0, account = "", span: WeekSpan = "
   };
 }
 
+// A rule of GitHub Copilot's own list for ~/projects/webapp
+function demoCopilot(id: string, kind: WeekGrant["kind"], value: string, title: string, what: string): WeekGrant {
+  const where = "~/.copilot/permissions-config.json";
+  return { id, kind, value, folder: "/home/alice/projects/webapp", title, place: "chats in ~/projects/webapp", where, shared: false, added: false,
+    change: `takes ${what} out of GitHub Copilot's rules for ~/projects/webapp in ${where}`, agent: "acp:github-copilot-cli", agentName: "GitHub Copilot" };
+}
+
 // The Permissions tab of made-up settings: the week's prompts, and a rule in
-// the user settings, two in folders' local settings, one shared through git
+// the user settings, two in folders' local settings, one shared through git;
+// three of GitHub Copilot's own list, and a yes to start Gemini CLI with npx
 export function demoPerms(now: number): PermsData {
   const week = demoWeek(now);
   return {
     ok: true, generatedAt: now, from: week.from, to: week.to, prompts: week.prompts,
     granted: [
       { id: "1a2b3c4d5e6f", kind: "allow", value: "Bash(npm test *)", title: "Run “npm test *”", place: "every chat of personal, work",
-        where: "~/.claude/settings.json", shared: false, added: false,
+        where: "~/.claude/settings.json", shared: false, added: false, account: ["personal", "work"],
         change: "takes Bash(npm test *) out of permissions.allow in ~/.claude/settings.json" },
       { id: "0f1e2d3c4b5a", kind: "allow", value: "Bash(git status *)", title: "Run “git status *”", place: "chats started in date-parser",
         where: "~/projects/date-parser/.claude/settings.local.json", shared: false, added: true,
@@ -681,12 +689,19 @@ export function demoPerms(now: number): PermsData {
         change: "takes WebSearch out of permissions.allow in ~/projects/webapp/.claude/settings.json" },
       { id: "7a6b5c4d3e2f", kind: "trust", value: "/home/alice/projects/webapp", folder: "/home/alice/projects/webapp",
         title: "Trusted folder: ~/projects/webapp", place: "for personal", where: "~/.claude-personal/.claude.json", shared: false,
-        added: false, change: "marks ~/projects/webapp untrusted in ~/.claude-personal/.claude.json: Claude asks again before it works there" },
+        added: false, change: "marks ~/projects/webapp untrusted in ~/.claude-personal/.claude.json: Claude asks again before it works there", account: ["personal"] },
+      demoCopilot("c0b1a2d3e4f5", "commands", "git status", "Run “git status”", "“git status”"),
+      demoCopilot("c1b2a3d4e5f6", "commands", "npm test:*", "Run “npm test” with anything after it", "“npm test:*”"),
+      demoCopilot("c2b3a4d5e6f7", "write", "", "Change and create files", "“Change and create files”"),
+    ],
+    yeses: [
+      { id: "d0e1f2a3b4c5", kind: "start", value: "npx", title: "Run Gemini CLI with npx", place: "Talpy Den, on every machine (version 0.50.0)", where: "",
+        shared: false, added: false, change: "makes Talpy Den ask you again before it starts Gemini CLI that way", agent: "acp:gemini", agentName: "Gemini CLI" },
     ],
     hosts: [
       { host: "build-server", ok: true, error: "", prompts: { answered: 0, refused: 0, waitMs: 0, byTool: [], rules: [] },
         granted: [{ id: "1b2c3d4e5f6a", kind: "flag", value: "skipDangerousModePermissionPrompt", folder: "",
-          title: "Bypass permissions mode starts without its warning", place: "every chat of team", where: "~/.claude/settings.json",
+          title: "Bypass permissions mode starts without its warning", place: "every chat of team", where: "~/.claude/settings.json", account: ["team"],
           shared: false, added: false, change: "sets skipDangerousModePermissionPrompt to false in ~/.claude/settings.json" }] },
     ],
   };

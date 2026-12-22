@@ -1,9 +1,11 @@
 // The Recap tab's words and numbers (webview/components/WeekView.tsx), from
 // the recap of the widget's week.py; here, so the tests can read them.
 
-import { canEndChat, chatRefOf, clockText, dayLabel, goOnAt, hostLabel, keptChat, plural, recentRef } from "./model";
+import { isAcp } from "../agents";
+import { agentIdOf, filterOn, type ChatFilter, type Choice } from "./machine";
+import { agentTag, canEndChat, chatRefOf, clockText, dayLabel, goOnAt, hostLabel, keptChat, plural, recentRef } from "./model";
 import type {
-  ChatRef, HostState, LimitAccount, LimitEra, LimitEvent, LimitHistory, LimitPeriod, LimitShare, LimitTokens, LimitWeek, RecentChat, Session, Status, WeekDay, WeekGrant,
+  ChatRef, Group, HostState, LimitAccount, LimitEra, LimitEvent, LimitHistory, LimitPeriod, LimitShare, LimitTokens, LimitWeek, RecentChat, Session, Status, WeekDay, WeekGrant,
   WeekLane, WeekMix, WeekModel, WeekNumbers, WeekPlanUse, WeekPlanWindow, WeekRecap, WeekRule, WeekShare, WeekSpan, WeekSum, WeekTip, WeekTipChat,
 } from "./types";
 
@@ -751,8 +753,12 @@ export const GRANTED_FEW = 8;
 
 // A permission's kind, as an icon (icons.mjs meanings, as Plasma's PermsView
 // grantIcon): a trusted folder, an MCP server, a loosened check, a folder to
-// read, a mode, the web, a command
-export function grantMeaning(g: { kind: string; value: string }): "trusted" | "mcp" | "warning" | "folder" | "edit" | "webAccess" | "terminal" | "allowed" {
+// read, a mode, the web, a command; another agent's by what it allows, your yes to start one as a start
+export function grantMeaning(g: { kind: string; value: string }): "trusted" | "mcp" | "warning" | "folder" | "edit" | "webAccess" | "terminal" | "memoryNote" | "startNow" | "allowed" {
+  if (g.kind === "commands") return "terminal";
+  if (g.kind === "write") return "edit";
+  if (g.kind === "memory") return "memoryNote";
+  if (g.kind === "start") return "startNow";
   if (g.kind === "trust") return "trusted";
   if (g.kind === "mcp") return "mcp";
   if (g.kind === "flag") return "warning";
@@ -768,8 +774,19 @@ export function ruleMeaning(r: { kind: string; value: string }): "folder" | "edi
   return r.kind === "dir" ? "folder" : r.kind === "edits" ? "edit" : r.value.startsWith("WebFetch") ? "webAccess" : "terminal";
 }
 
-export function grantedIntro(granted: WeekGrant[], host = ""): string {
+// many: there's more than one agent, so what's Claude's is said to be
+export function grantedIntro(granted: WeekGrant[], host = "", many = false): string {
   const name = host ? hostLabel(host) : "";
+  if (many) {
+    const on = name || "this computer";
+    const from = [
+      ...(granted.some((g) => !g.agent) ? ["Claude's settings and the folders you trusted"] : []),
+      ...(granted.some((g) => g.agent && g.kind !== "start") ? ["GitHub Copilot's own list"] : []),
+      ...(granted.some((g) => g.kind === "start") ? ["your yeses in Talpy Den to start an agent"] : []),
+    ];
+    if (!from.length) return `Talpy Den knows of nothing that lets chats on ${on} go without asking you.`;
+    return `What lets chats on ${on} go without asking you: ${from.length > 1 ? `${from.slice(0, -1).join(", ")} and ${from[from.length - 1]}` : from[0]}. Revoke takes one back.`;
+  }
   if (!granted.length) return `Nothing lets chats on ${name || "this computer"} skip a permission prompt: they ask you each time.`;
   return host
     ? `What lets chats on ${name} go without asking you, as listed there: its settings, its trusted folders, and the .claude ` +
@@ -779,7 +796,56 @@ export function grantedIntro(granted: WeekGrant[], host = ""): string {
 }
 
 export function grantMeta(g: WeekGrant): string {
-  return `${g.place} · ${g.where}`;
+  return [g.place, g.where].filter(Boolean).join(" · ");
+}
+
+// Whose the tab's lines are: the agents and accounts there are (the filter's, from the groups shown), and those of the
+// lines themselves (an account whose chats are hidden with this computer, an agent you once said yes to). With more
+// than one, each line has its tag
+export function grantOwners(groups: readonly Group[], granted: readonly WeekGrant[]): Choice[] {
+  const accounts = [...new Set([...groups.filter((g) => !isAcp(g.agent)).map((g) => g.name), ...granted.flatMap((g) => g.account ?? [])])].map((name) => ({ name }));
+  const agents = new Map<string, string>();
+  for (const g of groups) if (isAcp(g.agent)) agents.set(agentIdOf(g), agentTag(g, groups));
+  for (const g of granted) if (g.agent && !agents.has(g.agent)) agents.set(g.agent, g.agentName ?? g.agent);
+  return [...accounts.map((a) => ({ id: agentIdOf(a), label: agentTag(a, accounts) })), ...[...agents].map(([id, label]) => ({ id, label }))];
+}
+
+// A line's tag ("" with only one agent or account in all): its agent's, or its Claude account's; one that every account
+// has (a folder's settings, the administrator's) is just Claude's
+export function grantTag(g: WeekGrant, owners: readonly Choice[]): string {
+  if (owners.length < 2) return "";
+  if (g.agent) return owners.find((o) => o.id === g.agent)?.label ?? "";
+  const [account, ...more] = g.account ?? [];
+  if (!account) return "Claude";
+  return more.length ? `Claude (${more.length + 1} accounts)` : owners.find((o) => o.id === agentIdOf({ name: account }))?.label ?? "Claude";
+}
+
+// Whether the filter's agents keep a line: one that every Claude account has with any of them
+export function grantShown(g: WeekGrant, f: ChatFilter): boolean {
+  if (!f.agents.length) return true;
+  if (g.agent) return f.agents.includes(g.agent);
+  return g.account?.length ? g.account.some((name) => f.agents.includes(agentIdOf({ name }))) : claudeShown(f);
+}
+
+// ...and Claude's prompts (counted for all its accounts together)
+export function claudeShown(f: ChatFilter): boolean {
+  return !f.agents.length || f.agents.some((id) => !isAcp(id as Group["agent"]));
+}
+
+// The other agents used on a machine whose own list Talpy Den doesn't read, by name (listed: the agents whose list it does)
+export function ownLists(groups: readonly Group[], f: ChatFilter): string[] {
+  return groups.filter((g) => isAcp(g.agent) && g.agent !== LISTED && (!f.agents.length || f.agents.includes(agentIdOf(g)))).map((g) => g.agentName ?? g.name);
+}
+const LISTED = "acp:github-copilot-cli"; // (its list's format is documented)
+
+// A rule that waits for Copilot's chats to be done (chats: how many still work; none: it's taken out now)
+export function waitText(chats: number): string {
+  return chats ? plural(chats, "Waits for %1 chat to finish", "Waits for %1 chats to finish") : "Revoking…";
+}
+
+export function promptsTitle(host: string, many: boolean): string {
+  const on = host ? ` on ${hostLabel(host)}` : "";
+  return `${many ? "Claude's permission prompts" : "Permission prompts"}${on}, last 7 days`;
 }
 
 // A revoke message from the page, as the extension takes it: an id of

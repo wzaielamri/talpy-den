@@ -3684,6 +3684,15 @@ body.vscode-high-contrast .top.scrolled {
   flex: none;
 }
 
+/* (whose it is, in the line's small text: as small as the tags beside a chat's name) */
+.week-rule-text .tag {
+  font-size: 0.95em;
+}
+
+.week-rule-wait {
+  color: var(--td-waiting-text);
+}
+
 /* Revoke? / Allow?: as every question (.confirm), the question in orange,
    its buttons beside it */
 .confirm.week-rule-ask {

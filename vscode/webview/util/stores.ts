@@ -39,6 +39,8 @@ export const limitsAsked = createStore("");
 export const weekRuleAnswer = createStore<Extract<HostMessage, { type: "weekRule" }> | null>(null);
 export const weekRevokeAnswer = createStore<Extract<HostMessage, { type: "weekRevoke" }> | null>(null);
 export const permsAnswer = createStore<Extract<HostMessage, { type: "perms" }> | null>(null);
+// (the rules that wait for GitHub Copilot's chats to be done, and how those that waited went)
+export const ruleWaits = createStore<Extract<HostMessage, { type: "ruleWaits" }> | null>(null);
 export const projectsAnswer = createStore<Extract<HostMessage, { type: "projects" }> | null>(null);
 
 // Bumped at the view's Refresh (its title bar's, an editor tab's header's):

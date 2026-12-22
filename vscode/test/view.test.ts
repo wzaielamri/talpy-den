@@ -63,6 +63,7 @@ test("the badge is on the hidden tree from startup, on the view once it's there,
 test("a closed editor tab is forgotten, and Open in Editor Tab opens a new one", () => {
   const dash = {
     onState: () => ({ dispose() {} }), onPetEvent: () => ({ dispose() {} }), onLive: () => ({ dispose() {} }), onUsageCameIn: () => ({ dispose() {} }),
+    onRuleWaits: () => ({ dispose() {} }),
     state: () => demoState(NOW), setVisible() {}, refreshAll() {}, fetchUsage: async () => undefined,
   };
   const host = new ViewHost(vscode.Uri.file("/ext") as never);

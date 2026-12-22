@@ -208,7 +208,7 @@ export class AgentRules {
         continue;
       }
       if (look.running !== false && !agreed.anyway) {
-        if (!ask) return { ok: false, message: `“${rule.title}” is still allowed: ${look.running ? `${NAME} also runs outside Talpy Den there` : CANT_TELL}. Revoke it again to choose` };
+        if (!ask) return { ok: false, message: `“${rule.title}” is still allowed: ${look.running ? `${NAME} also runs outside Talpy Den there` : CANT_TELL}. Revoke it again to choose.` };
         const pick = await this.p.ask(look.running ? `${NAME} also runs outside Talpy Den ${on}` : CANT_TELL, look.running ? OUTSIDE : MAY_RUN, CHECK_AGAIN, REVOKE_ANYWAY);
         if (pick === CHECK_AGAIN) look = await this.look(machine);
         else if (pick === REVOKE_ANYWAY) agreed.anyway = true;
@@ -260,7 +260,7 @@ export class AgentRules {
     setTimeout(() => {
       void this.look(machine).then((look) => {
         if (look.rules.some((r) => r.id === id))
-          this.waits.note({ id, host: machine, ok: false, message: `“${title}” came back: a ${NAME} that runs there wrote its list again. End it there, then revoke the rule again` });
+          this.waits.note({ id, host: machine, ok: false, message: `“${title}” came back: a ${NAME} that runs there wrote its list again. End it there, then revoke the rule again.` });
       }, () => undefined);
     }, this.p.backMs ?? BACK_MS).unref();
   }
@@ -275,7 +275,7 @@ function listOf(copilot: unknown): { granted: WeekGrant[]; notes: string[] } {
   if (!copilot || typeof copilot !== "object") return { granted: [], notes: [] };
   const { rules, problem, more, where } = copilot as Record<string, unknown>;
   return {
-    granted: (Array.isArray(rules) ? (rules as WeekGrant[]) : []).map((r) => ({ ...r, shared: false, added: false, agent: COPILOT })),
+    granted: (Array.isArray(rules) ? (rules as WeekGrant[]) : []).map((r) => ({ ...r, shared: false, added: false, agent: COPILOT, agentName: NAME })),
     notes: [
       ...(typeof problem === "string" && problem ? [`${NAME}'s own rules aren't listed: ${problem}.`] : []),
       ...(more === true ? [`${where} also has ${NAME}'s approvals for more than one repository. Talpy Den doesn't list them.`] : []),
@@ -306,6 +306,6 @@ function yesLine(y: ListedYes): WeekGrant {
     : y.kind === "npx" || y.kind === "uvx" ? `Run ${name} with ${y.kind}${env ? `, with ${env}` : ""}` : `Start ${name} with ${env}`;
   return {
     id: y.id, kind: "start", value: y.path ?? y.kind, title, place: `Talpy Den, on every machine${y.version && !y.path ? ` (version ${y.version})` : ""}`,
-    where: "", shared: false, added: false, change: `makes Talpy Den ask you again before it starts ${name} that way`, agent,
+    where: "", shared: false, added: false, change: `makes Talpy Den ask you again before it starts ${name} that way`, agent, agentName: name,
   };
 }

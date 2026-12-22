@@ -277,7 +277,7 @@ test("the tab's data: Copilot's rules among each machine's, and what isn't liste
     ok: true, generatedAt: 1, from: "", to: "", prompts: null, granted: [], copilot: { where: WHERE, problem: "", more: true, rules: [rule] },
     hosts: [{ host: "lab", ok: true, error: "", granted: [], copilot: { where: WHERE, problem: "x couldn't be read", more: false, rules: [] } }, { host: "web", ok: false, error: "no" }],
   } as unknown as Parameters<AgentRules["merged"]>[0]);
-  assert.deepEqual(data.granted, [{ ...rule, added: false, agent: COPILOT }]);
+  assert.deepEqual(data.granted, [{ ...rule, added: false, agent: COPILOT, agentName: "GitHub Copilot" }]);
   assert.match(data.agentNotes![0], /more than one repository/);
   assert.deepEqual(data.hosts![0].agentNotes, ["GitHub Copilot's own rules aren't listed: x couldn't be read."]);
   assert.equal("copilot" in data || "yeses" in data || "copilot" in data.hosts![0], false);
