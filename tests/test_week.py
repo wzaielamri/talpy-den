@@ -2426,7 +2426,9 @@ class HostTests(FakeSSH):
         t0 = now - 3600_000
         (self.fake_home / "srv/api").mkdir(parents=True)
         tr = Transcript(str(self.fake_home / "srv/api")).prompt(t0).reply(t0 + 1000, "r").duration(t0 + 60_000, 60_000)
-        (self.fake_home / ".claude/projects/-p/chat-r.jsonl").write_text(tr.text())
+        file = self.fake_home / ".claude/projects/-p/chat-r.jsonl"
+        file.write_text(tr.text())
+        os.utime(file, (t0 / 1000 + 60, t0 / 1000 + 60))
         source = week.host_projects("lab")
         self.assertTrue(source["ok"], source)
         (row,) = source["projects"]
@@ -2570,6 +2572,31 @@ class OutputTests(Home):
         # (a hidden project's folder is said, so its open chats show in no other project)
         self.assertEqual((result["projects"], result["hidden"], result["hiddenPaths"]), ([], 1, [hid]))
 
+    def test_a_shared_chat_is_under_the_account_its_on_now(self):
+        # on both accounts (one file): under the one it was used on last, or the one it was moved to since, in the
+        # Projects tab and the Recap, as in the recent chats
+        path = self.write(Transcript().prompt(self.t0).reply(self.t0 + 1000, "a").duration(self.t0 + 2000, 2000), profile="personal")
+        os.link(path, self.home / ".claude-work/projects/-w/chat-a.jsonl")
+        os.utime(path, (self.now / 1000 - 60, self.now / 1000 - 60))
+        first = lambda: next(iter(week.current_first(self.chats(), self.profiles(), self.home, self.cache_root).values()))["profiles"][0]
+        used = lambda who, at: (self.home / (".claude-" + who) / "history.jsonl").write_text(
+            json.dumps({"display": "go on", "timestamp": at, "project": "/w", "sessionId": "chat-a"}) + "\n")
+        used("personal", self.t0)
+        self.assertEqual(first(), ".claude-personal")
+        used("work", self.t0 + 5000)
+        self.assertEqual(first(), ".claude-work")
+        saved = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
+        os.environ["XDG_STATE_HOME"] = str(self.home / "state")
+        td.note_moved_account(self.cache_root, "chat-a", ".claude-personal", self.t0 + 9000)
+        self.assertEqual(first(), ".claude-personal")
+        used("work", self.t0 + 9000 + 3600_000)   # (used on the other again since)
+        self.assertEqual(first(), ".claude-work")
+        # an account you hid never, though its key comes first
+        shown = [p for p in self.profiles() if p.key == ".claude-personal"]
+        chats = week.current_first({"chat-a": {"profiles": [".claude-work", ".claude-personal"]}}, shown, self.home, self.cache_root)
+        self.assertEqual(chats["chat-a"]["profiles"][0], ".claude-personal")
+
     def test_the_projects_tab_reads_each_ssh_host_on_its_own(self):
         import io
         from contextlib import redirect_stdout
@@ -2680,13 +2707,16 @@ class ProjectTests(unittest.TestCase):
                      {"key": "m2", "name": "gone", "folder": str(home / "r/gone"), "profileDir": ".claude-work",
                       "updatedAt": now - 40 * 86400_000}]
         accounts = {".claude-work": "work", ".claude-personal": "personal"}
-        there = {"a" * 8, "b" * 8, "c" * 8, "d" * 8, "e" * 8}
-        rows = week.projects(chats, now, home, plans, memories, accounts, starred={"b" * 8}, there=there)
+        # (each chat's time is its transcript's, as its recent chat's line has it; none said: its last turn's)
+        used = {"a" * 8: now - 86400_000, "b" * 8: 0, "c" * 8: now - 60_000, "d" * 8: now, "e" * 8: now}
+        rows = week.projects(chats, now, home, plans, memories, accounts, starred={"b" * 8}, used=used)
         self.assertEqual([p["name"] for p in rows], ["web", "app", "gone", ""])   # (a plan whose chat is gone: last)
         web_row, app_row, gone, nowhere = rows
         self.assertEqual(([c["name"] for c in web_row["chats"]], web_row["chatCount"]), (["today"], 1))  # (not the deleted one)
         self.assertEqual(([c["name"] for c in app_row["chats"]], app_row["chatCount"]), (["fix it", "old one"], 2))
         first, second = app_row["chats"]
+        self.assertEqual((first["lastActive"], app_row["lastAt"], second["lastActive"]),
+                         (now - 86400_000, now - 86400_000, now - 30 * 86400_000 + 600_000))
         self.assertEqual({k: first[k] for k in ("sessionId", "cwd", "cwdShort", "profileDir", "account", "starred")},
                          {"sessionId": "a" * 8, "cwd": str(app / "sub"), "cwdShort": "~/r/app/sub",
                           "profileDir": ".claude-work", "account": "work", "starred": False})
@@ -2700,7 +2730,7 @@ class ProjectTests(unittest.TestCase):
         # a chat Claude moved to the background under a new id is that one now: its old id
         # isn't listed apart once the new one is (talpy_den.chat_moves)
         moved = chats + [chat("f" * 8, str(app), "fix it", [[now - 60_000, now, 60_000, [], {}]])]
-        rows = week.projects(moved, now, home, accounts=accounts, there=there | {"f" * 8},
+        rows = week.projects(moved, now, home, accounts=accounts, used=dict(used, **{"f" * 8: now}),
                              moves={"a" * 8: "f" * 8, "b" * 8: "9" * 8})
         app_row = next(p for p in rows if p["name"] == "app")
         self.assertEqual([c["sessionId"] for c in app_row["chats"]], ["f" * 8, "b" * 8])  # (b's new one isn't there)

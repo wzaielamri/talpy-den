@@ -1261,6 +1261,27 @@ def shown_profiles(home, config_dirs, cache_root):
     return profiles, frozenset(p.key for p in every if p not in profiles)
 
 
+def current_first(chats, profiles, home, cache_root):
+    """chats (chats_between's), the account each shared one is on now first
+    of its "profiles": the one you moved it to, else the one it was used on
+    last, as the status lists it (talpy_den.py moved_account, chat_activity);
+    an account you hid never. Reads nothing while no chat is shared."""
+    shared = {i: c for i, c in chats.items() if len(c["profiles"]) > 1}
+    if not shared:
+        return chats
+    ctx = td.Context(home=home, profiles=profiles, snapshot_root=cache_root / "statusline",
+                     moved_accounts=td.load_moved_accounts(cache_root),
+                     prompts={p.real: td.last_prompts(td.history_tail(p)) for p in profiles})
+    here = {p.key for p in profiles}
+    for chat_id, c in shared.items():
+        seen = td.chat_activity(chat_id, [], ctx)
+        moved = td.moved_account(chat_id, seen, ctx)
+        on = {p.key: at for p, at in seen.items()}
+        now = moved[0].key if moved else max((k for k in c["profiles"] if k in on), key=lambda k: on[k], default=None)
+        c["profiles"].sort(key=lambda k: (k != now, k not in here))
+    return chats
+
+
 def updated_cache(cache_root, profiles, now_ms):
     """The cache with what the transcripts added since; while another run is
     reading them, the cache it writes."""
@@ -4232,7 +4253,7 @@ def host_chats(host, back, span="week", since=None, until=None):
 PROJECT_RECAP_CHATS = 3  # how many of a project's newest chats are read for Claude's last recap of it
 
 
-def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=frozenset(), there=None, moves=None):
+def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=frozenset(), used=None, moves=None):
     """The Projects tab's rows, the newest first: [{"name", "path", "short",
     "gone" (its folder isn't there any more), "lastAt", "accounts" (the names
     of the accounts it has something on), "chatCount", "chats", "plans",
@@ -4242,8 +4263,9 @@ def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=
     "account"; a plan by the folder of the chat that made it, a memory by its
     folder, both by that folder's git repository as a chat. A plan whose chat
     is gone is in the row of path "" (last). accounts: {profile key: account
-    name}; there: the ids of the chats whose transcript is still here (a
-    deleted one's numbers stay in the Recap's history: not listed); moves:
+    name}; used: {chat id: when its transcript last changed (ms), the time
+    its recent chat's line shows} of the chats whose transcript is still here
+    (a deleted one's numbers stay in the Recap's history: not listed); moves:
     {chat id: the id it moved to} (talpy_den.py chat_moves: a chat Claude
     moved to the background under a new id is that one now, so its old id
     isn't listed apart once the new one is)."""
@@ -4267,13 +4289,14 @@ def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=
 
     for c in chats:
         folder = c.get("project") or c.get("folder") or ""
-        if not folder or (there is not None and c["id"] not in there):
+        if not folder or (used is not None and c["id"] not in used):
             continue
         if c["id"] in moves and td.moved_chat(c["id"], moves) in listed:
             continue
         last = max([t[1] for t in c["turns"]] + c["prompts"] + [0])
         if not last:
             continue
+        last = (used or {}).get(c["id"]) or last
         p = row(folder)
         p["lastAt"] = max(p["lastAt"], last)
         profile = c["profiles"][0] if c["profiles"] else ""
@@ -4305,9 +4328,10 @@ def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=
 def project_items(home, cache_root, profiles, now_ms):
     """What the Projects tab lists besides the chats: {"accounts": {profile
     key: account name}, "plans", "memories" (every one but the ones you hid
-    and the accounts' CLAUDE.md), "starred": the starred chat ids, "there":
-    the ids of the chats whose transcript is here, "paths": {chat id: its
-    transcript}}, with the context read (its caches: save them)."""
+    and the accounts' CLAUDE.md), "starred": the starred chat ids, "used":
+    {chat id: when its transcript last changed (ms)} of the chats whose
+    transcript is here, "paths": {chat id: its transcript}}, with the context
+    read (its caches: save them)."""
     ctx = td.Context(home=home, profiles=profiles, now_ms=now_ms, links=td.LinkCache(cache_root / "links.json"),
                      slugs=td.SlugCache(cache_root / "plans.json"), chats=td.ChatCache(cache_root / "chats.json"),
                      plan_dirs=td.PlanDirs(cache_root / "plan-dirs.json"), plan_projects=td.PlanProjects(cache_root),
@@ -4327,11 +4351,12 @@ def project_items(home, cache_root, profiles, now_ms):
             if real not in seen:
                 seen.add(real)
                 (plans if "slug" in item else memories).append(item)
-    paths = {}
-    for _t, _p, f, _st in td.all_transcripts(ctx):
+    paths, used = {}, {}
+    for t, _p, f, _st in td.all_transcripts(ctx):   # (the newest first)
         paths.setdefault(f.stem, f)
+        used.setdefault(f.stem, int(t * 1000))
     return ctx, {"accounts": names, "plans": plans, "memories": memories, "starred": starred["chats"],
-                 "there": set(paths), "paths": paths}
+                 "used": used, "paths": paths}
 
 
 def project_recaps(rows, ctx, paths):
@@ -4559,12 +4584,12 @@ def main(argv=None):
         try:
             profiles, skip = shown_profiles(home, config_dirs, cache_root)
             cache = updated_cache(cache_root, profiles, now_ms)
-            chats = chats_between(cache, profiles, 0, now_ms + 1, home, skip)
+            chats = current_first(chats_between(cache, profiles, 0, now_ms + 1, home, skip), profiles, home, cache_root)
             for cid, c in chats.items():
                 c["id"] = cid
             ctx, items = project_items(home, cache_root, profiles, now_ms)
             rows = projects(list(chats.values()), now_ms, home, items["plans"], items["memories"], items["accounts"],
-                            items["starred"], items["there"], td.chat_moves(ctx))
+                            items["starred"], items["used"], td.chat_moves(ctx))
             hidden = td.load_hidden(cache_root)["projects"]  # (the ones you hid: jump.py --hide projects FOLDER)
             hidden_paths = [p["path"] for p in rows if p["path"] in hidden]   # (an open chat there is theirs, not shown elsewhere)
             rows = [p for p in rows if p["path"] not in hidden]
@@ -4589,7 +4614,7 @@ def main(argv=None):
             first_ms = first_activity(cache)
             days = span_days("week", 0, now_ms, first_ms)
             since, until = span_since("week", 0, now_ms, first_ms), days[-1][2]
-            chats = chats_between(cache, profiles, since, until, home, skip)
+            chats = current_first(chats_between(cache, profiles, since, until, home, skip), profiles, home, cache_root)
             _, accounts = account_ids(profiles)
             sources = [{"host": "", "chats": chats, "accounts": accounts}]
             if hosts:  # (the SSH hosts shown: as the Recap it opens counts them)
@@ -4622,7 +4647,7 @@ def main(argv=None):
             moved = now_ms - asked.get("--now", now_ms)
             moved = moved if abs(moved) > 5000 else 0
             since, until = asked["--since"] + moved, asked["--until"] + moved
-        chats = chats_between(cache, profiles, since, until, home, skip)
+        chats = current_first(chats_between(cache, profiles, since, until, home, skip), profiles, home, cache_root)
         _, accounts = account_ids(profiles)
         if data:  # ("now" as it answers: the computer asking sets this one's clock against its own)
             result = {"ok": True, "now": int(time.time() * 1000), "chats": chats, "accounts": accounts,
