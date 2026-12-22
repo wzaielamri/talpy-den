@@ -1,0 +1,63 @@
+// Continue with…'s summary (shared/continueWith.ts), put together from a chat's own messages: what was asked, its task
+// list, the files it changed, its last reply and how its last turn ended; long ones cut, a chat with nothing said in it
+// has none.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { continueBrief, editedFiles, type ContinuedChat } from "../src/shared/continueWith";
+import type { PaneItem } from "../src/shared/pane";
+
+let n = 0;
+const it = (kind: PaneItem["kind"], text: string, more: Partial<PaneItem> = {}): PaneItem => ({ kind, key: `k${n++}`, text, at: null, ...more });
+const chat = (p: Partial<ContinuedChat> = {}): ContinuedChat => ({ name: "Fix the parser", who: "Claude (work)", items: [], more: false, tasks: [], files: [], state: "", ...p });
+
+test("what was asked, its tasks, its files, its last reply and how it ended", () => {
+  const items = [
+    it("you", "Fix the parser.\n\nIt drops the last line."), it("claude", "Reading it."), it("tool", "", { name: "Read" }),
+    it("you", "/compact", { command: {} }), it("you", "Yes, both", { answered: "question" }), it("you", "Add a\ntest too"),
+    it("claude", "Thinking about it", { thinking: true }), it("claude", "The parser keeps the last line now. The test is next."),
+    it("you", "And the docs", { queued: true }), it("note", "You've hit your session limit", { error: true }),
+  ];
+  assert.equal(continueBrief(chat({ items, state: "stopped", files: ["src/parse.ts", "README.md"],
+    tasks: [{ subject: "Fix it", status: "completed" }, { subject: "Test it", status: "in_progress" }, { subject: "Ship it", status: "pending" }] })), `\
+Continue the work of another chat, “Fix the parser” (Claude (work)), in this folder. A summary of that chat:
+
+What was asked:
+- Fix the parser.
+
+It drops the last line.
+- Add a test too
+
+Its task list:
+- [x] Fix it
+- [ ] Test it (begun)
+- [ ] Ship it
+
+Files it changed: src/parse.ts, README.md
+
+Its last reply:
+The parser keeps the last line now. The test is next.
+
+Its last turn was broken off. First look at the files as they are now and at the changes that aren't committed, then go on with what's left.`);
+});
+
+test("a long chat: its first message, its last ones, the reply cut; still at work, and one with earlier messages, said", () => {
+  const asks = Array.from({ length: 20 }, (_, i) => it("you", `Step ${i + 1} ${"word ".repeat(400)}`));
+  const text = continueBrief(chat({ items: [...asks, it("claude", "done ".repeat(5000))], more: true, state: "working", files: Array.from({ length: 40 }, (_, i) => `f${i}.ts`) }));
+  assert.ok(text.length < 8000, `${text.length} characters`);
+  assert.deepEqual([...text.matchAll(/^- Step (\d+)/gm)].map((m) => Number(m[1])), [1, 15, 16, 17, 18, 19, 20]);
+  for (const said of ["(its earlier messages aren't in this summary)", "(13 more messages)", "f29.ts and 10 more\n", "word …", "done …", "That chat was still at work then."])
+    assert.ok(text.includes(said), said);
+});
+
+test("nothing said in it yet: no summary", () => {
+  assert.equal(continueBrief(chat({ items: [it("note", "Started"), it("you", "/model", { command: {} }), it("you", "  ")] })), "");
+});
+
+test("the files a Claude chat changed: each once, from its folder on; not one it only read, or whose edit failed", () => {
+  const step = (name: string, input: string, status: PaneItem["status"] = "ok") => it("tool", "", { name, input, status });
+  assert.deepEqual(editedFiles([
+    step("Read", "/w/app/a.ts"), step("Edit", "/w/app/b.ts\n- old\n+ new"), step("Write", "/w/app/b.ts\nall"), step("Edit", "/w/app/c.ts\nx", "error"),
+    step("MultiEdit", "/etc/hosts\nx"), step("Bash", "rm d.ts"), step("Write", "/w/application/e.ts\nx"), step("NotebookEdit", ""),
+  ], "/w/app"), ["b.ts", "/etc/hosts", "/w/application/e.ts"]);
+});

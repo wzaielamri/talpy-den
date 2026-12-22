@@ -1,5 +1,5 @@
 // The .vsix's bundles, each within its budget: its size as esbuild.mjs --production --sizes says it (the files it would
-// write, nothing written), measured when the other coding agents came, plus 10 %; dist/extension.js, which every window
+// write, nothing written), measured with every agent one way in all of it, plus 10 %; dist/extension.js, which every window
 // loads with Claude Code alone, plus 3 %. The agents' code is a file of its own (dist/extension-agents.js, loaded when
 // a window first uses an agent: core/build/agentsSplit.mjs, whose build stops at any of it in dist/extension.js). For
 // comparison, 1.32.0's .vsix was 1,241,089 bytes, its dist/extension.js 483,340 and its pages' dist/webview.js 793,213
@@ -14,12 +14,12 @@ import { test } from "node:test";
 
 const VSCODE = path.resolve(__dirname, "..", "..");
 const BUDGETS: Record<string, number> = {
-  "dist/extension.js": 557_500, // (540,975: with the agents one way in New chat, their page and their menus)
-  "dist/extension-agents.js": 471_500, // (428,630: with Add Agent… and what each agent starts with)
-  "dist/webview.js": 926_000, // (842,248)
-  "dist/chat.js": 402_500, // (366,274)
+  "dist/extension.js": 577_500, // (560,686)
+  "dist/extension-agents.js": 494_000, // (449,123)
+  "dist/webview.js": 972_500, // (884,047)
+  "dist/chat.js": 413_700, // (376,097)
   "dist/doc.js": 32_500, // (29,576)
-  "dist/webview-style.css": 172_500, // (157,084)
+  "dist/webview-style.css": 183_700, // (167,025)
 };
 
 test("each of the .vsix's bundles stays within its budget", { timeout: 120000 }, (t) => {
@@ -37,9 +37,9 @@ test("each of the .vsix's bundles stays within its budget", { timeout: 120000 },
 });
 
 // The .vsix as a whole, as `npm run package` packs it (esbuild.mjs --production --stage lays its files out in a folder
-// of the test's own, vsce packs them there with the script's own options), within its budget: its size measured when
-// the other coding agents came, plus 10 %. For comparison, 1.32.0's was 1,241,089 bytes
-const VSIX_BUDGET = 1_567_000; // (1,424,882)
+// of the test's own, vsce packs them there with the script's own options), within its budget: its size measured
+// then, plus 10 %. For comparison, 1.32.0's was 1,241,089 bytes
+const VSIX_BUDGET = 1_683_000; // (1,529,861)
 
 test("the .vsix stays within its budget", { timeout: 180000 }, (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-vsix-"));

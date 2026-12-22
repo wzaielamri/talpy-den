@@ -19,7 +19,8 @@ export interface OtherAgents {
 
 // What it opens on: an entry (by its id: a function's, while it isn't known yet, ""), a machine, or (neither) the
 // default. One asked for that isn't listed yet: none, on its machine, till it is (never another in its place)
-export interface OpensOn { entry?: string | (() => string); machine?: string }
+// not: the entry it doesn't open on while another is ready there (the chat's own, for Continue with…)
+export interface OpensOn { entry?: string | (() => string); machine?: string; not?: string }
 
 export class NewChatDialogForms implements NewChatForms {
   last: NewChatForm;
@@ -80,7 +81,9 @@ export class NewChatDialogForms implements NewChatForms {
   // machine asked for, the default on another, or the first
   private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
     const ready = entries.filter((e) => !e.problem);
-    const there = ready.filter((e) => e.machine === (this.opensOn.machine ?? ""));
+    const all = ready.filter((e) => e.machine === (this.opensOn.machine ?? ""));
+    const others = all.filter((e) => e.id !== this.opensOn.not);
+    const there = others.length ? others : all;
     return there.find((e) => e.isDefault) ?? entries.find((e) => e.id === was) ?? there[0]
       ?? (this.opensOn.machine === undefined ? ready.find((e) => e.isDefault) ?? ready[0] : undefined);
   }

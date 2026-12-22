@@ -284,6 +284,18 @@ test("a newer form: what's typed and picked stays; with nothing ready before, th
   assert.deepEqual([await page.locator(".nc-task").inputValue(), await page.locator(".nc-start").isDisabled()], ["Fix the flaky test", false]);
 });
 
+// Continue with…'s: a long title and a long task: the agent's and the machine's names whole, under the title, and the task
+// from its first line, the caret at its end
+test("a chat's summary as the task: read from its first line; a long title cuts neither the agent's name nor the machine's", skip, async () => {
+  await load(new URLSearchParams({ title: "Continue “Keep the parser's last line” with…", task: Array.from({ length: 60 }, (_, i) => `Line ${i + 1}`).join("\n") }).toString(), 440);
+  assert.deepEqual(await page.evaluate(() => {
+    const t = document.querySelector<HTMLTextAreaElement>(".nc-task")!;
+    return { top: t.scrollTop, end: t.selectionStart === t.value.length, scrolls: t.scrollHeight > t.clientHeight,
+             cut: [...document.querySelectorAll<HTMLElement>(".nc-head .nc-text")].filter((x) => x.scrollWidth > x.clientWidth).map((x) => x.textContent),
+             start: document.querySelector(".nc-start")!.getBoundingClientRect().bottom < innerHeight };
+  }), { top: 0, end: true, scrolls: true, cut: [], start: true });
+});
+
 // Many models: the starred first, then all; its search box has the keyboard; Alt+S and a press on the star star one
 test("a long model list: starred first, searched, a model starred from its row", skip, async () => {
   await load("entry=3");

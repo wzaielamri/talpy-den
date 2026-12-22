@@ -35,19 +35,19 @@ const BOTH_SIZE = { width: 2440, height: 1000 }; // (beside the dashboard's 440)
 const CLK_TCK = Number(spawnSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).stdout.trim()) || 100;
 
 // The bundles the app's build writes (npm test's: its own not minified; the rpm's and the deb's are), each
-// within its budget: its size measured when the other coding agents came, plus 10 %; main.js and the core's
+// within its budget: its size measured with every agent one way in all of it, plus 10 %; main.js and the core's
 // talpy-den-core.js, which a start with Claude Code alone loads, plus 3 %. The agents' code is a file of its
 // own beside main.js and beside the core (each loaded when an agent is first used: core/build/agentsSplit.mjs, whose
 // build stops at any of it in the first). For comparison, 1.32.0's build wrote dist/main.js at 1,132,917 bytes and
 // dist/core/talpy-den-core.js at 793,200. A file with no budget here fails too: give it one
 const SIZES: Record<string, number> = {
-  "main.js": 1_283_000, // (1,245,622: with the fixes to sharing and to other agents' chats, as the core's)
-  "main-agents.js": 881_500, // (801,059, with the agents' host the app's own core runs with its core service off, as a VS Code window's own does; 403,174 minified)
+  "main.js": 1_326_000, // (1,287,600)
+  "main-agents.js": 972_500, // (883,873, with the agents' host the app's own core runs with its core service off, as a VS Code window's own does; 403,174 minified)
   "preload.js": 3_300, // (3,070)
-  "core/talpy-den-core.js": 937_500, // (910,133)
-  "core/talpy-den-core-agents.js": 907_000, // (824,597)
-  "ui/webview.js": 926_000, // (842,248)
-  "ui/chat.js": 402_500, // (366,274)
+  "core/talpy-den-core.js": 979_000, // (950,638)
+  "core/talpy-den-core-agents.js": 1_037_000, // (942,850)
+  "ui/webview.js": 972_500, // (884,047)
+  "ui/chat.js": 413_700, // (376,097)
 };
 test("the app's bundles stay within their sizes", (t) => {
   const dist = path.resolve(__dirname, "..", "..", "dist");

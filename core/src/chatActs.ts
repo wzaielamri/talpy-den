@@ -146,6 +146,9 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
     case "keepOnly":
       await o.actions.keepOnly(chat);
       break;
+    case "continueWith":
+      await o.actions.continueWith(chat);
+      break;
     case "moveToClaudeCode":
       await o.actions.moveToClaudeCode(chat);
       break;

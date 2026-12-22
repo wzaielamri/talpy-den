@@ -21,6 +21,7 @@ import {
   AGENTS_GONE, commandQuestion, entryId, folderPath, runNote, TALPY_CHAT_ONLY, taskWho, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
   type NewChatSetup, type NewChatSetupAct,
 } from "../shared/newChat";
+import type { ContinuedChat } from "../shared/continueWith";
 import type { ChatRef, Group, Project } from "../shared/types";
 import type { AuthAction } from "./acp/auth";
 import type { AcpHost } from "./acp/host";
@@ -163,8 +164,9 @@ export class AgentChats {
   // as the machines answer, the cursor on the default one. One Claude account, nothing else ready and nothing still
   // looked for: that account at once (alone: its own list then ends with Add Agent…). Nothing to pick at all: Add
   // Agent… at once. null: done (another agent's chat, or cancelled). here: a project's folder on its machine: that
-  // machine's alone, the default one first; another agent's chat then starts in it, nothing more asked
-  async who(claude: readonly ClaudeRow[], here?: { machine: string; folder: Project }): Promise<{ claude: ClaudeRow; alone: boolean } | null> {
+  // machine's alone, the default one first; another agent's chat then starts in it, nothing more asked; draft: a text for
+  // the new chat's reply box, unsent (title: the list's, then)
+  async who(claude: readonly ClaudeRow[], here?: { machine: string; folder: Project; draft?: string; title?: string }): Promise<{ claude: ClaudeRow; alone: boolean } | null> {
     const search = this.search(undefined, here?.machine);
     try {
       await search.heard("", this.p.lookMs());
@@ -196,10 +198,10 @@ export class AgentChats {
         return [...list, { label: "", separator: true }, { label: `$(add) ${ADD_AGENT}`, add: true }];
       };
       const same = (a: Item, b: Item) => a.label === b.label && a.offer?.machine === b.offer?.machine && a.claude?.group === b.claude?.group;
-      const picked = await this.livePick(search, { placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add), { start: byDefault });
+      const picked = await this.livePick(search, { ...(here?.title ? { title: here.title } : {}), placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add), { start: byDefault });
       if (picked === "over" || !picked) return null;
       if (picked.claude) return { claude: picked.claude, alone: false };
-      if (picked.offer && here) await this.start(search, picked.offer, here.folder.path, "", settings.startsWith(agentKeyOf(picked.offer.agent)));
+      if (picked.offer && here) await this.start(search, picked.offer, here.folder.path, "", settings.startsWith(agentKeyOf(picked.offer.agent)), here.draft);
       else if (picked.offer) await this.onGroup(picked.offer.agent, picked.offer.machine);
       else await this.p.addAgent(here?.machine || undefined);
       return null;
@@ -559,6 +561,25 @@ export class AgentChats {
     return cwd ? this.start(search, o, cwd, text, answer) : this.p.fail("Choose the folder it starts in first.");
   }
 
+  // An agent's open chat as Continue with… sums it up (shared/continueWith.ts), from what its agent said here; null: it
+  // isn't open now
+  chatSoFar(chat: ChatRef): (Omit<ContinuedChat, "who"> & { cwd: string }) | null {
+    const id = chat.chatId || chat.sessionId;
+    const { machineKey } = require("./acp/machine") as typeof import("./acp/machine");
+    const c = this.p.agentsIfMade()?.chats().find((x) => x.agent === chat.profileDir && x.chatId === id && machineKey(x.machine) === (chat.host ?? "") && x.state.state !== "closed");
+    if (!c) return null;
+    const { changedFiles, toPaneItems } = require("./acp/items") as typeof import("./acp/items");
+    const { EARLIER } = require("./acp/chat") as typeof import("./acp/chat");
+    const { fileLabel } = require("./acp/status") as typeof import("./acp/status");
+    const s = c.state;
+    const items = toPaneItems(s, "");
+    return {
+      name: chat.name, items, more: items.some((it) => it.kind === "note" && it.text === EARLIER), cwd: s.cwd,
+      tasks: s.plan.map((p) => ({ subject: p.content, status: p.status })), files: [...changedFiles(s)].map((f) => fileLabel(f, s.cwd, null)),
+      state: s.state === "working" || s.state === "waiting" ? "working" : s.stoppedWhy || s.ended === "error" ? "stopped" : "",
+    };
+  }
+
   // ---------------------------------------------------------------- both
 
   // A machine's folders for another agent's new chat: those this window has open there, then Claude's recent ones
@@ -582,7 +603,8 @@ export class AgentChats {
   // (find.ts askFirst) is asked about first, once per path. A start the agent refuses for a sign-in offers its ways
   // (Sign In…); any other failure is said, never logged (it may hold the agent's words)
   // w: the model, effort and mode it starts with (goose's of a local Ollama: that model's own launch, or it doesn't start)
-  private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith): Promise<void> {
+  // draft: a text for its reply box, not sent
+  private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith, draft?: string): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
     const local = o.agent === "acp:goose" && w.model.startsWith(LOCAL.slice(1)) ? await search.ollamaOffer(o, w.model.slice(LOCAL.length - 1)) : undefined;
     if (typeof local === "string") return this.p.fail(`${o.name} wasn't started: ${local}`);
@@ -619,7 +641,7 @@ export class AgentChats {
     }
     if (!chat) return;
     const { sessionOf } = require("./acp/status") as typeof import("./acp/status");
-    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held ? task : undefined);
+    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held ? task : draft);
   }
 
   // Why a first message was held back: "has no plan mode here", "didn't take the flash model" (an effort it didn't start

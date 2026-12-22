@@ -24,7 +24,7 @@ export type ChatAct =
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel); older pages' (Open in ▸ has the two below)
   | { act: "terminal" }      // Open in ▸ Terminal: a running chat's terminal; one that isn't running reopens in one (claude --resume)
   | { act: "claudeCode" }    // Open in ▸ Claude Code Panel: a running chat's panel; one that isn't running reopens in one
-  | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "keepOnly" } | { act: "moveToClaudeCode" }
+  | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "keepOnly" } | { act: "moveToClaudeCode" } | { act: "continueWith" }
   | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" }
   | { act: "pickMode" }      // its mode tag's click (a background chat's: modeSwitch): which permission mode, then that
   | { act: "defaultSetting" } // Open in ▸ Change default…: Settings, at Open chats in (the app's) or Chat Place (VS Code's)
@@ -32,7 +32,7 @@ export type ChatAct =
   | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "tab", "sideBar", "tile", "full", "place", "terminal", "claudeCode", "goOn", "rename", "share", "moveAccount", "keepOnly", "moveToClaudeCode", "stop", "hide", "pickMode", "defaultSetting"];
+const PLAIN: readonly string[] = ["window", "tab", "sideBar", "tile", "full", "place", "terminal", "claudeCode", "goOn", "rename", "share", "moveAccount", "keepOnly", "continueWith", "moveToClaudeCode", "stop", "hide", "pickMode", "defaultSetting"];
 const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
@@ -73,6 +73,9 @@ export interface ChatMenuFacts {
   moveWhy?: string | null;
   // a shared chat, running or not: the account it's on, to keep it on alone (Keep only on …). Older facts leave it out
   keepOnly?: string | null;
+  // Continue with…: "" when it can, why not where it can't (an agent's chat that isn't open: only its agent has its
+  // messages). Older facts leave it out
+  continueWith?: string;
   // the app's: where a chat opens by default, a click on it among them (Open chats in: Open in ▸ marks it Default, and
   // has Change default…); null: a click opens the chat itself (Click opens pane off). Older facts, and VS Code's, leave it out
   opensIn?: ChatsOpenIn | null;
@@ -141,12 +144,13 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 // account, a Claude Code panel, Remote Control, a terminal or Claude Code to reopen in, Delete, on a row or a recent
 // chat's line: the agent keeps it in its own history); Stop while it works or waits for you (what it asks, which may have no No of
 // its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
+const CONTINUE_CLOSED = "Open the chat first: Talpy Den reads its messages from its agent.";
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
     ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false, moveAccount: false, moveWhy: null, keepOnly: null,
     moveToClaudeCode: false, remote: null, remoteCan: false, go: [], remove: false,
-    stop: turn ? "Interrupt this chat" : null,
+    stop: turn ? "Interrupt this chat" : null, continueWith: s ? "" : CONTINUE_CLOSED,
     ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
   };
 }
@@ -180,6 +184,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
       moveWhy: !!s.chatId && accounts.length >= 2 && !movable(s, accounts) && !canShare(s, status) && s.pid != null ? cantMoveWhy(s) : null,
       keepOnly: s.shared && !s.shared.forkOf && accounts.length >= 2 ? group.title : null,
       moveToClaudeCode: canMoveToClaudeCode(s, codeHere),
+      continueWith: "",
       remote: s.remoteSwitch && s.pid != null ? (s.remoteControl ? "on" : "off") : null,
       remoteCan: remoteSwitchCan(s),
       stop: canStop(s, host) ? stopLabel(s) : null,
@@ -214,6 +219,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
     moveAccount: accounts.length >= 2,
     keepOnly: c.shared && canShareRecent(status) ? group.title : null,
     moveToClaudeCode: false,
+    continueWith: "",
     remote: null, remoteCan: false,
     stop: null,
     working: false, hide: false, remove: true,
@@ -372,6 +378,8 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
       title: `Continue once when the limit resets\nAt ${startText(f.goOnAt, now)}, a minute after the reset, the chat continues in the background.${ending} Nothing happens if it continued before then. To continue after every limit, choose Keep going after limits.` }] : []),
     ...(f.rename ? [{ id: "rename" as const, label: "Rename…", act: { act: "rename" as const },
       title: "Rename…\nRenames the chat with /rename once its turn ends. Claude Code and every list use the new name." }] : []),
+    ...(f.continueWith !== undefined ? [{ id: "continueWith" as const, label: "Continue with…", act: { act: "continueWith" as const }, ...(f.continueWith ? { disabled: true } : {}),
+      title: `Continue with…\n${f.continueWith || "Starts a new chat in the same folder, with the agent you pick and a summary of this one, which you can read and change before it's sent. This chat stays as it is."}` }] : []),
     // (one item, one list: the accounts to move it to, then, for a chat no Claude has open, sharing it with all or
     // keeping it on one; Share… and Move to another account… were two items that both moved it)
     ...(f.moveAccount || f.share ? [{ id: "moveAccount" as const, label: moveLabel(f.share), act: { act: "moveAccount" as const },

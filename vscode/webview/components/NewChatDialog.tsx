@@ -25,7 +25,8 @@ import { ChoiceMenu, choiceRows, firstActive, keyAt, menuKey, rowAt, type MenuRo
 
 type MenuId = "agent" | "machine" | "folder" | OptionKind | "later";
 
-const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls)
+const LINES_MAX = 8; // (the task box grows to this many lines, then scrolls; in a taller window to two fifths of it, REST left for the other rows)
+const REST = 440;
 
 export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under: boolean }) {
   const form = n.d.form;
@@ -76,15 +77,20 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     t.setSelectionRange(t.value.length, t.value.length);
   }, [under]);
 
-  // The task box as tall as its text, up to LINES_MAX lines
+  // The task box as tall as its text, up to LINES_MAX lines, or more in a taller window
   useLayoutEffect(() => {
     const t = taskBox.current;
     if (!t) return;
     t.style.height = "";
     const line = parseFloat(getComputedStyle(t).lineHeight) || 18;
-    const room = line * LINES_MAX + (t.offsetHeight - t.clientHeight) + 8;
+    const room = Math.max(line * LINES_MAX + (t.offsetHeight - t.clientHeight) + 8, Math.min(window.innerHeight * 0.4, window.innerHeight - REST));
     if (t.scrollHeight > t.clientHeight) t.style.height = `${Math.min(t.scrollHeight + (t.offsetHeight - t.clientHeight), room)}px`;
   }, [st.task]);
+
+  // One it opens with (a chat's summary, Continue with…) shows from its first line: it's read before it's sent
+  useLayoutEffect(() => {
+    if (taskBox.current) taskBox.current.scrollTop = 0;
+  }, []);
 
   useLayoutEffect(() => {
     if (!focusTyped.current) return;
@@ -259,31 +265,33 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
     }}>
       <div class="new-chat" ref={box} role="dialog" aria-modal="true" aria-labelledby={id("title")}>
         <div class="nc-head">
-          <span class="nc-title" id={id("title")}>{form.title}</span>
-          {form.fixed ? (
-            <span class="nc-account nc-plain"><Icon name={AGENT_ICON} /><span class="nc-text">{agentName}</span></span>
-          ) : (
-            <span class="nc-wrap">
-              <button type="button" class="nc-account nc-ghost" title={entry?.command ? `${WORDS.agent}\n${entry.command}` : WORDS.agent} aria-label={`${WORDS.agent}: ${agentName}`} {...menuButton("agent")}>
-                <Icon name={AGENT_ICON} />
-                <span class="nc-text">{agentName}</span>
-                <Icon name={I.unfolded} class="turned nc-chevron" />
-              </button>
-              {menuFor("agent", WORDS.agent)}
-            </span>
-          )}
-          {form.machines.length > 1 && !form.fixed ? (
-            <span class="nc-wrap">
-              <button type="button" class="nc-account nc-ghost" title={WORDS.machine} aria-label={`${WORDS.machine}: ${machine}`} {...menuButton("machine")}>
-                <Icon name={st.machine ? I.host : I.computer} />
-                <span class="nc-text">{machine}</span>
-                <Icon name={I.unfolded} class="turned nc-chevron" />
-              </button>
-              {menuFor("machine", WORDS.machine)}
-            </span>
-          ) : (
-            <span class="nc-account nc-plain"><Icon name={st.machine ? I.host : I.computer} /><span class="nc-text">{machine}</span></span>
-          )}
+          <span class="nc-title" id={id("title")} title={form.title}>{form.title}</span>
+          <span class="nc-who">
+            {form.fixed ? (
+              <span class="nc-account nc-plain"><Icon name={AGENT_ICON} /><span class="nc-text">{agentName}</span></span>
+            ) : (
+              <span class="nc-wrap">
+                <button type="button" class="nc-account nc-ghost" title={entry?.command ? `${WORDS.agent}\n${entry.command}` : WORDS.agent} aria-label={`${WORDS.agent}: ${agentName}`} {...menuButton("agent")}>
+                  <Icon name={AGENT_ICON} />
+                  <span class="nc-text">{agentName}</span>
+                  <Icon name={I.unfolded} class="turned nc-chevron" />
+                </button>
+                {menuFor("agent", WORDS.agent)}
+              </span>
+            )}
+            {form.machines.length > 1 && !form.fixed ? (
+              <span class="nc-wrap">
+                <button type="button" class="nc-account nc-ghost" title={WORDS.machine} aria-label={`${WORDS.machine}: ${machine}`} {...menuButton("machine")}>
+                  <Icon name={st.machine ? I.host : I.computer} />
+                  <span class="nc-text">{machine}</span>
+                  <Icon name={I.unfolded} class="turned nc-chevron" />
+                </button>
+                {menuFor("machine", WORDS.machine)}
+              </span>
+            ) : (
+              <span class="nc-account nc-plain"><Icon name={st.machine ? I.host : I.computer} /><span class="nc-text">{machine}</span></span>
+            )}
+          </span>
           <button type="button" class="dialog-tool nc-close" title={WORDS.close} aria-label={WORDS.close} tabIndex={-1} onClick={cancel}>
             <Icon name={I.close} />
           </button>

@@ -126,6 +126,7 @@ test("each act runs its action once, with the chat's id and host", async () => {
     [{ act: "rename" }, "panes.rename", [chat]],
     [{ act: "share" }, "share", [chat]],
     [{ act: "moveAccount" }, "moveAccount", [chat]],
+    [{ act: "continueWith" }, "continueWith", [chat]],
     [{ act: "moveToClaudeCode" }, "moveToClaudeCode", [chat]],
     [{ act: "remoteControl", on: true }, "remoteControl", [chat, true]],
     [{ act: "pickMode" }, "pickMode", [chat]],

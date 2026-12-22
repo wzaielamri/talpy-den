@@ -118,6 +118,17 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 **The limits of a chat:** Talpy Chat keeps the newest 2,000 messages and steps of each chat, and cuts any one text at 64 KB (*… (cut)*).
 
+### Continue with another agent
+
+**Continue with…** in a chat's ⋯ menu starts a new chat in the same folder, on the same machine, with another agent or account, and tells it where this one got to. It's there for Claude's chats and for every other agent's, also after a usage limit stopped the chat: Talpy Den writes the summary itself, from the chat's own messages, and asks no agent for it.
+
+The summary has your first message and your last ones, the chat's task list, the files it changed, its last reply and whether its last turn was broken off. Long texts are cut. You read it before it's sent, and can change it:
+
+- **In the app,** New chat opens with the summary as its task, on another agent than the chat's own where one is ready. **Start** sends it.
+- **In VS Code,** you pick the agent, and the new chat opens with the summary in its reply box, for you to send.
+
+The new chat gets the summary, not the conversation, and looks at the files itself. The old chat stays as it is, and nothing links the two. While the old one still works, both change the same files: stop it first. Another agent's chat has to be open in Talpy Chat for this, since only its agent has its messages.
+
 ### An agent's instructions
 
 Under **Instructions**, each machine lists the file every new chat with an agent reads first, for the agents you use there: Claude's `CLAUDE.md` (one for each account), and those below. Click one to read it, or its pencil to change it. One that isn't there yet says *none yet*, with **Create…**: the app asks and makes an empty file, VS Code opens a new one that's there once you save it. One on an SSH host opens in the app, or in a VS Code window connected to that host.

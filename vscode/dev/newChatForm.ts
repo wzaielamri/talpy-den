@@ -5,7 +5,8 @@
 // models; folders=0: no folder known here yet; accounts=1: one Claude account here and nothing else; plan=1: a plan it
 // carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
 // (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more;
-// checking=1: that one is still looked for; none=1: nothing ready anywhere
+// checking=1: that one is still looked for; none=1: nothing ready anywhere; title=, task=: its title and its task (Continue
+// with…'s)
 
 import { CLAUDE_OPTIONS, NOTHING_SET, type AgentOptions, type Choice } from "../../core/src/shared/agentOptions";
 import { entryId, type NewChatAccount, type NewChatEntry, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
@@ -47,11 +48,12 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     efforts: list("low", "medium", "high"), modes: [{ value: "agent", label: "Agent" }, { value: "plan", label: "Plan" }],
   };
   const models = ["qwen3-coder", "gpt-oss-120b", "deepseek-v3.2", "gemma-4-27b", "llama-4-scout", ...Array.from({ length: 18 }, (_, i) => `model-${i + 6}`)];
-  const claude = (machine: string, name: string, account: NewChatAccount, isDefault = false): NewChatEntry =>
-    ({ id: entryId(machine, name), agent: "claude-code", name, machine, isDefault, account, options: CLAUDE_OPTIONS, starts, starred: [] });
+  // (id: the account's own, the same whatever it's called; one alone is just Claude)
+  const claude = (machine: string, id: string, account: NewChatAccount, isDefault = false, name = id): NewChatEntry =>
+    ({ id: entryId(machine, id), agent: "claude-code", name, machine, isDefault, account, options: CLAUDE_OPTIONS, starts, starred: [] });
   const one = params.get("accounts") === "1";
   const plan = params.get("plan") === "1";
-  const entries: NewChatEntry[] = params.get("none") === "1" ? [] : one ? [claude("", "Claude", here, true)] : [
+  const entries: NewChatEntry[] = params.get("none") === "1" ? [] : one ? [claude("", "Claude (work)", here, true, "Claude")] : [
     claude("", "Claude (work)", here, true), claude("", "Claude (personal)", { ...here, limit: "" }),
     { id: entryId("", "acp:github-copilot-cli"), agent: "acp:github-copilot-cli", name: "GitHub Copilot", machine: "", isDefault: false, command: "/usr/bin/copilot --acp", account: agentHere, options: copilot, starts: NOTHING_SET, starred: [] },
     { id: entryId("", "acp:server-0123456789abcdef"), agent: "acp:server-0123456789abcdef", name: "Work models (OpenCode)", machine: "", isDefault: false, account: agentHere,
@@ -64,7 +66,7 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   if (opens && params.get("checking") === "1") Object.assign(opens, { problem: `Checking ${opens.machine || "this computer"}…`, pending: true });
   if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} any more.`;
   return {
-    title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
+    title: params.get("title") ?? (plan ? "Carry out “Split the parser in two”" : "New chat"), plan, task: params.get("task") ?? "",
     machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "web", label: "web on gpu-lab", note: "" }])],
     entries: plan ? entries.slice(0, 1) : entries, entry: opens?.id ?? "", machine: opens?.machine ?? "", fixed: plan, place: "talpy",
   };

@@ -1947,6 +1947,78 @@ test("New chat here, on a project: the app's dialog on its machine and folder, t
   assert.deepEqual([alone.fake.recorded.picks.length, alone.fake.recorded.quickPicks.length, alone.opened.map((o) => o[1])], [0, 0, [{ path: "/w/pay", short: "~/pay" }]]);
 });
 
+// Continue with… on a chat: a new chat in its folder on its machine, with its summary to read first (what it says:
+// continueWith.test.ts). The conversation is read by pane.py; the chat itself is left as it is
+const parser = { key: ".claude-work/c1/live", sessionId: "c1", chatId: "c1", profileDir: ".claude-work", name: "Fix the parser", cwd: "/w/pay", cwdShort: "~/pay", profile: "work",
+                 kind: "chat", entrypoint: "cli", state: "done", pid: null, tasks: { items: [{ subject: "Test it", status: "pending" }] } };
+const said = { ok: true, more: false, items: [
+  { kind: "you", key: "a", text: "Fix the parser", at: 1 }, { kind: "tool", key: "b", name: "Edit", status: "ok", input: "/w/pay/parse.ts\n+ x", at: 2 },
+  { kind: "claude", key: "c", text: "It keeps the last line now.", at: 3 }] };
+const readBy = (actions: Actions, answer: object = said) => {
+  const reads: string[][] = [];
+  (actions as unknown as { backend: { pane: (args: string[]) => Promise<object> } }).backend.pane = async (args) => (reads.push(args.filter((a, i) => a !== "--config-dir" && args[i - 1] !== "--config-dir")), answer);
+  return reads;
+};
+const SUMMARY = /^Continue the work of another chat, “Fix the parser” \(Claude.*\), in this folder[^]*- Fix the parser[^]*- \[ \] Test it[^]*Files it changed: parse\.ts[^]*It keeps the last line now\./;
+
+test("Continue with… in the app: New chat on the chat's machine alone, its folder first, another agent than its own, the summary as its task", async () => {
+  const app = setup({ client: "app", groups: [withFolders()], hostGroups: [{ ...work("lab"), sessions: [parser] } as unknown as Group], answering: ["lab"], which: { lab: { gemini: "/home/me/.local/bin/gemini" } } });
+  app.fake.values.set("agents", { gemini: true });
+  const acp = agentsOf(app.actions);
+  const reads = readBy(app.actions);
+  const { forms, answers } = answering(app.fake);
+  await app.actions.newChat(); // (a task typed and not sent before: kept for the next New chat)
+  answers.push((f) => ({ ...answer(f, { task: "Mine" }), go: false }), (f) => answer(f, { task: `${f.task}\nUse spaces.` }), () => undefined);
+  await app.actions.newChat();
+  await app.actions.continueWith({ ...parser, host: "lab" } as unknown as ChatRef);
+  assert.deepEqual(reads, [["--conversation", "c1", "--limit", "2000", "--profile", ".claude-work", "--host", "lab"]]);
+  const f = forms[2];
+  const on = f.entries.find((e) => e.id === f.entry)!;
+  assert.deepEqual([f.title, listed(f), on.name, on.account.folders[0].path], ["Continue “Fix the parser” with…", [["Claude", "lab"], ["Gemini CLI", "lab"]], "Gemini CLI", "/w/pay"]);
+  assert.match(f.task, SUMMARY);
+  assert.deepEqual(acp.started.map((s) => [s.machine, s.cwd, s.text]), [[{ kind: "remote", ident: "lab" }, "/w/pay", `${f.task}\nUse spaces.`]], "as you changed it");
+  await app.actions.newChat();
+  assert.equal(forms[3].task, "Mine", "the summary isn't the next New chat's task");
+  assert.deepEqual([app.helpers, app.fake.recorded.messages], [[], []]);
+});
+
+test("Continue with… in VS Code: the machine's agents, then a new chat in the folder with the summary in its reply box, not sent", async () => {
+  const vscode = setup({ groups: [{ ...work(), sessions: [parser] } as unknown as Group], hostGroups: [work("lab")], answering: ["lab"], which: { lab: {} } });
+  vscode.fake.values.set("agents", { gemini: true });
+  const acp = agentsOf(vscode.actions);
+  readBy(vscode.actions);
+  const pick = async (n: number, label: string) => {
+    const going = vscode.actions.continueWith(parser as unknown as ChatRef);
+    const who = await pickList(vscode.fake, n);
+    who.accept(labelled(who, label));
+    await going;
+    return who;
+  };
+  const who = await pick(0, "Gemini CLI");
+  assert.deepEqual([who.options.title, who.items.map((i) => i.label)], ["Continue “Fix the parser” with…", ["Claude", "Gemini CLI", "", "$(add) Add Agent…"]]);
+  assert.deepEqual(acp.started.map((s) => [s.cwd, s.text]), [["/w/pay", undefined]], "nothing sent");
+  assert.match(String(vscode.opened[0].at(-1)), SUMMARY);
+  // (Claude in a folder it may not trust yet: asked about first, as every new chat there)
+  vscode.opts.answers = [{ ok: true, path: "/w/pay", short: "~/pay", trusted: true } as Partial<Answer>];
+  await pick(1, "Claude");
+  const [group, where, task, , draft] = vscode.opened[1] as [Group, { path: string }, string, unknown, string];
+  assert.deepEqual([group.title, where.path, task], ["work", "/w/pay", ""]);
+  assert.match(draft, SUMMARY);
+});
+
+test("Continue with… on a chat it can't read, or with nothing said in it, says so and starts nothing", async () => {
+  const { fake, actions, opened, errors } = setup({ client: "app", groups: [{ ...work(), sessions: [parser] } as unknown as Group] });
+  agentsOf(actions);
+  readBy(actions, { ok: false, message: "gone" });
+  await actions.continueWith(parser as unknown as ChatRef);
+  readBy(actions, { ok: true, items: [] });
+  await actions.continueWith(parser as unknown as ChatRef);
+  await actions.continueWith({ ...parser, profileDir: "acp:gemini", key: "acp||acp:gemini|c1" } as unknown as ChatRef);
+  assert.deepEqual([...errors, ...fake.recorded.messages.map((m) => m.text)], [
+    "Couldn't read “Fix the parser”.", "“Fix the parser” has no messages to go on from yet.", "Open “Fix the parser” first: Talpy Den reads its messages from its agent."]);
+  assert.deepEqual([fake.recorded.newChats, opened], [[], []]);
+});
+
 // ---------------------------------------------------------------- Add Agent…, where an agent gets ready
 
 test("the app's Add Agent… is its Settings' window for it, on the machine asked for", async () => {

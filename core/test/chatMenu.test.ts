@@ -61,7 +61,7 @@ test("a working chat: Stop and Keep going after limits in the menu", () => {
   assert.deepEqual([keep?.label, keep?.toggle, keep?.on, keep?.act], ["Keep going after limits", true, false, { act: "keepGoing", on: true }]);
   // the palette first (VS Code's eight colours, then Reset to default), the switches, where it opens, the rest
   assert.deepEqual(menu[0].map((i) => i.label), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Reset to default"]);
-  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["openIn"], ["rename"], ["stop"]]);
+  assert.deepEqual(ids(menu).slice(1), [["star", "keepGoing", "notify"], ["openIn"], ["rename", "continueWith"], ["stop"]]);
   assert.deepEqual([item(menu, "terminal")?.label, item(menu, "terminal")?.title], ["Terminal", "Terminal\nSwitch to the terminal running this chat"]);
   // one that keeps going: its switch is on, and a click switches it off
   const kept = view({ keep: [{ chat: "c1", profile: ".claude", name: "Fix the parser", since: NOW, wentOnAt: null, tries: 0, note: "", error: "" }] });
@@ -102,8 +102,8 @@ test("a finished chat with two accounts: one item, Share or move to another acco
   const facts = chatMenuFacts({ session: s }, personal, undefined, shares);
   assert.deepEqual([facts.share, facts.moveAccount, facts.remove, facts.hide], [true, true, true, true]);
   const menu = chatMenu(facts, "row", "app", NOW);
-  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["openIn"], ["rename", "moveAccount"], ["hide", "delete"]]);
-  assert.deepEqual(labels(menu).slice(-4), ["Rename…", "Share or move to another account…", "Hide this chat", "Delete this chat…"], "its words");
+  assert.deepEqual(ids(menu).slice(1), [["star", "notify"], ["openIn"], ["rename", "continueWith", "moveAccount"], ["hide", "delete"]]);
+  assert.deepEqual(labels(menu).slice(-5), ["Rename…", "Continue with…", "Share or move to another account…", "Hide this chat", "Delete this chat…"], "its words");
   assert.deepEqual(item(menu, "moveAccount")!.act, { act: "moveAccount" });
   assert.equal(item(menu, "moveAccount")!.title!, "Reopens the chat on another account, or shares it with all accounts");
   // running, idle in its terminal: Move alone (a chat Claude has open isn't shared or kept on one), Claude quitting first
@@ -429,6 +429,10 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
   // (its row while it's open in Talpy Chat with no process: no Delete either)
   const notRunning = chatMenu(chatMenuFacts({ session: { ...s, state: "idle", notRunning: true } }, gemini, undefined, v), "row", "app", NOW);
   assert.equal(item(notRunning, "delete"), undefined);
+  // (Continue with… is every agent's; one that isn't open has its messages at its agent alone: greyed, and why)
+  assert.deepEqual([menu, idle, old].map((m) => [item(m, "continueWith")?.act, !!item(m, "continueWith")?.disabled]),
+                   [[{ act: "continueWith" }, false], [{ act: "continueWith" }, false], [{ act: "continueWith" }, true]]);
+  assert.match(item(old, "continueWith")!.title!, /Open the chat first/);
 });
 
 // A claude-acp chat has the id of the Claude chat it is: its colour and Notify me are its own (marked under its profile
