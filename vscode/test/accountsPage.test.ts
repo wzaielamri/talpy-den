@@ -82,7 +82,7 @@ test("Log out… is off while chats run on it, with the widget's tip", () => {
 test("Hide is off on the default and on the last one shown", () => {
   assert.deepEqual([button(personal, "hide")?.enabled, button(personal, "hide")?.tip], [false, "The default account is always shown."]);
   assert.equal(button(work, "hide")?.enabled, true);
-  assert.match(button(work, "hide")?.tip ?? "", /^Leaves it out of the view and Continue on… \(in VS Code, the Plasma widget and GNOME too\)/);
+  assert.match(button(work, "hide")?.tip ?? "", /^Leaves it out of the view and the accounts a chat can move to \(in VS Code, the Plasma widget and GNOME too\)/);
   // (work the last one shown, the default hidden by an older backend: one is always shown)
   const alone = ctx({ accounts: [{ ...personal, hidden: true, default: false }, work] });
   assert.deepEqual([button(work, "hide", alone)?.enabled, button(work, "hide", alone)?.tip], [false, "The other accounts are hidden: one is always shown."]);
