@@ -7,7 +7,7 @@ import { isAcp, type AgentId } from "./agents";
 import type { ChatPanes } from "./chatPanes";
 import type { Dashboard } from "./dashboard";
 import type { ChatAct } from "./shared/chatMenu";
-import { goOnAt, holdAsk, holdSaid, machineStatus, markIdOf, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
+import { canHide, goOnAt, holdAsk, holdSaid, machineStatus, markIdOf, queuedChat, snoozeUntil, type SnoozeFor } from "./shared/model";
 import type { ChatRef, RecentChat, Session, ViewState } from "./shared/types";
 
 // What another coding agent's chat refuses of the menu (Claude Code's own: its helpers act on a Claude chat by its id,
@@ -160,6 +160,8 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
       // (a row of Claude's: hidden; a chat you'd put aside, hidden: its hold goes too. One listed only because Talpy Chat
       // has it open (Not running: no row of Claude's) has nothing to hide: it goes off the list as its Talpy Chat closes)
       const row = rowOf(o.dash, chat);
+      // (another agent's that asks or works by now: it would only lose its Talpy Chat)
+      if (row && isAcp(row.profileDir as AgentId) && !canHide(row)) return { ok: false, message: `${row.name} ${row.state === "waiting" ? "needs you" : "is at work"}: it can be hidden once it's idle.` };
       if (row) {
         await o.actions.dismiss(chat);
         if (row.held) await o.actions.hold(chat, null);

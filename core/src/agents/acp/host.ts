@@ -1337,6 +1337,7 @@ export class AcpHost implements Disposable {
         chat.state.state = "stopped";
         chat.state.stoppedWhy = said;
         addNote(chat.state, said, why !== "ended", this.now());
+        chat.state.restAt = this.now();
       }
       chat.prompting = false;
       chat.stopping = false;
@@ -1387,6 +1388,7 @@ export class AcpHost implements Disposable {
     }
     if (AT_WORK.has(chat.state.state)) chat.state.state = "idle";
     chat.state.ended = "error";
+    chat.state.restAt = this.now();
     this.handBack(chat);
     this.changed(chat);
     this.idleCheck(proc);
@@ -1646,6 +1648,7 @@ export class AcpHost implements Disposable {
     } else {
       chat.state.state = "stopped";
       chat.state.stoppedWhy = message;
+      chat.state.restAt = this.now();
     }
     this.changed(chat);
     return { ok: false, message, replayed: false };
@@ -1842,6 +1845,7 @@ export class AcpHost implements Disposable {
     this.asks.delete(ask.id);
     chat.asks.delete(ask.id);
     if (!chat.asks.size && chat.state.state === "waiting") chat.state.state = chat.prompting ? "working" : "idle";
+    chat.state.restAt = this.now();
     this.emitter.fire({ type: "askGone", askId: ask.id, why });
     this.changed(chat);
     this.idleCheck(chat.proc);

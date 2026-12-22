@@ -647,3 +647,16 @@ test("what differs: the alike lines kept around it are whole lines, the same on 
     a: "t0\nl1\nl2\nt1\nt2\n", b: "t0\n  l1\n  l2\nt1\nt2\n", from: 0, before: 1, after: 2,
   });
 });
+
+// Since when a chat is at rest: its last turn's end (or your message), never what the agent says of itself between
+// turns, so a chat you hid stays hidden
+test("a title, usage, commands or mode between turns leave the time the chat came to rest", () => {
+  const s = newChatState("s1", "/work", T0);
+  turnStarted(s, "hi", T0 + 10);
+  turnEnded(s, "end_turn", null, T0 + 20);
+  for (const u of [{ sessionUpdate: "session_info_update", title: "New" }, { sessionUpdate: "available_commands_update", availableCommands: [] },
+                   { sessionUpdate: "usage_update", used: 1, size: 10 }, { sessionUpdate: "current_mode_update", currentModeId: "x" }]) applyUpdate(s, u as never, T0 + 50);
+  assert.deepEqual([s.restAt, s.lastAt], [T0 + 20, T0 + 50]);
+  turnStarted(s, "again", T0 + 60);
+  assert.equal(s.restAt, T0 + 60);
+});

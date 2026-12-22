@@ -425,9 +425,10 @@ export function canRemove(s: Session): boolean {
 // button that took it off the list; it comes back once it runs again); one
 // Talpy Chat has open that Claude doesn't run (openRows: Hide closes it there);
 // another agent's idle one (its agent's process is the core's, not the chat's:
-// nothing else takes it off the list)
+// nothing else takes it off the list), never one that asks you or works
 export function canHide(s: Session): boolean {
-  return canRemove(s) || !!s.notRunning || (isAcp(s.profileDir as AgentId) && s.state === "idle") || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
+  if (isAcp(s.profileDir as AgentId)) return s.state === "idle" || !!s.notRunning;
+  return canRemove(s) || !!s.notRunning || (s.pid === null && (s.state === "waiting" || (s.state === "idle" && !!s.stopped)));
 }
 
 // Background jobs with a running process (`claude stop`; a host's come with

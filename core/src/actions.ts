@@ -700,15 +700,30 @@ export class Actions {
       if (!pick) return;
       host = pick.host;
     }
+    if (kind === "chats" && host) return this.showHiddenChatsOn(host);
     const answer = kind === "chats"
-      ? host
-        ? await this.backend.action("remote.py", ["--undismiss-all", host])
-        : await this.backend.action("jump.py", ["--undismiss-all", ...this.settings.configDirArgs()])
+      ? await this.backend.action("jump.py", ["--undismiss-all", "--here", ...this.settings.configDirArgs()])
       : host
         ? await this.backend.action("remote.py", ["--show-hidden", host, kind])
         : await this.backend.action("jump.py", ["--show-hidden", kind]);
     if (this.report(answer, "Couldn't show them again")) this.dash.setActionInfo(answer.message || "Shown again");
     this.refresh(host ?? undefined);
+  }
+
+  // A host's hidden chats: its agents' chats, which this computer keeps (agentHidden, each with its machine), and
+  // Claude's, which it keeps itself: asked while its checks answer
+  private async showHiddenChatsOn(host: string): Promise<void> {
+    const { status, hosts } = this.dash.state();
+    const there = hosts.find((h) => h.name === host);
+    const n = hiddenCount(there?.result, "chats");
+    const agents = Object.keys(status?.agentHidden ?? {}).some((id) => id.endsWith(`@${host}`) && isAcp(id.split("|")[0] as AgentId));
+    const answers: Answer[] = [];
+    if (agents) answers.push(await this.backend.action("jump.py", ["--undismiss-all", "--on", host, ...this.settings.configDirArgs()]));
+    if (!agents || (there?.ok && there.result)) answers.push(await this.backend.action("remote.py", ["--undismiss-all", host]));
+    const said = answers.map((a) => this.report(a, "Couldn't show them again"));
+    if (said.every(Boolean)) this.dash.setActionInfo(answers.length > 1 && n ? `Showing ${n} hidden chat${n === 1 ? "" : "s"} again` : answers[0].message || "Shown again");
+    if (agents) this.refresh();
+    this.refresh(host);
   }
 
   // An SSH host's eye button: the kinds it has hidden
@@ -1262,7 +1277,11 @@ export class Actions {
       askedFor = query;
       const end = (ending = new AbortController());
       // (the hosts whose last check answered: one out of reach would hold up every answer, as in the Recap)
-      const hosts = this.dash.answeringHosts();
+      // One that isn't: only the agents' chats Talpy Den knows there, as the dashboard lists them, nothing asked
+      const asks = this.dash.answeringHosts();
+      const quiet = this.dash.shownHosts().filter((h) => !asks.includes(h) && this.dash.findAgentChats(h, query).length > 0);
+      const hosts = [...asks, ...quiet];
+      const none: FindAnswer = { ok: true, results: [], more: false, message: "", projects: [], plans: [], memories: [] };
       const next: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
       const nextReplies: (FindAnswer | null)[] = [null, ...hosts.map(() => null)];
       let first = true;
@@ -1292,9 +1311,9 @@ export class Actions {
       const dirs = this.settings.configDirArgs();
       await Promise.all([
         this.backend.find(query, undefined, dirs).then((a) => land(0, a, false)),
-        ...hosts.map((h, i) => this.backend.find(query, h).then((a) => land(i + 1, a, false))),
+        ...hosts.map((h, i) => (quiet.includes(h) ? Promise.resolve(none) : this.backend.find(query, h)).then((a) => land(i + 1, a, false))),
         this.backend.findReplies(query, undefined, dirs, end.signal).then((a) => land(0, a, true)),
-        ...hosts.map((h, i) => this.backend.findReplies(query, h, [], end.signal).then((a) => land(i + 1, a, true))),
+        ...hosts.map((h, i) => (quiet.includes(h) ? Promise.resolve(none) : this.backend.findReplies(query, h, [], end.signal)).then((a) => land(i + 1, a, true))),
       ]);
     };
     // (the same words but for spaces or case: the searches out for them, or their answer, stand, as the searches see

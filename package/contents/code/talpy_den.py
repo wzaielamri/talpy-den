@@ -14633,16 +14633,22 @@ def hide_item(cache_root, kind, item_id, kept=None):
     return True, f"Hid this {one}"
 
 
-def show_hidden(cache_root, kind):
-    """Show the hidden chats (plans, memories, projects) again: (ok, message)."""
+def show_hidden(cache_root, kind, on=None):
+    """Show the hidden chats (plans, memories, projects) again: (ok,
+    message). on: of the chats, only those of a machine ("" this computer;
+    a host or a container: other agents' chats there, which are kept here
+    with their machine, AGENT_HIDDEN)."""
     if kind not in HIDE_KINDS:
         return False, "Only chats, plans, memories and projects can be hidden"
     one, many = HIDE_WORDS[kind]
-    count = len(load_dismissed(cache_root) if kind == "chats" else load_hidden(cache_root)[kind])
+    ids = load_dismissed(cache_root) if kind == "chats" else load_hidden(cache_root)[kind]
+    if on is not None and kind == "chats":
+        ids = [i for i in ids if (i.partition("@")[2] if AGENT_HIDDEN.fullmatch(i) else "") == on]
+    count = len(ids)
     if not count:
         return True, f"No {one} was hidden"
     if kind == "chats":
-        change_dismissed(cache_root, clear=True)
+        change_dismissed(cache_root, forget=ids, clear=on is None)
     else:
         change_hidden(cache_root, kind, clear=True)
     return True, f"Showing {count} hidden {one if count == 1 else many} again"

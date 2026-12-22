@@ -14,7 +14,7 @@ import { ChatPanes, renameRun } from "../src/chatPanes";
 import type { Dashboard } from "../src/dashboard";
 import { queueGoOn } from "../src/dashboardPages";
 import type { ChatAct } from "../src/shared/chatMenu";
-import { holdSaid, markIdOf } from "../src/shared/model";
+import { chatRefOf, holdSaid, markIdOf } from "../src/shared/model";
 import type { ChatRef, Group, RecentChat, Session, ViewState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeSurfaces, FakeTerminals } from "./support/fakePorts";
@@ -245,6 +245,7 @@ test("an agent's chat and its Claude twin of one id: each its own colour, Notify
     await runChatAct(deps, chat, { act: "star", on: true });
   }
   await runChatAct(deps, agentChat, { act: "hold", hold: "done" });
+  Object.assign(agentRow, { state: "idle", permission: null }); // (answered since: one that asks can't be hidden)
   await runChatAct(deps, agentChat, { act: "hide" });
   assert.deepEqual(helpers, [
     ["jump.py", ["--mark", "acp:claude|c1", "--color", "blue"]],
@@ -286,6 +287,17 @@ test("an agent's chat on a host: its Hide (by its machine too) and star check th
   await actions.dismiss({ ...agentChat, host: "podman:web@lab" });
   assert.deepEqual(helpers.filter(([, args]) => args[0] === "--dismiss"),
                    [["jump.py", ["--dismiss", "acp:claude|c1@lab"]], ["remote.py", ["--dismiss", "lab", "c1"]], ["jump.py", ["--dismiss", "acp:claude|c1@podman:web@lab"]]]);
+});
+
+// Hide from a menu opened before it asked: the chat stays, its Talpy Chat too
+test("Hide on an agent's chat that asks or works by now: refused, nothing closed", async () => {
+  for (const [state, ok] of [["waiting", false], ["working", false], ["idle", true]] as const) {
+    const row = session({ key: "acp||acp:gemini|c1", profileDir: "acp:gemini", agent: "acp:gemini", state });
+    const { deps, helpers } = realActions(stateOf([account("Gemini CLI", null, { agent: "acp:gemini", sessions: [row] } as Partial<Group>)]));
+    const closed: string[] = [];
+    const done = await runChatAct({ ...deps, panes: { close: (c: ChatRef) => void closed.push(c.key) } } as never, chatRefOf(row), { act: "hide" });
+    assert.deepEqual([done.ok, helpers.length, closed.length], ok ? [true, 1, 1] : [false, 0, 0], state);
+  }
 });
 
 // A row's key gone stale (the chat's row changed meanwhile): found by its id among its own kind's rows, so a claude-acp
