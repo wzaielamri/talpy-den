@@ -13,7 +13,8 @@ import { FakeHost } from "./fakeHost";
 const ID = "a".repeat(64);
 const MODELS = { models: [{ value: "", label: "Default model" }, { value: "m-large", label: "M Large" }], efforts: [], modes: [] };
 
-function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: string }; servers?: ServerRow[]; saidOn?: Record<string, string> } = {}) {
+function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: string }; servers?: ServerRow[]; saidOn?: Record<string, string>;
+                  auth?: Record<string, Partial<AgentRow>> } = {}) {
   const fake = new FakeHost();
   fake.values.set("agents", { "codex-acp": true });
   fake.values.set("modelServers", [{ name: "Work models", url: "https://models.example.com/v1" }]);
@@ -25,7 +26,8 @@ function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: strin
     servers: [{ key: `server-${ID}`, name: "Work models (OpenCode)" }],
   } as unknown as AgentsTold;
   const page = {
-    now: () => ({ agents, servers: { servers: o.servers ?? [] } as unknown as ServersTold }),
+    // (auth: what's known of Codex's login, by machine)
+    now: (host: string | null = null) => ({ agents: { ...agents, agents: agents.agents.map((r) => (r.id === "codex-acp" ? { ...r, ...o.auth?.[host ?? ""] } : r)) }, servers: { servers: o.servers ?? [] } as unknown as ServersTold }),
     optionsOf: () => ({ models: [], efforts: [], modes: [] }),
     hear: async (m: AgentsAsk | ServersAsk, tell: (t: unknown) => void) => (asked.push(m), tell({ said: o.saidOn?.[m.act] ?? "" })),
   } as unknown as AgentsPage;
@@ -50,7 +52,7 @@ test("Agents…: Claude, the agents you added, your model servers, the default s
   assert.deepEqual(labels(0), [["Claude", "Default · Opus · Extra high effort · Claude's default mode"], ["Codex", "Default model"], ["Work models (OpenCode)", ""], ["", ""], ["$(add) Add Agent…", ""]]);
   choose("Codex", "Make Default");
   await menu.open();
-  assert.deepEqual(labels(-1).map(([l]) => l), ["$(star-full) Make Default", "$(settings-gear) New Chats Start With…", "$(star-empty) Starred Models…", "$(sign-in) Sign In…", "$(sign-out) Sign Out…", "$(trash) Remove"]);
+  assert.deepEqual(labels(-1).map(([l]) => l), ["$(star-full) Make Default", "$(settings-gear) New Chats Start With…", "$(star-empty) Starred Models…", "$(sign-in) Sign In…", "$(trash) Remove"]);
   assert.equal(fake.values.get("newChatAgent"), "codex-acp");
   choose("Codex", "Starred");
   await menu.open();
@@ -72,6 +74,25 @@ test("Agents…: Claude, the agents you added, your model servers, the default s
   choose("Add Agent");
   await menu.open();
   assert.deepEqual(did, ["starred acp:codex-acp Codex", "starts acp:codex-acp Codex 2", "claude starts", "accounts", "add"]);
+});
+
+test("Agents…: Sign In… only where it isn't signed in, Sign Out… only where it is and can", async () => {
+  const signs = async (auth: Record<string, Partial<AgentRow>>, ...words: string[]) => {
+    const m = menuOf({ auth });
+    m.choose("Codex", ...words);
+    await m.menu.open();
+    return { asked: m.asked.at(-1), labels: m.fake.recorded.picks[1].items.map((i: PickItem) => i.label).filter((l) => l.includes("Sign ")), picks: m.fake.recorded.picks.length };
+  };
+  const IN = { ready: true, signedIn: true, signOut: true } as const, OUT = { ready: true, signedIn: false } as const;
+  assert.deepEqual((await signs({ "": IN, lab: IN })).labels, ["$(sign-out) Sign Out…"]);
+  assert.deepEqual((await signs({ "": OUT, lab: OUT })).labels, ["$(sign-in) Sign In…"]);
+  assert.deepEqual((await signs({ "": { ready: true, signedIn: true }, lab: { ready: true, signedIn: true } })).labels, [], "signed in, and it can't sign out");
+  // (in on one machine, out on the other: both, each on the machine it's for, not asked which)
+  const both = { "": IN, lab: OUT };
+  assert.deepEqual((await signs(both)).labels, ["$(sign-in) Sign In…", "$(sign-out) Sign Out…"]);
+  const [into, out] = [await signs(both, "Sign In"), await signs(both, "Sign Out")];
+  assert.deepEqual([into.asked, into.picks], [{ type: "agentsPage", act: "signIn", host: "lab", agent: "codex-acp" }, 2]);
+  assert.deepEqual([out.asked, out.picks], [{ type: "agentsPage", act: "signOut", host: null, agent: "codex-acp" }, 2]);
 });
 
 test("Default Agent…: each Claude account, each agent added, each model server; an account picked is made this computer's default too", async () => {

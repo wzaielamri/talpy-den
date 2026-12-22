@@ -2,23 +2,25 @@
 // opens a terminal on that machine (this computer, an SSH host or a container) with its maker's install command
 // (installs.ts), shown first and run only when you press Enter there (closing the window cancels it); the words its
 // ways in show. Talpy Den itself downloads nothing here: the command is the maker's, run by your Enter. The terminal's
-// line is made of fixed strings alone (the table's command, words of Talpy Den's own): nothing a page, a setting or an
-// agent says goes into it. A host's runs over ssh with no agent or X forwarding, a container's through its engine's
-// exec, as a sign-in's terminal does (signIn.ts).
+// line is made of fixed strings alone (the table's command, words of Talpy Den's own; this computer's, Talpy Den's own
+// PATH too, quoted): nothing a page, a setting or an agent says goes into it. A host's runs over ssh with no agent or X
+// forwarding, a container's through its engine's exec, as a sign-in's terminal does (signIn.ts).
 
 import type { TerminalPort } from "../../ports";
 import { hostWhere, shellQuote } from "../../shared/model";
 import type { Place } from "../../terminal";
 import { SHIM_GLOBS, SHIMMED, staleFound } from "./find";
 import { installCommandOf, ownFolderCommand, type InstallCommand } from "./installs";
-import { AGENT_DIRS, AGENT_PATH, LOGIN_PATH, machineOf } from "./machine";
+import { AGENT_DIRS, AGENT_PATH, LOGIN_PATH, machineOf, ownPath } from "./machine";
 
 // What an install's terminal asks of the window's actions: where a machine's terminal runs (place) and the line for an
-// SSH host's or a container's (sshLine: terminal.ts terminalLine's, without forwarding); this window's terminals
+// SSH host's or a container's (sshLine: terminal.ts terminalLine's, without forwarding); this window's terminals; the
+// PATH Talpy Den looks for an agent on on this computer (path)
 export interface InstallPorts {
   place(host?: string): Place;
   sshLine(place: Place, command: string): string;
   terminals: Pick<TerminalPort, "run">;
+  path?(): string;
 }
 
 // (a machine's words in the terminal's line only where they're plain: else none)
@@ -45,15 +47,19 @@ const whereIs = (bin: string) =>
  * command goes to ~/.local where npm's global folder isn't yours to write to, said first; no npm there: said, nothing
  * run. where: "on this computer", "on lab" (left out unless plain). there: an SSH host's or a container's own
  * terminal, which stays at a shell there once it ran, as this computer's does here; cancelled, it closes. failed: said
- * too where it didn't install (what works instead) */
-export function installScript(name: string, entry: InstallCommand, where: string, o: { there?: boolean; failed?: string } = {}): string {
+ * too where it didn't install (what works instead). path: this computer's, the PATH Talpy Den looks on there, which
+ * ~/.profile's isn't part of: an install into a folder ~/.profile alone puts on the PATH isn't found by Talpy Den, and
+ * that's said, with what to do */
+export function installScript(name: string, entry: InstallCommand, where: string, o: { there?: boolean; failed?: string; path?: string } = {}): string {
   const plain = PLAIN.test(name);
   const said = PLAIN.test(where) ? ` ${where}` : "";
   const shown = (command: string) => say(`${plain ? `${name}'s` : "Its"} install command, from ${entry.source}:`, "", `  ${command}`, "");
   const own = ownFolderCommand(entry.command);
   const shell = o.there ? `${say("", `This is a shell${said || " there"} now. Type exit to close it.`)}; "\${SHELL:-/bin/sh}"; exit 0; ` : "";
-  const ended = "td_s=$?; " + LOGIN_PATH + whereIs(entry.bin) +
+  const ended = "td_s=$?; " + LOGIN_PATH + whereIs(entry.bin) + (o.path === undefined ? "" : `td_put=$td_at; ${ownPath(o.path)}${whereIs(entry.bin)}`) +
     `if [ "$td_s" = 0 ] && [ -n "$td_at" ]; then printf '\\n%s%s\\n' ${shellQuote(plain ? `${name} is installed: ` : "It's installed: ")} "$td_at"; else ` +
+    (o.path === undefined ? "" : `if [ "$td_s" = 0 ] && [ -n "$td_put" ]; then printf '\\n%s%s\\n%s\\n' 'The install command finished: ' "$td_put" ` +
+      `${shellQuote("Talpy Den doesn't look in that folder. Add it to the PATH your desktop session starts with, then sign out and in again.")}; el`) +
     `if [ "$td_s" = 0 ]; then ${say("", `The install command finished, but Talpy Den doesn't find ${entry.bin}${said}.`)}; ` +
     `else printf '\\n%s\\n' "The install command ended with an error (exit status $td_s)."; fi; ${o.failed ? `${say(o.failed)}; ` : ""}fi; `;
   const run = own ? `if [ -n "$td_own" ]; then ${own}; else ${entry.command}; fi` : entry.command;
@@ -90,7 +96,9 @@ export async function openInstall(p: InstallPorts, id: string, name: string, hos
   const where = host ? hostWhere(host) : "on this computer";
   const place = p.place(host);
   const failed = host && Object.hasOwn(FAILED_THERE, id) ? FAILED_THERE[id] : undefined;
-  const { line, at } = installLine(place, installScript(name, entry, where, { there: place.kind === "ssh", failed }), (pl, c) => p.sshLine(pl, c));
+  const { line, at } = installLine(place, installScript(name, entry, where, {
+    there: place.kind === "ssh", failed, ...(place.kind === "local" && p.path ? { path: p.path() } : {}),
+  }), (pl, c) => p.sshLine(pl, c));
   try {
     await p.terminals.run(`agent-install|${host ?? ""}|${id}`, "install", line, at, { private: true, agent: name });
   } catch (e) {

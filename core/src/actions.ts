@@ -2273,7 +2273,7 @@ export class Actions {
       this.host.log.warn(`${said} (${err instanceof Error ? err.name : typeof err})`);
       return said;
     }
-    return code.openInstall({ place: (h) => this.place(h), terminals: this.terminals, sshLine: this.agentLine }, id, name, host);
+    return code.openInstall({ place: (h) => this.place(h), terminals: this.terminals, sshLine: this.agentLine, path: () => (this.agentEnv ?? helperEnv(process.env)).PATH ?? "" }, id, name, host);
   }
 
   // An agent's terminal line on an SSH host or in a container (an install's, a sign-in's): ssh's without the SSH

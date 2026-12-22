@@ -7,7 +7,7 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { absolutePath } from "../../platform/linux/searchPath";
-import { hostLabel } from "../../shared/model";
+import { hostLabel, shellQuote } from "../../shared/model";
 import { commandLine, nodeDir } from "./registry";
 
 export type Machine = { kind: "here" } | { kind: "remote"; ident: string }; // ident: an SSH host or a container id as remote.py's place() reads it
@@ -70,15 +70,19 @@ export const AGENT_DIRS: readonly string[] = Object.freeze([
 const NVM_VERSIONS = AGENT_DIRS[AGENT_DIRS.length - 1].split("/*/")[0];
 // (its PATH part alone: what an install's terminal on this computer runs first, so npm and the like are found as an
 // agent's start finds them there; your own variables kept)
-export const LOGIN_PATH =
-  'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); ' +
-  '[ -n "$td_login" ] && PATH=$td_login; ' +
+const DIRS_PATH =
   "for td_dir in" + AGENT_DIRS.slice(0, -1).map((d) => ' "$HOME"/' + d).join("") + "; do " +
   '[ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; ' +
   'for td_v in $(ls -1 "$HOME"/' + NVM_VERSIONS + " 2>/dev/null | grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' " +
   "| sort -t. -k1.2,1nr -k2,2nr -k3,3nr); do " +
   'td_dir="$HOME"/' + NVM_VERSIONS + '/$td_v/bin; [ -d "$td_dir" ] && PATH=$PATH:$td_dir; done; ' +
   "export PATH; ";
+export const LOGIN_PATH =
+  'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null; printf %s "$PATH"); ' +
+  '[ -n "$td_login" ] && PATH=$td_login; ' + DIRS_PATH;
+/** The PATH an agent is looked for on on this computer (find.ts searchHere), as a sh's: Talpy Den's own (path: its folders
+ * by their whole path), then AGENT_DIRS; ~/.profile's part in neither */
+export const ownPath = (path: string): string => `PATH=${shellQuote(path.split(":").filter((d) => isAbsolute(d)).join(":"))}; ${DIRS_PATH}`;
 export const AGENT_PATH = "unset SSH_AUTH_SOCK DISPLAY XAUTHORITY; " + LOGIN_PATH;
 
 /** AGENT_DIRS under home that are there, in order (one with a `*`: each version there, vX.Y.Z, newest first) */

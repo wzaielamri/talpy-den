@@ -7,12 +7,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_CODE } from "../src/agents";
-import { forgetFound, type Found } from "../src/agents/acp/find";
+import { findAgents, forgetFound, type Found } from "../src/agents/acp/find";
 import { INSTALL_COMMANDS, installCommandOf, installPageOf, ownFolderCommand } from "../src/agents/acp/installs";
-import { AGENT_PATH, machineKey, type Machine } from "../src/agents/acp/machine";
+import { AGENT_PATH, HERE, machineKey, type Machine } from "../src/agents/acp/machine";
 import { AgentSearch, type SearchDeps } from "../src/agents/acp/offers";
 import { FEATURED, ownCommand, packageLaunches, registryAgent, registryAgents, type Launch, type RegistryAgent } from "../src/agents/acp/registry";
 import { installLine, installScript, lookedText, notInstalledText, openInstall } from "../src/agents/acp/setup";
+import { shellQuote } from "../src/shared/model";
 import { runNote } from "../src/shared/newChat";
 import { FakeTerminals } from "./support/fakePorts";
 
@@ -95,6 +96,30 @@ test("an npm install where npm's global folder isn't yours to write to goes to ~
   // (npm looked for on the PATH there, which this computer's own npm may be on: a script with a PATH of its own)
   const none = runLine(`PATH=/nowhere; ${script}`, "\n", { none: true });
   assert.equal(none.out, "Gemini CLI's install command needs npm, which comes with Node.js, and npm isn't found on this computer. Install Node.js there first.\n");
+});
+
+test("Install…'s terminal on this computer calls an agent installed only where Talpy Den finds it: in a folder ~/.profile alone puts on the PATH, it says so", async () => {
+  const dir = mkdtempSync(join(tmp, "own-"));
+  const bin = join(dir, "bin"), home = join(dir, "home");
+  const PATH = `${bin}:/usr/bin:/bin`;
+  mkdirSync(bin);
+  mkdirSync(home);
+  writeFileSync(join(home, ".profile"), 'PATH="$HOME/.npm-packages/bin:$PATH"\n');
+  const install = async (to: string, path = PATH) => {
+    writeFileSync(join(bin, "npm"), `#!/bin/sh\n[ "$1" = config ] && { echo ${shellQuote(to)}; exit; }\nto=${shellQuote(to)}\nmkdir -p "$to/bin"; printf '#!/bin/sh\\n' > "$to/bin/gemini"; chmod 755 "$to/bin/gemini"\n`, { mode: 0o755 });
+    const terminals = new FakeTerminals();
+    await openInstall({ place: () => ({ kind: "local" }), sshLine: () => assert.fail("no ssh here"), terminals, path: () => path }, "gemini", "Gemini CLI");
+    const r = spawnSync("sh", ["-c", terminals.runs[0].command], { input: "\n", encoding: "utf8", env: { PATH: path, HOME: home, SHELL: "/bin/cat" } });
+    forgetFound();
+    const found = await findAgents(HERE, [gemini], { env: { PATH: path, HOME: home }, backendJson: async () => null });
+    return { said: r.stdout.slice(r.stdout.indexOf(ASK) + ASK.length).replaceAll(home, "~"), found: found.map((f) => f.path.replace(home, "~")) };
+  };
+  assert.deepEqual(await install(join(home, ".npm-packages")), { found: [], said: "\nThe install command finished: ~/.npm-packages/bin/gemini\n" +
+    "Talpy Den doesn't look in that folder. Add it to the PATH your desktop session starts with, then sign out and in again.\n" });
+  // (a folder of its own PATH, whatever its name)
+  assert.deepEqual(await install(join(home, "it's $(here)"), `${bin}:${join(home, "it's $(here)")}/bin:/usr/bin:/bin`),
+    { found: ["~/it's $(here)/bin/gemini"], said: "\nGemini CLI is installed: ~/it's $(here)/bin/gemini\n" });
+  assert.deepEqual(await install(join(home, ".npm-global")), { found: ["~/.npm-global/bin/gemini"], said: "\nGemini CLI is installed: ~/.npm-global/bin/gemini\n" });
 });
 
 test("Install…'s terminal on a host stays at a shell there once it ran, whatever it came to, and closes when cancelled; OpenCode's says what works from here", () => {
