@@ -1451,6 +1451,89 @@ test("an agent's own list asked with no look: never starts its agent, whatever i
   }
 });
 
+// ---------------------------------------------------------------- the Projects tab's: other agents' chats in it
+
+const projectRow = (p: string, chats: unknown[] = []) => ({ name: path.basename(p), path: p, short: p, gone: false, lastAt: chats.length ? NOW - 3 * HOUR : 0, accounts: chats.length ? ["Work"] : [],
+  chatCount: chats.length, chats, plans: [], memories: [], recap: null });
+const claudeChat = { key: "c1", sessionId: "c1", name: "Claude's", cwd: "/work/api", cwdShort: "/work/api", lastActive: NOW - 3 * HOUR, profile: "Work", profileDir: ".claude", shared: false, account: "Work" };
+const keep = (records: { machine: string; sessionId: string; cwd: string; title: string; lastAt: number }[]) => {
+  const file = recordsPath(process.env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(records.map((r) => ({ agent: GEMINI, chatId: r.sessionId, startedAt: NOW - 2 * HOUR, ...r }))));
+  return file;
+};
+
+test("the Projects tab: another agent's chats in their folders' projects, no agent asked; a click finds them, VS Code's Claude tab doesn't", async () => {
+  const { fake, editor, notifier } = setup();
+  const asked: string[][] = [];
+  const backend = { projects: async (_args: string[], folders: string[]) => {
+    asked.push(folders);
+    return { data: { ok: true, projects: [projectRow("/work/api", [claudeChat])], hidden: 0, hiddenPaths: [],
+                     folders: { "/work/api/web": { path: "/work/api", name: "api", short: "/work/api", gone: false }, "/work/old": { path: "/work/old", name: "old", short: "/work/old", gone: true } } } };
+  } } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const agents = new StubAgents();
+  const file = keep([{ machine: "", sessionId: "g1", cwd: "/work/api/web", title: "Fix the page", lastAt: NOW - HOUR }, { machine: "", sessionId: "g2", cwd: "/work/old", title: "Gone", lastAt: NOW - 2 * HOUR },
+                     { machine: "lab", sessionId: "g3", cwd: "/work/lab", title: "Lab's", lastAt: NOW }]);
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const { data } = await dash.projects(); // (no status yet: nothing checked)
+    assert.deepEqual(asked, [["/work/api/web", "/work/old"]], "this computer's folders, the newest first");
+    assert.deepEqual(data!.projects.map((p) => [p.path, p.gone, p.accounts.length, p.chats.map((c) => c.name)]),
+      [["/work/api", false, 2, ["Fix the page", "Claude's"]], ["/work/old", true, 1, ["Gone"]]]);
+    assert.ok(!("folders" in data!), "what was asked of the folders isn't the page's");
+    assert.deepEqual(agents.listed, [], "no agent asked for its list");
+    const g1 = data!.projects[0].chats[0];
+    assert.equal(dash.moreChat(undefined, g1.key)?.sessionId, g1.sessionId, "a click on it finds it");
+    assert.equal(dash.moreChatById("", g1.sessionId), null);
+    assert.ok(dash.moreChatById("", "c1"));
+    // one more started meanwhile: there at the next read
+    agents.list = [agentChat("g4", "working")];
+    assert.equal((await dash.projects()).data!.projects[0].chats.length, 3);
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
+test("the Projects tab with no other agent ever used: none of theirs asked about, the projects as read", async () => {
+  const { fake, editor, notifier } = setup();
+  const asked: string[][] = [];
+  const read = { ok: true, projects: [projectRow("/work/api", [claudeChat])], hidden: 0, hiddenPaths: [] };
+  const dash = new Dashboard(fake, editor, { projects: async (_a: string[], folders: string[]) => (asked.push(folders), { data: read }) } as unknown as Backend, notifier);
+  try {
+    dash.useAgents(() => undefined);
+    assert.deepEqual((await dash.projects()).data, read);
+    assert.deepEqual(asked, [[]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
+test("a host's projects: its agents' chats under their own folders when it doesn't say more; out of reach it keeps what it had", async () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab"]);
+  const answers: unknown[] = [{ data: { host: "lab", ok: true, error: "", projects: [], hidden: 0, hiddenPaths: ["/work/secret"] } }, { error: "timed out" }];
+  const asked: unknown[] = [];
+  const backend = { hostProjects: async (host: string, folders: string[]) => (asked.push([host, folders]), answers.shift()) } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const agents = new StubAgents();
+  const file = keep([{ machine: "lab", sessionId: "g3", cwd: "/work/lab/sub", title: "Lab's", lastAt: NOW }, { machine: "lab", sessionId: "g5", cwd: "/work/secret", title: "Hidden", lastAt: NOW - HOUR }]);
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    const names = () => dash.hostProjectsRead().filter((h) => h.host === "lab").map((h) => [h.ok, h.projects.map((p) => [p.path, p.chats.map((c) => c.name)])]);
+    await dash.readHostProjects("lab");
+    assert.deepEqual(asked, [["lab", ["/work/lab/sub", "/work/secret"]]]);
+    assert.deepEqual(names(), [[true, [["/work/lab/sub", ["Lab's"]]]]]);
+    await dash.readHostProjects("lab");
+    assert.deepEqual(names(), [[false, [["/work/lab/sub", ["Lab's"]]]]]);
+    assert.deepEqual(agents.listed, []);
+  } finally {
+    fs.rmSync(file, { force: true });
+    dash.dispose();
+  }
+});
+
 // A chat of an agent by Talpy Den's id of it (a kept tile's, the Recap's: route-safe, not always its session id): its
 // record's session, else the one the agent listed; none for an id Talpy Den doesn't know
 test("an agent's chat by its route-safe id: its record's session, else the one its agent listed; none else", async () => {

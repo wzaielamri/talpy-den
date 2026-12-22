@@ -109,12 +109,12 @@ export function groupShown(g: Pick<Group, "agent" | "name" | "host">, f: ChatFil
 
 type Marks = Pick<Status, "marks"> | null | undefined;
 
-export function sessionShown(status: Marks, s: Session, g: Group, f: ChatFilter): boolean {
+export function sessionShown(status: Marks, s: Session, g: Pick<Group, "agent" | "name" | "host">, f: ChatFilter): boolean {
   return groupShown(g, f) && (!f.states.length || f.states.includes(chatStateOf(s))) && colorShown(status, markIdOf(s), g.host, f.colors);
 }
 
 // (a recent or starred chat: it isn't running)
-export function lineShown(status: Marks, c: Pick<RecentChat, "profileDir" | "sessionId">, g: Group, f: ChatFilter): boolean {
+export function lineShown(status: Marks, c: Pick<RecentChat, "profileDir" | "sessionId">, g: Pick<Group, "agent" | "name" | "host">, f: ChatFilter): boolean {
   return groupShown(g, f) && (!f.states.length || f.states.includes("notRunning")) && colorShown(status, chatIdKey(c.profileDir, c.sessionId), g.host, f.colors);
 }
 

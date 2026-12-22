@@ -10,6 +10,7 @@ import { registryIdOf, type AcpAgentId } from "../../agents";
 import { helperEnv, type Backend } from "../claudeCode/backend";
 import type { Settings } from "../../settings";
 import { countStates, hostLabel, overallState, type RecentMore } from "../../shared/model";
+import type { ProjectChat } from "../../shared/projects";
 import type { FoundChat, Group, HostState, Overlap, RecentChat, Session, Status } from "../../shared/types";
 import { Consent, CONSENT_FILE } from "./consent";
 import type { AcpChatView, AcpHost, HostEvent } from "./host";
@@ -20,7 +21,7 @@ import { ChatRecords, type ChatRecord } from "./records";
 import { recordsPath } from "./recordsPath";
 import type { Launch } from "./registry";
 import { launchThere } from "./find";
-import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, fileLabel, homeOf, listedChats, nameServerGroups, newestListed, rowText, type ListedChat } from "./status";
+import { acpGroups, addedAgents, agentMarksOn, agentStarsOn, fileLabel, homeOf, lineOf, listedChats, nameServerGroups, newestListed, rowText, type ListedChat } from "./status";
 import { nameServerAgents } from "../info";
 
 const OVERLAP_FILES = 8; // the files a row names per other chat (talpy_den.py's)
@@ -280,6 +281,18 @@ export class AgentRows {
     agentMarksOn(groups, machine, this.p.status());
     const g = groups.find((x) => x.id === groupId);
     return g ? { recent: (g.recent ?? []).slice(0, count), asked: count } : null;
+  }
+
+  // Every chat of the agents' on a machine that Talpy Den knows of, for the Projects tab: the open ones, and what Recent
+  // chats lists of each agent, all of it (its records, what the agent listed when Recent chats asked it). No agent is
+  // started or asked for it
+  chatsOn(machine: string): ProjectChat[] {
+    const open = this.p.peek()?.chats() ?? [];
+    const groups = this.groupsOn(machine, open, this.recordsIfThere()?.all() ?? [], Date.now(), { enabled: [], recentMax: Infinity });
+    nameServerGroups(groups, this.p.settings.modelServers());
+    agentMarksOn(groups, machine, this.p.status());
+    const lastAt = new Map(open.map((c) => [c.key, c.state.lastAt]));
+    return groups.flatMap((g) => [...g.sessions.map((s) => lineOf(s, lastAt.get(s.key) || undefined)), ...(g.recent ?? [])].map((c) => ({ ...c, account: g.name })));
   }
 
   // The agents' chats on a machine with every word of query (Find a Chat): in their names or folders, or, of one open

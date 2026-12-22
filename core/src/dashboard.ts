@@ -17,7 +17,7 @@ import type { AcpHost, HostEvent } from "./agents/acp/host";
 import { recordsPath } from "./agents/acp/recordsPath";
 import type { Launch } from "./agents/acp/registry";
 import type { AgentRows } from "./agents/acp/rows";
-import type { Backend, HostContainers, SshHost } from "./agents/claudeCode/backend";
+import type { Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
 import { Emitter, type Disposable, type Event } from "./events";
 import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
@@ -32,6 +32,7 @@ import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort }
 import { withInstructions } from "./agents/instructions";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
+import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { cleanupText, oldChatsDetail, overridesNote, riskText, SETTING_OF } from "./agents/claudeCode/oldChats";
 import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
@@ -1575,15 +1576,29 @@ export class Dashboard implements Disposable {
   }
 
   // The Projects tab's projects (kept: a click on one of its chats, plans
-  // or memories is found in it); a read that failed says why, with the ones
+  // or memories is found in it), the other agents' chats Talpy Den knows of
+  // put in; a read that failed says why, with the ones
   // read last (as Plasma keeps them)
   async projects(): Promise<{ data?: ProjectsData; error?: string }> {
-    const answer = this.demoPhase !== null ? { data: demoProjects(Date.now()) } : await this.backend.projects(this.settings.configDirArgs());
+    const answer = this.demoPhase !== null ? { data: demoProjects(Date.now()) } : await this.readProjects();
     if (answer.data) {
       this.projectsData = answer.data;
       if (!this.disposed) this.onProjectsReadEmitter.fire(undefined);
     }
     return answer.data ? answer : { data: this.projectsData ?? undefined, error: answer.error };
+  }
+
+  private async readProjects(): Promise<{ data?: ProjectsData; error?: string }> {
+    const chats = this.agentChatsOn("");
+    const { data, error } = await this.backend.projects(this.settings.configDirArgs(), foldersOf(chats));
+    return data ? { data: withAgents(data, chats) } : { error };
+  }
+
+  // The other agents' chats on a machine that Talpy Den knows of (AgentRows.chatsOn), none asked for. None in a session
+  // with no agents, nor (and nothing of theirs loaded) while none was ever used
+  private agentChatsOn(machine: string): ProjectChat[] {
+    if (!this.acpPeek || (!this.agentRows && !this.acpPeek() && !fs.existsSync(recordsPath(process.env)))) return [];
+    return this.loadedRows()?.chatsOn(machine) ?? [];
   }
 
   projectsRead(): ProjectsData | null {
@@ -1592,14 +1607,16 @@ export class Dashboard implements Disposable {
 
   // An SSH host's projects (or a container's), read there on its own: a slow
   // host holds up no other, nor this computer's. A read already on its way is
-  // the one waited for; one that failed keeps the projects read before, with why
+  // the one waited for; one that failed keeps the projects read before, with why.
+  // The other agents' chats there are put in as this computer's are (projects)
   readHostProjects(host: string): Promise<void> {
     if (this.demoPhase !== null || !this.shownHosts().includes(host)) return Promise.resolve();
     const running = this.hostProjectsReads.get(host);
     if (running) return running;
-    const read = this.backend.hostProjects(host).then(({ data, error }) => {
+    const chats = this.agentChatsOn(host);
+    const read = this.backend.hostProjects(host, foldersOf(chats)).then(({ data, error }) => {
       const before = this.hostProjectsData.get(host);
-      this.hostProjectsData.set(host, data ?? { host, ok: false, error: error ?? "no answer", projects: before?.projects ?? [],
+      this.hostProjectsData.set(host, data ? withAgents(data, chats) : { host, ok: false, error: error ?? "no answer", projects: before?.projects ?? [],
                                                 hidden: before?.hidden ?? 0, hiddenPaths: before?.hiddenPaths ?? [] });
     }, () => undefined).finally(() => this.hostProjectsReads.delete(host));
     this.hostProjectsReads.set(host, read);
@@ -1670,14 +1687,16 @@ export class Dashboard implements Disposable {
     return o ? this.openChat(o.host, o.key) : null;
   }
 
-  // ... and by its id (a chat only Show more or the Projects tab lists, in VS Code's chat tab: session.ts chatById)
+  // ... and by its id (a chat only Show more or the Projects tab lists, in VS Code's chat tab: session.ts chatById): a
+  // Claude chat's too
   moreChatById(host: string, id: string): ChatRef | null {
+    const its = (x: RecentChat) => x.sessionId === id && !isAcp(x.profileDir as AgentId);
     for (const [where, more] of this.moreRecent) {
-      const c = where.startsWith(`${host}|`) ? more.recent.find((x) => x.sessionId === id) : undefined;
+      const c = where.startsWith(`${host}|`) ? more.recent.find(its) : undefined;
       if (c) return recentRef(c, host || undefined);
     }
     for (const p of this.projectsOn(host || undefined)?.projects ?? [])
-      for (const c of p.chats ?? []) if (c.sessionId === id) return recentRef(c, host || undefined);
+      for (const c of p.chats ?? []) if (its(c)) return recentRef(c, host || undefined);
     return null;
   }
 
@@ -1916,6 +1935,12 @@ function sourceChecked(id: string, status: Status | null, hosts: readonly HostSt
   if (id.startsWith("ssh:")) return hosts.some((h) => id.startsWith(`ssh:${h.name}|`) && (id.startsWith(`ssh:${h.name}|acp:`) || (!!h.result && !h.error && !h.cached)));
   // (this computer's agents' chats are listed before its check answers, with nothing of Claude's: agentsOnly)
   return !!status && (!status.agentsOnly || id.startsWith("acp:"));
+}
+
+// A machine's projects as read there, with the other agents' chats put in (by what it says of their folders)
+function withAgents<T extends Pick<ProjectsData, "projects" | "hiddenPaths">>(read: T & ProjectFolders, chats: ProjectChat[]): T {
+  const { folders, ...rest } = read;
+  return { ...rest, projects: withAgentChats(read.projects, chats, folders ?? {}, read.hiddenPaths ?? []) } as unknown as T;
 }
 
 // Each account and chat of the state names its agent: Claude Code's where it's missing (the backend names none; the
