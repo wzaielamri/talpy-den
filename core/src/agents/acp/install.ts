@@ -1,4 +1,4 @@
-// Install OpenCode (Settings → Agents, after your yes): Talpy Den's own copy of it, for your model servers' agents on a
+// Install Talpy Den's Copy (Settings → Agents, after your yes): Talpy Den's own copy of it, for your model servers' agents on a
 // machine where you have no OpenCode of your own (find.ts: never the agent OpenCode's). The archive is the registry
 // snapshot's for the machine's platform (registry.json: OpenCode's release on GitHub, its sha256), nothing else.
 // - The machine's platform: here its machine (uname -m's) and C library (glibc, or musl where Node's has no glibc and a

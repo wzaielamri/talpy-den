@@ -13,7 +13,7 @@
 // - the registry's version and date;
 // - the model servers: yours (each its address, its key as the keyring said it, never the key, its models; Edit… and
 //   Remove…, which the core asks about first), keys of servers no longer listed (Delete Keys…, asked first), OpenCode
-//   on the machine shown (yours, Talpy Den's copy, or Install OpenCode…, asked first), the local ones found, where those
+//   on the machine shown (yours, Talpy Den's copy, or Install Talpy Den's Copy…, asked first), the local ones found, where those
 //   are looked for, and the form to add one (its key a password field).
 // Everything it shows is the window's session's (agentsPage and agentServers, to the page that asked: core/src/agents/
 // agentsPage.ts), every button an ask the session checks again. It asks as it comes into view, once each time the
@@ -160,7 +160,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
   const saidOn = now?.said && now.saidOn && drawn.some((r) => r.id === now.saidOn) ? now.saidOn : null;
   const row = (inMore: boolean) => (r: AgentRow) => (
     <AgentItem key={r.id} agent={r} host={host} checking={!!now?.checking} failed={!!now?.problem} inMore={inMore} busy={busy} fileBroken={fileBroken}
-      working={acting === r.id || now?.busy === r.id} said={saidOn === r.id && !(acting === r.id || now?.busy === r.id) ? now?.said : undefined}
+      working={acting === r.id || now?.busy === r.id} doing={now?.busy === r.id ? now.doing : undefined} said={saidOn === r.id && !(acting === r.id || now?.busy === r.id) ? now?.said : undefined}
       onAct={(id) => act(r, id)} />
   );
   return (
@@ -212,7 +212,7 @@ export function AgentsPage({ shown, post, hidden = false, fileBroken = false }:
 // An agent, as a setting's row: its icon and name, its version and licence; where it is; its sign-in; its buttons
 // (failed: the machine's last check failed; inMore: listed under More agents)
 function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean; failed: boolean; inMore: boolean; busy: boolean; fileBroken: boolean;
-                        working: boolean; said?: string; onAct(id: AgentButtonId): void }) {
+                        working: boolean; doing?: string; said?: string; onAct(id: AgentButtonId): void }) {
   const r = p.agent;
   const lines = agentLines(r, p.host, p.checking, p.inMore);
   const tag = offeredTag(r, p.host, p.failed);
@@ -236,7 +236,7 @@ function AgentItem(p: { agent: AgentRow; host: string | null; checking: boolean;
             aria-describedby={`${id}-title`} onClick={() => p.onAct(b.id)}>{b.label}</button>
         ))}
       </div>
-      {p.working ? <div class="setting-item-said" aria-live="polite">{WORKING}</div> : null}
+      {p.working ? <div class="setting-item-said" aria-live="polite">{p.doing ?? WORKING}</div> : null}
       {p.said ? <div class="setting-item-said" aria-live="polite">{p.said}</div> : null}
     </div>
   );
@@ -485,7 +485,7 @@ function ServersPart({ shown, told, post, fileBroken, openCode }:
   );
 }
 
-// OpenCode on the machine shown: yours, Talpy Den's copy, or Install OpenCode… where there's neither, or yours is of a
+// OpenCode on the machine shown: yours, Talpy Den's copy, or Install Talpy Den's Copy… where there's neither, or yours is of a
 // version a chat's start there found can't run your model servers' chats (asked first, by the core; off while the
 // machine is checked again, there all the same, so the page doesn't move); Installing… while it runs there, then what
 // it came to

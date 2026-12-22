@@ -25,17 +25,17 @@ const ids = (r: AgentRow, host: string | null = null) => agentButtons(r, host, f
 test("an npx agent not installed: Install…, and Run with npx where npx is found, what that starts said under it; once allowed, Don't Run with npx", () => {
   assert.deepEqual(installButtons(GEMINI), ["install", "runner"]);
   assert.deepEqual(ids(GEMINI), ["Add", "Install…", "Run with npx", "Command…"]);
-  assert.deepEqual(agentLines(GEMINI, null, false).note, "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed.");
+  assert.deepEqual(agentLines(GEMINI, null, false).note, "Run with npx starts Gemini CLI 0.73.0 from the npm registry when a chat starts. npx keeps a copy in its cache; nothing else is installed. Choosing it here starts it once, to check it.");
   const tips = agentButtons(GEMINI, "lab", false).map((b) => [b.label, b.tip]);
   assert.deepEqual(tips.slice(1), [
-    ["Install…", "Opens a terminal on lab with its maker's install command, which runs when you press Enter."],
+    ["Install…", "Opens a terminal on lab with its maker's install command, which downloads it there and runs when you press Enter."],
     ["Run with npx", "npx -y @google/gemini-cli@0.73.0 --acp"],
   ]);
   const noNpx = { ...GEMINI, runner: { ...GEMINI.runner!, found: false } };
   assert.deepEqual([ids(noNpx, "lab"), agentLines(noNpx, "lab", false).note], [["Add", "Install…"], ""], "npx not found there: no Run with npx");
   const allowed = { ...GEMINI, runner: { ...GEMINI.runner!, allowed: true } };
   assert.deepEqual([ids(allowed), agentLines(allowed, null, false).note], [["Add", "Install…", "Don't Run with npx", "Command…"], ""]);
-  assert.deepEqual(agentLines(allowed, null, false).where, "Runs with npx");
+  assert.deepEqual(agentLines(allowed, null, false).where, "Runs with npx: npx -y @google/gemini-cli@0.73.0 --acp");
   assert.deepEqual(agentLines({ ...allowed, runner: { ...allowed.runner!, found: false } }, "lab", false).where, "Runs with npx, which isn't found on lab");
 });
 
@@ -50,6 +50,10 @@ test("an agent's lines and buttons: where it is found, signed in or not; Allow�
   const found = { ...GEMINI, found: "/home/me/.local/bin/gemini", ready: true, added: true, signedIn: false };
   assert.deepEqual(agentLines(found, null, false), { title: "Gemini CLI", about: "0.73.0 · Apache-2.0", where: "/home/me/.local/bin/gemini", note: "", signIn: "Not signed in" });
   assert.deepEqual(ids(found), ["Remove", "Sign In…", "Command…"], "installed: no way in");
+  // (not known: its ways to sign in; signed in: Sign Out… where the agent offers that)
+  const signedIn = { ...found, signedIn: true };
+  assert.deepEqual([ids({ ...found, signedIn: null }), ids(signedIn), ids({ ...signedIn, signOut: true })],
+    [["Remove", "Sign In…", "Command…"], ["Remove", "Command…"], ["Remove", "Sign Out…", "Command…"]]);
   const generic = { ...GOOSE, found: "/usr/bin/goose", ask: true, ready: true };
   assert.deepEqual(ids(generic), ["Add", "Allow…", "Command…"]);
   // (its Allow…: New chat's question before goose's first start there, word for word)
@@ -160,7 +164,7 @@ test("model servers: OpenCode on the machine shown, which one its chats use and 
   ] as const) {
     assert.deepEqual(openCodeLine({ ...none, own, copy, checked }, null, false), { text: `Uses Talpy Den's copy on this computer: ${checked.why}.`, path: copy });
     assert.deepEqual(openCodeLine({ ...none, own, checked }, "lab", false), { text: cant, path: own });
-    assert.equal(canInstallOpenCode({ ...none, own, checked }), true, "Install OpenCode… offered beside yours");
+    assert.equal(canInstallOpenCode({ ...none, own, checked }), true, "Install Talpy Den's Copy… offered beside yours");
     assert.equal(canInstallOpenCode({ ...none, own, copy, checked }), false);
   }
   assert.deepEqual(openCodeLine({ ...none, copy }, "lab", false), { text: "Uses Talpy Den's copy on lab.", path: copy });

@@ -144,7 +144,8 @@ function keptFolder(from: NewChatAccount, to: NewChatAccount, s: NewChatState): 
 // The Agent menu: Claude, then each agent once, those that can start first, then those installed nowhere (missing:
 // its first under the Not installed heading); picked, the entry it goes to (on the machine picked now where it can
 // start there, else where it's ready, else where it asks for a sign-in; installed nowhere: on the machine picked now,
-// else its first, with its ways in); why: why it doesn't start there right away ("Sign in first"), or, where it starts
+// else its first, with its ways in); why: why it doesn't start there right away ("Sign in first"), or where it starts,
+// when that isn't on the machine picked now ("Starts on this computer"); where it starts
 // nowhere, why not on the machine picked now, else on its first (none under the heading: it says it); problem: it
 // can't be picked (that why)
 export function agentChoices(form: NewChatForm, s: NewChatState): { agent: AgentId; choice: string; index: number; name: string; icon: string | null; why: string; problem: string; checked: boolean; missing?: true }[] {
@@ -160,7 +161,8 @@ export function agentChoices(form: NewChatForm, s: NewChatState): { agent: Agent
     const set = !can.length ? mine.filter(({ x }) => pickable(x)) : []; // (Claude's: claude isn't installed here, with no account)
     const here = (list: typeof mine) => list.find(({ x }) => x.account?.where === where);
     const to = can.length ? here(can) ?? can.find(({ x }) => x.ready) ?? can[0] : here(set) ?? set[0] ?? mine[0];
-    const why = can.length ? to.x.why : (here(mine)?.x ?? e).why;
+    const elsewhere = to.x.account && to.x.account.where !== where ? `Starts ${to.x.account.where || "on this computer"}` : "";
+    const why = can.length ? to.x.why || elsewhere : (here(mine)?.x ?? e).why;
     const c = { agent: e.agent, choice, index: to.i, name: e.name, icon: e.icon, why, problem: can.length || set.length ? "" : why, checked: !!now && choice === choiceOf(now) };
     if (set.length && n > 0) missing.push({ ...c, why: "", missing: true });
     else out.push(c);

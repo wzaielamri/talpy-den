@@ -29,6 +29,7 @@ export interface FakeScenario {
   // offers auth/status (agentCapabilities.auth.status): this state and these accounts once signed in, else
   // "unauthenticated" and none; sends auth/status_update as authenticate signs it in
   authStatus?: { state: string; accounts?: { label: string; email?: string; name?: string; active?: boolean }[] };
+  logout?: boolean; // offers logout (agentCapabilities.auth.logout): not signed in after it
   // an elicitation without a session (scoped to the request), answer recorded as {answered}: authAsk as authenticate
   // runs (it signs in only when accepted), newAsk as session/new does. A url one is a link to open, else a form
   authAsk?: FakeRequestAsk;
@@ -126,7 +127,7 @@ function main(): void {
             ...(scenario.list ? { list: {} } : {}),
             ...(scenario.close ? { close: {} } : {}),
           },
-          ...(scenario.authStatus ? { auth: { status: {} } } : {}),
+          ...(scenario.authStatus || scenario.logout ? { auth: { ...(scenario.authStatus ? { status: {} } : {}), ...(scenario.logout ? { logout: {} } : {}) } } : {}),
         },
         authMethods: (scenario.authMethods ?? []) as acp.AuthMethod[],
         agentInfo: { name: "fake", version: "1.0.0" },
@@ -144,6 +145,10 @@ function main(): void {
       return {};
     })
     .onRequest(acp.methods.agent.auth.status, () => statusOf())
+    .onRequest(acp.methods.agent.logout, () => {
+      signedIn = false;
+      return {};
+    })
     .onRequest(acp.methods.agent.session.new, async ({ client, requestId }) => {
       const was = signedIn;
       if (scenario.newAsk) record({ answered: await requestAsk(client, requestId, scenario.newAsk) });

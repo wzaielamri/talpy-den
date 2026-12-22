@@ -20,7 +20,7 @@ export const CHOICES: AcpAskOption[] = [
 ];
 
 export function offersWith(o: Partial<AgentOffers> = {}): AgentOffers {
-  return { load: true, resume: false, list: false, close: false, image: false, authStatus: false, authMethods: [], agentInfo: null, ...o };
+  return { load: true, resume: false, list: false, close: false, image: false, authStatus: false, logout: false, authMethods: [], agentInfo: null, ...o };
 }
 
 export function askOf(id: string, chatKey: string, o: Partial<AcpAsk> = {}): AcpAsk {

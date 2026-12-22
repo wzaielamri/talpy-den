@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, mock, test } from "node:test";
 import * as assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_DIRS, agentDirs, HERE, machineKey, machineOf, runLine } from "../src/agents/acp/machine";
 import type { MachineDeps } from "../src/agents/acp/machine";
-import { askFirst, COPY_ID, copyPath, findAgents, forgetFound, foundKept, GENERIC_NAMES, launchOf, launchThere, lookAgain, openCodeIn, OPENCODE_VERSION, runnersKept } from "../src/agents/acp/find";
+import { askFirst, COPY_ID, copyPath, findAgents, forgetFound, foundKept, GENERIC_NAMES, launchOf, launchThere, lookAgain, openCodeIn, OPENCODE_VERSION, runnersKept, SHIM_GLOBS, SHIMMED } from "../src/agents/acp/find";
 import { commandLine, packageLaunches, registryAgent } from "../src/agents/acp/registry";
 
 const gemini = registryAgent("gemini")!;
@@ -116,6 +116,29 @@ test("the folders searched here are remote.py's for a host", () => {
   assert.deepEqual([...tuple.matchAll(/"([^"]*)"/g)].map((m) => m[1]), [...AGENT_DIRS]);
 });
 
+test("VS Code's stand-in for copilot isn't the Copilot CLI: looked past for the real one, else not installed; remote.py's patterns, the same", async () => {
+  const home = join(tmp, "shimmed");
+  const vscode = put(join(home, "code", "bin", "copilot-shim"), "copilot");
+  const bin = join(home, "usr-bin"), extension = join(home, "Code", "User", "globalStorage", "github.copilot-chat", "copilotCli");
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(vscode, join(bin, "copilot"));
+  put(extension, "copilot");
+  const copilot = registryAgent("github-copilot-cli")!;
+  const d = deps({ PATH: `${extension}:${bin}`, HOME: home });
+  assert.deepEqual(await findAgents(HERE, [copilot], d), []);
+  const real = put(join(home, ".local", "bin"), "copilot");
+  forgetFound();
+  assert.deepEqual(await findAgents(HERE, [copilot], d), [{ agentId: "github-copilot-cli", bin: "copilot", path: real }]);
+  // (a chat of before, recorded with the stand-in's path: opened with the real one)
+  const l = await launchThere(HERE, "acp:github-copilot-cli", d, { recorded: { kind: "own", argv: [join(bin, "copilot"), "--acp"], env: {} } });
+  assert.deepEqual(l?.argv, [real, "--acp"]);
+  forgetFound();
+  const src = readFileSync(join(__dirname, "../../../package/contents/code/remote.py"), "utf8");
+  const tuple = /^AGENT_SHIMS = \(([^)]*)\)/m.exec(src)![1];
+  assert.deepEqual([...tuple.matchAll(/"([^"]*)"/g)].map((m) => m[1]), [...SHIM_GLOBS]);
+  assert.ok(src.includes(`AGENT_SHIMMED = "${SHIMMED}"`));
+});
+
 test("a command on a host or in a container: remote.py's line, the overrides in its command", async () => {
   const line = ["ssh", "-o", "ServerAliveInterval=15", "-T", "lab", "sh -c 'gemini --acp'"];
   const d = deps({ PATH: "/usr/bin" }, () => ({ argv: line }));
@@ -195,7 +218,6 @@ test("Talpy Den's copy of OpenCode never makes the agent OpenCode found: your se
   // (a link there isn't it, nor another version's)
   rmSync(copy);
   put(join(home, ".local", "share", "talpy-den", "agents", "opencode", "0.0.1"), "opencode");
-  const { symlinkSync } = await import("node:fs");
   symlinkSync(join(home, ".local", "share", "talpy-den", "agents", "opencode", "0.0.1", "opencode"), copy);
   forgetFound();
   assert.deepEqual(await findAgents(HERE, [opencode], d), []);

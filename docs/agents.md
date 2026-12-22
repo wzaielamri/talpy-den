@@ -6,9 +6,11 @@ This works in the app and in VS Code. The Plasma widget and the GNOME extension 
 
 ## Getting an agent
 
-Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Install OpenCode](#install-opencode)).
+Each agent is a program of its own: install it as its documentation says, and sign in to it as you would in a terminal. Talpy Den doesn't install agents itself. The one exception is a copy of OpenCode for your model servers, and only when you ask for it (see [Talpy Den's copy of OpenCode](#talpy-dens-copy-of-opencode)).
 
-**An agent that isn't installed** still shows in the app's New chat under *Not installed*. In VS Code, New Chat…'s Agent step lists it under *Not installed*; that step comes when an agent can start or when there's no Claude account. Otherwise Claude's first list ends with **Set Up Another Agent…**, which lists them (where `claude` isn't installed, it comes after **Install…** and **Check Again**). Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter alone there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
+**An agent that isn't installed** still shows in the app's New chat under *Not installed*. In VS Code, New Chat…'s Agent step lists it under *Not installed*; that step comes when an agent can start or when there's no Claude account. Otherwise Claude's first list ends with **Set Up Another Agent…**, which lists them (where `claude` isn't installed, it comes after **Install…** and **Check Again**). Picked, New chat says where it's missing (*Gemini CLI isn't installed on lab.*) and offers: **Install…**, a terminal on that machine with the maker's own install command (Claude Code and every featured agent but Kimi Code), printed first and run only when you press Enter alone there, after which it says whether the agent is installed, and on a host stays at a shell there; **Install Page** for the others; **Run with npx** (or uvx) where that machine has it; and **Check Again**, which looks on that machine only (in the app, also when its window gets the focus back) and says where it looked. Settings → Agents has the first three. Without `claude`, New chat offers Claude Code's own installer the same way, never npx.
+
+An install command that uses npm (Gemini CLI, Codex, pi ACP) puts the agent in `~/.local` where your account can't write to npm's global folder, as with a Linux distribution's own npm: the terminal says so and shows the command with `--prefix "$HOME/.local"`. Where there's no npm, it says to install Node.js first.
 
 **The agents Talpy Den knows** come from the [ACP registry](https://github.com/agentclientprotocol/registry), as a snapshot taken when this version was built: registry version 1.0.0 of 2026-12-14, with 45 agents. Talpy Den never fetches the registry itself. The app's **Settings → Agents** says which snapshot it has (*From the ACP registry, version 1.0.0 (2026-12-14).*).
 
@@ -20,7 +22,9 @@ Talpy Den starts an agent on a machine with the first of these that it finds the
 
 1. **Your own command** for it (**Command…** in Settings → Agents, or `talpyDen.agentCommands`): the program and its arguments, run without a shell, on this computer only.
 2. **The agent's own command**, such as `gemini --acp`, found on PATH or in the folders agents and Node.js are usually installed in under your home folder: `~/.local/bin`, `~/.npm-global/bin`, `~/.bun/bin`, `~/.opencode/bin`, `~/.volta/bin`, fnm's default (`~/.local/share/fnm/aliases/default/bin`) and nvm's versions (`~/.nvm/versions/node/*/bin`, newest first). Talpy Den looks in those folders because its core may run as a service, which doesn't read your `~/.bashrc`. On an SSH host or in a container, the same search runs there, with the PATH your `~/.profile` sets there.
-3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Run with npx** (or uvx) in New chat or on the agent's row in Settings → Agents allows it (the button's tooltip shows the command), and **Don't Run with npx** takes that back. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
+3. **npx or uvx**, for an agent the registry publishes as an npm or PyPI package, at the version of the snapshot. This runs only after you allow it: **Run with npx** (or uvx) in New chat or on the agent's row in Settings → Agents allows it (the button's tooltip shows the command; in Settings → Agents, Talpy Den then starts it once and says its version, or why it didn't start), and **Don't Run with npx** takes that back. The yes is kept per agent and version and covers every machine. npx or uvx downloads the agent the first time it starts.
+
+VS Code puts a `copilot` of its own on PATH that only offers to install the Copilot CLI. Talpy Den doesn't take it for the agent: it looks past it for the real one.
 
 Some starts are asked about first, once, and your answer is kept:
 
@@ -35,7 +39,7 @@ What New chat found on a machine is kept for 10 minutes. **Refresh** in Settings
 
 ### Settings → Agents (the app)
 
-The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign In…**, **Install…** or **Install Page**, **Run with npx** (or uvx) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
+The app's settings have an **Agents** section. Its first row picks the machine (*Agents on this computer*, or an SSH host or container the dashboard shows). Each agent has a row with its version and licence, the command found for it (or your own command, its npx or uvx command, or *Not installed*), and whether it's signed in, where the agent says so. Its buttons, as they apply: **Add** or **Remove**, **Allow…**, **Sign In…** (not where it says it's signed in; **Sign Out…** where the agent offers that), **Install…** or **Install Page**, **Run with npx** (or uvx) and **Command…** (this computer only). **Reset to Default** clears `talpyDen.agents`, so New chat offers the featured agents again. Below the agents come [your model servers](#your-model-servers-as-coding-agents).
 
 VS Code has the same settings under **Talpy Den → Agents** in its Settings editor ([In VS Code](vscode.md#agents)), kept apart from the app's. A model server's key is added in the app's Settings → Agents.
 
@@ -151,7 +155,7 @@ What each section says comes from the agent's source (or, for GitHub Copilot, it
 
 - **Command:** `gemini --acp`. Registry: `gemini` 0.73.0, Apache-2.0, through npx (`@google/gemini-cli@0.73.0 --acp`).
 - **Chats:** loads chats; can't list or resume them; closes them. Takes pictures. Recent chats show only the chats Talpy Den started.
-- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (`GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
+- **Sign-in:** *Log in with Google* (your browser), *Gemini API key* (`GEMINI_API_KEY` in Talpy Den's environment), *Vertex AI* and *AI API Gateway*, each one Gemini CLI handles itself. Google no longer accepts *Log in with Google* from Gemini CLI for personal accounts (Gemini Code Assist for individuals), so those need an API key or Vertex AI. The way you pick is kept in Gemini CLI's own user settings (`security.auth.selectedType`), as its terminal keeps it; reopening a chat needs one picked.
 - **Settings in Talpy Chat:** its modes, *Default*, *Auto Edit*, *YOLO*, and *Plan* where its plan mode is on. Gemini CLI offers its models only in the unstable `models` field, so Talpy Chat has no model list for it.
 - **Source:** [google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli) `v0.73.0`, `packages/cli/src/acp/`.
 
@@ -193,8 +197,8 @@ Last checked: —
 ### GitHub Copilot
 
 - **Command:** `copilot --acp`. Registry: `github-copilot-cli` 1.0.125, proprietary, through npx (`@github/copilot@1.0.125 --acp`). GitHub says Copilot CLI's ACP support is in public preview.
-- **Chats:** loads and lists chats, and closes them. Whether it resumes chats and takes pictures isn't documented.
-- **Sign-in:** Copilot CLI's own login: run `copilot login` in a terminal (on a host, in a terminal there). It also reads a token from `COPILOT_GITHUB_TOKEN` (before `GH_TOKEN`), and runs without a GitHub login with your own model provider (`COPILOT_PROVIDER_*` or `COPILOT_PROVIDERS_CONFIG`).
+- **Chats:** loads and lists chats, and closes them; doesn't offer to resume them. Takes pictures (1.0.129's own answer).
+- **Sign-in:** Copilot CLI's own login: run `copilot login` in a terminal (on a host, in a terminal there). It can sign out over ACP: **Sign Out…** in Settings → Agents. It also reads a token from `COPILOT_GITHUB_TOKEN` (before `GH_TOKEN`), and runs without a GitHub login with your own model provider (`COPILOT_PROVIDER_*` or `COPILOT_PROVIDERS_CONFIG`).
 - **Settings in Talpy Chat:** its modes and its settings: model, reasoning effort, custom agent, allow-all and context size.
 - **Good to know:**
   - Options such as `--effort`, `--available-tools` and `--excluded-tools` apply to every chat of a Copilot process; add them with your own command (**Command…**, or `talpyDen.agentCommands`).
@@ -300,7 +304,7 @@ Your own OpenCode runs your model servers' chats only at version 2.5.1 or later,
 - **What's kept:** the answer, for that file as it was (its time, size and inode; for a link, such as npm's or bun's `opencode`, those of the program it points to), while Talpy Den runs. A file that changes is asked again. A wrapper script is stamped as itself, so a change only to the program it runs is seen once the script changes, after **Refresh** in Settings → Agents, or when Talpy Den restarts. An answer that isn't a version (nothing, another program's words, no answer in time) counts as unknown and is asked again at the next start.
 - **New chat** doesn't hold a refusal against a server: it offers the server wherever your own OpenCode is found, and the next start checks the version again (an updated OpenCode is seen then).
 - **Otherwise:** the chat uses Talpy Den's copy on that machine. Without one, it doesn't start, and says so: "Your OpenCode on lab is 1.0.12. Your model servers' chats need OpenCode 2.5.1 or later, before 3.0. Update it, or install Talpy Den's copy in the app's Settings → Agents." For a version of 3.0 or later it says "Use a version before 3.0" instead of "Update it".
-- **Settings → Agents** says which one a server's chat uses on the machine shown, and why, once a chat's start there has read the version. For example: "Uses Talpy Den's copy on this computer: your OpenCode 1.1.1 is older than 2.5.1." It offers **Install OpenCode…** when your own can't be used and there's no copy. **Refresh** forgets what was read there, so the next start reads it again.
+- **Settings → Agents** says which one a server's chat uses on the machine shown, and why, once a chat's start there has read the version. For example: "Uses Talpy Den's copy on this computer: your OpenCode 1.1.1 is older than 2.5.1." It offers **Install Talpy Den's Copy…** when your own can't be used and there's no copy. **Refresh** forgets what was read there, so the next start reads it again.
 
 ### How OpenCode finds that file
 
@@ -315,9 +319,9 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
 - **What `opencode acp` starts.** It runs `opencode serve --stdio --port 0` with the same environment (`packages/cli/src/commands/handlers/acp.ts`, `services/standalone.ts`). That is OpenCode's own server, on a loopback port of its own with a random password. The key is in that process's environment too, and in the environment of the tools OpenCode runs.
 - **What the docs say.** OpenCode's v1 documentation says the same: "Custom config (`OPENCODE_CONFIG` env var) … loaded between global and project configs" (`services/site/src/docs/v1/content/config.mdx`). The current page at opencode.ai/docs/config doesn't mention the variable.
 
-## Install OpenCode
+## Talpy Den's copy of OpenCode
 
-**Settings → Agents → Model servers → OpenCode** shows OpenCode on the machine picked under Agents: your own, Talpy Den's copy, or **Install OpenCode…** (also when your own is of a version your servers' chats can't use). Nothing is downloaded until you confirm.
+**Settings → Agents → Model servers → OpenCode** shows OpenCode on the machine picked under Agents: your own, Talpy Den's copy, or **Install Talpy Den's Copy…** (also when your own is of a version your servers' chats can't use). This computer downloads it and sends it to a host or container, so it works where that machine has no internet access. Only your model servers' chats use it: the agent OpenCode has an **Install…** of its own, which runs its maker's script on that machine. Nothing is downloaded until you confirm.
 
 - **What it downloads:** the build that Talpy Den's snapshot of the ACP registry names for the machine. For OpenCode 2.5.1 that is `opencode-linux-x64`, `-arm64`, `-x64-musl` or `-arm64-musl` `.tar.gz`, from the GitHub release.
   - The machine's platform comes from `uname -m`, plus musl or glibc.

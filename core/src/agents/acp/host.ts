@@ -87,6 +87,7 @@ const AGAIN = Symbol("again"); // (a start refused for a sign-in: once more, wit
 // 10 s for Python and ssh to start
 const COPILOT_CHECK_MS = 45000;
 export const SIGN_IN_TIMEOUT_MS = 300000; // an agent's own sign-in (authenticate), at most
+const SIGN_OUT_TIMEOUT_MS = 30000; // (an agent's own sign-out: its login's file or keyring entry removed)
 // How long a request that failed because the connection went waits for its process's end (which says how it ended):
 // process.ts sees the exit, then reads what's left of its output, PIPE_GRACE_MS each
 const ENDING_MS = 5000;
@@ -175,6 +176,7 @@ export interface AgentOffers {
   close: boolean; // session/close
   image: boolean; // pictures in a prompt
   authStatus: boolean; // auth/status (and auth/status_update)
+  logout: boolean; // logout: its own login there let go of
   authMethods: Record<string, unknown>[]; // its sign-in methods as it sent them (each an object with a string id)
   agentInfo: { name: string; version: string } | null;
 }
@@ -272,13 +274,14 @@ interface AskWatch {
 
 // An agent on a machine, as its processes there had it: the launch (and overrides) it last started with, which a
 // sign-in starts it with; its ways to sign in, as its last initialize offered them; what it says of its sign-in; its
-// own sign-ins that worked, so far (a start's refusal from before one isn't newer than it)
+// own sign-ins that worked, so far (a start's refusal from before one isn't newer than it); logout: it can sign out
 interface AgentThere {
   launch: Launch;
   env: Record<string, string>;
   actions: AuthAction[];
   auth: AuthState;
   signIns: number;
+  logout?: boolean;
 }
 
 // A message waiting for the agent's turn to end: what goes (text, pictures) and what you wrote (draft: what Talpy
@@ -837,6 +840,66 @@ export class AcpHost implements Disposable {
     return { ok: true, ways: this.signInActions(machine, agent) };
   }
 
+  /** The agent started with launch on the machine, or found running there, to see that it starts (the Agents page's Run
+   * with npx): the version it says it is ("": it says none), or why it doesn't start */
+  async checkStart(machine: Machine, agent: AcpAgentId, launch: Launch): Promise<{ ok: true; version: string } | { ok: false; message: string }> {
+    if (this.disposed) return { ok: false, message: GONE };
+    const refused = this.refusal(machine, agent, launch, {});
+    if (refused) return { ok: false, message: `${refused}.` };
+    const proc = this.claim(machine, agent, launch, {});
+    try {
+      await proc.ready;
+      return { ok: true, version: proc.offers?.agentInfo?.version ?? "" };
+    } catch (error) {
+      return { ok: false, message: startFailed(error, nameOf(agent)) };
+    } finally {
+      this.unclaim(proc);
+    }
+  }
+
+  /** Whether the agent offers to sign out on the machine (its last initialize there) */
+  canSignOut(machine: Machine, agent: AcpAgentId): boolean {
+    return !!this.there.get(thereKey(machine, agent))?.logout;
+  }
+
+  /** The agent signs out on the machine (its own login there, which its own terminal uses too), its process there
+   * started as it last was if it isn't running; then its processes there are retired, so its next start reads that. Not
+   * while one of its chats there is at work */
+  async signOut(machine: Machine, agent: AcpAgentId): Promise<{ ok: boolean; message: string }> {
+    if (this.disposed) return { ok: false, message: GONE };
+    const name = nameOf(agent);
+    const there = this.there.get(thereKey(machine, agent));
+    if (!there?.logout) return { ok: false, message: `${name} doesn't offer to sign out.` };
+    const refused = this.refusal(machine, agent, there.launch, there.env);
+    if (refused) return { ok: false, message: `${refused}.` };
+    const proc = this.claim(machine, agent, there.launch, there.env);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      let p: AcpProcess;
+      try {
+        p = await proc.ready;
+      } catch (error) {
+        return { ok: false, message: startFailed(error, name) };
+      }
+      if (this.atWorkOn(proc)) return { ok: false, message: `A chat with ${name} is at work there. Stop it first, or wait until it's done.` };
+      const late = new Promise<false>((done) => {
+        timer = setTimeout(() => done(false), SIGN_OUT_TIMEOUT_MS);
+        timer.unref?.();
+      });
+      try {
+        if (!(await Promise.race([p.agent.request(acp.methods.agent.logout, {}).then(() => true), late]))) return { ok: false, message: `Signing out of ${name} timed out.` };
+      } catch (error) {
+        return { ok: false, message: `${name} didn't sign out: ${messageOf(error)}` };
+      }
+      this.restart(machine, agent);
+      this.setAuth(machine, agent, { signedIn: false, label: null }); // (known, where a restart forgets it)
+      return { ok: true, message: "" };
+    } finally {
+      clearTimeout(timer);
+      this.unclaim(proc);
+    }
+  }
+
   /** A window shows the chat: its agent's process doesn't end for being idle till every such Disposable is disposed */
   showing(key: string): Disposable {
     this.shown.set(key, (this.shown.get(key) ?? 0) + 1);
@@ -987,6 +1050,7 @@ export class AcpHost implements Disposable {
           made.offers = offersOf(p.init);
           made.status = "running";
           this.thereOf(machine, agent).actions = authActions(p.init, launch, machine);
+          this.thereOf(machine, agent).logout = made.offers.logout;
           p.onExit((why) => this.ended(made, why));
           if (made.offers.authStatus) void this.readAuth(made, p);
           this.emitter.fire({ type: "agents" });
@@ -1778,6 +1842,7 @@ export function offersOf(init: unknown): AgentOffers {
     close: !!objectOf(session?.close),
     image: objectOf(caps?.promptCapabilities)?.image === true,
     authStatus: !!objectOf(objectOf(caps?.auth)?.status),
+    logout: !!objectOf(objectOf(caps?.auth)?.logout),
     authMethods: Array.isArray(methods) ? methods.filter((m) => typeof objectOf(m)?.id === "string").slice(0, MAX_LIST) : [],
     agentInfo: typeof info?.name === "string" ? { name: cut(info.name, LINE_CHARS), version: typeof info.version === "string" ? cut(info.version, LINE_CHARS) : "" } : null,
   };

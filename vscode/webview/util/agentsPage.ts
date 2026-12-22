@@ -87,14 +87,14 @@ export function agentLines(r: AgentRow, host: string | null, checking: boolean, 
   const runner = r.runner;
   const where = r.command ? `Your command: ${r.command}`
     : r.found ? r.found
-    : runner?.allowed ? (runner.found ? `Runs with ${runner.kind}` : `Runs with ${runner.kind}, which isn't found ${there}`)
+    : runner?.allowed ? (runner.found ? `Runs with ${runner.kind}: ${runner.shown}` : `Runs with ${runner.kind}, which isn't found ${there}`)
     : checking ? CHECKING
     : "Not installed";
   return {
     title: r.name,
     about: [r.version, r.license].filter(Boolean).join(" · "),
     where,
-    note: canRun(r) && !inMore ? runNote(r.name, r.version, r.runner!.kind) : "",
+    note: canRun(r) && !inMore ? `${runNote(r.name, r.version, r.runner!.kind)} Choosing it here starts it once, to check it.` : "",
     signIn: r.signedIn === true ? "Signed in" : r.signedIn === false ? "Not signed in" : "",
   };
 }
@@ -104,7 +104,7 @@ const missing = (r: AgentRow) => !r.found && !r.command;
 const canRun = (r: AgentRow) => missing(r) && !!r.runner && !r.runner.allowed && r.runner.found;
 const WORDS_RUN = (kind: string) => `Run with ${kind}`;
 
-export type AgentButtonId = "add" | "remove" | "trust" | "signIn" | "install" | "page" | "runner" | "noRunner" | "command";
+export type AgentButtonId = "add" | "remove" | "trust" | "signIn" | "signOut" | "install" | "page" | "runner" | "noRunner" | "command";
 export interface AgentButton { id: AgentButtonId; label: string; enabled: boolean; tip: string }
 
 // An agent's ways in where it isn't installed there (as New chat offers them): Install… (a terminal there with its
@@ -119,7 +119,7 @@ export function installButtons(r: AgentRow): AgentButtonId[] {
 }
 
 // An agent's buttons, always in the same order: Add or Remove; Allow… for a command found that may be another
-// program; Sign In… where it can start; its ways in where it isn't installed (Install… or Install Page, Run with npx);
+// program; Sign In… where it can start and doesn't say it's signed in, Sign Out… where it does and offers that; its ways in where it isn't installed (Install… or Install Page, Run with npx);
 // Command… on this computer. All off while an act runs
 export function agentButtons(r: AgentRow, host: string | null, busy: boolean): AgentButton[] {
   const on = !busy;
@@ -129,11 +129,12 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
       : { id: "add", label: "Add", enabled: on, tip: "Adds it to New chat, on every machine." },
   ];
   if (r.ask) out.push({ id: "trust", label: "Allow…", enabled: on, tip: "This command may be another program: allow it for this agent." });
-  if (r.ready && !r.ask) out.push({ id: "signIn", label: "Sign In…", enabled: on, tip: "Shows the agent's ways to sign in." });
   const there = host ? ` ${hostWhere(host)}` : "";
+  if (r.ready && !r.ask && r.signedIn !== true) out.push({ id: "signIn", label: "Sign In…", enabled: on, tip: "Shows the agent's ways to sign in." });
+  else if (r.ready && !r.ask && r.signOut) out.push({ id: "signOut", label: "Sign Out…", enabled: on, tip: `Asks first, then the agent deletes its own login${there || " on this computer"}.` });
   for (const id of installButtons(r)) {
     const kind = r.runner?.kind ?? "npx";
-    out.push(id === "install" ? { id, label: "Install…", enabled: on, tip: `Opens a terminal${there} with its maker's install command, which runs when you press Enter.` }
+    out.push(id === "install" ? { id, label: "Install…", enabled: on, tip: `Opens a terminal${there} with its maker's install command, which downloads it there and runs when you press Enter.` }
       : id === "page" ? { id, label: "Install Page", enabled: on, tip: "Opens its install page in the browser." }
       : id === "runner" ? { id, label: WORDS_RUN(kind), enabled: on, tip: r.runner!.shown }
       : { id, label: `Don't Run with ${kind}`, enabled: on, tip: `New chat stops starting it with ${kind}.` });
@@ -146,7 +147,7 @@ export function agentButtons(r: AgentRow, host: string | null, busy: boolean): A
 // npx's yes to the npx or uvx launch, or Don't Run with npx's taking it back (one for every machine, told for the one
 // shown); Install…'s terminal there; Install Page; Add, Remove, Sign In…
 export function buttonAsk(id: Exclude<AgentButtonId, "command">, r: AgentRow, host: string | null): AgentsAsk {
-  const acts = { add: "add", remove: "remove", signIn: "signIn", trust: "trust", install: "install", page: "installPage", runner: "allow", noRunner: "revoke" } as const;
+  const acts = { add: "add", remove: "remove", signIn: "signIn", signOut: "signOut", trust: "trust", install: "install", page: "installPage", runner: "allow", noRunner: "revoke" } as const;
   return { type: "agentsPage", act: acts[id], host, agent: r.id };
 }
 
@@ -206,7 +207,8 @@ export function openCodeNote(several: boolean): string {
   return `Your model servers' chats run through OpenCode: your own where it's installed and version ${OPENCODE_FLOOR} or later (before ` +
     `${BEFORE}), otherwise the copy Talpy Den installs${several ? ", on the machine selected above" : ""}.`;
 }
-export const INSTALL_OPENCODE = { text: "Install OpenCode…", tip: "Asks first, then downloads OpenCode from its release on GitHub and checks it against its checksum." };
+export const INSTALL_OPENCODE = { text: "Install Talpy Den's Copy…",
+  tip: "Asks first, then this computer downloads OpenCode from its release on GitHub, checks it against its checksum and puts it on the machine shown. Only your model servers' chats use it." };
 export const INSTALLING = "Installing OpenCode…";
 // Which one your model servers' chats use there, and why, and its path ("" for none), a sentence each: your own, once a
 // chat's start there read its version and it may run them, or before any did (it's checked then); else Talpy Den's
@@ -224,7 +226,7 @@ export function openCodeLine(o: OpenCodeThere | undefined, host: string | null, 
   return { text: !o || checking ? CHECKING : `Not installed ${where}.`, path: "" };
 }
 
-/** Whether Install OpenCode… is offered there: no copy of Talpy Den's, and no OpenCode of yours, or one a chat's start
+/** Whether Install Talpy Den's Copy… is offered there: no copy of Talpy Den's, and no OpenCode of yours, or one a chat's start
  * found can't run your model servers' chats */
 export function canInstallOpenCode(o: OpenCodeThere | undefined): boolean {
   return !!o && !o.copy && (!o.own || o.checked?.usable === false);

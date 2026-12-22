@@ -72,6 +72,9 @@
   longer take the subagents, tool results and undo history another account's copy still uses.
 - A shared chat keeps its bookmarks and side questions when Claude makes a copy of it: they moved to the copy. A
   bookmark whose message a compacted copy left out opens the original at that message.
+- Installing an agent says how it went, and on a host its terminal stays at a shell there. An agent installed with npm
+  goes to `~/.local` where npm's global folder isn't yours to write to (it failed with *EACCES*).
+- VS Code's own `copilot` no longer counts as the GitHub Copilot CLI: its chats failed or waited on an install question.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

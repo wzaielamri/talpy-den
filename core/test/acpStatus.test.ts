@@ -27,7 +27,7 @@ const root = mkdtempSync(join(os.tmpdir(), "talpy-den-acp-status-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const offers = (image: boolean): AgentOffers =>
-  ({ load: true, resume: false, list: true, close: false, image, authStatus: false, authMethods: [], agentInfo: null });
+  ({ load: true, resume: false, list: true, close: false, image, authStatus: false, logout: false, authMethods: [], agentInfo: null });
 
 function chatOf(o: { agent?: AcpAgentId; machine?: Machine; sessionId?: string; cwd?: string; state?: AcpChatState["state"]; asks?: AcpAsk[];
                      image?: boolean; at?: number; build?: (s: AcpChatState) => void } = {}): AcpChatView {

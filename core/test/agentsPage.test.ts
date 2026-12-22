@@ -120,17 +120,30 @@ test("the agents on a machine: the featured first, in their order, then the rest
 });
 
 test("Install command… for an npx agent: the exact line it runs; allowed, your yes is kept and it's ready where npx is found", async () => {
-  const { hear, consent } = pageOf({ runners: ["npx"] });
+  const checks: string[] = [];
+  let checked: Awaited<ReturnType<AcpHost["checkStart"]>> = { ok: true, version: "0.73.0" };
+  const acp: Partial<AcpHost> = {
+    checkStart: async (_m, agent, launch) => (checks.push(`${agent} ${launch.shown}`), checked), authState: () => ({ signedIn: null, label: null }), canSignOut: () => false,
+  };
+  const { hear, consent } = pageOf({ runners: ["npx"], acp });
   const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
   assert.deepEqual(row(t, "gemini").runner, { kind: "npx", shown: "npx -y @google/gemini-cli@0.73.0 --acp", allowed: false, found: true });
   assert.equal(row(t, "gemini").ready, false);
-  const after = lastAgents(await hear({ type: "agentsPage", act: "allow", host: null, agent: "gemini" }));
+  const heard = await hear({ type: "agentsPage", act: "allow", host: null, agent: "gemini" });
+  const after = lastAgents(heard);
+  // (started once, to see that it does: said while it runs, then what it is, on its row)
+  assert.deepEqual(checks, ["acp:gemini npx -y @google/gemini-cli@0.73.0 --acp"]);
+  assert.ok(heard.some((x) => x.type === "agentsPage" && x.busy === "gemini" && x.doing === "Checking… The first start downloads Gemini CLI with npx, which can take a while."));
+  assert.deepEqual([after.said, after.saidOn, after.doing], ["Gemini CLI 0.73.0 starts with npx on this computer. New chat can start it now.", "gemini", undefined]);
   assert.equal(consent.allowed("gemini", "0.73.0", "npx", []), true, "your yes, kept");
-  assert.deepEqual([row(after, "gemini").runner?.allowed, row(after, "gemini").ready, after.said, after.busy], [true, true, undefined, null]);
+  assert.deepEqual([row(after, "gemini").runner?.allowed, row(after, "gemini").ready, after.busy], [true, true, null]);
   consent.allowCommand("gemini", "/usr/bin/gemini");
   const revoked = lastAgents(await hear({ type: "agentsPage", act: "revoke", host: null, agent: "gemini" }));
   assert.deepEqual([consent.allowed("gemini", "0.73.0", "npx", []), row(revoked, "gemini").ready], [false, false]);
   assert.equal(consent.commandAllowed("gemini", "/usr/bin/gemini"), true, "its npx yes alone taken back: a yes to a command found stays");
+  checked = { ok: false, message: "Gemini CLI didn't start: npm error 404" };
+  const failed = lastAgents(await hear({ type: "agentsPage", act: "allow", host: null, agent: "gemini" }));
+  assert.deepEqual([failed.said, row(failed, "gemini").runner?.allowed], ["Gemini CLI didn't start: npm error 404", true], "why, and your yes kept");
 });
 
 test("an agent's way in: Install… with its maker's command where one is confirmed, else its install page; the page opens only the registry's https address", async () => {
@@ -295,6 +308,23 @@ test("Sign in…: the agent's ways there, its process started for them; one way 
 });
 
 // ---------------------------------------------------------------- model servers
+
+test("Sign Out…: offered where the agent says it can, asked first; what it came to", async () => {
+  const outs: string[] = [];
+  const acp: Partial<AcpHost> = {
+    signOut: async (m, agent) => (outs.push(`${m.kind === "here" ? "" : m.ident}|${agent}`), { ok: true, message: "" }),
+    authState: () => ({ signedIn: true, label: null }), canSignOut: (_m, agent) => agent === "acp:codex-acp",
+  };
+  const { hear, fake } = pageOf({ found: [{ agentId: "gemini", bin: "gemini", path: GEMINI_PATH }], acp });
+  const t = lastAgents(await hear({ type: "agentsPage", act: "load", host: null }));
+  assert.deepEqual([row(t, "gemini").signOut, row(t, "codex-acp").signOut], [undefined, true]);
+  fake.answer.message = () => undefined;
+  assert.equal(lastAgents(await hear({ type: "agentsPage", act: "signOut", host: "lab", agent: "codex-acp" })).said, undefined);
+  assert.deepEqual([outs, fake.recorded.messages.at(-1)?.text], [[], "Sign out of Codex on lab?"], "Cancel: nothing");
+  fake.answer.message = () => "Sign Out";
+  assert.equal(lastAgents(await hear({ type: "agentsPage", act: "signOut", host: "lab", agent: "codex-acp" })).said, "Signed out of Codex on lab.");
+  assert.deepEqual(outs, ["lab|acp:codex-acp"]);
+});
 
 test("model servers: a key kept in the keyring alone, never told or written; its models asked for with it", async () => {
   const k = spyKeyring();
@@ -527,10 +557,10 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   fake.answer.message = () => undefined;
   t = lastAgents(await hear({ type: "agentsPage", act: "installOpenCode", host: null }));
   assert.deepEqual([installs, t.opencode.installing], [[], false], "Cancel: nothing");
-  assert.deepEqual(fake.recorded.messages.at(-1), { level: "info", text: "Install OpenCode on this computer?", actions: ["Install"],
+  assert.deepEqual(fake.recorded.messages.at(-1), { level: "info", text: "Install Talpy Den's copy of OpenCode on this computer?", actions: ["Install"],
     options: { modal: true, detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den ` +
-      "has for it, and puts it in ~/.local/share/talpy-den/agents/opencode. Your model servers' chats use it where your own OpenCode isn't installed, " +
-      "or isn't version 2.5.1 or later (before 3.0)." } });
+      "has for it, and puts it in ~/.local/share/talpy-den/agents/opencode. Only your model servers' chats use it, where your own OpenCode isn't installed, " +
+      "or isn't version 2.5.1 or later (before 3.0). The agent OpenCode in New chat needs an install of its own." } });
   fake.answer.message = (_text, actions) => (actions.includes("Install") ? "Install" : undefined);
   const told: AgentsTold[] = [];
   const running = hear({ type: "agentsPage", act: "installOpenCode", host: null });
@@ -553,7 +583,7 @@ test("Install OpenCode: asked first, run on the machine shown, told while it run
   release();
   t = lastAgents(await onLab);
   assert.deepEqual([installs, t.host, t.opencode.installing, t.opencode.said], [["here", "lab"], "lab", false, "The download didn't match its checksum."]);
-  assert.equal(fake.recorded.messages.at(-1)?.text, "Install OpenCode on lab?");
+  assert.equal(fake.recorded.messages.at(-1)?.text, "Install Talpy Den's copy of OpenCode on lab?");
   assert.match(fake.recorded.messages.at(-1)?.options?.detail ?? "", /puts it in ~\/\.local\/share\/talpy-den\/agents\/opencode on lab\./);
   assert.deepEqual(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: null }), { type: "agentsPage", act: "installOpenCode", host: null });
   assert.equal(agentsAsk({ type: "agentsPage", act: "installOpenCode", host: 3 }), null);

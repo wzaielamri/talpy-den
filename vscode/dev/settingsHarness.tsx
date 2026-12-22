@@ -13,7 +13,7 @@
 // here and on build-server, Codex and Copilot not installed, OpenCode on build-server; Install page says what it came to
 // under its row; ?offers=default|changed|only|none: how talpyDen.agents is set, which Add, Remove and Reset to Default
 // change) and model servers (one with a key stored, one the keyring gave none for, Ollama found here; OpenCode not
-// installed here, so Install OpenCode… shows, which is told running, then Talpy Den's copy found; ?orphans=N: keys of
+// installed here, so Install Talpy Den's Copy… shows, which is told running, then Talpy Den's copy found; ?orphans=N: keys of
 // servers no longer listed; ?own=old|new: your own OpenCode here too, its version read at a chat's start: 1.1.1, which
 // can't run them, or 2.6.3, which can). What the page posts is kept in window.hostPosts.
 
@@ -110,7 +110,7 @@ const agentsOn = (host: string | null): AgentRow[] => [
   agentRow("cline", "Cline", { featured: false, runner: npx("cline@2.1.0") }),
   agentRow("fast-agent", "fast-agent", { featured: false, runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
 ].map((r) => ({ ...r, added: offered(r) }));
-let copied = false; // (Install OpenCode done here)
+let copied = false; // (Install Talpy Den's Copy done here)
 const agentsAnswer = (host: string | null, busy: string | null, said?: { said: string; saidOn: string }, installing = false): AgentsTold => ({
   type: "agentsPage", host, on: machines, agents: agentsOn(host), agentsSet: agentsSet(), checking: false, busy, registry: { version: "1.0.0", date: "2026-12-14" }, ...said,
   opencode: host ? { own: "/home/alice/.opencode/bin/opencode", copy: "", installing: false }

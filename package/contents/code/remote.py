@@ -970,7 +970,13 @@ AGENT_PATH = (AGENT_CLEAN + 'td_login=$(. ~/.profile >/dev/null 2>&1 </dev/null;
               '[ -n "$td_login" ] && PATH=$td_login; ' + AGENT_MORE_PATH)
 
 
-# Talpy Den's own copy of an agent there (Install OpenCode): ~/.local/share/talpy-den/agents/NAME/VERSION/NAME
+# A command VS Code has a stand-in for on PATH, and where those are (patterns of their real paths): it's looked past for
+# the real one (find.ts SHIMMED and SHIM_GLOBS, the same: a test keeps them equal)
+AGENT_SHIMMED = "copilot"
+AGENT_SHIMS = ("*/copilot-shim/*", "*/github.copilot-chat/copilotCli/*")
+AGENT_PAST_SHIM = ('td_shim() { case "$(readlink -f "$1" 2>/dev/null)" in ' + "|".join(AGENT_SHIMS) + ') return 0;; esac; return 1; }; ')
+
+# Talpy Den's own copy of an agent there (Install Talpy Den's Copy): ~/.local/share/talpy-den/agents/NAME/VERSION/NAME
 AGENT_COPY_DIR = (".local", "share", "talpy-den", "agents")
 AGENT_VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,63}")
 AGENT_INSTALLED = ("opencode",)  # (the agents Talpy Den installs a copy of)
@@ -983,7 +989,8 @@ def agent_which(ident, names, ended=(), copy=None):
     folder of fnm's for that one shell (~/.profile's `eval "$(fnm env)"`:
     fnm_multishells/<id>/bin, under $XDG_RUNTIME_DIR, gone once the
     connection ends) is fnm's default version's, which stays; not there,
-    it isn't found. Then the same sh asks the watchers of the agents of
+    it isn't found. VS Code's stand-in for copilot is looked past, for the
+    next one on that PATH. Then the same sh asks the watchers of the agents of
     the tokens ended (the core's lines of before there whose end it
     didn't see) to end them (agent_marks: no wait; the next start there
     names them again, and ends what still runs). With ended, "gone" too:
@@ -1118,10 +1125,14 @@ def which_script(names, ended=(), copy=None):
     if copy:
         copied = ('; p="$HOME"/' + copy_path(*copy) + '; [ -f "$p" ] && [ -x "$p" ] && [ ! -h "$p" ] && [ -O "$p" ] || p=; '
                   'printf "%s copy %s\\n" ' + AGENT_NOTE + ' "$p"')
-    return (AGENT_PATH + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
+    past = ""
+    if AGENT_SHIMMED in names:
+        past = ('if [ "$n" = ' + AGENT_SHIMMED + ' ] && td_shim "$p"; then p=; td_ifs=$IFS; IFS=:; set -f; for td_dir in $PATH; do '
+                '[ -f "$td_dir/$n" ] && [ -x "$td_dir/$n" ] && ! td_shim "$td_dir/$n" && p=$td_dir/$n && break; done; set +f; IFS=$td_ifs; fi; ')
+    return (AGENT_PATH + (AGENT_PAST_SHIM if past else "") + "for n in " + " ".join(shlex.quote(n) for n in names) + "; do "
             'p=$(command -v "$n"); '
             'case "$p" in */fnm_multishells/*/bin/"$n") p="$HOME"/' + FNM_DEFAULT + '/"$n";; esac; '
-            '[ -f "$p" ] && [ -x "$p" ] || p=; '
+            '[ -f "$p" ] && [ -x "$p" ] || p=; ' + past +
             'printf "%s %s %s\\n" ' + AGENT_MARK + ' "$n" "$p"; done' + copied
             + ('; ' + AGENT_FOLDER + agent_marks(ended, say_gone=True) if ended else ''))
 

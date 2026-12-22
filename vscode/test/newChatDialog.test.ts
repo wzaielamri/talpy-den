@@ -198,6 +198,9 @@ test("an agent picked: its machines in the account list's place, Talpy Chat alon
   // on lab: no folder known there, one typed; back to Claude: its account and where it opens, as they were
   const lab = withAgent(f, gemini, 2);
   assert.deepEqual([lab.folder, agentChoices(f, lab)[1].index], [{ kind: "none" }, 2], "picked again: where it is");
+  // (one that can start, not on the machine picked: where it starts instead, said)
+  const elsewhere = form({ agents: [...agents, { ...agents[1], agent: "acp:opencode", name: "OpenCode" }] });
+  assert.deepEqual([initialState(elsewhere), lab].map((at) => agentChoices(elsewhere, at).find((c) => c.name === "OpenCode")?.why), ["", "Starts on this computer"]);
   assert.equal(agentChoices(form({ agents: [...agents, { ...agents[3], machine: "lab", why: "Not installed on lab", account: { ...agentLab, blocked: "x" } }] }), lab)[2].problem,
     "Not installed on lab", "why not on the machine picked");
   const typed = { ...lab, folder: { kind: "typed" as const, text: "~/proj" } };

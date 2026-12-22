@@ -50,6 +50,12 @@ export const INSTALL_COMMANDS: Readonly<Record<string, InstallCommand>> = Object
   }),
 });
 
+/** The same command with npm's packages put in ~/.local (its command in ~/.local/bin, a folder Talpy Den looks in): for
+ * an account that can't write to npm's global folder; null: not npm's */
+export function ownFolderCommand(command: string): string | null {
+  return command.startsWith("npm install -g ") ? command.replaceAll("npm install -g ", 'npm install -g --prefix "$HOME/.local" ') : null;
+}
+
 /** An agent's install command (by its registry id, or Claude Code's), or undefined: none confirmed */
 export function installCommandOf(id: string): InstallCommand | undefined {
   return Object.hasOwn(INSTALL_COMMANDS, id) ? INSTALL_COMMANDS[id] : undefined;

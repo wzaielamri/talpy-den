@@ -57,7 +57,7 @@ export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersAsk = Extract<WebviewMessage, { type: "agentServers" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
 
-const ACTS: readonly AgentAct[] = ["add", "remove", "signIn", "allow", "revoke", "trust", "installPage", "install"];
+const ACTS: readonly AgentAct[] = ["add", "remove", "signIn", "signOut", "allow", "revoke", "trust", "installPage", "install"];
 const HOST_MAX = 512; // (a host's or a container's id, at most)
 const ARGS_MAX = 64; // (your own command's words, at most)
 const ARG_MAX = 4096; // (each word's characters, at most)
@@ -174,8 +174,8 @@ export class AgentsPage {
   private readonly found = new Map<string, Found[]>(); // (machine -> what its last search found)
   private readonly problems = new Map<string, string>(); // (machine -> why its last search failed)
   private readonly acting = new Map<string, string>(); // (machine -> the agent an act runs on)
-  private readonly installing = new Set<string>(); // (machines Install OpenCode runs on, or asks about)
-  private readonly installed = new Map<string, string>(); // (machine -> what Install OpenCode last came to there)
+  private readonly installing = new Set<string>(); // (machines Install Talpy Den's Copy runs on, or asks about)
+  private readonly installed = new Map<string, string>(); // (machine -> what Install Talpy Den's Copy last came to there)
   private servers: ServerRow[] = [];
   private local: ServerRow[] = [];
   private kept = 0;
@@ -241,7 +241,7 @@ export class AgentsPage {
     let said = "";
     try {
       tell(answer());
-      said = act ? await this.act(act, machine) : await this.reset();
+      said = act ? await this.act(act, machine, (doing) => tell({ ...answer(), doing })) : await this.reset();
     } catch (e) {
       said = e instanceof Error ? e.message : String(e);
     } finally {
@@ -310,13 +310,15 @@ export class AgentsPage {
         runner: pkg ? { kind: pkg.kind as "npx" | "uvx", shown: showControls(pkg.shown), allowed, found: runnerFound } : null,
         install: installCommandOf(a.id) ? "command" : installPageOf(a) ? "page" : null,
         signedIn: acp?.authState(m, acpId(a.id)).signedIn ?? null,
+        ...(acp?.canSignOut?.(m, acpId(a.id)) ? { signOut: true as const } : {}),
         ready,
       };
     });
   }
 
   // An act on an agent there: what it came to, in a sentence ("" for nothing to say)
-  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" | "installOpenCode" }>, machine: string): Promise<string> {
+  // (doing: said while it runs, in place of Working…)
+  private async act(ask: Exclude<AgentsAsk, { act: "load" | "refresh" | "reset" | "installOpenCode" }>, machine: string, tell: (doing: string) => void): Promise<string> {
     const a = registryAgent(ask.agent)!;
     const name = shortLine(a.name, 80) || a.id;
     const where = machine ? hostWhere(machine) : "on this computer";
@@ -328,7 +330,7 @@ export class AgentsPage {
         const pkg = packageLaunches(a)[0];
         if (!pkg) return `${name} has no npx or uvx command.`;
         this.consent().allow(a.id, a.version, pkg.kind, Object.keys(pkg.env));
-        return "";
+        return this.checkRunner(a, name, pkg, machine, where, tell);
       }
       case "revoke": {
         const pkg = packageLaunches(a)[0];
@@ -351,6 +353,8 @@ export class AgentsPage {
         return this.p.installAgent(a.id, name, machine || undefined);
       case "signIn":
         return this.signIn(a, name, machine, where);
+      case "signOut":
+        return this.signOut(a, name, machine, where);
       case "command":
         return this.command(a.id, ask.argv);
     }
@@ -393,6 +397,30 @@ export class AgentsPage {
     }))?.way;
     if (way) await this.p.signIn(acpId(a.id), way.methodId, machine || undefined);
     return "";
+  }
+
+  // Run with npx (or uvx), just allowed: the agent started there once, to see that it does (the runner downloads it
+  // then), as New chat would start it; what it is, or why it didn't start
+  private async checkRunner(a: RegistryAgent, name: string, pkg: Launch, machine: string, where: string, tell: (doing: string) => void): Promise<string> {
+    if (!(this.p.runners ?? runnersKept)(machineOf(machine))?.has(pkg.kind)) return "";
+    const acp = this.p.agents();
+    if (!acp) return "";
+    tell(`Checking… The first start downloads ${name} with ${pkg.kind}, which can take a while.`);
+    const r = await acp.checkStart(machineOf(machine), acpId(a.id), pkg);
+    if (!r.ok) return shortLine(r.message, 400);
+    return `${name}${r.version ? ` ${shortLine(r.version, 40)}` : ""} starts with ${pkg.kind} ${where}. New chat can start it now.`;
+  }
+
+  // Sign Out…, asked first: the agent's own login on that machine
+  private async signOut(a: RegistryAgent, name: string, machine: string, where: string): Promise<string> {
+    const acp = this.p.agents();
+    if (!acp) return "The agents aren't available in this window.";
+    const sure = await this.p.host.message("warning", `Sign out of ${name} ${where}?`, {
+      modal: true, detail: `${name} deletes its own login ${where}, which it uses in a terminal too. Its chats need you to sign in again.`,
+    }, "Sign Out");
+    if (sure !== "Sign Out") return "";
+    const r = await acp.signOut(machineOf(machine), acpId(a.id));
+    return r.ok ? `Signed out of ${name} ${where}.` : shortLine(r.message, 400);
   }
 
   // How the agent starts there now: your own command (this computer's), its own command found, else its npx or uvx
@@ -441,7 +469,7 @@ export class AgentsPage {
              ...(checked ? { checked: { ...checked } } : {}) };
   }
 
-  // Install OpenCode on the machine shown: asked first (where it comes from, where it goes), then installed (one at a
+  // Install Talpy Den's Copy on the machine shown: asked first (where it comes from, where it goes), then installed (one at a
   // time there: an ask while it runs, or while it's asked about, is told the one running), then the machine searched
   // again, its copy found
   private async install(host: string | null, tell: (told: AgentsTold) => void): Promise<void> {
@@ -451,11 +479,11 @@ export class AgentsPage {
     let asked = false;
     try {
       const where = machine ? hostWhere(machine) : "on this computer";
-      const sure = await this.p.host.message("info", `Install OpenCode ${where}?`, {
+      const sure = await this.p.host.message("info", `Install Talpy Den's copy of OpenCode ${where}?`, {
         modal: true,
-        detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
-          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Your model servers' chats use it where your own OpenCode isn't installed, ` +
-          `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}).`,
+        detail: `Talpy Den downloads OpenCode ${OPENCODE_VERSION} ${machine ? "to this computer " : ""}from its release on GitHub, checks it against the checksum Talpy Den has for it, and ` +
+          `puts it in ~/.local/share/talpy-den/agents/opencode${machine ? ` ${where}` : ""}. Only your model servers' chats use it, where your own OpenCode isn't installed, ` +
+          `or isn't version ${OPENCODE_FLOOR} or later (before ${OPENCODE_BEFORE.replace(/\.0$/, "")}). The agent OpenCode in New chat needs an install of its own.`,
       }, "Install");
       if (sure !== "Install") return;
       asked = true;

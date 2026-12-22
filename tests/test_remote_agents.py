@@ -842,6 +842,20 @@ class AgentWhichTests(AgentTests):
             self.assertEqual(self.run_main("--agent-which", "lab", "opencode")["found"], {"opencode": str(opencode)},
                              profile)
 
+    def test_vs_codes_copilot_is_looked_past(self):
+        # (its stand-in, linked on PATH or its extension's, only offers to install the Copilot CLI)
+        self.have("readlink")
+        shim = self.installed(self.fake_home, "code/bin/copilot-shim", "copilot")
+        self.installed(self.fake_home, "Code/User/globalStorage/github.copilot-chat/copilotCli", "copilot")
+        (self.fake_home / "links").mkdir()
+        (self.fake_home / "links/copilot").symlink_to(shim)
+        (self.fake_home / ".profile").write_text(
+            'PATH="$HOME/links:$HOME/Code/User/globalStorage/github.copilot-chat/copilotCli:$PATH"\n')
+        gemini = self.installed(self.fake_home, "links")
+        self.assertEqual(self.run_main("--agent-which", "lab", "copilot", "gemini")["found"], {"copilot": None, "gemini": str(gemini)})
+        real = self.installed(self.fake_home, ".local/bin", "copilot")
+        self.assertEqual(self.run_main("--agent-which", "lab", "copilot", "gemini")["found"], {"copilot": str(real), "gemini": str(gemini)})
+
     def test_only_commands_count(self):
         # (a folder, a file that can't run, a shell function there: not an agent)
         (self.fake_home / ".local/bin/goose").mkdir(parents=True)

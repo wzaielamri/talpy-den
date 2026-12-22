@@ -235,6 +235,29 @@ test("signInWays: an agent not run yet is started for its ways; one that ran giv
   assert.deepEqual(await h.signInWays(LAB, GEMINI, npx), { ok: false, message: "Allow this command first, with Run with npx in New chat or in the app's Settings → Agents." });
 });
 
+test("Run with npx's check starts the agent once and says its version, or why it didn't start; Sign Out where the agent offers it, not while a chat of it works", async () => {
+  const go = join(root, "sign-out-go");
+  const w = scenario({ logout: true, authStatus: { state: "authenticated" }, turns: [[{ untilFile: go }, { say: "Done" }]] });
+  const { h } = hostOf();
+  assert.equal(h.canSignOut(HERE, GEMINI), false, "not started yet: not known");
+  assert.deepEqual(await h.signOut(HERE, GEMINI), { ok: false, message: "Gemini CLI doesn't offer to sign out." });
+  assert.deepEqual(await h.checkStart(HERE, GEMINI, launchOf(w)), { ok: true, version: "1.0.0" });
+  await until(() => h.authState(HERE, GEMINI).signedIn === true);
+  assert.deepEqual([h.canSignOut(HERE, GEMINI), h.chats().length, recordOf(w.record).pids.length], [true, 0, 1], "started once, with no chat");
+  const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: "Go" });
+  assert.ok(r.ok);
+  assert.match((await h.signOut(HERE, GEMINI)).message, /^A chat with Gemini CLI is at work there\. /);
+  writeFileSync(go, "");
+  await until(() => h.chat(r.key)?.state.state !== "working");
+  assert.deepEqual(await h.signOut(HERE, GEMINI), { ok: true, message: "" });
+  assert.equal(recordOf(w.record).got.filter((m) => m.method === "logout").length, 1);
+  assert.equal(h.authState(HERE, GEMINI).signedIn, false);
+  await until(() => recordOf(w.record).pids.every((pid) => !alive(pid)));   // (its next start reads that it's signed out)
+  const broken = await hostOf().h.checkStart(HERE, GEMINI, { ...launchOf(w), argv: [join(root, "nothing-here")] });
+  assert.equal(broken.ok, false);
+  assert.match(broken.ok ? "" : broken.message, /Gemini CLI/);
+});
+
 test("auth/status: the account's label, for display only; never in the log", async () => {
   const EMAIL = "me@example.com";
   const w = scenario({

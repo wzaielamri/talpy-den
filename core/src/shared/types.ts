@@ -1508,7 +1508,7 @@ export interface AccountsOn { host: string | null; label: string; container: boo
 // An act on an agent of the Agents section: add or remove it from New chat (talpyDen.agents); sign in to it there;
 // allow (revoke: take back) its npx or uvx launch; trust its command found there, which may be another program; open
 // its install page; open a terminal there with its maker's install command (run when you press Enter there)
-export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust" | "installPage" | "install";
+export type AgentAct = "add" | "remove" | "signIn" | "signOut" | "allow" | "revoke" | "trust" | "installPage" | "install";
 
 // A coding agent as the Agents section lists it on a machine. name, description: the registry's, one line each;
 // icon: its data:image/svg+xml URL (drawn only as an <img>), or null; added: New chat offers it where it can start
@@ -1519,12 +1519,12 @@ export type AgentAct = "add" | "remove" | "signIn" | "allow" | "revoke" | "trust
 // line it runs as the registry has it (its hidden characters, line breaks and tabs too, written as escapes), whether you
 // allowed it and whether that runner is found there; install: how it's installed, its maker's install command
 // ("command": Install…), else its install page ("page": Install Page), else neither (null); signedIn: as it last said
-// there (null: not known); ready: New chat can start it there
+// there (null: not known); signOut: it can sign out there (its process there said so); ready: New chat can start it there
 export interface AgentRow {
   id: string; name: string; icon: string | null; version: string; license: string; description: string; featured: boolean;
   added: boolean; found: string; ask: boolean; askWhy?: string; command: string; own: string[];
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
-  install: "command" | "page" | null; signedIn: boolean | null; ready: boolean;
+  install: "command" | "page" | null; signedIn: boolean | null; signOut?: true; ready: boolean;
 }
 
 // Where the local model servers answer (talpyDen.localModels)
@@ -1541,7 +1541,7 @@ export const OPENCODE_BEFORE = "3.0.0";
 export interface OwnOpenCode { version: string; usable: boolean; why: string }
 
 // OpenCode on a machine, as the Agents section's Model servers part shows it: your own OpenCode's path (shown as found),
-// Talpy Den's copy's ("" for none), Install OpenCode running there, and what it last came to; checked: your own's
+// Talpy Den's copy's ("" for none), Install Talpy Den's Copy running there, and what it last came to; checked: your own's
 // version, once a chat's start there checked it (none before)
 export interface OpenCodeThere { own: string; copy: string; installing: boolean; said?: string; checked?: OwnOpenCode }
 
@@ -1591,11 +1591,11 @@ export type HostMessage =
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
   // registry's others by name), how talpyDen.agents is set (agentsSet: not at all, the featured agents offered;
   // changed, some added or removed; only, "*": false, only those added), still checked there (checking), an act under
-  // way (busy: its agent's id; "*", reset), the registry snapshot's version and date, what
+  // way (busy: its agent's id; "*", reset; doing: what it does now, where that's said), the registry snapshot's version and date, what
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);
   // OpenCode there for your model servers (opencode: your own's path, else Talpy Den's copy's, as found; installing:
-  // Install OpenCode runs there; said: what it came to): core/src/agents/agentsPage.ts)
-  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; agentsSet: "default" | "changed" | "only"; checking: boolean; busy: string | null;
+  // Install Talpy Den's Copy runs there; said: what it came to): core/src/agents/agentsPage.ts)
+  | { type: "agentsPage"; host: string | null; on: AccountsOn[]; agents: AgentRow[]; agentsSet: "default" | "changed" | "only"; checking: boolean; busy: string | null; doing?: string;
       registry: { version: string; date: string }; said?: string; saidOn?: string; problem?: string; opencode: OpenCodeThere }
   // (its model servers: yours, then the local ones found; where those are looked for; keyring: the desktop keyring
   // can be reached; checking: their models are asked for; busy: an edit runs; asking: its question waits for your

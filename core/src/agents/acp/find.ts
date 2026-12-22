@@ -9,13 +9,15 @@
 // of theirs in a folder there that's yours alone: their agent ended, or never started) are forgotten.
 // A command found by a name other programs use too (GENERIC_NAMES), or outside the agents' folders, may be another
 // program: its first start is asked about (askFirst; consent.ts keeps the yes per agent and path).
-// Talpy Den's own copy of OpenCode (install.ts: Install OpenCode, after your yes) is looked for with OpenCode's command,
+// VS Code puts a `copilot` of its own on PATH that only offers to install the Copilot CLI (isShim): it's looked past for
+// the real one, here and there (remote.py AGENT_SHIMS).
+// Talpy Den's own copy of OpenCode (install.ts: Install Talpy Den's Copy, after your yes) is looked for with OpenCode's command,
 // at ~/.local/share/talpy-den/agents/opencode/<the registry's version>/opencode (a runnable file, not a link), here
 // and there (--agent-which --copy). It's found as a Found of its own (COPY_ID), for your model servers' agents alone
 // (openCodeIn): never the agent OpenCode's, which is your own OpenCode or none.
 
 import { constants } from "node:fs";
-import { access, lstat, stat } from "node:fs/promises";
+import { access, lstat, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { registryIdOf, type AcpAgentId } from "../../agents";
 import { launch, ownCommand, packageLaunches, registryAgent } from "./registry";
@@ -39,6 +41,11 @@ const KEPT_MS = 10 * 60_000;
 const WHICH_MS = 85000;
 // A command name remote.py --agent-which takes (its AGENT_COMMAND; it refuses the whole call for one that isn't)
 const COMMAND_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
+// The command VS Code has a stand-in for on PATH (VS Code's own, /usr/bin/copilot as its package links it; its Copilot
+// extension's), and where those are, as sh's patterns of their real paths (remote.py AGENT_SHIMS, the same: a test
+// keeps the two equal)
+export const SHIMMED = "copilot";
+export const SHIM_GLOBS: readonly string[] = Object.freeze(["*/copilot-shim/*", "*/github.copilot-chat/copilotCli/*"]);
 // The package runners an agent's launch may need (registry.ts packageLaunches: npx's, uvx's)
 const RUNNERS: readonly string[] = ["npx", "uvx"];
 
@@ -280,7 +287,7 @@ async function searchHere(bins: string[], env: Readonly<NodeJS.ProcessEnv>): Pro
       }
       for (const dir of dirs) {
         const path = join(dir, bin);
-        if (await runnable(path)) {
+        if ((await runnable(path)) && !(await isShim(path))) {
           out.set(bin, path);
           return;
         }
@@ -297,6 +304,13 @@ async function runnable(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// Whether the command at path is VS Code's stand-in for the Copilot CLI (its real path: a link's target)
+async function isShim(path: string): Promise<boolean> {
+  if (!path.endsWith(`/${SHIMMED}`)) return false;
+  const real = await realpath(path).catch(() => path);
+  return SHIM_GLOBS.some((g) => real.includes(g.replaceAll("*", "")));
 }
 
 async function searchThere(ident: string, bins: string[], deps: MachineDeps, ends: readonly string[] = [], left?: Pick<LeftThere, "ended">): Promise<Map<string, string>> {
@@ -365,7 +379,7 @@ export async function launchThere(m: Machine, agent: AcpAgentId, deps: MachineDe
     const bin = rec.argv[0];
     if (bin.includes("/") ? await runnable(bin) : !!(await searchHere([bin], deps.env)).get(bin)) return launch("custom", [...rec.argv], rec.env);
   } else if (rec?.kind === "own") {
-    if (m.kind === "here" && isAbsolute(rec.argv[0]) && (await runnable(rec.argv[0]))) return launch("own", [...rec.argv], rec.env);
+    if (m.kind === "here" && isAbsolute(rec.argv[0]) && (await runnable(rec.argv[0])) && !(await isShim(rec.argv[0]))) return launch("own", [...rec.argv], rec.env);
     const own = await found();
     if (own) return launch("own", [own.path, ...rec.argv.slice(1)], rec.env);
   } else if (rec && (rec.kind === "npx" || rec.kind === "uvx")) {

@@ -3,12 +3,12 @@
 import { after, test } from "node:test";
 import * as assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_CODE } from "../src/agents";
 import { forgetFound, type Found } from "../src/agents/acp/find";
-import { INSTALL_COMMANDS, installCommandOf, installPageOf } from "../src/agents/acp/installs";
+import { INSTALL_COMMANDS, installCommandOf, installPageOf, ownFolderCommand } from "../src/agents/acp/installs";
 import { AGENT_PATH, machineKey, type Machine } from "../src/agents/acp/machine";
 import { AgentSearch, type SearchDeps } from "../src/agents/acp/offers";
 import { FEATURED, ownCommand, packageLaunches, registryAgent, registryAgents, type Launch, type RegistryAgent } from "../src/agents/acp/registry";
@@ -41,39 +41,70 @@ test("the install commands: each for an agent of the registry (or Claude Code), 
   assert.equal(installCommandOf("toString"), undefined);
 });
 
-// sh runs the line with stdin as given, PATH a folder with a fake npm that notes it ran (and its words)
-const runLine = (line: string, stdin: string, shell = "sh") => {
+// sh runs the line with stdin as given, PATH a folder with a fake npm that notes it ran (and its words) and says its
+// global folder is prefix ("": one of yours; none: no npm there), and puts a gemini where it installs to; fails: it doesn't
+const runLine = (line: string, stdin: string, o: { shell?: string; prefix?: string; none?: boolean; fails?: boolean } = {}) => {
   const dir = mkdtempSync(join(tmp, "run-"));
-  const bin = join(dir, "bin");
+  const bin = join(dir, "bin"), home = join(dir, "home");
   mkdirSync(bin);
-  writeFileSync(join(bin, "npm"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${dir}/ran"\n`, { mode: 0o755 });
-  const r = spawnSync(shell, ["-c", line], { input: stdin, encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: join(dir, "home") } });
-  return { out: r.stdout, err: r.stderr, ran: existsSync(join(dir, "ran")) ? spawnSync("cat", [join(dir, "ran")], { encoding: "utf8" }).stdout : null };
+  mkdirSync(home);
+  if (!o.none) {
+    writeFileSync(join(bin, "npm"), `#!/bin/sh\n[ "$1" = config ] && { echo "${o.prefix || join(home, ".npm-global")}"; exit; }\nprintf '%s\\n' "$*" >> "${dir}/ran"\n` +
+      (o.fails ? "echo EACCES; exit 243\n" : `[ "$3" = --prefix ] && to=$4 || to="${home}/.npm-global"\nmkdir -p "$to/bin"; printf '#!/bin/sh\\n' > "$to/bin/gemini"; chmod 755 "$to/bin/gemini"\n`), { mode: 0o755 });
+  }
+  const r = spawnSync(o.shell ?? "sh", ["-c", line], { input: stdin, encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, SHELL: "/bin/cat" } });
+  const ran = join(dir, "ran");
+  return { out: r.stdout.replaceAll(home, "~"), err: r.stderr, status: r.status, ran: existsSync(ran) ? readFileSync(ran, "utf8").replaceAll(home, "~") : null };
 };
+const HEAD = "Gemini CLI's install command, from https://github.com/google-gemini/gemini-cli:\n\n  npm install -g @google/gemini-cli\n\n";
+const ASK = "Press Enter to run it on this computer. Type anything else, or close this window, to cancel. ";
 
-test("Install…'s terminal shows the maker's command first and runs it only once Enter is pressed: closed (no answer), it doesn't run", () => {
+test("Install…'s terminal shows the maker's command first and runs it only once Enter is pressed: closed (no answer), it doesn't run; then says how it ended", () => {
   const gemini = installCommandOf("gemini")!;
   const script = installScript("Gemini CLI", gemini, "on this computer");
   for (const shell of ["sh", "bash"]) {
-    const shown = runLine(script, "", shell);
+    const shown = runLine(script, "", { shell });
     assert.equal(shown.ran, null, `${shell}: no Enter, nothing runs`);
-    assert.equal(shown.out, "Gemini CLI's install command, from https://github.com/google-gemini/gemini-cli:\n\n  npm install -g @google/gemini-cli\n\n" +
-      "Press Enter to run it on this computer. Type anything else, or close this window, to cancel. ");
-    assert.equal(runLine(script, "\n", shell).ran, "install -g @google/gemini-cli\n", `${shell}: Enter runs the table's command`);
-    for (const typed of ["n\n", "no\n", "y\n", " \n"]) assert.equal(runLine(script, typed, shell).ran, null, `${shell}: ${JSON.stringify(typed)} typed: nothing runs`);
+    assert.equal(shown.out, HEAD + ASK);
+    const done = runLine(script, "\n", { shell });
+    assert.equal(done.ran, "install -g @google/gemini-cli\n", `${shell}: Enter runs the table's command`);
+    assert.equal(done.out, `${HEAD}${ASK}\nGemini CLI is installed: ~/.npm-global/bin/gemini\n`);
+    for (const typed of ["n\n", "no\n", "y\n", " \n"]) assert.equal(runLine(script, typed, { shell }).ran, null, `${shell}: ${JSON.stringify(typed)} typed: nothing runs`);
   }
+  assert.ok(runLine(script, "\n", { fails: true }).out.endsWith(`${ASK}EACCES\n\nThe install command ended with an error (exit status 243).\n`));
   // this computer's: in a subshell, on an agent's PATH (your ~/.profile's and the agents' folders too)
   const { line, at } = installLine({ kind: "local" }, script, () => assert.fail("no ssh here"));
   assert.deepEqual(at, { kind: "local" });
   assert.match(line, /^\(td_login=.*\)$/s);
   assert.ok(!line.includes("unset SSH_AUTH_SOCK"), "your own variables kept here");
   assert.equal(runLine(line, "\n").ran, "install -g @google/gemini-cli\n");
-  // the command, exactly the table's, after the Enter
-  assert.ok(script.endsWith(`IFS= read -r td_go && [ -z "$td_go" ] && { ${gemini.command}; }`));
   // a machine's or a name's words that aren't plain stay out of the line
   const odd = installScript("x'; rm -rf ~; '", gemini, "on $(boom)");
   assert.ok(!odd.includes("boom") && !odd.includes("rm -rf"), odd);
   assert.equal(runLine(odd, "").out.includes("Its install command"), true);
+});
+
+test("an npm install where npm's global folder isn't yours to write to goes to ~/.local, said first; with no npm there, that's said and nothing runs", { skip: process.getuid?.() === 0 }, () => {
+  const script = installScript("Gemini CLI", installCommandOf("gemini")!, "on this computer");
+  const r = runLine(script, "\n", { prefix: "/usr" }); // (root's)
+  assert.equal(r.ran, "install -g --prefix ~/.local @google/gemini-cli\n");
+  assert.ok(r.out.startsWith(`${HEAD.replace("install -g ", 'install -g --prefix "$HOME/.local" ')}Your account can't write to npm's global folder on this computer, so this installs it in ~/.local instead.\n\n`), r.out);
+  assert.ok(r.out.endsWith("\nGemini CLI is installed: ~/.local/bin/gemini\n"));
+  assert.equal(ownFolderCommand(installCommandOf("pi-acp")!.command), 'npm install -g --prefix "$HOME/.local" @earendil-works/pi-coding-agent && npm install -g --prefix "$HOME/.local" pi-acp');
+  assert.equal(ownFolderCommand(installCommandOf("goose")!.command), null, "a maker's script has a folder of its own");
+  // (npm looked for on the PATH there, which this computer's own npm may be on: a script with a PATH of its own)
+  const none = runLine(`PATH=/nowhere; ${script}`, "\n", { none: true });
+  assert.equal(none.out, "Gemini CLI's install command needs npm, which comes with Node.js, and npm isn't found on this computer. Install Node.js there first.\n");
+});
+
+test("Install…'s terminal on a host stays at a shell there once it ran, whatever it came to, and closes when cancelled; OpenCode's says what works from here", () => {
+  const entry = { command: "true", bin: "gemini", source: "https://example.org/" };
+  const script = installScript("OpenCode", entry, "on lab", { there: true, failed: "Another way." });
+  const ran = runLine(script, "\nstill here\n");   // (the shell there: cat, given what's typed next)
+  assert.ok(ran.out.endsWith("The install command finished, but Talpy Den doesn't find gemini on lab.\nAnother way.\n\nThis is a shell on lab now. Type exit to close it.\nstill here\n"), ran.out);
+  assert.equal(ran.status, 0, "its terminal here closes with it");
+  const cancelled = runLine(script, "n\nstill here\n");
+  assert.deepEqual([cancelled.status, cancelled.out.includes("shell")], [0, false]);
 });
 
 test("Install…'s terminal on a host goes over ssh without agent or X forwarding, a container's through its exec; this computer's runs here", async () => {
@@ -85,20 +116,22 @@ test("Install…'s terminal on a host goes over ssh without agent or X forwardin
     terminals,
   };
   assert.equal(await openInstall(ports, "gemini", "Gemini CLI", "lab"), "");
-  assert.equal(await openInstall(ports, "goose", "Goose", "docker:web@lab"), "");
+  assert.equal(await openInstall(ports, "opencode", "OpenCode", "docker:web@lab"), "");
   assert.equal(await openInstall(ports, CLAUDE_CODE.id, "Claude Code"), "");
   assert.equal(await openInstall(ports, "cursor", "Cursor"), "Talpy Den has no install command for Cursor.");
   assert.deepEqual(terminals.runs.map((r) => [r.key, r.name, r.place, r.opts]), [
     ["agent-install|lab|gemini", "install", { kind: "local" }, { private: true, agent: "Gemini CLI" }],
-    ["agent-install|docker:web@lab|goose", "install", { kind: "local" }, { private: true, agent: "Goose" }],
+    ["agent-install|docker:web@lab|opencode", "install", { kind: "local" }, { private: true, agent: "OpenCode" }],
     [`agent-install||${CLAUDE_CODE.id}`, "install", { kind: "local" }, { private: true, agent: "Claude Code" }],
   ]);
-  // there: on the PATH an agent's start finds it on, no SSH agent's socket or X display
-  assert.deepEqual(lines.map(([h, c]) => [h, c.startsWith(AGENT_PATH), c.endsWith(`IFS= read -r td_go && [ -z "$td_go" ] && { ${installCommandOf(h === "lab" ? "gemini" : "goose")!.command}; }`)]),
-    [["lab", true, true], ["docker:web@lab", true, true]]);
+  // there: on the PATH an agent's start finds it on, no SSH agent's socket or X display; its terminal here closes after
+  assert.deepEqual(lines.map(([h, c]) => [h, c.startsWith(AGENT_PATH), c.includes("This is a shell"), c.includes("can send a copy of OpenCode from this computer")]),
+    [["lab", true, true, false], ["docker:web@lab", true, true, true]]);
+  assert.equal(terminals.runs[0].command, "ssh -o ForwardX11=no -o ForwardAgent=no -t lab … && exit");
   assert.match(lines[0][1], /Press Enter to run it on lab\. Type anything else, or close/);
   assert.match(lines[1][1], /Press Enter to run it in web on lab\. Type anything else, or close/);
-  assert.match(terminals.runs[2].command, /IFS= read -r td_go && \[ -z "\$td_go" \] && \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \}\)$/);
+  assert.match(terminals.runs[2].command, /\[ -z "\$td_go" \]; then \{ curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash; \};/);
+  assert.ok(!terminals.runs[2].command.includes("This is a shell"), "here its terminal stays at yours");
 });
 
 test("the words of a missing agent's ways in", () => {

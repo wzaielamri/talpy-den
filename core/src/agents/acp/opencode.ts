@@ -1,6 +1,6 @@
 // Your model servers as coding agents, through OpenCode (opencode.ai, MIT): one agent per server, "<name> (OpenCode)",
 // its AgentId acp:server-<the server's id>. OpenCode is your own when it's installed (find.ts: the agent OpenCode
-// found), else Talpy Den's copy (install.ts: Install OpenCode, after your yes).
+// found), else Talpy Den's copy (install.ts: Install Talpy Den's Copy, after your yes).
 // - OpenCode reads a config file Talpy Den writes for the server at each start of its process (serverConfig: its
 //   address, its models, the one to start on, no other provider), named by OPENCODE_CONFIG. OpenCode 2.5.1 loads that
 //   file above your global config. A project's own config (opencode.json, .opencode/ and its plugins) would rank
