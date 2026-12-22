@@ -1082,7 +1082,7 @@ export interface WeekRule {
 // that skips prompts), in your user settings or a folder's .claude settings
 export interface WeekGrant {
   id: string;
-  kind: "allow" | "dir" | "mode" | "flag" | "mcp" | "trust";
+  kind: "allow" | "dir" | "mode" | "flag" | "mcp" | "trust" | AgentRuleKind;
   folder?: string; // (what .claude.json keeps per folder: its trust, the tools and servers approved there)
   value: string;
   title: string;
@@ -1092,6 +1092,26 @@ export interface WeekGrant {
   managed?: boolean; // the administrator's (/etc/claude-code)
   added: boolean; // the Recap tab's Allow put it there
   change: string; // what revoking it does, in words
+  agent?: AgentId; // another agent's: a rule of its own list, or your yes to start it (kind "start"); none: Claude's
+  account?: string[]; // the names of the Claude accounts it's for; none: every account's (a folder's settings, the administrator's)
+}
+
+// Another agent's: a rule of GitHub Copilot's own list by what it allows (week.py: copilot_permissions; "other": a kind
+// Talpy Den doesn't know), and your yes in Talpy Den to start an agent ("start")
+export type AgentRuleKind = "commands" | "read" | "write" | "memory" | "tool" | "extension" | "other" | "start";
+
+// A rule of Copilot's that's revoked once its chats on that machine are done (chats: how many still work), and how
+// one that waited, or that was revoked while a Copilot ran, went
+export interface RuleWait {
+  id: string;
+  host: string;
+  chats: number;
+}
+export interface RuleNote {
+  id: string;
+  host: string;
+  ok: boolean;
+  message: string;
 }
 
 // The Permissions tab (week.py --permissions): the prompts you answered in
@@ -1102,9 +1122,11 @@ export interface PermsData {
   generatedAt: number;
   from: string;
   to: string;
-  prompts: WeekRecap["prompts"];
+  prompts: WeekRecap["prompts"] | null; // (null: this computer hidden)
   granted: WeekGrant[];
-  hosts?: { host: string; ok: boolean; error: string; prompts?: WeekRecap["prompts"]; granted?: WeekGrant[] }[]; // the SSH hosts shown, as listed there
+  agentNotes?: string[]; // what of an agent's own list isn't listed, and why
+  yeses?: WeekGrant[]; // your yeses in Talpy Den to start an agent: they count on every machine
+  hosts?: { host: string; ok: boolean; error: string; prompts?: WeekRecap["prompts"]; granted?: WeekGrant[]; agentNotes?: string[] }[]; // the SSH hosts shown, as listed there
 }
 
 // What the Recap tab shows: a day, the last 7 days (or 7 before), or everything kept
@@ -1453,7 +1475,7 @@ export type WebviewMessage =
   | { type: "limits"; account: string } // the Recap's How your limits changed, unfolded (week.py --limits)
   | { type: "openWeekChat"; chatId: string; profileDir: string; name: string; cwd?: string } // one of the week's chats here
   | { type: "weekRule"; allow: boolean; kind: string; value: string; project: string; id: string; host?: string } // allow a rule the tab offers, or take one back (on an SSH host shown, if host)
-  | { type: "weekRevoke"; id: string; host?: string } // take a permission you gave out of its file
+  | { type: "weekRevoke"; id: string; host?: string; agent?: string; cancel?: true } // take a permission you gave out of its file (agent: another agent's; cancel: not any more, one that waits)
   | { type: "perms" } // the Permissions tab wants what it shows
   | { type: "projects"; shown?: boolean } // the Projects tab wants its projects (week.py --projects); shown false: it's gone
   | { type: "recentMore"; groupId: string; host?: string; count: number } // an account's first count recent chats, past the status
@@ -1607,6 +1629,7 @@ export type HostMessage =
   | { type: "weekRule"; id: string; host: string; ok: boolean; message: string }
   | { type: "weekRevoke"; id: string; host: string; ok: boolean; message: string }
   | { type: "perms"; data: PermsData | null; error: string }
+  | { type: "ruleWaits"; waits: RuleWait[]; notes: RuleNote[] } // (sent with each perms answer, and as they change)
   | { type: "deleteAsk"; key: string; ok: boolean; question: string; message: string } // (deleteDescribe's answer: the question, or why it can't)
   | { type: "moveAsk"; key: string; ok: boolean; answer: MoveAnswer | null; message: string } // (moveDescribe's answer)
   | { type: "projects"; data: ProjectsData | null; error: string; hosts?: HostProjects[] } // (hosts: the SSH hosts shown whose projects were read, or are being read)

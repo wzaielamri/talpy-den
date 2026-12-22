@@ -70,7 +70,7 @@ import { KeptOptions, modelValue, optionOfKind } from "./options";
 import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
 import { ChatRecords, RECORDS_FILE } from "./records";
-import { registryAgent, type Launch } from "./registry";
+import { COPILOT_CLI, registryAgent, type Launch } from "./registry";
 import type { ModelServer } from "./servers";
 import { keptName } from "./status";
 import { sessionFolderOk, startedInOpenVsCode } from "./vscodeCopilot";
@@ -97,6 +97,8 @@ const ENDING_MS = 5000;
 // FIRST_RUN_TIMEOUT_MS, as its first run may still be setting up), and how long a Stop waits for the turn's end
 export const SESSION_TIMEOUT_MS = 90000;
 export const STOP_TIMEOUT_MS = 20000;
+// (without: its process ended first, SIGKILL after KILL_AFTER_MS, and its output read)
+const EXITED_MS = 6000;
 const LATE = Symbol("late"); // (a request not answered in time)
 class Late extends Error {} // (an open's: its load or resume not answered in time)
 
@@ -106,6 +108,7 @@ export const ASKS_MAX = 20;
 const QUEUED = "Queued: it goes when the agent's turn ends.";
 const STOPPED_FIRST = "Stopped before it was sent.";
 const GONE = "This chat isn't open any more.";
+const CLOSING = "Talpy Den is closing.";
 // (where each yes is given: a command found that may be another program, in New chat as it starts the agent or with
 // Allow… in the app's Settings → Agents; an npx or uvx launch, with Run with npx (uvx) in New chat or there. A VS Code
 // window has no such page: opencode.ts forClient)
@@ -119,7 +122,6 @@ const NOT_RUNNING = "The agent isn't running: send a message to start it.";
 const NOT_OPENED = "The link couldn't be opened.";
 const UNSHOWN = "asked for something Talpy Den can't show here.";
 // A Copilot CLI chat VS Code started, opened while VS Code runs (vscodeCopilot.ts): asked first
-const COPILOT_CLI = "github-copilot-cli";
 export const VS_CODE_QUESTION: SharedQuestion = Object.freeze({
   text: "This chat was started in VS Code, and VS Code is open.",
   detail: "If you open it here as well, VS Code and Talpy Den would both write to it, which can damage the chat. Open it here only if it isn't open in VS Code.",
@@ -341,6 +343,20 @@ function toGo(chat: Chat): boolean {
   return (chat.prompting || !!chat.opening || (!!chat.goingOn && chat.proc?.status === "running")) && chat.queue.length > 0;
 }
 
+// Whether a chat works, waits (an ask open), starts or has a queued message on its way (toGo)
+function isAtWork(c: Chat): boolean {
+  return c.prompting || c.asks.size > 0 || toGo(c) || AT_WORK.has(c.state.state);
+}
+
+// Once a process ended here has exited, EXITED_MS at most
+function exited(p: AcpProcess): Promise<void> {
+  return new Promise((done) => {
+    const finish = () => (clearTimeout(timer), exit.dispose(), done());
+    const timer = setTimeout(finish, EXITED_MS);
+    const exit = p.onExit(finish);
+  });
+}
+
 /** A process's key: the machine, the agent and a hash of the environment's overrides (sorted), never their values */
 export function processKeyOf(machine: Machine, agent: AcpAgentId, env: Record<string, string>): string {
   const sorted = Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -357,6 +373,8 @@ export class AcpHost implements Disposable {
   private readonly shown = new Map<string, number>(); // chat key -> the windows that show it
   private readonly there = new Map<string, AgentThere>(); // by thereKey
   private readonly retired = new Set<Proc>(); // (out of procs, till they end)
+  private readonly ending = new Set<Proc>(); // (ended here: out of both, till they exited)
+  private readonly held = new Map<string, Promise<void>>(); // by thereKey: nothing of the agent starts there till it's done (without)
   private readonly leftBack = new Map<string, Queued[]>(); // chat key -> what a closed chat handed back, till taken
   private readonly now: () => number;
   private pending = 0; // starts in flight
@@ -480,6 +498,58 @@ export class AcpHost implements Disposable {
     const m = machineKey(machine);
     for (const p of this.procs.values()) if (p.agent === agent && machineKey(p.machine) === m && p.status !== "gone") return true;
     return false;
+  }
+
+  /** The chats with the agent on the machine that work, wait for you, or have a message on its way (toGo) */
+  atWorkThere(machine: Machine, agent: AcpAgentId): AcpChatView[] {
+    const key = thereKey(machine, agent);
+    return [...this.chatList.values()].filter((c) => thereKey(c.machine, c.agent) === key && isAtWork(c)).map((c) => this.viewOf(c));
+  }
+
+  /** Whether the host itself asks something of the agent on the machine: a chat it starts or opens, a list, a sign-in */
+  usedThere(machine: Machine, agent: AcpAgentId): boolean {
+    return this.procsThere(machine, agent).some((p) => p.users > 0);
+  }
+
+  /** The names (AcpProcess.name) of the agent's processes on the machine that Talpy Den started, those still ending
+   * too; on a host or in a container also those whose end there wasn't seen yet (left.ts) */
+  namesThere(machine: Machine, agent: AcpAgentId): string[] {
+    const names = [...this.procsThere(machine, agent), ...this.ending].filter((p) => thereKey(p.machine, p.agent) === thereKey(machine, agent))
+      .flatMap((p) => p.process?.name ?? []);
+    return [...new Set([...names, ...(machine.kind === "remote" ? this.left().of(machine.ident) : [])])];
+  }
+
+  /** work done while the agent doesn't run on the machine for Talpy Den: may() is asked first (what's at work there may
+   * have changed), then, at once, its processes there are ended (its chats at work stopped as Stop does), and none
+   * starts there till work is done (a chat's start meanwhile waits). work gets their names (namesThere), as one on a
+   * host may still be ending there. null: may() said no, nothing ended. Throws once the host is gone, with nothing done:
+   * a core that quits meanwhile forgets it */
+  async without<T>(machine: Machine, agent: AcpAgentId, may: () => boolean, work: (names: string[]) => Promise<T>): Promise<T | null> {
+    const key = thereKey(machine, agent);
+    while (this.held.has(key)) await this.held.get(key);
+    if (this.disposed) throw new Error(CLOSING);
+    if (!may()) return null;
+    let release = () => undefined as void;
+    this.held.set(key, new Promise<void>((done) => (release = done)));
+    try {
+      const names = this.namesThere(machine, agent);
+      await Promise.all(this.atWorkThere(machine, agent).map((c) => this.cancel(c.key).catch(() => undefined)));
+      for (const proc of this.procsThere(machine, agent)) {
+        if (!proc.process) proc.abort.abort();
+        this.endNow(proc);
+      }
+      await Promise.all([...this.ending].filter((p) => thereKey(p.machine, p.agent) === key).map((p) => exited(p.process!)));
+      if (this.disposed) throw new Error(CLOSING);
+      return await work(names);
+    } finally {
+      this.held.delete(key);
+      release();
+    }
+  }
+
+  private procsThere(machine: Machine, agent: AcpAgentId): Proc[] {
+    const key = thereKey(machine, agent);
+    return [...this.procs.values(), ...this.retired].filter((p) => p.status !== "gone" && thereKey(p.machine, p.agent) === key);
   }
 
   /** How the agent last started on the machine (a chat's start or open, its list), in this host; none yet. A chat
@@ -1035,7 +1105,9 @@ export class AcpHost implements Disposable {
       // (a model server's agent: its key, its config and its model first; the key not enumerable on what it starts
       // with, so a spec logged or inspected whole never shows it)
       const server = serverIdOf(agent);
-      made.ready = (server ? this.serverRunOf(machine, server, launch, servers) : Promise.resolve(null)).then((run) => {
+      const run = () => (server ? this.serverRunOf(machine, server, launch, servers) : Promise.resolve(null));
+      const held = this.held.get(thereKey(machine, agent)); // (without: it starts once that's done)
+      made.ready = (held ? held.then(run) : run()).then((run) => {
         if (run) {
           made.model = run.model;
           made.configPath = run.configPath;
@@ -1219,6 +1291,7 @@ export class AcpHost implements Disposable {
     proc.idleTimer = undefined;
     proc.status = "gone";
     this.forget(proc);
+    if (proc.process) this.ending.add(proc);
     proc.process?.dispose();
     // (told now, not as it exits, up to KILL_AFTER_MS on)
     if (this.disposed) return;
@@ -1303,7 +1376,7 @@ export class AcpHost implements Disposable {
 
   // Whether a chat on the process works, waits (an ask open), starts or has a queued message on its way (toGo)
   private atWorkOn(proc: Proc): boolean {
-    for (const c of this.chatList.values()) if (c.proc === proc && (c.prompting || c.asks.size || toGo(c) || AT_WORK.has(c.state.state))) return true;
+    for (const c of this.chatList.values()) if (c.proc === proc && isAtWork(c)) return true;
     return false;
   }
 
@@ -1322,6 +1395,7 @@ export class AcpHost implements Disposable {
     proc.status = "gone";
     clearTimeout(proc.idleTimer);
     proc.idleTimer = undefined;
+    this.ending.delete(proc);
     this.forget(proc);
     this.dropConfig(proc);
     if (this.disposed) return;

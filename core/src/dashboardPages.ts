@@ -119,6 +119,10 @@ export class DashboardPages implements Disposable {
       dash.onPetEvent((e) => this.broadcast({ type: "petEvent", kind: e.kind, text: e.text, key: e.key })),
       // (each step between checks: only what the chats do now, not the whole state)
       dash.onLive((e) => this.broadcast({ type: "live", live: e.live })),
+      dash.onRuleWaits(() => {
+        const waits = dash.ruleWaits();
+        if (waits) this.broadcast({ type: "ruleWaits", ...waits });
+      }),
       // (the plan usage Refresh fetched came in: the Recap in sight reads again)
       dash.onUsageCameIn(() => this.broadcast({ type: "readAgain", recap: true })),
       surfaces.onDidOpen((page) => this.adopt(page)),
@@ -726,9 +730,11 @@ export class DashboardPages implements Disposable {
         break;
       }
       case "perms":
-        void this.dash.perms().then(({ data, error }) =>
-          page.post({ type: "perms", data: data ?? null, error: error ?? "" }),
-        );
+        void this.dash.perms().then(({ data, error }) => {
+          page.post({ type: "perms", data: data ?? null, error: error ?? "" });
+          const waits = this.dash.ruleWaits();
+          if (waits) page.post({ type: "ruleWaits", ...waits });
+        });
         break;
       case "weekRevoke": {
         const id = weekRevokeAsked(m.id);
@@ -737,7 +743,8 @@ export class DashboardPages implements Disposable {
           page.post({ type: "weekRevoke", id: id ?? "", host: text(m.host) ?? "", ok: false, message: REFUSED });
           break;
         }
-        void this.dash.weekRevoke(id, host).then(({ ok, message }) =>
+        // (another agent's: agents/acp/rules.ts takes only what its own list has, whatever the page names)
+        void (m.agent === undefined ? this.dash.weekRevoke(id, host) : this.dash.agentRevoke(id, host, m.cancel === true)).then(({ ok, message }) =>
           page.post({ type: "weekRevoke", id, host, ok, message }),
         );
         break;

@@ -3116,7 +3116,8 @@ def own_pids(words, home):
 
 def copilot_action(home, on, agent, rid, own, anyway):
     """--agent: what Copilot's file has now and whether a Copilot that isn't Talpy Den's own runs there
-    ("running": True, False, None where it can't be told), or, with rid, that rule taken out."""
+    ("running": True, False, None where it can't be told), or, with rid, that rule taken out ("outside": it wasn't,
+    as one runs, or may)."""
     if agent != COPILOT:
         return {"ok": False, "message": "Talpy Den doesn't change that agent's rules"}
     if on:
@@ -3140,7 +3141,7 @@ def copilot_action(home, on, agent, rid, own, anyway):
     if there and there[0]:
         return {"ok": False, "running": running, "message": "Talpy Den's own %s is still ending: try again" % COPILOT_NAME}
     if running is not False and not anyway:
-        return {"ok": False, "running": running,
+        return {"ok": False, "running": running, "outside": True,
                 "message": "%s runs there, outside Talpy Den" % COPILOT_NAME if running else "Talpy Den can't tell whether Copilot runs there"}
     ok, message = revoke_copilot(home, rid)
     return {"ok": ok, "message": message, "running": running}
