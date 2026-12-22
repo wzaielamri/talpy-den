@@ -216,11 +216,16 @@ const items: PaneItem[] = [
 // its answers' checks the core's own, forms.ts, its words for it (&said=html: words that look like HTML); &ask=allowonly:
 // a permission with no No of its own, only its Stop; &ask=none: nothing),
 // its plan as the task strip, its replies and steps (a diff, a step whose title is HTML, drawn as text), its model,
-// mode and a switch of its own as pickers (&pictures=1: it takes pictures)
+// mode and a switch of its own as pickers (&pictures=1: it takes pictures). ?agent=acp:github-copilot-cli: GitHub Copilot's,
+// the plain agent icon, its own models and modes, a permission with three choices
 const agentId = params.get("agent") as AgentId | null;
-const agentName = "Gemini CLI";
-const agentIcon = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
-let agentOptions: Conversation["configOptions"] = [
+const copilot = agentId === "acp:github-copilot-cli";
+const agentName = copilot ? "GitHub Copilot" : "Gemini CLI";
+const agentIcon = copilot ? null : "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
+let agentOptions: Conversation["configOptions"] = copilot ? [
+  { id: "model", name: "Model", category: "model", type: "select", value: "gpt-5", options: [{ value: "gpt-5", name: "GPT-5" }, { value: "gpt-5-mini", name: "GPT-5 mini" }] },
+  { id: "mode", name: "Mode", category: "mode", type: "select", value: "agent", options: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] },
+] : [
   { id: "model", name: "Model", category: "model", type: "select", value: "gemini-3-pro",
     options: [{ value: "gemini-3-pro", name: "Gemini 3 Pro" }, { value: "gemini-3-flash", name: "Gemini 3 Flash" }] },
   { id: "sandbox", name: "Sandbox", category: "other", type: "boolean", value: true },
@@ -240,8 +245,8 @@ const agentForm = formOf({ type: "object", required: ["branch"], properties: {
 // (a permission of its own, with four choices)
 const agentRunAsk = (request: string, allowOnly = false) => ({
   tool: "execute", line: "npm test -- parser", key: request, command: "npm test -- parser", file: "", diff: [], always: "", request, toolUse: "tool/t9", answer: "acp" as const,
-  options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: "Always allow npm", kind: "allow_always" as const },
-            ...(allowOnly ? [] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
+  options: [{ id: "proceed_once", label: "Allow once", kind: "allow_once" as const }, { id: "proceed_always", label: copilot ? "Always allow" : "Always allow npm", kind: "allow_always" as const },
+            ...(allowOnly ? [] : copilot ? [{ id: "cancel", label: "Deny", kind: "reject_once" as const }] : [{ id: "cancel", label: "Reject", kind: "reject_once" as const }, { id: "cancel_always", label: "Always reject", kind: "reject_always" as const }])] });
 if (agentId) {
   const asks = params.get("ask") ?? "permission";
   const permission = asks === "none" ? null : asks === "form"

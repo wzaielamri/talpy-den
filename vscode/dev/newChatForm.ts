@@ -4,9 +4,9 @@
 // nothing known of it yet; build-box still checked; web on gpu-lab with nothing ready. stars=a,b: the server's starred
 // models; folders=0: no folder known here yet; accounts=1: one Claude account here and nothing else; plan=1: a plan it
 // carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
-// (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more;
-// checking=1: that one is still looked for; none=1: nothing ready anywhere; title=, task=: its title and its task (Continue
-// with…'s)
+// (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more; checking=1: that one is
+// still looked for; none=1: nothing ready anywhere; more=1: Codex and Gemini CLI on this computer too; title=, task=:
+// its title and its task (Continue with…'s)
 
 import { CLAUDE_OPTIONS, NOTHING_SET, type AgentOptions, type Choice } from "../../core/src/shared/agentOptions";
 import { entryId, type NewChatAccount, type NewChatEntry, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
@@ -56,6 +56,8 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
   const entries: NewChatEntry[] = params.get("none") === "1" ? [] : one ? [claude("", "Claude (work)", here, true, "Claude")] : [
     claude("", "Claude (work)", here, true), claude("", "Claude (personal)", { ...here, limit: "" }),
     { id: entryId("", "acp:github-copilot-cli"), agent: "acp:github-copilot-cli", name: "GitHub Copilot", machine: "", isDefault: false, command: "/usr/bin/copilot --acp", account: agentHere, options: copilot, starts: NOTHING_SET, starred: [] },
+    ...(params.get("more") === "1" ? [["acp:codex-acp", "Codex"], ["acp:gemini", "Gemini CLI"]].map(([agent, name]) => (
+      { id: entryId("", agent), agent: agent as NewChatEntry["agent"], name, machine: "", isDefault: false, account: agentHere, options: none, starts: NOTHING_SET, starred: [] })) : []),
     { id: entryId("", "acp:server-0123456789abcdef"), agent: "acp:server-0123456789abcdef", name: "Work models (OpenCode)", machine: "", isDefault: false, account: agentHere,
       options: { ...none, models: [{ value: "", label: "Default model", detail: models[0] }, ...list(...models)] }, starts: { ...NOTHING_SET, model: "qwen3-coder" },
       starred: params.get("stars")?.split(",") ?? ["qwen3-coder", "gpt-oss-120b"] },

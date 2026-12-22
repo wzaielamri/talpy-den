@@ -109,8 +109,10 @@ function sendState(): void {
   // failed, its last answer still shown
   if (params.get("one") === "1") Object.assign(state, { hosts: [] });
   if (params.get("stale") === "1" && state.hosts[0]) state.hosts = [{ ...state.hosts[0], ok: false, error: "ssh: connect to host: Connection timed out" }, ...state.hosts.slice(1)];
-  // ?agent=1: another coding agent here too, with a chat that asks something and a recent one
-  if (params.get("agent") === "1" && state.status && groups[0]) {
+  // ?agent=1: another coding agent here too, with a chat that asks something and a recent one; ?agent=mix: three of them,
+  // with a chat each (the READMEs' pictures)
+  const mixed = params.get("agent") === "mix";
+  if ((mixed || params.get("agent") === "1") && state.status && groups[0]) {
     const at = Date.now(), one = groups[0], agent = "acp:github-copilot-cli" as AgentId;
     const chat = { ...one.sessions[0], key: "gc/1", profileDir: agent, agent, sessionId: "gc-1", chatId: "gc-1", name: "Fix the login page", cwd: "/home/alice/projects/webapp", cwdShort: "~/projects/webapp",
       profile: "", kind: "chat", entrypoint: "acp", state: "waiting" as const, reason: "permission", waitingFor: "", detail: "", since: at - 90_000, startedAt: at - 600_000, model: "gpt-5", effort: null, context: 32, contextLeft: null,
@@ -118,6 +120,19 @@ function sendState(): void {
     state.status.groups = [...state.status.groups, { ...one, id: agent, agent, agentName: "GitHub Copilot", name: "GitHub Copilot", title: "GitHub Copilot", plan: null, limits: copilotLimits(at), limitsLogin: "octocat", profiles: [], profileKeys: [], sessions: [chat as typeof one.sessions[0]],
       recent: [{ ...one.recent[0], key: "gc/2", profileDir: agent, sessionId: "gc-2", name: "Tidy the README", lastActive: at - 7_200_000, recap: null, stopped: null, starred: false }], recentCount: 1, starred: [], plans: [], starredPlans: [], memories: [],
       instructions: [{ ...one.instructions![0], key: "gc/instructions", name: "copilot-instructions.md", path: "/home/alice/.copilot/copilot-instructions.md", profileDir: agent, profile: "GitHub Copilot", updatedAt: 0, missing: true }] }];
+    // (mix: Codex's and Gemini CLI's too, in place of Claude's finished one)
+    if (mixed) {
+      const other = (id: string, name: string, session: object, recentName: string) => {
+        const by = `acp:${id}` as AgentId;
+        return { ...one, id: by, agent: by, agentName: name, name, title: name, plan: null, limits: null, profiles: [], profileKeys: [], recentCount: 1, starred: [], plans: [], starredPlans: [], memories: [], instructions: [],
+                 sessions: [{ ...chat, key: `${id}/1`, profileDir: by, agent: by, sessionId: `${id}-1`, chatId: `${id}-1`, reason: "", ...session } as typeof one.sessions[0]],
+                 recent: [{ ...one.recent[0], key: `${id}/2`, profileDir: by, sessionId: `${id}-2`, name: recentName, lastActive: at - 10_800_000, recap: null, stopped: null, starred: false }] };
+      };
+      one.sessions = one.sessions.filter((s) => s.state !== "done");
+      state.status.groups.push(
+        other("codex-acp", "Codex", { name: "Speed up the search index", cwd: "/home/alice/projects/api-server", cwdShort: "~/projects/api-server", state: "working", since: at - 260_000, model: "gpt-5-codex", context: 48, detail: "Running the benchmarks" }, "Split the config loader"),
+        other("gemini", "Gemini CLI", { name: "Translate the settings page", cwd: "/home/alice/projects/docs-site", cwdShort: "~/projects/docs-site", state: "done", since: at - 1_500_000, model: "gemini-3-pro", context: 21, detail: "Added French and Spanish" }, "Check the broken links"));
+    }
   }
   // ?stars=1: a chat at work, a recent chat and a plan starred, and an old chat and plan under Starred
   const first = groups[0];
