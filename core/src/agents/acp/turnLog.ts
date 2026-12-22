@@ -37,7 +37,7 @@ export interface LoggedTurn {
 }
 
 export class TurnLog {
-  private checked = false; // the file's size and last line, before this core's first line
+  private checked = false; // the file's size and last line, before this core's first line (and after one that failed)
   private failed = false; // (said in the log)
 
   constructor(private readonly file: string, private readonly log: (m: string) => void, private readonly max = TURNS_FILE_MAX) {}
@@ -53,53 +53,49 @@ export class TurnLog {
       }
       fs.appendFileSync(this.file, line, { mode: 0o600 });
     } catch (error) {
-      if (!this.failed) this.log(turnsLine((error as NodeJS.ErrnoException).code));
+      const { code } = error as NodeJS.ErrnoException; // (never its message: it has the path)
+      if (!this.failed) this.log(`agent turns: a turn can't be written for the Recap${code ? ` (${code})` : ""}`);
       this.failed = true;
+      this.checked = false; // (a part of it may be there)
     }
   }
 
   // Cuts a file larger than max to its newest half, from a line's start; true: its last line was cut short (a core
-  // that crashed as it wrote), so the next one needs a line of its own. A line another core appends between the last
-  // look and the rename is lost
+  // that crashed as it wrote, a full disk), so the next one needs a line of its own. A file another core (or week.py)
+  // replaced meanwhile is looked at again. A line another core appends between the last look and the rename is lost
   private check(): boolean {
-    let size: number;
+    let fd: number;
     try {
-      size = fs.statSync(this.file).size;
+      fd = fs.openSync(this.file, "r");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     }
-    if (!size) return false;
-    if (size <= this.max) return this.bytes(size - 1, size)[0] !== NEWLINE;
-    sweepTemps(this.file);
-    const temp = tempOf(this.file);
     try {
-      const half = this.bytes(size - Math.floor(this.max / 2), size);
-      fs.writeFileSync(temp, half.subarray(half.indexOf(NEWLINE) + 1), { mode: 0o600 });
-      const since = fs.statSync(this.file).size;
-      if (since > size) fs.appendFileSync(temp, this.bytes(size, since));
-      fs.renameSync(temp, this.file);
-    } catch (error) {
-      fs.rmSync(temp, { force: true });
-      throw error;
-    }
-    return this.check();
-  }
-
-  private bytes(from: number, to: number): Buffer {
-    const fd = fs.openSync(this.file, "r");
-    try {
-      const into = Buffer.alloc(to - from);
-      return into.subarray(0, fs.readSync(fd, into, 0, into.length, from));
+      const { size, ino } = fs.fstatSync(fd);
+      if (!size) return false;
+      if (size <= this.max) return bytes(fd, size - 1, size)[0] !== NEWLINE;
+      sweepTemps(this.file);
+      const temp = tempOf(this.file);
+      try {
+        const half = bytes(fd, size - Math.floor(this.max / 2), size);
+        fs.writeFileSync(temp, half.subarray(half.indexOf(NEWLINE) + 1), { mode: 0o600 });
+        const since = fs.fstatSync(fd).size;
+        if (since > size) fs.appendFileSync(temp, bytes(fd, size, since));
+        if (fs.statSync(this.file, { throwIfNoEntry: false })?.ino === ino) fs.renameSync(temp, this.file);
+      } finally {
+        fs.rmSync(temp, { force: true });
+      }
     } finally {
       fs.closeSync(fd);
     }
+    return this.check();
   }
 }
 
-const NEWLINE = 10;
-
-// What the log says of a line that couldn't be written: the error's code at most
-function turnsLine(code: unknown): string {
-  return `agent turns: a turn can't be written for the Recap${typeof code === "string" && /^[A-Z0-9_]{1,32}$/.test(code) ? ` (${code})` : ""}`;
+function bytes(fd: number, from: number, to: number): Buffer {
+  const into = Buffer.alloc(to - from);
+  return into.subarray(0, fs.readSync(fd, into, 0, into.length, from));
 }
+
+const NEWLINE = 10;

@@ -3,6 +3,7 @@
 // line that can't be written changes nothing for the chat, and the file is cut to its newest half once it's too big.
 
 import * as assert from "node:assert/strict";
+import fs from "node:fs";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,6 +149,18 @@ test("half an hour without a word from the agent, no tool at work and nothing as
   assert.deepEqual((lines()[0] as { pauses?: number[][] }).pauses, [[1_000_000, 29_800_000]]);
 });
 
+test("a clock set back while the agent works: the turn still counts, with no time of its own", async () => {
+  const go = join(root, "go-clock");
+  const { h, clock, lines } = hostOf();
+  const key = await started(h, scenario({ turns: [[{ say: "one" }, { untilFile: go }, { say: "two" }]] }));
+  await h.send(key, "go");
+  await until(() => h.chat(key)!.state.entries.some((e) => e.kind === "reply"));
+  clock.at -= 3600_000;
+  writeFileSync(go, "");
+  await until(() => lines().length === 1);
+  assert.deepEqual([lines()[0].start, lines()[0].end, lines()[0].pauses], [1_000_000, 1_000_000, undefined]);
+});
+
 test("chats on two hosts and in a container: each line with its machine, in the file here", async () => {
   const w = scenario({ turns: [[{ say: "Hi." }]] });
   const command = `FAKE_ACP_SCENARIO=${shellQuote(w)} exec ${shellQuote(process.execPath)} ${shellQuote(FAKE)}`;
@@ -187,4 +200,43 @@ test("a file past its size keeps its newest half, cut at a line, at a core's fir
   assert.ok(kept.length > 45 && kept.length < 55, `${kept.length} lines kept`);
   assert.equal(kept[0].start, 101 - kept.length + 1, "none missing among them");
   assert.equal(statSync(file).mode & 0o777, 0o600);
+});
+
+// Two windows' cores at once, each with its first turn of the day: one cuts the file while the other does
+test("a file another core cut meanwhile is left as that one wrote it, and still gets the line", (t) => {
+  const dir = join(root, "two");
+  mkdirSync(dir);
+  const file = join(dir, TURNS_FILE);
+  for (let n = 1; n <= 100; n++) appendFileSync(file, JSON.stringify(turn(n)) + "\n");
+  const max = statSync(file).size - 1;
+  const write = fs.writeFileSync;
+  t.mock.method(fs, "writeFileSync", ((path: string, ...rest: [Buffer]) => {
+    t.mock.restoreAll();
+    new TurnLog(file, () => undefined, max).add(turn(101)); // (the other core, start to end)
+    write(path, ...rest);
+  }) as typeof fs.writeFileSync);
+  const log: string[] = [];
+  new TurnLog(file, (m) => void log.push(m), max).add(turn(102));
+  const kept = readFileSync(file, "utf8").trimEnd().split("\n").map((l) => (JSON.parse(l) as LoggedTurn).chat);
+  assert.deepEqual([kept.slice(-3), log], [["c100", "c101", "c102"], []]);
+  assert.ok(kept.length > 45 && kept.length < 55, `${kept.length} lines kept`);
+  assert.deepEqual(fs.readdirSync(dir), [TURNS_FILE], "no temp file left");
+});
+
+test("after a line that couldn't be written whole, the next one has a line of its own", (t) => {
+  const dir = join(root, "full");
+  mkdirSync(dir);
+  const file = join(dir, TURNS_FILE);
+  const log = new TurnLog(file, () => undefined);
+  log.add(turn(1));
+  const append = fs.appendFileSync;
+  t.mock.method(fs, "appendFileSync", ((path: string, text: string) => { // (the disk is full: a part of it went)
+    append(path, text.slice(0, 20));
+    throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+  }) as typeof fs.appendFileSync);
+  log.add(turn(2));
+  t.mock.restoreAll();
+  log.add(turn(3));
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+  assert.deepEqual([lines.length, (JSON.parse(lines[2]) as LoggedTurn).chat], [3, "c3"]);
 });

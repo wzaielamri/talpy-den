@@ -1470,7 +1470,7 @@ export class AcpHost implements Disposable {
     const turn = chat.turn;
     if (!turn) return;
     chat.turn = undefined;
-    const now = this.now();
+    const now = Math.max(turn.start, this.now()); // (a clock set back meanwhile: it ended no sooner than it began)
     if (turn.asking !== null) turn.waits.push([turn.asking, now]);
     else this.heard(chat, turn, now);
     const title = keptName(chat.state);
@@ -1485,7 +1485,7 @@ export class AcpHost implements Disposable {
   private heard(chat: Chat, turn: Turn, now: number): void {
     if (now - turn.heard >= PAUSE_MS && turn.asking === null && ![...chat.state.tools.values()].some((t) => t.status === "in_progress" || t.status === "pending"))
       turn.pauses.push([turn.heard, now]);
-    turn.heard = now;
+    turn.heard = Math.max(turn.heard, now); // (a clock set back meanwhile: no pause of that)
   }
 
   // Its record written now (force), else at most once in RECORD_EVERY_MS (else marked unrecorded)
@@ -1895,7 +1895,7 @@ export class AcpHost implements Disposable {
       const now = this.now();
       chat.turn.waits.push([chat.turn.asking, now]);
       chat.turn.asking = null;
-      chat.turn.heard = now;
+      chat.turn.heard = Math.max(chat.turn.heard, now);
     }
     if (!chat.asks.size && chat.state.state === "waiting") chat.state.state = chat.prompting ? "working" : "idle";
     this.emitter.fire({ type: "askGone", askId: ask.id, why });

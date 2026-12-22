@@ -101,6 +101,7 @@ OLD_CACHE_FILES = ("week-1.json", "week-2.json")
 HISTORY_FILE = td.HISTORY_SETTING_FILE  # {"keep": false} once you turn the history off
 CACHE_LOCK = "week.lock"
 TURNS_FILE = "agent-turns.jsonl"  # the other agents' turns, in the state folder (core/src/agents/acp/turnLog.ts writes it)
+TURNS_READ_MAX = 64 << 20  # (its newest part; the app cuts it past 20 MB as it starts)
 TURNS_KEPT_DAYS = 30  # with the history off, the turns older than this go (Claude Code's own cleanupPeriodDays)
 LOCK_WAIT_S = 30  # another run reading the transcripts: wait for it this long, then use the cache as it is
 SPANS = ("day", "week", "month", "all")
@@ -1444,9 +1445,10 @@ TURN_END = re.compile(rb',"end":(\d{13})[,}]')  # (no text in a line has it: its
 
 
 def turn_data(path):
-    """The file's bytes (none: there's none, or it can't be read)."""
+    """The file's bytes, its newest TURNS_READ_MAX (none: there's none, or it can't be read)."""
     try:
         with open(str(path), "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - TURNS_READ_MAX))
             return f.read()
     except OSError:
         return b""
@@ -1507,7 +1509,7 @@ def parsed_turns(lines):
 
 
 def agent_turns(path, since, until):
-    """(the turns of [since, until), when the file's first one began (ms) or None)."""
+    """(the turns of [since, until), when the first one kept began (ms) or None)."""
     data = turn_data(path)
     first, at = None, 0
     while first is None and at < len(data):  # (its first line, unless that one is broken)
@@ -1517,7 +1519,10 @@ def agent_turns(path, since, until):
     if since > 0:  # (from the first line that ended late enough: the lines before it aren't parsed)
         found = next((m for m in TURN_END.finditer(data) if int(m.group(1)) >= since), None)
         data = data[data.rfind(b"\n", 0, found.start()) + 1:] if found else b""
-    return [t for t in parsed_turns(turn_lines(data)) if t["end"] >= since and t["start"] < until], first
+    turns = [t for t in parsed_turns(turn_lines(data)) if t["end"] >= since and t["start"] < until]
+    if turns:  # (a first line of a clock that was ahead)
+        first = min(first, min(t["start"] for t in turns))
+    return turns, first
 
 
 def add_agents(sources, turns, home):
@@ -1525,7 +1530,9 @@ def add_agents(sources, turns, home):
     chats_between's shape ("agent": whose; its one account is the agent's id,
     and nothing of tokens, limits or recaps), and each source's agents'
     names. A machine that isn't a source isn't shown: not counted. A folder
-    on a host is the project that host's own chats have it in, if one does."""
+    on a host is the project that host's own chats have it in, if one does.
+    A chat that is one of Claude's (Claude Code run through ACP: the same id)
+    has its turns from its transcript, and is the agent's too."""
     by_host = {src.get("host") or "": src for src in sources}
     roots, projects_there = {}, {}
     for t in turns:
@@ -1538,6 +1545,11 @@ def add_agents(sources, turns, home):
             projects_there[host] = {c.get("folder"): c.get("project") for c in (src.get("chats") or {}).values() if c.get("project")}
             projects_there[host].update({p: p for p in projects_there[host].values()})
             src["chats"] = dict(src.get("chats") or {})
+        claudes = src["chats"].get(t["chat"])
+        if claudes is not None:
+            if t["agent"] not in claudes["accounts"]:
+                src["chats"][t["chat"]] = dict(claudes, accounts=claudes["accounts"] + [t["agent"]])
+            continue
         src["agents"][t["agent"]] = t["agentName"]
         c = src["chats"].setdefault(t["agent"] + "|" + t["chat"], {
             "id": t["chat"], "agent": t["agent"], "profiles": [t["agent"]], "accounts": [t["agent"]], "folder": "", "project": "", "name": "",
@@ -1565,6 +1577,12 @@ def turns_status(path):
     return {"agentTurns": len(ends), "oldAgentTurns": sum(1 for end in ends if end < cutoff)}
 
 
+def same_file(f, path):
+    """Whether an open file is still the one at path (not one a rename replaced)."""
+    there, own = os.stat(str(path)), os.fstat(f.fileno())
+    return (there.st_dev, there.st_ino) == (own.st_dev, own.st_ino)
+
+
 def forget_old_turns(path, now_ms):
     """With the history off: the turns older than TURNS_KEPT_DAYS go. How many
     went. (Looked at in each run, written once a day at most: only when the
@@ -1573,7 +1591,7 @@ def forget_old_turns(path, now_ms):
     try:
         with open(str(path), "rb") as f:
             end = turn_end(f.readline(1 << 20))
-            if end is not None and end >= now_ms - (TURNS_KEPT_DAYS + 1) * DAY_MS:
+            if end is not None and now_ms - (TURNS_KEPT_DAYS + 1) * DAY_MS <= end <= now_ms:
                 return 0
             f.seek(0)
             data = f.read()
@@ -1583,7 +1601,7 @@ def forget_old_turns(path, now_ms):
             # (what has no time to go by, the last line's end too: a turn being written stays)
             kept = [text for i, (text, end) in enumerate(zip(lines, ends)) if (end >= cutoff if end is not None else i == len(lines) - 1)]
             gone = sum(1 for end in ends if end is not None and end < cutoff)
-            if len(kept) == len(lines):
+            if len(kept) == len(lines) or not same_file(f, path):  # (another run, or the app, cut it meanwhile)
                 return 0
             td.write_atomic(path, b"\n".join(kept) + f.read(), 0o600)
             return gone

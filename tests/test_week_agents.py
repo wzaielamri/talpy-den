@@ -110,6 +110,34 @@ class CountTests(Agents):
         self.turn(self.t0 + 5 * MIN, 1)  # (glued to the cut line before it)
         self.assertEqual(self.main("--agents")["sum"]["turns"], 2)
 
+    def test_claude_code_run_through_acp_counts_once(self):
+        # (its adapter's chat is a Claude chat, of the same id: its transcript has the turn, and what it used)
+        claude_acp = "acp:claude-acp"
+        self.claude(self.t0, 10)
+        alone = self.main("--span", "day")
+        self.turn(self.t0, 10, "chat-a", agent=claude_acp, name="Claude Agent")
+        r = self.main("--agents", "--span", "day")
+        self.assertEqual((r["sum"], r["othersIn"], r["claudeIn"]), (alone["sum"], False, True))
+        self.assertEqual(self.main("--agents", "--span", "day", "--account", claude_acp)["sum"], alone["sum"])
+        self.turn(self.t0 + 20 * MIN, 5, "chat-gone", agent=claude_acp, name="Claude Agent")  # (one no account here has)
+        r = self.main("--agents", "--span", "day")
+        self.assertEqual((r["sum"]["workedMs"], r["othersIn"]), (15 * MIN, True))
+
+    def test_a_clock_that_was_wrong_for_a_while(self):
+        # (a turn that ended before it began, one of next month, then the clock was right again)
+        self.turn(self.t0 + 30 * DAY, 1)
+        self.turn(self.t0, -5)
+        self.turn(self.t0, 10)
+        for args in (["--span", "day"], [], ["--span", "all"]):
+            r = self.main("--agents", *args)
+            self.assertEqual((r["sum"]["turns"], r["sum"]["workedMs"], r["othersFrom"]), (1, 10 * MIN, "2026-10-24"))
+
+    def test_only_the_end_of_a_huge_log_is_read(self):
+        for n in range(20):
+            self.turn(self.t0 + n * MIN, 1)
+        with mock.patch.object(week, "TURNS_READ_MAX", self.log.stat().st_size // 2 - 1):
+            self.assertEqual(self.main("--agents")["sum"]["turns"], 9)
+
     def test_the_agents_own_turn_has_no_prompt_of_yours(self):
         self.turn(self.t0, 1, asked=False)
         r = self.main("--agents")
@@ -197,6 +225,23 @@ class KeptTests(Agents):
         self.assertEqual(self.main("--forget")["message"], "The saved history and the other agents' turns are deleted: the Recap starts "
                                                            "again from the chats Claude still has")
         self.assertFalse(self.log.exists())
+
+    def test_a_log_another_run_wrote_meanwhile_is_left_alone(self):
+        # (two runs with the history off at once: the second one, which read the file the first replaced, would take out
+        # what was added since)
+        self.turn(self.now - 40 * DAY, 1)
+        same_file, raced = week.same_file, []
+
+        def after_another_run(f, path):
+            if not raced:
+                raced.append(True)
+                self.assertEqual(week.forget_old_turns(self.log, self.now), 1)
+                self.turn(self.now, 1)
+            return same_file(f, path)
+
+        with mock.patch.object(week, "same_file", after_another_run):
+            self.assertEqual(week.forget_old_turns(self.log, self.now), 0)
+        self.assertEqual(self.lines(), 1)
 
     def test_monday(self):
         self.claude(self.t0, 1)
