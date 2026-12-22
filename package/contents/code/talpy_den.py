@@ -4471,6 +4471,14 @@ def managed_hooks_only(dirs=None):
     return False
 
 
+def shared_store(home):
+    """Where the chats shared between accounts keep their files (sharing.py)."""
+    data = os.environ.get("XDG_DATA_HOME", "")
+    base = Path(data) if os.path.isabs(data) else Path(home) / ".local/share"
+    # (the folder keeps its first name: each shared chat's profile links point into it)
+    return base / "claude-status" / "shared-chats"
+
+
 def hooks_dir(home):
     """Where pane.py --relay/--live on keeps the hooks' copies that Claude's settings name."""
     return Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share") / "talpy-den"
@@ -12147,11 +12155,12 @@ CLEANUP_EVERY_S = 86400
 def cleanup_due(cache_root, now):
     """Is a run of cleanup.py due: the setting changed since the last one,
     or a day went by while Talpy Den cleans (or still has Claude Code's own
-    cleanup to put back somewhere: "pending")? Never set: never."""
+    cleanup to put back somewhere: "pending"), or while chats are shared
+    between accounts (whoever cleans: their store, cleanup.tidy_store)?"""
     try:
         changed = os.stat(str(state_dir(cache_root) / CLEANUP_SETTING_FILE)).st_mtime
     except OSError:
-        return False
+        changed = 0.0  # (never set: Claude Code's own cleanup)
     stamp = Path(cache_root) / CLEANUP_STAMP
     try:
         ran = os.stat(str(stamp)).st_mtime
@@ -12160,7 +12169,8 @@ def cleanup_due(cache_root, now):
     if ran >= changed and abs(now - ran) < CLEANUP_EVERY_S:  # (a clock set back doesn't hold it off for long)
         return False
     data = read_json(state_dir(cache_root) / CLEANUP_SETTING_FILE)
-    due = isinstance(data, dict) and (data.get("mode") == "talpy" or data.get("pending") is True)
+    due = isinstance(data, dict) and (data.get("mode") == "talpy" or data.get("pending") is True) \
+        or shares_chats(Path.home()) or bool(names_in(Path(cache_root) / "hosts"))  # (a host may: cleanup.has_store)
     try:  # (asked again in a day, or once the setting changes)
         private_dir(Path(cache_root))
         os.close(os.open(str(stamp), os.O_CREAT | os.O_WRONLY, 0o600))
@@ -12168,6 +12178,11 @@ def cleanup_due(cache_root, now):
     except OSError:
         return False  # (it would be asked every check)
     return due
+
+
+def shares_chats(home):
+    """Whether the store of the chats shared between accounts has any."""
+    return bool(names_in(shared_store(home)))
 
 
 def start_cleanup(cache_root, extra_dirs=()):
@@ -14947,6 +14962,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         "movedCopies": move_copies(ctx) if getattr(ctx, "moves", None) else [],
         "counts": counts,
         "groups": groups,
+        **({"sharedStore": True} if remote and shares_chats(home) else {}),  # (cleanup.hosts_to_visit)
         "hiddenGroups": hidden_groups(unread, logged_out),  # (the accounts you hid, not read: names only)
         "dismissed": dismissed_rows,  # (the finished chats you hid: Show Hidden Chats Again)
         # what you hid of the others (Show Hidden Plans / Memories / Projects Again)

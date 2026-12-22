@@ -92,6 +92,18 @@
   was sorted, by its 5-hour use.
 - A chat open on two accounts at once is one chat: it counted twice and notified twice, and one account's permission
   prompt showed on the other's row too, with Allow once. Each row now asks only its own, and says *Also open on …*.
+- Keep only on … also moves a running chat's folders back, to the account it runs on. They stayed in the shared-chat
+  folder for good, and deleting that folder lost them.
+- A chat's task list and uploads come along when it's moved or shared. They stayed on the account it left.
+- Shared chats no account has any more leave the shared-chat folder too: with Claude Code's own cleanup of old chats,
+  their transcript, subagents and checkpoints stayed there for good, listed nowhere. Talpy Den looks there once a day,
+  on this computer, SSH hosts and containers.
+- Deleting a chat takes the older transcripts Claude Code set aside (`<id>.jsonl.superseded-…`), its task list and its
+  uploads along; they stayed on disk. The cleanup of old chats knows those transcripts too.
+- A shared chat goes to the Trash once: its file and its folders, not a link for each account. Put back from there,
+  it's a chat of one account again.
+- Sharing that fails halfway, on a full disk say, leaves the chat as it was; parts of it stayed in the shared-chat
+  folder.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

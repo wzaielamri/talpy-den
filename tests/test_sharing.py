@@ -7,6 +7,7 @@ import os
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 import test_tasks
 from test_talpy_den import iso, session, write
@@ -376,6 +377,119 @@ class OpenOnTwoAccountsTests(SharedFixture):
         rows = self.rows()
         self.assertEqual(rows["work"]["permission"]["request"], "1-aaaaaaaa")
         self.assertNotIn("alsoOn", rows["work"])
+
+
+class StoreTests(SharedFixture):
+    """What goes along with a shared chat, and what its store keeps."""
+
+    def beside(self, profile, what):
+        return self.home / profile / what / self.CHAT
+
+    def files(self, folder):
+        return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()) if folder.exists() else []
+
+    def as_it_was(self):
+        """The chat is work's alone, with its folders, and the store has nothing of it."""
+        self.assertEqual(os.stat(self.chat(WORK)).st_nlink, 1)
+        self.assertEqual((self.folder_of(WORK) / "subagents/agent-1.jsonl").read_text(), "{}\n")
+        self.assertEqual((self.beside(WORK, "file-history") / "abc@v1").read_text(), "old text\n")
+        for link in (self.folder_of(WORK), self.beside(WORK, "file-history"), self.beside(WORK, "tasks")):
+            self.assertFalse(link.is_symlink(), link)
+        for path in (self.chat(PERSONAL), self.folder_of(PERSONAL), self.beside(PERSONAL, "file-history")):
+            self.assertFalse(os.path.lexists(path), path)
+        self.assertFalse(self.root.exists() and any(self.root.rglob("*")))
+
+    def test_the_task_list_and_the_uploads_come_along(self):
+        write(self.beside(WORK, "tasks") / "1.json", {"id": "1", "subject": "Fix it", "status": "in_progress"})
+        write(self.beside(WORK, "uploads") / "log.txt", "a log\n")
+        # (a list personal has of it from before is older; a file you gave the chat there stays one of its)
+        write(self.beside(PERSONAL, "tasks") / "9.json", {"id": "9", "subject": "Old", "status": "pending"})
+        write(self.beside(PERSONAL, "uploads") / "there.txt", "there\n")
+        for path in (self.beside(PERSONAL, "tasks") / "9.json", self.beside(PERSONAL, "tasks")):
+            os.utime(path, (self.now - 5000, self.now - 5000))
+        self.move(PERSONAL)
+        for profile in (WORK, PERSONAL):
+            self.assertEqual(self.files(self.beside(profile, "tasks")), ["1.json"])
+            self.assertEqual(self.files(self.beside(profile, "uploads")), ["log.txt", "there.txt"])
+        # Claude makes its list anew on personal, a folder of its own: work has it too once it's moved back
+        os.unlink(self.beside(PERSONAL, "tasks"))
+        write(self.beside(PERSONAL, "tasks") / "2.json", {"id": "2", "subject": "Next", "status": "pending"})
+        os.utime(self.beside(PERSONAL, "tasks"), (self.now + 5000, self.now + 5000))
+        self.move(WORK)
+        self.assertEqual(self.files(self.beside(WORK, "tasks")), ["2.json"])
+        ok, message = sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertTrue(ok, message)
+        self.assertEqual(self.files(self.beside(WORK, "tasks")), ["2.json"])
+        self.assertFalse(os.path.lexists(self.beside(PERSONAL, "tasks")))
+
+    def test_no_empty_folder_stays_for_a_list_it_never_had(self):
+        self.move(PERSONAL)
+        sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertFalse(os.path.lexists(self.beside(WORK, "tasks")) or os.path.lexists(self.beside(WORK, "uploads")))
+        self.as_it_was()
+
+    def test_a_share_that_fails_halfway_leaves_everything_as_it_was(self):
+        real, links = sharing.link_into, []
+
+        def full(link, stored):
+            links.append(link)
+            if len(links) > 5:
+                raise OSError(28, "No space left on device")
+            real(link, stored)
+        with mock.patch.object(sharing, "link_into", full):
+            ok, message = sharing.share(self.profiles(), self.CHAT, self.profiles(), self.root)
+        self.assertEqual((ok, message), (False, "Couldn't share the chat: [Errno 28] No space left on device"))
+        self.as_it_was()
+        # one another account has a different chat of that id for: refused before anything is done
+        write(self.chat(PERSONAL), "{}\n")
+        self.assertFalse(sharing.share(self.profiles(), self.CHAT, [sharing.named(self.profiles(), PERSONAL)], self.root)[0])
+        self.chat(PERSONAL).unlink()
+        self.as_it_was()
+
+    def test_a_folder_moves_to_another_disk_whole_or_not_at_all(self):
+        src, dst = self.folder_of(WORK), self.home / "disk/there"
+        dst.parent.mkdir()
+        rename = os.rename
+
+        def other_disk(a, b):
+            if str(a) == str(src):
+                raise OSError(18, "Invalid cross-device link")
+            rename(a, b)
+        with mock.patch.object(sharing.os, "rename", other_disk):
+            with mock.patch.object(sharing.shutil, "copytree", side_effect=OSError(28, "No space left on device")):
+                self.assertRaises(OSError, sharing.move_folder, src, dst)
+            self.assertEqual((self.files(src), os.listdir(dst.parent)), (["subagents/agent-1.jsonl"], []))
+            sharing.move_folder(src, dst)
+        self.assertEqual((self.files(dst), src.exists()), (["subagents/agent-1.jsonl"], False))
+
+    def test_the_store_lets_go_of_a_chat_one_account_has(self):
+        self.move(PERSONAL)
+        self.assertEqual(sharing.settle(self.profiles(), self.root), (0, []))   # (two have it: it's shared)
+        # personal's own cleanup of old chats took it there
+        self.chat(PERSONAL).unlink()
+        self.assertEqual(sharing.settle(self.profiles(), self.root), (1, []))
+        self.as_it_was()
+
+    def test_what_claude_set_aside_of_it_goes_where_the_chat_goes(self):
+        self.move(PERSONAL)
+        aside = self.chat(PERSONAL).with_name(f"{self.CHAT}.jsonl.superseded-1766400000000")
+        write(aside, "older\n")
+        sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertFalse(aside.exists())
+        self.assertTrue(self.chat(WORK).with_name(aside.name).exists())
+        # one left behind under the project folder it was in before goes too
+        write(self.home / WORK / "projects/-before" / f"{self.CHAT}.jsonl", lines(*self.said[:1]))
+        gone = sharing.delete(self.profiles(), "chat", self.CHAT, None, self.root, self.home)
+        self.assertTrue(gone["ok"], gone)
+        self.assertEqual(self.files(self.home / WORK / "projects"), [])
+        self.assertIn(aside.name, self.trash())
+
+    def test_a_shared_chat_goes_to_the_trash_once(self):
+        self.move(PERSONAL)
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, PERSONAL, self.root, self.home)["ok"])
+        self.assertEqual(sorted(n.partition(".")[0] for n in self.trash()), [self.CHAT] * 3)   # (its file, its folders)
+        self.assertFalse(any(os.path.lexists(self.chat(p)) for p in (WORK, PERSONAL)))
+        self.assertFalse(self.root.exists() and any(self.root.rglob("*")))
 
 
 if __name__ == "__main__":

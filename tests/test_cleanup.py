@@ -236,10 +236,46 @@ class ChatTests(Home):
         store.mkdir(parents=True)
         kept = self.chat(A, 40)
         os.link(str(kept), str(store / (A + ".jsonl")))
+        os.link(str(kept), str(self.home / ".claude-personal/projects/-w" / (A + ".jsonl")))
         td.change_stars(self.cache, "chats", A)
         self.talpy()
         self.run_here()
         self.assertTrue((store / (A + ".jsonl")).exists())
+
+    def test_a_shared_chat_claude_deleted_everywhere_leaves_the_store_too(self):
+        # Claude Code cleans up (30 days), never asked otherwise: the store of shared chats is looked at all the same
+        store = self.home / ".local/share/claude-status/shared-chats/-w"
+        self.assertFalse(td.cleanup_due(self.cache, self.now))   # (nothing shared: nothing to do)
+        os.unlink(str(self.cache / td.CLEANUP_STAMP))
+        for chat, days in ((A, 40), (B, 10)):
+            (store / chat).mkdir(parents=True)
+            (store / (chat + ".jsonl")).write_text("{}\n")
+            for name in (chat, chat + ".jsonl"):
+                aged(store / name, days, self.now)
+        link = self.work / "file-history" / A
+        link.parent.mkdir()
+        (store / (A + ".file-history")).mkdir()
+        aged(store / (A + ".file-history"), 40, self.now)
+        link.symlink_to(store / (A + ".file-history"))
+        self.assertTrue(td.cleanup_due(self.cache, self.now))
+        self.assertFalse(td.cleanup_due(self.cache, self.now + 60))
+        self.run_here()
+        self.assertEqual(sorted(os.listdir(str(store))), [B, B + ".jsonl"])   # (B: gone for a moment only, maybe)
+        self.assertFalse(link.is_symlink())
+        self.assertFalse((self.cache / cleanup.RUNS_FILE).exists())   # (the settings tell of no cleanup of ours)
+        self.assertFalse((self.shared_settings.read_text()).count("cleanupPeriodDays"))
+
+    def test_the_transcripts_claude_set_aside_go_with_their_chat(self):
+        folder = self.work / "projects/-w"
+        self.chat(A, 40)
+        self.chat(S, 40)
+        td.change_stars(self.cache, "chats", S)
+        for chat, days in ((A, 1), (S, 50), (B, 50), (L, 1)):   # (B's and L's chats are gone already)
+            (folder / (chat + ".jsonl.superseded-1")).write_text("{}\n")
+            aged(folder / (chat + ".jsonl.superseded-1"), days, self.now)
+        self.talpy()
+        self.run_here()
+        self.assertEqual(sorted(os.listdir(str(folder))), [S + ".jsonl", S + ".jsonl.superseded-1", L + ".jsonl.superseded-1"])
 
     def test_background_chats_that_finished_go_the_others_stay(self):
         def job(name, state, days, sid=None):
@@ -462,6 +498,11 @@ class HostsTests(Home):
             (answers / (host + ".json")).write_text("{}")
             aged(answers / (host + ".json"), days, self.now)
         self.assertEqual(cleanup.hosts_to_visit(self.cache, "talpy", self.now), ["docker:web", "lab"])
+        # (Claude Code's cleanup: those with chats shared between their accounts, for their store)
+        (answers / "lab.json").write_text(json.dumps({"answer": {"ok": True, "result": {"sharedStore": True}}}))
+        aged(answers / "lab.json", 0.2, self.now)
+        self.assertEqual(cleanup.hosts_to_visit(self.cache, "claude", self.now), ["lab"])
+        aged(answers / "lab.json", 3, self.now)
         cleanup.save_raised_hosts(self.cache, {"old-box"})  # (in the state folder: a cache cleared keeps it)
         self.assertEqual(cleanup.hosts_to_visit(self.cache, "claude", self.now), ["old-box"])
 

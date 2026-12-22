@@ -1601,7 +1601,7 @@ class SharedChatActionTests(unittest.TestCase):
             self.assertIn(there, [Path(p) for p in paths])
 
     def test_keep_only_on_the_account_it_runs_on(self):
-        # (it goes on there with the same file; its folders stay in the store, its links to them as they were)
+        # (it goes on there with the same file, its folders back in one step, a file Claude has open in one the same)
         self.run_action(jump.share)
         write(self.home / ".claude-work/sessions/50.json",
               {"pid": os.getpid(), "procStart": td.proc_start_time(os.getpid()), "sessionId": self.CHAT,
@@ -1609,13 +1609,30 @@ class SharedChatActionTests(unittest.TestCase):
         (ok, msg), _ = self.run_action(jump.unshare, ".claude")
         self.assertEqual((ok, msg), (False, "It's open on work. Exit it there first."))
         self.assert_linked(".claude")
-        (ok, msg), _ = self.run_action(jump.unshare, ".claude-work")
-        self.assertEqual((ok, msg), (True, "This chat is now a normal chat of work again. Removed from main."))
+        swap = jump.sharing.swap
+        try:
+            # (a filesystem that can't: they stay in the store till the chat has ended, and the message says so)
+            jump.sharing.swap = lambda a, b: (_ for _ in ()).throw(OSError(22, "Invalid argument"))
+            (ok, msg), _ = self.run_action(jump.unshare, ".claude-work")
+            self.assertTrue(ok and msg.endswith("Talpy Den moves them back once it has ended."), msg)
+            self.assertEqual(Path(os.readlink(self.part(".claude-work", "folder"))), self.store / self.CHAT)
+        finally:
+            jump.sharing.swap = swap
         self.assert_gone(".claude")
-        self.assertEqual(os.stat(self.part(".claude-work", "chat")).st_nlink, 1)
-        self.assertEqual(Path(os.readlink(self.part(".claude-work", "folder"))), self.store / self.CHAT)
-        self.assertEqual((self.part(".claude-work", "folder") / "subagents/agent-1.jsonl").read_text(), "{}\n")
-        # (closed later: shared again, it finds its folders in the store)
+        self.run_action(jump.unshare, ".claude-work")
+        self.assert_own(".claude-work")
+        self.assertFalse(self.store.exists())
+        (self.home / ".claude-work/sessions/50.json").unlink()
+        self.run_action(jump.share)
+        write(self.home / ".claude-work/sessions/50.json",
+              {"pid": os.getpid(), "procStart": td.proc_start_time(os.getpid()), "sessionId": self.CHAT,
+               "kind": "interactive", "status": "busy"})
+        with open(self.part(".claude-work", "folder") / "subagents/agent-1.jsonl", "a") as f:
+            (ok, msg), _ = self.run_action(jump.unshare, ".claude-work")
+            f.write("")
+        self.assertEqual((ok, msg), (True, "This chat is now a normal chat of work again. Removed from main."))
+        self.assert_own(".claude-work")
+        self.assertFalse(self.store.exists())
         (self.home / ".claude-work/sessions/50.json").unlink()
         (ok, msg), _ = self.run_action(jump.share)
         self.assertEqual((ok, msg), (True, "Chat shared: it's now on main, work."))

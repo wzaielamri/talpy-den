@@ -4032,9 +4032,10 @@ class DeleteTests(Fixture):
                 self.assertFalse(os.path.lexists(prof / part), prof / part)
         self.assertFalse(os.path.lexists(root / "-p/chat9"))
         self.assertTrue((self.w / "projects/-p/other.jsonl").is_file())
-        # in the Trash: each account's links and the store's folders, none lost
+        # in the Trash once: its file and its folders, as they'd be put back on one account
         names = self.trashed()
-        self.assertEqual(names.count("chat9.jsonl") + sum(n.startswith("chat9.jsonl.") for n in names), 3)
+        self.assertEqual(sorted(names), ["chat9", "chat9.1", "chat9.jsonl"] if "chat9.1" in names else ["chat9", "chat9.2", "chat9.jsonl"])
+        self.assertFalse(any((self.trash / "files" / n).is_symlink() for n in names))
         self.assertIn("subagents", {f.name for d in (self.trash / "files").iterdir() if d.is_dir() and not d.is_symlink()
                                     for f in d.iterdir()})
         self.assertEqual(len(list((self.trash / "info").iterdir())), len(names))

@@ -19,6 +19,12 @@ files, by the same dates), but never:
     stays; an old plan goes to your Trash, not away for good;
   - a background chat that hasn't finished, or whose worker still runs.
 
+Whoever cleans, a chat shared between accounts keeps its folders in a store
+of Talpy Den's (sharing.py), which Claude Code doesn't know: once a day, what
+the store has of a chat that no account has any more goes (once it's as old
+as Claude's cleanup, or Talpy Den's, lets a chat be), and what it has of one
+that's a single account's goes back to that account.
+
 Choosing Claude Code's cleanup again puts cleanupPeriodDays back as it was
 on each account where Talpy Den changed it (cleanup-claude.json in the
 state folder notes what it was), unless you changed it since.
@@ -83,6 +89,7 @@ CHAT_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 AGED = (("file-history", True), ("session-env", True), ("image-cache", True), ("tasks", True), ("uploads", True),
         ("todos", False), ("debug", False), ("shell-snapshots", False), ("paste-cache", False))
 COMPANIONS = (".ccr-tip.json", ".precompact.json")  # (beside a transcript: Claude deletes them with it)
+SET_ASIDE = re.compile(r"^([0-9a-fA-F-]{36})\.jsonl\.superseded-")  # (a transcript Claude Code put another in the place of)
 # (on an SSH host this file comes on stdin after talpy_den.py: no __doc__ there)
 USAGE = ("usage: cleanup.py --status [--days N] | --setting | --set claude | --set talpy DAYS | --run | --uninstall\n"
          "                  [--config-dir DIR]...\n"
@@ -437,6 +444,11 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
             continue
         listed = entries(d.path)
         names = {e.name for e in listed}
+        aside = {}  # chat id -> the transcripts of it Claude Code set aside
+        for e in listed:
+            m = SET_ASIDE.match(e.name)
+            if m and e.is_file(follow_symlinks=False):
+                aside.setdefault(m.group(1), []).append(e)
         went = False
         for e in listed:
             if e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False) and not td.side_copy(e.name):
@@ -450,6 +462,7 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
                         t.kept_chats += 1  # (old: it stays because it's starred, open, queued or keeps going)
                     continue
                 parts = [e.path] + [os.path.join(d.path, chat + c) for c in COMPANIONS] + [os.path.join(d.path, chat)]
+                parts += [old.path for old in aside.get(chat, ())]
                 size = sum(size_of(x) for x in parts)
                 try:
                     if not dry:
@@ -475,6 +488,19 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
                     t.bytes += size
                 except OSError as exc:
                     t.error(f"{e.name[:8]}: {exc.strerror or exc}")
+        for chat, files in aside.items():  # (those of a chat that's gone already, by their own date)
+            for e in files if chat + ".jsonl" not in names and chat not in keep else ():
+                when, size = mtime_of(e), size_of(e.path)
+                if when is None or when >= cutoff:
+                    continue
+                try:
+                    if not dry:
+                        remove(e.path)
+                        went = True
+                    t.files += 1
+                    t.bytes += size
+                except OSError as exc:
+                    t.error(f"{chat[:8]}: {exc.strerror or exc}")
         if not dry and went:
             try:
                 os.rmdir(d.path)  # (a project folder this left empty: as Claude does)
@@ -485,36 +511,45 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
 def sweep_shared(home, profiles, cutoff, keep, gone, stays, t, dry):
     """A chat shared between accounts (sharing.py) keeps its transcript's
     one more link and its folders in a store: they go with the chat, or once
-    every account's copy is gone and they're old. profiles: every account."""
+    every account's copy is gone and they're old, with the accounts' links to
+    them. profiles: every account."""
     import sharing  # (on an SSH host it's loaded before this file)
-    for d in entries(str(sharing.store_root(Path(home)))):
-        if not d.is_dir(follow_symlinks=False):
+    for (d, chat), parts in sharing.stored_chats(sharing.store_root(Path(home))).items():
+        if chat in keep or chat in stays or any(td.transcript_path(p, chat) is not None for p in profiles):
+            continue  # (an account, a hidden one too, has it as a file of its own by now, with these folders)
+        try:
+            stats = [os.lstat(str(x)) for x in parts]
+        except OSError:
             continue
-        for e in entries(d.path):
-            if not (e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False)) or td.side_copy(e.name):
-                continue
-            chat = e.name[:-6]
-            if not CHAT_ID.match(chat) or chat in keep or chat in stays:
-                continue
-            if any(td.transcript_path(p, chat) is not None for p in profiles):
-                continue  # (an account, a hidden one too, has it as a file of its own by now, with these folders)
-            try:
-                st = e.stat(follow_symlinks=False)
-            except OSError:
-                continue
-            if st.st_nlink > 1 or (chat not in gone and st.st_mtime >= cutoff):
-                continue  # (an account still has it, or it's recent)
-            parts = [e.path, os.path.join(d.path, chat), os.path.join(d.path, chat + ".file-history")]
-            size = sum(size_of(x) for x in parts) if chat not in gone else 0  # (counted with its chat)
-            try:
-                if not dry:
-                    for x in parts:
-                        remove(x)
-                if chat not in gone:
-                    t.files += 1
-                    t.bytes += size
-            except OSError as exc:
-                t.error(f"shared chat {chat[:8]}: {exc.strerror or exc}")
+        if any(stat.S_ISREG(st.st_mode) and st.st_nlink > 1 for st in stats) \
+                or (chat not in gone and max(st.st_mtime for st in stats) >= cutoff):
+            continue  # (an account still has it, or it's recent)
+        links = [x for p in profiles for part in sharing.IN_ACCOUNT for x in [sharing.in_profile(p, d.name, chat, part)]]
+        links += [x for p in profiles for x in p.real.glob("projects/*/" + chat)]
+        links = [x for x in links if x.is_symlink() and sharing.target(x) in parts]
+        size = sum(size_of(str(x)) for x in parts) if chat not in gone else 0  # (counted with its chat)
+        try:
+            if not dry:
+                for x in parts + links:
+                    remove(str(x))
+                try:
+                    os.rmdir(str(d))  # (a project's folder this left empty)
+                except OSError:
+                    pass
+            if chat not in gone:
+                t.files += 1
+                t.bytes += size
+        except OSError as exc:
+            t.error(f"shared chat {chat[:8]}: {exc.strerror or exc}")
+
+
+def tidy_store(home, profiles, days, now):
+    """While Claude Code cleans up, the store of the chats shared between
+    accounts, which it doesn't know: what's there of a chat Claude deleted
+    from every account goes, by the most days an account keeps chats for."""
+    t = Tally()
+    sweep_shared(home, profiles, now - days * 86400, running(profiles)[0], {}, set(), t, False)
+    return t.errors
 
 
 def sweep_jobs(root, cutoff, keep, live_jobs, t, dry):
@@ -629,14 +664,27 @@ def sweep_plans(home, roots, cutoff, keep, t, dry):
             t.error(f"plan {paths[0].stem}: {exc}")
 
 
+def settle_store(home, profiles):
+    """A chat of one account whose folders are still in the store gets them
+    back (sharing.settle): what went wrong."""
+    import sharing
+    try:
+        return sharing.settle(profiles, sharing.store_root(Path(home)))[1]
+    except OSError as exc:
+        return [f"shared chats: {exc.strerror or exc}"]
+
+
 def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, dry=False):
     """One computer's run: Talpy Den's cleanup (mode "talpy": Claude's kept
     from cleaning first), or Claude Code's own put back ("claude")."""
     out = {"ok": True, "at": int(now * 1000), "mode": mode, "days": days, "message": "", "dry": dry}
     if mode == "claude":
         problems, left = ([], bool(load_changed(cache_root))) if dry else let_claude_clean(home, cache_root)
-        return dict(out, ok=not problems, raised=left, errors=problems, message="; ".join(problems))
+        store = [] if dry else tidy_store(home, profiles, max([a["days"] for a in claude_days(home, profiles)] or [DEFAULT_DAYS]), now)
+        store += [] if dry else settle_store(home, profiles)
+        return dict(out, ok=not problems, raised=left, errors=problems, message="; ".join(problems), store=store)
     problems = [] if dry else keep_claude_from_cleaning(home, cache_root, profiles)
+    problems += [] if dry else settle_store(home, profiles)
     t = sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry)
     for p in problems:
         t.error(p)
@@ -667,18 +715,26 @@ def save_raised_hosts(cache_root, hosts):
 
 def hosts_to_visit(cache_root, mode, now):
     """The SSH hosts and containers a run goes to: those that answered a
-    check in the last day (Talpy Den's cleanup), and those Talpy Den kept
+    check in the last day (Talpy Den's cleanup; Claude's: of those, the ones
+    with chats shared between their accounts), and those Talpy Den kept
     Claude's from cleaning on (Claude's: to put it back)."""
     import remote
-    if mode != "talpy":
-        return sorted(h for h in raised_hosts(cache_root) if remote.HOST_NAME.match(h))
-    hosts = []
+    hosts = [] if mode == "talpy" else [h for h in raised_hosts(cache_root) if remote.HOST_NAME.match(h)]
     for f in entries(os.path.join(str(cache_root), remote.ANSWERS_DIR)):
         host = f.name[:-5] if f.name.endswith(".json") else ""
         when = mtime_of(f)
-        if host and remote.HOST_NAME.match(host) and when is not None and now - when < HOST_FRESH_S:
+        if host and host not in hosts and remote.HOST_NAME.match(host) and when is not None and now - when < HOST_FRESH_S \
+                and (mode == "talpy" or has_store(f.path)):
             hosts.append(host)
     return sorted(hosts)
+
+
+def has_store(path):
+    """Whether a host's last answer says chats are shared between accounts there."""
+    found = td.read_json(Path(path))
+    for key in ("answer", "result", "sharedStore"):  # (remote.remember_answer)
+        found = found.get(key) if isinstance(found, dict) else None
+    return found is True
 
 
 def on_host(host, cache_root, mode, days, dry=False):
@@ -742,7 +798,8 @@ def run(home, cache_root, extra_dirs=(), now=None, wait=False):
                     runs[host] = {k: v for k, v in answer.items() if k != "reached"}
                 else:  # (not reached, or it failed there: what it did before stays known)
                     runs[host] = dict(before, ok=False, at=int(at * 1000), message=answer.get("message") or "no answer")
-            td.write_json_atomic(Path(cache_root) / RUNS_FILE, runs)
+            if setting["mode"] == "talpy" or setting["pending"]:  # (else only the shared chats' store was looked at)
+                td.write_json_atomic(Path(cache_root) / RUNS_FILE, runs)
             if setting["mode"] == "claude" and setting["pending"] and not raised and not load_changed(cache_root):
                 change_setting(cache_root, lambda s: s.update(pending=False) if s["at"] == setting["at"] else False,
                                chosen=False)
