@@ -654,14 +654,14 @@ export class DashboardPages implements Disposable {
         void this.host.openSettings(this.settingsQuery);
         break;
       case "week": {
-        const asked = weekAsked(m.back, m.account, m.span, m.machine);
-        void this.dash.week(asked.back, asked.account, asked.span, asked.machine).then(({ recap, error }) =>
+        const asked = weekAsked(m.back, m.accounts, m.span, m.machines);
+        void this.dash.week(asked.back, asked.accounts, asked.span, asked.machines).then(({ recap, error }) =>
           page.post({ type: "week", ...asked, recap: recap ?? null, error: error ?? "" }),
         );
         break;
       }
       case "limits": {
-        const { account } = weekAsked(0, m.account);
+        const [account = ""] = weekAsked(0, [m.account]).accounts;
         void this.dash.limits(account).then(({ data, error }) =>
           page.post({ type: "limits", account, data: data ?? null, error: error ?? "" }),
         );
@@ -744,7 +744,7 @@ export class DashboardPages implements Disposable {
       }
       case "shareCard":
         if ((m.how === "save" || m.how === "copy") && typeof m.png === "string" && m.png.length < 8_000_000
-            && typeof m.name === "string" && /^claude-(day|week|all)-[\w-]{1,20}\.png$/.test(m.name))
+            && typeof m.name === "string" && /^talpy-den-(day|week|month|all)-[\w-]{1,20}\.png$/.test(m.name))
           void this.actions.shareCard(m.how, m.name, m.png);
         break;
       case "openWeekChat":

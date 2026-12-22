@@ -3,6 +3,7 @@
 
 import "../webview/main";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
+import { withOthers } from "./weekMix";
 import { limitsAsked } from "../webview/util/stores";
 import type { AgentId } from "../../core/src/agents";
 import type { ChatColor, HostMessage } from "../../core/src/shared/types";
@@ -257,6 +258,14 @@ function sendState(): void {
   send({ type: "state", state });
 }
 
+// The Recap of made-up chats, with another agent's turns in it where the page has one (?agent=1; those alone when only
+// they were asked for)
+function recapOf(back: number, accounts: string[], span: "day" | "week" | "month" | "all") {
+  const others = accounts.filter((id) => id.startsWith("acp:")).length, claudes = accounts.length - others;
+  const recap = demoWeek(Date.now(), back, claudes === 1 ? accounts.find((id) => !id.startsWith("acp:")) : "", span);
+  return params.get("agent") === "1" && (others || !accounts.length) ? withOthers(recap, others > 0 && !claudes) : recap;
+}
+
 setTimeout(() => {
   sendState();
   send({ type: "visible", visible: true });
@@ -264,7 +273,7 @@ setTimeout(() => {
   // (?span=day or all: the Recap tab starts on it)
   const asked = params.get("span");
   const span = asked === "day" || asked === "month" || asked === "all" ? asked : "week";
-  if (params.get("week") === "1") send({ type: "week", back: 0, account: "", span, recap: demoWeek(Date.now(), 0, "", span), error: "" });
+  if (params.get("week") === "1") send({ type: "week", back: 0, accounts: [], machines: [], span, recap: recapOf(0, [], span), error: "" });
   // (the tab picks its span as it appears: the chip of the one asked for, clicked as you would)
   if (params.get("week") === "1" && span !== "week")
     setTimeout(() => [...document.querySelectorAll<HTMLButtonElement>(".week-spans .chip")]
@@ -427,7 +436,7 @@ function permsOf() {
 }
 
 window.addEventListener("harness-post", (event) => {
-  const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all"; machine?: string };
+  const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; accounts?: string[]; span?: "day" | "week" | "month" | "all"; machines?: string[] };
   if (m.type === "perms") send({ type: "perms", data: permsOf(), error: "" });
   if (m.type === "projects") send({ type: "projects", data: demoProjects(Date.now()), error: "", hosts: demoHostProjects(Date.now()) });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
@@ -444,8 +453,8 @@ window.addEventListener("harness-post", (event) => {
   }
   if (m.type !== "week") return;
   const back = m.back ?? 0;
-  const account = m.account ?? "";
+  const accounts = m.accounts ?? [];
   const span = m.span ?? "week";
-  const machine = m.machine ?? "";   // (one machine's: the demo's days, as they are)
-  send({ type: "week", back, account, span, machine, recap: demoWeek(Date.now(), back, account, span), error: "" });
+  // (some machines': the demo's days, as they are)
+  send({ type: "week", back, accounts, span, machines: m.machines ?? [], recap: recapOf(back, accounts, span), error: "" });
 });

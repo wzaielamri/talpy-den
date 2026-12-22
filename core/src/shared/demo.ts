@@ -486,7 +486,7 @@ export function demoWeek(now: number, back = 0, account = "", span: WeekSpan = "
       const d = week.days[i];
       const dayBefore = week.days[i - 1] ?? d;
       // (the day's own numbers, not the week's: its tiles, projects and models a day's share of the week's)
-      const k = week.sum.cost ? d.cost / week.sum.cost : 0;
+      const k = week.sum.cost ? (d.cost ?? 0) / week.sum.cost : 0;
       const numbersOf = (x: WeekDay) => ({ youMs: x.youMs, workedMs: x.workedMs, busyMs: x.busyMs, waitMs: x.waitMs, prompts: x.prompts, cost: x.cost, tokenTotal: x.tokenTotal });
       const tokens = week.sum.tokens;
       return { ...week, span, back, backMax: 13, first: week.days[0].day, from: d.day, to: d.day, days: [d], trend: week.trend.slice(-5),
@@ -494,7 +494,7 @@ export function demoWeek(now: number, back = 0, account = "", span: WeekSpan = "
                       tokens: tokens && { ...tokens, input: Math.round(tokens.input * k), output: Math.round(tokens.output * k), cacheRead: Math.round(tokens.cacheRead * k),
                                           cacheWrite5m: Math.round(tokens.cacheWrite5m * k), cacheWrite1h: Math.round(tokens.cacheWrite1h * k) } },
                previous: numbersOf(dayBefore),
-               projects: week.projects.map((p) => ({ ...p, workedMs: p.workedMs * k, cost: p.cost * k, prompts: Math.round(p.prompts * k) })),
+               projects: week.projects.map((p) => ({ ...p, workedMs: p.workedMs * k, cost: (p.cost ?? 0) * k, prompts: Math.round(p.prompts * k) })),
                models: week.models.map((m) => ({ ...m, cost: m.cost * k, tokens: Math.round(m.tokens * k), requests: Math.round(m.requests * k) })),
                plan: back === 0 ? demoPlanNow(now) : [],
                lanes: demoLanes(d.start), planUse: (week.planUse ?? []).map((u) => ({ ...u, weeks: { seven_day: Math.round((u.weeks.seven_day ?? 0) / 6) },
@@ -508,8 +508,8 @@ export function demoWeek(now: number, back = 0, account = "", span: WeekSpan = "
       chats: DEMO_CHATS.slice(0, 3),
     });
     const sum = { ...week.sum, youMs: week.sum.youMs + before.sum.youMs, workedMs: week.sum.workedMs + before.sum.workedMs,
-      prompts: week.sum.prompts + before.sum.prompts, cost: week.sum.cost + before.sum.cost,
-      tokenTotal: week.sum.tokenTotal + before.sum.tokenTotal };
+      prompts: week.sum.prompts + before.sum.prompts, cost: (week.sum.cost ?? 0) + (before.sum.cost ?? 0),
+      tokenTotal: (week.sum.tokenTotal ?? 0) + (before.sum.tokenTotal ?? 0) };
     return { ...week, span, back: 0, backMax: 0, first: before.from, from: before.from, previous: null, workBefore: null, trend: [],
       days: [row(week), row(before)], sum, projects: week.projects.map((p) => ({ ...p, weekShare: [] })),
       planUse: (week.planUse ?? []).map((u) => ({ ...u, since: now - 9 * 86400000, covered: false, weeks: { seven_day: 118 }, fiveFull: 5, fiveUsed: 21,
@@ -546,11 +546,11 @@ export function demoWeek(now: number, back = 0, account = "", span: WeekSpan = "
       busyMs: workedMs * 0.85, waitMs: wait.reduce((sum, [a, b]) => sum + b - a, 0),
       prompts: weekend ? 4 : Math.round(31 * scale), cost: Math.round((weekend ? 9 : 64) * scale * 100) / 100,
       tokenTotal: Math.round((weekend ? 9 : 64) * scale * TOKENS_PER_DOLLAR),
-      chats: work.length ? DEMO_CHATS.slice(0, weekend ? 1 : 3).map((c, k) => ({ ...c, workedMs: workedMs / (k + 2), cost: c.cost / 5 })) : [],
+      chats: work.length ? DEMO_CHATS.slice(0, weekend ? 1 : 3).map((c, k) => ({ ...c, workedMs: workedMs / (k + 2), cost: (c.cost ?? 0) / 5 })) : [],
       weekShare: weekend ? [{ account: "0123456789ab", pct: 2 }] : [{ account: "ba9876543210", pct: 11 }, { account: "0123456789ab", pct: 6 }],
     });
   }
-  const total = (key: "youMs" | "workedMs" | "busyMs" | "waitMs" | "prompts" | "cost" | "tokenTotal") => days.reduce((sum, d) => sum + d[key], 0);
+  const total = (key: "youMs" | "workedMs" | "busyMs" | "waitMs" | "prompts" | "cost" | "tokenTotal") => days.reduce((sum, d) => sum + (d[key] ?? 0), 0);
   const cost = total("cost");
   const week = (k: number) => ({
     youMs: total("youMs") * k, workedMs: total("workedMs") * k, busyMs: total("busyMs") * k, waitMs: total("waitMs") * k,

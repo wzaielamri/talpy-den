@@ -6,9 +6,9 @@ import { test } from "node:test";
 import * as vscode from "vscode";
 import { demoLimits, demoPerms, demoState, demoWeek } from "../../core/src/shared/demo";
 import { clockText } from "../../core/src/shared/model";
-import type { Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
+import type { Group, Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
 import {
-  accountListed, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
+  amountOf, claudesNamed, lineFigures, limitsTitle, mondayText, othersNote, planTitle, recapFilter, tipsTitle, weekTag, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
   weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, grantMeta, grantedIntro, ruleMeaning,
   shareText, tipMeaning, tipSource, guessedCostText, guessedModelTip, modelValue, tokensLabel,
   dateText, periodWaiting, rowDay, shortDay, stepText, weekRows, dayLanes, laneNumbers,
@@ -19,6 +19,7 @@ import {
   daysBack, laneHoverText, laneTicks, mixLabel, mixTip, mixValue, modelRowText, tipChatAct, tipChatFigure, tipsShown, tipShareShown, tipWas,
 } from "../../core/src/shared/week";
 import { DashboardPages } from "../../core/src/dashboardPages";
+import { COPILOT, GEMINI, withOthers } from "../dev/weekMix";
 import { host as windowHost } from "./useHost";
 import { ViewHost } from "../src/view";
 import { recorded } from "./vscode-stub";
@@ -220,12 +221,12 @@ test("the tokens used: a tile with its change and trend, and a row's tokens", ()
   assert.equal(tile.delta, "+156.6M");
   assert.match(tile.tip, /^Everything Claude read and wrote: 41\.2k of new input, 612\.0M read from the cache, 11\.9M written to the cache and 2\.3M that Claude wrote\.\nThe 7 days before: 469\.7M\nWeek by week, these 7 days last: .* · 626\.3M$/);
   assert.equal(tile.trend[4], recap.sum.tokenTotal);
-  assert.equal(recap.days.reduce((sum, d) => sum + d.tokenTotal, 0), recap.sum.tokenTotal);
+  assert.equal(recap.days.reduce((sum, d) => sum + d.tokenTotal!, 0), recap.sum.tokenTotal);
   assert.match(dayTip(recap.days[5]), /31 prompts · 118\.6M tokens · \$64\.00 at API prices/);
   const day = weekTiles(demoWeek(NOW, 0, "", "day"));
   assert.match(day[3].tip, /\nThe day before: .*\nDay by day, this day last: /);
   const all = demoWeek(NOW, 0, "", "all");
-  assert.equal(all.sum.tokenTotal, all.days[0].tokenTotal + all.days[1].tokenTotal);
+  assert.equal(all.sum.tokenTotal, all.days[0].tokenTotal! + all.days[1].tokenTotal!);
 });
 
 test("a model priced by a guess is marked, and the amount says how much rests on it", () => {
@@ -404,25 +405,23 @@ function setup() {
   return { calls, posted: tab.sent, receive: (m: unknown) => tab.receive(m) };
 }
 
-test("the page asks for a span, days or weeks back, for an account id or all, on one machine or all", async () => {
-  assert.deepEqual(weekAsked(2, "0123456789ab"), { back: 2, account: "0123456789ab", span: "week", machine: "" });
-  assert.deepEqual(weekAsked(99, "../../etc", "day"), { back: 99, account: "", span: "day", machine: "" });
-  assert.deepEqual(weekAsked(-3, null, "all"), { back: 0, account: "", span: "all", machine: "" });
-  assert.deepEqual(weekAsked(1, null, "month"), { back: 1, account: "", span: "month", machine: "" });
-  assert.deepEqual(weekAsked("1", null, "../x"), { back: 0, account: "", span: "week", machine: "" });
-  assert.deepEqual(weekAsked(1e9, ""), { back: 3650, account: "", span: "week", machine: "" });
-  // (a machine: "here" or a host's name; never an option, a line or a value that isn't a string)
-  assert.deepEqual([weekAsked(0, "", "week", "here").machine, weekAsked(0, "", "week", "docker:web@lab").machine,
-                    weekAsked(0, "", "week", "--config-dir").machine, weekAsked(0, "", "week", "a\nb").machine,
-                    weekAsked(0, "", "week", 7).machine], ["here", "docker:web@lab", "", "", ""]);
+test("the page asks for a span, days or weeks back, for the accounts, agents and machines its filter keeps, or all", async () => {
+  assert.deepEqual(weekAsked(2, ["0123456789ab", "acp:gemini"]), { back: 2, accounts: ["0123456789ab", "acp:gemini"], span: "week", machines: [] });
+  assert.deepEqual(weekAsked(99, ["../../etc", "acp:", "acp:a/b", "--host", 7], "day"), { back: 99, accounts: [], span: "day", machines: [] });
+  assert.deepEqual(weekAsked(-3, null, "all"), { back: 0, accounts: [], span: "all", machines: [] });
+  assert.deepEqual(weekAsked("1", "0123456789ab", "../x"), { back: 0, accounts: [], span: "week", machines: [] });
+  assert.deepEqual(weekAsked(1e9, [], "month"), { back: 3650, accounts: [], span: "month", machines: [] });
+  // (a machine: "" this computer or a host's name; never an option, a line or a value that isn't a string)
+  assert.deepEqual(weekAsked(0, [], "week", ["", "docker:web@lab", "", "--config-dir", "a\nb", 7]).machines, ["", "docker:web@lab"]);
+  assert.equal(weekAsked(0, [], "week", Array.from({ length: 500 }, (_, i) => `box${i}`)).machines.length, 100);
   const { calls, posted, receive } = setup();
-  receive({ type: "week", back: 1, account: "ba9876543210" });
-  assert.deepEqual(calls, [{ name: "week", args: [1, "ba9876543210", "week", ""] }]);
+  receive({ type: "week", back: 1, accounts: ["ba9876543210"], machines: ["lab"] });
+  assert.deepEqual(calls, [{ name: "week", args: [1, ["ba9876543210"], "week", ["lab"]] }]);
   await new Promise((r) => setTimeout(r, 0));
-  const answer = posted[0] as { type: string; back: number; account: string; recap: unknown };
+  const answer = posted[0] as { type: string; back: number; accounts: string[]; machines: string[]; recap: unknown };
   assert.equal(answer.type, "week");
   assert.equal(answer.back, 1);
-  assert.equal(answer.account, "ba9876543210");
+  assert.deepEqual([answer.accounts, answer.machines], [["ba9876543210"], ["lab"]]);
   assert.ok(answer.recap);
 });
 
@@ -535,7 +534,7 @@ test("the Recap's card is copied from a folder of its own, removed after; a fail
   const saved = process.env.TMPDIR;
   process.env.TMPDIR = tmp; // (os.tmpdir())
   try {
-    const name = "claude-week-2026-10-20.png";
+    const name = "talpy-den-week-2026-10-20.png";
     fs.writeFileSync(path.join(tmp, name), "someone else's"); // (another user's card of that day)
     const copied: { file: string; bytes: string }[] = [];
     let answer = { ok: true, message: "Copied" };
@@ -691,13 +690,88 @@ test("your plan's limits over time: the demo's accounts, one estimate everywhere
   assert.deepEqual(limitShown({ ok: true, generatedAt: NOW, since: null, accounts }, [team.id]).map((a) => a.id), [team.id]);
 });
 
-// An account picked that the Recap's answer no longer lists (one only this computer has, once it's
-// hidden) goes back to All accounts; one listed, or no answer yet, stays
-test("the account picked stays only while the Recap lists it", () => {
-  const recap = demoWeek(NOW, 0, "");
-  const [first] = recap.accounts;
-  assert.equal(accountListed(first.id, recap), first.id);
-  assert.equal(accountListed("gone", recap), "");
-  assert.equal(accountListed("gone", null), "gone");
-  assert.equal(accountListed("", recap), "");
+// Other coding agents' turns count too (week.py --agents): what every agent has is said of all of them, what only
+// Claude tells is named Claude's, and isn't there where only the others worked
+test("with other agents' turns the Recap says Agents, and names Claude's figures; with Claude alone it reads as it did", () => {
+  const recap = withOthers(demoWeek(NOW)), only = withOthers(demoWeek(NOW), true);
+  assert.deepEqual(weekTiles(recap).map((t) => t.label), ["You were at it", "Agents worked", "Prompts", "Claude's tokens", "Claude at API prices"]);
+  assert.deepEqual(weekTiles(only).map((t) => t.label), ["You were at it", "Agents worked", "Prompts"], "no tokens and no amount where nobody tells them");
+  assert.ok(weekTiles(only).every((t) => !/token|\$|null|NaN/.test(t.value + t.delta + t.tip)));
+  // (the days before began before the other agents counted: their time, chats and prompts aren't compared, Claude's figures are)
+  const [, worked, , tokens] = weekTiles(recap);
+  assert.equal(worked.delta, "");
+  assert.match(worked.tip, /The 7 days before can't be compared: other agents count only since 23 Oct\./);
+  assert.match(tokens.delta, /^\+/);
+  assert.equal(othersNote(recap, true), "Other agents count from 23 October.");
+  assert.equal(othersNote({ ...recap, othersFrom: "2026-10-01" }, true), "", "all of these days count them");
+  assert.equal(othersNote(demoWeek(NOW), true), "Other agents count from their next turn in Talpy Den.");
+  assert.equal(othersNote(demoWeek(NOW), false), "");
+
+  assert.equal(claudesNamed(recap), true);
+  assert.equal(claudesNamed(demoWeek(NOW)), false);
+  assert.equal(claudesNamed(demoWeek(NOW), true), true, "one is on the dashboard");
+  assert.deepEqual([planTitle(true), tipsTitle(true), limitsTitle(true)], ["Claude's plan", "What could use less of Claude's plan", "Claude's limits over time"]);
+  assert.deepEqual([planTitle(false), tipsTitle(false), limitsTitle(false)], ["Your plan", "What could use less of your plan", "Your plan's limits over time"]);
+});
+
+test("a chat, a project and a day say an amount only where Claude worked, and whose it is where others did too", () => {
+  assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: 12.4 }), "2h 0m · $12.40");
+  assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: 12.4, others: true }), "2h 0m · Claude $12.40");
+  assert.equal(lineFigures({ workedMs: 2 * HOUR, cost: null, others: true }), "2h 0m");
+  assert.equal(lineFigures({ workedMs: 20000, cost: null }), "<1m");
+  assert.equal(amountOf({ cost: null, others: true }), "");
+  assert.equal(laneNumbers({ claudeMs: HOUR, cost: null }), "1h 0m");
+  assert.equal(laneNumbers({ claudeMs: 0, cost: null }), "<1m");
+
+  const both = withOthers(demoWeek(NOW)).days.at(-1)!, theirs = withOthers(demoWeek(NOW), true).days.at(-1)!;
+  assert.match(dayTip(both), /Agents worked .*they waited .*\n8 prompts\nClaude: [\d.]+M tokens · \$[\d.]+ at API prices/);
+  assert.doesNotMatch(dayTip(theirs), /token|\$|Claude|null/);
+  assert.match(dayTip(demoWeek(NOW).days.at(-1)!), /Claude worked .*it waited .*\n\d+ prompts · [\d.]+M tokens · \$/);
+  assert.match(hoverText(both, both.work[0][0], NOW, 1), /Agents worked/);
+
+  const lanes = withOthers(demoWeek(NOW, 0, "", "day")).lanes!, gemini = lanes.find((l) => l.agent === GEMINI)!;
+  assert.match(laneHoverText([gemini], undefined, gemini.parts[0][0] + 1, 1), /Agents worked in build-server: Shard the nightly evaluation/);
+  // (a share of a plan's week is Claude's accounts' alone: nothing is said to be missing for another agent)
+  assert.equal(weekShareTip({ accounts: [COPILOT] }, withOthers(demoWeek(NOW))), "");
+});
+
+test("a chat's tag is its agent's, or its Claude account's, once there are two", () => {
+  const recap = withOthers(demoWeek(NOW));
+  const personal = { id: "0123456789ab", agent: "claude", name: "personal", profileKeys: ["/home/alice/.claude"] } as unknown as Group;
+  const agents = [{ id: "claude|personal", label: "Claude (personal)" }, { id: COPILOT, label: "GitHub Copilot" }];
+  assert.equal(weekTag({ agent: COPILOT, profileDir: COPILOT, host: "" }, agents, [personal], recap), "GitHub Copilot");
+  assert.equal(weekTag({ profileDir: "/home/alice/.claude", host: "" }, agents, [personal], recap), "Claude (personal)");
+  assert.equal(weekTag({ agent: GEMINI, profileDir: GEMINI, host: "" }, agents, [personal], recap), "Gemini CLI", "taken off the dashboard since: as the Recap has it");
+  assert.equal(weekTag({ profileDir: "/home/alice/.claude", host: "" }, agents.slice(0, 1), [personal], demoWeek(NOW)), "", "one agent, one account");
+});
+
+test("the filter's agents and machines are what the Recap is asked for", () => {
+  const groups = [{ id: "0123456789ab", agent: "claude", name: "work" }, { id: "ba9876543210", agent: "claude", name: "work", host: "lab" },
+    { id: "aaaaaaaaaaaa", agent: "claude", name: "home" }, { id: COPILOT, agent: COPILOT, name: "GitHub Copilot" }] as unknown as Group[];
+  assert.deepEqual(recapFilter({ agents: [], machines: [] }, groups), { accounts: [], machines: [], claude: true, others: true });
+  assert.deepEqual(recapFilter({ agents: ["claude|work"], machines: ["lab", ""] }, groups),
+    { accounts: ["0123456789ab", "ba9876543210"], machines: ["", "lab"], claude: true, others: false });
+  assert.deepEqual(recapFilter({ agents: [COPILOT], machines: [] }, groups), { accounts: [COPILOT], machines: [], claude: false, others: true });
+});
+
+test("the last line says what's read, and that another agent's chat outside Talpy Den isn't counted", () => {
+  const alone = demoWeek(NOW);
+  assert.match(footText(alone), /^Read from the chats on this computer.*Prices: Claude's API list prices/);
+  assert.doesNotMatch(footText(alone), /agent/);
+  assert.match(footText(withOthers(alone), true), /^Read from Claude's chats on .*\nAnother agent's turns are counted as they end in Talpy Den: a chat with it outside Talpy Den isn't counted\./);
+  assert.match(footText(withOthers(alone, true), true), /^Another agent's turns/, "nothing of Claude's shown: not where its figures come from");
+});
+
+test("the Recap has the header's filter, not chips of its own, and a tag on each chat", async () => {
+  const { readFileSync } = await import("node:fs");
+  const view = readFileSync("webview/components/WeekView.tsx", "utf8");
+  assert.match(view, /<FilterBar filter=\{filter\} choices=\{choices\} \/>/);
+  assert.doesNotMatch(view, /week-accounts|All accounts|All machines/);
+  assert.match(view, /<Named name=\{c\.name\} tag=\{tag\} \/>/);
+});
+
+test("Monday's message says Claude, or your agents once others worked that week; a week that can't be compared isn't", () => {
+  const r = { workedMs: 3 * HOUR, chats: 3, youMs: 30 * MIN, prompts: 1, project: "webapp", workedBefore: 4 * HOUR };
+  assert.equal(mondayText(r), "Your week with Claude: Claude worked 3h 0m over 3 chats; you, 30m and 1 prompt. Most of it in webapp. 25% less than the week before.");
+  assert.equal(mondayText({ ...r, project: "", workedBefore: null, others: true }), "Your week with your agents: they worked 3h 0m over 3 chats; you, 30m and 1 prompt.");
 });
