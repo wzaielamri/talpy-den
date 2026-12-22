@@ -232,6 +232,34 @@ test("withdrawn: a waiting chat's notice in a window closes too, the desktop's o
   }
 });
 
+// One notification a chat in a window too, as on the desktop: the next one (its next prompt, or that it's done) closes
+// the one before, whose buttons answer a prompt that's over
+test("a chat's next notice closes the one of its last prompt still open in a window, wherever the next shows", async () => {
+  const { shell, notices, host, dispose } = setup();
+  try {
+    const tell = (key: string, kind: "waiting" | "done", text: string) => host.notice({ key, kind, level: "warning", title: key, text, actions: ["Allow once", "Open"], icon: null });
+    shell.focus(shell.chat);
+    const first = tell("fix", "waiting", "fix: npm run a");
+    void tell("other", "waiting", "other: ls");
+    const second = tell("fix", "waiting", "fix: npm run b");
+    await turns();
+    const within = <T>(p: Promise<T>) => Promise.race([p, new Promise<string>((done) => setTimeout(() => done("still open"), 2000))]);
+    const [a, , b] = shell.chat.dialogs("message");
+    assert.deepEqual([shell.chat.closes(a.id), shell.chat.closes(b.id), await within(first)], [1, 0, null], "the first one's prompt is over");
+    void tell("fix", "done", "fix finished");
+    await turns();
+    assert.deepEqual([shell.chat.closes(b.id), await within(second)], [1, null], "a done one too");
+    const [, , , done] = shell.chat.dialogs("message");
+    shell.focus(undefined);
+    void tell("fix", "waiting", "fix: npm run c");
+    await turns();
+    assert.deepEqual([shell.chat.closes(done.id), notices.shown.length], [1, 1], "the next on the desktop: the window's goes");
+    assert.equal(shell.chat.dialogs("message").filter((d) => shell.chat.closes(d.id)).length, 3, "another chat's stays");
+  } finally {
+    dispose();
+  }
+});
+
 // No notification server: a waiting chat's notice shows on the dashboard in the desktop's place, and is withdrawn as
 // one in a window is. Withdrawn while the desktop was still being tried, it never shows there
 test("withdrawn: a waiting chat's notice on the dashboard in the desktop's place closes too, and one withdrawn before it showed never shows", async () => {

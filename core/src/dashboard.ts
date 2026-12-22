@@ -1132,13 +1132,13 @@ export class Dashboard implements Disposable {
   // and each host's as its last answer had them (its check failing since: its chats may wait still, and their
   // notifications stay). One you put aside (Snooze, Mark as done: its hold) needs you no more: it leaves the
   // notifications, its waiting one closed
-  private waitingNow(): Set<string> {
-    const keys = new Set<string>();
-    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s));
+  private waitingNow(): Map<string, PermissionAsk | null | undefined> {
+    const keys = new Map<string, PermissionAsk | null | undefined>();
+    for (const g of this.status?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s), s.permission);
     for (const h of this.hosts.values()) {
-      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s, h.name));
+      for (const g of h.result?.groups ?? []) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s, h.name), s.permission);
     }
-    for (const [m, groups] of this.acpNow) for (const g of groups) for (const s of g.sessions) if (needsYou(s)) keys.add(trackKey(s, m || undefined));
+    for (const [m, groups] of this.acpNow) for (const g of groups) for (const s of g.sessions) if (needsYou(s)) keys.set(trackKey(s, m || undefined), s.permission);
     return keys;
   }
 

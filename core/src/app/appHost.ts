@@ -324,8 +324,9 @@ export class AppHost implements HostServices, Disposable {
     return index === null ? undefined : actions[index];
   }
 
-  // A chat's notification: in the window you look at, the toast message would show there (no reply field, nothing
-  // replaced: VS Code's), and the desktop's notification of its key, if one is open, closed (one notification a chat);
+  // A chat's notification, in the place of its last one, wherever that shows (one notification a chat: the last one's
+  // buttons answer a prompt that's over): in the window you look at, the toast message would show there (no reply field:
+  // VS Code's), and the desktop's notification of its key, if one is open, closed;
   // with no window of the app focused, the desktop's, with its key (the last one of it replaced), its pose and KDE's
   // reply field in place of Reply… where the server has one (DesktopNotifications)
   async notice(n: NoticeRequest): Promise<NoticeAnswer> {
@@ -335,6 +336,7 @@ export class AppHost implements HostServices, Disposable {
       const index = item ? items.indexOf(item) : -1;
       return index < 0 ? null : { action: index };
     };
+    this.closeInWindow(n.key);
     const inWindow = this.focusedPage() ? this.here : this.shell.focused ? this.quiet : undefined;
     if (inWindow) {
       this.onDesktop.delete(n.key); // (replaced: one the desktop is still asked for never shows on the dashboard)
@@ -386,6 +388,11 @@ export class AppHost implements HostServices, Disposable {
     this.onDesktop.delete(key);
     this.agentsWaiting.delete(key);
     this.notifications.close(key);
+    this.closeInWindow(key);
+  }
+
+  // The notices of key open in a window closed, each answered as dismissed
+  private closeInWindow(key: string): void {
     for (const close of this.shownInWindow.get(key) ?? []) close();
     this.shownInWindow.delete(key);
   }

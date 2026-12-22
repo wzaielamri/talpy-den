@@ -2128,9 +2128,11 @@ export function boxAfterSend(box: string, sent: string): string {
   if (!sent || !box.startsWith(sent)) return box;
   return box.slice(sent.length).replace(/^\s+/, "");
 }
-// The prompt an ask box is for (AskBox askKey): a Deny note begun for one prompt goes when the chat asks the next
-export function askKeyOf(ask: Pick<PermissionAsk, "request" | "line">): string {
-  return ask.request ?? ask.line;
+// The prompt an ask box is for (AskBox askKey): a Deny note begun for one prompt goes when the chat asks the next. Its
+// hook's request, else its tool use, else the exact call; its line, which two calls can share ("Edit: config.py"), only
+// where an older backend gives none of these
+export function askKeyOf(ask: Pick<PermissionAsk, "request" | "toolUse" | "key" | "line">): string {
+  return ask.request || ask.toolUse || ask.key || ask.line;
 }
 
 // The box once what it asked is answered (said: your reply that answered it, typed in the box or a chip's; note: the

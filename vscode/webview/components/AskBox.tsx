@@ -7,7 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
-import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, type AskChoice } from "../../../core/src/shared/pane";
+import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { I, Icon, T } from "../util/icons";
 import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
@@ -94,14 +94,9 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   compact?: boolean; // (in a row: the options' descriptions in tooltips)
 }) {
   const k = askKey(ask);
-  const what = [ask.tool, ask.line, ask.command, ask.file].join("\n");
-  const request = ask.request ?? "";
   // (at: when it showed, for the keys: a press before it showed was for another)
-  const shown = useRef({ k, what, request, changed: 0, at: Date.now() });
-  if (shown.current.k !== k) {
-    const other = what !== shown.current.what || (!!request && !!shown.current.request && request !== shown.current.request);
-    shown.current = { k, what, request, changed: other ? Date.now() : 0, at: Date.now() };
-  }
+  const shown = useRef({ k, ask: shownAsk(ask)!, changed: 0, at: Date.now() });
+  if (shown.current.k !== k) shown.current = { k, ask: shownAsk(ask)!, changed: sameAsk(shown.current.ask, ask) ? 0 : Date.now(), at: Date.now() };
   // (a press acts once, as it comes: used, it never acts again, its answer out or back, failed or not)
   const used = useRef(0);
   const press = pressed && pressed.ask === k && pressed.at > shown.current.at && pressed.at > used.current ? pressed : null;
