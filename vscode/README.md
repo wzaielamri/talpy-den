@@ -25,8 +25,8 @@ pet who acts it all out.
 - **Start chats** in a terminal, a Claude Code panel or the background, with
   a task, later, or once a usage limit resets; a chat can keep going by
   itself after each usage limit, also on your SSH hosts and in containers.
-- **Recap and Permissions**: your day, week or everything with Claude, and
-  every permission you gave, to revoke.
+- **Recap and Permissions**: your day, week or everything with Claude and
+  your other agents, and every permission you gave, to revoke.
 - **Recent chats, ★ starred chats and plans** of each machine, a page at a
   time; **every chat, plan and memory by project** on the Projects tab; and
   Find a Chat. Star, hide or delete them.

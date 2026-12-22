@@ -45,7 +45,7 @@ Using VS Code? Install [Talpy Den from the Marketplace](https://marketplace.visu
 - **Act without switching:** jump to a chat's terminal or VS Code tab, or chat with it right from Talpy Den in **Talpy Chat** (in the app, a window of its own or side by side with others in the chat area): reply (suggested replies, commands, its own model and effort), answer its permission prompts and questions, stop it, ask it side questions, search and bookmark it, see what it did since you last looked and what it changed, and undo it; here, on your SSH hosts and in containers.
 - **Start chats** in a terminal, in VS Code or in the background, with a task, later, or once a usage limit resets; a chat a limit stopped can keep going by itself.
 - **Find and reuse:** any chat by its words, recent chats, plans and memories; continue a chat on another account when one hits its limit; hide what you don't need, or delete it to the Trash.
-- **Recap and Permissions:** your day, week or everything with Claude (time, tokens, what it would cost at API prices, what would use less of your plan), and every permission you gave, to revoke.
+- **Recap and Permissions:** your day, week or everything with your agents (time, prompts, what got done, and Claude's tokens, what they would cost at API prices and what would use less of your plan), and every permission you gave, to revoke.
 - **Notifications** when a chat needs you or finishes, one summary when you come back, and to your phone if you like.
 - **On your desk:** [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display), a small touch screen beside your keyboard, shows which chats work, which need you and your plan usage, fed by your PC over USB.
 
