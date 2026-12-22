@@ -36,11 +36,13 @@
 // - Talpy Den's record of the chats it started (records.ts) is written when a chat starts or opens, when its name
 //   changes, when a turn ends (at most once a minute a chat) and when it closes, never per update; what wasn't written
 //   yet, once more as the host ends.
+// - Each turn, as it ends (however it ends), is a line for the Recap (turnLog.ts): when it began and ended, and when it
+//   waited for your answer. What an agent replays as a chat opens is no turn, so it has none.
 // - Light: a core makes this only when a window first uses an agent (agents/agentHost.ts loads it then), and it
 //   makes, reads or starts nothing before the first chat (or list) of an agent; no timer runs but a process's idle
 //   end and a sign-in's time limit, while it runs. busy() looks only at the chats.
 // - The log says only an agent's id, its machine and how its process started and ended (process.ts), and a fixed
-//   line when the chats' record can't be read or written, never a prompt, a reply, a title, a path, an error's
+//   line when the chats' record or a turn's line can't be read or written, never a prompt, a reply, a title, a path, an error's
 //   message or anything the agent printed.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -69,13 +71,15 @@ import { consentIdOf, forClient, removeRunConfig, serverAgentId, serverIdOf, ser
 import { KeptOptions, modelValue, optionOfKind } from "./options";
 import { openCodeFor } from "./ownOpenCode";
 import { AcpProcess, AcpStartError, FIRST_RUN_TIMEOUT_MS, type ClientHandlers, type ExitWhy } from "./process";
-import { ChatRecords, RECORDS_FILE } from "./records";
+import { ChatRecords, cutTitle, RECORDS_FILE } from "./records";
 import { COPILOT_CLI, registryAgent, type Launch } from "./registry";
 import type { ModelServer } from "./servers";
 import { keptName } from "./status";
+import { TurnLog, TURNS_FILE, type Span } from "./turnLog";
 import { sessionFolderOk, startedInOpenVsCode } from "./vscodeCopilot";
 
 export const AGENT_IDLE_MS = 300000;
+const PAUSE_MS = 30 * 60000; // nothing from a turn's agent for this long isn't work (week.py's SLEEP_MS)
 const RECORD_EVERY_MS = 60000; // a chat's record, at most this often at a turn's end
 const LIST_PAGES = 10, LIST_MAX = 500; // session/list
 // Updates for a session no chat has yet (one the agent sent right after session/new answered), kept till its chat
@@ -305,6 +309,10 @@ interface OpenAsk {
   drop(): void; // the agent is gone: answered as cancelled, for the SDK's sake
 }
 
+// A turn under way, for the Recap: when it began, when it waited for you (asking: since when it does now), when nothing
+// came from its agent for PAUSE_MS or more, and when something last did
+interface Turn { start: number; waits: Span[]; asking: number | null; pauses: Span[]; heard: number }
+
 interface Chat {
   readonly key: string;
   readonly machine: Machine;
@@ -320,6 +328,7 @@ interface Chat {
   readonly queue: Queued[];
   readonly handedBack: Queued[]; // (messages that didn't go: Stop, a failed turn, the agent's end, its close; takeBack)
   prompting: boolean; // a session/prompt in flight
+  turn?: Turn; // what the Recap's line of that turn needs (logTurn)
   turns: number; // the session/prompts sent (a Stop is for the turn it was asked in)
   stopping: boolean; // its turn was asked to stop (session/cancel): it ends stopped, whatever the agent answers
   stopTimer?: ReturnType<typeof setTimeout>; // (a Stop's deadline: the turn ends here, stopped, after STOP_TIMEOUT_MS)
@@ -381,6 +390,7 @@ export class AcpHost implements Disposable {
   private readonly now: () => number;
   private pending = 0; // starts in flight
   private recordsFile?: ChatRecords;
+  private turnLog?: TurnLog;
   private optionsKept?: KeptOptions;
   private consentFile?: Consent;
   private disposed = false;
@@ -769,6 +779,7 @@ export class AcpHost implements Disposable {
     const proc = chat.proc;
     const p = chat.opening ? undefined : this.running(chat); // (one being opened: its open closes it, reopen)
     const working = chat.prompting;
+    this.logTurn(chat, "cancelled");
     chat.closed = true;
     clearTimeout(chat.stopTimer);
     chat.stopTimer = undefined;
@@ -1015,7 +1026,10 @@ export class AcpHost implements Disposable {
     if (this.disposed) return;
     this.disposed = true;
     if (this.recordsFile) for (const c of this.chatList.values()) if (c.unrecorded) this.record(c, true);
-    for (const c of this.chatList.values()) clearTimeout(c.stopTimer);
+    for (const c of this.chatList.values()) {
+      clearTimeout(c.stopTimer);
+      this.logTurn(c, "ended");
+    }
     for (const open of this.asks.values()) open.drop();
     this.asks.clear();
     for (const proc of [...this.procs.values(), ...this.retired]) {
@@ -1268,6 +1282,7 @@ export class AcpHost implements Disposable {
         open.settle(null);
         this.closeAsk(open, "cancelled");
       }
+      this.logTurn(chat, "cancelled");
       this.record(chat, false);
       this.handBack(chat);
       this.changed(chat);
@@ -1422,6 +1437,7 @@ export class AcpHost implements Disposable {
         open.drop();
         this.closeAsk(open, "ended");
       }
+      this.logTurn(chat, "ended");
       if (chat.prompting || AT_WORK.has(chat.state.state)) {
         chat.state.state = "stopped";
         chat.state.stoppedWhy = said;
@@ -1450,7 +1466,9 @@ export class AcpHost implements Disposable {
     chat.turns++;
     chat.stopping = false;
     delete chat.unanswered; // (a turn of its own: at work, whatever the stopped one's late end)
-    turnStarted(chat.state, text, this.now());
+    const now = this.now();
+    chat.turn = { start: now, waits: [], asking: null, pauses: [], heard: now };
+    turnStarted(chat.state, text, now);
     if (keptName(chat.state) !== chat.recordedName) this.record(chat, false); // (your first message names it)
     this.changed(chat);
     this.idleCheck(proc);
@@ -1475,6 +1493,7 @@ export class AcpHost implements Disposable {
       open.drop();
       this.closeAsk(open, "cancelled");
     }
+    this.logTurn(chat, "error");
     if (AT_WORK.has(chat.state.state)) chat.state.state = "idle";
     chat.state.ended = "error";
     chat.state.restAt = this.now();
@@ -1520,6 +1539,7 @@ export class AcpHost implements Disposable {
       this.closeAsk(open, "cancelled");
     }
     if (chat.closed) return;
+    this.logTurn(chat, stop);
     this.record(chat, false);
     const goesOn = stop !== "error" && (stop !== "cancelled" || stopped);
     if (!goesOn) this.handBack(chat);
@@ -1534,6 +1554,29 @@ export class AcpHost implements Disposable {
     const stays = chat.queue.filter((q) => q.opening);
     chat.handedBack.push(...chat.queue.filter((q) => !q.opening));
     chat.queue.splice(0, chat.queue.length, ...stays);
+  }
+
+  // The turn's line for the Recap, once, as it ends (turnLog.ts)
+  private logTurn(chat: Chat, stop: string): void {
+    const turn = chat.turn;
+    if (!turn) return;
+    chat.turn = undefined;
+    const now = Math.max(turn.start, this.now()); // (a clock set back meanwhile: it ended no sooner than it began)
+    if (turn.asking !== null) turn.waits.push([turn.asking, now]);
+    else this.heard(chat, turn, now);
+    const title = keptName(chat.state);
+    (this.turnLog ??= new TurnLog(join(this.deps.stateDir, TURNS_FILE), this.deps.log)).add({
+      v: 1, machine: machineKey(chat.machine), agent: chat.agent, name: nameOf(chat.agent), chat: chat.chatId, title: title === null ? null : cutTitle(title),
+      cwd: chat.state.cwd, start: turn.start, end: now, waits: turn.waits, ...(turn.pauses.length ? { pauses: turn.pauses } : {}), stop,
+    });
+  }
+
+  // Something came from the turn's agent. PAUSE_MS or more after the last, with nothing asked and no tool at work, it
+  // didn't work meanwhile (the computer slept), as the Recap has it for Claude's turns
+  private heard(chat: Chat, turn: Turn, now: number): void {
+    if (now - turn.heard >= PAUSE_MS && turn.asking === null && ![...chat.state.tools.values()].some((t) => t.status === "in_progress" || t.status === "pending"))
+      turn.pauses.push([turn.heard, now]);
+    turn.heard = Math.max(turn.heard, now); // (a clock set back meanwhile: no pause of that)
   }
 
   // Its record written now (force), else at most once in RECORD_EVERY_MS (else marked unrecorded)
@@ -1767,7 +1810,9 @@ export class AcpHost implements Disposable {
       return;
     }
     if (chat.proc !== proc || chat.closed) return;
-    applyUpdate(chat.state, n.update, this.now());
+    const now = this.now();
+    if (chat.turn) this.heard(chat, chat.turn, now);
+    applyUpdate(chat.state, n.update, now);
     if (n.update.sessionUpdate === "session_info_update") chat.unrecorded = true;
     if (n.update.sessionUpdate === "config_option_update") this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
     this.changed(chat);
@@ -1920,6 +1965,11 @@ export class AcpHost implements Disposable {
     const open: OpenAsk = { ask, chat, ...how };
     this.asks.set(ask.id, open);
     chat.asks.set(ask.id, open);
+    if (chat.turn && chat.turn.asking === null) {
+      const now = this.now();
+      this.heard(chat, chat.turn, now);
+      chat.turn.asking = now;
+    }
     askCame(chat.state);
     if (!chat.prompting) chat.state.ended = null; // (an ask of no turn: its end is no turn's, the last one told already)
     if (chat.state.state === "working" || chat.state.state === "idle") chat.state.state = "waiting";
@@ -1936,6 +1986,12 @@ export class AcpHost implements Disposable {
     chat.asks.delete(ask.id);
     const next = front ? chat.asks.values().next().value : undefined;
     if (next) next.ask.frontAt = this.now();
+    if (!chat.asks.size && chat.turn && chat.turn.asking !== null) {
+      const now = this.now();
+      chat.turn.waits.push([chat.turn.asking, now]);
+      chat.turn.asking = null;
+      chat.turn.heard = Math.max(chat.turn.heard, now);
+    }
     if (!chat.asks.size && chat.state.state === "waiting") chat.state.state = chat.prompting ? "working" : "idle";
     chat.state.restAt = this.now();
     this.emitter.fire({ type: "askGone", askId: ask.id, why });

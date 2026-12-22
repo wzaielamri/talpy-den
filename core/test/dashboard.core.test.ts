@@ -147,15 +147,21 @@ test("the app offers Claude Code panels only where VS Code's Claude Code extensi
   }
 });
 
-test("the Recap of one machine: this computer, or a host whose check answered; else all of them", async () => {
+test("the Recap of the machines the filter keeps: this computer, or a host whose check answered; none of them there: an error, never the others' numbers", async () => {
   const { editor, notifier } = setup();
   const asked: string[][] = [];
   const backend = { week: async (args: string[]) => (asked.push(args), { error: "none" }) } as unknown as Backend;
   const dash = new Dashboard(new FakeHost(), editor, backend, notifier);
   try {
-    for (const machine of ["", "here", "lab"]) await dash.week(0, "", "week", machine);
+    for (const machines of [[], [""], ["", "lab"]]) await dash.week(0, [], "week", machines);
     const machines = asked.map((args) => (args.includes("--machine") ? args[args.indexOf("--machine") + 1] : ""));
-    assert.deepEqual(machines, ["", "here", ""], "lab isn't shown and answering: all of them");
+    assert.deepEqual(machines, ["", "here", "here"], "lab isn't shown and answering");
+    assert.deepEqual(await dash.week(0, [], "week", ["lab"]), { error: "none of these machines answered its last check" });
+    assert.equal(asked.length, 3, "nothing read for it");
+    // the accounts and agents the filter keeps, each; the other agents' turns always
+    await dash.week(0, ["0123456789ab", "acp:gemini"]);
+    assert.deepEqual(asked[3].filter((a, i) => a === "--agents" || a === "--account" || asked[3][i - 1] === "--account"),
+      ["--agents", "--account", "0123456789ab", "--account", "acp:gemini"]);
   } finally {
     dash.dispose();
   }
@@ -165,6 +171,39 @@ test("the Recap of one machine: this computer, or a host whose check answered; e
 // hosts shown (--not-here), one machine asked for being one of them. The hosts going another way than by your own
 // action (a setting changed in another window, a failed listing) never turns the choice off: it's only not in force;
 // the state's flag goes by the hosts it sends, so none before the first syncHosts
+// The other agents' turns are nowhere else: what goes with them is said before it does
+test("the Recap's history off, or deleted: the other agents' turns are named where there are some", async () => {
+  const { fake, editor, notifier } = setup();
+  const kept = { keep: true, deletedChats: 2, planWindows: 5, agentTurns: 0, oldAgentTurns: 0 };
+  const acted: string[][] = [];
+  const backend = { historyStatus: async () => kept, action: async (_script: string, args: string[]) => (acted.push(args), { ok: true, message: "Done" }) } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const said = () => { const m = fake.recorded.messages.at(-1)!; return [m.text, m.options?.detail]; };
+  fake.answer.message = () => undefined;
+  fake.setFocused(true);
+  try {
+    await dash.setRecapHistory(false);
+    assert.deepEqual(said(), ["Stop keeping the history?", "The Recap forgets the numbers of the 2 chats Claude has deleted, and your plan's windows that ended, for good."]);
+    await dash.forgetRecapHistory();
+    assert.deepEqual(said(), ["Delete the Recap's saved history and your plan's windows that ended?",
+      "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default)."]);
+    Object.assign(kept, { agentTurns: 40, oldAgentTurns: 9 });
+    await dash.setRecapHistory(false);
+    assert.equal(said()[1], "The Recap forgets the numbers of the 2 chats Claude has deleted, your plan's windows that ended, and the other agents' turns older than 30 days, for good.");
+    await dash.forgetRecapHistory();
+    assert.deepEqual(said(), ["Delete the Recap's saved history, your plan's windows that ended and the other agents' turns?",
+      "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default). The other agents count again from their next turn."]);
+    assert.deepEqual(acted, [], "nothing deleted without a yes");
+    Object.assign(kept, { deletedChats: 0, planWindows: 0 });
+    fake.answer.message = (_text, actions) => actions[0];
+    await dash.setRecapHistory(false);
+    assert.equal(fake.recorded.messages.at(-2)!.options?.detail, "The Recap forgets the other agents' turns older than 30 days, for good.");
+    assert.deepEqual(acted, [["--history", "off"]]);
+  } finally {
+    dash.dispose();
+  }
+});
+
 test("this computer hidden: only with a host shown, the Recap without it; the hosts going leave the choice", async () => {
   const { fake, editor, notifier } = setup();
   const asked: string[][] = [];
@@ -175,10 +214,10 @@ test("this computer hidden: only with a host shown, the Recap without it; the ho
     assert.deepEqual([dash.thisComputerHidden(), dash.state().thisComputerHidden], [false, undefined], "no host shown: shown");
     fake.set("sshHosts", ["lab"]);
     assert.deepEqual([dash.thisComputerHidden(), dash.state().thisComputerHidden], [true, true]);
-    await dash.week(0, "", "week", "");
-    await dash.week(0, "", "week", "here");
+    await dash.week(0);
+    assert.ok((await dash.week(0, [], "week", [""])).error);
     const machines = asked.map((args) => args.filter((a) => a === "--not-here" || a === "--machine"));
-    assert.deepEqual(machines, [["--not-here"], ["--not-here"]], "this computer's own Recap isn't asked for while it's hidden");
+    assert.deepEqual(machines, [["--not-here"]], "this computer's own Recap isn't asked for while it's hidden");
     fake.set("sshHosts", []);
     await settle();
     assert.deepEqual([fake.values.get("hideThisComputer"), dash.thisComputerHidden(), dash.state().thisComputerHidden], [true, false, undefined],

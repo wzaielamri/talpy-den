@@ -151,6 +151,26 @@ With the core service off, the app runs its agents itself, and they end when it 
 
 When you quit the app while a VS Code window stays connected to the core, the notification of an agent chat waiting for you closes with the app, and the VS Code window doesn't show it again. The chat's row in that window still shows what it waits for.
 
+### Turns for the Recap
+
+The Recap counts an agent's turns beside Claude's (see [Features](features.md)). Talpy Den reads no agent's own chats for it: as each turn ends, Talpy Den's core adds a line to `~/.local/state/talpy-den/agent-turns.jsonl` (`$XDG_STATE_HOME/talpy-den`, only you can read it), a JSON object with:
+
+| Field | |
+|---|---|
+| `machine`, `cwd` | Where the chat runs: `""` for this computer, else the SSH host's or container's name, and its folder there |
+| `agent`, `name` | The agent's id (`acp:gemini`) and name |
+| `chat`, `title` | The chat's id and name, as in Talpy Den's record of its chats |
+| `start`, `end` | From your message to the turn's end, in milliseconds, by this computer's clock |
+| `waits` | Each time it waited for your answer: `[from, to]`, the first 200 |
+| `pauses` | Each half hour or more with nothing from the agent, nothing asked and no step at work (the computer slept), if any |
+| `stop` | ACP's stop reason, `error`, or `ended` (its agent or Talpy Den's core ended) |
+
+- **Every turn that ends has a line**, also one you stop or that fails; a history an agent replays as a chat opens has none. A turn under way when Talpy Den's core is killed isn't counted.
+- **Not counted:** turns from before Talpy Den was updated to write this file, and chats you have with the agent outside Talpy Den.
+- **Tokens and amounts** aren't in it: agents don't say them in a form Talpy Den can compare, so the Recap shows Claude's alone, named so.
+- **Claude Code run through ACP** (`claude-acp`) writes Claude's own transcripts, so its chats count there, once.
+- **How long it's kept:** as long as the Recap's history. Past 20 MB the older half goes; with the history off (`talpyDen.recapHistory`), turns older than 30 days go; **Delete the Recap's Saved History…** deletes it.
+
 ## On SSH hosts and in containers
 
 An agent runs on an SSH host over your own ssh connection (`ssh -T`), and in a container through `docker exec -i`, `podman exec -i` or `nerdctl exec -i`, speaking ACP on that line. The host or container is one the dashboard shows, and nothing is installed there for the agent: the agent must be installed there itself. Talpy Den starts it with a POSIX `sh` there, which needs only `cat`, `sleep`, `rm`, `mkdir` and `chmod` besides the agent (and `base64` for a model server's chat). The agent runs with `SSH_AUTH_SOCK`, `DISPLAY` and `XAUTHORITY` unset. It still runs as you there: while any connection forwards your SSH agent or X display to that host (a terminal opened there with `ForwardAgent yes` in your `~/.ssh/config`, say), any program of yours there, an agent included, can find and use it. Don't forward your SSH agent to hosts where agents run.

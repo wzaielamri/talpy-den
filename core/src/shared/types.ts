@@ -883,15 +883,17 @@ export interface OpenChat {
 
 export type PetEventKind = "waiting" | "done" | "failed" | "stopped" | "limit" | "reset" | "oops";
 
-// The Recap tab: your last 7 days with Claude (the widget's week.py, read
-// from the chats' transcripts when the tab asks, never in the status checks)
+// The Recap tab: your last 7 days with your agents (the widget's week.py, read
+// from Claude's transcripts and the log of the other agents' turns when the tab
+// asks, never in the status checks). What only Claude tells (an amount, tokens)
+// is null where only other agents worked; others: some of them did
 export interface WeekDay {
   to?: string; // (Overall's rows: 7 days, from day to this one)
   day: string; // "2026-10-24"
   start: number; // its local midnight
   end: number; // the next one
   you: [number, number][]; // when you were at it
-  work: [number, number, number][]; // when Claude worked: [from, to, chats at once]
+  work: [number, number, number][]; // when agents worked: [from, to, chats at once]
   wait: [number, number][]; // when it waited for your answer (and no chat worked)
   limits: number[]; // when a usage limit stopped a chat
   youMs: number;
@@ -899,9 +901,10 @@ export interface WeekDay {
   busyMs: number;
   waitMs: number;
   prompts: number;
-  cost: number;
-  tokenTotal: number; // all tokens: input, output, cache reads and writes
-  chats: WeekChat[]; // the day's chats, what Claude worked on most first
+  cost: number | null;
+  tokenTotal: number | null; // all tokens: input, output, cache reads and writes
+  others?: boolean;
+  chats: WeekChat[]; // the day's chats, what was worked on most first
   weekShare?: WeekShare[]; // how much of each account's week it used, as the readings of its plan rose then
 }
 
@@ -913,15 +916,21 @@ export interface WeekShare {
 
 export interface WeekNumbers {
   youMs: number;
-  workedMs: number; // Claude's own count of its turns, all chats added up
+  workedMs: number; // Claude's own count of its turns, and the other agents' turns less their waits, all chats added up
   busyMs: number; // that on the clock: chats at once count once
-  waitMs: number; // Claude waiting for your answers
+  waitMs: number; // agents waiting for your answers
   prompts: number;
   cost: number; // $ at API prices
   tokenTotal: number; // all tokens: input, output, cache reads and writes
 }
 
-export interface WeekSum extends WeekNumbers {
+// A period before, as these days are compared with it: null for what isn't known of it whole (every agent's, where it
+// began before the other agents' turns were kept and these days count some)
+export type WeekBefore = { [K in keyof WeekNumbers]: number | null };
+
+export interface WeekSum extends Omit<WeekNumbers, "cost" | "tokenTotal"> {
+  cost: number | null;
+  tokenTotal: number | null;
   turns: number;
   limits: number; // times your plan ran out (one full window, however many chats it stopped)
   limitStops?: number; // the chats those stopped (one stopped in two of them: twice)
@@ -935,9 +944,10 @@ export interface WeekProject {
   folder?: string; // the whole folder (as the Projects tab's rows; an older week.py leaves it out)
   host: string;
   workedMs: number;
-  cost: number;
+  cost: number | null;
+  others?: boolean;
   prompts: number;
-  chats: WeekChat[]; // its chats Claude worked on most, each with what it got done
+  chats: WeekChat[]; // its chats worked on most, each with what it got done
   chatCount: number; // all of them
   // What got done (an older week.py sends none): its commits, the files Claude's edits changed and their lines
   commitCount?: number;
@@ -957,8 +967,9 @@ export interface WeekChat {
   profileDir: string;
   folder: string; // short, e.g. "~/repos/app"
   cwd?: string; // where it started
+  agent?: string; // (another agent's: its id, "acp:gemini"; none: Claude's)
   workedMs: number;
-  cost: number;
+  cost: number | null;
   prompts: number;
   startedAt?: number; // (a turn: when it started and ended)
   endedAt?: number;
@@ -1185,8 +1196,9 @@ export interface WeekLane {
   parts: [number, number, "w" | "y" | "p"][];
   workedMs: number;
   waitedMs: number;
-  claudeMs?: number; // what Claude worked on the chat that day, by its own count
-  cost?: number; // and its cost
+  agent?: string; // (as a WeekChat's)
+  claudeMs?: number; // what was worked on the chat that day, by Claude's own count of it (another agent's: its turns less their waits)
+  cost?: number | null; // and its cost
 }
 
 export interface WeekRecap {
@@ -1197,15 +1209,21 @@ export interface WeekRecap {
   back: number; // days (span day) or weeks before today's
   backMax: number;
   account: string; // an account's id, or "" for all
-  accounts: { id: string; name: string; plan: string | null; hosts: string[] }[];
+  // Claude's accounts, and each other agent with a chat in these days (agent: true, its id "acp:gemini")
+  accounts: { id: string; name: string; plan: string | null; hosts: string[]; agent?: boolean }[];
+  // Whether other agents, and Claude, did something in these days, and since when the other agents' turns are kept
+  // ("2026-12-22", null: none yet). An older week.py sends none: Claude's alone
+  othersIn?: boolean;
+  claudeIn?: boolean;
+  othersFrom?: string | null;
   from: string;
   to: string;
   days: WeekDay[];
   sum: WeekSum;
-  previous: WeekNumbers | null; // the day or 7 days before (none for everything, nor when beforeKept is false)
+  previous: WeekBefore | null; // the day or 7 days before (none for everything, nor when beforeKept is false)
   beforeKept?: boolean; // false: the period before begins before the first chat kept, so it isn't compared
   sameTime?: boolean; // (today isn't over: previous and the trend's are up to this time of day)
-  trend: ((WeekNumbers & { start: number }) | null)[]; // the 5 weeks up to these days (null: older than what's kept, even partly)
+  trend: ((WeekBefore & { start: number }) | null)[]; // the 5 weeks up to these days (null: older than what's kept, even partly)
   projects: WeekProject[]; // (What got done)
   // The Day view: a lane per chat, its stretches [from, to, w (worked) | y (waited for you) | p (paused)]
   lanes?: WeekLane[];
@@ -1475,7 +1493,7 @@ export type WebviewMessage =
   | { type: "pickHosts" }
   | { type: "setupUsageBars" }
   | { type: "openUsagePage" }
-  | { type: "week"; back: number; account: string; span?: WeekSpan; machine?: string } // the Recap tab wants these days' recap (machine: weekAsked's)
+  | { type: "week"; back: number; accounts: string[]; span?: WeekSpan; machines: string[] } // the Recap tab wants these days' recap (weekAsked: the ids and machines the filter keeps, none: all)
   | { type: "limits"; account: string } // the Recap's How your limits changed, unfolded (week.py --limits)
   | { type: "openWeekChat"; chatId: string; profileDir: string; name: string; cwd?: string } // one of the week's chats here
   | { type: "weekRule"; allow: boolean; kind: string; value: string; project: string; id: string; host?: string } // allow a rule the tab offers, or take one back (on an SSH host shown, if host)
@@ -1628,7 +1646,7 @@ export type HostMessage =
   | { type: "gameBest"; game: ScoredGame; best: number } // the big Talpy's best in a scored game, metres (as the page is ready, and when it grew)
   | { type: "visible"; visible: boolean }
   | { type: "live"; live: Record<string, LiveView> }
-  | { type: "week"; back: number; account: string; span: WeekSpan; machine?: string; recap: WeekRecap | null; error: string }
+  | { type: "week"; back: number; accounts: string[]; span: WeekSpan; machines: string[]; recap: WeekRecap | null; error: string }
   | { type: "limits"; account: string; data: LimitHistory | null; error: string }
   | { type: "weekRule"; id: string; host: string; ok: boolean; message: string }
   | { type: "weekRevoke"; id: string; host: string; ok: boolean; message: string }

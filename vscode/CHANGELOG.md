@@ -65,6 +65,8 @@
 - A project's new chat can be with any agent: pick who, and it starts in the project's folder.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
   start, and GitHub Copilot's own *Always allow* rules, each with Revoke, and a filter by agent and machine.
+- **The Recap counts every coding agent** beside Claude, from their first turn after this update; tokens, amounts and
+  plan are named Claude's. The filter button picks its agents, accounts and machines, several at once.
 - Permission prompts say exactly what you allow: only an edit says it changes a file, any other tool shows its name, its
   file and what it's asked with, and hidden characters are written out in notifications. *Allow* and *Deny the Oldest
   Prompt* take the chat that has waited longest, whatever its agent, never one you put aside.

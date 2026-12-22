@@ -32,7 +32,8 @@ import type { EditorPort, PaneSurfaces, TerminalPort, ViewSurfaces, WindowPort }
 import { answerPermissionsHere, liveModeHere } from "./relay";
 import { SettingRows } from "./settingRows";
 import { settingsOf } from "./settings";
-import { chatRefOf, duration, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
+import { chatRefOf, findChatRef, findPaneRow, hereChecked, type HiddenKind, placeKeyOf, recentRef } from "./shared/model";
+import { type MondayRecap, mondayText } from "./shared/week";
 import { type ChatMark, type ChatRef, type GameName, TALPY_LEVELS, type TalpyLevel, type ViewState } from "./shared/types";
 import { windowView } from "./windowView";
 
@@ -249,16 +250,9 @@ function buildSession(host: HostServices, ports: SessionPorts, options: SessionO
   const mondayRecap = async (): Promise<void> => {
     if (!notifier.isLeader() || !host.settings.get<boolean>("mondayRecap", true)) return;
     // (with the SSH hosts the Recap counts, so its numbers match the Recap it opens)
-    const r = await backend.mondayRecap([...dash.answeringHosts().flatMap((h) => ["--host", h]), ...settings.configDirArgs()]);
+    const r = await backend.mondayRecap(["--agents", ...dash.answeringHosts().flatMap((h) => ["--host", h]), ...settings.configDirArgs()]);
     if (!r?.ok || !r.due) return;
-    const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
-    const parts = [`Claude worked ${duration(r.workedMs)} over ${n(r.chats, "chat")}; you, ${duration(r.youMs)} and ${n(r.prompts, "prompt")}.`];
-    if (r.project) parts.push(`Most of it in ${r.project}.`);
-    if (r.workedBefore > 0) {
-      const change = Math.round(((r.workedMs - r.workedBefore) / r.workedBefore) * 100);
-      parts.push(change >= 0 ? `${change}% more than the week before.` : `${-change}% less than the week before.`);
-    }
-    const choice = await host.message("info", noLinks(`Your week with Claude: ${parts.join(" ")}`), undefined, "Open the Recap");
+    const choice = await host.message("info", noLinks(mondayText(r as MondayRecap)), undefined, "Open the Recap");
     if (choice === "Open the Recap") {
       pages.showTab("week");
       await host.showView();

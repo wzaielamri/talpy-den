@@ -1404,23 +1404,28 @@ export class Dashboard implements Disposable {
   }
 
   // The Recap tab's recap of these days, with the SSH hosts shown whose last
-  // check answered (one out of reach would hold it up); machine: one machine's
-  // alone ("here", this computer, or one of those hosts; the others still read,
-  // for each account's amount), else all of them: with this computer hidden,
-  // all of those hosts (week.py --not-here; its chats still count in each
-  // account's amount, as for one machine's)
-  async week(back: number, account: string, span: WeekSpan = "week", machine = ""): Promise<{ recap?: WeekRecap; error?: string }> {
-    if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, account, span) };
+  // check answered (one out of reach would hold it up), and the other agents'
+  // turns (--agents). accounts: the ids of Claude's accounts and of the other
+  // agents the filter keeps (none: all); machines: those it keeps ("" this
+  // computer, or one of those hosts; the others still read, for each account's
+  // amount), none: all of them: with this computer hidden, all of those hosts
+  // (week.py --not-here; its chats still count in each account's amount, as
+  // for some machines'). None of the machines kept there to read: an error,
+  // never the others' numbers
+  async week(back: number, accounts: readonly string[] = [], span: WeekSpan = "week", machines: readonly string[] = []): Promise<{ recap?: WeekRecap; error?: string }> {
+    if (this.demoPhase !== null) return { recap: demoWeek(Date.now(), back, accounts.length === 1 ? accounts[0] : "", span) };
     void this.syncRecapHistory();
     const hosts = this.answeringHosts();
     const currency = this.settings.recapCurrency();
     const hidden = this.thisComputerHidden();
-    const one = (machine === "here" && !hidden) || hosts.includes(machine) ? machine : "";
+    const kept = machines.filter((m) => (m === "" ? !hidden : hosts.includes(m)));
+    if (machines.length && !kept.length) return { error: "none of these machines answered its last check" };
     return this.backend.week([
+      "--agents",
       "--span", span,
       "--back", String(back),
-      ...(account ? ["--account", account] : []),
-      ...(one ? ["--machine", one] : hidden ? ["--not-here"] : []),
+      ...accounts.flatMap((id) => ["--account", id]),
+      ...(kept.length ? kept.flatMap((m) => ["--machine", m || "here"]) : hidden ? ["--not-here"] : []),
       ...(currency !== "USD" ? ["--currency", currency] : []),
       ...hosts.flatMap((h) => ["--host", h]),
       ...this.settings.configDirArgs(),
@@ -1456,15 +1461,19 @@ export class Dashboard implements Disposable {
     if (this.demoPhase !== null || !this.host.focus.focused) return;
     const now = await this.backend.historyStatus();
     if (now && now.keep === keep) return; // (the setting caught up with week.py's choice: syncRecapHistory)
-    // off forgets the numbers of the chats Claude has deleted and the plan's windows that ended: asked
-    // first, as Delete Saved History… does
-    if (!keep && now && (now.deletedChats > 0 || now.planWindows > 0)) {
+    // off forgets the numbers of the chats Claude has deleted, the plan's windows that ended and the other
+    // agents' turns older than 30 days: asked first, as Delete Saved History… does
+    if (!keep && now && (now.deletedChats > 0 || now.planWindows > 0 || now.oldAgentTurns > 0)) {
       const n = now.deletedChats;
-      const chats = n > 0 ? `the numbers of the ${n} ${n === 1 ? "chat" : "chats"} Claude has deleted` : "";
-      const windows = now.planWindows > 0 ? "your plan's windows that ended" : "";
+      const parts = [
+        ...(n > 0 ? [`the numbers of the ${n} ${n === 1 ? "chat" : "chats"} Claude has deleted`] : []),
+        ...(now.planWindows > 0 ? ["your plan's windows that ended"] : []),
+        ...(now.oldAgentTurns > 0 ? ["the other agents' turns older than 30 days"] : []),
+      ];
+      const last = parts.pop();
       const pick = await this.host.message("warning", "Stop keeping the history?", {
         modal: true,
-        detail: `The Recap forgets ${chats && windows ? `${chats}, and ${windows}` : chats || windows}, for good.`,
+        detail: `The Recap forgets ${parts.length ? `${parts.join(", ")}, and ${last}` : last}, for good.`,
       }, "Stop Keeping It");
       if (pick !== "Stop Keeping It") {
         await this.host.settings.update("recapHistory", true, "global");
@@ -1584,9 +1593,12 @@ export class Dashboard implements Disposable {
   }
 
   async forgetRecapHistory(): Promise<void> {
-    const pick = await this.host.message("warning", "Delete the Recap's saved history and your plan's windows that ended?", {
+    // (the other agents' turns go with it: no transcript has them, so they're named when there are some)
+    const others = this.demoPhase === null && ((await this.backend.historyStatus().catch(() => null))?.agentTurns ?? 0) > 0;
+    const pick = await this.host.message("warning", others ? "Delete the Recap's saved history, your plan's windows that ended and the other agents' turns?"
+      : "Delete the Recap's saved history and your plan's windows that ended?", {
       modal: true,
-      detail: "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default).",
+      detail: "It starts again from the chats Claude still has (Claude Code keeps them 30 days by default)." + (others ? " The other agents count again from their next turn." : ""),
     }, "Delete");
     if (pick !== "Delete" || this.demoPhase !== null) return;
     const { ok, message } = await this.backend.action("week.py", ["--forget"]);

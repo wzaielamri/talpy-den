@@ -1,7 +1,7 @@
 // The Recap as a card to share (WeekView.tsx: Share…), as the widget's
-// RecapCard.qml draws it: the period shown with Talpy, Claude's and your
-// time, prompts, chats, Claude's work day by day and the tokens, the
-// projects named if you want. 1200 × 630 pixels (twice the widget's size),
+// RecapCard.qml draws it: the period shown with Talpy, your agents' and your
+// time, prompts, chats, their work day by day and Claude's tokens, the
+// projects named if you want (Claude alone: it says Claude). 1200 × 630 pixels (twice the widget's size),
 // fixed colors: it's a picture, not part of the theme.
 
 import { BOX, LILAC, Talpy } from "../../vendor/talpy/talpy.mjs";
@@ -59,12 +59,17 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   const s = r.sum;
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ffffff";
-  ctx.font = `bold ${25 * k}px system-ui, sans-serif`;
-  ctx.fillText(r.span === "day" ? "My day with Claude" : r.span === "all" ? "Me and Claude, so far" : r.span === "month" ? "My month with Claude" : "My week with Claude", x, 52 * k);
+  const all = !!r.othersIn; // (other agents worked in these days too)
+  const who = all ? "my agents" : "Claude";
+  const title = r.span === "all" ? `Me and ${who}, so far` : `My ${r.span ?? "week"} with ${who}`;
+  // (in a font too wide for it, smaller)
+  let size = 26;
+  do ctx.font = `bold ${--size * k}px system-ui, sans-serif`; while (size > 16 && ctx.measureText(title).width > CARD_W - x - 20 * k);
+  ctx.fillText(title, x, 52 * k);
   ctx.fillStyle = "#c9c4ee";
   ctx.font = `${13 * k}px system-ui, sans-serif`;
   ctx.fillText(dates(r), x, 74 * k);
-  const tiles: [string, string][] = [[hours(s.workedMs), "Claude worked"], [hours(s.youMs), "with me"], [count(s.prompts), "prompts"],
+  const tiles: [string, string][] = [[hours(s.workedMs), all ? "agents worked" : "Claude worked"], [hours(s.youMs), "with me"], [count(s.prompts), "prompts"],
                                      [count(s.chats ?? 0), "chats"]];
   tiles.forEach(([value, label], i) => {
     const tx = x + (i % 2) * 200 * k, ty = (122 + Math.floor(i / 2) * 58) * k;
@@ -75,7 +80,7 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
     ctx.font = `${11 * k}px system-ui, sans-serif`;
     ctx.fillText(label, tx, ty + 16 * k);
   });
-  // Claude's work, day by day, oldest first; a month's and Overall's rows (a
+  // The work, day by day, oldest first; a month's and Overall's rows (a
   // row per 7 days) come newest first: the last 20 weeks, so they fit
   const days = r.span === "month" || r.span === "all" ? r.days.slice(0, 20).reverse() : r.days;
   if (days.length > 1) {
@@ -95,8 +100,10 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   const projects = r.projects.slice(0, 3);
   ctx.fillStyle = "#c9c4ee";
   ctx.font = `${12 * k}px system-ui, sans-serif`;
-  const tail = projects.length ? ` · ${names ? projects.map((p) => p.name).join(", ") : `${r.projects.length} ${r.projects.length === 1 ? "project" : "projects"}`}` : "";
-  let line = `${count(s.tokenTotal ?? 0)} tokens${tail}`;
+  const tail = projects.length ? `${names ? projects.map((p) => p.name).join(", ") : `${r.projects.length} ${r.projects.length === 1 ? "project" : "projects"}`}` : "";
+  // (no other agent says what it used)
+  const tokens = r.claudeIn === false || s.tokenTotal === null ? "" : `${count(s.tokenTotal ?? 0)} ${all ? "Claude tokens" : "tokens"}`;
+  let line = [tokens, tail].filter(Boolean).join(" · ");
   while (line.length > 4 && ctx.measureText(line).width > CARD_W - x - 30 * k) line = line.slice(0, -2) + "…";
   ctx.fillText(line, x, 286 * k);
   ctx.fillStyle = "#8f89c4";

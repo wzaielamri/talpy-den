@@ -235,6 +235,8 @@ export interface ProjectFolders {
 }
 const alsoFolders = (folders: readonly string[]): string[] => folders.flatMap((f) => ["--also", f]);
 
+export interface HistoryStatus { keep: boolean; deletedChats: number; planWindows: number; agentTurns: number; oldAgentTurns: number }
+
 export class Backend {
   private pythonChecked = "";
 
@@ -425,11 +427,12 @@ export class Backend {
 
   // The Monday recap (week.py --monday-recap): due once a week for whichever copy asks first
   // Whether the Recap keeps its history, how many chats Claude deleted are in it and how many of the
-  // plan's windows that ended are kept with it (week.py --history-status)
-  async historyStatus(): Promise<{ keep: boolean; deletedChats: number; planWindows: number } | null> {
+  // plan's windows that ended are kept with it, and the other agents' turns (old: those that go with the
+  // history off) (week.py --history-status)
+  async historyStatus(): Promise<HistoryStatus | null> {
     const r = await this.json(["week.py", "--history-status"], 60000);
     return r?.ok && typeof r.keep === "boolean"
-      ? { keep: r.keep, deletedChats: Number(r.deletedChats) || 0, planWindows: Number(r.planWindows) || 0 }
+      ? { keep: r.keep, deletedChats: Number(r.deletedChats) || 0, planWindows: Number(r.planWindows) || 0, agentTurns: Number(r.agentTurns) || 0, oldAgentTurns: Number(r.oldAgentTurns) || 0 }
       : null;
   }
 
