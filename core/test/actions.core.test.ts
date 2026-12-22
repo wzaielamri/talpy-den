@@ -209,7 +209,7 @@ test("a Delete only asks its question (the view's), deleting nothing; Keep Only 
   await sharing.actions.share(chat);
   assert.deepEqual(sharing.fake.recorded.messages.map((m) => [m.level, m.text, m.options?.modal, m.actions]),
     [["warning", "Keep “Fix the parser” only on personal?", true, ["Keep Only on personal"]]]);
-  assert.deepEqual(sharing.helpers, [], "no answer: nothing unshared");
+  assert.ok(sharing.helpers.length && sharing.helpers.every(([, args]) => args[0] === "--who"), "no answer: only who has it asked, nothing unshared");
 });
 
 // The call that reopens a chat with its own command (actions.ts: open, "A command opens it"): a terminal of

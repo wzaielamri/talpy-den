@@ -303,5 +303,39 @@ class PlanComesAlongTests(SharedFixture):
             sharing.device = real
 
 
+class WhoHasItTests(SharedFixture):
+    """Which accounts have a chat, and Share with all accounts, which leaves out those you hid."""
+
+    def on(self):
+        return {a["name"]: (a["hidden"], a["copy"], a["plan"]) for a in sharing.who_has(self.profiles(), self.CHAT, self.home)}
+
+    def test_a_hidden_account_is_left_out_and_said_where_it_has_it(self):
+        td.change_hidden(self.cache_root(), "accounts", add=LAB)
+        ok, message = sharing.share_with_all(self.profiles(), self.CHAT, self.root, home=self.home)
+        self.assertTrue(ok, message)
+        self.assertNotIn("lab", message)
+        self.assertEqual(self.on(), dict.fromkeys(("main", "work", "personal"), (False, 0, False)))
+        # moved there before it was hidden: it still has it, and says it's hidden
+        self.move(LAB)
+        self.assertEqual(self.on()["lab"], (True, 0, False))
+
+    def test_a_third_account_gets_it_too_once_two_share_it(self):
+        self.move(PERSONAL)
+        self.assertEqual(sorted(self.on()), ["personal", "work"])
+        ok, message = sharing.share_with_all(self.profiles(), self.CHAT, self.root, home=self.home)
+        self.assertTrue(ok, message)
+        self.assertEqual({copy for _, copy, _ in self.on().values()}, {0})
+        self.assertEqual(sorted(self.on()), ["lab", "main", "personal", "work"])
+
+    def test_copies_that_came_apart_are_told_apart(self):
+        self.move(PERSONAL)
+        self.written_anew(WORK, *self.said, self.entry("one more", 3))
+        self.assertEqual({copy for _, copy, _ in self.on().values()}, {0, 1})
+
+    def test_the_command_a_window_and_a_host_ask_with(self):
+        ok, _, more = jump.who_has(self.home, [], self.CHAT)
+        self.assertEqual((ok, [a["name"] for a in more["on"]]), (True, ["work"]))
+
+
 if __name__ == "__main__":
     unittest.main()

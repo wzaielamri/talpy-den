@@ -36,6 +36,7 @@ a new chat (used by the Talpy Den widget).
     python3 -I jump.py --share SESSION_ID                       (share it with every account)
     python3 -I jump.py --unshare SESSION_ID --profile PROFILE   (keep it only there)
     python3 -I jump.py --join SESSION_ID                        (make its copies that came apart one again)
+    python3 -I jump.py --who SESSION_ID                         (the accounts that have it: "on")
     python3 -I jump.py --changes CHAT_ID [--profile PROFILE] [--turn] [--list]
                                                  (compare the files a chat changed in VS Code)
     python3 -I jump.py --phone MESSAGE [--device ID]   (to your phone, with KDE Connect)
@@ -3239,6 +3240,11 @@ def unshare(home, extra_dirs, session_id, profile_dir):
                                 sharing.store_root(home), home)
 
 
+def who_has(home, extra_dirs, session_id):
+    """The accounts that have a chat (sharing.who_has)."""
+    return True, "", {"on": sharing.who_has(td.discover_profiles(home, extra_dirs), session_id, home)}
+
+
 def join_copies(home, extra_dirs, session_id, profile_dir=None):
     """Make the copies of a chat that came apart one again (sharing.join)."""
     return sharing.join(td.discover_profiles(home, extra_dirs), session_id, sharing.store_root(home), home)
@@ -3335,7 +3341,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "               [--if-exists keep|replace] [--describe]\n"
          "       jump.py --star-plan|--unstar-plan SLUG [--host HOST]\n"
          "       jump.py --requeue TASK_ID --at MS   (it waits on until MS)\n"
-         "       jump.py --share|--join SESSION_ID\n"
+         "       jump.py --share|--join|--who SESSION_ID\n"
          "       jump.py --remote-vscode HOST SESSION_ID [--cwd FOLDER_ON_HOST] [--allow-vscode]\n"
          "       jump.py --remote-terminal HOST [--name SESSION_NAME] [--vscode-terminal PID [--cwd FOLDER_ON_HOST]]\n"
          "       jump.py --vscode-link SESSION_ID LINK [--config-dir DIR]...\n"
@@ -3579,9 +3585,9 @@ def main(argv=None):
             name_arg = args.pop(0)
         elif arg == "--vscode-terminal" and args and args[0].isdigit():
             vscode_terminal = int(args.pop(0))
-        elif arg in ("--resume", "--continue", "--share", "--unshare", "--join"):
+        elif arg in ("--resume", "--continue", "--share", "--unshare", "--join", "--who"):
             action = {"--resume": resume, "--continue": continue_on, "--share": share, "--unshare": unshare,
-                      "--join": join_copies}[arg]
+                      "--join": join_copies, "--who": who_has}[arg]
         elif arg == "--cwd" and args:
             folder = args.pop(0)
         elif arg == "--account" and args:
@@ -3679,6 +3685,8 @@ def main(argv=None):
         elif action in ("--delete-chat", "--delete-plan", "--delete-memory"):
             ok, message, extra_out = delete_item(Path.home(), extra, action[len("--delete-"):], session_id, profile_dir,
                                                  describe)
+        elif action is who_has:
+            ok, message, extra_out = who_has(Path.home(), extra, session_id)
         elif action is move_plan:
             ok, message, extra_out = move_plan(Path.home(), extra, session_id, profile_dir, into, back, setting,
                                                if_exists, describe)

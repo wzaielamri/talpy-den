@@ -7,7 +7,7 @@ import { demoState } from "../src/shared/demo";
 import {
   countStates,
   findPlan,
-  handoverTarget,
+  moveTargets,
   hasPeek,
   headlineText,
   modeText,
@@ -99,23 +99,17 @@ test("Claude's recap is the line of an idle chat, after what stopped it and a jo
   assert.ok(hasPeek({ peek: { ...peek, prompt: "", reply: "" }, tasks: null, changes: null }));
 });
 
-test("continuing a stopped chat on another account with room left", () => {
-  const here = account("work", ".claude-work", 100);
-  const full = account("full", ".claude-full", 97);
+test("where a chat can move: the most room first by each account's fullest limit, unknown ones, full ones, those not signed in last", () => {
+  const week = (g: Group, key: string, pct: number) => ({ ...g, limits: { ...g.limits!, windows: [...g.limits!.windows, { key, label: "7d", pct, resetsAt: null, reset: false }] } });
   const roomy = account("personal", ".claude-personal", 40);
-  const roomier = account("spare", ".claude-spare", 10);
+  const weekly = week(account("spare", ".claude-spare", 10), "seven_day", 80);
+  const opus = week(account("opus", ".claude-opus", 20), "seven_day_opus", 100);
   const unknown = account("new", ".claude-new", null);
-  const s = chat({ profileDir: ".claude-work", stopped: limit(), pid: 4242 });
-  assert.equal(handoverTarget(s, [here, full, roomy, roomier, unknown])!.shareProfile, ".claude-spare");
-  assert.deepEqual(handoverTarget(s, [here, unknown]), { title: "new", shareProfile: ".claude-new", pct: null, label: "" });
-  assert.equal(handoverTarget(s, [here, full]), null); // no room anywhere
-  // not when it's over, when the chat isn't idle, nor for a Claude Code panel or a session continuing another chat
-  assert.equal(handoverTarget({ ...s, stopped: limit(true, null) }, [here, roomy]), null);
-  assert.equal(handoverTarget({ ...s, state: "working" }, [here, roomy]), null);
-  assert.equal(handoverTarget({ ...s, entrypoint: "claude-vscode" }, [here, roomy]), null);
-  assert.equal(handoverTarget({ ...s, sessionId: "other" }, [here, roomy]), null);
-  // a finished one (no process) can go, whatever its rows say
-  assert.equal(handoverTarget({ ...s, pid: null, state: "done", sessionId: "other" }, [here, roomy])!.title, "personal");
+  const out = { ...account("out", ".claude-out", 0), loggedOut: true };
+  const told = (model: string | null) => moveTargets({ model }, [out, opus, unknown, weekly, roomy]).map((t) => [t.group.title, t.fullest?.key, t.fullest?.pct]);
+  assert.deepEqual(told("Opus 4.5"), [["personal", "five_hour", 40], ["spare", "seven_day", 80], ["new", undefined, undefined], ["opus", "seven_day_opus", 100], ["out", "five_hour", 0]]);
+  assert.deepEqual(told("Sonnet 5")[0], ["opus", "five_hour", 20], "a weekly limit of another model's doesn't count");
+  assert.deepEqual(told(null).map((t) => t[0]), told("Opus 4.5").map((t) => t[0]), "a model not known: every limit counts");
 });
 
 test("permission modes as their tags say them", () => {

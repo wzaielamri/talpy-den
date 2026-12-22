@@ -83,6 +83,13 @@
   account it's on now: the one you moved it to, or used it on last.
 - The *Same files* warning covers every agent: a chat of another agent's that changes the same files as one of Claude's,
   or as another agent's, says so on both rows and in a notification, here, on SSH hosts and in containers.
+- Share with all accounts leaves out the accounts you hid, for a plan too. Keep only on … names the accounts that lose
+  the chat, also one you hid, and says when its plan stays there.
+- A chat shared by two of your accounts can be shared with a third: Share with all accounts is there while an account
+  doesn't have the chat, Keep only on … offers only the accounts that have it, and its question names no other.
+- Where a chat can move, the account with the most room is always first, each with the limit it has used the most of,
+  weekly ones too; one at its limit and one that isn't signed in are last, and say so. Only a chat a limit had stopped
+  was sorted, by its 5-hour use.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

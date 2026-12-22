@@ -113,8 +113,8 @@ function stopLabel(s: Pick<Session, "kind" | "pid" | "state" | "entrypoint" | "b
   return hasTurn(s) && s.bgStop ? "Interrupt or stop this background chat…" : "Stop this background chat…";
 }
 
-// It can move to another account of its machine (the hand-over: jump.py --continue, after --end-first): handoverTarget's
-// rule without the limit, a chat with no process, or one at rest (atRest) not in a Claude Code panel whose session is the
+// It can move to another account of its machine (the hand-over: jump.py --continue, after --end-first):
+// a chat with no process, or one at rest (atRest) not in a Claude Code panel whose session is the
 // chat's own (td.end_for_handover refuses the rest); with two accounts or more there
 function movable(s: Pick<Session, "chatId" | "sessionId" | "pid" | "entrypoint" | "state" | "kind" | "waitingFor" | "permission">, accounts: Group[]): boolean {
   if (!s.chatId || accounts.length < 2) return false;

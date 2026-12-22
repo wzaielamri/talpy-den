@@ -47,7 +47,7 @@ import {
   focusLists,
   duration,
   formatTokens,
-  handoverTarget,
+  moveTargets,
   headlineText,
   heroWaiting,
   checkAnswered,
@@ -323,14 +323,12 @@ test("where an account's usage is hidden, what weighs it still uses the account'
   const lab = { ...machine([account("work", 100, NOW - 600_000, { shareProfile: ".claude-work" }),
                             account("personal", 96, NOW - 600_000, { shareProfile: ".claude-personal" })]), canShare: true };
   const hosts = [{ ...host("lab", []), result: lab }];
-  const stopped = { stopped: { kind: "limit", window: "five_hour", text: "", at: NOW, resetsAt: NOW + 3600_000 },
-                    chatId: "c1", sessionId: "c1", pid: null, state: "done", profileDir: ".claude-work" } as Session;
   for (const mode of ["once", "none"] as const) {
     const shown = shareUsage(status, hosts, mode);
     const [labWork, labPersonal] = shown.hosts[0].result!.groups;
     assert.ok(labWork.limitsHidden && labWork.limits === null && labPersonal.limitsHidden); // (not shown on lab)
-    // personal is full: no "Continue on personal" for a chat on lab, as on this computer
-    assert.equal(handoverTarget(stopped, shareAccounts(machineStatus({ ...shown }, "lab"))), null);
+    // (how full each is still says where a chat on lab has room, as on this computer)
+    assert.deepEqual(moveTargets(undefined, shareAccounts(machineStatus({ ...shown }, "lab"))).map((t) => [t.group.title, t.fullest?.pct]), [["personal", 97], ["work", 100]]);
     // and a task on lab's work can wait for its limit
     assert.equal(limitReset(labWork, NOW)?.at, NOW + 3600_000);
   }

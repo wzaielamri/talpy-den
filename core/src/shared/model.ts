@@ -1430,29 +1430,20 @@ export function stopWords(kind: Exclude<Stop["kind"], "limit">): string {
   return kind === "login" ? "the login expired" : kind === "network" ? "the network blocked it" : "Claude Code needs an update";
 }
 
-// Another account of the chat's machine with room left in the limit that
-// stopped it (the most, where known), to continue it there; null when there's
-// none, or the chat can't move now. Not for a chat open in a Claude Code panel
-// (the tab would start it again here with your next message), one that's at
-// work again, or a session that continues another chat (the one with the
-// chat's own id would be ended, not this one).
-export function handoverTarget(
-  s: Pick<Session, "stopped" | "chatId" | "sessionId" | "pid" | "entrypoint" | "state" | "profileDir">,
-  accounts: Group[],
-): { title: string; shareProfile: string; pct: number | null; label: string } | null {
-  const stop = s.stopped;
-  if (!stop || stop.kind !== "limit" || stop.over || !s.chatId) return null;
-  if (s.pid !== null && (s.entrypoint === "claude-vscode" || s.state !== "idle" || s.sessionId !== s.chatId)) return null;
-  let best: { title: string; shareProfile: string; pct: number | null; label: string } | null = null;
-  for (const g of accounts) {
-    if (!g.shareProfile || (g.profileKeys ?? []).includes(s.profileDir)) continue;
-    const w = usageOf(g)?.windows.find((x) => x.key === (stop.window || "five_hour"));
-    const pct = w ? w.pct : null;
-    if (pct !== null && pct >= 95) continue;
-    if (!best || (pct !== null && (best.pct === null || pct < best.pct)))
-      best = { title: g.title, shareProfile: g.shareProfile, pct, label: w ? w.label : "" };
-  }
-  return best;
+// The accounts a chat can move to, each with its fullest plan limit, the one that would stop the chat there first (a
+// weekly limit of one model's only for a chat on that model): the most room first, then those with no numbers, those
+// with none left, and those not signed in
+export function moveTargets(s: Pick<Session, "model"> | undefined, accounts: Group[]): { group: Group; fullest: LimitWindow | null }[] {
+  const model = (s?.model ?? "").toLowerCase();
+  const counts = (w: LimitWindow): boolean => {
+    const of = /^seven_day_(opus|sonnet|haiku)$/.exec(w.key)?.[1];
+    return !of || !model || model.includes(of);
+  };
+  const list = accounts.map((group) => ({
+    group, fullest: (usageOf(group)?.windows ?? []).filter(counts).reduce<LimitWindow | null>((a, w) => (a && a.pct >= w.pct ? a : w), null),
+  }));
+  const place = (t: (typeof list)[number]): number => (t.group.loggedOut ? 3 : !t.fullest ? 1 : t.fullest.pct >= 100 ? 2 : 0);
+  return list.sort((a, b) => place(a) - place(b) || (a.fullest?.pct ?? 0) - (b.fullest?.pct ?? 0));
 }
 
 // When a chat a usage limit stopped can go on by itself (a minute after the

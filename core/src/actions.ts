@@ -49,7 +49,6 @@ import {
   containerPlaces,
   defaultGroup,
   groupLabel,
-  handoverTarget,
   hostLabel,
   hostWhere,
   findPaneRow,
@@ -60,6 +59,7 @@ import {
   type HiddenKind,
   keptChat,
   machineStatus,
+  moveTargets,
   markIdOf,
   MODE_PICKS,
   modeSwitch,
@@ -252,6 +252,10 @@ const NOT_DONE: ActResult = { ok: false, message: "" };
 // An act a chat pane's header asked for (its chat menu: chatPanes.ts runs it inside paneAsked.run): its failure is said
 // under that pane's box, so not in a message box too while the dashboard is out of sight (fail)
 export const paneAsked = new AsyncLocalStorage<boolean>();
+
+// An account that has a chat (sharing.py who_has): its profile's key and name, whether you hid it, which of the chat's
+// files it has, and whether it has its plan
+interface Holder { profile: string; name: string; hidden: boolean; copy: number; plan: boolean }
 
 export class Actions {
   private lastNext: { id: string; at: number } | null = null;
@@ -873,10 +877,10 @@ export class Actions {
   // Share or move to another account… (the chat's menu, a Shared tag's click; Share… and Move to another account…
   // were two items, and both moved it), between the accounts of the chat's machine: this computer's (jump.py does
   // it, through the widget's sharing.py) or its SSH host's (remote.py runs sharing.py there). First the accounts to
-  // move it to, its own left out, the one the hand-over would pick first at the top (room left in the limit that
-  // stopped it, handoverTarget), each with its 5-hour use: the hand-over above (shared with it, reopened there; a
-  // running chat stopped first). Then, for a chat no Claude has open (canShare; a recent one), Share with all
-  // accounts, or, shared, Keep only on … (asked first)
+  // move it to, its own left out, the most room first, each with its fullest plan limit (moveTargets): the hand-over
+  // above (shared with it, reopened there; a running chat stopped first). Then, for a chat no Claude has open
+  // (canShare; a recent one), Share with all accounts, while one of them hasn't it, and, shared, Keep only on … each
+  // that has it (asked first)
   async moveAccount(chat: ChatRef): Promise<void> {
     if (this.demoOnly()) return;
     const host = chat.host;
@@ -885,21 +889,23 @@ export class Actions {
     const others = accounts.filter((g) => !(g.profileKeys ?? []).includes(chat.profileDir));
     if (!others.length) return this.fail(`${chat.name} has no other account to move to ${host ? hostWhere(host) : "on this computer"}.`);
     const row = status?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
-    const first = row ? handoverTarget(row, accounts)?.shareProfile : undefined;
-    const ordered = [...others.filter((g) => g.shareProfile === first), ...others.filter((g) => g.shareProfile !== first)];
     const shareToo = row ? canShare(row, status) : chat.pid == null;
     const listed = findPaneRow(this.dash.state(), host ?? "", chat.chatId || chat.sessionId, true, chat.profileDir);
     const apart = (listed.session ?? listed.recent)?.apart ?? [];
     type Item = PickItem & { kind2?: "move" | "share" | "keeponly" | "join"; group?: Group };
-    const items: Item[] = ordered.map((g) => {
-      const used = (g.limits ?? g.accountLimits)?.windows.find((w) => w.key === "five_hour")?.pct;
-      return { label: `Move to ${g.title}`, ...(used !== undefined ? { description: `${Math.round(used)}% used` } : {}), kind2: "move" as const, group: g };
+    const items: Item[] = moveTargets(row, others).map(({ group: g, fullest }) => {
+      const said = g.loggedOut ? "not signed in" : fullest ? `${fullest.label} limit ${Math.round(fullest.pct)}% used` : "";
+      return { label: `Move to ${g.title}`, ...(said ? { description: said } : {}), kind2: "move" as const, group: g };
     });
     if (shareToo || apart.length) items.push({ label: "", separator: true });
     if (apart.length) items.push({ label: `Join with the copy on ${apart.join(", ")}`, description: "makes them one chat again", kind2: "join" });
     if (shareToo) {
-      if (!chat.shared) items.push({ label: "Share with all accounts", kind2: "share" });
-      else for (const g of accounts) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
+      const on = chat.shared ? await this.whoHas(chat) : null;
+      const has = (g: Group) => !on || on.some((h) => (g.profileKeys ?? []).includes(h.profile));
+      const without = chat.shared ? accounts.filter((g) => !has(g)) : [];
+      if (!chat.shared || without.length)
+        items.push({ label: "Share with all accounts", ...(without.length ? { description: `adds ${without.map((g) => g.title).join(", ")}` } : {}), kind2: "share" });
+      if (chat.shared) for (const g of accounts.filter(has)) items.push({ label: `Keep only on ${g.title}…`, kind2: "keeponly", group: g });
     }
     const where = host ? ` ${hostWhere(host)}` : "";
     const rc = row?.pid != null && row.remoteControl && row.remoteSwitch ? " (turns off Remote Control)" : "";
@@ -924,12 +930,28 @@ export class Actions {
   }
 
   private async keepOnlyOn(chat: ChatRef, group: Group, accounts: Group[]): Promise<void> {
-    const rest = accounts.filter((g) => g !== group).map((g) => g.title).join(", ");
+    // (those that have the file it keeps, one you hid too, by its name; not known: every other account shown)
+    const on = await this.whoHas(chat);
+    const mine = (key: string) => (group.profileKeys ?? []).includes(key);
+    const copy = on?.find((h) => mine(h.profile))?.copy;
+    const lose = on?.filter((h) => !mine(h.profile) && (copy === undefined || h.copy === copy));
+    const nameOf = (h: Holder) => accounts.find((g) => (g.profileKeys ?? []).includes(h.profile))?.title ?? `${h.name}${h.hidden ? " (hidden)" : ""}`;
+    const rest = [...new Set(lose ? lose.map(nameOf) : accounts.filter((g) => g !== group).map((g) => g.title))].join(", ");
+    const planToo = lose?.some((h) => h.plan) ? " Its plan stays there." : "";
     const keep = `Keep Only on ${group.title}`;
     const ok = await this.host.message("warning", `Keep “${chat.name}” only on ${group.title}?`,
-      { modal: true, detail: `Removes it from ${rest || "the other accounts"}.` }, keep);
+      { modal: true, detail: `Removes it from ${rest || "the other accounts"}.${planToo}` }, keep);
     if (ok !== keep) return;
     await this.sharing(chat, "--unshare", group.shareProfile || "");
+  }
+
+  // The accounts of its machine that have a chat (sharing.py who_has), one you hid too; null: it couldn't be asked
+  private async whoHas(chat: ChatRef): Promise<Holder[] | null> {
+    const id = chat.chatId || chat.sessionId;
+    const answer = await (chat.host ? this.backend.action("remote.py", ["--who", chat.host, id])
+      : this.backend.action("jump.py", ["--who", id, ...this.settings.configDirArgs()]));
+    const on = (answer as { on?: unknown }).on;
+    return answer.ok && Array.isArray(on) && on.length ? (on as Holder[]) : null;
   }
 
   // jump.py's (remote.py's, on an SSH host) --share, --unshare or --join of a chat: profile, the account it stays on, or

@@ -38,6 +38,7 @@ profiles:
     --continue CHAT_ID --profile PROFILE  share it with PROFILE if needed; the command reopening it there
     --unshare CHAT_ID --profile PROFILE   keep it only on PROFILE
     --join CHAT_ID                        make the copies of it that came apart one again (join_copies)
+    --who CHAT_ID                         the accounts that have it, "on" (who_has)
     --delete-chat CHAT_ID | --delete-plan SLUG [--profile PROFILE] | --delete-memory KEY [--describe]
                                           to the Trash (--describe: the question to ask first),
                                           with accounts.py loaded too (remote.delete)
@@ -1160,8 +1161,28 @@ def continue_command(profiles, chat_id, name, root, home, claude, end_first=Fals
     return True, with_more(f"Continuing it on {target.label}", said), command
 
 
+def shown_of(profiles, home):
+    """profiles without the accounts you hid: what's shared with every account isn't shared with those."""
+    return td.shown_profiles(profiles, td.cache_dir(home)) if home is not None else profiles
+
+
+def who_has(profiles, chat_id, home):
+    """The accounts that have a chat, as [{"profile": key, "name", "hidden",
+    "copy", "plan"}]: hidden, one you hid; copy, which file (0, 1…: more than
+    one where its copies came apart, or are different chats of one id); plan,
+    it has the plan the chat made too."""
+    groups = copies(profiles, chat_id)
+    slug = chat_plan(groups[0]) if groups else None
+    planned = {p.real for p, _ in plan_copies(profiles, slug)} if slug else ()
+    shown = {p.key for p in shown_of(profiles, home)}
+    return [{"profile": p.key, "name": p.label, "hidden": p.key not in shown, "copy": n, "plan": p.real in planned}
+            for n, g in enumerate(groups) for p, _ in g]
+
+
 def share_with_all(profiles, chat_id, root, name=None, home=None):
-    """Share a chat with every profile (from the copy of the profile `name`, if given)."""
+    """Share a chat with every profile but those of the accounts you hid (from
+    the copy of the profile `name`, if given)."""
+    into = shown_of(profiles, home)
     with one_at_a_time(root):
         busy = open_in(profiles, chat_id)
         if busy:
@@ -1169,9 +1190,9 @@ def share_with_all(profiles, chat_id, root, name=None, home=None):
         ok, joined = join_copies(profiles, chat_id, root, home)
         if not ok:
             return False, joined
-        ok, message = share(profiles, chat_id, profiles, root, named(profiles, name))
+        ok, message = share(profiles, chat_id, into, root, named(profiles, name))
         if ok:
-            message = " ".join(words for words in (message, joined, bring_plan(profiles, chat_id, profiles, home)) if words)
+            message = " ".join(words for words in (message, joined, bring_plan(profiles, chat_id, into, home)) if words)
         return ok, message
 
 
@@ -1195,7 +1216,7 @@ def keep_only_on(profiles, chat_id, name, root, home=None):
 
 
 def plan_sharing(profiles, slug, name, share_it, to=None, home=None):
-    """--share-plan (from the profile name's copy, with every profile or only
+    """--share-plan (from the profile name's copy, with every profile but those of the accounts you hid, or only
     to) and --unshare-plan (keep it on name only): (ok, message). A plan in
     a project's folder (with home: looked for) isn't shared: every account
     reads it there."""
@@ -1208,7 +1229,7 @@ def plan_sharing(profiles, slug, name, share_it, to=None, home=None):
         return False, f"No Claude profile called {name}"
     if not share_it:
         return keep_plan_only(profiles, slug, source)
-    into = profiles
+    into = shown_of(profiles, home)
     if to:
         target = named(profiles, to)
         if target is None:
@@ -1529,7 +1550,7 @@ def delete(profiles, kind, item, name, root, home, describe=False):
     return {"ok": ok, "message": message}
 
 
-USAGE = ("usage: sharing.py (--share CHAT_ID | --continue CHAT_ID [--end-first] | --unshare CHAT_ID) [--profile PROFILE]\n"
+USAGE = ("usage: sharing.py (--share CHAT_ID | --who CHAT_ID | --continue CHAT_ID [--end-first] | --unshare CHAT_ID) [--profile PROFILE]\n"
          "       sharing.py --join CHAT_ID\n"
          "       sharing.py (--share-plan SLUG [--to PROFILE] | --unshare-plan SLUG) [--profile PROFILE]\n"
          "       sharing.py (--delete-chat CHAT_ID | --delete-plan SLUG) [--profile PROFILE] [--describe]\n"
@@ -1548,7 +1569,7 @@ def main(argv=None):
     describe, into, back, setting, if_exists = False, None, False, True, None
     while args:
         arg = args.pop(0)
-        if arg in ("--share", "--continue", "--unshare", "--join", "--share-plan", "--unshare-plan", "--delete-chat",
+        if arg in ("--share", "--continue", "--unshare", "--join", "--who", "--share-plan", "--unshare-plan", "--delete-chat",
                    "--delete-plan", "--delete-memory", "--move-plan") and args and action is None:
             action, chat_id = arg, args.pop(0)
         elif arg == "--describe":
@@ -1575,7 +1596,7 @@ def main(argv=None):
             sys.exit(USAGE)
     deleting = action is not None and action.startswith("--delete-")
     moving = action == "--move-plan"
-    if action is None or (action not in ("--share", "--join", "--share-plan") and not deleting and not moving and not name) \
+    if action is None or (action not in ("--share", "--join", "--who", "--share-plan") and not deleting and not moving and not name) \
             or (describe and not deleting and not moving) \
             or ((into is not None or back or not setting or if_exists is not None) and not moving) or (into and back):
         sys.exit(USAGE)
@@ -1586,6 +1607,8 @@ def main(argv=None):
             ok, message = share_with_all(profiles, chat_id, root, name, home)
         elif action == "--join":
             ok, message = join(profiles, chat_id, root, home)
+        elif action == "--who":
+            ok, message, more = True, "", {"on": who_has(profiles, chat_id, home)}
         elif action == "--unshare":
             ok, message = keep_only_on(profiles, chat_id, name, root, home)
         elif action in ("--share-plan", "--unshare-plan"):

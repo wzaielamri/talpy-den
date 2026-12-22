@@ -54,6 +54,7 @@
                                                     and reopen it there in a terminal (or print the command)
     python3 -I remote.py --unshare HOST CHAT_ID PROFILE    keep a shared chat only on PROFILE there
     python3 -I remote.py --join HOST CHAT_ID               make its copies that came apart one again there
+    python3 -I remote.py --who HOST CHAT_ID                the accounts there that have it ("on")
     python3 -I remote.py --find HOST QUERY          the chats there with every word of QUERY (-: QUERY on stdin)
     python3 -I remote.py --find-replies HOST QUERY  the other chats there with them in one of Claude's replies (-: too)
     python3 -I remote.py --task HOST PROFILE FOLDER [--prompt TEXT] [--plan SLUG PLAN_PROFILE] [--model M] [--effort E]
@@ -2207,6 +2208,12 @@ def join_copies(host, chat_id):
     return answer["ok"], answer["message"]
 
 
+def who_has(host, chat_id):
+    """The accounts of host that have a chat (sharing.who_has there), "on"."""
+    answer = host_answer(host, ["--who", chat_id], "sharing.py")
+    return {"ok": answer["ok"], "message": answer["message"], "on": answer.get("on") if isinstance(answer.get("on"), list) else []}
+
+
 def account_changed(host, chat_id, answer):
     """A chat of host is on another account there now (answer: sharing.py's):
     that it keeps going and what's queued for it, which this computer keeps,
@@ -2740,6 +2747,8 @@ def main(argv=None):
         elif action == "--unshare" and len(args) == 3:
             ok, message = unshare(*args)
             out = {"ok": ok, "message": message}
+        elif action == "--who" and len(args) == 2:
+            out = who_has(*args)
         elif action == "--join" and len(args) == 2:
             ok, message = join_copies(*args)
             out = {"ok": ok, "message": message}

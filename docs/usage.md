@@ -29,7 +29,7 @@
 | **↩ Send to Claude** next to a chat | You changed its plan: sends your changes to the chat, which revises the plan. |
 | The account's `CLAUDE.md` (its last line: *Your instructions for every chat on this account*) | Click it to read it, ✎ to change it. |
 | A memory (in its project in the **Projects** tab) | What Claude remembers: click one to read it, ✎ to change it, the hide button to hide it, the trash button to delete it (it asks first). |
-| **Continue on …** under a chat | A usage limit stopped it: continues it on that account, which has room left. |
+| **Continue on …** under a chat (Plasma; in VS Code and the app, **Share or move to another account…** in its ⋯ menu) | A usage limit stopped it: continues it on that account, which has room left. |
 | **Go on at …** under a chat | A usage limit stopped it: it goes on by itself in the background once the limit resets (click again to cancel). In *Recent chats*, its **Limit** tag does the same. |
 | **☆** next to a chat, a recent chat or a plan | Stars it: the account lists it under *★ Starred chats* or *★ Starred plans*, however old it is. **★** unstars it. |
 | **Keep going** under a chat | The same, and again after every later limit, until you switch it off: a turn that ends by itself doesn't end it (in *Recent chats*: **↻**). Click the **↻ Keeps going** tag (beside the chat's name, and in Talpy Chat's header), or the row's ↻ (on while it keeps going), to switch it off (hiding the chat does too). Red, it says why: *(gave up)* or *(can't go on now)*, with more in its tooltip. |

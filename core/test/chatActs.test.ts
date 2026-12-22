@@ -410,24 +410,34 @@ test("share or move to another account: the machine's other accounts to move it 
   assert.equal(fake.recorded.picks.length, 1);
   const { items, options } = fake.recorded.picks[0];
   assert.equal(options?.placeHolder, "Move or share “Fix it”");
-  // the chat's own account left out; the one the hand-over would pick (room left in the limit that stopped it) first;
+  // the chat's own account left out; the most room first, by the fullest limit of each (moveTargets);
   // then, a chat no Claude has open, sharing it with all of them (Share… was an item of its own)
   assert.deepEqual(items.map((i) => [i.label, i.description, !!i.separator]),
-    [["Move to work · Max", "10% used", false], ["Move to team · Max", undefined, false], ["", undefined, true], ["Share with all accounts", undefined, false]]);
+    [["Move to work · Max", "5-hour limit 10% used", false], ["Move to team · Max", undefined, false], ["", undefined, true], ["Share with all accounts", undefined, false]]);
   assert.deepEqual(helpers, [["jump.py", ["--continue", "c1", "--profile", "team", "--print-command"]]]);
   // the old Share… message goes there too: shared with all of them, nothing reopened
   fake.answer.pick = (items) => items.find((i) => i.label === "Share with all accounts");
   await runChatAct(deps, chat, { act: "share" });
   assert.deepEqual(helpers[1], ["jump.py", ["--share", "c1", "--profile", ".claude-personal"]]);
-  // a shared one: kept on one account, asked first (no answer here: nothing unshared)
-  let offered: string[] = [];
-  fake.answer.pick = (items) => {
-    offered = items.map((i) => i.label);
-    return undefined;
+  // a shared one: shared with those that haven't it, or kept on one that has, asked first, naming those that lose it, one
+  // you hid too, and that its plan stays (no answer here: nothing unshared)
+  const on = (...has: string[]) => ({ on: has.map((k) => ({ profile: `.claude-${k}`, name: k, hidden: k === "old", copy: 0, plan: true })) });
+  const groups = [personal, account("team", null), account("work", 10)];
+  const shared = realActions(stateOf(groups), [on("personal", "work", "old"), on("personal", "work", "old")] as unknown as Partial<Answer>[]);
+  let offered: [string, string | undefined][] = [];
+  shared.fake.answer.pick = (items) => {
+    offered = items.map((i) => [i.label, i.description]);
+    return items.find((i) => i.label.startsWith("Keep only on work"));
   };
-  await runChatAct(deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
-  assert.deepEqual(offered.slice(-3), ["Keep only on personal · Max…", "Keep only on team · Max…", "Keep only on work · Max…"]);
-  assert.equal(helpers.length, 2);
+  await runChatAct(shared.deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
+  assert.deepEqual(offered.slice(-3), [["Share with all accounts", "adds team · Max"], ["Keep only on personal · Max…", undefined], ["Keep only on work · Max…", undefined]]);
+  assert.deepEqual(shared.helpers, [["jump.py", ["--who", "c1"]], ["jump.py", ["--who", "c1"]]]);
+  assert.equal(shared.fake.recorded.messages[0].options?.detail, "Removes it from personal · Max, old (hidden). Its plan stays there.");
+  // (it couldn't be asked: each account offered, as before)
+  const unasked = realActions(stateOf(groups), [{ ok: false }]);
+  unasked.fake.answer.pick = (items) => ((offered = items.map((i) => [i.label, i.description])), undefined);
+  await runChatAct(unasked.deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
+  assert.deepEqual(offered.slice(-3).map(([l]) => l), ["Keep only on personal · Max…", "Keep only on team · Max…", "Keep only on work · Max…"]);
   // running, idle in its terminal: the accounts alone, and Claude there quits first
   const idle = session({ pid: 4242, state: "idle" });
   const live = realActions(stateOf([account("personal", 97, { sessions: [idle] }), account("work", 10)]));

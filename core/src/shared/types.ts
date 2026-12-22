@@ -647,7 +647,7 @@ export interface Group {
   limitsFrom?: string;
   usageFetchAt?: number | null; // when a fetch of its plan usage started (talpy_den.py usage_fetches)
   // With limitsHidden: the account's numbers all the same (the newest of its
-  // machines'), for what weighs them (handoverTarget, limitReset)
+  // machines'), for what weighs them (moveTargets, limitReset)
   accountLimits?: Limits | null;
   // One of its plan windows is at the usage cap (talpyDen.usageCap): until
   // it resets, queued tasks wait. Older backends leave it out. held: the cap
