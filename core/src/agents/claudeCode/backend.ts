@@ -323,6 +323,11 @@ export class Backend {
     return r?.ok && Array.isArray(r.started) ? r.started.map(String) : [];
   }
 
+  // How much of another agent's plan is used, on this computer or host (agentlimits.py): its whole answer
+  async agentLimits(agent: string, host?: string): Promise<Record<string, any> | null> {
+    return this.json(["agentlimits.py", "--agent", agent, ...(host ? ["--on", host] : [])], host ? 75000 : 25000);
+  }
+
   // The hosts with a name of their own in ~/.ssh/config, this computer's
   // containers (containerArgs: --container-days, --picked, or
   // --no-containers) and the SSH hosts' container lists as last fetched

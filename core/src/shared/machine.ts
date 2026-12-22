@@ -261,10 +261,13 @@ export interface UsageLine {
 }
 
 // The accounts and agents that have plan limits, each once: an account used on several machines has its numbers where it's
-// listed first (shareUsage), the newest of them all. Not one that isn't signed in: its machine's section says so
+// listed first (shareUsage), the newest of them all; another agent's login on several, its newest. Not one that isn't
+// signed in: its machine's section says so
 export function usageLines(groups: readonly Group[]): UsageLine[] {
-  const all = groups.filter((g) => !g.limitsHidden && !g.loggedOut && capabilitiesOf(g).planUsage);
-  const mine = all.filter((g, i) => all.findIndex((o) => o.id === g.id && o.agent === g.agent) === i);
+  const all = groups.filter((g) => !g.limitsHidden && !g.loggedOut && (capabilitiesOf(g).planUsage || g.limits?.windows.length));
+  const same = (a: Group, b: Group) => a.agent === b.agent && (a.id === b.id || (!!a.limitsLogin && a.limitsLogin === b.limitsLogin));
+  const mine = all.filter((g, i) => all.findIndex((o) => same(o, g)) === i)
+    .map((g) => (g.limitsLogin ? all.reduce((a, o) => (same(o, a) && o.limits!.updatedAt > a.limits!.updatedAt ? o : a), g) : g));
   const names = mine.map((g) => agentTag(g, groups));
   return mine.map((g, i) => {
     const twice = names.some((n, k) => n === names[i] && k !== i) ? ` · ${g.host ? hostLabel(g.host) : "this computer"}` : "";

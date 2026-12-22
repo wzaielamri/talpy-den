@@ -11,9 +11,10 @@
 // the agents is drawn as text, a command with its hidden characters as escapes; every agent has the same icon.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { agentUsageTitle } from "../../../core/src/shared/model";
 import type { AgentRow, WebviewMessage } from "../../../core/src/shared/types";
 import {
-  ADD_AGENT, AGENTS_SECTION, agentButtons, type AgentButtonId, type AgentsAsk, agentState, type AgentsTold, buttonAsk, CHECKING, COMMAND_NOTE, commandWords, defaultAsk, machines, ON_LABEL,
+  ADD_AGENT, AGENTS_SECTION, agentButtons, type AgentButtonId, type AgentsAsk, agentState, type AgentsTold, usageLine, buttonAsk, CHECKING, COMMAND_NOTE, commandWords, defaultAsk, machines, ON_LABEL,
   startChoices, STARTS_LABEL, toldShown, WORKING,
 } from "../util/agentsPage";
 import { AGENT_ICON, Icon } from "../util/icons";
@@ -225,6 +226,7 @@ function AgentCard(p: { agent: AgentRow; host: string | null; checking: boolean;
         <span class="agent-card-about">{r.version}</span>
       </div>
       <div class="agent-card-line" title={state.tip} aria-live="polite">{state.text}</div>
+      {r.usage ? <div class="agent-card-line" title={agentUsageTitle(r.usage, Date.now())}>{usageLine(r.usage)}</div> : null}
       {r.options && r.starts && !state.problem && state.text !== CHECKING
         ? <OptionChips id={id} name={r.name} entry={{ options: r.options, starts: r.starts, starred: r.starred ?? [] }} onPick={p.onPick} onStar={p.onStar} /> : null}
       <div class="setting-item-actions">

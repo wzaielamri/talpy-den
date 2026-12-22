@@ -37,7 +37,7 @@ import { problemWith, specOf } from "../app/schema";
 import type { HostServices } from "../host";
 import { AGENT_KEY, settingsOf } from "../settings";
 import { type AgentOptions, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type OptionKind } from "../shared/agentOptions";
-import { containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
+import { agentUsageOf, containerOf, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
 import { askFirst, askWhy, COPY_ID, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
@@ -81,7 +81,7 @@ const REFUSED = "That request isn't valid.";
 // OpenCode is installed on one (install: install.ts's, unless a test's own), and the log (an install's line)
 export interface AgentsPagePorts {
   host: HostServices;
-  state(): Pick<ViewState, "hosts">;
+  state(): Pick<ViewState, "hosts" | "status">;
   backendJson(argv: string[], timeoutMs: number): Promise<unknown>;
   env(): Readonly<NodeJS.ProcessEnv>;
   stateDir(): string;
@@ -315,6 +315,8 @@ export class AgentsPage {
     const runners = (this.p.runners ?? runnersKept)(m);
     const acp = this.p.agentsIfMade();
     const kept = this.options().all();
+    const state = this.p.state();
+    const groups = (machine ? state.hosts.find((h) => h.name === machine)?.result : state.status)?.groups ?? [];
     return all.map((a) => {
       const f = found.find((x) => x.agentId === a.id);
       const own = Object.hasOwn(custom, a.id) ? launchOf(a, undefined, custom[a.id]) : null;
@@ -322,6 +324,7 @@ export class AgentsPage {
       const allowed = !!pkg && consent.allowed(a.id, a.version, pkg.kind, Object.keys(pkg.env));
       const runnerFound = !!pkg && !!runners?.has(pkg.kind);
       const added = choices[a.id] === true;
+      const usage = added ? agentUsageOf(groups.find((g) => g.agent === acpId(a.id))) : undefined;
       const ready = !failed && (!!own || !!f || (allowed && runnerFound));
       return {
         id: a.id, name: shortLine(a.name, 80) || a.id, version: shortLine(a.version, 40), license: shortLine(a.license, 60),
@@ -338,6 +341,7 @@ export class AgentsPage {
         ...(acp?.canSignOut?.(m, acpId(a.id)) ? { signOut: true as const } : {}),
         ready,
         ...(added ? { options: this.options().of(machine, acpId(a.id), kept), starts: settings.startsWith(a.id), starred: settings.starredModels(a.id) } : {}),
+        ...(usage ? { usage } : {}),
       };
     });
   }

@@ -2004,10 +2004,14 @@ test("an agent's chat reads from the agents' host, its review too; a Claude chat
     assert.deepEqual(shows, [key]);
     const [claudePage, agentPage] = surfaces.opened;
     claudePage.say({ type: "ready" });
+    const window = { key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 35, used: 1, total: 2, resetsAt: null, reset: false };
+    demo.status!.groups.push({ ...demo.status!.groups[0], id: "acp:gemini@", agent: "acp:gemini", sessions: [], recent: [], limits: { updatedAt: NOW, windows: [window] }, limitsLogin: "octocat" });
     agentPage.say({ type: "ready" });
     await tick();
     assert.deepEqual(agentPage.of("conversation").map((m) => m.answer.items), [toPaneItems(state, "Gemini CLI")]);
     assert.equal(agentPage.of("conversation")[0].answer.agentName, "Gemini CLI");
+    assert.deepEqual([agentPage.of("chat").at(-1)!.chat.usage, claudePage.of("chat").at(-1)!.chat.usage], [{ window, login: "octocat", updatedAt: NOW }, undefined],
+      "how much of its plan is used, as its machine's group says it: on its own chats alone");
     assert.deepEqual(claudePage.of("conversation")[0].answer.items, [{ kind: "claude", key: "c1", text: "Claude's", at: NOW }]);
     assert.ok(asked.length > 0 && asked.every((a) => !a.includes("g1")), "pane.py: the Claude chat's alone");
     // its Review tab: its changes, not pane.py's comparison

@@ -53,7 +53,7 @@ function AccountUsage({ line, now }: { line: UsageLine; now: number }) {
   const windows = g.limits?.windows ?? [];
   return (
     <>
-      <span class="usage-name" title={[line.name + (g.plan ? ` · ${g.plan}` : ""), ageText(g, now)].filter(Boolean).join("\n")}>{line.name}</span>
+      <span class="usage-name" title={[line.name + (g.plan ? ` · ${g.plan}` : ""), g.limitsLogin ? `GitHub account ${g.limitsLogin}` : "", ageText(g, now)].filter(Boolean).join("\n")}>{line.name}</span>
       {windows.length ? (
         <span class="usage-limits">
           {windows.map((w) => <UsageBar key={w.key} window={w} now={now} />)}

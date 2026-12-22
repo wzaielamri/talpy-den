@@ -259,6 +259,9 @@ if (agentId) {
       { subject: "Add a test for 2026-12-31", status: "pending" }] },
     menu: { ...chat.menu, ref: { ...chat.menu.ref, profileDir: agentId, pid: null, kind: "chat", tmux: false }, keep: "none", goOnAt: null, place: "", rename: false,
             share: false, moveAccount: false, moveToClaudeCode: false, remote: null, remoteCan: false, stop: permission ? null : "Interrupt this chat", go: [] },
+    // (&usage=1: how much of its plan is used, as GitHub Copilot's says)
+    ...(params.get("usage") === "1" ? { usage: { login: "octocat", updatedAt: Date.now() - 240_000, window: { key: "premium_interactions", label: "AI credits", unit: "AI credits",
+      pct: 72, used: 1080, total: 1500, resetsAt: Date.now() + 9.3 * 86400_000, reset: false } } } : {}),
   });
   items.splice(0, items.length,
     { kind: "you", key: "u1", text: "Week 53 dates come out as week 1. Find out why and fix it, with a test.", at: now - 400_000 },

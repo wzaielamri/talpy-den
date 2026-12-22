@@ -15,6 +15,7 @@ import type { FoundChat, Group, HostState, Overlap, RecentChat, Session, Status 
 import { Consent, CONSENT_FILE } from "./consent";
 import type { AcpChatView, AcpHost, HostEvent } from "./host";
 import { chatIdOf } from "./ids";
+import { COPILOT, CopilotLimits } from "./copilotLimits";
 import { changedFiles } from "./items";
 import { machineKey, machineOf } from "./machine";
 import { ChatRecords, type ChatRecord } from "./records";
@@ -28,14 +29,15 @@ const OVERLAP_FILES = 8; // the files a row names per other chat (talpy_den.py's
 export const ACP_LIST_MS = 60000; // an agent's own list of its chats, kept this long before it's asked again
 
 // What the rows ask of the dashboard: its settings, backend and status; the agents' host as the session has it (none
-// made here); how an agent starts on a machine (the dashboard's agentLaunch: a test's own); whether it's gone; its
-// agents' rows made again (acpUpdate)
+// made here); how an agent starts on a machine (the dashboard's agentLaunch: a test's own); whether a host answers now;
+// whether it's gone; its agents' rows made again (acpUpdate)
 export interface AgentRowsPorts {
   settings: Settings;
   backend: Backend;
   status(): Status | null;
   peek(): AcpHost | undefined;
   launch(machine: string, agent: AcpAgentId, sessionId?: string): Promise<Launch | null>;
+  answers(host: string): boolean;
   disposed(): boolean;
   update(): void;
 }
@@ -51,7 +53,19 @@ export class AgentRows {
   // "machine|agent" -> what the agent listed of its chats there (its newest, newestListed), as its recent chats
   private listed = new Map<string, { machine: string; agent: AcpAgentId; at: number; listed: ListedChat[]; chats: RecentChat[] }>();
 
-  constructor(private readonly p: AgentRowsPorts) {}
+  private readonly copilot: CopilotLimits; // (GitHub Copilot's plan usage on each machine)
+
+  constructor(private readonly p: AgentRowsPorts) {
+    this.copilot = new CopilotLimits({
+      ask: (m) => p.backend.agentLimits(registryIdOf(COPILOT), m || undefined), minutes: () => p.settings.usageRefreshMinutes(),
+      reaches: (m) => !m || (p.settings.sshUsage() !== "none" && p.answers(m)), disposed: () => p.disposed(), update: () => p.update(),
+    });
+  }
+
+  // Refresh: the plan usage the rows show is asked for again
+  refreshLimits(): void {
+    this.copilot.refresh();
+  }
 
   // Whether a chat's change makes its row again at once: its state or asks changed (one that changes as it works, its
   // reply as it comes, is made again after a pause)
@@ -62,6 +76,7 @@ export class AgentRows {
   // A host taken off the list: its agents' own lists of their chats go too
   forgetHosts(shown: readonly string[]): void {
     for (const [key, l] of [...this.listed]) if (l.machine && !shown.includes(l.machine)) this.listed.delete(key);
+    this.copilot.forgetHosts(shown);
   }
 
   // Each machine's agents' groups (one with none left out): an agent's while it has a chat or a record there, and on
@@ -94,6 +109,7 @@ export class AgentRows {
       // (your Hide, by each chat's profile and id: this computer's status lists them, a host's chats' too)
       const gone = agentMarksOn(groups, m, status);
       if (gone) hidden.set(m, gone);
+      for (const g of groups) if (g.agent === COPILOT) this.copilot.put(g, m, now);
       if (groups.length) out.set(m, groups);
     }
     this.hidden = hidden;

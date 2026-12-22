@@ -1383,7 +1383,7 @@
               "default": 5,
               "minimum": 0,
               "maximum": 60,
-              "markdownDescription": "Chats in Claude Code's own editor panel run no status line, so they don't bring an account's plan usage up to date. While one of an account's chats works and its numbers are this many minutes old, Claude Code fetches them, as its `/usage` does (no tokens, no chat saved), at most this often; also on SSH hosts. 0: never.",
+              "markdownDescription": "Chats in Claude Code's own editor panel run no status line, so they don't bring an account's plan usage up to date. While one of an account's chats works and its numbers are this many minutes old, Claude Code fetches them, as its `/usage` does (no tokens, no chat saved), at most this often; also on SSH hosts. GitHub Copilot's is asked for as often, through `gh`. 0: never.",
               "order": 2
             }
         }

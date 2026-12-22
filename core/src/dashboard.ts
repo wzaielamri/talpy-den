@@ -797,6 +797,7 @@ export class Dashboard implements Disposable {
     if (this.demo || this.disposed) return;
     const askedAt = Date.now();
     this.usageAskedAt = askedAt;
+    this.agentRows?.refreshLimits();
     const started = await this.backend.fetchUsage(this.settings.configDirArgs());
     if (this.disposed) return;
     if (!started.length && this.usageAskedAt === askedAt) this.usageAskedAt = 0; // (every account's numbers were new enough)
@@ -1947,7 +1948,8 @@ export class Dashboard implements Disposable {
     const { AgentRows: Rows } = code ?? (this.rowsCode ?? agentsRows)();
     return (this.agentRows = new Rows({
       settings: this.settings, backend: this.backend, status: () => this.status, peek: () => this.acpPeek?.(),
-      launch: (machine, agent) => this.agentLaunch(machine, agent), disposed: () => this.disposed, update: () => this.acpUpdate(),
+      launch: (machine, agent) => this.agentLaunch(machine, agent), answers: (host) => !!this.hosts.get(host)?.ok,
+      disposed: () => this.disposed, update: () => this.acpUpdate(),
     }));
   }
 

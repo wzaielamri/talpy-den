@@ -15,6 +15,10 @@ import { askMove } from "../webview/components/MoveAsk";
 import { CHOSEN_FOLDER, newChatForm } from "./newChatForm";
 import { runNote } from "../../core/src/shared/newChat";
 
+// (GitHub Copilot's plan usage, as agentlimits.py reads it)
+const copilotLimits = (at: number) => ({ updatedAt: at - 240_000, windows: [
+  { key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 35, used: 524.4, total: 1500, resetsAt: at + 9.3 * 86400_000, reset: false }] });
+
 const params = new URLSearchParams(location.search);
 let phase = Number(params.get("phase")) || 0;
 
@@ -111,7 +115,7 @@ function sendState(): void {
     const chat = { ...one.sessions[0], key: "gc/1", profileDir: agent, agent, sessionId: "gc-1", chatId: "gc-1", name: "Fix the login page", cwd: "/home/alice/projects/webapp", cwdShort: "~/projects/webapp",
       profile: "", kind: "chat", entrypoint: "acp", state: "waiting" as const, reason: "permission", waitingFor: "", detail: "", since: at - 90_000, startedAt: at - 600_000, model: "gpt-5", effort: null, context: 32, contextLeft: null,
       agents: null, workflows: null, tasks: null, changes: null, plan: null, shared: null, overlaps: [], stopped: null, permission: null, starred: false, peek: null, pid: 1 };
-    state.status.groups = [...state.status.groups, { ...one, id: agent, agent, agentName: "GitHub Copilot", name: "GitHub Copilot", title: "GitHub Copilot", plan: null, limits: null, profiles: [], profileKeys: [], sessions: [chat as typeof one.sessions[0]],
+    state.status.groups = [...state.status.groups, { ...one, id: agent, agent, agentName: "GitHub Copilot", name: "GitHub Copilot", title: "GitHub Copilot", plan: null, limits: copilotLimits(at), limitsLogin: "octocat", profiles: [], profileKeys: [], sessions: [chat as typeof one.sessions[0]],
       recent: [{ ...one.recent[0], key: "gc/2", profileDir: agent, sessionId: "gc-2", name: "Tidy the README", lastActive: at - 7_200_000, recap: null, stopped: null, starred: false }], recentCount: 1, starred: [], plans: [], starredPlans: [], memories: [],
       instructions: [{ ...one.instructions![0], key: "gc/instructions", name: "copilot-instructions.md", path: "/home/alice/.copilot/copilot-instructions.md", profileDir: agent, profile: "GitHub Copilot", updatedAt: 0, missing: true }] }];
   }

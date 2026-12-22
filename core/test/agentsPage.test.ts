@@ -73,7 +73,7 @@ function pageOf(o: { found?: Found[]; labFound?: Found[]; keyring?: Keyring; mod
   };
   const ports: AgentsPagePorts = {
     host: fake,
-    state: () => ({ hosts: [{ name: "lab", ok: true, result: { groups: [] } } as unknown as HostState] }),
+    state: () => ({ status: null, hosts: [{ name: "lab", ok: true, result: { groups: [] } } as unknown as HostState] }),
     backendJson: async () => null,
     env: () => ({ PATH: "", HOME: root, XDG_CONFIG_HOME: config }),
     stateDir: () => stateDir,

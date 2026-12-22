@@ -7,7 +7,7 @@ import { test } from "node:test";
 import type { AccountInfo, AgentRow, ServerRow } from "../../core/src/shared/types";
 import {
   ADD_ACCOUNT, ADD_SERVER, addOther, addRows, agentButtons, agentsMatch, agentState, buttonAsk, canInstallOpenCode, commandWords, defaultAsk, keptNote, localEdited, localNote,
-  machines, openCodeLine, OPENCODE_NOTE, orphanNote, serverLines, startChoices, stepAt, stepButtons, stepOf, stepWords, toldShown, type AgentsTold,
+  machines, openCodeLine, OPENCODE_NOTE, orphanNote, serverLines, startChoices, stepAt, stepButtons, stepOf, stepWords, toldShown, type AgentsTold, usageLine,
 } from "../webview/util/agentsPage";
 
 const agent = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({
@@ -187,4 +187,10 @@ test("the local servers' line names those that answered and those that didn't", 
   assert.equal(localNote([at("llamacpp"), at("ollama")], true), "Ollama and llama.cpp answered. LM Studio didn't.");
   assert.equal(localNote([at("ollama"), at("lmstudio"), at("llamacpp")], false), "Ollama, LM Studio and llama.cpp answered.");
   assert.deepEqual([localNote([], true), localNote([], false)], ["Checking…", "None answered at these addresses on this computer."]);
+});
+
+test("a card says how much of its agent's plan is used and when that resets", () => {
+  const window = { key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 35, used: 524.4, total: 1500, resetsAt: new Date(2027, 0, 1, 12).getTime(), reset: false };
+  assert.equal(usageLine({ window, login: "octocat", updatedAt: 0 }), "524 of 1,500 AI credits used · resets Fri 1 Jan");
+  assert.equal(usageLine({ window: { ...window, used: 0, reset: true }, login: "", updatedAt: 0 }), "0 of 1,500 AI credits used");
 });

@@ -4,9 +4,9 @@
 // only the words and which buttons show. VS Code's page never shows it (its Agents… is a pick list), so its words are
 // the app's.
 
-import { hostLabel, hostWhere } from "../../../core/src/shared/model";
+import { dayText, hostLabel, hostWhere, limitUsed } from "../../../core/src/shared/model";
 import { commandQuestion, runNote } from "../../../core/src/shared/newChat";
-import { type AccountInfo, type AccountsOn, type AgentRow, type HostMessage, type LocalAddresses, OPENCODE_BEFORE, OPENCODE_FLOOR, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
+import { type AccountInfo, type AccountsOn, type AgentRow, type AgentUsage, type HostMessage, type LocalAddresses, OPENCODE_BEFORE, OPENCODE_FLOOR, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
 export type ServersTold = Extract<HostMessage, { type: "agentServers" }>;
@@ -77,6 +77,12 @@ export function agentState(r: AgentRow, host: string | null, checking: boolean, 
   if (checking) return { text: CHECKING, tip, problem: false };
   if (r.runner?.allowed) return { text: `Runs with ${r.runner.kind}, which isn't found ${there}`, tip, problem: true };
   return { text: `Not installed ${there}`, tip, problem: true };
+}
+
+// How much of its plan is used, on its card: "524 of 1,500 AI credits used · resets Thu 1 Jan"
+export function usageLine(u: AgentUsage): string {
+  const w = u.window;
+  return limitUsed(w) + (!w.reset && w.resetsAt ? ` · resets ${dayText(new Date(w.resetsAt))}` : "");
 }
 
 export type AgentButtonId = "setUp" | "signIn" | "signOut" | "noRunner" | "command" | "remove";

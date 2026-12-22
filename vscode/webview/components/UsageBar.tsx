@@ -1,5 +1,5 @@
 import { resetShort } from "../../../core/src/shared/machine";
-import { forecastTitle, resetAtText, resetText, usageLevel } from "../../../core/src/shared/model";
+import { forecastTitle, limitUsed, resetAtText, resetText, usageLevel } from "../../../core/src/shared/model";
 import type { LimitWindow } from "../../../core/src/shared/types";
 import { useGlide } from "../util/motion";
 
@@ -13,7 +13,7 @@ export function UsageBar({ window: w, now }: { window: LimitWindow; now: number 
   const f = w.reset ? null : (w.forecast ?? null);
   const ahead = f ? Math.min(100, Math.max(pct, f.atReset)) : pct;
   const shownPct = useGlide(w.pct); // (the bar glides with it: a CSS transition)
-  const title = [`${w.label}: ${Math.round(w.pct)}% used` + (reset ? ` · ${reset}` : ""), resetAt ? resetAt + "." : "", forecastTitle(w, now)]
+  const title = [`${w.total ? limitUsed(w) : `${w.label}: ${Math.round(w.pct)}% used`}` + (reset ? ` · ${reset}` : ""), resetAt ? resetAt + "." : "", forecastTitle(w, now)]
     .filter(Boolean)
     .join("\n");
   return (

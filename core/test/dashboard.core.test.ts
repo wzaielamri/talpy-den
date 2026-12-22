@@ -1334,6 +1334,37 @@ test("no agent used, none added, no record of a chat: no group of theirs, a feat
   }
 });
 
+test("GitHub Copilot's plan usage on this computer and on a host that answers, each asked there once; Refresh asks again", async () => {
+  const { fake, editor, notifier } = setup();
+  fake.values.set("sshHosts", ["lab", "box"]);
+  const asked: [string, string | undefined][] = [];
+  const backend = {
+    status: async () => ({ status: statusOf(NOW, []) }), fetchUsage: async () => [],
+    agentLimits: async (agent: string, host?: string) => (asked.push([agent, host]), {
+      ok: true, login: host ? "hubot" : "octocat", limits: { updatedAt: Date.now(), windows: [
+        { key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: host ? 60 : 35, used: 1, total: 2, resetsAt: Date.now() + HOUR, reset: false }] } }),
+  } as unknown as Backend;
+  const dash = new Dashboard(fake, editor, backend, notifier);
+  const priv = dash as unknown as { status: Status; hosts: Map<string, HostState> };
+  priv.status = statusOf(NOW, []);
+  priv.hosts.set("lab", lab(statusOf(NOW, [])));
+  priv.hosts.set("box", { ...lab(null as never), name: "box", ok: false });
+  const agents = new StubAgents();
+  const copilot = (id: string, m?: string) => ({ ...agentChat(id, "idle", m ? machineOf(m) : undefined), agent: "acp:github-copilot-cli" as const });
+  agents.list = [copilot("c1"), copilot("c2", "lab"), copilot("c3", "box")];
+  try {
+    dash.useAgents(() => agents as unknown as AcpHost);
+    await new Promise((r) => setImmediate(r));
+    const of = (gs: Group[]) => gs.filter((g) => g.agent === "acp:github-copilot-cli").map((g) => [g.limitsLogin, g.limits?.windows[0].pct]);
+    assert.deepEqual(asked, [["github-copilot-cli", undefined], ["github-copilot-cli", "lab"]], "not the one that doesn't answer");
+    assert.deepEqual([of(dash.state().status!.groups), of(dash.state().hosts[0].result!.groups)], [[["octocat", 35]], [["hubot", 60]]]);
+    await dash.refresh();
+    assert.equal(asked.length, 2, "a check asks no more");
+  } finally {
+    dash.dispose();
+  }
+});
+
 // The agents' code refused as the dashboard first loads it (its file of another build: Talpy Den updated as this core
 // ran): a window's session and its refresh go on with Claude Code's groups alone, said once in the log
 test("the agents' code refused as the dashboard first loads it: the window's session and refresh go on, with no agent rows", async () => {

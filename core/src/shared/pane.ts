@@ -4,7 +4,7 @@
 // Mark reviewed). Shared by the extension and the tab's page.
 
 import { afterTurnWaits, agentNameOf, clockText, dateText, duration, formatTokens, hostLabel, shortLine, showControls } from "./model";
-import { answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
+import { type AgentUsage, answersFrom, ownAnswer, type Agent, type Answers, type AskShown, type Decision, type PermissionAsk, type Question, type QueuedTask, type RecentChat,
          type Review, type Session, type SessionState, type Status } from "./types";
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, type AgentId, type Capabilities } from "../agents";
 import type { Bookmark } from "../../../package/contents/ui/bookmarks.mjs";
@@ -378,6 +378,7 @@ export interface PaneChat {
   agent?: AgentId;
   agentName?: string;
   agentIcon?: string | null;
+  usage?: AgentUsage; // (how much of its plan is used, where its machine says it)
 }
 
 export interface NewChat {

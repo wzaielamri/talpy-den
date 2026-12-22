@@ -102,7 +102,9 @@ const agentsOn = (host: string | null): AgentRow[] => [
   agentRow("goose", "goose", { version: "1.63.0", description: "A local, extensible, open source AI agent that automates engineering tasks.", install: "command", found: host ? "/opt/tools/bin/goose" : "/usr/bin/goose", ask: true,
                                askWhy: "Other programs are also called goose.", ready: true }),
   agentRow("github-copilot-cli", "GitHub Copilot", { version: "1.0.4", license: "proprietary", description: "GitHub's AI pair programmer.", runner: npx("@github/copilot@1.0.4"), install: "command",
-    installShown: "curl -fsSL https://gh.io/copilot-install | bash" }),
+    installShown: "curl -fsSL https://gh.io/copilot-install | bash",
+    ...(params.get("copilot") === "1" && !host ? { found: "/home/alice/.local/bin/copilot", ready: true, signedIn: true, usage: { login: "octocat", updatedAt: Date.now() - 240_000, window: {
+      key: "premium_interactions", label: "AI credits", unit: "AI credits", pct: 35, used: 524.4, total: 1500, resetsAt: Date.UTC(2027, 0, 1), reset: false } } } : {}) }),
   agentRow("cline", "Cline", { featured: false, description: "Autonomous coding agent CLI.", runner: npx("cline@2.1.0") }),
   agentRow("fast-agent", "fast-agent", { featured: false, description: "Code and build agents with comprehensive multi-provider support.", runner: { kind: "uvx", shown: "uvx fast-agent-acp==0.10.66 -x", allowed: false, found: false } }),
 ];

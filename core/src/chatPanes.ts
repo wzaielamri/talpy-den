@@ -41,7 +41,7 @@ import { cacheDir, CHAT_FONT_KEYS, chatOptionArgsOf, type ChatStartOptions, down
 import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
-import { chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
+import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
 import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
@@ -1470,7 +1470,7 @@ class Pane implements Disposable, ReadPlace {
       starting,
       menu: this.menuOf(state, session, recent),
       // (another agent's: which, its name and icon, for the page to say and draw)
-      ...(this.agentChat ? this.agentOf(session) : {}),
+      ...(this.agentChat ? this.agentOf(session, state) : {}),
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
@@ -1551,9 +1551,10 @@ class Pane implements Disposable, ReadPlace {
   }
 
   // Another agent's chat: its agent, name and icon, as its row says them (else the registry's)
-  private agentOf(session: Session | undefined): Pick<PaneChat, "agent" | "agentName" | "agentIcon"> {
+  private agentOf(session: Session | undefined, state: ViewState): Pick<PaneChat, "agent" | "agentName" | "agentIcon" | "usage"> {
     const info = agentInfo((session?.agent ?? this.chat.profileDir) as AgentId);
-    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon };
+    const usage = agentUsageOf(((this.host ? state.hosts.find((h) => h.name === this.host)?.result : state.status)?.groups ?? []).find((g) => g.agent === info.id));
+    return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon, ...(usage ? { usage } : {}) };
   }
 
   // Its chat's row now: of its own agent (a claude-acp chat has the id of the Claude chat it is: findPaneRow)

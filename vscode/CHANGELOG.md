@@ -75,6 +75,8 @@
   Out… as it fits.
 - Plan usage stands once at the top, a line for each account, and folds to one line. An account on several machines
   shows once: `talpyDen.sshUsage` no longer has `all`.
+- GitHub Copilot's plan usage (its AI credits, or premium requests) shows with your accounts' limits and in its chats'
+  headers, where GitHub's `gh` command is signed in.
 - **Keep only on …** is in a shared chat's ⋯ menu, also while the chat runs.
 - **Talpy Den: Show SSH Hosts and Containers…** is the new name of Show Claude on SSH Hosts and Containers….
 - Talpy Chat's Show more and Show less point where they go: ⌄ to show more of a long text, a question's options or a

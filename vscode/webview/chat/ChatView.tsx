@@ -42,8 +42,8 @@ import type { ChatAct } from "../../../core/src/shared/chatMenu";
 import { useActionBar } from "../util/actionBar";
 import { BAR_KEYS, BAR_TOOLS, barColor, barSlot, BarTitle, hiddenTools, READABLE_COLUMN, READABLE_COLUMN_TIP } from "./ChatBar";
 import { Diff, Listing } from "../components/CodeView";
-import type { Answers, Decision, Session } from "../../../core/src/shared/types";
-import { agentsNow, agentStatusText, clockText, formatTokens, modeTagTitle, setClock, modeText, ranFor, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
+import type { AgentUsage, Answers, Decision, Session } from "../../../core/src/shared/types";
+import { agentsNow, agentStatusText, agentUsageTitle, clockText, formatTokens, modeTagTitle, modeText, ranFor, setClock, usageLevel, workflowLineKey, workflowsShown } from "../../../core/src/shared/model";
 import { alsoOnTag, alsoOnTitle, APART_TAG, apartTitle, sharedTagTitle } from "../util/chat";
 import { IconButton } from "../components/IconButton";
 import { madeTold, openMade, SAVE_PICTURE_TIP, saveMade } from "../components/MadeLine";
@@ -493,6 +493,17 @@ function ContextPill({ ctx, open, onOpen, plain = false }: { ctx: ContextLeft; o
       <span class="meter" aria-hidden="true"><span style={{ width: `${used}%` }} /></span>
       {contextText(ctx)}
     </button>
+  );
+}
+
+// How much of an agent's plan is used, beside its chat's context: its numbers alone, nothing to click
+function UsagePill({ usage }: { usage: AgentUsage }) {
+  const pct = Math.round(usage.window.pct);
+  return (
+    <span class={`pane-ctx pane-ctx-plain lvl-${usageLevel(pct)}`} title={agentUsageTitle(usage, Date.now())}>
+      <span class="meter" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
+      {`${usage.window.label} ${pct}% used`}
+    </span>
   );
 }
 
@@ -3798,6 +3809,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             const at = menuPoint(r.left, r.bottom + 4);
             setCtxMenu(ctxMenu ? null : { x: Math.max(4, Math.min(at.x, menuRoom().width - 330)), y: at.y });
           }} /> : null}
+        {chat?.usage && !chat.fresh ? <UsagePill usage={chat.usage} /> : null}
         <span class="pane-path">{(chat?.host ? chat.host + ":" : "") + (chat?.fresh ? chat.fresh.folder : chat?.cwd ?? "")}</span>
       </div>
       {chat?.tasks ? (

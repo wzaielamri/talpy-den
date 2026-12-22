@@ -522,12 +522,19 @@ export interface LimitWindow {
   resetsAt: number | null;
   reset: boolean;
   forecast?: Forecast | null;
+  // Of an agent whose plan counts in something: how much of it is used, of how much ("AI credits")
+  used?: number;
+  total?: number;
+  unit?: string;
 }
 
 export interface Limits {
   updatedAt: number;
   windows: LimitWindow[];
 }
+
+// How much of another agent's plan is used, for its card and its chats' headers: its fullest limit, the login it's of
+export interface AgentUsage { window: LimitWindow; login: string; updatedAt: number }
 
 export interface Project {
   path: string;
@@ -667,6 +674,7 @@ export interface Group {
   // the account (or no host's shows), or comes from that host
   limitsHidden?: boolean;
   limitsFrom?: string;
+  limitsLogin?: string; // another agent's: the login its limits are of (GitHub's, for Copilot: gh's there)
   usageFetchAt?: number | null; // when a fetch of its plan usage started (talpy_den.py usage_fetches)
   // With limitsHidden: the account's numbers all the same (the newest of its
   // machines'), for what weighs them (moveTargets, limitReset)
@@ -1600,6 +1608,7 @@ export interface AgentRow {
   runner: { kind: "npx" | "uvx"; shown: string; allowed: boolean; found: boolean } | null;
   install: "command" | "page" | null; installShown?: string; signedIn: boolean | null; signOut?: true; ready: boolean;
   options?: AgentOptions; starts?: StartsWith; starred?: string[];
+  usage?: AgentUsage; // (its plan's, where the machine says it)
 }
 
 // Where the local model servers answer (talpyDen.localModels)

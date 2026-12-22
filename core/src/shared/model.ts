@@ -2,7 +2,7 @@
 // notifications) and the webview. Ported from the widget's main.qml.
 
 import { ACP_CAPABILITIES, CLAUDE_CODE, isAcp, registryIdOf, type AgentId, type Capabilities } from "../agents";
-import type { AccountAct, AccountInfo, Agent, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo,ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PermissionAsk, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
+import type { AccountAct, AccountInfo, Agent, AgentUsage, ChangeSummary, ChatColor, ChatHold, ChatRef, ChatStats, ClaudeCodeInfo, ContainerInfo, ContainerNote, Counts, Group, HostState, KeptChat, Limits, LimitWindow, LiveView, Memory, OpenChat, Overall, Overlap, PermissionAsk, PlanItem, ProjectRow, ProjectsData, QueuedTask, RecentChat, ReopenIn, Session, SharedPointer, SshUsage, Status, Stop, TaskProgress, ViewState, WorkflowRun, Workflows } from "./types";
 import { CHAT_COLORS } from "./types";
 
 // This computer's accounts and the hosts', for the counts, the badge and
@@ -924,7 +924,7 @@ export function panelWindow(groups: Group[], preferId?: string): { window: Limit
   let best: { window: LimitWindow; group: Group } | null = null;
   let bestScore = -1;
   for (const g of groups) {
-    if (!g.limits || !g.limits.windows.length) continue;
+    if (!g.limits || !g.limits.windows.length || isAcp(g.agent)) continue; // (Claude's 5-hour one: another agent has none)
     const active = g.sessions.some((s) => s.state === "working" || s.state === "waiting");
     const score = (active ? 1e15 : 0) + (Number.isFinite(g.limits.updatedAt) ? g.limits.updatedAt : 0);
     if (score > bestScore) {
@@ -1062,6 +1062,24 @@ export function duration(ms: number): string {
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}h ${m % 60}m`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+// "524 of 1,500 AI credits used"; "35% used" of a limit that doesn't say what it counts
+export function limitUsed(w: LimitWindow): string {
+  const n = (v: number) => Math.round(v).toLocaleString("en-US");
+  return w.total ? `${n(w.used ?? 0)} of ${n(w.total)} ${w.unit ?? ""}`.trimEnd() + " used" : `${Math.round(w.pct)}% used`;
+}
+
+// Another agent's group's plan usage (types.ts AgentUsage); none where its machine doesn't say
+export function agentUsageOf(g: Pick<Group, "agent" | "limits" | "limitsLogin"> | undefined): AgentUsage | undefined {
+  if (!g || !isAcp(g.agent) || !g.limits?.windows.length) return undefined;
+  return { window: g.limits.windows.reduce((a, w) => (w.pct > a.pct ? w : a)), login: g.limitsLogin ?? "", updatedAt: g.limits.updatedAt };
+}
+
+// What it says on hover: how much is used and when it resets, then whose it is and how old
+export function agentUsageTitle(u: AgentUsage, now: number): string {
+  const resets = !u.window.reset && u.window.resetsAt ? ` · ${resetText(u.window, now)}` : "";
+  return `${limitUsed(u.window)}${resets}\n${[u.login ? `GitHub account ${u.login}` : "", planUsageText({ updatedAt: u.updatedAt, windows: [] }, "", now)].filter(Boolean).join(" · ")}`;
 }
 
 export function resetText(w: LimitWindow, now: number): string {
@@ -1614,7 +1632,7 @@ export function movedText(s: Pick<Session, "movedFrom">): string {
     : "Moved to the background: Claude goes on with it under a new id.") + "\n\n";
 }
 
-function dayText(d: Date): string {
+export function dayText(d: Date): string {
   return dateText(d.getTime(), true);
 }
 
