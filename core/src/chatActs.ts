@@ -143,6 +143,9 @@ export async function runChatAct(o: ChatActDeps, chat: ChatRef, act: ChatAct): P
     case "moveAccount":
       await o.actions.moveAccount(chat);
       break;
+    case "keepOnly":
+      await o.actions.keepOnly(chat);
+      break;
     case "moveToClaudeCode":
       await o.actions.moveToClaudeCode(chat);
       break;

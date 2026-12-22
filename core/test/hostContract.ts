@@ -357,7 +357,7 @@ export function hostContract(label: string, make: MakeHostWorld): void {
     test("quickPick: items, buttons, the active and selected items, accept and hide, as the caller's own", async () => {
       const { host, fake, settle } = make();
       type Item = PickItem & { id?: number };
-      const options = { title: "Show Claude on SSH hosts", placeHolder: "Key-based login", many: true, matchOnDescription: true, matchOnDetail: true, sortByLabel: false };
+      const options = { title: "Show SSH Hosts", placeHolder: "Key-based login", many: true, matchOnDescription: true, matchOnDetail: true, sortByLabel: false };
       const qp = host.quickPick<Item>(options);
       const heading: Item = { label: "SSH hosts", separator: true };
       const lab: Item = { label: "lab", icon: "server", description: "me@lab", id: 1 };

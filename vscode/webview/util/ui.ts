@@ -5,6 +5,7 @@
 // token lines unfolded: not read, and gone at the next save.)
 
 import { allGroups, type RecentMore } from "../../../core/src/shared/model";
+import { CHAT_STATES, machineKeyOf, NO_FILTER, type ChatFilter, type ChatState } from "../../../core/src/shared/machine";
 import { CHAT_COLORS, type ChatColor, type Group, type RecentChat, type ViewState } from "../../../core/src/shared/types";
 import { post, savedState, saveState } from "../env";
 import { groupKeyOf, rowKeyOf } from "./chat";
@@ -18,13 +19,19 @@ export const TAB_ORDER: readonly Tab[] = ["chats", "projects", "perms", "week"];
 interface UiState {
   tab: Tab; // the view's tab: your chats now, your last 7 days, or the permissions you gave
   focus: boolean; // the Chats tab shows only what needs you and what works (FocusView.tsx)
-  colors: ChatColor[]; // the Chats tab shows only the chats of these colours (Filter by Color; core's colorShown); none: all
+  // the filter (FilterMenu.tsx; core's machine.ts), kept as you change tabs: which agents and accounts, machines (host
+  // names, "" this computer), states and colours show; none of a part: all
+  filterAgents: string[];
+  filterMachines: string[];
+  filterStates: ChatState[];
+  colors: ChatColor[];
+  usageFolded: boolean; // the plan usage on top folded to one row (UsagePart.tsx)
   agents: Record<string, true>;
   agentDetail: Record<string, true>; // by agentDetailKey(): row key + "|" + agent id
   workflows: Record<string, true>; // a row's running workflows shown (its key), and a run of them unfolded (its key + "|wf|" + run id)
   peek: Record<string, true>;
-  recent: Record<string, true>;
-  starred: Record<string, true>; // an account's starred chats or plans unfolded: its key + "|chats" or "|plans"
+  recent: Record<string, true>; // a machine's Recent chats unfolded (core's machineKeyOf)
+  starred: Record<string, true>; // its other lists: its key + "|chats", "|plans" or "|instructions"
   projects: Record<string, true>; // the Projects tab's projects unfolded, by folder
 }
 
@@ -38,7 +45,11 @@ function load(): UiState {
   return {
     tab: saved?.tab === "week" || saved?.tab === "perms" || saved?.tab === "projects" ? saved.tab : "chats",
     focus: saved?.focus === true,
-    colors: Array.isArray(saved?.colors) ? CHAT_COLORS.filter((c) => saved!.colors!.includes(c)) : [],
+    filterAgents: texts(saved?.filterAgents),
+    filterMachines: texts(saved?.filterMachines),
+    filterStates: CHAT_STATES.filter((s) => texts(saved?.filterStates).includes(s)),
+    colors: CHAT_COLORS.filter((c) => texts(saved?.colors).includes(c)),
+    usageFolded: saved?.usageFolded === true,
     agents: { ...(saved?.agents ?? {}) },
     agentDetail: { ...(saved?.agentDetail ?? {}) },
     workflows: { ...(saved?.workflows ?? {}) },
@@ -47,6 +58,10 @@ function load(): UiState {
     starred: { ...(saved?.starred ?? {}) },
     projects: { ...(saved?.projects ?? {}) },
   };
+}
+
+function texts(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
 export const uiState = createStore<UiState>(load());
@@ -75,11 +90,34 @@ export function setFocus(focus: boolean): void {
   if (s.focus !== focus) persist({ ...s, focus });
 }
 
-// The colour filter (Header.tsx's Filter by Color), kept as Focus is: the colours in VS Code's order, none for all
-export function setColorFilter(colors: ChatColor[]): void {
+// The filter as it's kept (what's gone meanwhile still in it: core's filterNow leaves that out)
+export function filterOf(s: UiState): ChatFilter {
+  return { agents: s.filterAgents, machines: s.filterMachines, states: s.filterStates, colors: s.colors };
+}
+
+export function setFilter(f: ChatFilter): void {
+  persist({ ...uiState.get(), filterAgents: [...f.agents], filterMachines: [...f.machines], filterStates: [...f.states], colors: [...f.colors] });
+}
+
+// One of a part's ticked, or no longer
+export function toggleFilter(part: keyof ChatFilter, id: string): void {
+  const f = filterOf(uiState.get());
+  const now: readonly string[] = f[part];
+  setFilter({ ...f, [part]: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] });
+}
+
+export function clearFilter(): void {
+  setFilter(NO_FILTER);
+}
+
+// The chats that need you, whatever the filter was
+export function showNeeding(): void {
+  setFilter({ ...NO_FILTER, states: ["waiting"] });
+}
+
+export function toggleUsage(): void {
   const s = uiState.get();
-  const next = CHAT_COLORS.filter((c) => colors.includes(c));
-  if (next.join() !== s.colors.join()) persist({ ...s, colors: next });
+  persist({ ...s, usageFolded: !s.usageFolded });
 }
 
 export function toggleAgents(rowKey: string): void {
@@ -140,14 +178,15 @@ export function togglePeek(rowKey: string): void {
   persist({ ...s, peek: toggled(s.peek, rowKey) });
 }
 
-// (folded: its first page again, without the chats a bigger check listed)
-export function toggleRecent(groupKey: string): void {
+// A machine's Recent chats (its key; groups: its accounts and agents). Folded: its first page again, without the chats a
+// bigger check listed
+export function toggleRecent(machineKey: string, groups: readonly Group[] = []): void {
   const s = uiState.get();
-  if (s.recent[groupKey]) {
-    firstPage(groupKey + "|recent");
-    dropRecentMore(groupKey);
+  if (s.recent[machineKey]) {
+    firstPage(machineKey + "|recent");
+    for (const g of groups) dropRecentMore(groupKeyOf(g));
   }
-  persist({ ...s, recent: toggled(s.recent, groupKey) });
+  persist({ ...s, recent: toggled(s.recent, machineKey) });
 }
 
 export function toggleStarred(key: string): void {
@@ -178,7 +217,7 @@ export function showProject(path: string): void {
 export const projectToShow = createStore("");
 
 // ---------------------------------------------------------------- lists a page at a time
-// How many pages past its first a list shows (by its key: an account's key
+// How many pages past its first a list shows (by its key: a machine's key
 // + "|recent", "|chats" or "|plans", a project's projectListKey), while the
 // view is open (core/src/shared/model.ts: recentPage, projectLists)
 export const pages = createStore<Record<string, number>>({});
@@ -219,7 +258,7 @@ export function askRecentMore(group: Group, count: number): void {
 }
 
 // Another coding agent's own list of its chats (the extension asks the agent, only one you used on that machine, at
-// most once a minute): as you open its Recent chats, or as they show open (RecentChats.tsx)
+// most once a minute): as you open its machine's Recent chats, or as they show open (MachineLists.tsx)
 export function askAgentChats(group: Group): void {
   post({ type: "agentChats", groupId: group.id, ...(group.host ? { host: group.host } : {}) });
 }
@@ -227,7 +266,7 @@ export function askAgentChats(group: Group): void {
 // Its answer, while the list is still open (folded, its first page shows)
 export function gotRecentMore(m: { groupId: string; host?: string; recent: RecentChat[]; asked: number }): void {
   const key = (m.host ? m.host + "/" : "") + m.groupId;
-  if (!m.asked || !uiState.get().recent[key]) return;
+  if (!m.asked || !uiState.get().recent[machineKeyOf(m.host)]) return;
   recentMore.set({ ...recentMore.get(), [key]: { recent: m.recent, asked: m.asked } });
 }
 

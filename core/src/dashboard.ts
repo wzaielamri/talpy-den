@@ -29,6 +29,7 @@ import { LiveWatch } from "./agents/claudeCode/live";
 import type { Notifier } from "./notify";
 import { Phone, phoneTexts } from "./phone";
 import { containerFromAuthority, hostFromAuthority, portFromAuthority, sshPort } from "./agents/claudeCode/remoteHost";
+import { withInstructions } from "./agents/instructions";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "./shared/demo";
 import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, containerDetail, containerOf, dateText, findProjectChat, hookedAtWork, hostLabel, keptChat, limitReset, liveFromRows, machineStatus, needsYou, queuedWhat, recentRef, setClock, shareUsage, talpyChatHere, talpyPlace, toLocalClock, trackKey, unseenHostItems, unseenQuiet, usageCameIn, withLive, type ChatSpot, type RecentMore } from "./shared/model";
 import { chatRef, noLinks } from "./notify";
@@ -1728,7 +1729,8 @@ export class Dashboard implements Disposable {
     const hosts = this.shownHosts().map((name) => this.hosts.get(name)).filter((h): h is HostState => !!h);
     // (from the hosts it sends, as the pages draw This computer's heading: before the first syncHosts there are none)
     const hidden = this.settings.hideThisComputer() && hosts.length > 0;
-    const shown = this.withAcp(shareUsage(this.status, hosts, this.settings.sshUsage(), hidden));
+    const { status, hosts: shownHosts } = this.withAcp(shareUsage(this.status, hosts, this.settings.sshUsage(), hidden));
+    const shown = { status: withInstructions(status), hosts: shownHosts.map((h) => (h.result ? { ...h, result: withInstructions(h.result) } : h)) };
     return withAgent({
       ...shown,
       ...(hidden ? { thisComputerHidden: true } : {}),

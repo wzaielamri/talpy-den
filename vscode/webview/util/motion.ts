@@ -13,7 +13,7 @@ const APPEAR: KeyframeAnimationOptions = { duration: 380, easing: "cubic-bezier(
 
 // The rows: the container's children with data-flip="their key" (one key a
 // row: two of one key and the first slid from where the second is at every
-// render: GroupSection's listKeys); the container is their offsetParent
+// render: util/chat.ts listKeys); the container is their offsetParent
 // (position: relative), so where a row is doesn't count what it's sliding by
 export function useFlip(ref: RefObject<HTMLElement>): void {
   const spots = useRef<Map<string, number> | null>(null);

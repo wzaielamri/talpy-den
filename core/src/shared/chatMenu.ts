@@ -24,7 +24,7 @@ export type ChatAct =
   | { act: "place" }         // where it runs: openWindow (its terminal, its Claude Code panel); older pages' (Open in ▸ has the two below)
   | { act: "terminal" }      // Open in ▸ Terminal: a running chat's terminal; one that isn't running reopens in one (claude --resume)
   | { act: "claudeCode" }    // Open in ▸ Claude Code Panel: a running chat's panel; one that isn't running reopens in one
-  | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "moveToClaudeCode" }
+  | { act: "goOn" } | { act: "rename" } | { act: "share" } | { act: "moveAccount" } | { act: "keepOnly" } | { act: "moveToClaudeCode" }
   | { act: "remoteControl"; on: boolean } | { act: "stop" } | { act: "hide" }
   | { act: "pickMode" }      // its mode tag's click (a background chat's: modeSwitch): which permission mode, then that
   | { act: "defaultSetting" } // Open in ▸ Change default…: Settings, at Open chats in (the app's) or Chat Place (VS Code's)
@@ -32,7 +32,7 @@ export type ChatAct =
   | { act: "hold"; hold: "done" | SnoozeFor | "none" };
 
 const SWITCHES: readonly string[] = ["star", "keepGoing", "notify", "remoteControl"];
-const PLAIN: readonly string[] = ["window", "tab", "sideBar", "tile", "full", "place", "terminal", "claudeCode", "goOn", "rename", "share", "moveAccount", "moveToClaudeCode", "stop", "hide", "pickMode", "defaultSetting"];
+const PLAIN: readonly string[] = ["window", "tab", "sideBar", "tile", "full", "place", "terminal", "claudeCode", "goOn", "rename", "share", "moveAccount", "keepOnly", "moveToClaudeCode", "stop", "hide", "pickMode", "defaultSetting"];
 const HOLDS: readonly string[] = ["done", ...SNOOZES, "none"];
 
 // One of the menu's acts, with what it needs (a page's message is checked before anything runs)
@@ -71,6 +71,8 @@ export interface ChatMenuFacts {
   // a running chat that could move to another account, but not now (working, waiting, in a Claude Code panel): why, its
   // item shown greyed. Older facts leave it out
   moveWhy?: string | null;
+  // a shared chat, running or not: the account it's on, to keep it on alone (Keep only on …). Older facts leave it out
+  keepOnly?: string | null;
   // the app's: where a chat opens by default, a click on it among them (Open chats in: Open in ▸ marks it Default, and
   // has Change default…); null: a click opens the chat itself (Click opens pane off). Older facts, and VS Code's, leave it out
   opensIn?: ChatsOpenIn | null;
@@ -142,7 +144,7 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group): ChatMenuFacts {
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
-    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false, moveAccount: false, moveWhy: null,
+    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: false, share: false, moveAccount: false, moveWhy: null, keepOnly: null,
     moveToClaudeCode: false, remote: null, remoteCan: false, go: [], remove: false,
     stop: turn ? "Interrupt this chat" : null,
     ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
@@ -176,6 +178,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
       share: canShare(s, status),
       moveAccount: movable(s, accounts),
       moveWhy: !!s.chatId && accounts.length >= 2 && !movable(s, accounts) && !canShare(s, status) && s.pid != null ? cantMoveWhy(s) : null,
+      keepOnly: s.shared && !s.shared.forkOf && accounts.length >= 2 ? group.title : null,
       moveToClaudeCode: canMoveToClaudeCode(s, codeHere),
       remote: s.remoteSwitch && s.pid != null ? (s.remoteControl ? "on" : "off") : null,
       remoteCan: remoteSwitchCan(s),
@@ -209,6 +212,7 @@ function claudeMenuFacts(row: { session: Session } | { recent: RecentChat }, gro
     rename: true,
     share: canShareRecent(status),
     moveAccount: accounts.length >= 2,
+    keepOnly: c.shared && canShareRecent(status) ? group.title : null,
     moveToClaudeCode: false,
     remote: null, remoteCan: false,
     stop: null,
@@ -373,6 +377,8 @@ export function chatMenu(f: ChatMenuFacts, where: ChatMenuWhere, client: "vscode
     ...(f.moveAccount || f.share ? [{ id: "moveAccount" as const, label: moveLabel(f.share), act: { act: "moveAccount" as const },
       title: moveTitle(ref, f.share, f.remote === "on") }]
       : f.moveWhy ? [{ id: "moveAccount" as const, label: moveLabel(false), disabled: true, title: f.moveWhy }] : []),
+    ...(f.keepOnly ? [{ id: "keepOnly" as const, label: `Keep only on ${f.keepOnly}…`, act: { act: "keepOnly" as const },
+      title: `Keep only on ${f.keepOnly}…\nRemoves it from the other accounts it's shared with. Asks first.` }] : []),
     ...(f.moveToClaudeCode ? [{ id: "moveToClaudeCode" as const, label: "Move to a Claude Code panel…", act: { act: "moveToClaudeCode" as const },
       title: "Move to a Claude Code panel…\nQuits Claude in its terminal (the terminal stays open) and reopens the chat in a Claude Code panel. Asks first if the chat is working or waiting for you." }] : []),
     ...(f.remote ? [{ id: "remoteControl" as const, label: f.remote === "on" ? "Turn off Remote Control" : "Turn on Remote Control",

@@ -61,10 +61,10 @@ const setup = (items: PaneItem[] = [], other?: (args: string[]) => Record<string
   return { fake, surfaces, panes, state, backend, editor, dash };
 };
 
-test("the header's account: the one the chat goes on with, running or not, where its machine has more than one", async () => {
+test("the header's account: the one the chat goes on with, running or not, as its row's tag; none with only one agent or account in all", async () => {
   const { surfaces, panes, state } = setup();
   const group: Group = { ...state.status!.groups[0], shareProfile: ".claude-work", profileKeys: [".claude-work"], sessions: [] };
-  const other: Group = { ...group, id: "other", title: "other · Pro", shareProfile: ".claude-other", profileKeys: [".claude-other"], chatProfile: ".claude-other" };
+  const other: Group = { ...group, id: "other", name: "other", title: "other · Pro", shareProfile: ".claude-other", profileKeys: [".claude-other"], chatProfile: ".claude-other" };
   Object.assign(state.status!, { groups: [other, group], canShare: true });
   const recent: RecentChat = { key: "r/1", sessionId: "rest-1", name: "At rest", cwd: "/w", cwdShort: "/w", lastActive: NOW - 60_000,
                                profile: "work", profileDir: group.profileKeys![0], shared: true, sharedOn: ["work", "personal"], apart: ["lab"] };
@@ -78,9 +78,10 @@ test("the header's account: the one the chat goes on with, running or not, where
     surfaces.opened[0].say({ type: "ready" });
     await tick();
     assert.deepEqual([said(0)?.account, said(0)?.profile, said(0)?.shared, said(0)?.apart],
-      [group.title, "work", { profiles: ["work", "personal"], openIn: null }, ["lab"]]);
+      [`Claude (${group.name})`, "work", { profiles: ["work", "personal"], openIn: null }, ["lab"]]);
     // one account: nothing to tell apart
-    state.status!.canShare = false;
+    Object.assign(state.status!, { canShare: false, groups: [group] });
+    state.hosts = [];
     panes.open({ ...recentRef(recent), sessionId: "rest-2", chatId: "rest-2" });
     surfaces.opened[1].say({ type: "ready" });
     await tick();
@@ -2576,8 +2577,8 @@ test("a chat open on two accounts: a row's answer is its own, and its tab shows 
   const idle = { ...first.sessions[0], key: "main/c1", sessionId: "c1", chatId: "c1", profileDir: ".claude", profile: "main", pid: 11, state: "idle" as const, permission: null };
   const ask = { id: "r1", tool: "Bash", request: "r1", answer: "hook" as const, toolUse: "t1", text: "npm run deploy" } as unknown as NonNullable<Session["permission"]>;
   const asks = { ...idle, key: "work/c1", profileDir: ".claude-work", profile: "work", pid: 12, state: "waiting" as const, permission: ask };
-  const groups = [{ ...first, id: "a", title: "main · Max", chatProfile: ".claude", shareProfile: ".claude", sessions: [idle] },
-                  { ...first, id: "b", title: "work · Team", chatProfile: ".claude-work", shareProfile: ".claude-work", sessions: [asks] }];
+  const groups = [{ ...first, id: "a", name: "main", title: "main · Max", chatProfile: ".claude", shareProfile: ".claude", sessions: [idle] },
+                  { ...first, id: "b", name: "work", title: "work · Team", chatProfile: ".claude-work", shareProfile: ".claude-work", sessions: [asks] }];
   const state = { ...demo, status: { ...demo.status!, canShare: true, groups } };
   const rows = (dir?: string) => findPaneRow(state, "", "c1", true, dir).session;
   assert.deepEqual([rows(".claude"), rows(".claude-work"), rows(), rows(".claude-lab")], [idle, asks, idle, idle]);
@@ -2597,7 +2598,7 @@ test("a chat open on two accounts: a row's answer is its own, and its tab shows 
     await tick();
     assert.equal(surfaces.opened.length, 1);
     const shown = page.posts.flatMap((m) => (m.type === "chat" ? [[m.chat.profileDir, m.chat.account]] : []));
-    assert.deepEqual([shown[0], shown.at(-1)], [[".claude", "main · Max"], [".claude-work", "work · Team"]]);
+    assert.deepEqual([shown[0], shown.at(-1)], [[".claude", "Claude (main)"], [".claude-work", "Claude (work)"]]);
   } finally {
     panes.dispose();
   }

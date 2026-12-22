@@ -114,7 +114,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   const opened: unknown[][] = [];
   actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]),
                     openAt: (...args: unknown[]) => void opened.push(["openAt", ...args]) } as unknown as ChatPanesPort;
-  return { fake, terminals, helpers, errors, watched, refreshed, actions, opened, infos, dash };
+  return { fake, editor, terminals, helpers, errors, watched, refreshed, actions, opened, infos, dash };
 };
 
 // Hide This Computer: only while an SSH host or a container shows (else the dashboard's line says why, nothing set);
@@ -209,6 +209,10 @@ test("a Delete only asks its question (the view's), deleting nothing; Keep Only 
   await sharing.actions.share(chat);
   assert.deepEqual(sharing.fake.recorded.messages.map((m) => [m.level, m.text, m.options?.modal, m.actions]),
     [["warning", "Keep “Fix the parser” only on personal?", true, ["Keep Only on personal"]]]);
+  // (its menu's own Keep only on …: the account its row is on, the same question)
+  await sharing.actions.keepOnly({ ...chat, profileDir: ".claude-personal" });
+  assert.deepEqual(sharing.fake.recorded.messages[1], sharing.fake.recorded.messages[0]);
+  assert.ok(!sharing.helpers.some(([, args]) => args.includes("--unshare")));
   assert.ok(sharing.helpers.length && sharing.helpers.every(([, args]) => args[0] === "--who"), "no answer: only who has it asked, nothing unshared");
 });
 
@@ -636,14 +640,42 @@ test("VS Code still says a host's plan or memory opens from a window connected t
   await actions.openMemory({ path: "/home/me/.claude/projects/-home-me-app/memory/m.md" }, "lab", true);
   assert.deepEqual(errors, [
     "That plan is on lab: change it from a VS Code window connected to lab.",
-    "That memory is on lab: open it from a VS Code window connected to lab.",
-    "That memory is on lab: open it from a VS Code window connected to lab.",
+    "That file is on lab: open it from a VS Code window connected to lab.",
+    "That file is on lab: open it from a VS Code window connected to lab.",
   ]);
   assert.deepEqual(helpers, [], "nothing handed on");
   fake.answer.pick = (items) => items.find((i) => i.label.includes("Later, at a Time")) ?? items[0];
   await actions.newChat("w", undefined, undefined, "Fix the flaky test");
   assert.equal(fake.recorded.inputs.at(-1)?.prompt,
     "The time it starts, e.g. 14:30. It starts in the background then (or as soon as VS Code or Talpy Den runs again).");
+});
+
+// An agent's instructions that aren't there yet: VS Code opens an unsaved file at their place, made as you save it; the
+// app makes an empty one, once you say so (its question names what the agent no longer reads then), and opens that
+test("Create… on an agent's instructions: unsaved in VS Code; the app asks, then makes the file", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-test-instructions-"));
+  const file = path.join(home, ".config", "opencode", "AGENTS.md");
+  const missing = { path: file, missing: true, instead: "~/.claude/CLAUDE.md", profile: "OpenCode", profileDir: "acp:opencode" };
+  try {
+    const code = setup();
+    await code.actions.openMemory(missing, undefined, true);
+    assert.deepEqual([code.editor.calls.at(-1), fs.existsSync(file), code.fake.recorded.messages.length], [{ name: "editFile", args: [file, { onWindowHost: false, unsaved: true }] }, false, 0]);
+    const app = setup({ client: "app" });
+    await app.actions.openMemory(missing, undefined, true);
+    assert.deepEqual([app.fake.recorded.messages.at(-1)?.text, fs.existsSync(file)], ["Create AGENTS.md?", false], "no answer: nothing made");
+    assert.match(String(app.fake.recorded.messages.at(-1)?.options?.detail), / OpenCode reads it at the start of every new chat, and no longer ~\/\.claude\/CLAUDE\.md\.$/);
+    app.fake.answer.message = (_m, actions) => actions.find((a) => a === "Create");
+    await app.actions.openMemory(missing, undefined, true);
+    assert.deepEqual([fs.readFileSync(file, "utf8"), app.editor.calls.at(-1)], ["", { name: "editFile", args: [file, { onWindowHost: false }] }]);
+    // (one that came meanwhile is opened as it is; and only a file of instructions or a memory opens this way)
+    fs.writeFileSync(file, "Use tabs.\n");
+    await app.actions.openMemory(missing, undefined, true);
+    assert.equal(fs.readFileSync(file, "utf8"), "Use tabs.\n");
+    await app.actions.openMemory({ path: path.join(home, ".bashrc") }, undefined, true);
+    assert.deepEqual(app.errors, ["That isn't a memory or an agent's instructions."]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 // A chat's colour and Notify me (its menu's chatAct): kept beside its star by jump.py --mark, which is

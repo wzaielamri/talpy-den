@@ -213,7 +213,7 @@ test("the page draws no HTML from a string: no innerHTML nor dangerouslySetInner
 // An agent's own icon may be drawn dark on clear: every place that shows one gives it the class the dark themes turn light
 test("an agent's icon: each one on the page carries agent-img, and the dark themes draw that class light", () => {
   const web = join(__dirname, "..", "..", "webview");
-  for (const f of ["chat/ChatBar.tsx", "components/GroupSection.tsx"]) {
+  for (const f of ["chat/ChatBar.tsx"]) {
     const text = readFileSync(join(web, f), "utf8");
     const imgs = text.match(/<img class=[^>]*>/g) ?? [];
     assert.ok(imgs.length > 0, f);

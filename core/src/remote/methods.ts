@@ -94,7 +94,7 @@ export interface ToWindow {
   // the window's own UI: each answers as EditorPort's member does (editFile's throw, an error reply)
   "editor.openComparison": { p: { comparison: Comparison }; r: string };
   "editor.showDoc": { p: { path: string; options?: { onWindowHost?: boolean } }; r: string };
-  "editor.editFile": { p: { path: string; options?: { onWindowHost?: boolean } }; r: void };
+  "editor.editFile": { p: { path: string; options?: { onWindowHost?: boolean; unsaved?: boolean } }; r: void };
   "editor.saveEdits": { p: { path: string }; r: void };
   "editor.planComments": { p: { path: string }; r: PlanComment[] };
   "editor.claudePanelAvailable": { p: Record<string, never>; r: boolean };

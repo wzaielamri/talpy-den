@@ -38,26 +38,21 @@ export function listKeys(sessions: readonly Pick<Session, "key" | "profileDir" |
 }
 
 // (built where the extension can rebuild them from its own state: model.ts)
-export { chatRefOf, recentRef, sharedRef } from "../../../core/src/shared/model";
+export { chatRefOf, recentRef } from "../../../core/src/shared/model";
 
-// The account's chats for its pet stage: the ones that need you or work
-// first, one per conversation (a chat can have a running and a finished row)
-export function stageChats(g: Group): StageChat[] {
+// A machine's chats for its pet stage (its rows: core's machineRows): the ones that need you or work
+// first, one per conversation (a chat can have a running and a finished row); not one that isn't running
+export function stageChats(rows: readonly { session: Session; group: Group }[]): StageChat[] {
   const rank: Record<string, number> = { waiting: 0, working: 1, idle: 2, done: 3 };
   const seen = new Set<string>();
   const out: StageChat[] = [];
-  for (const s of g.sessions) {
+  for (const { session: s, group: g } of rows) {
     const key = petKeyOf(s, g.host);
-    if (seen.has(key)) continue;
+    if (s.notRunning || seen.has(key)) continue;
     seen.add(key);
     out.push(g.host ? { key, session: s, host: g.host, order: out.length } : { key, session: s, order: out.length });
   }
   return out.sort((a, b) => (rank[a.session.state] ?? 4) - (rank[b.session.state] ?? 4) || a.order - b.order);
-}
-
-export function fiveHourOf(g: Group): number {
-  const w = g.limits?.windows.find((w) => w.key === "five_hour");
-  return w ? w.pct : 0;
 }
 
 // A working chat whose context is nearly full and that has no pet of its own

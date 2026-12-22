@@ -479,9 +479,6 @@ export class DashboardPages implements Disposable {
         if (m.step === 1 || m.step === -1 || m.step === 0)
           void Promise.resolve(this.host.settings.update("zoom", zoomStep(this.host.settings.get<unknown>("zoom", undefined), m.step), "global")).catch(() => undefined);
         break;
-      case "keepOnly":
-        if (chat && typeof m.profile === "string" && m.profile) void this.actions.keepOnly(chat, m.profile);
-        break;
       case "compareChanges":
         if (chat) void this.actions.compareChanges(chat, m.turn === true);
         break;
@@ -497,6 +494,9 @@ export class DashboardPages implements Disposable {
         break;
       case "newChat":
         void this.actions.newChat(text(m.groupId), text(m.host));
+        break;
+      case "addAgent":
+        void this.actions.addAgent();
         break;
       case "handOver": {
         // only to one of the chat's machine's accounts, as the extension knows them

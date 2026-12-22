@@ -1,31 +1,30 @@
-import { chatMark, chatRefOf, colorShown, markIdOf, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
+import { type ChatFilter, type Choice, filterOn, sessionShown, usageLines } from "../../../core/src/shared/machine";
+import { chatMark, chatRefOf, markIdOf, doingText, duration, focusLists, focusNeedsText, hostLabel, liveMatch, petKeyOf, stateText } from "../../../core/src/shared/model";
 import type { Group } from "../../../core/src/shared/types";
 import { post } from "../env";
 import { pets } from "../pets";
 import { rowKeyOf } from "../util/chat";
-import { useStore } from "../util/store";
 import { useLiveView } from "../util/stores";
-import { setFocus, uiState } from "../util/ui";
+import { setFocus } from "../util/ui";
 import { I, Icon } from "../util/icons";
 import { ChatDot, chatStripe } from "./ChatMenu";
 import { useView } from "./context";
+import { tagOf } from "./MachineBody";
 import { dotClass, SessionRow } from "./SessionRow";
+import { UsageRow } from "./UsagePart";
 import type { FocusItem } from "../../../core/src/shared/model";
 
 // The focus view (the header's filter button): only what needs you, as full
 // rows (their questions, Allow / Deny), the chats that finished a turn you
 // haven't opened yet, one line for each chat at work with what it does now,
-// and how the rest stands; Show everything goes back to the whole dashboard. Under the colour filter (Filter by
-// Color) only the chats of its colours, and how the rest of those stands; its heading names the filter and how many
-// other chats need you (focusNeedsText), so it never says nothing needs you while one does.
-export function FocusView({ groups }: { groups: Group[] }) {
+// and how the rest stands, with each plan's fullest limit; Show Everything goes back to the whole dashboard. Under a
+// filter only the chats it keeps, and how the rest of those stands (the bar above says how many others need you).
+export function FocusView({ groups, agents, filter }: { groups: Group[]; agents: readonly Choice[]; filter: ChatFilter }) {
   const view = useView();
-  const { colors } = useStore(uiState);
-  const shown = colors.length
-    ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => colorShown(view.status, markIdOf(s), g.host, colors)) }))
-    : groups;
+  const filtered = filterOn(filter);
+  const shown = filtered ? groups.map((g) => ({ ...g, sessions: g.sessions.filter((s) => sessionShown(view.status, s, g, filter)) })) : groups;
   const lists = focusLists(shown, view.finished);
-  const others = colors.length ? focusLists(groups, view.finished).needs.length - lists.needs.length : 0;
+  const usage = usageLines(groups).filter((l) => l.pct !== null);
   const rest = [
     lists.rest.idle ? `${lists.rest.idle} idle` : "",
     lists.rest.limit ? `${lists.rest.limit} at the usage limit` : "",
@@ -33,13 +32,13 @@ export function FocusView({ groups }: { groups: Group[] }) {
   ].filter(Boolean);
   return (
     <section class="focus">
-      <h2 class={"focus-title" + (lists.needs.length || others ? " needs" : " calm")}>
-        {focusNeedsText(lists.needs.length, others, colors)}
+      <h2 class={"focus-title" + (lists.needs.length ? " needs" : " calm")}>
+        {focusNeedsText(lists.needs.length, filtered)}
       </h2>
       <div class="sessions">
         {lists.needs.map((i) => (
           <SessionRow key={i.session.key} session={i.session} group={i.group} host={i.group.host}
-            showProfile={(i.group.profiles ?? []).length > 1} mixed />
+            showProfile={(i.group.profiles ?? []).length > 1} tag={tagOf(i.group, agents)} />
         ))}
       </div>
       {lists.finished.map((i) => <FocusLine key={i.key} item={i} finished />)}
@@ -47,10 +46,10 @@ export function FocusView({ groups }: { groups: Group[] }) {
       {lists.working.map((i) => <FocusLine key={i.key} item={i} />)}
       <div class="focus-rest muted">
         {rest.length ? <div>Also: {rest.join(" · ")}</div> : null}
-        {lists.usage.length ? <div class="small">5-hour usage: {lists.usage.map((u) => `${u.name} ${Math.round(u.pct)}%`).join(" · ")}</div> : null}
+        {usage.length ? <div class="focus-usage small">Usage: <UsageRow lines={usage} /></div> : null}
         <button type="button" class="btn secondary focus-all" onClick={() => setFocus(false)}>
           <Icon name={I.showAll} />
-          Show everything
+          Show Everything
         </button>
       </div>
     </section>

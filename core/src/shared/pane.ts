@@ -358,7 +358,7 @@ export interface PaneChat {
   attached: Session["attached"]; // a background session shown in a terminal too
   // what its row in the list says of it too: shared, its permission mode, its plan, its subagents
   profile: string;
-  account?: string; // the account it goes on with ("work · Max"), where its machine has more than one, else ""
+  account?: string; // whose it is, with the account it goes on with ("Claude (work)"), as its row's tag says it; "" with only one agent or account in all
   shared: Session["shared"];
   apart?: string[]; // accounts whose copy of it doesn't follow it any more (its row's)
   alsoOn?: string[]; // the other accounts Claude has it open on (its row's)

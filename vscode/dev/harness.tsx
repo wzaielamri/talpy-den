@@ -6,7 +6,8 @@ import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoW
 import { limitsAsked } from "../webview/util/stores";
 import type { AgentId } from "../../core/src/agents";
 import type { ChatColor, HostMessage } from "../../core/src/shared/types";
-import { projectKey, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
+import { CHAT_STATES, machineKeyOf, NO_FILTER } from "../../core/src/shared/machine";
+import { projectKey, setFilter, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
 import { askMove } from "../webview/components/MoveAsk";
@@ -99,6 +100,20 @@ function sendState(): void {
     state.status.keep = [...(state.status.keep ?? []),
       { chat: bg.sessionId, profile: bg.profileDir, name: bg.name, since: Date.now(), wentOnAt: null, tries: 0, note: "", error: "" }];
   }
+  // ?one=1: one account on this computer alone, no other machine (no tags, no headings); ?stale=1: the first host's check
+  // failed, its last answer still shown
+  if (params.get("one") === "1") Object.assign(state, { hosts: [] });
+  if (params.get("stale") === "1" && state.hosts[0]) state.hosts = [{ ...state.hosts[0], ok: false, error: "ssh: connect to host: Connection timed out" }, ...state.hosts.slice(1)];
+  // ?agent=1: another coding agent here too, with a chat that asks something and a recent one
+  if (params.get("agent") === "1" && state.status && groups[0]) {
+    const at = Date.now(), one = groups[0], agent = "acp:github-copilot-cli" as AgentId;
+    const chat = { ...one.sessions[0], key: "gc/1", profileDir: agent, agent, sessionId: "gc-1", chatId: "gc-1", name: "Fix the login page", cwd: "/home/alice/projects/webapp", cwdShort: "~/projects/webapp",
+      profile: "", kind: "chat", entrypoint: "acp", state: "waiting" as const, reason: "permission", waitingFor: "", detail: "", since: at - 90_000, startedAt: at - 600_000, model: "gpt-5", effort: null, context: 32, contextLeft: null,
+      agents: null, workflows: null, tasks: null, changes: null, plan: null, shared: null, overlaps: [], stopped: null, permission: null, starred: false, peek: null, pid: 1 };
+    state.status.groups = [...state.status.groups, { ...one, id: agent, agent, agentName: "GitHub Copilot", name: "GitHub Copilot", title: "GitHub Copilot", plan: null, limits: null, profiles: [], profileKeys: [], sessions: [chat as typeof one.sessions[0]],
+      recent: [{ ...one.recent[0], key: "gc/2", profileDir: agent, sessionId: "gc-2", name: "Tidy the README", lastActive: at - 7_200_000, recap: null, stopped: null, starred: false }], recentCount: 1, starred: [], plans: [], starredPlans: [], memories: [],
+      instructions: [{ ...one.instructions![0], key: "gc/instructions", name: "copilot-instructions.md", path: "/home/alice/.copilot/copilot-instructions.md", profileDir: agent, profile: "GitHub Copilot", updatedAt: 0, missing: true }] }];
+  }
   // ?stars=1: a chat at work, a recent chat and a plan starred, and an old chat and plan under Starred
   const first = groups[0];
   if (params.get("stars") === "1" && first) {
@@ -132,7 +147,8 @@ function sendState(): void {
                                                           lastActive: Date.now() - (i + 9) * 86_400_000 }));
   }
   // (?open=1: Recent chats unfolded; with ?stars=1 the starred lists too)
-  if (params.get("open") === "1" && first && !uiState.get().recent[first.id]) toggleRecent(first.id);
+  const here = machineKeyOf(undefined);
+  if (params.get("open") === "1" && !uiState.get().recent[here]) toggleRecent(here);
   // ?agents=1: the subagents of this computer's chat that has some, its running agent unfolded (Running now); ?agents=many:
   // 14 more that ended before them (the 5 newest listed, the running one counted: "Show N earlier agents" for the others)
   const withAgents = params.get("agents") === "1" || params.get("agents") === "many" ? first?.sessions.find((s) => s.agents?.tree.length) : undefined;
@@ -158,8 +174,10 @@ function sendState(): void {
     const run = workflowRunKey(key, withWorkflow.workflows!.runs[0].id);
     if (params.get("workflows") === "open" && !uiState.get().workflows[run]) toggleWorkflows(run);
   }
-  if (params.get("stars") === "1" && params.get("open") === "1" && first)
-    for (const fold of ["|chats", "|plans"]) if (!uiState.get().starred[first.id + fold]) toggleStarred(first.id + fold);
+  if (params.get("stars") === "1" && params.get("open") === "1")
+    for (const fold of ["|chats", "|plans", "|instructions"]) if (!uiState.get().starred[here + fold]) toggleStarred(here + fold);
+  // ?filter=waiting,working: the filter's states ticked
+  if (params.get("filter")) setFilter({ ...NO_FILTER, states: CHAT_STATES.filter((x) => params.get("filter")!.split(",").includes(x)) });
   // ?run=1, ?dig=1: no chat needs you (else he shows his sign, not the game)
   if (params.get("run") === "1" || params.get("dig") === "1")
     for (const s of groups.flatMap((g) => g.sessions).filter((s) => s.state === "waiting")) {
@@ -314,7 +332,7 @@ if (params.get("dialog") === "1")
       send({ type: "dialog", dialog: { kind: "input", id: 1, title: "New chat on work · Max", prompt: "What should Claude do? The chat starts with it.",
         placeHolder: "e.g. Fix the flaky test in tests/test_parser.py", validates: false } });
     else
-      send({ type: "dialog", dialog: { kind: "pick", id: 1, many, live: false, version: 1, title: many ? "Show Claude on SSH hosts" : "New chat on work · Max",
+      send({ type: "dialog", dialog: { kind: "pick", id: 1, many, live: false, version: 1, title: many ? "Show SSH Hosts" : "New chat on work · Max",
         placeHolder: many ? "Key-based login and python3 needed there; nothing is installed" : "Where the chat runs, and in which folder",
         matchOnDescription: true, items: many ? [
           { label: "SSH hosts", separator: true },

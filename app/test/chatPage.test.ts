@@ -1286,10 +1286,10 @@ describe("a chat's changes: ±N opens its Review tab", () => {
   test("This Computer hidden: an agent's chat among its running chats is tagged with its agent's name, never as an account", skip, async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 900));
     await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=dark&banner=0&hereHidden=1`);
-    const row = page.locator(".here-running .session", { hasText: "Fix the login redirect" });
+    const row = page.locator(".machine-body.bare .session", { hasText: "Fix the login redirect" });
     await row.waitFor({ timeout: 20000 });
     const tags = await row.locator(".session-line").first().locator(".tag").evaluateAll((all) => all.map((t) => [t.textContent, (t as HTMLElement).title]));
-    assert.deepEqual(tags, [["Gemini CLI", "Gemini CLI's chat: Talpy Den runs Gemini CLI for it and shows its replies, steps and requests here."]]);
+    assert.deepEqual(tags, [["Gemini CLI", "A chat with Gemini CLI"]]);
   });
 
   test("the Review tab: Open all in VS Code at its top, every file at once; a host's chat's too, in VS Code connected to it", skip, async () => {

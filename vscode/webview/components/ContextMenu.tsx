@@ -38,6 +38,8 @@ import { holdKeys } from "../util/popupKeys";
 // (line: a line above it, in a submenu, as a menu's groups have between them)
 export interface MenuEntry { id: string; label: string; key?: string; checked?: boolean; radio?: boolean; keepOpen?: boolean; disabled?: boolean; title?: string;
                              dot?: { id: string; color: string }; submenu?: MenuEntry[]; line?: boolean; run(): void }
+// (a part's name over its rows, as the filter's menu has several: no row, the keyboard goes past it)
+export interface MenuHeading { heading: string }
 export interface MenuPalette { label?: string; palette: { id: string; label: string; color: string | null; checked: boolean; run(): void }[] }
 // at the pointer; under its button, its end at the button's; or at a row (Shift+F10, the ContextMenu key), as VS Code's
 // lists open theirs at the focused row
@@ -58,7 +60,7 @@ const ROW = "[data-row]"; // (an entry, or a palette row: the keyboard's stops, 
 const SUB_ROW = "[data-sub-row]"; // (a submenu's entries)
 const STOP = "button:not(:disabled)"; // (what takes the keyboard in a row)
 
-export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette)[][]; at: MenuAt; onClose(): void }) {
+export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette | MenuHeading)[][]; at: MenuAt; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null);
   // the entry whose submenu is open (its id), the submenu, and whether its first row takes the keyboard as it opens
   const [sub, setSub] = useState<string | null>(null);
@@ -107,7 +109,7 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
   const anchorOf = () => ("under" in props.current.at ? props.current.at.under : null); // (read as used: the button may be drawn again)
   const under = "under" in p.at ? p.at.under : null;
   // (its rows as drawn: they change while it's open, it's placed again)
-  const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("palette" in r ? r.palette.length : r.id || r.label))));
+  const shape = JSON.stringify(p.groups.map((g) => g.map((r) => ("heading" in r ? r.heading : "palette" in r ? r.palette.length : r.id || r.label))));
   const hadKeyboard = useRef(false); // (the menu had the keyboard as it was last drawn)
 
   // Open: where it goes, inside the window, as VS Code's context view places it (util/menuPlace.ts); its size read once
@@ -273,7 +275,9 @@ export function ContextMenu(p: { label: string; groups: (MenuEntry | MenuPalette
       }}>
       {p.groups.flatMap((group, g) => [
         ...(g ? [<div key={`line-${g}`} class="action-label separator toolbar-menu-separator" role="separator" />] : []),
-        ...group.map((row, i) => "palette" in row ? (
+        ...group.map((row, i) => "heading" in row ? (
+          <div key={`heading-${g}-${i}`} class="menu-heading" role="presentation">{row.heading}</div>
+        ) : "palette" in row ? (
           <div key={`palette-${g}-${i}`} class="action-item menu-palette" role="group" aria-label={row.label} data-row data-palette>
             {row.palette.map((c) => (
               <button key={c.id} type="button" class={`menu-swatch${c.checked ? " checked" : ""}`} role="menuitemradio" aria-checked={c.checked}

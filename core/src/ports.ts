@@ -61,8 +61,9 @@ export interface EditorPort {
   // onWindowHost: a file of the host the window is connected to (Remote-SSH), else this computer's
   // (actions' openPlan, openMemory and openAgentRun; the extension's /markdown links)
   showDoc(path: string, options?: { onWindowHost?: boolean }): Promise<string>;
-  // The file in an editor tab, to change it; throws when it can't open (actions' openPlan and openMemory, edit)
-  editFile(path: string, options?: { onWindowHost?: boolean }): Promise<void>;
+  // The file in an editor tab, to change it; throws when it can't open (actions' openPlan and openMemory, edit). unsaved:
+  // one that isn't there yet, made as you save it (VS Code alone: the app's editors open only what's there)
+  editFile(path: string, options?: { onWindowHost?: boolean; unsaved?: boolean }): Promise<void>;
   // What an editor holds of this computer's file and didn't save yet, saved (actions' sendPlanFeedback)
   saveEdits(path: string): Promise<void>;
   // Your comments on a plan file's lines, top to bottom; none before the plan review is there

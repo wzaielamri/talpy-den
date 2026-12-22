@@ -46,7 +46,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
   const asking = useStore(moveAsk)?.key === askKey;
   return (
     <>
-    <li class="recent-item" {...wake}>
+    <li class={"recent-item" + (accountTag ? " tagged" : "")} {...wake}>
       <Icon name={I.plan} class="line-icon" />
       <button
         type="button"

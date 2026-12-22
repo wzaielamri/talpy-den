@@ -43,6 +43,15 @@ const item = (groups: ChatMenuItem[][], id: ChatMenuItem["id"]) => groups.flat()
 const labels = (groups: ChatMenuItem[][]) => groups.flat().filter((i) => i.id !== "color").map((i) => i.label);
 const limit = (resetsAt: number) => ({ kind: "limit" as const, window: "five_hour", text: "You've hit your session limit", at: NOW - 60_000, resetsAt });
 
+test("a shared chat: Keep only on its row's account, running or not; none for a fork, or with one account", () => {
+  const shared = { with: ["work"] } as unknown as NonNullable<Session["shared"]>;
+  const two = view({ canShare: true, groups: [personal, work] });
+  const kept = (s: Session, v = two) => item(chatMenu(chatMenuFacts({ session: s }, personal, undefined, v), "row", "app", NOW), "keepOnly");
+  assert.deepEqual([kept(row({ shared }))?.label, kept(row({ shared }))?.act], ["Keep only on personal · Max…", { act: "keepOnly" }]);
+  assert.ok(kept(row({ shared, state: "working" })), "at work too");
+  assert.deepEqual([kept(row()), kept(row({ shared: { ...shared, forkOf: "s2" } })), kept(row({ shared }), view({ canShare: true }))], [undefined, undefined, undefined]);
+});
+
 test("a working chat: Stop and Keep going after limits in the menu", () => {
   const s = row({ state: "working" });
   const menu = chatMenu(chatMenuFacts({ session: s }, personal, undefined, view()), "row", "app", NOW);

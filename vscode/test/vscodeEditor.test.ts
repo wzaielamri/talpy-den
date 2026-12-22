@@ -91,6 +91,9 @@ test("a file of the window's host opens as the window names it, in the doc tab o
     const here = `file::${file}`;
     assert.deepEqual(read.map(named), [there, here]);
     assert.deepEqual(shown.map(([u, o]) => [named(u as vscode.Uri), o]), [[there, { preview: false }], [here, { preview: false }], [here, { preview: false }]]);
+    // (one that isn't there yet: unsaved, VS Code makes it as you save it)
+    await editor.editFile("/home/me/.codex/AGENTS.md", { unsaved: true });
+    assert.equal(named(shown.at(-1)![0] as vscode.Uri), "untitled::/home/me/.codex/AGENTS.md");
     // one that can't open: the error is thrown, for the caller to report
     window.showTextDocument = async () => {
       throw new Error("cannot open file:///nowhere");

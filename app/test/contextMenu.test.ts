@@ -329,7 +329,7 @@ test("a row's label holds its letters, descenders too", skip, async () => {
   await gone();
 });
 
-// An entry may show a colour's dot before its name (the dashboard's Filter by Color): the dot a chat's row
+// An entry may show a colour's dot before its name (the dashboard's Filter): the dot a chat's row
 // shows (.chat-dot, 8 px, VS Code's circle-filled in its colour, its edge for Black and White), hidden from a reader
 test("an entry's colour dot: before its name, in its colour, the size of a chat's", skip, async () => {
   await open({ x: 120, y: 120 });

@@ -32,8 +32,10 @@ export class VsCodeEditor implements EditorPort {
     return showDoc(fileUri(path, options), this.settings);
   }
 
-  async editFile(path: string, options?: { onWindowHost?: boolean }): Promise<void> {
-    await vscode.window.showTextDocument(fileUri(path, options), { preview: false });
+  // (unsaved: VS Code makes the file, and its folder, as you save it)
+  async editFile(path: string, options?: { onWindowHost?: boolean; unsaved?: boolean }): Promise<void> {
+    const uri = options?.unsaved ? vscode.Uri.from({ scheme: "untitled", path }) : fileUri(path, options);
+    await vscode.window.showTextDocument(uri, { preview: false });
   }
 
   async saveEdits(path: string): Promise<void> {

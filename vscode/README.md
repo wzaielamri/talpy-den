@@ -1,13 +1,15 @@
 # Talpy Den for VS Code
 
-Every Claude Code chat you have running, on this computer, in your containers and on your SSH
-hosts, in one VS Code view: which ones need you, which are working, how much
-of your plan is left, and Talpy, a pet who acts it all out.
+Every chat with a coding agent you have running, Claude Code's and the others', on this
+computer, in your containers and on your SSH hosts, in one VS Code view: which
+ones need you, which are working, how much of your plan is left, and Talpy, a
+pet who acts it all out.
 
-- **Every chat at a glance**, per Claude account: terminal chats, background
-  chats and Claude Code panels, here, on your SSH hosts and in your Docker,
-  Podman or nerdctl containers (also from a Remote-SSH or Dev Containers
-  window), with each account's plan usage and where your pace leads.
+- **Every chat at a glance**, one list per machine: terminal chats, background
+  chats, Claude Code panels and other agents' chats, here, on your SSH hosts
+  and in your Docker, Podman or nerdctl containers (also from a Remote-SSH or
+  Dev Containers window), with each account's plan usage and where your pace
+  leads. Filter them by agent, machine, state or colour.
 - **Act without switching**: click a chat for **Talpy Chat** to follow the
   conversation, reply (suggested replies, commands, its own model and
   effort), answer its permission prompts and questions, stop it, ask it side
@@ -25,7 +27,7 @@ of your plan is left, and Talpy, a pet who acts it all out.
   itself after each usage limit, also on your SSH hosts and in containers.
 - **Recap and Permissions**: your day, week or everything with Claude, and
   every permission you gave, to revoke.
-- **Recent chats, ★ starred chats and plans** under each account, a page at a
+- **Recent chats, ★ starred chats and plans** of each machine, a page at a
   time; **every chat, plan and memory by project** on the Projects tab; and
   Find a Chat. Star, hide or delete them.
 - **On your desk**: [Talpy Den Display](https://github.com/wzaielamri/talpy-den-display),

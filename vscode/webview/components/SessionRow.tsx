@@ -101,10 +101,10 @@ function TaskProgress({ done, total }: { done: number; total: number }) {
 // subagents. With `host`, the chat is on that SSH host. Its buttons are its menu's (its ⋯, a right-click on it,
 // Shift+F10: ChatMenu.tsx), but the one its state calls for: Stop while it works, and in its handover line Keep going
 // at a limit. where: a dashboard row, or a card's (the chat area's: its menu the same). In the app a dashboard row
-// drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (GroupSection's listKeys);
-// mixed: a row among other accounts' and agents' (the focus view, This Computer hidden), not under its own account's heading
-export function SessionRow({ session: s, group, host, showProfile, where: place = "row", flip, mixed = false }:
-    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card"; flip?: string; mixed?: boolean }) {
+// drags its chat into the chat area (area/drag.ts). flip: the key its slide goes by in its list (util/chat.ts listKeys);
+// tag: whose chat it is, the first of its tags, where there's more than one agent or account in all (core's rowTag)
+export function SessionRow({ session: s, group, host, showProfile, where: place = "row", flip, tag }:
+    { session: Session; group: Group; host?: string; showProfile: boolean; where?: "row" | "card"; flip?: string; tag?: { text: string; title: string } }) {
   const view = useView();
   const ui = useStore(uiState);
   const now = view.now;
@@ -118,10 +118,10 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   const showWorkflows = !!workflows && !!ui.workflows[rowKey];
   // where it runs, in the chat tab's words (whereTag)
   // (Talpy Chat, for one listed because it has it open: Claude doesn't run it, model.ts openRows)
-  // (another coding agent's chat: whose it is, as Talpy Chat's header says, where it isn't under its agent's heading;
-  // there, none: its heading says it, and it opens in Talpy Chat only, running or not)
+  // (another coding agent's chat runs nowhere else: a row's tag says whose it is; a card's says it here, as Talpy
+  // Chat's header does)
   const agent = isAcp(s.agent) ? agentNameOf(s) : "";
-  const where = agent ? (place === "row" && !mixed ? null : agentTag(agent))
+  const where = agent ? (place === "row" ? null : agentTag(agent))
     : s.notRunning ? NOT_RUNNING_WHERE : whereTag(chatWhere(s, false), s.terminalApp ?? "");
   const line = peekLine(s, liveMatch(s, useLiveView(s.sessionId, !host && !!s.pid)));
   const canPeek = hasPeek(s);
@@ -170,7 +170,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
   // (an unfolded agent's Open its chat, its own or a workflow's: the chat's Talpy Chat opens with that agent's panel)
   return (
     <AgentChatOpen.Provider value={(agentId) => post({ type: "openAgentChat", chat, agentId })}>
-    <RowShell tone={`${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
+    <RowShell tone={`${agent ? "agent-chat " : ""}${s.notRunning ? "st-not-running" : stateClass(shownState(s), s.reason)}${stopped}${held}`} flip={flip ?? rowKey} menu={menu} petColor={petColor}
       rowRef={place === "row" ? (el) => dragSource(el, chat) : undefined}
       stop={stop && s.state === "working" ? { label: stop, title: menu.facts.stopTitle ?? stopTitle(chat),
                                                 // (another agent's: its turn stops through its own interrupt, as its menu's Stop)
@@ -196,6 +196,7 @@ export function SessionRow({ session: s, group, host, showProfile, where: place 
               <Icon name={I.starred} tone={T.starred} />
             </button>
           ) : null}
+          {tag ? <Tag text={tag.text} title={tag.title} /> : null}
           {showProfile && s.profile ? <Tag text={s.profile} title="The Claude profile (config folder) this chat runs in" /> : null}
           {where ? <Tag text={where.tag} title={movedText(s) + where.title} /> : null}
           {isBackground(s) && attachedTag(s.attached) ? (

@@ -11,12 +11,10 @@ import {
   placeOfKey,
   clockText,
   dateText,
-  colorLeft,
   colorName,
   colorShown,
   colorVar,
   focusNeedsText,
-  noColorText,
   findProjectChat,
   movedText,
   findProjectMemory,
@@ -113,7 +111,6 @@ test("the focus view lists what waits for you, what finished that you haven't op
   assert.equal(lists.rest.limit, 1);
   assert.equal(lists.needs.length + lists.working.length + lists.finished.length + lists.rest.idle + lists.rest.done + lists.rest.limit,
     countStates(groups).waiting + countStates(groups).working + countStates(groups).idle + countStates(groups).done + countStates(groups).limit);
-  assert.ok(lists.usage.length >= 1);
   // a chat that finished a turn you haven't opened is listed (a failed one
   // too, as in the widget), however long ago; once opened, it's only counted
   const g = groups.find((x) => x.sessions.some((y) => y.state === "done"))!;
@@ -311,12 +308,9 @@ test("Refresh's plan usage: the Recap reads again once it came in", () => {
   assert.equal(usageCameIn([work(asked + 500, 90_000)], asked, asked + USAGE_WAIT_MS + 1), true);
 });
 
-test("plan usage on every host, or on none", () => {
+test("plan usage on no host", () => {
   const status = machine([account("work", 80, NOW - 3600_000)]);
   const hosts = [host("lab", [account("work", 70, NOW), account("team", 10, NOW)])];
-  const all = shareUsage(status, hosts, "all");
-  assert.equal(all.status, status);
-  assert.equal(all.hosts, hosts);
   const none = shareUsage(status, hosts, "none");
   assert.ok(none.hosts[0].result!.groups.every((g) => g.limitsHidden && g.limits === null));
   assert.equal(none.status!.groups[0].limits!.windows[0].pct, 70); // still the account's newest numbers
@@ -664,40 +658,10 @@ test("colorShown: an empty filter shows all; red shows only red chats, a host's 
   assert.equal(colorShown({}, "c1", undefined, CHAT_COLORS), false, "every colour picked: still only the chats given one");
 });
 
-// An account under the filter: whether any of its chats is left (running or done, recent, starred), and the one line
-// its section (or a host's) shows when none is
-test("the colour filter: what an account has left, and the line that says none is", () => {
-  const status = { marks: [{ chat: "s1", color: "red" }, { chat: "r1", host: "box", color: "blue" }, { chat: "t1", color: "green" }] as ChatMark[] };
-  const session = (id: string) => ({ chatId: id, sessionId: id + "-session" }) as Session;
-  const recent = (id: string) => ({ sessionId: id }) as RecentChat;
-  const mine = { sessions: [session("s1"), session("s2")], recent: [recent("r1")], starred: [recent("t1")] } as Group;
-  const boxs = { ...mine, host: "box" } as Group;
-  assert.equal(colorLeft(status, mine, []), true, "no filter: all of it");
-  assert.equal(colorLeft(status, { sessions: [] } as unknown as Group, []), true);
-  assert.equal(colorLeft(status, mine, ["red"]), true, "a running chat (by its chat's id)");
-  assert.equal(colorLeft(status, mine, ["green"]), true, "a starred one");
-  assert.equal(colorLeft(status, mine, ["blue"]), false, "r1 is blue on box, not here");
-  assert.equal(colorLeft(status, boxs, ["blue"]), true, "a recent one, on its host");
-  assert.equal(colorLeft(status, boxs, ["red"]), false);
-  assert.equal(colorLeft(status, { sessions: [] } as unknown as Group, ["red"]), false, "an older backend's group: no lists");
-  // (what was looked at: its chats at work or done, and the recent and starred ones the status lists)
-  assert.equal(noColorText(["red"]), "No red chats among the recent and starred ones");
-  assert.equal(noColorText(["blue", "red"]), "No red or blue chats among the recent and starred ones", "in VS Code's order");
-  assert.equal(noColorText(["white", "red", "green"]), "No red, green or white chats among the recent and starred ones");
-});
-
-// The Focus view's heading: as before with no filter; under the colour filter it names the filter, and never says
-// nothing needs you while another chat does
-test("the Focus view's heading: as before with no filter; under one, it names the filter and says how many others need you", () => {
-  assert.equal(focusNeedsText(0, 0, []), "Nothing needs you");
-  assert.equal(focusNeedsText(1, 0, []), "Needs you");
-  assert.equal(focusNeedsText(3, 0, []), "3 need you");
-  assert.equal(focusNeedsText(0, 0, ["red"]), "No red chat needs you");
-  assert.equal(focusNeedsText(0, 1, ["red"]), "No red chat needs you · 1 other does");
-  assert.equal(focusNeedsText(0, 2, ["blue", "red"]), "No red or blue chat needs you · 2 others do");
-  assert.equal(focusNeedsText(1, 0, ["red"]), "1 red chat needs you");
-  assert.equal(focusNeedsText(2, 3, ["red"]), "2 red chats need you · 3 others do");
-  assert.equal(focusNeedsText(1, 1, ["red", "green", "white"]), "1 red, green or white chat needs you · 1 other does");
+// The Focus view's heading; under a filter it never says nothing needs you: others may (the bar over it says how many)
+test("the Focus view's heading, with and without a filter", () => {
+  assert.deepEqual([0, 1, 3].map((n) => focusNeedsText(n)), ["Nothing needs you", "Needs you", "3 need you"]);
+  assert.deepEqual([0, 1, 3].map((n) => focusNeedsText(n, true)), ["No matching chat needs you", "Needs you", "3 need you"]);
 });
 
 test("times are on the 24-hour clock and dates day first, whatever the system's language", () => {

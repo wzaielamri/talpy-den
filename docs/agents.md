@@ -118,6 +118,23 @@ On an SSH host or in a container, an agent gets the environment that ssh (or the
 
 **The limits of a chat:** Talpy Chat keeps the newest 2,000 messages and steps of each chat, and cuts any one text at 64 KB (*… (cut)*).
 
+### An agent's instructions
+
+Under **Instructions**, each machine lists the file every new chat with an agent reads first, for the agents you use there: Claude's `CLAUDE.md` (one for each account), and those below. Click one to read it, or its pencil to change it. One that isn't there yet says *none yet*, with **Create…**: the app asks and makes an empty file, VS Code opens a new one that's there once you save it. One on an SSH host opens in the app, or in a VS Code window connected to that host.
+
+| Agent | File | Moved by |
+|---|---|---|
+| Gemini CLI | `~/.gemini/GEMINI.md` | |
+| Codex | `~/.codex/AGENTS.md` (`AGENTS.override.md` first, where there is one) | `CODEX_HOME` |
+| OpenCode, and your model servers | `~/.config/opencode/AGENTS.md`; with none, OpenCode reads `~/.claude/CLAUDE.md`, and the line says so | `XDG_CONFIG_HOME` |
+| goose | `~/.config/goose/.goosehints` (`AGENTS.md` first, where there is one) | `XDG_CONFIG_HOME` |
+| GitHub Copilot | `~/.copilot/copilot-instructions.md` | `COPILOT_HOME` |
+| Qwen Code | `~/.qwen/QWEN.md` | `QWEN_HOME` |
+| Mistral Vibe | `~/.vibe/AGENTS.md` | `VIBE_HOME` |
+| Kimi Code | `~/.kimi-code/AGENTS.md` | `KIMI_CODE_HOME` |
+
+A variable counts where Talpy Den's own environment on that machine has it. The other agents name no such file in their docs, so they have no line. A project's own `AGENTS.md` or `CLAUDE.md` is the project's, and isn't listed here.
+
 ### Agent processes
 
 - **One process per agent and machine** (and per model server, or other variables it starts with), shared by its chats there. It runs in your home folder. A chat tells the agent its own folder.

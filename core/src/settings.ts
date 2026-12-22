@@ -220,8 +220,8 @@ export class Settings {
     return this.clickOpens();
   }
   sshUsage(): SshUsage {
-    const v = this.values.get<string>("sshUsage", "once");
-    return v === "all" || v === "none" ? v : "once";
+    // ("all", each machine's own numbers: an older version's, once now)
+    return this.values.get<string>("sshUsage", "once") === "none" ? "none" : "once";
   }
   recapCurrency(): string {
     const v = this.values.get<string>("recapCurrency", "EUR");

@@ -30,9 +30,9 @@ after(async () => {
 
 const head = () => page.locator("#root .host.this-computer");
 const eye = (name: string) => head().getByRole("button", { name, exact: true });
-const accounts = () => page.locator("#root section.group"); // (this computer's account sections: lab's check failed, it has none)
-const runningRows = () => page.locator("#root .here-running div.session button.session-name").allInnerTexts();
-const hidden = async () => (await page.locator("#root .here-running").count()) > 0;
+const whole = () => page.locator("#root main > .machine-body:not(.bare)"); // (this computer's chats and lists; hidden: .bare)
+const runningRows = () => page.locator("#root .machine-body.bare div.session button.session-name").allInnerTexts();
+const hidden = async () => (await page.locator("#root .machine-body.bare").count()) > 0;
 const moreButton = () => page.locator(".app-toolbar").getByRole("button", { name: "More Actions...", exact: true });
 const menuItems = () => page.locator(".toolbar-menu .toolbar-menu-label").allInnerTexts();
 
@@ -51,7 +51,7 @@ const settings = (): Record<string, unknown> => JSON.parse(fs.readFileSync(path.
 // The hosts list (the toolbar's hosts button): each line and whether it's ticked; click: the lines clicked, then OK
 // (none: closed with Escape, nothing changed)
 async function hostsList(click: string[] | null): Promise<[string, boolean][]> {
-  await page.locator(".app-toolbar").getByRole("button", { name: "Show Claude on SSH Hosts and Containers…", exact: true }).click();
+  await page.locator(".app-toolbar").getByRole("button", { name: "Show SSH Hosts and Containers…", exact: true }).click();
   const list = page.locator(".quick-input");
   await list.locator(".quick-input-row").first().waitFor({ timeout: 10000 });
   const rows = list.locator(".quick-input-row");
@@ -84,10 +84,10 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   await page.locator("#root div.session button.session-name", { hasText: "Bench turn chat" }).waitFor({ timeout: 60000 });
   await head().waitFor({ timeout: 30000 });
   assert.equal(await head().locator(".host-name").innerText(), "This computer");
-  assert.ok((await accounts().count()) > 0, "its account shows");
-  assert.ok((await page.locator("#root li.recent-item, #root button.recent-toggle").count()) > 0, "with its recent chats");
+  assert.ok((await whole().count()) > 0, "its chats and lists show");
+  assert.ok((await page.locator("#root li.recent-item, #root .recent button.recent-toggle").count()) > 0, "with its recent chats");
 
-  // the heading's eye: hidden, only its running chat, alone under the heading (no account, no recent chats)
+  // the heading's eye: hidden, only its running chat, alone under the heading (no recent chats)
   assert.ok((await fromMenu("Hide This Computer")).includes("Hide This Computer"));
   assert.ok(await until(hidden, 20000), "hidden from the … menu");
   assert.equal(settings().hideThisComputer, true, "the choice kept");
@@ -97,15 +97,15 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   assert.ok(await until(hidden, 20000), "the eye hides it");
   assert.deepEqual(await runningRows(), ["Bench turn chat"]);
   // its queued tasks under its rows, the one that didn't start first: they wait for you
-  const queued = page.locator("#root .here-running li.queued-item");
+  const queued = page.locator("#root .machine-body.bare li.queued-item");
   assert.deepEqual(await queued.locator(".queued-what").allInnerTexts(), ["Write the release notes", "Tidy the README"]);
   assert.deepEqual(await queued.evaluateAll((all) => all.map((e) => e.classList.contains("failed"))), [true, false]);
-  assert.equal(await accounts().count(), 0, "no account's section");
-  assert.equal(await page.locator("#root li.recent-item, #root button.recent-toggle").count(), 0, "no recent or starred chats");
+  assert.equal(await whole().count(), 0, "none of the rest of it");
+  assert.equal(await page.locator("#root li.recent-item, #root .recent button.recent-toggle").count(), 0, "no recent or starred chats");
   assert.equal(await page.locator("#root .no-sessions", { hasText: "No Claude Code config" }).count(), 0);
   // (the heading first, its row right under it, then lab's section)
-  const order = await page.locator("#root .this-computer, #root .here-running, #root section.host").evaluateAll((all) => all.map((e) => e.className.split(" ")[0] + (e.classList.contains("this-computer") ? ".this-computer" : "")));
-  assert.deepEqual(order, ["host.this-computer", "here-running", "host"]);
+  const order = await page.locator("#root .this-computer, #root .machine-body.bare, #root section.host").evaluateAll((all) => all.map((e) => e.className.split(" ")[0] + (e.classList.contains("this-computer") ? ".this-computer" : "")));
+  assert.deepEqual(order, ["host.this-computer", "machine-body", "host"]);
   // the Projects tab says it's hidden, with the way back, never "No projects yet" for it
   await page.locator(".tab-btn", { hasText: "Projects" }).click();
   const hiddenLine = page.locator(".projects .here-hidden-line");
@@ -114,15 +114,15 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   assert.equal(await page.locator(".empty-title", { hasText: "No projects yet" }).count(), 0);
   await hiddenLine.getByRole("button", { name: "Show This Computer", exact: true }).click();
   assert.ok(await until(async () => (await hiddenLine.count()) === 0, 20000), "shown again from the Projects tab");
-  await page.locator(".tab-btn", { hasText: "Talpy Den" }).click();
-  assert.ok(await until(async () => !(await hidden()) && (await accounts().count()) > 0, 20000));
+  await page.locator(".tab-btn", { hasText: "Chats" }).click();
+  assert.ok(await until(async () => !(await hidden()) && (await whole().count()) > 0, 20000));
   await eye("Hide This Computer").click();
   assert.ok(await until(hidden, 20000));
 
   // the … menu: Show This Computer while it's hidden (no Hide), Hide This Computer once it's shown (no Show)
   const whileHidden = await fromMenu("Show This Computer");
   assert.ok(whileHidden.includes("Show This Computer") && !whileHidden.includes("Hide This Computer"), whileHidden.join(" | "));
-  assert.ok(await until(async () => !(await hidden()) && (await accounts().count()) > 0, 20000), "shown from the … menu");
+  assert.ok(await until(async () => !(await hidden()) && (await whole().count()) > 0, 20000), "shown from the … menu");
   await moreButton().click();
   await page.locator(".toolbar-menu").waitFor({ timeout: 10000 });
   const whileShown = await menuItems();
@@ -133,14 +133,14 @@ test("Hide This Computer: its running chat alone under its heading; the … menu
   assert.deepEqual(await hostsList(["This computer"]), [["This computer", true], ["lab", true]]);
   assert.ok(await until(hidden, 20000), "unticked in the hosts list: hidden");
   assert.deepEqual(await hostsList(["This computer"]), [["This computer", false], ["lab", true]]);
-  assert.ok(await until(async () => !(await hidden()) && (await accounts().count()) > 0, 20000), "ticked again: shown");
+  assert.ok(await until(async () => !(await hidden()) && (await whole().count()) > 0, 20000), "ticked again: shown");
 
   // the last host taken off yourself: hidden, then lab's section's Disconnect: this computer shows again, and
   // the choice is back to shown (so a host picked later doesn't hide it)
   await eye("Hide This Computer").click();
   assert.ok(await until(hidden, 20000));
   await page.locator("#root section.host").getByRole("button", { name: "Disconnect from lab", exact: true }).click();
-  assert.ok(await until(async () => (await head().count()) === 0 && (await accounts().count()) > 0, 20000), "no host left: this computer shown, no heading");
+  assert.ok(await until(async () => (await head().count()) === 0 && (await whole().count()) > 0, 20000), "no host left: this computer shown, no heading");
   assert.ok(await until(() => settings().hideThisComputer === undefined, 10000), JSON.stringify(settings()));
   assert.equal(await hidden(), false);
   assert.deepEqual((await hostsList(null))[0], ["This computer", true]);

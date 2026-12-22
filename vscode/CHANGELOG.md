@@ -52,12 +52,22 @@
 
 ### Changed
 
+- The view has one list per machine, every agent's chats together: the chats that need you first, each row with whose
+  it is (*Claude (work)*, *GitHub Copilot*) where you have more than one agent or account. Recent chats, starred chats
+  and plans and the instructions of a machine are one list each too.
+- **Filter**, the funnel in the view, shows chats by agent, machine, state and color, in Focus too. It says how many
+  hidden chats need you, and takes the place of Filter by Color.
+- **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
+  `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
+- Plan usage stands once at the top, a line for each account, and folds to one line. An account on several machines
+  shows once: `talpyDen.sshUsage` no longer has `all`.
+- **Keep only on …** is in a shared chat's ⋯ menu, also while the chat runs.
+- **Talpy Den: Show SSH Hosts and Containers…** is the new name of Show Claude on SSH Hosts and Containers….
 - Talpy Chat's Show more and Show less point where they go: ⌄ to show more of a long text, a question's options or a
   plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
 - New Chat… words Claude's choices as the agents' and the app's: its actions in Title Case (**Start with a Task…**,
   **Later, at a Time You Pick…**, **Choose a Folder…**, **Type a Folder…**) and the home folder as **Home (~)**.
-
-- Talpy Chat's header names the account a chat goes on with, running or not, where the machine has more than one, and
+- Talpy Chat's header names the account a chat goes on with as its row does (*Claude (work)*), running or not, and
   says *Shared* for a chat that isn't running too. *Goes on at …* names the account as well.
 
 ### Fixed

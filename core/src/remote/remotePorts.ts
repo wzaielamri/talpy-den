@@ -155,7 +155,7 @@ class RemoteEditor implements EditorPort, Disposable {
     return call(this.conn, "editor.showDoc", { path, options });
   }
 
-  async editFile(path: string, options?: { onWindowHost?: boolean }): Promise<void> {
+  async editFile(path: string, options?: { onWindowHost?: boolean; unsaved?: boolean }): Promise<void> {
     await call(this.conn, "editor.editFile", { path, options });
   }
 

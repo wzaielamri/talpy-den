@@ -9,6 +9,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import * as os from "node:os";
 import type { AccountSwitch } from "./accountSwitch";
 import { agentRunArgs, agentRunsRoot, isAgentRunFile } from "./agentRun";
@@ -82,7 +83,7 @@ import {
   type NewChatPlace, type NewChatPlaceOffer,
 } from "./shared/newChat";
 import { remoteControlPage, type ChatFind } from "./shared/pane";
-import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
+import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
 import { asPaste, attachClients, localAncestors, type Place, terminalLine } from "./terminal";
 
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
@@ -877,14 +878,14 @@ export class Actions {
     await this.sharing(chat, "--share", chat.profileDir || "");
   }
 
-  // A shared chat kept only on one account of its machine (profile: that account's shareProfile or one of its
-  // profiles), the others losing it, asked first: a shared-here line's Keep only on … (a chat shared with this account,
-  // used on another)
-  async keepOnly(chat: ChatRef, profile: string): Promise<void> {
+  // A shared chat kept only on one account of its machine (profile: that account's shareProfile or one of its profiles;
+  // none: the account the chat is on, its menu's Keep only on …), the others losing it, asked first
+  async keepOnly(chat: ChatRef, profile?: string): Promise<void> {
     if (this.demoOnly()) return;
     const accounts = shareAccounts(machineStatus(this.dash.state(), chat.host));
-    const group = accounts.find((g) => g.shareProfile === profile) ?? accounts.find((g) => g.profiles.includes(profile));
-    if (!group) return this.fail(`${chat.name}: no account ${profile} to keep it on.`);
+    const group = profile ? accounts.find((g) => g.shareProfile === profile) ?? accounts.find((g) => g.profiles.includes(profile))
+      : accounts.find((g) => (g.profileKeys ?? []).includes(chat.profileDir ?? ""));
+    if (!group) return this.fail(`${chat.name}: no account${profile ? ` ${profile}` : ""} to keep it on.`);
     return this.keepOnlyOn(chat, group, accounts);
   }
 
@@ -1001,26 +1002,52 @@ export class Actions {
     this.refresh();
   }
 
-  // One of Claude's memories in Talpy Den's tab for Markdown, or (edit) its file in
-  // an editor tab, to change it; also one of the host this window is
+  // One of Claude's memories, or an agent's instructions (its CLAUDE.md, AGENTS.md…), in Talpy Den's tab for Markdown,
+  // or (edit) its file in an editor tab, to change it; also one of the host this window is
   // connected to (another host's isn't offered: the app hands it to VS Code
   // connected to the host, to read and change, as Plasma's jump.py --remote-edit)
-  async openMemory(memory: { path: string }, host?: string, edit = false): Promise<void> {
+  async openMemory(memory: Pick<Memory, "path"> & Partial<Memory>, host?: string, edit = false): Promise<void> {
     if (this.demoOnly()) return;
     const away = !!host && host !== this.dash.currentHost;
-    if (away && !this.app) return this.fail(`That memory is ${hostWhere(host)}: open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.`);
-    if (!/(\/projects\/[^/]+\/memory\/[^/]+\.md|\/CLAUDE\.md)$/.test(memory.path)) return this.fail("That isn't one of Claude's memories.");
-    if (away) return this.remoteEdit(host, memory.path, "Couldn't open the memory");
+    if (away && !this.app) return this.fail(`That file is ${hostWhere(host)}: open it from a ${wordsFor(this.host).name} window connected to ${hostLabel(host)}.`);
+    if (!/(\/projects\/[^/]+\/memory\/[^/]+\.md|\/(CLAUDE|AGENTS|AGENTS\.override|GEMINI|QWEN|copilot-instructions)\.md|\/\.goosehints)$/.test(memory.path))
+      return this.fail("That isn't a memory or an agent's instructions.");
+    if (away) return this.remoteEdit(host, memory.path, "Couldn't open the file"); // (one that isn't there yet: VS Code offers to create it)
+    if (memory.missing) return this.createInstructions(memory, host);
     const where = { onWindowHost: !!host };
     if (!edit) {
       const error = await this.editor.showDoc(memory.path, where);
-      if (error) this.fail(`Couldn't open the memory: ${error}`);
+      if (error) this.fail(`Couldn't open the file: ${error}`);
       return;
     }
     try {
       await this.editor.editFile(memory.path, where);
     } catch (e) {
-      this.fail(`Couldn't open the memory: ${e instanceof Error ? e.message : String(e)}`);
+      this.fail(`Couldn't open the file: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // Create… on an agent's instructions that aren't there yet: in VS Code an unsaved file, made only as you save it. The
+  // app's editors open only what's there (and a window of another machine would save it there), so it's made empty, once
+  // you say so: an agent that reads another file without it no longer does
+  private async createInstructions(memory: Pick<Memory, "path"> & Partial<Memory>, host?: string): Promise<void> {
+    const unsaved = !this.app && (!!host || !this.dash.currentHost);
+    try {
+      if (!unsaved) {
+        const name = path.basename(memory.path), who = isAcp(memory.profileDir as AgentId) ? memory.profile : "Claude";
+        const short = tildeFolder(memory.path, this.host.environment.variables.HOME ?? "");
+        const ok = await this.host.message("info", `Create ${name}?`, {
+          modal: true,
+          detail: `${short} is made empty and opens in your editor. ${who} reads it at the start of every new chat${memory.instead ? `, and no longer ${memory.instead}` : ""}.`,
+        }, "Create");
+        if (ok !== "Create") return;
+        await fs.promises.mkdir(path.dirname(memory.path), { recursive: true });
+        await fs.promises.writeFile(memory.path, "", { flag: "wx" }).catch((e) => { if (e?.code !== "EEXIST") throw e; });
+        this.refresh();
+      }
+      await this.editor.editFile(memory.path, { onWindowHost: !!host, ...(unsaved ? { unsaved } : {}) });
+    } catch (e) {
+      this.fail(`Couldn't create the file: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -2412,7 +2439,7 @@ export class Actions {
     const qp = this.host.quickPick<Item>({
       many: true,
       matchOnDescription: true,
-      title: containers ? "Show Claude on SSH hosts and in containers" : "Show Claude on SSH hosts",
+      title: containers ? "Show SSH Hosts and Containers" : "Show SSH Hosts",
       placeHolder: "Key-based login and python3 needed there; nothing is installed",
     });
     const reload: PickButton = { icon: "refresh", tooltip: "Reload" };

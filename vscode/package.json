@@ -119,7 +119,7 @@
       },
       {
         "command": "talpyDen.pickHosts",
-        "title": "Show Claude on SSH Hosts and Containers…",
+        "title": "Show SSH Hosts and Containers…",
         "category": "Talpy Den",
         "icon": "$(server)"
       },
@@ -1033,7 +1033,7 @@
               "default": 5,
               "minimum": 0,
               "maximum": 20,
-              "markdownDescription": "How many recent chats each account lists at a time: **Show N more** under them lists the next ones (0: none). ★ Starred chats and plans, and an opened project's chats, plans and memories, show as many at a time (5 with 0).",
+              "markdownDescription": "How many recent chats each machine lists at a time: **Show N more** under them lists the next ones (0: none). ★ Starred chats and plans, and an opened project's chats, plans and memories, show as many at a time (5 with 0).",
               "order": 1
             },
             "talpyDen.keepDoneHours": {
@@ -1426,7 +1426,7 @@
               "default": 5,
               "minimum": 0,
               "maximum": 8,
-              "markdownDescription": "Pets for each account's chats, one for each running chat, at most this many (0: only the big Talpy).",
+              "markdownDescription": "Pets for each machine's chats, one for each running chat, at most this many (0: only the big Talpy).",
               "order": 4
             }
         }
@@ -1477,7 +1477,7 @@
                 "type": "string"
               },
               "default": [],
-              "markdownDescription": "SSH hosts (names from `~/.ssh/config`) whose Claude Code chats are shown too. Use **Talpy Den: Show Claude on SSH Hosts and Containers…** to pick them (and containers: `docker:NAME`, `podman:NAME`, `nerdctl:NAME`, or `ENGINE:NAME@HOST` for one on an SSH host). Needs key-based login, or **Log in…** where the host wants a password (Talpy Den never sees it), and `python3` 3.7+ on the host; nothing is installed there.",
+              "markdownDescription": "SSH hosts (names from `~/.ssh/config`) whose Claude Code chats are shown too. Use **Talpy Den: Show SSH Hosts and Containers…** to pick them (and containers: `docker:NAME`, `podman:NAME`, `nerdctl:NAME`, or `ENGINE:NAME@HOST` for one on an SSH host). Needs key-based login, or **Log in…** where the host wants a password (Talpy Den never sees it), and `python3` 3.7+ on the host; nothing is installed there.",
               "order": 1
             },
             "talpyDen.hideThisComputer": {
@@ -1506,22 +1506,20 @@
               "type": "string",
               "enum": [
                 "once",
-                "all",
                 "none"
               ],
               "enumDescriptions": [
-                "Once per account: an account signed in on this computer and on a host (or on two hosts) has one plan usage, shown where the account is listed first, with the newest numbers of them all.",
-                "On every host: each machine's own numbers, under each copy of the account.",
-                "Not on hosts: no SSH host's account shows plan usage."
+                "Show it, once for each account, with the newest numbers of all its machines.",
+                "Don't show it."
               ],
               "default": "once",
-              "markdownDescription": "Plan usage on SSH hosts' accounts.",
+              "markdownDescription": "The plan usage of accounts that are only on SSH hosts and in containers. An account that's on this computer too shows it either way, once, with the newest numbers of all its machines.",
               "order": 5
             },
             "talpyDen.showContainers": {
               "type": "boolean",
               "default": true,
-              "markdownDescription": "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in **Talpy Den: Show Claude on SSH Hosts and Containers…**. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs `python3` there. Off, Talpy Den never runs `docker`, `podman` or `nerdctl`.",
+              "markdownDescription": "Show Docker, Podman and nerdctl containers (here and on the SSH hosts shown) in **Talpy Den: Show SSH Hosts and Containers…**. One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs `python3` there. Off, Talpy Den never runs `docker`, `podman` or `nerdctl`.",
               "order": 6
             },
             "talpyDen.containerDays": {

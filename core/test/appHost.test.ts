@@ -1060,14 +1060,14 @@ test("a dialog answer from a page never reaches the session", () => {
   const webview: Record<Exclude<WebviewMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, shareCard: true, open: true, openPane: true, agentChats: true, openWindow: true, answerPermission: true, openInClaudeCode: true,
     moveToClaudeCode: true, stop: true, dismiss: true, hide: true, delete: true, deleteDescribe: true, moveDescribe: true,
-    movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, openSettings: true, handOver: true,
+    movePlan: true, share: true, compareChanges: true, openAgentRun: true, dismissDigest: true, newChat: true, addAgent: true, openSettings: true, handOver: true,
     openPlan: true, sendPlanFeedback: true, openMemory: true, carryOutPlan: true, continuePlanChat: true, sharePlan: true, findChat: true,
     startQueued: true, openOverlap: true, unqueue: true, queueContinue: true, keepGoing: true, remoteControl: true, openRemoteControl: true,
     star: true, chatAct: true, loginHost: true, startContainer: true, disconnectHost: true, login: true, refresh: true, showRemoved: true, showHidden: true,
     hideHost: true, showHost: true, hideThisComputer: true, showThisComputer: true, keepOff: true, pickHosts: true, setupUsageBars: true,
     openUsagePage: true, week: true, limits: true,
     openWeekChat: true, weekRule: true, weekRevoke: true, perms: true, projects: true, recentMore: true, newChatIn: true, copy: true, gameBest: true,
-    settingRow: true, accountsPage: true, agentsPage: true, agentServers: true, openAgentChat: true, keepOnly: true, zoom: true,
+    settingRow: true, accountsPage: true, agentsPage: true, agentServers: true, openAgentChat: true, zoom: true,
   };
   const pane: Record<Exclude<PaneMessage["type"], DialogPageMessage["type"]>, true> = {
     ready: true, focus: true, more: true, send: true, hold: true, unhold: true, unqueue: true, answer: true, review: true, diff: true, undo: true,

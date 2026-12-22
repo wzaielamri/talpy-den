@@ -790,45 +790,108 @@ button.pane-ctx[aria-expanded="true"] {
 }
 
 /* ---------------------------------------------------------------------------
-   An account */
+   The plan usage, on top (UsagePart.tsx) */
 
-.group {
-  padding: 10px 0 8px;
+.usage-part {
+  margin: 8px 0;
+  padding: 4px 8px 6px;
+  border: 1px solid var(--td-border);
+  border-radius: 6px;
 }
 
-.group + .group {
-  border-top: 1px solid var(--td-border);
-}
-
-.group-head {
+.usage-head {
   display: flex;
   align-items: center;
-  gap: 2px;
-  min-height: 22px;
+  gap: 8px;
+  min-width: 0;
 }
 
-/* another coding agent's group: its own icon before its name */
-.group-icon {
-  flex: none;
-  margin-right: 4px;
+.usage-part.folded {
+  padding-bottom: 4px;
 }
 
-.group-title {
-  flex: 0 1 auto;
+/* how old the numbers are, at the line's end */
+.usage-age {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 1.25em; /* (as the Recap tab's section titles) */
-  font-weight: 700;
 }
 
-/* When the plan usage numbers are from: a dim line under the bars */
-.usage-age {
-  margin: 0 0 2px;
+/* folded: each one's fullest limit, in one row; its widths measured out of sight */
+.usage-row {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.usage-row-shown {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.usage-row-sizes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+
+.usage-row-sizes > span {
+  white-space: pre;
+}
+
+.usage-mini {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-mini.lvl-medium {
+  color: var(--td-waiting-text);
+}
+
+.usage-mini.lvl-high {
+  color: var(--td-failed-text);
+}
+
+/* (at the Focus view's end) */
+.focus-usage {
+  display: flex;
+  gap: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   The filter: what's filtered, over the list (FilterMenu.tsx) */
+
+.filter-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-focusBorder, var(--td-border));
+  border-radius: 6px;
+}
+
+.filter-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.filter-bar .link,
+.filter-hidden .link {
+  flex: none;
+  color: var(--td-link);
+}
+
+.filter-hidden {
+  margin: 4px 2px 0;
+  color: var(--td-waiting-text);
 }
 
 /* The account's pet stage folds open when it gets chats (0fr → 1fr animates
@@ -862,15 +925,38 @@ button.pane-ctx[aria-expanded="true"] {
   }
 }
 
-/* label, bar, percent, when it resets: the same columns in every account
-   (App sets the label's), kept with no reset to say, so the bars line up */
+/* a line per account or agent: its name, then its limits side by side, each its label, bar, percent and time to its
+   reset; one that runs out before it resets says so under them */
 .usage {
   display: grid;
-  grid-template-columns: var(--usage-label-w, 2.5ch) minmax(40px, 1fr) 2.6em 7.6em;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin-top: 2px;
+}
+
+.usage-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-width: 0;
+}
+
+.usage-limit {
+  display: grid;
+  flex: 1 1 128px;
+  grid-template-columns: max-content minmax(24px, 1fr) 2.6em 4.4em;
   align-items: center;
-  column-gap: 6px;
-  row-gap: 1px;
-  margin: 4px 0 2px;
+  column-gap: 5px;
+  min-width: 0;
 }
 
 .usage-label {
@@ -878,22 +964,21 @@ button.pane-ctx[aria-expanded="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--td-muted);
 }
 
 .usage-meter {
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 3px;
 }
 
 .usage-pct {
-  min-width: 2.4em;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .usage-reset {
   min-width: 0;
-  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -901,11 +986,10 @@ button.pane-ctx[aria-expanded="true"] {
   color: var(--td-muted);
 }
 
-/* "At this pace: full in 1h 20m, 40m before it resets" under its bar */
+/* "5h full in 1h 20m at this pace, 40m before it resets" */
 .usage-warning {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
   min-width: 0;
-  margin-bottom: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -913,14 +997,11 @@ button.pane-ctx[aria-expanded="true"] {
   color: var(--td-waiting-text);
 }
 
-.no-usage {
-  margin: 4px 0 2px;
-}
-
 .no-usage .link {
   color: var(--td-link);
 }
 
+/* what's wrong with an account or an agent on a machine (MachineBody.tsx) */
 .logged-out {
   display: flex;
   flex-wrap: wrap;
@@ -1011,7 +1092,7 @@ button.pane-ctx[aria-expanded="true"] {
   padding: 0;
 }
 
-.queued-line {
+.recent-item.queued-line {
   align-items: center;
 }
 
@@ -2102,58 +2183,13 @@ button.wf-phase-line:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Shared chats in use on another account: a line pointing there (its Keep only on … on hover) */
-.shared-line {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  padding: 2px 0 2px 3px;
-}
-
-.shared-line > .row-actions {
-  top: 1px;
-}
-
-.shared-line:hover > .row-actions,
-.shared-line:has(:focus-visible) > .row-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.shared-glyph {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-  color: var(--st);
-}
-
-.shared-name {
-  flex: 0 1 auto;
-  min-width: 2em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0.85;
-}
-
-.shared-where {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: calc(var(--td-gu) * 12);
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Recent chats */
 .recent {
   margin-top: 4px;
 }
 
-.recent-toggle {
+.recent-toggle,
+.usage-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0;
@@ -2165,17 +2201,20 @@ button.wf-phase-line:hover {
   cursor: pointer;
 }
 
-.recent-toggle:hover {
+.recent-toggle:hover,
+.usage-toggle:hover {
   color: var(--td-fg);
 }
 
-.recent-toggle .icon {
+.recent-toggle .icon,
+.usage-toggle .icon {
   width: 16px;
   height: 16px;
   transition: transform 120ms;
 }
 
-.recent-toggle .icon.open {
+.recent-toggle .icon.open,
+.usage-toggle .icon.open {
   transform: rotate(90deg);
 }
 
@@ -2223,6 +2262,15 @@ button.wf-phase-line:hover {
   flex: none;
   width: clamp(4em, 22%, calc(var(--td-gu) * 8)); /* (a narrow sidebar keeps room for the names) */
   text-align: right;
+}
+
+/* (with an agent's tag: right after the name, which it leaves the room it needs) */
+.recent-item.tagged > .recent-name {
+  flex: 0 1 auto;
+}
+
+.recent-item.tagged > .recent-folder {
+  margin-left: auto;
 }
 
 /* (an opened project whose lines shown are all in its own folder: no column) */
@@ -2292,23 +2340,6 @@ button.wf-phase-line:hover {
   background: var(--td-hover);
 }
 
-/* An account's CLAUDE.md: its own line under its lists, drawn as their fold headings (★ Starred plans), ✎ on hover */
-.instructions-line {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.instructions-line > .row-actions {
-  top: 0;
-}
-
-.instructions-line:hover > .row-actions,
-.instructions-line:has(:focus-visible) > .row-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 /* ---------------------------------------------------------------------------
    An SSH host */
 
@@ -2333,7 +2364,7 @@ button.wf-phase-line:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 1.4em; /* (above its accounts' titles) */
+  font-size: 1.25em; /* (as the Recap tab's section titles) */
   font-weight: 700;
 }
 
@@ -2351,35 +2382,28 @@ button.wf-phase-line:hover {
 }
 
 /* A failed check keeps the last answer, dimmed under the error (Claude's: another coding agent's chats run on their
-   own connection, and say so on their group when it's quiet) */
-.host.stale .host-groups .group:not(.agent-group) {
+   own connection, and a line under the heading says so when it's quiet) */
+.host.stale .session:not(.agent-chat),
+.host.stale .recent-item:not(.agent-chat),
+.host.stale .account-stage {
   opacity: 0.5;
 }
 
-.host-groups .group:first-child {
-  padding-top: 6px;
+/* A machine's part under its heading (first on the page with none: only this computer) */
+.machine-body {
+  padding: 2px 0 8px;
 }
 
 .host-empty {
   padding: 4px 0;
 }
 
-/* This computer's head (App.tsx: while SSH hosts or containers show): its first account as close under it as a host's;
-   first in the list (lead), nothing above it to be set off from */
-.this-computer + .group {
-  padding-top: 6px;
-}
-
+/* This computer's head (App.tsx: while SSH hosts or containers show); first in the list (lead), nothing above it to be
+   set off from but the plan usage */
 .this-computer.lead {
   margin-top: 0;
   padding-top: 10px;
   border-top: none;
-}
-
-/* hidden (Hide This Computer): its chats that run or wait for you, under its head as a host's account's rows, then
-   its queued tasks */
-.here-running {
-  padding-bottom: 8px;
 }
 
 /* hidden, the Projects tab's line in place of its projects, Show This Computer at its end */
@@ -2432,6 +2456,29 @@ body.vscode-high-contrast .top.scrolled {
 @container cs (max-width: 300px) {
   .host-updated {
     display: none;
+  }
+}
+
+/* (a list line with an agent's tag: its folder in its tooltip only, so the name keeps its room) */
+@container cs (max-width: 460px) {
+  .recent-item.tagged > .recent-folder,
+  .queued-line.tagged .queued-folder {
+    display: none;
+  }
+
+  .recent-item.tagged > .star-mark {
+    margin-left: auto;
+  }
+}
+
+/* (and an account's limits under its name, not beside it) */
+@container cs (max-width: 380px) {
+  .usage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .usage-limits {
+    margin-bottom: 3px;
   }
 }
 
@@ -2519,7 +2566,7 @@ body.vscode-high-contrast .top.scrolled {
   display: none;
 }
 
-@container cs (max-width: 340px) {
+@container cs (max-width: 370px) {
   .tab-btn:not(.on) {
     flex: none;
     padding: 1px 4px;
@@ -10152,6 +10199,14 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
 }
 
 /* A palette row (a swatch each, VS Code's circle-filled, 16px in its colour; the checked one ringed) */
+/* a part's name over its rows (the filter's) */
+.toolbar-menu .menu-heading {
+  padding: 4px 12px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+}
+
 .toolbar-menu .menu-palette {
   display: flex;
   align-items: center;

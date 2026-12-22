@@ -50,7 +50,7 @@ test("the dashboard window opens and draws the state", skip, async () => {
   // (an empty home: the empty dashboard's words, which show only once the first state came)
   const empty = page.locator(".empty-title");
   await empty.waitFor({ timeout: 60000 });
-  assert.equal(await empty.textContent(), "No Claude Code chats yet");
+  assert.equal(await empty.textContent(), "No chats yet");
   assert.deepEqual(await dashboard(), { visible: true, focused: true, ready: true });
   assert.equal(await app.evaluate(() => (globalThis as { talpyDenTest?: { session: { connected: boolean } } }).talpyDenTest!.session.connected), true,
     "a client of the world's core");
@@ -867,9 +867,9 @@ test("the toolbar has VS Code's view title buttons, and its … menu VS Code's v
   // (Find a Chat… is the title bar's search box here, the window having the app's own title bar: TitleBar.tsx)
   const buttons = page.locator(".app-toolbar > button");
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
-    ["Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+    ["Show SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => b.getAttribute("title"))),
-    ["Show Claude on SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
+    ["Show SSH Hosts and Containers…", "Refresh", "Open Settings (Ctrl+,)", "More Actions..."]);
   assert.equal(await page.locator(".view-title .view-switch").count(), 0, "the title bar's, not the toolbar's");
   const views = page.locator("#titlebar .view-switch > button");
   assert.deepEqual(await views.evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), b.getAttribute("title"), b.getAttribute("aria-pressed")])), [
@@ -987,7 +987,7 @@ test("the toolbar is VS Code's view title over the dashboard's header, and the t
     const name = b.querySelector<HTMLElement>(".tab-name")!;
     return { name: name.textContent, whole: getComputedStyle(name).display !== "none" && name.scrollWidth <= name.clientWidth, icon: getComputedStyle(b.querySelector(".tab-icon")!).display !== "none" };
   }));
-  assert.deepEqual(await tabs(), ["Talpy Den", "Projects", "Permissions", "Recap"].map((name) => ({ name, whole: true, icon: false })), "each tab's name whole");
+  assert.deepEqual(await tabs(), ["Chats", "Projects", "Permissions", "Recap"].map((name) => ({ name, whole: true, icon: false })), "each tab's name whole");
   // a page under 340 px: the tabs not chosen are icons, as before
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.setContentSize(320, 780));
   await page.waitForFunction(() => innerWidth === 320, undefined, { timeout: 10000 });
@@ -1191,19 +1191,20 @@ test("the row keeps only Stop while the chat works", skip, async () => {
 
 // A chat's colour on the dashboard: a 3 px stripe on its row's very left edge, left of its pet's bar, and VS
 // Code's circle-filled after its name, 8 px, in its colour (the theme's terminal colour: colorVar), titled with its
-// name; an SSH host's chat's too. Filter by Color (VS Code's filter codicon in the Chats tab's header, beside Focus):
+// name; an SSH host's chat's too. Filter (VS Code's filter codicon in the header, beside Focus), its Color part:
 // only the chats of the colours picked, in the Focus view too (its heading naming the filter, and the other chats that
 // need you); an account with none left says what it looked at in one line, its usage bars kept, an SSH host's too.
 // Focus's own icon is VS Code's target, not a second funnel. The demo's marks: Fix the date parser blue, the build
 // server's Train the ranking model green
-const filterButton = (p: Page) => p.getByRole("button", { name: "Filter by Color", exact: true });
+const filterButton = (p: Page) => p.getByRole("button", { name: "Filter", exact: true });
 const pickColors = async (p: Page, ...labels: string[]) => {
   for (const label of labels) {
     await filterButton(p).click();
     const open = p.locator(".toolbar-menu");
     await open.waitFor({ timeout: 10000 });
     await open.getByRole(label === "Clear Filters" ? "menuitem" : "menuitemcheckbox", { name: label, exact: true }).click();
-    await open.waitFor({ state: "detached", timeout: 5000 }); // (a check item closes the menu, as VS Code's do)
+    if (label !== "Clear Filters") await p.keyboard.press("Escape"); // (it stays open to check more than one)
+    await open.waitFor({ state: "detached", timeout: 5000 });
   }
 };
 // (a theme colour as the page resolves it: rgb(…))
@@ -1228,7 +1229,7 @@ const tintOf = (p: Page, name: string, pc: string) => p.evaluate(([v, at]) => {
 // White 7 %, Black 45 %; on a light one 6 %, Black 4 %)
 const rowTint = (p: Page, colour: string) => p.evaluate((c) => (document.body.classList.contains("vscode-light") ? (c === "black" ? "4%" : "6%")
   : ({ black: "45%", green: "10%", cyan: "10%", yellow: "7%", white: "7%" } as Record<string, string>)[c] ?? "14%"), colour);
-test("the demo's coloured chats: their stripe, tint and dot, a host's too; filtered, an account with none says so and keeps its usage bars", skip, async () => {
+test("the demo's coloured chats: their stripe, tint and dot, a host's too; filtered, a machine with none says so and the plan usage stays", skip, async () => {
   await page.locator(".empty-title").waitFor({ timeout: 30000 });
   await demo(true);
   try {
@@ -1265,7 +1266,7 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     // Mode's); Green leaves the build server's chat
     const button = filterButton(page);
     assert.equal(await button.getAttribute("aria-pressed"), "false");
-    assert.equal(await page.locator(".header button.icon-btn").evaluateAll((all) => all.findIndex((b) => b.getAttribute("aria-label") === "Filter by Color")
+    assert.equal(await page.locator(".header button.icon-btn").evaluateAll((all) => all.findIndex((b) => b.getAttribute("aria-label") === "Filter")
       - all.findIndex((b) => b.getAttribute("aria-label") === "Focus")), 1, "beside Focus");
     const focusIcon = await page.getByRole("button", { name: "Focus", exact: true }).locator("svg").innerHTML();
     assert.notEqual(focusIcon, await button.locator("svg").innerHTML(), "two buttons, two icons");
@@ -1273,30 +1274,29 @@ test("the demo's coloured chats: their stripe, tint and dot, a host's too; filte
     await pickColors(page, "Green");
     assert.equal(await button.getAttribute("aria-pressed"), "true", "pressed while a filter is on");
     assert.ok(await until(async () => (await rows()).map((r) => r.name).join() === "Train the ranking model", 10000), (await rows()).map((r) => r.name).join());
-    const personal = page.locator("section.group", { hasText: "personal · Max" });
-    assert.deepEqual(await personal.locator(".no-sessions").allInnerTexts(), ["No green chats among the recent and starred ones"],
-      "this computer's account: one line, saying what it looked at");
-    assert.ok(await personal.locator(".usage .usage-meter").count() > 0, "its usage bars stay");
-    assert.equal(await personal.locator(".recent, .queued, .shared-line, .instructions").count(), 0, "nothing else of it");
-    // Blue: the build server's account has none left: the same, its usage bars kept, as this computer's
+    assert.equal(await page.locator(".filter-what").innerText(), "Green", "what's filtered, at the top");
+    assert.equal(await page.locator(".filter-hidden").innerText(), "1 other chat needs you · Show");
+    const mine = page.locator("main > .machine-body");
+    assert.deepEqual(await mine.locator(".no-sessions").allInnerTexts(), ["No chats match the filter"], "this computer's: one line");
+    assert.ok(await page.locator(".usage-part .usage-meter").count() > 0, "the plan usage stays");
+    assert.equal(await mine.locator(".recent-list, .recent-toggle, .queued").count(), 0, "nothing else of it");
+    // Blue: the build server has none left: the same
     await pickColors(page, "Green", "Blue");
     assert.ok(await until(async () => (await rows()).map((r) => r.name).join() === "Fix the date parser", 10000), (await rows()).map((r) => r.name).join());
-    const team = page.locator("section.host", { has: page.locator(".host-name", { hasText: "build-server" }) }).locator("section.group", { hasText: "team · Team" });
-    assert.deepEqual(await team.locator(".no-sessions").allInnerTexts(), ["No blue chats among the recent and starred ones"]);
-    assert.ok(await team.locator(".usage .usage-meter").count() > 0, "the host's account keeps its usage bars");
+    const server = page.locator("section.host", { has: page.locator(".host-name", { hasText: "build-server" }) });
+    assert.deepEqual(await server.locator(".no-sessions").allInnerTexts(), ["No chats match the filter"]);
     // the Focus view: only the blue chat's line, with its stripe and dot
     await page.getByRole("button", { name: "Focus", exact: true }).click();
     const line = page.locator(".focus-line", { hasText: "Fix the date parser" });
     await line.waitFor({ timeout: 30000 }); // (at work two of the demo's three moments)
     assert.deepEqual(await page.locator(".focus .focus-name, .focus .session-name").allInnerTexts(), ["Fix the date parser"]);
-    // its heading names the filter, and that another chat needs you (the demo's Release notes for 2.0 always waits)
-    const needs = page.locator(".focus-title").first();
-    assert.equal(await needs.innerText(), "No blue chat needs you · 1 other does");
-    assert.ok(!(await needs.evaluate((e) => e.classList.contains("calm"))), "not the calm colour while a chat needs you");
+    // another chat needs you (the demo's Release notes for 2.0 always waits): the line over it says so
+    assert.equal(await page.locator(".focus-title").first().innerText(), "No matching chat needs you");
+    assert.equal(await page.locator(".filter-hidden").innerText(), "1 other chat needs you · Show");
     assert.equal(await line.evaluate((e) => getComputedStyle(e).boxShadow), `${blue} 3px 0px 0px 0px inset`);
     assert.equal(await line.evaluate((e) => getComputedStyle(e).backgroundImage), await tintOf(page, "--vscode-terminal-ansiBlue", pc), "tinted too");
     assert.equal(await line.locator(".chat-dot").getAttribute("title"), "Blue: the colour you gave this chat");
-    await page.getByRole("button", { name: "Show everything", exact: true }).first().click();
+    await page.getByRole("button", { name: "Show Everything", exact: true }).first().click();
     await pickColors(page, "Clear Filters");
     assert.equal(await button.getAttribute("aria-pressed"), "false");
     assert.ok(await until(async () => (await rows()).length === now.length, 10000), "every row again");
@@ -1683,8 +1683,8 @@ test("the toolbar is VS Code's action bar to the keys", skip, async () => {
   assert.deepEqual((await stops()).filter((t) => t === 0).length, 1, "one Tab stop (the button last focused)");
   await bar.locator(":scope > button").first().focus();
   assert.deepEqual(await stops(), [0, -1, -1, -1], "the first's, focused");
-  for (const [key, to] of [["ArrowRight", "Refresh"], ["ArrowLeft", "Show Claude on SSH Hosts and Containers…"], ["ArrowLeft", "More Actions..."],
-    ["Home", "Show Claude on SSH Hosts and Containers…"], ["End", "More Actions..."]] as const) {
+  for (const [key, to] of [["ArrowRight", "Refresh"], ["ArrowLeft", "Show SSH Hosts and Containers…"], ["ArrowLeft", "More Actions..."],
+    ["Home", "Show SSH Hosts and Containers…"], ["End", "More Actions..."]] as const) {
     await page.keyboard.press(key);
     assert.equal(await keyboardOn(), to, key);
   }
@@ -1775,7 +1775,7 @@ describe("Talpy Chat's windows", skip, () => {
 
   test("a click on a chat opens its Talpy Chat window within 150 ms, with its conversation", async (t) => {
     // (the made-up chats are recent ones, listed once Recent chats is open)
-    const recent = dash.locator("button.recent-toggle");
+    const recent = dash.locator("button.recent-toggle").first();
     await recent.waitFor({ timeout: 60000 });
     await recent.click();
     const name = dash.locator("button.recent-name", { hasText: "Bench short chat" });
@@ -2269,10 +2269,10 @@ describe("Talpy Chat's windows", skip, () => {
     await closed;
   });
 
-  // Filter by Color (the Chats tab's header, beside Focus): VS Code's filter codicon, its filter-filled and
-  // pressed while a filter is on; its menu VS Code's eight colours as check items (more than one at once), a line, then
-  // VS Code's Clear Filters, greyed with none picked. Only the chats of those colours show; an account with none left
-  // says so in one line, its usage line kept. Kept in the page's state (ui.colors), as Focus is
+  // Filter (the header, beside Focus): VS Code's filter codicon, its filter-filled and pressed while a filter is on; its
+  // menu the states and VS Code's eight colours as check items that stay open (more than one at once), then VS Code's
+  // Clear Filters, greyed with none picked. Only those chats show; a machine with none left says so in one line. Kept in
+  // the page's state (ui.colors), as Focus is
   test("the colour filter shows only red chats, and Clear Filters shows them all", async () => {
     await noMenu(dash);
     const names = () => dash.locator("li.recent-item button.recent-name").allInnerTexts();
@@ -2284,23 +2284,27 @@ describe("Talpy Chat's windows", skip, () => {
     await button.click();
     const open = chatMenuOn(dash);
     await open.waitFor({ timeout: 10000 });
-    assert.equal(await open.getAttribute("aria-label"), "Filter by Color");
-    assert.deepEqual(await menuLabels(dash), ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Clear Filters"]);
-    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.getAttribute("aria-checked"))), Array(8).fill("false"));
-    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.querySelector<HTMLElement>(".toolbar-menu-label > .chat-dot")?.dataset.chatColor)),
+    assert.equal(await open.getAttribute("aria-label"), "Filter");
+    // (one account on one machine: no agents or machines to tell apart)
+    assert.deepEqual(await menuLabels(dash), ["Needs Input", "Working", "Idle", "Done", "At a Limit", "Failed", "Not Running",
+      "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White", "Clear Filters"]);
+    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.getAttribute("aria-checked"))), Array(15).fill("false"));
+    assert.deepEqual(await open.getByRole("menuitemcheckbox").evaluateAll((items) => items.map((i) => i.querySelector<HTMLElement>(".toolbar-menu-label > .chat-dot")?.dataset.chatColor).filter(Boolean)),
       ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"], "each colour's dot before its name");
-    assert.equal(await open.locator("[role=separator]").count(), 1, "a line before Clear Filters");
+    assert.equal(await open.locator("[role=separator]").count(), 2, "a line between the parts, and before Clear Filters");
     assert.ok(await open.getByRole("menuitem", { name: "Clear Filters" }).isDisabled(), "greyed with none picked");
     const [b, m] = [(await button.boundingBox())!, (await open.boundingBox())!];
     assert.ok(m.y >= b.y + b.height - 1, "under its button");
     await open.getByRole("menuitemcheckbox", { name: "Red", exact: true }).click();
+    assert.equal(await open.getByRole("menuitemcheckbox", { name: "Red", exact: true }).getAttribute("aria-checked"), "true", "open still");
+    await dash.keyboard.press("Escape");
     await open.waitFor({ state: "detached", timeout: 5000 });
     assert.deepEqual([await button.getAttribute("aria-pressed"), await filled()], ["true", true], "filter-filled and pressed");
     assert.ok(await until(async () => (await names()).join() === "Bench short chat", 10000), (await names()).join());
     assert.equal(await dash.locator("button.recent-toggle").first().innerText(), "Recent chats (1)");
     assert.deepEqual(await dash.evaluate(() => ((window as unknown as { acquireVsCodeApi(): { getState(): { ui?: { colors?: string[] } } } })
       .acquireVsCodeApi().getState().ui?.colors)), ["red"], "kept in the page's state");
-    // Blue too: both checked; then Red off: none left, one line, the account's usage line kept
+    // Blue too: both checked; then Red off: none left, one line
     await pickColors(dash, "Blue");
     await button.click();
     assert.deepEqual(await open.getByRole("menuitemcheckbox", { checked: true }).allInnerTexts(), ["Red", "Blue"], "more than one at once");
@@ -2308,11 +2312,10 @@ describe("Talpy Chat's windows", skip, () => {
     await open.waitFor({ state: "detached", timeout: 5000 });
     assert.equal((await names()).join(), "Bench short chat");
     await pickColors(dash, "Red");
-    const account = dash.locator("section.group");
-    assert.ok(await until(async () => (await account.locator(".no-sessions").allInnerTexts()).join() === "No blue chats among the recent and starred ones", 10000),
-      (await account.locator(".no-sessions").allInnerTexts()).join());
+    const machine = dash.locator(".machine-body");
+    assert.ok(await until(async () => (await machine.locator(".no-sessions").allInnerTexts()).join() === "No chats match the filter", 10000),
+      (await machine.locator(".no-sessions").allInnerTexts()).join());
     assert.deepEqual(await names(), []);
-    assert.equal(await account.locator(".usage, .no-usage").count(), 1, "its usage line stays");
     await pickColors(dash, "Clear Filters");
     assert.ok(await until(async () => (await names()).join() === all.join(), 10000), (await names()).join());
     assert.deepEqual([await button.getAttribute("aria-pressed"), await filled()], ["false", false]);
@@ -2514,7 +2517,7 @@ describe("your VS Code theme", skip, () => {
       entry(1, "<bash-input>ls --color</bash-input>") + "\n" + entry(2, "<bash-stdout>\u001b[34mblue.txt\u001b[0m</bash-stdout><bash-stderr></bash-stderr>") + "\n");
     themeApp = await themeWorld.launch();
     dash = await themeApp.firstWindow();
-    await dash.locator("button.recent-toggle").waitFor({ timeout: 60000 });
+    await dash.locator("button.recent-toggle").first().waitFor({ timeout: 60000 });
   }, { timeout: 120000 });
 
   after(async () => {
@@ -2576,7 +2579,7 @@ describe("your VS Code theme", skip, () => {
   // palette as the theme changes, with no reload
   test("a chat's command output takes the new theme's colours as it changes", async () => {
     await desktop("dark");
-    await dash.locator("button.recent-toggle").click();
+    await dash.locator("button.recent-toggle").first().click();
     const opened = themeApp.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 30000 });
     await dash.locator("button.recent-name", { hasText: "Bench short chat" }).click();
     const chat = await opened;
@@ -2817,7 +2820,7 @@ describe("end to end", skip, () => {
     const row = dash.locator(".session", { has: dash.locator(".session-name", { hasText: "Bench turn chat" }) });
     await row.waitFor({ timeout: 60000 });
     assert.equal(await row.evaluate((e) => e.classList.contains("st-working")), true, "at work");
-    const recent = dash.locator("button.recent-toggle");
+    const recent = dash.locator("button.recent-toggle").first();
     await recent.waitFor({ timeout: 30000 });
     assert.equal(await recent.innerText(), "Recent chats (2)");
   });
@@ -2832,7 +2835,7 @@ describe("end to end", skip, () => {
     const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) as Record<string, unknown> : {};
     assert.equal(state["app.setUp"], undefined, "not set up: asked again at the next start");
     // the dashboard under it, as it was: Recent chats opens on the other two
-    await dash.locator("button.recent-toggle").click();
+    await dash.locator("button.recent-toggle").first().click();
     assert.deepEqual((await dash.locator("button.recent-name").allInnerTexts()).sort(), ["Bench long chat", "Bench short chat"]);
   });
 

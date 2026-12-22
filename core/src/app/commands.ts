@@ -148,7 +148,7 @@ const CHAT_TITLES: Record<string, string> = {
 // In package.json's order, then the app's own
 export const APP_COMMANDS: readonly AppCommand[] = [
   session("talpyDen.refresh", "Refresh", { icon: "refresh", toolbar: 3 }),
-  session("talpyDen.pickHosts", "Show Claude on SSH Hosts and Containers…", { icon: "server", toolbar: 2 }),
+  session("talpyDen.pickHosts", "Show SSH Hosts and Containers…", { icon: "server", toolbar: 2 }),
   session("talpyDen.newChat", "New Chat…"),
   session("talpyDen.findChat", "Find a Chat…", { icon: "search", toolbar: 1 }),
   session("talpyDen.nextChat", "Go to the Chat That Needs You", { menuWhen: "talpyDen.needsYou", menu: "1_view@7" }),

@@ -3755,15 +3755,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       ) : null}
       {help ? <KeysHelp onClose={() => setHelp(false)} place={place} agent={acp ? { who, pictures: can.pictures } : null} /> : null}
       <div class="pane-folder">
+        {/* whose it is, as its row says it: Claude's with the account it goes on with, where there's more than one agent or
+            account (a click opens its menu's Share or move to another account…) */}
+        {chat?.account ? (
+          <Tag text={chat.account} title={`The account this chat goes on with${chat.menu?.moveAccount ? ". Click to move it to another one." : ""}`}
+            onClick={chat.menu?.moveAccount ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
+        ) : null}
         {chat ? <Tag {...(({ tag, title }) => ({ text: tag, title }))(acp ? agentTag(who)
           : whereTag(starting ? "background" : chat.where, chat.terminalApp, chat.fresh?.account))} /> : null}
         {chat && chat.where === "background" && attachedTag(chat.attached) ? (
           <Tag {...(({ tag, title }) => ({ text: tag, title }))(attachedTag(chat.attached)!)} />
-        ) : null}
-        {/* the account it goes on with, where there's more than one: a click opens its menu's Share or move to another account… */}
-        {chat?.account ? (
-          <Tag text={chat.account} title={`The account this chat goes on with${chat.menu?.moveAccount ? ". Click to move it to another one." : ""}`}
-            onClick={chat.menu?.moveAccount ? () => post({ type: "chatAct", act: { act: "moveAccount" } }) : undefined} />
         ) : null}
         {/* what its row in the list says of it too, what it is first (its permission mode), then what a click does
             (shared, Remote Control, Keeps going, its plan, its context); its subagents: their line under the header

@@ -1,21 +1,20 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { colorName, colorVar, hostLabel, summaryParts, summaryText, tooltipLines } from "../../../core/src/shared/model";
-import { CHAT_COLORS, type ChatColor, type Counts, type Group, type HostState, type Overall } from "../../../core/src/shared/types";
+import { hostLabel, summaryParts, summaryText, tooltipLines } from "../../../core/src/shared/model";
+import type { Counts, Group, HostState, Overall, ViewState } from "../../../core/src/shared/types";
 import { editorTab, post, postApp } from "../env";
-import { CODICONS } from "../util/dialogs";
 import { useViewVisible } from "../util/petStage";
 import { useStore } from "../util/store";
-import { setColorFilter, setFocus, setTab, TAB_ORDER, type Tab, uiState } from "../util/ui";
+import { setFocus, setTab, TAB_ORDER, type Tab, uiState } from "../util/ui";
 import { I, Icon, type IconName } from "../util/icons";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
 import { AppToolbar } from "./AppToolbar";
-import { ContextMenu } from "./ContextMenu";
+import { FilterButton } from "./FilterMenu";
 import { IconButton } from "./IconButton";
 import { TalpyIcon } from "./TalpyIcon";
 
 const TABS: Record<Tab, [string, IconName]> = {
-  chats: ["Talpy Den", I.chats],
+  chats: ["Chats", I.chats],
   projects: ["Projects", I.project],
   perms: ["Permissions", I.permissions],
   week: ["Recap", I.recap],
@@ -31,6 +30,7 @@ const TABS: Record<Tab, [string, IconName]> = {
 // the dashboard's first width (440 px) as in VS Code's view of that width.
 // With the big Talpy shown the summary is left out: its headline says it.
 export function Header(props: {
+  state: ViewState;
   overall: Overall;
   counts: Counts;
   groups: Group[];
@@ -42,7 +42,7 @@ export function Header(props: {
   still?: boolean; // Talpy still (talpyDen.talpyLevel): the icon's Talpy holds his look too
 }) {
   const visible = useViewVisible();
-  const { tab, focus, colors } = useStore(uiState);
+  const { tab, focus } = useStore(uiState);
   const { overall, counts, groups, hosts } = props;
   const containers = props.containers !== false;
   // "No chats running" only once something answered; until then the list
@@ -63,7 +63,7 @@ export function Header(props: {
       ) : null}
       <header class="header">
         <TalpyIcon state={overall} moving={visible && !props.still} />
-        {/* The app's name is the first tab: your chats now. The others: your projects (ProjectsView.tsx), the
+        {/* The first tab: your chats now. The others: your projects (ProjectsView.tsx), the
             permissions you gave (PermsView.tsx), your last 7 days with Claude (WeekView.tsx) */}
         {/* (in a narrow sidebar the tabs not shown are icons, so the Focus button stays in sight) */}
         <div class="tabs" role="tablist">
@@ -78,17 +78,19 @@ export function Header(props: {
         </div>
         <Summary text={props.heroShown && tab === "chats" ? "" : summary} parts={props.answered ? summaryParts(counts) : []}
           none={unavailable ? "failed" : "not-running"} title={tip.join("\n")} />
+        <IconButton icon={I.newChat} label="New Chat…" title={"New Chat…\nPick the agent, the machine and a folder. Write a task and the chat starts with it."}
+          onClick={() => post({ type: "newChat" })} />
         {tab === "chats" ? (
           <IconButton
             icon={I.focus}
-            label={focus ? "Show everything" : "Focus"}
-            title={focus ? "Show everything\nBack to every account, chat, pet and usage bar."
+            label={focus ? "Show Everything" : "Focus"}
+            title={focus ? "Show Everything\nBack to every chat and list, the pets and the plan usage."
               : "Focus\nOnly what needs you, the chats that finished a turn you haven't looked at yet, and one line for each chat at work."}
             pressed={focus}
             onClick={() => setFocus(!focus)}
           />
         ) : null}
-        {tab === "chats" ? <ColorFilter colors={colors} /> : null}
+        <FilterButton state={props.state} tab={tab} />
         {editorTab ? (
           <div class="header-actions">
             <IconButton
@@ -99,15 +101,15 @@ export function Header(props: {
             />
             <IconButton
               icon={I.host}
-              label={containers ? "SSH hosts and containers…" : "SSH hosts…"}
+              label={containers ? "SSH Hosts and Containers…" : "SSH Hosts…"}
               title={
                 containers
                   ? hosts.length
-                    ? `Show Claude on SSH hosts and in containers…\nShowing Claude on ${hosts.map((h) => hostLabel(h.name)).join(", ")}. Click to pick hosts from ~/.ssh/config and containers.`
-                    : "Show Claude on SSH hosts and in containers…\nShow the Claude chats of your SSH hosts (from ~/.ssh/config) and of your Docker, Podman or nerdctl containers here too."
+                    ? `Show SSH Hosts and Containers…\nShowing ${hosts.map((h) => hostLabel(h.name)).join(", ")}. Click to pick hosts from ~/.ssh/config and containers.`
+                    : "Show SSH Hosts and Containers…\nShow the chats on your SSH hosts (from ~/.ssh/config) and in your Docker, Podman or nerdctl containers here too."
                   : hosts.length
-                    ? `SSH hosts…\nShowing Claude on ${hosts.map((h) => h.name).join(", ")}. Click to pick hosts from ~/.ssh/config.`
-                    : "SSH hosts…\nShow the Claude chats of your SSH hosts (from ~/.ssh/config) here too."
+                    ? `Show SSH Hosts…\nShowing ${hosts.map((h) => h.name).join(", ")}. Click to pick hosts from ~/.ssh/config.`
+                    : "Show SSH Hosts…\nShow the chats on your SSH hosts (from ~/.ssh/config) here too."
               }
               class={hosts.length ? "with-count" : ""}
               onClick={() => post({ type: "pickHosts" })}
@@ -119,42 +121,6 @@ export function Header(props: {
           </div>
         ) : null}
       </header>
-    </>
-  );
-}
-
-// Filter by Color (only the red chats, say): VS Code's filter codicon, its filter-filled and pressed while a filter
-// is on (as VS Code shows its toggled filters: testing's Filter Coverage to Test, icon filter, toggled filterFilled);
-// its menu VS Code's context menu (ContextMenu.tsx, under the button, its end at the button's): VS Code's eight colours
-// as check items, by their names (more than one at once), a line, then VS Code's Clear Filters (markers/browser/
-// markersView clearFilter, also settingsEditor2's), greyed with none picked. Each colour's name has its dot before
-// it, the dot a chat's row shows (ContextMenu's entry dot: VS Code's group colour picker shows each colour so too). An item closes the menu, as VS Code's
-// menus' do. VS Code's views filter with "More Filters..." beside a text box (views/viewFilter): this one filters by
-// colour alone, so its button says so, as VS Code's Filter by Workspace and Filter by Inactivity say theirs.
-// Kept in the page's state, as Focus is (ui.colors: util/ui.ts); the lists keep only what
-// colorShown says (GroupSection, HostSection, RecentChats, FocusView)
-const FILTER_BY_COLOR = "Filter by Color";
-const CLEAR_FILTERS = "Clear Filters";
-
-function ColorFilter({ colors }: { colors: readonly ChatColor[] }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const on = colors.length > 0;
-  const toggled = (c: ChatColor) => (colors.includes(c) ? colors.filter((x) => x !== c) : [...colors, c]);
-  return (
-    <>
-      <button ref={button} type="button" class="icon-btn" title={FILTER_BY_COLOR} aria-label={FILTER_BY_COLOR} aria-haspopup="menu"
-        aria-expanded={open} aria-pressed={on} onClick={() => setOpen(!open)}>
-        <Icon name={CODICONS[on ? "filter-filled" : "filter"]} />
-      </button>
-      {open && button.current ? (
-        <ContextMenu label={FILTER_BY_COLOR} at={{ under: button.current }} onClose={() => setOpen(false)}
-          groups={[
-            CHAT_COLORS.map((c) => ({ id: c, label: colorName(c), dot: { id: c, color: colorVar(c) }, checked: colors.includes(c),
-              run: () => setColorFilter(toggled(c)) })),
-            [{ id: "clear", label: CLEAR_FILTERS, disabled: !on, run: () => setColorFilter([]) }],
-          ]} />
-      ) : null}
     </>
   );
 }

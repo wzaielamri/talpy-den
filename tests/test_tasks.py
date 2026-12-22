@@ -19,6 +19,7 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the plasmoid package
@@ -3700,6 +3701,25 @@ class MemoryTests(Fixture):
         lean = self.group(self.collect(with_tokens=False, memories=0), "work")
         self.assertEqual(([m["name"] for m in lean["instructions"]], lean["memories"]), (["CLAUDE.md"], []))
         td.show_hidden(self.cache, "memories")
+        # (the other agents' instructions: each where its docs say, the one there or where a new one goes; and the
+        # CLAUDE.md of an account that has none)
+        ctx = SimpleNamespace(home=self.home, profiles=td.discover_profiles(self.home))
+        groups = [{"chatProfile": ".claude-work", "instructions": g["instructions"]}, {"chatProfile": ".claude", "instructions": []}]
+        files = lambda env={}: {f["agent"]: f for f in td.agent_files(groups, ctx, env)}
+        self.assertEqual({a: td.short_folder(f["path"], self.home) for a, f in files().items() if a in ("github-copilot-cli", "opencode", "goose", "claude-code")},
+                         {"github-copilot-cli": "~/.copilot/copilot-instructions.md", "opencode": "~/.config/opencode/AGENTS.md",
+                          "goose": "~/.config/goose/.goosehints", "claude-code": "~/.claude/CLAUDE.md"})
+        self.assertEqual({f["updatedAt"] for f in files().values()}, {None})
+        self.assertNotIn("instead", files()["opencode"])
+        write(self.home / ".claude/CLAUDE.md", "# Mine\n")
+        write(self.home / ".config/goose/AGENTS.md", "# goose\n")
+        write(self.home / "codex/AGENTS.md", "# Codex\n")
+        found = files({"CODEX_HOME": str(self.home / "codex"), "QWEN_HOME": "not/absolute"})
+        self.assertEqual((found["opencode"]["instead"], found["goose"]["name"], found["codex-acp"]["path"]),
+                         ("~/.claude/CLAUDE.md", "AGENTS.md", str(self.home / "codex/AGENTS.md")))
+        self.assertTrue(found["codex-acp"]["updatedAt"] and found["codex-acp"]["file"])
+        self.assertEqual(found["qwen-code"]["path"], str(self.home / ".qwen/QWEN.md"))
+        (self.home / ".claude/CLAUDE.md").unlink()
         self.assertEqual(td.memory_file(td.discover_profiles(self.home), str(w / "CLAUDE.md")), w / "CLAUDE.md")
         self.assertIsNone(td.memory_file(td.discover_profiles(self.home), str(self.home / "shared/CLAUDE.md")))
         g["memories"].pop(0)

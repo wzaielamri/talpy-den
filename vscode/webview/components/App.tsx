@@ -16,28 +16,31 @@ import {
   thisWindowFirst,
 } from "../../../core/src/shared/model";
 import { Component, type ComponentChildren } from "preact";
-import type { HostState, ViewState } from "../../../core/src/shared/types";
+import { agentChoices, filterOn, hiddenNeeding } from "../../../core/src/shared/machine";
+import type { Group, HostState, ViewState } from "../../../core/src/shared/types";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { editorTab } from "../env";
+import { editorTab, post } from "../env";
 import { pets } from "../pets";
 import { FocusView } from "./FocusView";
 import { ProjectsView } from "./ProjectsView";
 import type { HeroInput } from "../pets/api";
-import { chatRefOf, contextFullText, groupKeyOf } from "../util/chat";
+import { chatRefOf, contextFullText } from "../util/chat";
 import { onPageScroll, pageScrollTop } from "../util/pageScroll";
 import { useStore } from "../util/store";
 import { petColorsVersion, viewState } from "../util/stores";
 import { TAB_ORDER, uiState } from "../util/ui";
 import { ViewContext } from "./context";
-import { GroupSection } from "./GroupSection";
+import { FilterBar, useFilter } from "./FilterMenu";
 import { UnseenLines } from "./UnseenLines";
 import { Header } from "./Header";
 import { HeroStage } from "./HeroStage";
 import { HostSection } from "./HostSection";
+import { MachineBody } from "./MachineBody";
 import { Messages } from "./Messages";
 import { PermsView } from "./PermsView";
 import { Reading } from "./Reading";
-import { HereRunning, ThisComputerHead } from "./ThisComputer";
+import { ThisComputerHead } from "./ThisComputer";
+import { UsagePart } from "./UsagePart";
 import { WeekView } from "./WeekView";
 
 const appClass = "app" + (editorTab ? " tab" : "");
@@ -54,7 +57,7 @@ function useScrolled(): boolean {
   return scrolled;
 }
 
-// One account's (or host's) section: if drawing it fails, the others still
+// One machine's section: if drawing it fails, the others still
 // show, and it says so instead of the view going blank
 class Guarded extends Component<{ what: string; children: ComponentChildren }, { failed: string }> {
   state = { failed: "" };
@@ -75,7 +78,7 @@ class Guarded extends Component<{ what: string; children: ComponentChildren }, {
   }
 }
 
-// The Talpy Den tab's big Talpy and chats while another tab shows: kept,
+// The Chats tab's big Talpy and chats while another tab shows: kept,
 // hidden, as Plasma only hides them, so the pets stay where they stand (paused
 // while hidden, as in a hidden view: what happens meanwhile they act out once
 // they show again). Not drawn again until the tab shows, with the newest state
@@ -90,7 +93,8 @@ class Kept extends Component<{ shown: boolean; state: ViewState; children: Compo
 }
 
 // The popup's layout: header and the big Talpy on top (they stay while the
-// list scrolls), then this computer's accounts, then each SSH host's.
+// list scrolls), then on the Chats tab the plan usage and a section per machine:
+// this computer's, then each SSH host's and container's.
 export function App() {
   const state = useStore(viewState);
   setClock(state?.settings.clock); // (before anything below reads a time)
@@ -101,11 +105,12 @@ export function App() {
   const level = state?.settings.talpyLevel ?? "playful";
   useEffect(() => pets.setLevel(level), [level]);
   const { tab, focus } = useStore(uiState);
+  const { filter, choices } = useFilter(state, tab);
   const week = tab === "week";
   const perms = tab === "perms";
   const projectsTab = tab === "projects";
   const chatsTab = !week && !perms && !projectsTab;
-  // A tab slides in from the side it's on (Talpy Den | Projects | Permissions | Recap)
+  // A tab slides in from the side it's on (Chats | Projects | Permissions | Recap)
   const lastTab = useRef(tab);
   const tabFrom = useRef(0);
   if (lastTab.current !== tab) {
@@ -145,21 +150,23 @@ export function App() {
   };
   const local = state.status ? state.status.groups : [];
   const hostsInOrder = thisWindowFirst(state.hosts);
+  // whose chats there are, on every machine (its last answer's too): with more than one, each row says whose it is
+  const agents = agentChoices([...local, ...state.hosts.flatMap((h) => h.result?.groups ?? [])]);
+  const machineOn = (host: string) => !filter.machines.length || filter.machines.includes(host);
+  const hiddenNeeds = filterOn(filter) ? hiddenNeeding(state.status, groups, filter) : 0;
   const hostSection = (h: HostState) => (
     <Guarded key={h.name} what={h.name}>
       {/* its last answer, also when the last check failed (dimmed): allGroups leaves that one out */}
-      <HostSection host={h} groups={(h.result?.groups ?? []).map((g) => ({ ...g, host: h.name }))} />
+      <HostSection host={h} groups={(h.result?.groups ?? []).map((g) => ({ ...g, host: h.name }))} agents={agents} filter={filter} />
     </Guarded>
   );
-  // the plan usage bars' label column: one width in every account (the widest
-  // window label shown), so their bars line up
-  const labelChars = Math.max(2, ...groups.flatMap((g) => (g.limits?.windows ?? []).map((w) => w.label.length)));
 
   return (
     <ViewContext.Provider value={state}>
-      <div class={appClass} style={{ "--usage-label-w": `${labelChars + 0.5}ch` }}>
+      <div class={appClass}>
         <div class={"top" + (scrolled ? " scrolled" : "")}>
           <Header
+            state={state}
             overall={overall}
             counts={counts}
             groups={groups}
@@ -199,56 +206,64 @@ export function App() {
         <Kept shown={chatsTab} state={state}>
           <main key="chats" hidden={!chatsTab} {...tabIn}>
             <Messages state={state} />
+            <FilterBar filter={filter} choices={choices} hidden={hiddenNeeds} />
             {!hereChecked(state.status) && !state.errorText ? <Reading text="Looking for your chats…" /> : null}
             {focus && state.status ? (
               <Guarded what="the focus view">
-                <FocusView groups={groups} />
+                <FocusView groups={groups} agents={agents} filter={filter} />
               </Guarded>
             ) : null}
-            {/* a Remote-SSH window's host first ("this window"), then this computer's accounts, then the other hosts */}
-            {(focus ? [] : hostsInOrder.first).map(hostSection)}
-            {/* (with SSH hosts or containers shown, this computer's accounts get a head of their own, so they don't read
-                as a host's, with the eye that hides this computer or shows it again) */}
-            {!focus && state.hosts.length > 0 ? (
+            {/* the plan usage, each account's and agent's once, a host's last answer's too */}
+            {!focus && state.status ? (
+              <Guarded what="the plan usage">
+                <UsagePart groups={[...(shownStatus?.groups ?? []), ...state.hosts.flatMap((h) => (h.result?.groups ?? []).map((g) => ({ ...g, host: h.name })))]} />
+              </Guarded>
+            ) : null}
+            {/* a Remote-SSH window's host first ("this window"), then this computer, then the other hosts */}
+            {(focus ? [] : hostsInOrder.first).filter((h) => machineOn(h.name)).map(hostSection)}
+            {/* (with SSH hosts or containers shown, this computer has a heading as they do, with the eye that hides it or
+                shows it again) */}
+            {!focus && state.hosts.length > 0 && machineOn("") ? (
               <ThisComputerHead machine={state.status?.host?.split(".")[0] ?? ""} hidden={hereHidden} lead={hostsInOrder.first.length === 0}
-                demo={!!state.demo} />
+                demo={!!state.demo} groups={local} filter={filter} />
             ) : null}
             {/* (hidden: its chats that run or wait for you alone, rows with nothing else of it, once its status is in) */}
-            {!focus && hereHidden && state.status ? (
-              <Guarded what="this computer's running chats">
-                <HereRunning groups={local} />
+            {!focus && state.status && (local.length || hereHidden) && machineOn("") ? (
+              <Guarded what="this computer's chats">
+                <MachineBody groups={local} agents={agents} filter={filter} bare={hereHidden} />
               </Guarded>
             ) : null}
-            {(focus || hereHidden ? [] : local).map((g) => (
-              <Guarded key={groupKeyOf(g)} what={g.name}>
-                <GroupSection group={g} accounts={local.length} />
-              </Guarded>
-            ))}
             {/* chats that keep going and tasks queued on hosts that aren't shown: they go on all the same */}
             {!focus && state.status ? <UnseenLines shown={state.hosts.map((h) => h.name)} /> : null}
-            {/* No account here, but SSH hosts shown: one quiet line where this computer's accounts go (none while it's hidden) */}
-            {!focus && state.status && !hereHidden && local.length === 0 && state.hosts.length > 0 ? (
-              <div class="no-sessions muted">No Claude Code config on this computer</div>
+            {/* Nothing here, but SSH hosts shown: one quiet line where this computer's chats go (none while it's hidden) */}
+            {!focus && state.status && !hereHidden && local.length === 0 && state.hosts.length > 0 && machineOn("") ? (
+              <div class="no-sessions muted">No chats on this computer yet</div>
             ) : null}
-            {(focus ? [] : hostsInOrder.rest).map(hostSection)}
-            {state.status && groups.length === 0 && state.hosts.length === 0 ? (
-              <div class="empty">
-                <p class="empty-title">No Claude Code chats yet</p>
-                <p>
-                  Your Claude Code chats show up here once you start <code>claude</code> in a terminal or open
-                  Claude in VS Code. Talpy Den looks in ~/.claude and ~/.claude-*; other folders go in its settings
-                  (Extra Config Dirs).
-                </p>
-                <p class="muted">
-                  {editorTab
-                    ? "Chats on other machines: add SSH hosts with the SSH hosts button above."
-                    : "Chats on other machines: add SSH hosts from the view's title bar."}
-                </p>
-              </div>
-            ) : null}
+            {(focus ? [] : hostsInOrder.rest).filter((h) => machineOn(h.name)).map(hostSection)}
+            {state.status && groups.length === 0 && state.hosts.length === 0 ? <NoChats /> : null}
           </main>
         </Kept>
       </div>
     </ViewContext.Provider>
+  );
+}
+
+// Nothing yet: no chats, no accounts, no agents and no other machine
+function NoChats() {
+  return (
+    <div class="empty">
+      <p class="empty-title">No chats yet</p>
+      <p>
+        Your chats with coding agents show up here, also the ones you start with <code>claude</code> in a terminal or with Claude in VS Code.
+      </p>
+      <p class="empty-actions">
+        <button type="button" class="btn" onClick={() => post({ type: "newChat" })}>New Chat…</button>
+        <button type="button" class="btn secondary" onClick={() => post({ type: "addAgent" })}>Add Agent…</button>
+      </p>
+      <p class="muted">
+        Claude's chats are read from ~/.claude and ~/.claude-*; other folders go in Settings (Extra Config Dirs).
+        {editorTab ? " Chats on other machines: the SSH hosts button above." : " Chats on other machines: SSH hosts, in the view's title bar."}
+      </p>
+    </div>
   );
 }

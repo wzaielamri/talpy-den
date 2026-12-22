@@ -86,8 +86,7 @@ const ALLOWED: Record<string, string[]> = {
     "Open all in VS Code", "in VS Code's changes view", // (the Review tab's every file at once, handed to VS Code as a file's Diff)
     "In a VS Code window connected to the chat's SSH host or container", // (a host's chat: its Diff and Open all, there)
     "VS Code's Claude panel can"], // (Go on in Talpy Chat: a chat last open in VS Code's Claude Code panel opens there again)
-  "vscode/webview/components/App.tsx": ["open Claude in VS Code"], // (where chats come from: VS Code's Claude)
-  "vscode/webview/components/GroupSection.tsx": ["its VS Code server"], // (a host's Claude Code runs in VS Code's server there)
+  "vscode/webview/components/App.tsx": ["with Claude in VS Code"], // (where chats come from: VS Code's Claude)
   "vscode/webview/components/PeekPanel.tsx": ["VS Code's changes view"],
   // (the app's settings page: the program whose theme the app's colours are, its theme and its default)
   "vscode/webview/util/settingsPage.ts": [", your VS Code theme", ", VS Code's default"],

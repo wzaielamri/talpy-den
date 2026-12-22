@@ -91,7 +91,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
   const color = chatMark(view.status, chatIdKey(c.profileDir, c.sessionId), group.host).color;
   return (
     <>
-    <li class={"recent-item chat-line" + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}
+    <li class={"recent-item chat-line" + (agent ? " agent-chat" : "") + (accountTag ? " tagged" : "") + (canOpen || paneFirst ? "" : " unavailable")} {...wake} {...(menu ? chatMenuOn(menu) : {})} {...chatStripe(color)}
       ref={where === "row" ? (el) => dragSource(el, chat) : undefined}>
       <button
         type="button"

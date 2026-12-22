@@ -89,8 +89,7 @@ function win(partial: Partial<LimitWindow>): LimitWindow {
 
 test("the forecast warns when the pace runs out before the reset", () => {
   const fast = win({ forecast: { evenPct: 60, rate: 30, atReset: 120, fullAt: NOW + 80 * MIN, basis: "hour" } });
-  // (Plasma's words: the time between running out and the reset)
-  assert.equal(forecastWarning(fast, NOW), "At this pace: full in 1h 20m, 40m before it resets");
+  assert.equal(forecastWarning(fast, NOW), "5h full in 1h 20m at this pace, 40m before it resets");
   assert.equal(
     forecastTitle(fast, NOW),
     `Your pace over the last hour: 30.0% an hour.\nAt this pace it runs out at ${clockText(NOW + 80 * MIN)}, 40m before it resets.\nAn even pace through the window would be at 60% by now (the mark).`,

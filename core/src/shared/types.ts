@@ -280,6 +280,21 @@ export interface Memory {
   profileDir: string;
   profile: string;
   updatedAt: number;
+  file?: string; // instructions: which file it is on its machine's disk, the same for accounts that share one
+  missing?: boolean; // instructions that aren't there yet: path is where a new file goes
+  instead?: string; // ... and what the agent reads without them ("~/.claude/CLAUDE.md")
+}
+
+// Where an agent's own instructions are on a machine (talpy_den.py agent_files): agent, its id in the ACP registry, or
+// claude-code with the account's folder (profileDir), of one that has no CLAUDE.md
+export interface AgentFile {
+  agent: string;
+  profileDir?: string;
+  name: string;
+  path: string;
+  updatedAt: number | null; // null: there's none yet
+  file?: string;
+  instead?: string;
 }
 
 // The files a chat changed (labels relative to its folder)
@@ -627,7 +642,7 @@ export interface Group {
   plans?: PlanItem[]; // newest first. Older backends leave it out.
   starredPlans?: PlanItem[]; // the plans you starred, newest first, however old
   memories?: Memory[]; // newest first. Older backends leave it out.
-  instructions?: Memory[]; // its CLAUDE.md (type "account"): your instructions for every chat on it. Older backends leave it out.
+  instructions?: Memory[]; // its CLAUDE.md, or another agent's own file (type "account"): your instructions for every chat with it. Older backends leave it out.
   homeChatCommand?: string;
   // VS Code's Claude runs on this account (the backend's view of it; an SSH
   // host's: what its VS Code server's settings say, else its ~/.claude)
@@ -698,6 +713,7 @@ export interface Status {
   // this computer's status only: another coding agent's chats you starred (an SSH host's too, by its host) and hid (when),
   // by its profile and id ("acp:<agent>|<chat id>", shared/model.ts markIdOf); the core lists those chats (agents/acp/status.ts
   // agentMarksOn). Older backends leave them out
+  agentFiles?: AgentFile[]; // the other agents' instructions on this machine (core: agents/instructions.ts puts them in their groups)
   agentStars?: { chat: string; host: string }[];
   agentHidden?: Record<string, number>;
   moved?: Record<string, string>; // chat id -> the id it goes on under: chats Claude moved to the background under a new id
@@ -812,7 +828,7 @@ export const CHATS_OPEN_IN: readonly ChatsOpenIn[] = ["full", "area", "window"];
 export type ReopenIn = "talpyChat" | "terminal" | "claudeCode";
 
 // Plan usage on SSH hosts' accounts (shareUsage): once per account, on every host, or on none
-export type SshUsage = "once" | "all" | "none";
+export type SshUsage = "once" | "none";
 
 // The Claude Code extension in this window: whether it's there, and the
 // account (profile key) it runs on for this computer's chats
@@ -1393,13 +1409,13 @@ export type WebviewMessage =
   | ({ type: "moveDescribe"; key: string } & MoveTarget) // what Move to project… would do, for the question (key: the line's or the card's)
   | ({ type: "movePlan"; keepThere: boolean; ifExists?: "keep" | "replace" } & MoveTarget) // (the question was answered: Move, Keep both, Replace)
   | { type: "share"; chat: ChatRef }
-  | { type: "keepOnly"; chat: ChatRef; profile: string } // a shared-here line's Keep only on …: the account it's used on
   | { type: "zoom"; step: -1 | 0 | 1 } // the app's dashboard's Ctrl+=, Ctrl+- and Ctrl+0: talpyDen.zoom a step
   | { type: "compareChanges"; chat: ChatRef; turn: boolean }
   | { type: "openAgentRun"; chat: ChatRef; agentId: string }
   | { type: "openAgentChat"; chat: ChatRef; agentId: string } // a subagent's Open its chat: its chat's Talpy Chat, its agent panel open
   | { type: "dismissDigest" }
-  | { type: "newChat"; groupId: string; host?: string }
+  | { type: "newChat"; groupId?: string; host?: string }
+  | { type: "addAgent" }
   | { type: "openSettings" } // (Talpy Den: Open Settings)
   | { type: "handOver"; chat: ChatRef; profile: string }
   | { type: "openPlan"; chat?: ChatRef; groupId?: string; host?: string; plan?: string; edit?: boolean } // a chat's plan, or an account's (edit: its file, to change it)

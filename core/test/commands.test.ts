@@ -222,7 +222,7 @@ test("the toolbar has VS Code's view title buttons in their order, Switch Dashbo
   assert.deepEqual(toolbar.map((c) => [c.id, c.title, c.icon]), [
     ["talpyDen.app.switchView", "Switch Dashboard and Chat Area", "layout-sidebar-left"],
     ["talpyDen.findChat", "Find a Chat…", "search"],
-    ["talpyDen.pickHosts", "Show Claude on SSH Hosts and Containers…", "server"],
+    ["talpyDen.pickHosts", "Show SSH Hosts and Containers…", "server"],
     ["talpyDen.refresh", "Refresh", "refresh"],
     ["talpyDen.openSettings", "Open Settings", "gear"],
   ]);

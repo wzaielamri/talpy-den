@@ -1,23 +1,23 @@
 import { containerOf, duration, hiddenCount, hostLabel } from "../../../core/src/shared/model";
+import type { ChatFilter, Choice } from "../../../core/src/shared/machine";
 import type { Group, HostState } from "../../../core/src/shared/types";
 import { post } from "../env";
-import { groupKeyOf } from "../util/chat";
 import { I, Icon } from "../util/icons";
 import { shell } from "../util/shell";
 import { words } from "../util/words";
 import { useView } from "./context";
-import { GroupSection } from "./GroupSection";
 import { IconButton } from "./IconButton";
+import { MachineBody, MachineCount } from "./MachineBody";
 import { Tag } from "./Tag";
 import { Spinner } from "./Spinner";
 
-// An SSH host or a container you picked: its accounts, chats and recent
-// chats. Its last good answer is kept when a check fails: Claude's shown
+// An SSH host or a container you picked: its heading, what's wrong with it, then its chats and lists (MachineBody.tsx).
+// Its last good answer is kept when a check fails: Claude's shown
 // dimmed, under the error. A stopped container says so, with Start (it isn't
 // checked until Start or Refresh). Its other coding agents' chats: the core's
 // own, as they are, never dimmed; before its first answer (or with none),
 // those alone (agentsOnly).
-export function HostSection({ host: h, groups }: { host: HostState; groups: Group[] }) {
+export function HostSection({ host: h, groups, agents, filter }: { host: HostState; groups: Group[]; agents: readonly Choice[]; filter: ChatFilter }) {
   const view = useView();
   const now = view.now;
   const result = h.result;
@@ -46,6 +46,7 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
           {container ? container.name : h.name}
         </h2>
         {machine ? <span class="host-machine small muted">{machine}</span> : null}
+        <MachineCount groups={groups} host={h.name} filter={filter} />
         {h.current ? (
           <Tag text="this window" title={`The ${container ? "container" : "host"} ${words(shell).thisWindow} is connected to`} />
         ) : null}
@@ -120,15 +121,12 @@ export function HostSection({ host: h, groups }: { host: HostState; groups: Grou
         </div>
       ) : null}
 
-      <div class="host-groups">
-        {groups.map((g) => (
-          <GroupSection key={groupKeyOf(g)} group={g} accounts={groups.length} />
-        ))}
-      </div>
-
-      {h.ok && result && !agentsOnly && groups.length === 0 ? (
-        <div class="muted host-empty">{container ? "No Claude Code config in this container (~/.claude, ~/.claude-*)" : "No Claude Code config on this host (~/.claude, ~/.claude-*)"}</div>
-      ) : null}
+      {groups.length ? <MachineBody groups={groups} host={h.name} agents={agents} filter={filter} />
+        : h.ok && result && !agentsOnly ? (
+          <div class="muted host-empty" title={`Talpy Den looks for Claude's folders there (~/.claude, ~/.claude-*); another agent's chats show once you start one with New Chat.`}>
+            {container ? "No chats in this container yet" : "No chats on this host yet"}
+          </div>
+        ) : null}
     </section>
   );
 }

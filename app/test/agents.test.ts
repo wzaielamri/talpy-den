@@ -87,7 +87,7 @@ const agentShown = () => dash.locator('[data-menu="agent"] .nc-text').innerText(
 step("1. Gemini CLI added from New chat's Add Agent…: ready, a chat with it; its reply shows in Talpy Chat", async () => {
   app = await world!.launch();
   dash = await app.firstWindow();
-  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  await dash.locator(".machine-body").first().waitFor({ timeout: 60000 });
   // New Chat… (its run ends as the dialog does): Claude's account alone, gemini on PATH all the same (nobody added it)
   void app.evaluate(() => (globalThis as unknown as Test).talpyDenTest.session.run({ call: "newChat" })).catch(() => undefined);
   await dash.locator('[data-menu="agent"]').click({ timeout: 60000 });
@@ -162,18 +162,19 @@ async function restart(): Promise<void> {
   app = await world!.launch();
   dash = await app.firstWindow();
 }
-const gemini = () => dash.locator("section.group", { has: dash.locator(".group-title", { hasText: "Gemini CLI" }) });
+// (this computer's one list of Recent chats, Claude's and Gemini CLI's together)
+const here = () => dash.locator(".machine-body");
 
 step("4. the app and its core started again: the chat reopened from Recent chats, its messages replayed", async () => {
-  // (its group shown with its Recent chats folded, its chat running: the agent never asked for its list)
+  // (Recent chats folded, its chat running: the agent never asked for its list)
   const lists = got("session/list").length;
   assert.equal(lists, 0);
   await restart();
-  const group = gemini();
-  const recent = group.locator("button.recent-toggle");
+  const group = here();
+  const recent = group.locator("button.recent-toggle").first();
   await recent.waitFor({ timeout: 60000 });
   // (folded: its own list not asked for)
-  assert.equal(await recent.innerText(), "Recent chats (1)");
+  assert.equal(await recent.innerText(), "Recent chats (4)", "Claude's three and its one");
   assert.equal(got("session/list").length, lists);
   // opened: the agent asked for its list, a chat started in its terminal among them
   await recent.click();
@@ -185,11 +186,11 @@ step("4. the app and its core started again: the chat reopened from Recent chats
   await chat.locator(".pane-claude", { hasText: "The flaky test is fixed." }).waitFor({ timeout: 60000 });
   assert.deepEqual(await chat.locator(".pane-you-text").allInnerTexts(), [TASK]);
   assert.deepEqual(got("session/load").map((m) => m.params.sessionId), [got("session/prompt")[0].params.sessionId], "the chat started, loaded");
-  // its row under Gemini CLI's heading: no tag naming the agent or Talpy Chat; its peek line (its plan, replayed) says
+  // its row says whose it is, not that it's in Talpy Chat; its peek line (its plan, replayed) says
   // it unfolds the tasks, all an agent's chat has there: no prompt or reply of Claude's
   const row = group.locator(".session", { hasText: TASK }).first();
   await row.waitFor({ timeout: 60000 });
-  assert.deepEqual(await row.locator(".session-line").first().locator(".tag").allInnerTexts(), []);
+  assert.deepEqual(await row.locator(".session-line").first().locator(".tag").allInnerTexts(), ["Gemini CLI"]);
   const peek = row.locator(".peek-line");
   await peek.waitFor({ timeout: 60000 });
   assert.match((await peek.getAttribute("title")) ?? "", /^Tasks: 2 of 2 done\n✓ Find the flaky test\n✓ Fix it\n\nClick to show the tasks\.$/);
@@ -198,15 +199,15 @@ step("4. the app and its core started again: the chat reopened from Recent chats
 step("5. started again with its Recent chats open: the agent asked for its list once the window shows, with no click", async () => {
   const lists = got("session/list").length;
   await restart();
-  const group = gemini();
+  const group = here();
   await group.locator("button.recent-name", { hasText: TERMINAL }).waitFor({ timeout: 60000 });
-  assert.equal(await group.locator("button.recent-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(await group.locator("button.recent-toggle").first().getAttribute("aria-expanded"), "true");
   assert.equal(got("session/list").length, lists + 1);
   assert.equal(got("session/load").length, 1, "nothing reopened");
 });
 
 step("6. in the chat area, started again: its tile says the chat is closed, and Reopen opens it", async () => {
-  const group = gemini();
+  const group = here();
   const opened = app.waitForEvent("window", { predicate: (p) => p.url().endsWith("/chat.html"), timeout: 60000 });
   await group.locator("button.recent-name", { hasText: TASK }).click();
   chat = await opened;
@@ -258,7 +259,7 @@ step("7. with no core service: the Agents page answers; a key is kept, and Remov
   journalSeen = world!.core.journal.length;
   app = await world!.launch();
   dash = await app.firstWindow();
-  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  await dash.locator(".machine-body").first().waitFor({ timeout: 60000 });
   // the Agents section: its answers come (none would leave it on Checking…), Gemini CLI ready
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.setContentSize(1000, 900)); // (room to click in)
   await dash.getByRole("button", { name: "Open Settings (Ctrl+,)", exact: true }).click();
@@ -393,7 +394,7 @@ step("8. with no core service: New chat starts an agent there; Quit asks without
 step("9. with no core service and no tray: closing the last window asks first while an agent chat waits; with none, quits at once", async () => {
   app = await world!.launch();
   dash = await app.firstWindow();
-  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  await dash.locator(".machine-body").first().waitFor({ timeout: 60000 });
   await chatWaiting("Once more, with no tray");
   // the dashboard closed (for real: no tray), then the chat's window, the last
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === "Talpy Den")!.close());
@@ -413,7 +414,7 @@ step("9. with no core service and no tray: closing the last window asks first wh
   // none at work: the last window closed, the app gone at once, no window made for a question
   app = await world!.launch();
   dash = await app.firstWindow();
-  await dash.locator(".group-title").first().waitFor({ timeout: 60000 });
+  await dash.locator(".machine-body").first().waitFor({ timeout: 60000 });
   let made = 0;
   let quit = false;
   app.on("window", () => void made++);

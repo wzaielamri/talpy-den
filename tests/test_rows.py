@@ -211,7 +211,7 @@ class RowButtonsTests(unittest.TestCase):
         self.assertIn("Icons.plasma.cancel", buttons)
 
         tsx = (UI.parent.parent.parent / "vscode/webview/components/QueuedTasks.tsx").read_text()
-        row = tsx[tsx.index('<div class="recent-item queued-line"'):tsx.index("</div>\n      {t.error")]
+        row = tsx[tsx.index('<div class={"recent-item queued-line"'):tsx.index("</div>\n      {t.error")]
         self.assertIn('class="queued-what"', row)
         self.assertIn('class="queued-when', row)              # (on the same line, at its end)
         self.assertIn('"row-actions"', row)                   # (hover buttons, as a recent chat's)

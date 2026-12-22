@@ -8737,8 +8737,61 @@ def account_instructions(group, ctx):
             "key": f"{p.key}/CLAUDE.md/memory", "name": "CLAUDE.md",
             "description": "Your instructions for every chat on this account" + (" (shared with other accounts)" if shared else ""),
             "type": "account", "path": str(f), "folder": "", "folderShort": "", "folderGone": False, "profileDir": p.key,
-            "profile": p.label, "updatedAt": int(st.st_mtime * 1000),
+            "profile": p.label, "updatedAt": int(st.st_mtime * 1000), "file": f"{st.st_dev}:{st.st_ino}",
         })
+    return out
+
+
+# The file of your instructions each other coding agent reads in every chat, as
+# its maker's docs name it: agent (its id in the ACP registry) -> the variable
+# that moves its folder, that folder, and the names it looks for there, the
+# first it finds; a new one gets the last. (OpenCode runs the model servers'
+# chats too. An agent whose docs name none isn't here: pi)
+AGENT_INSTRUCTIONS = {
+    "gemini": (None, ".gemini", ("GEMINI.md",)),
+    "codex-acp": ("CODEX_HOME", ".codex", ("AGENTS.override.md", "AGENTS.md")),
+    "opencode": ("XDG_CONFIG_HOME", ".config", ("opencode/AGENTS.md",)),
+    "goose": ("XDG_CONFIG_HOME", ".config", ("goose/AGENTS.md", "goose/.goosehints")),
+    "github-copilot-cli": ("COPILOT_HOME", ".copilot", ("copilot-instructions.md",)),
+    "qwen-code": ("QWEN_HOME", ".qwen", ("QWEN.md",)),
+    "mistral-vibe": ("VIBE_HOME", ".vibe", ("AGENTS.md",)),
+    "kimi-code": ("KIMI_CODE_HOME", ".kimi-code", ("AGENTS.md",)),
+}
+
+
+def agent_files(groups, ctx, env=None):
+    """The other agents' instructions on this machine (AGENT_INSTRUCTIONS), and
+    the CLAUDE.md an account doesn't have: where each is, when it changed and
+    which file it is on the disk (account_instructions), or, with none yet,
+    where a new one goes. For the app and VS Code, which list them with the
+    agents they show."""
+    if env is None:
+        env = os.environ if ctx.home == Path.home() else {}
+
+    def one(agent, paths, **more):
+        for f in paths:
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            if f.is_file():
+                return {"agent": agent, "name": f.name, "path": str(f), "updatedAt": int(st.st_mtime * 1000),
+                        "file": f"{st.st_dev}:{st.st_ino}", **more}
+        return {"agent": agent, "name": paths[-1].name, "path": str(paths[-1]), "updatedAt": None, **more}
+
+    out = []
+    for agent, (var, folder, names) in AGENT_INSTRUCTIONS.items():
+        moved = env.get(var) if var else None
+        base = Path(moved) if moved and os.path.isabs(moved) else ctx.home / folder
+        out.append(one(agent, [base / n for n in names]))
+        # (with none of its own, OpenCode reads Claude's)
+        if agent == "opencode" and out[-1]["updatedAt"] is None and (ctx.home / ".claude/CLAUDE.md").is_file():
+            out[-1]["instead"] = "~/.claude/CLAUDE.md"
+    by_key = {p.key: p for p in ctx.profiles}
+    for g in groups:
+        main = by_key.get(g.get("chatProfile"))
+        if main is not None and not g.get("instructions"):
+            out.append(one("claude-code", [main.path / "CLAUDE.md"], profileDir=main.key))
     return out
 
 
@@ -15088,6 +15141,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         "reviewed": load_reviewed(cache_root),  # {review_key: when}: chats marked reviewed (pane.py --reviewed)
         "reviewedSince": reviewed_since(cache_root, now_ms),  # (what chats changed before isn't to review)
         "liveHook": live_hook_on(home),  # rows' "live" follow each step (the widget then checks less often)
+        "agentFiles": agent_files(groups, ctx),  # (the other agents' instructions: the app's and VS Code's)
         "errors": errors,
         **({"changed": changed_files_of(groups, ctx.changed)} if changed_files else {}),
         **agent_marks,  # (another coding agent's chats starred or hidden here: this computer's status, when there are some)

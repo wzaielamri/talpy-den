@@ -511,13 +511,13 @@ export function claudeCodeReopenHint(g: Pick<Group, "host" | "vscodeHere" | "pro
 
 // One row for each chat, its most urgent: Claude can have a chat open on two accounts (or in two terminals) at once, a
 // row for each. The one that waits for you (the longest), else one at work (the longest), else the one that came to
-// rest last
+// rest last. idOf: which chat a row is of (its machine's: chatOf)
 const URGENCY: Record<string, number> = { waiting: 0, working: 1 };
-export function chatRows(groups: Group[]): { session: Session; group: Group }[] {
+export function chatRows(groups: readonly Group[], idOf: (s: Session, host?: string) => string = chatOf): { session: Session; group: Group }[] {
   const rows = new Map<string, { session: Session; group: Group }>();
   for (const group of groups)
     for (const session of group.sessions) {
-      const chat = chatOf(session, group.host);
+      const chat = idOf(session, group.host);
       const other = rows.get(chat)?.session;
       const rank = URGENCY[session.state] ?? 2, than = other ? URGENCY[other.state] ?? 2 : 3;
       const later = (session.since ?? 0) - (other?.since ?? 0);
@@ -615,7 +615,7 @@ export function stopOf(s: Pick<Session, "state" | "stopped">): Stop["kind"] | ""
 // The focus view (webview FocusView.tsx): the chats waiting for you (the one
 // waiting longest first), the ones that finished a turn you haven't opened
 // yet (finished: Dashboard's, as the widget's; newest first), the ones at
-// work (longest first), the rest counted, and each account's 5-hour usage.
+// work (longest first), and the rest counted.
 // A chat listed twice counts once, its most urgent row (chatRows).
 export interface FocusItem {
   key: string;
@@ -627,15 +627,10 @@ export interface FocusLists {
   finished: FocusItem[];
   working: FocusItem[];
   rest: { idle: number; done: number; limit: number };
-  usage: { name: string; pct: number }[];
 }
 export function focusLists(groups: Group[], finished: readonly string[] = []): FocusLists {
-  const out: FocusLists = { needs: [], finished: [], working: [], rest: { idle: 0, done: 0, limit: 0 }, usage: [] };
+  const out: FocusLists = { needs: [], finished: [], working: [], rest: { idle: 0, done: 0, limit: 0 } };
   const unopened = new Set(finished);
-  for (const g of groups) {
-    const five = g.limits?.windows.find((w) => w.key === "five_hour");
-    if (five) out.usage.push({ name: (g.host ? g.host + ": " : "") + g.title, pct: five.pct });
-  }
   for (const { session: s, group: g } of chatRows(groups)) {
     const key = petKeyOf(s, g.host);
     const item = { key, session: s, group: g };
@@ -827,15 +822,13 @@ export function heroMood(state: Pick<ViewState, "status" | "errorText">, overall
 
 // Plan usage is the account's, whichever machine it's used on. An account on
 // several (this computer and SSH hosts: the same id) shows it once, where
-// it's listed first, with the newest numbers of them all ("once"); "all"
-// shows each machine's own, "none" no host's. As the widget (main.qml: withUsage).
+// it's listed first, with the newest numbers of them all ("once"); "none": no host's.
 export function shareUsage(
   status: Status | null,
   hosts: HostState[],
   mode: SshUsage,
   hereHidden = false,
 ): { status: Status | null; hosts: HostState[] } {
-  if (mode === "all") return { status, hosts };
   const owners = new Map<string, { host: string; limits: Limits | null; from: string }>();
   const note = (g: Group, host: string) => {
     let o = owners.get(g.id);
@@ -1016,12 +1009,12 @@ export function agentTag(g: Pick<Group, "agent" | "agentName" | "name">, all: re
   return new Set(all.filter((x) => !isAcp(x.agent)).map((x) => x.name)).size > 1 ? `Claude (${g.name})` : "Claude";
 }
 
-// Accounts close to their 5-hour limit, e.g. "work: 100% of the 5-hour limit!"
+// Accounts close to their 5-hour limit, e.g. "Claude (work): 100% of the 5-hour limit!"
 export function highUsageText(groups: Group[]): string {
   const parts: string[] = [];
   for (const g of groups)
     for (const w of g.limits ? g.limits.windows : [])
-      if (w.key === "five_hour" && w.pct >= 90) parts.push(`${groupLabel(g)}: ${Math.round(w.pct)}% of the 5-hour limit!`);
+      if (w.key === "five_hour" && w.pct >= 90) parts.push(`${agentTag(g, groups)}: ${Math.round(w.pct)}% of the 5-hour limit!`);
   return parts.join(" ");
 }
 
@@ -1655,7 +1648,7 @@ export function colorVar(c: ChatColor): string {
   return `var(--vscode-${CHAT_COLOR_OF[c].theme.replace(/\./g, "-")})`;
 }
 
-// The dashboard's colour filter (its Chats tab's Filter by Color, the page's ui.colors):
+// The colours of the dashboard's filter (machine.ts ChatFilter):
 // whether a chat (by its id, of host or this computer) shows. An empty filter shows every chat; else only the chats
 // given one of its colours (one with none never shows)
 export function colorShown(status: Pick<Status, "marks"> | null | undefined, chatId: string, host: string | undefined,
@@ -1665,39 +1658,10 @@ export function colorShown(status: Pick<Status, "marks"> | null | undefined, cha
   return color !== null && filter.includes(color);
 }
 
-// Whether any of an account's chats (of its host) shows under the filter: running or done (by its chat's id), one of
-// its Recent chats or of its ★ Starred chats, as the status lists them. None: its section says so in one line
-// (noColorText), under its usage bars (an SSH host's account too)
-export function colorLeft(status: Pick<Status, "marks"> | null | undefined,
-                          group: Pick<Group, "sessions" | "recent" | "starred" | "host">, filter: readonly ChatColor[]): boolean {
-  if (!filter.length) return true;
-  const shown = (id: string) => colorShown(status, id, group.host, filter);
-  return (group.sessions ?? []).some((s) => shown(markIdOf(s))) || (group.recent ?? []).some((c) => shown(chatIdKey(c.profileDir, c.sessionId)))
-    || (group.starred ?? []).some((c) => shown(chatIdKey(c.profileDir, c.sessionId)));
-}
-
-// The filter's colours in words: "red", "red or blue", "red, green or white" (VS Code's names, in its picker's order)
-function colorsText(filter: readonly ChatColor[]): string {
-  const names = CHAT_COLORS.filter((c) => filter.includes(c)).map((c) => colorName(c).toLowerCase());
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? "";
-}
-
-// That line, saying what was looked at (colorLeft: its chats at work or done, and the recent and starred ones the
-// status lists; an older chat of those colours that's neither isn't among them): "No red chats among the recent and
-// starred ones"
-export function noColorText(filter: readonly ChatColor[]): string {
-  return `No ${colorsText(filter)} chats among the recent and starred ones`;
-}
-
-// The Focus view's heading over what needs you: needs, the chats it lists (under the colour filter, those of its
-// colours); others, the other chats that need you, which the filter leaves out. With no filter as it always was
-// ("Nothing needs you", "Needs you", "3 need you"); under one it names the filter and says how many others need you,
-// so it never says nothing does while one does: "No red chat needs you · 1 other does"
-export function focusNeedsText(needs: number, others: number, filter: readonly ChatColor[]): string {
-  if (!filter.length) return needs === 0 ? "Nothing needs you" : needs === 1 ? "Needs you" : `${needs} need you`;
-  const colors = colorsText(filter);
-  const mine = needs === 0 ? `No ${colors} chat needs you` : needs === 1 ? `1 ${colors} chat needs you` : `${needs} ${colors} chats need you`;
-  return others > 0 ? `${mine} · ${others === 1 ? "1 other does" : `${others} others do`}` : mine;
+// The Focus view's heading over what needs you: needs, the chats it lists; filtered: a filter is on, so others may (the
+// bar over it says how many)
+export function focusNeedsText(needs: number, filtered = false): string {
+  return needs === 0 ? (filtered ? "No matching chat needs you" : "Nothing needs you") : needs === 1 ? "Needs you" : `${needs} need you`;
 }
 
 // Kept chats and queued tasks of SSH hosts and containers that aren't shown
@@ -2104,12 +2068,12 @@ export function changesTitle(c: ChangeSummary, host?: string, pending = false): 
 
 // ---------------------------------------------------------------- usage forecast
 
-// "At this pace: full in 1h 20m, 45m before it resets", when a plan window
-// would run out before it resets (the widget's words)
+// "5h full in 1h 20m at this pace, 45m before it resets", when a plan window
+// would run out before it resets
 export function forecastWarning(w: LimitWindow, now: number): string {
   const f = w.forecast;
   if (!f || f.fullAt === null || !w.resetsAt || w.reset) return "";
-  return `At this pace: full in ${duration(f.fullAt - now)}, ${duration(w.resetsAt - f.fullAt)} before it resets`;
+  return `${w.label} full in ${duration(f.fullAt - now)} at this pace, ${duration(w.resetsAt - f.fullAt)} before it resets`;
 }
 
 export function forecastTitle(w: LimitWindow, now: number): string {
