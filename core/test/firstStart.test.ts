@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
+import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, claudeHereIn, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
 import { settingsOf } from "../src/settings";
@@ -358,6 +358,22 @@ test("with no Claude plan account yet, the skipped status line's step says so", 
   assert.ok(!w.texts().includes(SET_UP_BARS), "not asked");
   assert.equal(w.last()?.detail?.split("\n")[1], "• No Claude plan account is signed in yet, so the status line was not changed. If an " +
     "account's bars stay empty after you sign in, choose Set Up Plan Usage Bars…");
+});
+
+// Another agent alone: nothing of Claude's asked, and no Claude folder made
+test("with no Claude account on this computer, the steps for Claude are skipped unasked", async () => {
+  const w = world();
+  const before = snapshot(w.home);
+  w.deps.claudeHere = () => false;
+  w.answer(setUpAnd());
+  const report = await firstStart(w.deps);
+  assert.deepEqual([report?.statusLine, report?.relay, report?.live], ["skipped", "skipped", "skipped"]);
+  assert.ok(!w.texts().some((t) => [SET_UP_BARS, RELAY, LIVE].includes(t)), "not asked");
+  assert.ok(!/Claude|Live mode/.test(w.host.recorded.messages[0].options?.detail ?? ""), "the first message lists none of them");
+  assert.equal(w.last()?.detail?.split("\n")[2], "• There's no Claude account on this computer, so the hook that answers its permission prompts was " +
+    "not added. If you add one, choose Answer Permission Prompts from Talpy Den…");
+  assert.deepEqual(snapshot(w.home), before, "nothing changed");
+  assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.claudeHere": false } }].map(claudeHereIn), [undefined, undefined, false]);
 });
 
 // The status-line snippet is read only as its step needs it: one that can't be read fails that step alone

@@ -27,6 +27,7 @@
 - **Goose can use your local Ollama:** its models are in goose's own model list in New chat.
 - **An agent on this computer ends with the programs it started in its process group,** such as the one npx or uvx runs, when it's idle or Talpy Den's core ends.
 - **A host or container that isn't answering keeps its agents' chats listed,** and says so on them.
+- **The app's first setup with no Claude on the computer** asks nothing about Claude (plan usage bars, permission prompts, live mode) and makes no Claude folder.
 - **Quitting while agent chats work asks whether to stop them or keep them running:** kept running (with the core service on), they say on the desktop, with no window open, when one asks for permission (answered from the notification), finishes or fails with the agent's error, with your notification sounds and Talpy's poses. With the core service off, the app runs its agents itself, so quitting, or closing its last window on a desktop without a tray, asks whether to stop them and quit.
 - **An agent without an icon of its own shows a plain agent icon** on the dashboard, in New chat, in Settings → Agents and in its chat's title bar.
 - **Third-party notices cover the agents' packages:** the app's and, new, the VS Code extension's `THIRD-PARTY-NOTICES.txt` list each bundled package (the ACP SDK, zod and jsdiff among them) with its licence and its NOTICE file, and where and when the agent registry's snapshot was taken.

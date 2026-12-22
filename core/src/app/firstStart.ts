@@ -22,7 +22,8 @@
 //    plan usage, or old numbers while a chat of it works): with every account's numbers coming in, it's skipped
 //    unasked, and the first message doesn't list it; not known yet (no status), asked as before.
 // 4. The permission hook and 5. live mode: pane.py --relay|--live status; on, `on` again (its copy brought up to date)
-//    and not asked; else asked, and `on` on Yes.
+//    and not asked; else asked, and `on` on Yes. With no Claude account on this computer (claudeHere), 3 to 5 are
+//    skipped unasked: their hooks would make a Claude folder there is no use for.
 // 6. Start at login (install.sh has no such step), only for the installed app (execPath, the app's binary; `electron .`
 //    from a checkout isn't): on already (its entry there and the setting on), its entry written again and not asked;
 //    else asked: Yes sets the setting startAtLogin (off by default: it says whether the entry is there), then writes
@@ -69,6 +70,9 @@ export interface SetupDeps {
   // whether the machine has a Claude plan account (its context's talpyDen.planAccount, planAccount): false, the skipped
   // step 3 says no account is logged in yet, not that plan usage comes in
   planAccount?: () => boolean | undefined;
+  // whether the machine has a Claude account at all (its context's talpyDen.claudeHere; undefined while not known): false
+  // (another agent alone), steps 3 to 5 are skipped unasked and the first message doesn't list them
+  claudeHere?: () => boolean | undefined;
   // given the summary's message as it shows (closed: it settles), for what waits till setup is over (the app's shortcut)
   onSummary?: (closed: Promise<unknown>) => void;
 }
@@ -219,7 +223,7 @@ async function ask(d: SetupDeps, level: "info" | "warning", text: string, detail
 }
 
 // The first message's detail: what follows, after what the import brought over
-function firstDetail(imported: SetupDeps["imported"], usageBars: boolean): string {
+function firstDetail(imported: SetupDeps["imported"], usageBars: boolean, claude: boolean): string {
   const settings = (n: number) => `${n} ${n === 1 ? "setting" : "settings"}`;
   const brought = [
     ...(imported?.plasma ? [`${settings(imported.plasma)} from the Plasma widget`] : []),
@@ -228,8 +232,8 @@ function firstDetail(imported: SetupDeps["imported"], usageBars: boolean): strin
   return (brought.length ? `Imported ${brought.join(" and ")}.\n\n` : "") +
     `Setup enables the Talpy Den background service (${SOCKET}), then asks you about each of these:\n` +
     (usageBars ? "• Plan usage bars in Claude Code's status line\n" : "") +
-    "• Answering Claude's permission prompts from Talpy Den\n" +
-    "• Live mode, which shows each step of your chats as it happens\n" +
+    (claude ? "• Answering Claude's permission prompts from Talpy Den\n" +
+      "• Live mode, which shows each step of your chats as it happens\n" : "") +
     "• Starting Talpy Den when you log in\n" +
     "• Checking for new versions\n\n" +
     "You can change any of these later. The summary at the end shows how.";
@@ -338,13 +342,21 @@ const BARS_NOT_WANTED = "Plan usage is already available, so the status line was
 const BARS_NO_ACCOUNT = "No Claude plan account is signed in yet, so the status line was not changed. If an account's bars stay " +
   "empty after you sign in, choose Set Up Plan Usage Bars…";
 
-// Has the window's machine a Claude plan account (its view's context, windowView.ts)? undefined while it hasn't said
+// Has the window's machine a Claude plan account, and a Claude account at all (its view's context, windowView.ts)?
+// undefined while it hasn't said
 export function planAccountIn(view: { context: Record<string, unknown> } | undefined): boolean | undefined {
   const said = view?.context["talpyDen.planAccount"];
   return typeof said === "boolean" ? said : undefined;
 }
+export function claudeHereIn(view: { context: Record<string, unknown> } | undefined): boolean | undefined {
+  const said = view?.context["talpyDen.claudeHere"];
+  return typeof said === "boolean" ? said : undefined;
+}
+// (no Claude account on this computer: nothing of Claude's asked or changed, its settings folder not made)
+const NO_CLAUDE = (what: string, command: string) => `There's no Claude account on this computer, so ${what}. If you add one, choose ${command}`;
 
 async function statusLineStep(d: SetupDeps): Promise<Step> {
+  if (d.claudeHere?.() === false) return { result: "skipped", line: NO_CLAUDE("plan usage bars were not added", "Set Up Plan Usage Bars…") };
   if (d.usageBarsWanted?.() === false) return { result: "skipped", line: d.planAccount?.() === false ? BARS_NO_ACCOUNT : BARS_NOT_WANTED };
   const { snippet } = d;
   let unreadable: string | undefined; // (why the snippet couldn't be read)
@@ -376,6 +388,7 @@ const HOOKS = {
       "To turn it off later, choose Answer Permission Prompts from Talpy Den…",
     on: (upToDate: string) => `Permission prompts can be answered from Talpy Den${upToDate}. To turn this off, choose Answer Permission Prompts from Talpy Den…`,
     skipped: "Permission prompts are answered in Claude only. To change this, choose Answer Permission Prompts from Talpy Den…",
+    none: NO_CLAUDE("the hook that answers its permission prompts was not added", "Answer Permission Prompts from Talpy Den…"),
     failed: "The permission hook was not changed",
   },
   live: {
@@ -384,12 +397,14 @@ const HOOKS = {
       "Claude doesn't wait for it. To turn it off later, choose Live Mode…",
     on: (upToDate: string) => `Live mode is on${upToDate}. To turn it off, choose Live Mode…`,
     skipped: "Live mode is off. To turn it on, choose Live Mode…",
+    none: NO_CLAUDE("live mode is off", "Live Mode…"),
     failed: "Live mode was not changed",
   },
 };
 
 async function hookStep(d: SetupDeps, kind: "relay" | "live"): Promise<Step> {
   const words = HOOKS[kind];
+  if (d.claudeHere?.() === false) return { result: "skipped", line: words.none };
   const backend = new Backend(d.codeDir, () => d.python, d.env);
   // pane.py's answer, or the step's failure (said in the log)
   const pane = async (what: "status" | "on"): Promise<{ on: boolean } | Step> => {
@@ -520,7 +535,7 @@ export function appSetUp(start: (again: boolean) => Promise<void>, log: (level: 
 export async function firstStart(deps: SetupDeps, again = false): Promise<SetupReport | null> {
   const { host, state } = deps;
   if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) return null;
-  const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, deps.usageBarsWanted?.() !== false) }, SET_UP, NOT_NOW);
+  const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, deps.usageBarsWanted?.() !== false && deps.claudeHere?.() !== false, deps.claudeHere?.() !== false) }, SET_UP, NOT_NOW);
   if (go !== SET_UP || deps.quitting?.aborted) return null;
   let core: Step, statusLine: Step, relay: Step, live: Step, login: Step, updates: Step;
   try {
