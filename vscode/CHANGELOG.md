@@ -169,8 +169,6 @@
   that loses it.
 - A chat moved after it hit a usage limit says *Moved · go on*, not that its limit has reset, and a *Go on at …* or a
   message queued for it goes there right away; both waited for the other account's reset.
-- Keep only on … names the accounts that really lose the chat, also one you hid: it named every account shown instead,
-  and left the hidden one out. *Share with all accounts* is there again while an account doesn't have the chat.
 - A finished chat is offered the account with the most room for its model: a chat on Sonnet saw an account last
   because its Opus limit was reached.
 - A move, share or Keep only on … that was cut off, by a crash say, is put right by the next one, or within a day. The
@@ -194,20 +192,20 @@
   escape, such as `\u202e`, in a command Claude asks to run and what it asks with, a diff, a file's lines and a file it
   asks to change, a reply's code, a step's arguments and a tool's output, so a line can't read differently from what it
   does (a reply, file, diff or step marks the first 200, those that reorder text first, and says how many more). Copied
-  text keeps them all; a tool's output leaves out its colour codes.
+  text keeps them all; a tool's output leaves out its color codes.
 - A notification of several questions puts a · between them: Claude's questions ran together in one line, with
   nothing between one and the next.
 - A chat's row says its context the one way, *32% used*: a chat whose compaction point wasn't known said *ctx 32%*.
-- Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted colour: its
-  header said *not running · 40m ago* in green, the colour of a finished chat.
-- Talpy Chat's state in its header, and words in the state colours, read clearly in every theme: *Idle*'s green was pale
+- Talpy Chat says a chat that isn't running as its row does, *Not running · 40m*, in the row's muted color: its
+  header said *not running · 40m ago* in green, the color of a finished chat.
+- Talpy Chat's state in its header, and words in the state colors, read clearly in every theme: *Idle*'s green was pale
   on a light theme's white, *Working*'s blue dark on a dark theme, and *Needs input*'s white words pale on its orange in
-  a light theme. Words in the state colours read clearly on every ground they're drawn on now, a chat's colour and the
+  a light theme. Words in the state colors read clearly on every ground they're drawn on now, a chat's color and the
   shade under the pointer too: darker in a light theme, lighter in a dark one, each only as far as it must be, such as a
   row's *Needs input*, a working chat's *▸ what it's doing* and its time, *Same files*, a done task's *✓*, the context
   tag, Talpy's *1 chat needs you* and a question's answers. High Contrast keeps its own where they read. Talpy Chat's
-  bold words, inline code and headings read clearly too, a change's lines show their code in the text's colour (only
-  their + and − in green and red), and *Context 95% used · Compact now…* is in the tag's colour, not grey.
+  bold words, inline code and headings read clearly too, a change's lines show their code in the text's color (only
+  their + and − in green and red), and *Context 95% used · Compact now…* is in the tag's color, not grey.
 - The dashboard's header counts chats in a narrow view too: where its words don't fit, each count shows with its
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a

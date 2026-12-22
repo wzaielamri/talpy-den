@@ -351,7 +351,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   turn that ended by itself, so a stopped turn keeps `working`. `blocked` stays after you answer, with tempo
   `active` again. A worker that dies mid-turn keeps tempo `active`, and the idle service retires workers, so a
   blocked job can have no process. `needs` and `detail` are one-line texts. These rules mirror
-  `claude agents --all`. The front ends key colour, pose, sound and notification text on `failed` and
+  `claude agents --all`. The front ends key color, pose, sound and notification text on `failed` and
   `stopped`.
   - Used in: talpy_den.py session_state, parked_job_state, job_finished, FINISHED_JOB_STATES, KNOWN_VALUES,
     live_row, parked_row, finish_row; core/src/away.ts; FocusLine.qml, Pet.qml, SessionRow.qml,
@@ -387,7 +387,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   row's name), `cwd`, `sessionId`, and `linkScanPath` (there when the job had a transcript, so a finished job
   whose transcript is gone is hidden). `updatedAt` also picks the newest copy of a record written through a
   switched link. Claude Code writes a new `updatedAt` at every write of the record, also for what isn't news
-  (its colour, folder, `inFlight`, a scan of its links, the service's sweeps, a respawn), so a job that waits
+  (its color, folder, `inFlight`, a scan of its links, the service's sweeps, a respawn), so a job that waits
   for you goes by its transcript's newest entry among the chats that need you, not by `updatedAt`.
   - Used in: talpy_den.py parked_row, parked_job_state, newest_job_records, read_job, note_moved,
     add_remote_commands, attach_command, waiting_since.
@@ -1592,7 +1592,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Tool results.** A result is a user entry with tool_result blocks
   `{tool_use_id, content (a string, or text, image or document blocks), is_error}`. There is one result per
   entry, so the entry's `toolUseResult` belongs to it. Errors are wrapped in `<tool_use_error>`. Read output
-  has numbered lines matching `^\s*\d+[\t→]`, which the front ends draw as a numbered, coloured listing.
+  has numbered lines matching `^\s*\d+[\t→]`, which the front ends draw as a numbered, colored listing.
   - Used in: pane.py result_text, tool_summary (READ_LINE, TOOL_ERROR), conversation_items; talpy_den.py
     tool_result_md; week.py take_user; replies.py reply_records (REPLY_FAILED); made.py results_of;
     codeview.mjs READ_LINE, readLines; codehtml.mjs; vscode/webview/components/CodeView.tsx.
@@ -1815,15 +1815,15 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     ```
   - Breaks: such pictures get no thumbnails in Talpy Chat (if Claude moves them to `image-cache/`, say).
   - Test: QuickChatTests.test_your_pictures (test_pane.py).
-- [ ] **Colours in command output.** The output of local commands (`/context`, `!cmd`) keeps its ANSI colour
-  codes. The front ends draw only SGR colour codes and drop every other escape (cursor moves, titles, links).
+- [ ] **Colors in command output.** The output of local commands (`/context`, `!cmd`) keeps its ANSI color
+  codes. The front ends draw only SGR color codes and drop every other escape (cursor moves, titles, links).
   - Used in: ansi.mjs runs, html; CommandOutput.qml; vscode/webview/chat/ChatView.tsx CommandOutput.
   - Check: in a throwaway chat, run `!ls --color=always /` and `/context`, then:
 
     ```bash
     grep -hE 'local-command-stdout|bash-stdout' "$T" | tail -2 | cat -v | grep -o '\^\[[^a-zA-Z]*[a-zA-Z]' | sort | uniq -c
     ```
-  - Breaks: little: colours are lost or links stripped, and the text stays readable.
+  - Breaks: little: colors are lost or links stripped, and the text stays readable.
   - Test: AnsiTests.test_colours_and_the_rest_left_out (test_pane.py).
 - [ ] **Sharing a chat between accounts.** Talpy Den hard-links the transcript into each profile's
   `projects/<key>/`, and symlinks `projects/<key>/<id>/`, `file-history/<id>/`, `tasks/<id>/` and

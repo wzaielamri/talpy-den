@@ -521,7 +521,7 @@ class LastAnswerTests(FakeEngines):
         last = remote.last_answers(["podman:box", "lab", "podman:off", "nowhere"])
         self.assertEqual(sorted(last), ["lab", "podman:box"])
         self.assertEqual(last["podman:box"]["answer"]["result"]["groups"][0]["sessions"][0]["name"], "work in the box")
-        self.assertLess(abs(last["lab"]["offset"]), 5000)
+        self.assertLess(abs(last["lab"]["offset"]), 60000)  # (the same computer: no hours off, however slow it is)
         path = td.cache_dir(Path.home()) / "hosts/podman:box.json"
         self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
         out = io.StringIO()
