@@ -2445,7 +2445,8 @@ class BookmarkStoreTests(unittest.TestCase):
         before = int(time.time() * 1000)
         td.bookmarks_moved(self.cache, {"old-1": "mid-1", "mid-1": "new-1", "gone": "new-2"})
         marks, v = td.load_bookmarks(self.cache, "new-1")
-        self.assertEqual([(m["key"], m["text"]) for m in marks], [("k1", "old one"), ("k2", "new two"), ("k3", "a reply")])
+        self.assertEqual([(m["key"], m["text"], m.get("from")) for m in marks],
+                         [("k1", "old one", "old-1"), ("k2", "new two", None), ("k3", "a reply", None)])
         self.assertGreaterEqual(v, before)
         self.assertEqual(td.load_bookmarks(self.cache, "old-1"), ([], 0))
         self.assertFalse((self.cache / "bookmarks" / "old-1.json").exists())
@@ -2456,6 +2457,28 @@ class BookmarkStoreTests(unittest.TestCase):
         self.assertEqual(self.keys(td.load_bookmarks(self.cache, "new-9", "build-box")[0]), ["h1"])
         self.assertEqual(td.load_bookmarks(self.cache, "old-1", "build-box"), ([], 0))
         self.assertEqual(td.load_bookmarks(self.cache, "new-9"), ([], 0))
+
+    def test_a_chat_other_accounts_still_have_keeps_its_bookmarks(self):
+        # (shared: what Claude made of it on one account is a copy, and the chat goes on on the others)
+        self.mark("k1", at=1, text="one", chat="old-1", now=5000)
+        ok, _, side, _, _ = td.ask_side(self.cache, "old-1", "", "Why?", now_ms=5000)
+        self.assertTrue(ok)
+        td.finish_side(self.cache, "old-1", "", side["id"], "Because.", now_ms=5001)
+        moves = {"old-1": "new-1"}
+        td.bookmarks_moved(self.cache, moves, copies=["old-1"])
+        old, copy = (lambda: td.load_bookmarks(self.cache, "old-1")), (lambda: td.load_bookmarks(self.cache, "new-1"))
+        self.assertEqual((self.keys(old()[0]), old()[1]), (["k1"], 5000))
+        self.assertEqual([(m["key"], m["from"]) for m in copy()[0]], [("k1", "old-1")])
+        self.assertEqual([[s["a"] for s in td.load_sides(self.cache, c)[0]] for c in ("old-1", "new-1")], [["Because."]] * 2)
+        # copied once: one you remove in the copy stays removed, one you add to the chat stays there, in a later
+        # process too
+        td.change_bookmark(self.cache, "new-1", "", "k1", False)
+        td.remove_side(self.cache, "new-1", "", "all")
+        self.mark("k2", at=2, chat="old-1", now=6000)
+        for again in range(2):
+            td.bookmarks_moved(self.cache, moves, copies=["old-1"])
+            self.assertEqual((self.keys(old()[0]), copy()[0], td.load_sides(self.cache, "new-1")[0]), (["k1", "k2"], [], []))
+            td._COPIED.clear()
 
     def test_moves_without_bookmarks_touch_nothing(self):
         with mock.patch.object(td, "bookmarks_lock") as lock:
@@ -2502,7 +2525,7 @@ class BookmarkStoreTests(unittest.TestCase):
         with mock.patch.object(td, "chat_moves", return_value={"old-1": "new-1"}), \
                 mock.patch.object(td, "bookmarks_moved") as moved:
             status = td.collect(home, self.cache, with_tokens=False)
-        moved.assert_called_once_with(self.cache, {"old-1": "new-1"})
+        moved.assert_called_once_with(self.cache, {"old-1": "new-1"}, copies=[])
         self.assertEqual([e for e in status["errors"] if "bookmark" in e], [])
         # (one that fails is said, and the check goes on)
         with mock.patch.object(td, "chat_moves", return_value={"old-1": "new-1"}), \

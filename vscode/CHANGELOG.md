@@ -70,6 +70,8 @@
 - A shared chat whose copies came apart (Claude wrote its file anew on one account) says *Separate copies*; moving or
   sharing it, or **Join with the copy on …**, makes it one chat again. Keep only on …, Delete and the clean-up no
   longer take the subagents, tool results and undo history another account's copy still uses.
+- A shared chat keeps its bookmarks and side questions when Claude makes a copy of it: they moved to the copy. A
+  bookmark whose message a compacted copy left out opens the original at that message.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

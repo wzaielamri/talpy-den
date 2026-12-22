@@ -88,6 +88,7 @@ export function BookmarkList({ marks, loaded, more, after, settled, going, curre
 Go to it (${steps}: the one before / after)`
         : later ? "Further on than what's shown: a click goes there"
         : state === "earlier" ? "Further back than what's shown: a click reads that part of the chat and goes there"
+        : m.from ? "Only in the chat this one is a copy of: a click opens that one, at the message"
         : "Not in this chat any more: × removes the bookmark";
       return (
         <div key={m.key} data-mark={m.key} class={`pane-bm ${state}${current === m.key ? " current" : ""}`}>
@@ -97,7 +98,7 @@ Go to it (${steps}: the one before / after)`
             <span class="pane-bm-text">{m.text}</span>
             <span class="pane-bm-when">
               {reading ? "Going there…"
-                : state === "gone" ? "Not in the chat any more"
+                : state === "gone" ? (m.from ? "In the original" : "Not in the chat any more")
                 : <>{state === "earlier" ? <Icon name={I.earlier} class={later ? "pane-bm-down" : "pane-bm-up"} /> : null}{m.at ? timeText(m.at, Date.now()) : ""}</>}
             </span>
           </button>

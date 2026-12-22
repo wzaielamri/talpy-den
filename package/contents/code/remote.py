@@ -1755,7 +1755,8 @@ def host_status(host, done_hours=None, recent=None, tokens=True, usage_refresh=N
            "loggedIn": p.host is not None and logged_in(p.host)}
     remember_answer(host, out)
     try:  # (its chats Claude moved to the background there under a new id: their stars, keeping going and go-ons follow)
-        td.follow_host_moves(td.cache_dir(Path.home()), host, result.get("moved"), stars, kept)
+        td.follow_host_moves(td.cache_dir(Path.home()), host, result.get("moved"), stars, kept,
+                             result.get("movedCopies"))
     except (OSError, ValueError):
         pass
     return out

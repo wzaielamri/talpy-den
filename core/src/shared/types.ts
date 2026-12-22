@@ -1326,6 +1326,7 @@ export interface ChatRef {
   vscodeTerminal?: number | null;
   shared?: boolean;
   plan?: { slug: string; path: string } | null; // the plan it made
+  original?: boolean; // the chat of this id itself, also when Claude made a copy it goes on under (Talpy Chat shows it as it is)
 }
 
 // Another coding agent's ask answered with one of its own choices (Decision "pick"): its id, as Answers[ACP_OPTION][0]

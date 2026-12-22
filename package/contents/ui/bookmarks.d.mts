@@ -8,6 +8,7 @@ export interface Bookmark {
     at: number;      // when its message was written (ms)
     text: string;    // its first 140 characters, on one line
     made: number;    // when it was bookmarked (ms)
+    from?: string;   // the chat it came along from (Claude made this one a copy of it), whose transcript has the message too
 }
 export type BookmarkState = "here" | "earlier" | "far" | "gone";
 export type BookmarkStep = { key: string } | { reach: string } | { end: true } | null;

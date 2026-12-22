@@ -371,6 +371,16 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     (place === "window" ? this.panes : this.tiles).get(this.keyOf(chat))?.findWords(find);
   }
 
+  // A bookmark's message that only the chat this one was copied from still has (a copy Claude compacted): that chat opens
+  // as it is, not the copy it goes on under, at the message
+  openOriginal(chat: ChatRef, key: string): void {
+    const ref = { ...chat, original: true };
+    if (!this.panes.has(this.keyOf(ref)) && this.surfaces.openLater(() => this.openOriginal(chat, key))) return;
+    const place = openPlace(undefined, this.opensIn(), this.panes.has(this.keyOf(ref)), this.tilesHere);
+    this.open(ref, "chat");
+    (place === "window" ? this.panes : this.tiles).get(this.keyOf(ref))?.goTo(key);
+  }
+
   // Open in Editor Tab (VS Code's chat menu, with Talpy Chat in the side bar): its pane in a tab of its own, made now
   // (nothing waits for the side bar's view); one open already is moved there from the side bar (the same pane: one read
   // of its conversation, one queue of what you send; its page loads in the tab, the side bar's view left empty), or, in
@@ -434,7 +444,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // agent's by its id (none moves, and a Claude chat of its id isn't it)
   private keyOf(chat: ChatRef): string {
     const host = chat.host ?? "", chatId = chat.chatId || chat.sessionId;
-    if (isAcp(chat.profileDir as AgentId)) return paneKeyOf(host, chat.profileDir, chatId);
+    if (isAcp(chat.profileDir as AgentId) || chat.original) return paneKeyOf(host, chat.profileDir, chatId);
     return paneKeyOf(host, chat.profileDir, findPaneRow(this.dash.state(), host, chatId, true, chat.profileDir).movedTo ?? chatId);
   }
 
@@ -1106,7 +1116,9 @@ class Pane implements Disposable, ReadPlace {
   private bookmarkChain: Promise<unknown> = Promise.resolve();
   // Its agent panel's subagent, read while the panel shows (agentRead.ts); one to open once its page is ready
   private agentRead: AgentRead | null = null;
+  private readonly original: boolean; // (openOriginal's: not followed to the copy it goes on under)
   private agentToShow = "";
+  private keyToShow = ""; // (the message openOriginal goes to, once its page is ready)
   private findToShow: ChatFind | null = null; // (the words Find a Chat found, for its find bar once its page is ready)
   private finder: ChatFinder | null = null; // (its find bar's search of what its page doesn't show: chatFind.ts)
   // (its window's settings and environment)
@@ -1130,6 +1142,7 @@ class Pane implements Disposable, ReadPlace {
     this.chat = chat;
     this.host = chat.host ?? "";
     this.chatId = chat.chatId || chat.sessionId;
+    this.original = !!chat.original;
     const { host: services } = owner.ext;
     this.settings = settingsOf(services);
     this.env = services.environment.variables;
@@ -1278,6 +1291,13 @@ class Pane implements Disposable, ReadPlace {
     if (this.disposed || this.fresh) return;
     if (this.ready) this.post({ type: "agentShow", agentId });
     else this.agentToShow = agentId;
+  }
+
+  // To a message of it, read back to if it's further back than what's shown (openOriginal)
+  goTo(key: string): void {
+    if (this.disposed || this.fresh) return;
+    if (this.ready) this.post({ type: "goTo", key });
+    else this.keyToShow = key;
   }
 
   // Its find bar open on the words Find a Chat found it by, at the match (openAt): its page does it
@@ -1519,7 +1539,7 @@ class Pane implements Disposable, ReadPlace {
 
   // Its chat's row now: of its own agent (a claude-acp chat has the id of the Claude chat it is: findPaneRow)
   private row(state: ViewState = this.owner.ext.dash.state()): ReturnType<typeof findPaneRow> {
-    return findPaneRow(state, this.host, this.chatId, true, this.chat.profileDir);
+    return findPaneRow(state, this.host, this.chatId, !this.original, this.chat.profileDir);
   }
 
   // What the dashboard lists of it while it's open (ViewState.open): its chat now, as it knows it; none for a new chat
@@ -1802,6 +1822,10 @@ class Pane implements Disposable, ReadPlace {
         for (const b of this.pendingBack.splice(0)) this.post({ type: "putBack", ...b });
         this.agentRead?.dispose();   // (a page loaded again: its panel is closed, till it opens one)
         this.agentRead = null;
+        if (this.keyToShow) {
+          this.post({ type: "goTo", key: this.keyToShow });
+          this.keyToShow = "";
+        }
         if (this.agentToShow) {   // (Open its chat on the dashboard, before its page was ready)
           this.post({ type: "agentShow", agentId: this.agentToShow });
           this.agentToShow = "";
@@ -1832,6 +1856,11 @@ class Pane implements Disposable, ReadPlace {
         // Show earlier: read further back (its chat's read, for this pane: chatRead.ts)
         if (this.fresh) await this.load();
         else await this.read.more(this);
+        break;
+      case "openOriginal":
+        if (typeof m.chat !== "string" || !CHAT_ID.test(m.chat) || typeof m.key !== "string" || !canReach(m.key) || this.fresh || this.agentChat) break;
+        this.owner.openOriginal({ ...(this.host ? { host: this.host } : {}), key: `${this.chat.profileDir}/${m.chat}/original`, sessionId: m.chat, chatId: m.chat,
+                                  profileDir: this.chat.profileDir, name: `${this.chat.name} (original)`, kind: "chat", pid: null, ...(this.chat.cwd ? { cwd: this.chat.cwd } : {}) }, m.key);
         break;
       case "reach":
         // a bookmark further back than what's shown, or a find bar's match there (a note of Claude's between its steps

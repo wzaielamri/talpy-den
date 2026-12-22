@@ -574,6 +574,7 @@ export type PaneHostMessage =
   | { type: "key"; key: string } // a key's command (talpyDen.chat.*, package.json): an id of keys.mjs's table
   | { type: "agent"; answer: AgentConversation } // the agent panel's subagent: its conversation, as it changes (pane.py --agent)
   | { type: "agentShow"; agentId: string } // open the agent panel on that subagent (the dashboard's, a card's Open its chat)
+  | { type: "goTo"; key: string } // to this message (openOriginal's, in the chat it opened)
   | ({ type: "findWords" } & ChatFind) // its find bar open on these words, at that match (a chat Find a Chat found)
   | { type: "chatActDone"; id: number; ok: boolean } // (a chatAct's, by its id: whether its action took; a switch that didn't flips back)
   // (the app's: what you typed in the chat's box in its other place, its window or its tile: one draft for both;
@@ -621,6 +622,7 @@ export type PaneMessage =
   // a message bookmarked (on) or its bookmark taken away: written in click order, answered with
   // bookmarks (id); kind, at and text: what the bookmark keeps of it (entryOf)
   | { type: "bookmark"; id: number; key: string; on: boolean; kind: "you" | "claude"; at: number; text: string }
+  | { type: "openOriginal"; chat: string; key: string } // a bookmark's message only the chat this one is a copy of has: that chat, there
   | { type: "reach"; key: string } // the chat read far enough back to show that message (a bookmark further back than what's shown)
   | { type: "later" } // Show later (the past view's): newer items too
   // the find bar's words searched in the whole chat (chatFind.ts): in what's before first (the first item the page

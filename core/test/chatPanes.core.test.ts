@@ -90,6 +90,31 @@ test("the header's account: the one the chat goes on with, running or not, where
   }
 });
 
+test("a bookmark's message only the original has: that chat opens as it is, not its copy, at the message", async () => {
+  const { surfaces, panes, state } = setup();
+  const OLD = "11111111-2222-4333-8444-555555555555", NEW = "66666666-7777-4888-9999-000000000000";
+  state.status!.moved = { [OLD]: NEW };
+  try {
+    panes.open({ key: "k", sessionId: NEW, chatId: NEW, profileDir: ".claude-work", name: "Fix it", kind: "chat", pid: null } as ChatRef);
+    surfaces.opened[0].say({ type: "ready" });
+    await tick();
+    surfaces.opened[0].say({ type: "openOriginal", chat: "../x", key: "k1" });
+    assert.equal(surfaces.opened.length, 1, "not a chat's id");
+    surfaces.opened[0].say({ type: "openOriginal", chat: OLD, key: "0a0a0a0a-1111-4222-8333-444444444444" });
+    assert.equal(surfaces.opened.length, 2);
+    surfaces.opened[1].say({ type: "ready" });
+    await tick();
+    const chat = surfaces.opened[1].posts.filter((m) => m.type === "chat").at(-1);
+    assert.deepEqual(chat?.type === "chat" ? [chat.chat.chatId, chat.chat.name] : null, [OLD, "Fix it (original)"]);
+    assert.deepEqual(surfaces.opened[1].posts.filter((m) => m.type === "goTo"), [{ type: "goTo", key: "0a0a0a0a-1111-4222-8333-444444444444" }]);
+    // asked again: the same tab
+    surfaces.opened[0].say({ type: "openOriginal", chat: OLD, key: "0a0a0a0a-1111-4222-8333-444444444444" });
+    assert.equal(surfaces.opened.length, 2);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // ---------------------------------------------------------------- sending, where a message could start another chat
 
 const COPY = "0f1e2d3c-4b5a-4968-8776-655443322110";

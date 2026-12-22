@@ -1209,7 +1209,8 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
 - [ ] **Bookmarks and their reach.** Bookmarks are Talpy Den's own files
   (`~/.cache/talpy-den/bookmarks/<chat>.json`), but each keeps a message's item key: your prompt's `uuid` or
   Claude's `message.id`. They rely on those ids being the same at every read and in a moved chat's copy
-  (bookmarks_moved merges the old id's file into the new one), and on fitting BOOKMARK_KEY
+  (bookmarks_moved merges the old id's file into the new one; a chat other accounts share keeps its own, and
+  each copied one names it, `from`, for a message a compacted copy left out), and on fitting BOOKMARK_KEY
   (`[A-Za-z0-9_.:@-]`, at most 200; uuids and `msg_…` ids do). `pane.py --conversation --reach KEY` reads the
   transcript further back (×4, up to PANE_TAIL_MAX) until an item has that key, then grows the limit to show
   it ("here"), or says "far" (over PANE_ITEMS_MAX items back) or "gone" (read whole, not there). That relies
@@ -1223,6 +1224,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   - Breaks: bookmarks can't be made ("Which message?"), point at nothing after a move or a new read, or a jump
     to one says "gone" for a message that's there.
   - Test: BookmarkStoreTests.test_a_moved_chats_bookmarks_follow_it,
+    test_a_chat_other_accounts_still_have_keeps_its_bookmarks,
     test_a_check_takes_moved_chats_bookmarks_along_only_when_a_chat_moved (test_talpy_den.py);
     ReachTests.test_a_key_300_items_back, test_a_key_not_in_the_chat_is_gone,
     test_a_queued_prompt_is_found_once_the_read_grows,

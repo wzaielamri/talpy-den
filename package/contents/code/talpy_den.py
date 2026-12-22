@@ -5202,6 +5202,13 @@ def chat_moves(ctx):
     return moves
 
 
+def move_copies(ctx):
+    """The chats of chat_moves that are still there for other accounts, which
+    share them: what Claude made of them is a copy, and they may go on."""
+    moves = chat_moves(ctx)
+    return sorted({f.stem for _, _, f, st in all_transcripts(ctx) if st.st_nlink > 1 and f.stem in moves}) if moves else []
+
+
 def moved_chat(chat, moves):
     """The id a chat goes on under now: where it moved to, and on (chat_moves)."""
     seen = {chat}
@@ -6594,20 +6601,21 @@ def follow_queue(cache_root, moves, names):
     change_queue(cache_root, edit=edit)
 
 
-def follow_host_moves(cache_root, host, moved, starred, kept):
+def follow_host_moves(cache_root, host, moved, starred, kept, copies=()):
     """An SSH host's (or a container's) chats Claude moved to the background
     there under a new id (its answer's "moved": {old id: new id}): what's
     kept of them here follows them, as this computer's do (collect,
     look_after_kept), their stars, bookmarks, colours and Notify me, keeping
     going and queued go-ons and replies. starred, kept: that host's (starred_of, keep.json's
-    entries), as read for the check. Once per answer, and only when one of
+    entries), as read for the check. copies: those still there for the host's
+    other accounts (move_copies there). Once per answer, and only when one of
     them moved."""
     moved = {old: new for old, new in moved.items() if valid_id(old) and valid_id(new) and old != new} \
         if isinstance(moved, dict) else {}
     if not moved:
         return
     try:  # (one listing of its folder; a bookmark file that couldn't move yet does at the next answer)
-        bookmarks_moved(cache_root, moved, host)
+        bookmarks_moved(cache_root, moved, host, copies if isinstance(copies, list) else ())
     except OSError:
         pass
     seen_moved(cache_root, moved, host)   # (how far a Talpy Chat window showed it: "Since you last looked")
@@ -13693,7 +13701,8 @@ def whole_ms(value):
 
 def load_bookmarks(cache_root, chat, host=""):
     """(marks, v): a chat's bookmarks, in the chat's order ((at, made)), each
-    {"key", "kind", "at", "text", "made"}, and its file's version; ([], 0)
+    {"key", "kind", "at", "text", "made"} ("from": the chat it came along
+    from, which has the message too: bookmarks_moved), and its file's version; ([], 0)
     when it has none (no file: one failed open). Malformed ones are left out."""
     path = bookmarks_path(cache_root, chat, host)
     data = read_json(path, BOOKMARKS_READ) if path is not None else None
@@ -13710,18 +13719,29 @@ def load_bookmarks(cache_root, chat, host=""):
         marks.append({"key": key, "kind": m["kind"], "at": at if type(at) is int and at > 0 else 0,
                       "text": text if type(text) is str and len(text) <= BOOKMARK_TEXT and "\n" not in text
                       else bookmark_text(text), "made": made if type(made) is int and made > 0 else 0})
+        if m.get("from") is not None and valid_id(m["from"]):
+            marks[-1]["from"] = m["from"]
         if len(marks) == BOOKMARKS_MAX:
             break
     marks.sort(key=lambda m: (m["at"], m["made"]))
     return marks, whole_ms(data.get("v")) or 1
 
 
-def save_bookmarks(cache_root, chat, host, marks, v):
-    """Write a chat's bookmark file (in folders only you can open, a file only you can read; in one go)."""
+def copied_to(path):
+    """The chat a bookmark (or side-question) file's entries were copied to (bookmarks_moved), or ""."""
+    data = read_json(path, max(BOOKMARKS_READ, SIDES_READ))
+    to = data.get("to") if isinstance(data, dict) else None
+    return to if valid_id(to) else ""
+
+
+def save_bookmarks(cache_root, chat, host, marks, v, to=None):
+    """Write a chat's bookmark file (in folders only you can open, a file only you can read; in one go).
+    to: the chat they were copied to (copied_to; None: as the file says)."""
+    to = copied_to(bookmarks_path(cache_root, chat, host)) if to is None else to
     private_dir(Path(cache_root) / BOOKMARKS_DIR)
     if host:
         private_dir(bookmarks_folder(cache_root, host))
-    data = {"chat": chat, "host": host or "", "v": v, "marks": marks}
+    data = {"chat": chat, "host": host or "", "v": v, "marks": marks, **({"to": to} if to else {})}
     write_json_atomic(bookmarks_path(cache_root, chat, host), data, private=True)
 
 
@@ -13771,43 +13791,58 @@ def bookmarks_answer(result, cache_root, chat, host=""):
     return result
 
 
-def bookmarks_moved(cache_root, moves, host=""):
+_COPIED = set()  # (what bookmarks_moved copied already, or found copied, by this process: their files aren't read again)
+
+
+def bookmarks_moved(cache_root, moves, host="", copies=()):
     """The bookmarks of chats Claude moved to the background under a new id
     (moves: chat_moves, or a host's) go with them: merged into the file of
     the id each goes on under (moved_chat; its own bookmarks win), the old
-    file deleted; their side questions too (sides_moved). One listing of
-    each folder when none moved."""
+    file deleted; their side questions too (sides_moved). Those of a chat
+    that's still there for other accounts (copies: move_copies) are copied,
+    once, and stay with it too. Each that came along says from which chat
+    ("from"), whose transcript has the messages a compacted copy left out.
+    One listing of each folder when none moved."""
+    copies = {old for old in copies if isinstance(old, str)}
     try:
         names = set(os.listdir(sides_folder(cache_root, host)))
     except OSError:
         names = set()
     olds = [(old, moved_chat(old, moves)) for old in moves if old + ".json" in names]
     olds = [(old, new) for old, new in olds if new != old and sides_path(cache_root, old, host) is not None
-            and sides_path(cache_root, new, host) is not None]
+            and sides_path(cache_root, new, host) is not None and ("sides", str(cache_root), host, old, new) not in _COPIED]
     if olds:
-        sides_moved(cache_root, olds, host)
+        sides_moved(cache_root, olds, host, copies)
     try:
         names = set(os.listdir(bookmarks_folder(cache_root, host)))
     except OSError:
         return
     olds = [(old, moved_chat(old, moves)) for old in moves if old + ".json" in names]
     olds = [(old, new) for old, new in olds if new != old and bookmarks_path(cache_root, old, host) is not None
-            and bookmarks_path(cache_root, new, host) is not None]
+            and bookmarks_path(cache_root, new, host) is not None and ("marks", str(cache_root), host, old, new) not in _COPIED]
     if not olds:
         return
     now_ms = int(time.time() * 1000)
     with bookmarks_lock(cache_root):
         for old, new in olds:
             old_marks, old_v = load_bookmarks(cache_root, old, host)
+            if old in copies and copied_to(bookmarks_path(cache_root, old, host)) == new:
+                _COPIED.add(("marks", str(cache_root), host, old, new))
+                continue
             if old_v:
                 marks, v = load_bookmarks(cache_root, new, host)
                 keep = {m["key"]: m for m in marks}
                 for m in sorted(old_marks, key=lambda m: -m["made"]):  # (the newest first, up to the cap)
                     if len(keep) >= BOOKMARKS_MAX:
                         break
-                    keep.setdefault(m["key"], m)
+                    keep.setdefault(m["key"], dict(m, **{"from": m.get("from") or old}))
                 merged = sorted(keep.values(), key=lambda m: (m["at"], m["made"]))
                 save_bookmarks(cache_root, new, host, merged, max(max(v, old_v) + 1, now_ms))
+            if old in copies:
+                if old_v:
+                    save_bookmarks(cache_root, old, host, old_marks, old_v, to=new)
+                _COPIED.add(("marks", str(cache_root), host, old, new))
+                continue
             forget_bookmarks(cache_root, old, host)
 
 
@@ -13947,14 +13982,16 @@ def load_sides(cache_root, chat, host="", now_ms=None):
     return items[-SIDES_MAX:], whole_ms(data.get("v")) or 1
 
 
-def save_sides(cache_root, chat, host, items, v):
-    """Write a chat's side-question file (in folders only you can open, a file only you can read; in one go)."""
+def save_sides(cache_root, chat, host, items, v, to=None):
+    """Write a chat's side-question file (in folders only you can open, a file only you can read; in one go).
+    to: as save_bookmarks'."""
+    to = copied_to(sides_path(cache_root, chat, host)) if to is None else to
     private_dir(Path(cache_root) / SIDES_DIR)
     if host:
         private_dir(sides_folder(cache_root, host))
     kept = [{k: val for k, val in s.items() if k != "pending"} for s in items]
-    write_json_atomic(sides_path(cache_root, chat, host), {"chat": chat, "host": host or "", "v": v, "items": kept},
-                      private=True)
+    write_json_atomic(sides_path(cache_root, chat, host), {"chat": chat, "host": host or "", "v": v, "items": kept,
+                                                             **({"to": to} if to else {})}, private=True)
 
 
 @contextlib.contextmanager
@@ -14114,19 +14151,28 @@ def sides_answer(result, cache_root, chat, host=""):
     return result
 
 
-def sides_moved(cache_root, olds, host=""):
+def sides_moved(cache_root, olds, host="", copies=()):
     """The side questions of chats Claude moved to the background under a new
     id (olds: [(old, new)], as bookmarks_moved found them) go with them:
-    merged into the new id's file, the old file deleted."""
+    merged into the new id's file, the old file deleted (of a chat in
+    copies: copied, once, as its bookmarks)."""
     now_ms = int(time.time() * 1000)
     with sides_lock(cache_root):
         for old, new in olds:
             old_items, old_v = load_sides(cache_root, old, host, now_ms)
+            if old in copies and copied_to(sides_path(cache_root, old, host)) == new:
+                _COPIED.add(("sides", str(cache_root), host, old, new))
+                continue
             if old_v:
                 items, v = load_sides(cache_root, new, host, now_ms)
                 ids = {s["id"] for s in items}
                 merged = sorted(items + [s for s in old_items if s["id"] not in ids], key=lambda s: s["at"])
                 save_sides(cache_root, new, host, merged[-SIDES_MAX:], max(max(v, old_v) + 1, now_ms))
+            if old in copies:
+                if old_v:
+                    save_sides(cache_root, old, host, old_items, old_v, to=new)
+                _COPIED.add(("sides", str(cache_root), host, old, new))
+                continue
             forget_sides(cache_root, old, host)
 
 
@@ -14703,7 +14749,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         # whose answer tells a window it moved; one listing of a folder while a chat moved lately)
         moves = chat_moves(ctx)
         if moves:
-            bookmarks_moved(cache_root, moves)
+            bookmarks_moved(cache_root, moves, copies=move_copies(ctx))
             seen_moved(cache_root, moves)   # (and when a Talpy Chat window last showed it)
     except Exception as exc:
         errors.append(f"bookmarks of moved chats: {exc}")
@@ -14845,6 +14891,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         "marks": [],  # the chats' colours and Notify me (marked_chats): this computer's status only
         # {chat id: the id it goes on under}: chats Claude moved to the background under a new id (chat_moves)
         "moved": {old: moved_chat(old, ctx.moves) for old in getattr(ctx, "moves", None) or {}},
+        "movedCopies": move_copies(ctx) if getattr(ctx, "moves", None) else [],
         "counts": counts,
         "groups": groups,
         "hiddenGroups": hidden_groups(unread, logged_out),  # (the accounts you hid, not read: names only)

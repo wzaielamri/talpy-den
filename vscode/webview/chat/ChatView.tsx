@@ -1579,6 +1579,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       else if (m.type === "side") sideTookNow.current(m);
       else if (m.type === "agent") agentTookNow.current(m.answer);   // (the agent panel's subagent, as it changes)
       else if (m.type === "agentShow") agentOpenNow.current(m.agentId);   // (Open its chat on the dashboard, a card)
+      else if (m.type === "goTo") reachMarkNow.current(m.key);   // (a bookmark in a copy of this chat, its message only here)
       else if (m.type === "findWords") findWordsNow.current({ words: m.words, key: m.key });   // (a chat Find a Chat found)
       // (what a made file shows, to the line that asked; a header ⋯ act's answer, to the menu: theirs come through the
       // view's channel too)
@@ -2303,6 +2304,13 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     closeAfterReach.current = close ? key : "";
     post({ type: "reach", key });
   };
+  const reachMarkNow = useRef((_key: string) => {});
+  reachMarkNow.current = (key) => reachMark(key);
+  // (a bookmark whose message this chat hasn't: in the chat it's a copy of, where it came along from one)
+  const goneMark = (m?: Bookmark) => {
+    if (m?.from) post({ type: "openOriginal", chat: m.from, key: m.key });
+    else setInfo({ ok: false, message: "That message isn't in the chat any more" });
+  };
   const reachedNow = useRef((_key: string, _reached: Conversation["reached"], _error?: string) => {});
   reachedNow.current = (key, reached, error) => {
     setGoing((g) => (g === key ? "" : g));
@@ -2319,7 +2327,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (reached === "here") setPendingJump({ key, close: closeAfterReach.current === key });
     else if (reached === "gone") {
       setSettled((was) => ({ ...was, [key]: reached }));
-      setInfo({ ok: false, message: "That message isn't in the chat any more" });
+      goneMark(marksNow.current.list.find((m) => m.key === key));
     } else setInfo({ ok: false, message: error ? `Couldn't go there: ${error}` : "Couldn't go there" });
     if (closeAfterReach.current === key) closeAfterReach.current = "";
   };
@@ -2354,7 +2362,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // your reply box has the focus
   const goFromList = (m: Bookmark, state: BookmarkState, stays: boolean) => {
     if (state === "here") goToMark(m.key, !stays);
-    else if (state === "gone") setInfo({ ok: false, message: "That message isn't in the chat any more" });
+    else if (state === "gone") goneMark(m);
     else if (markGoing !== m.key) reachMark(m.key, !stays);
   };
 
