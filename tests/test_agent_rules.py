@@ -274,6 +274,14 @@ class RevokeTests(CopilotFile):
         self.assertFalse(self.revoke(rid)["ok"])
         self.assertEqual(self.file.read_text(), before)
 
+    def test_another_users_file_is_left_to_them(self):
+        self.write(made_up())
+        rid = self.rid("Read files")
+        with mock.patch.object(week.os, "geteuid", return_value=os.geteuid() + 1):   # (written by you, it would be yours)
+            r = self.revoke(rid)
+        self.assertEqual((r["ok"], self.now()), (False, made_up()))
+        self.assertIn("another user's", r["message"])
+
     def test_another_agents_rules_arent_its_to_change(self):
         out = io.StringIO()
         with redirect_stdout(out):
@@ -341,19 +349,29 @@ class RunningTests(CopilotFile):
         rid = self.rid("Read files")
         with mock.patch.object(week, "copilot_running", return_value=None):
             r = self.revoke(rid)
-            self.assertEqual((r["ok"], r["running"], self.now()), (False, None, made_up()))
+            self.assertEqual((r["ok"], r["running"], r["outside"], self.now()), (False, None, True, made_up()))
             self.assertTrue(self.revoke(rid, "--anyway")["ok"])
 
     def test_talpy_dens_own_still_ending_is_waited_for_then_said(self):
         self.write(made_up())
         rid = self.rid("Read files")
-        with mock.patch.object(week, "copilot_running", side_effect=[([100], []), ([100], []), ([], [])]), mock.patch.object(week.time, "sleep"):
+        with mock.patch.object(week, "copilot_running", side_effect=[([100], []), ([100], []), ([], []), ([], [])]), mock.patch.object(week.time, "sleep"):
             self.assertTrue(self.revoke(rid, "--own", "100")["ok"])
         self.write(made_up())
         with mock.patch.object(week, "copilot_running", return_value=([100], [])), mock.patch.object(week, "COPILOT_END_WAIT", 0):
             r = self.revoke(rid, "--own", "100", "--anyway")
         self.assertEqual((r["ok"], self.now()), (False, made_up()))
         self.assertIn("still ending", r["message"])
+
+    def test_a_copilot_that_began_meanwhile_is_seen_right_before_the_write(self):
+        self.write(made_up())
+        rid = self.rid("Read files")
+        for later, says in ((([], [201]), "outside Talpy Den"), (([100], []), "still ending")):
+            with mock.patch.object(week, "copilot_running", side_effect=[([], []), later]):
+                r = self.revoke(rid)
+            self.assertEqual((r["ok"], self.now()), (False, made_up()))
+            self.assertIn(says, r["message"])
+        self.assertEqual(r.get("outside"), None)
 
     def test_an_agents_token_names_its_process_there(self):
         token = "ab" * 16

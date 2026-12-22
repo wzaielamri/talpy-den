@@ -2918,15 +2918,18 @@ def copilot_permissions(home):
     out = {"agent": COPILOT, "where": where, "problem": "", "more": False, "rules": []}
     try:
         read = read_copilot(path, where)
+        found = copilot_found(read[0]) if read else []
     except CopilotFileError as exc:
         return dict(out, problem=str(exc))
+    except RecursionError:
+        return dict(out, problem="%s couldn't be read: it is nested too deep" % where)
     if read is None:
         if os.path.lexists(str(path)[:-len(".json")]):   # (an older Copilot's, which it still goes by without the other)
             out["problem"] = "%s is an older Copilot's list: Talpy Den doesn't read it" % where[:-len(".json")]
         return out
     out["more"] = bool(read[0].get("cross_location_approvals"))
     seen = set()
-    for rid, folder, kind, text, title, _ in copilot_found(read[0]):
+    for rid, folder, kind, text, title, _ in found:
         if rid in seen:
             continue
         seen.add(rid)
@@ -2952,8 +2955,9 @@ def json_as_it_was(data, was):
     return re.sub("[\ud800-\udfff]", lambda m: "\\u%04x" % ord(m.group()), text).encode("utf-8")
 
 
-def revoke_copilot(home, rid):
-    """(ok, message): takes one rule out of Copilot's file, read again just before; all else in it stays."""
+def revoke_copilot(home, rid, refusal=lambda: None):
+    """{"ok", "message"}: takes one rule out of Copilot's file, read again just before; all else in it stays.
+    refusal(): why it mustn't be written now (an answer; None: it may), asked right before the write."""
     path = copilot_folder(home) / COPILOT_FILE
     where = tilde(path, home)
     with td.claude_settings_lock(home):  # (one of Talpy Den's settings writes at a time)
@@ -2961,13 +2965,15 @@ def revoke_copilot(home, rid):
             read = read_copilot(path, where)
             hits = [f for f in copilot_found(read[0]) if f[0] == rid] if read else []
             if not hits:
-                return False, "That rule isn't in %s any more" % where
+                return gone(where)
             data, text, was = read_copilot(path, where, True) or ({}, "", None)
         except CopilotFileError as exc:
-            return False, str(exc)
+            return {"ok": False, "message": str(exc)}
         hits = [f for f in copilot_found(data) if f[0] == rid]
         if not hits:
-            return False, "That rule isn't in %s any more" % where
+            return gone(where)
+        if was.st_uid != os.geteuid():   # (a new file in its place would be yours, not theirs)
+            return {"ok": False, "message": "%s is another user's: Talpy Den doesn't change it" % where}
         for _, _, _, _, _, (rules, i, command) in reversed(hits):   # (from the end: what's before stays where it is)
             commands = [c for c in rules[i]["commandIdentifiers"] if c != command] if command is not None else []
             if commands:
@@ -2977,13 +2983,20 @@ def revoke_copilot(home, rid):
         try:
             raw = json_as_it_was(data, text)
         except (ValueError, RecursionError) as exc:
-            return False, "%s wasn't changed: %s" % (where, exc)
+            return {"ok": False, "message": "%s wasn't changed: %s" % (where, exc)}
+        no = refusal()   # (one may have begun while this waited for the lock)
+        if no:
+            return no
         now = os.lstat(str(path))
         if (now.st_ino, now.st_mtime_ns, now.st_size) != (was.st_ino, was.st_mtime_ns, was.st_size):
-            return False, "%s was changed just now: try again" % where
+            return {"ok": False, "message": "%s was changed just now: try again" % where}
         td.write_atomic(path, raw, was.st_mode & 0o7777)
     _, _, kind, value, title, _ = hits[0]
-    return True, "Revoked: %s (%s)" % (title % tilde(value, home) if kind == "dir" else title, where)
+    return {"ok": True, "message": "Revoked: %s (%s)" % (title % tilde(value, home) if kind == "dir" else title, where)}
+
+
+def gone(where):
+    return {"ok": False, "message": "That rule isn't in %s any more" % where}
 
 
 def is_copilot(argv, exe=""):
@@ -3131,20 +3144,25 @@ def copilot_action(home, on, agent, rid, own, anyway):
     listed = copilot_permissions(home)
     if listed["problem"] or not any(r["id"] == rid for r in listed["rules"]):
         return {"ok": False, "message": listed["problem"] or "That rule isn't in %s any more" % listed["where"]}
-    until = time.time() + COPILOT_END_WAIT
-    while True:
-        there = copilot_running(own_pids(own, home), folder)
-        if there is None or not there[0] or time.time() >= until:
-            break
-        time.sleep(0.2)
-    running = None if there is None else bool(there[1])
-    if there and there[0]:
-        return {"ok": False, "running": running, "message": "Talpy Den's own %s is still ending: try again" % COPILOT_NAME}
-    if running is not False and not anyway:
-        return {"ok": False, "running": running, "outside": True,
-                "message": "%s runs there, outside Talpy Den" % COPILOT_NAME if running else "Talpy Den can't tell whether Copilot runs there"}
-    ok, message = revoke_copilot(home, rid)
-    return {"ok": ok, "message": message, "running": running}
+    running = None
+
+    def refusal(wait=0):
+        nonlocal running
+        until = time.time() + wait
+        while True:
+            there = copilot_running(own_pids(own, home), folder)
+            if there is None or not there[0] or time.time() >= until:
+                break
+            time.sleep(0.2)
+        running = None if there is None else bool(there[1])
+        if there and there[0]:
+            return {"ok": False, "message": "Talpy Den's own %s is still ending: try again" % COPILOT_NAME}
+        if running is not False and not anyway:
+            return {"ok": False, "outside": True,
+                    "message": "%s runs there, outside Talpy Den" % COPILOT_NAME if running else "Talpy Den can't tell whether Copilot runs there"}
+        return None
+    answer = refusal(COPILOT_END_WAIT) or revoke_copilot(home, rid, refusal)
+    return dict(answer, running=running)
 
 
 
