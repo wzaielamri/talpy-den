@@ -78,6 +78,7 @@ IN_ACCOUNT = {CHECKPOINTS: "file-history", TASKS: "tasks", UPLOADS: "uploads"}  
 IN_STORE = {TRANSCRIPT: "%s.jsonl", FOLDER: "%s", CHECKPOINTS: "%s.file-history", TASKS: "%s.tasks", UPLOADS: "%s.uploads"}
 STORED = re.compile(r"^([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?:\.(?:jsonl|file-history|tasks|uploads))?$")
 SET_ASIDE = ".jsonl.superseded-"  # (<id>.jsonl.superseded-<time>: a transcript Claude Code put another in the place of)
+GONE = "isn't there any more"  # (how a delete says that there's no such thing)
 TRASH_FAILS = (OSError, ValueError, subprocess.SubprocessError)  # what moving to the Trash can raise
 
 
@@ -174,6 +175,12 @@ def swap(a, b):
         raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
 
 
+def on_its_way(path):
+    """Where a file or folder is till it takes path's place: a name of its own
+    beside it, always the same, so that one cut off there is found (mend)."""
+    return path.with_name(f".{path.name}.new")
+
+
 def move_folder(src, dst):
     """Move the folder src to dst, which isn't there; to another disk, whole
     or not at all (a full one is left as it was)."""
@@ -199,16 +206,61 @@ def bring_back(here, was, running=False):
     (False: it can't be here)."""
     try:
         swap(here, was)
-        os.unlink(str(was))
-        return True
     except OSError:
         if running:
             return False
-    tmp = here.with_name(f".{here.name}.{os.getpid()}.tmp")
-    move_folder(was, tmp)
-    os.unlink(str(here))
-    os.rename(str(tmp), str(here))
+        coming = on_its_way(here)
+        move_folder(was, coming)
+        os.unlink(str(here))
+        os.rename(str(coming), str(here))
+        return True
+    with contextlib.suppress(OSError):  # (a link to itself now: settle takes one that stays)
+        os.unlink(str(was))
     return True
+
+
+def put_in_store(here, there, running=False):
+    """bring_back undone: the folder here is there, in the store, and here is
+    a link to it; in one step, or (running: not at all) in two."""
+    there.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if not os.path.islink(str(there)):
+            os.symlink(str(there), str(there))  # (what here becomes)
+        swap(here, there)
+    except OSError:
+        if os.path.islink(str(there)):
+            os.unlink(str(there))
+        if not running:
+            move_folder(here, there)
+            os.symlink(str(there), str(here))
+
+
+def mend(sharers, keys, chat_id, store, running=False):
+    """A change of who has the chat that was cut off (killed, the computer
+    off) is put right before the next one: a folder on its way to an account
+    gets there, and one that's an account's own again while others still have
+    a link to where it was in the store is there again, for all of them."""
+    for path in [in_profile(p, keys, chat_id, TRANSCRIPT) for p in sharers] + [store[TRANSCRIPT]]:
+        if os.path.isfile(str(on_its_way(path))):
+            os.unlink(str(on_its_way(path)))  # (one more link to it: replace_link)
+    for part in FOLDERS:
+        there = store[part]
+        heres = [in_profile(p, keys, chat_id, part) for p in sharers]
+        for here in heres:
+            coming = on_its_way(here)
+            if not coming.is_dir():
+                continue
+            if os.path.islink(str(here)):
+                os.unlink(str(here))
+            if present(here):
+                merge_into(coming, here)
+            else:
+                os.rename(str(coming), str(here))
+        if os.path.isdir(str(there)) or not any(os.path.islink(str(h)) and target(h) == there for h in heres):
+            continue
+        own = [h for h in heres if os.path.isdir(str(h)) and not os.path.islink(str(h))]
+        if own:
+            put_in_store(max(own, key=changed_at), there, running)
 
 
 def changed_at(folder):
@@ -321,8 +373,10 @@ def goes_on_from(path, older):
 def replace_link(path, file):
     """path is a link to file from now on, in one step: there's never a
     moment without it."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = on_its_way(path)
     try:
+        if os.path.lexists(str(tmp)):
+            os.unlink(str(tmp))
         os.link(str(file), str(tmp))
         os.replace(str(tmp), str(path))
     finally:
@@ -338,10 +392,11 @@ def set_aside(path, home):
     import accounts
     aside = path.with_name(f"{path.stem} (older copy){path.suffix}")
     n = 2
-    while os.path.lexists(str(aside)):
+    while os.path.lexists(str(aside)) and not same(aside, path):  # (this one, cut off here before)
         aside = path.with_name(f"{path.stem} (older copy {n}){path.suffix}")
         n += 1
-    os.link(str(path), str(aside))
+    if not os.path.lexists(str(aside)):
+        os.link(str(path), str(aside))
     try:
         why = accounts.trash_problem(aside, home)
         if why:
@@ -369,6 +424,31 @@ def messages(path):
         return found
 
 
+def leading(groups):
+    """Of the copies of a chat that came apart (copies' groups), the one that
+    went on: the newest that has all another one had last. None: none does."""
+    newest = sorted(groups, key=lambda g: -(td.mtime(g[0][1]) or 0))
+    if len(newest) == 1:
+        return newest[0]
+    return next((g for g in newest if any(o is not g and goes_on_from(g[0][1], o[0][1]) for o in newest)), None)
+
+
+def joins(lead, old):
+    """Can the copy old be the one that went on (lead) from now on? It has
+    nothing newer, and a hard link reaches it."""
+    file = lead[0][1]
+    return goes_on_from(file, old[0][1]) and all(device(path) == device(file) for _, path in old)
+
+
+def stamp(path):
+    """What tells that a file changed since."""
+    try:
+        st = os.stat(str(path))
+        return st.st_ino, st.st_size, st.st_mtime_ns
+    except OSError:
+        return None
+
+
 def join_copies(profiles, chat_id, root, home):
     """The copies of one chat that came apart (Claude wrote the transcript
     anew on the account it ran on) are one file again: the accounts whose
@@ -380,21 +460,22 @@ def join_copies(profiles, chat_id, root, home):
     groups = copies(profiles, chat_id) if home is not None else []
     if not groups or any(odd_key(g) is not None for g in groups):
         return True, ""
-    groups.sort(key=lambda g: -(td.mtime(g[0][1]) or 0))  # (the one that went on is the newest)
-    lead = groups[0] if len(groups) == 1 else next(
-        (g for g in groups if any(o is not g and goes_on_from(g[0][1], o[0][1]) for o in groups)), None)
+    lead = leading(groups)
     if lead is None:
         return True, ""
     file, joined, trashed = lead[0][1], [], False
-    busy = open_in(profiles, chat_id) if len(groups) > 1 else None
+    busy = open_on(profiles, chat_id) if len(groups) > 1 else []
     try:
         for old in groups:
             was = old[0][1]
-            if old is lead or any(p.label == busy for p, _ in old) or not goes_on_from(file, was) \
-                    or any(device(path) != device(file) for _, path in old):
+            before = stamp(was)
+            if old is lead or any(p.label in busy for p, _ in old) or not joins(lead, old):
                 continue
             stored = [t for t in store_files(old, chat_id, root) if same(t, was)]
-            if not begins_with(file, was):
+            whole = begins_with(file, was)
+            if stamp(was) != before:
+                continue  # (written to as it was read: a Claude has it, by now)
+            if not whole:
                 set_aside(was, home)
                 trashed = True
             for path in [path for _, path in old] + stored:
@@ -435,9 +516,9 @@ def join(profiles, chat_id, root, home):
             return ok, message
         if len(copies(profiles, chat_id)) < 2:
             return False, "There's only one copy of this chat"
-        busy = open_in(profiles, chat_id)
+        busy = open_on(profiles, chat_id)
         if busy:
-            return False, f"It's open on {busy}. Exit it there first."
+            return False, exit_first(busy)
         return False, why_apart(profiles, chat_id)
 
 
@@ -499,6 +580,13 @@ def others_link(groups, chat, chat_id, folder):
                for link in (in_profile(p, path.parent.name, chat_id, part) for part in FOLDERS))
 
 
+def in_a_store(folder, chat_id, root):
+    """Is what an account's link leads to in a store of shared chats (ours, or
+    another tool's, which has the transcript beside it)? Not a folder you keep
+    elsewhere yourself, with a link to it: that one stays where it is."""
+    return inside(folder, target(root)) or (folder.parent / f"{chat_id}.jsonl").is_file()
+
+
 def device(path):
     """The filesystem (st_dev) a path is on, or would be on: that of its
     nearest folder that exists."""
@@ -532,6 +620,8 @@ def link_folders(sharers, keys, chat_id, store, parts=FOLDERS):
     made there then), and each of its accounts has a link to them."""
     for part in parts:
         there = store[part]
+        if dangling(there):
+            os.unlink(str(there))  # (what bring_back left, when it couldn't take it)
         heres = [in_profile(p, keys, chat_id, part) for p in sharers]
         linked = any(here.is_symlink() and target(here) == there for here in heres)
         if part == TASKS:  # (one list: the one changed last)
@@ -565,9 +655,24 @@ def link_folders(sharers, keys, chat_id, store, parts=FOLDERS):
                 linked = True
 
 
-def share(profiles, chat_id, into, root, source=None):
+def cant_write(paths):
+    """The first of the folders of these paths (the nearest that exists) that
+    can't be written in, or None."""
+    for path in paths:
+        folder = next((d for d in path.parents if d.is_dir()), None)
+        if folder is not None and not os.access(str(folder), os.W_OK | os.X_OK):
+            return folder
+    return None
+
+
+def dangling(link):
+    """A link to nothing: what it was to is gone."""
+    return os.path.islink(str(link)) and not os.path.exists(str(link))
+
+
+def share(profiles, chat_id, into, root, source=None, check=False):
     """Share a chat into the profiles `into`: from `source`'s copy, else the one
-    most profiles have. (ok, message)."""
+    most profiles have. check: say only whether it could be. (ok, message)."""
     groups = copies(profiles, chat_id)
     if not groups:
         return False, "That chat has no transcript on this computer"
@@ -592,13 +697,20 @@ def share(profiles, chat_id, into, root, source=None):
         return False, (f"Can't share it: {', '.join(apart)} {'is' if len(apart) == 1 else 'are'} on another disk or "
                        f"partition than this chat, and a shared chat is one file linked into each account. "
                        f"Keep the Claude folders and {store[TRANSCRIPT].parent.parent} on one filesystem")
-    if present(store[TRANSCRIPT]) and not same(store[TRANSCRIPT], path):
+    # (check: an older file of it is replaced before it's shared, join_copies)
+    if present(store[TRANSCRIPT]) and not same(store[TRANSCRIPT], path) \
+            and not (check and source is not None and goes_on_from(path, store[TRANSCRIPT])):
         return False, f"{store[TRANSCRIPT]} is a different chat with the same id; left everything as it is"
     news = [q for q in into if q.real not in have]
+    # (the transcript last: an account has the chat once it has all of it, and a share cut off before is one to do again)
     ways = {q.real: [(in_profile(q, keys, chat_id, part), path if part == TRANSCRIPT else store[part])
-                     for part in (TRANSCRIPT,) + HISTORY] for q in news}
+                     for part in HISTORY + (TRANSCRIPT,)] for q in news}
+    shut = cant_write([link for q in news for link, _ in ways[q.real]] + list(store.values()) +
+                      [here for p in sharers for part in FOLDERS for here in [in_profile(p, keys, chat_id, part)] if present(here)])
+    if shut is not None:
+        return False, f"Can't share it: {shut} can't be written to; left everything as it is"
     # (a chat of its own with this id there)
-    taken = [q for q in news if any(present(link) and not same(link, stored) for link, stored in ways[q.real])]
+    taken = [q for q in news if transcripts(q, chat_id)]
     if news and len(taken) == len(news):
         return False, f"Not shared: {', '.join(q.label for q in taken)} already has a different chat with the same id"
     for part in HISTORY:  # also checked before anything changes
@@ -608,9 +720,12 @@ def share(profiles, chat_id, into, root, source=None):
         stray = there.is_dir() and any(there.iterdir()) or present(there) and not there.is_dir()
         if not linked and stray and any(here.is_dir() and not here.is_symlink() for here in heres):
             return False, f"{there} is already there; left the chat as it is"
+    if check:
+        return True, ""
     fresh = links(path) == 1 and not any(in_profile(p, keys, chat_id, part).is_symlink() for p in sharers for part in FOLDERS)
     old_umask = os.umask(0o077)  # the store holds chats: only you can read it
     try:
+        mend(sharers, keys, chat_id, store)
         if not present(store[TRANSCRIPT]):
             store[TRANSCRIPT].parent.mkdir(parents=True, exist_ok=True)
             os.link(str(path), str(store[TRANSCRIPT]))
@@ -620,13 +735,24 @@ def share(profiles, chat_id, into, root, source=None):
             if q in taken:
                 continue
             for link, stored in ways[q.real]:
+                if dangling(link):
+                    os.unlink(str(link))
+                elif stored.is_dir() and link.is_dir() and not same(link, stored):
+                    merge_into(link, stored)  # (what it still had of the chat, from when it had it)
                 if not present(link):
                     link_into(link, stored)
             have.add(q.real)
             added.append(q)
         link_folders(sharers + added, keys, chat_id, store, BESIDE)
     except OSError as exc:
-        if fresh:  # (as it was: nothing of it stays in the store, or on an account it didn't get to)
+        # (as it was: nothing of it stays on an account it didn't get to, nor in the store)
+        for q in news:
+            for part in (TRANSCRIPT,) + FOLDERS if q not in taken else ():
+                link = in_profile(q, keys, chat_id, part)
+                if os.path.islink(str(link)) and target(link) == store[part] or part == TRANSCRIPT and same(link, path):
+                    with contextlib.suppress(OSError):
+                        os.unlink(str(link))
+        if fresh:
             keep_only(profiles, chat_id, sharers[0], root)
         return False, f"Couldn't share the chat: {exc}"
     finally:
@@ -664,6 +790,10 @@ def keep_only(profiles, chat_id, keep, root, running=False):
     sharers = sorted((p for p, _ in chat), key=lambda p: p.real != keep.real)  # keep's own links first
     entries = {entry(t) for _, t in chat}
     store = store_paths(sharers, key, chat_id, root, keys)
+    try:
+        mend(sharers, keys, chat_id, store, running)
+    except OSError as exc:
+        return False, f"Couldn't finish what was cut off before: {exc}"
     shared = len(entries) > 1 or links(path) > 1 or any(present(store[part]) for part in FOLDERS) or any(
         in_profile(p, keys, chat_id, part).is_symlink() for p in sharers for part in FOLDERS)
     if not shared:
@@ -676,9 +806,11 @@ def keep_only(profiles, chat_id, keep, root, running=False):
                        f"chat, and the chat would have to be copied there. Left everything as it is")
     own_dirs = [p.real for p in profiles]
     moved, waits = {}, False  # part: where its folder was; whether one waits for the chat to end
-    removed = []
+    removed, alike = [], []  # (alike: accounts whose projects folder is keep's, by a link)
     old_umask = os.umask(0o077)
     try:
+        if all(p.real != keep.real for p in sharers):
+            link_folders(sharers, keys, chat_id, store)  # (an account's own folders go where the chat goes)
         # keep gets the chat's folders back
         for part in FOLDERS:
             here = in_profile(keep, keys, chat_id, part)
@@ -688,6 +820,8 @@ def keep_only(profiles, chat_id, keep, root, running=False):
                 continue  # (another copy of the chat has it too: it stays in the store)
             if here.is_symlink():
                 was = target(here)
+                if was.is_dir() and not in_a_store(was, chat_id, root):
+                    continue
                 if not was.is_dir():
                     os.unlink(str(here))
                 elif not bring_back(here, was, running):
@@ -701,9 +835,12 @@ def keep_only(profiles, chat_id, keep, root, running=False):
             elif here.is_dir() and store[part].is_dir() and entry(store[part]) != entry(here):
                 # A folder of its own stays; what the others kept in the store
                 # (their subagents, checkpoints of this chat) joins it. (Not a
-                # task list: its own is the list)
+                # task list: the one changed last is the list)
                 if part == TASKS:
-                    shutil.rmtree(str(store[part]))
+                    newer = not running and changed_at(store[part]) > changed_at(here)
+                    shutil.rmtree(str(here if newer else store[part]))
+                    if newer:
+                        move_folder(store[part], here)
                 else:
                     merge_into(store[part], here)
                 moved[part] = store[part]
@@ -714,6 +851,9 @@ def keep_only(profiles, chat_id, keep, root, running=False):
         # the others lose it (not keep's own entry, seen through a linked folder)
         for q in profiles:
             if q.real == keep.real or any(q.real == p.real for p in own):
+                continue
+            if any(entry(t) == entry(kept) for t in transcripts(q, chat_id)):
+                alike.append(q.label)
                 continue
             gone = False
             for t in transcripts(q, chat_id):
@@ -732,6 +872,8 @@ def keep_only(profiles, chat_id, keep, root, running=False):
                     gone = True
             if gone:
                 removed.append(q.label)
+            if transcripts(q, chat_id) and not same(td.transcript_path(q, chat_id), kept):
+                own.append(q)  # (an older file of it, under another project folder)
         # and so does the store
         stored = store[TRANSCRIPT]
         if (entry(stored) != entry(kept) and not any(inside(stored, d) for d in own_dirs) and stored.is_file()
@@ -750,6 +892,8 @@ def keep_only(profiles, chat_id, keep, root, running=False):
     message = f"This chat is now a normal chat of {keep.label} again."
     if removed:
         message += f" Removed from {', '.join(removed)}."
+    if alike:
+        message += f" {and_list(alike)} still {'shows' if len(alike) == 1 else 'show'} it: the projects folder is the same."
     if own:
         message += f" {and_list([p.label for p in own])} still {'has' if len(own) == 1 else 'have'} a different copy of it."
     if waits:
@@ -781,16 +925,25 @@ def settle(profiles, root):
     for (d, chat_id), paths in stored_chats(root).items():
         with one_at_a_time(root):
             for path in paths:  # (a link to nothing: a folder that's back, cut off before the link went)
-                if path.is_symlink() and not path.exists():
+                if dangling(path):
                     os.unlink(str(path))
             groups = copies(profiles, chat_id)
             stored = in_store(d, chat_id, TRANSCRIPT)
+            for chat in groups:  # (one that's still shared: what a cut-off change left)
+                if len(chat) > 1 and odd_key(chat) is None:
+                    key, sharers = chat[0][1].parent.name, [p for p, _ in chat]
+                    keys = project_keys(chat, key)
+                    try:
+                        mend(sharers, keys, chat_id, store_paths(sharers, key, chat_id, root, keys),
+                             running=bool(open_on(profiles, chat_id)))
+                    except OSError as exc:
+                        problems.append(f"shared chat {chat_id[:8]}: {exc}")
             if len(groups) != 1 or len({entry(t) for _, t in groups[0]}) != 1:
                 continue
             keep, path = groups[0][0]
             if links(path) > 1 + same(stored, path):
                 continue  # (shared with an account Talpy Den doesn't read)
-            busy = open_in(profiles, chat_id)
+            busy = open_on(profiles, chat_id)
             ok, message = keep_only(profiles, chat_id, keep, root, running=bool(busy))
             if ok:
                 done += 1
@@ -1225,13 +1378,26 @@ def note_move(ctx, home, slug, new_slug, folder, owner):
 # ---------------------------------------------------------------- what the buttons do
 
 
-def open_in(profiles, chat_id):
-    """Label of the profile where a running session has this chat open, or None."""
-    for entry, runs_on, _holder in td.live_entries_all(profiles):
-        if entry.get("sessionId") == chat_id and entry.get("kind") in td.SESSION_KINDS and not entry.get("spare"):
-            return runs_on.label
-    starting = td.starting_with(chat_id, profiles)
-    return starting.label if starting is not None else td.shared_holder(chat_id, profiles)
+def sessions_of(profiles, chat_id):
+    """The profile of each Claude that has this chat open now: running
+    sessions, those just starting, else the one its lock names."""
+    on = [runs_on for entry, runs_on, _holder in td.live_entries_all(profiles)
+          if entry.get("sessionId") == chat_id and entry.get("kind") in td.SESSION_KINDS and not entry.get("spare")]
+    on += td.starting_chats(profiles).get(chat_id, [])
+    if on:
+        return on
+    label = td.shared_holder(chat_id, profiles)
+    return [p for p in profiles if p.label == label]
+
+
+def open_on(profiles, chat_id):
+    """Labels of the profiles where a Claude has this chat open: Claude can
+    have it open on two accounts at once."""
+    return list(dict.fromkeys(p.label for p in sessions_of(profiles, chat_id)))
+
+
+def exit_first(labels):
+    return f"It's open on {and_list(labels)}. Exit it there first."
 
 
 def named(profiles, name):
@@ -1250,7 +1416,8 @@ def goes_on_on(profiles, chat_id, profile, home, ran=None):
         if ran:  # (a background job it had there before wakes it as it was then)
             td.saved_options(profile.path / "jobs" / chat_id[:8] / "state.json", chat_id, ran["mode"], ran["model"],
                              ran["effort"], over=True)
-        td.chat_changed_account(cache, chat_id, profile.key, td.account_title(profiles, profile))
+        td.chat_changed_account(cache, chat_id, profile.key, td.account_title(profiles, profile),
+                                moved_ms=int(time.time() * 1000))
     except OSError:
         pass  # (it moved all the same: listed there once it's used there)
 
@@ -1266,17 +1433,58 @@ def give_to(profiles, chat_id, name, root, end_first=False, home=None, said=None
         return give_to_locked(profiles, chat_id, name, root, end_first, home, [] if said is None else said)
 
 
+def could_give(profiles, chat_id, name, root):
+    """Whether a chat could go on on the profile `name` once an idle Claude
+    that has it open is ended (give_to with end_first), with nothing done yet:
+    (ok, why not)."""
+    to = named(profiles, name)
+    if to is None:
+        return False, f"No Claude profile called {name}"
+    running = sessions_of(profiles, chat_id)
+    why = open_in_all(running) if len(running) > 1 else why_not_there(profiles, chat_id, to, root)
+    return not why, why
+
+
+def open_in_all(running):
+    on = and_list(dict.fromkeys(p.label for p in running))
+    return f"It's open in {len(running)} places, on {on}. Exit it in all but one first."
+
+
+def why_not_there(profiles, chat_id, to, root):
+    """Why a chat couldn't be given to the profile `to`, or "": asked before
+    the Claude that has it open is ended for it."""
+    groups = copies(profiles, chat_id)
+    if not groups:
+        return "That chat has no transcript on this computer"
+    lead = leading(groups)
+    joined = lead is not None and all(g is lead or joins(lead, g) for g in groups)
+    mine = next((g for g in groups if any(p.real == to.real for p, _ in g)), None)
+    if mine is None:
+        ok, why = share(profiles, chat_id, [to], root, lead[0][0] if joined else None, check=True)
+        return "" if ok else why
+    if joined or len(groups) == 1:
+        return ""
+    first = messages(mine[0][1])
+    return (why_apart(profiles, chat_id) if any(first & messages(g[0][1]) for g in groups if g is not mine) else
+            f"{to.label} has a different chat with the same id; left everything as it is")
+
+
 def give_to_locked(profiles, chat_id, name, root, end_first, home, said):
     target = named(profiles, name)
     if target is None:
         return None, f"No Claude profile called {name}"
-    if end_first:
-        ok, message = td.end_for_handover(home or Path.home(), profiles, chat_id)
+    running = sessions_of(profiles, chat_id)
+    if end_first and len(running) == 1:
+        # (whatever would refuse it comes first: a move that can't be leaves the Claude that has it open alone)
+        why = why_not_there(profiles, chat_id, target, root)
+        ok, message = (False, why) if why else td.end_for_handover(home or Path.home(), profiles, chat_id)
         if not ok:
             return None, message
-    busy = open_in(profiles, chat_id)
-    if busy:
-        return None, f"It's open on {busy}. A chat can be open in one place at a time: exit it there first."
+        running = sessions_of(profiles, chat_id)
+    if running:
+        if len(running) > 1:
+            return None, open_in_all(running)
+        return None, f"It's open on {running[0].label}. A chat can be open in one place at a time: exit it there first."
     paths = [path for p in profiles for path in [td.transcript_path(p, chat_id)] if path]
     if not paths:
         return None, "That chat has no transcript on this computer"
@@ -1317,9 +1525,10 @@ def moved_options(profile, chat_id, home):
 
 
 def bring_beside(profiles, chat_id, root):
-    """A shared chat's task list and the files you gave it are each account's
-    (one shared before they were has a list of its own on each). In words,
-    why they aren't, else ""."""
+    """What goes with a shared chat's transcript is on each of its accounts:
+    its folders (a share that was cut off left one without some), its task
+    list and the files you gave it (one shared before they were has a list of
+    its own on each). In words, why they aren't, else ""."""
     chat = next((g for g in copies(profiles, chat_id) if len(g) > 1), None)
     if chat is None:
         return ""
@@ -1327,9 +1536,11 @@ def bring_beside(profiles, chat_id, root):
     keys = project_keys(chat, key)
     old_umask = os.umask(0o077)
     try:
-        link_folders(sharers, keys, chat_id, store_paths(sharers, key, chat_id, root, keys), BESIDE)
+        store = store_paths(sharers, key, chat_id, root, keys)
+        mend(sharers, keys, chat_id, store)
+        link_folders(sharers, keys, chat_id, store)
     except OSError as exc:
-        return f"Its task list and uploads didn't come along: {exc}."
+        return f"Not all of its subagents, checkpoints, task list and uploads came along: {exc}."
     finally:
         os.umask(old_umask)
     return ""
@@ -1360,14 +1571,18 @@ def shown_of(profiles, home):
 
 def who_has(profiles, chat_id, home):
     """The accounts that have a chat, as [{"profile": key, "name", "hidden",
-    "copy", "plan"}]: hidden, one you hid; copy, which file (0, 1…: more than
-    one where its copies came apart, or are different chats of one id); plan,
-    it has the plan the chat made too."""
+    "copy", "joins", "plan"}]: hidden, one you hid; copy, which file (0, 1…:
+    more than one where its copies came apart, or are different chats of one
+    id); joins, that file is one chat with the others' that join before the
+    chat is moved or kept on one account (join_copies); plan, it has the plan
+    the chat made too."""
     groups = copies(profiles, chat_id)
     slug = chat_plan(groups[0]) if groups else None
     planned = {p.real for p, _ in plan_copies(profiles, slug)} if slug else ()
     shown = {p.key for p in shown_of(profiles, home)}
-    return [{"profile": p.key, "name": p.label, "hidden": p.key not in shown, "copy": n, "plan": p.real in planned}
+    lead = leading(groups) if len(groups) > 1 else None
+    one = [lead is not None and (g is lead or joins(lead, g)) for g in groups]
+    return [{"profile": p.key, "name": p.label, "hidden": p.key not in shown, "copy": n, "joins": one[n], "plan": p.real in planned}
             for n, g in enumerate(groups) for p, _ in g]
 
 
@@ -1376,9 +1591,9 @@ def share_with_all(profiles, chat_id, root, name=None, home=None):
     the copy of the profile `name`, if given)."""
     into = shown_of(profiles, home)
     with one_at_a_time(root):
-        busy = open_in(profiles, chat_id)
+        busy = open_on(profiles, chat_id)
         if busy:
-            return False, f"It's open on {busy}. Exit it there first."
+            return False, exit_first(busy)
         ok, joined = join_copies(profiles, chat_id, root, home)
         if not ok:
             return False, joined
@@ -1395,9 +1610,9 @@ def keep_only_on(profiles, chat_id, name, root, home=None):
         return False, f"No Claude profile called {name}"
     with one_at_a_time(root):
         # (open on keep itself: it goes on there with the same file; on another account, that one would lose it)
-        busy = open_in(profiles, chat_id)
-        if busy and busy != keep.label:
-            return False, f"It's open on {busy}. Exit it there first."
+        busy = open_on(profiles, chat_id)
+        if any(on != keep.label for on in busy):
+            return False, exit_first([on for on in busy if on != keep.label])
         ok, joined = join_copies(profiles, chat_id, root, home)
         if not ok:
             return False, joined
@@ -1498,13 +1713,16 @@ def job_at_work(profiles, jobs):
 
 def chat_to_delete(profiles, chat_id, name, root):
     """The copy of a chat that goes (the one the profile name has, else the
-    only one), from every profile that shares it: (its accounts, the paths
-    to move to the Trash, its transcript), or (None, why not, None)."""
+    only one), from every profile that shares it, with those that came apart
+    from it (else the older one is listed in its place): (its accounts, the
+    paths to move to the Trash, its transcript), or (None, why not, None)."""
     if not td.valid_id(chat_id):
         return None, f"Not a chat: {chat_id}", None
     groups = copies(profiles, chat_id)
     if not groups:
         return None, "That chat isn't there any more", None
+    lead = leading(groups)
+    one = [g for g in groups if lead is not None and (g is lead or joins(lead, g))]
     if name:
         owner = named(profiles, name)
         if owner is None:
@@ -1512,15 +1730,24 @@ def chat_to_delete(profiles, chat_id, name, root):
         chat = next((g for g in groups if any(p.real == owner.real for p, _ in g)), None)
         if chat is None:
             return None, f"{owner.label} doesn't have this chat", None
-    elif len(groups) > 1:
+    elif len(one) < len(groups):
         return None, "Several accounts have different chats with this id: say which account's goes", None
     else:
-        chat = groups[0]
-    path = chat[0][1]
-    key = path.parent.name
-    odd = odd_key(chat)
+        chat = lead
+    chats = one if chat in one else [chat]
+    odd = next((odd for g in chats for odd in [odd_key(g)] if odd is not None), None)
     if odd is not None:
         return None, f"Unexpected project folder {odd}; left the chat as it is", None
+    others = [g for g in groups if g not in chats]
+    labels, paths = gather([pair for g in chats for pair in chat_files(others + [g], g, chat_id, root)])
+    return labels, paths, chats[0][0][1] if len(chats) == 1 else lead[0][1]
+
+
+def chat_files(groups, chat, chat_id, root):
+    """What a copy of a chat (one of copies' groups) is made of: [(its profile
+    or None, path)]. groups: it, and those that stay."""
+    path = chat[0][1]
+    key = path.parent.name
     keys = project_keys(chat, key)
     sharers = [p for p, _ in chat]
     pairs = list(chat) + [(p, in_profile(p, keys, chat_id, part)) for p in sharers for part in FOLDERS]
@@ -1534,10 +1761,10 @@ def chat_to_delete(profiles, chat_id, name, root):
     pairs += [(None, t) for t in store_files(chat, chat_id, root) if same(t, path) or links(t) == 1]
     for part in FOLDERS:  # (what the profiles' links point to; not what another account's own copy still links to)
         if any(in_profile(p, keys, chat_id, part).is_symlink() for p in sharers) and store[part].is_dir() \
+                and in_a_store(store[part], chat_id, root) \
                 and not others_link(groups, chat, chat_id, store[part]):
             pairs.append((None, store[part]))
-    labels, paths = gather(pairs)
-    return labels, paths, path
+    return pairs
 
 
 def moved_before(profiles, src, name, root, home):
@@ -1551,7 +1778,7 @@ def moved_before(profiles, src, name, root, home):
     while old and old not in seen:
         seen.add(old)
         labels, paths, path = chat_to_delete(profiles, old, name, root)
-        if labels is None or open_in(profiles, old) or job_at_work(profiles, chat_jobs(profiles, old)):
+        if labels is None or open_on(profiles, old) or job_at_work(profiles, chat_jobs(profiles, old)):
             break
         found.append((old, labels, paths))
         old = links.moved_from(path)
@@ -1665,6 +1892,7 @@ def as_one_accounts(profiles, chats, name, root, home, paths):
         return paths  # (to_trash says why nothing goes)
     with one_at_a_time(root):
         for chat_id in chats:
+            join_copies(profiles, chat_id, root, home)
             groups = copies(profiles, chat_id)
             owner = named(profiles, name) if name else None
             chat = next((g for g in groups if owner is None or any(p.real == owner.real for p, _ in g)), None)
@@ -1678,7 +1906,9 @@ def as_one_accounts(profiles, chats, name, root, home, paths):
 
 def to_trash(paths, home):
     """Move the paths to the Trash, links first (a link to a folder that went
-    already would be one to nothing): (ok, message)."""
+    already would be one to nothing), a chat's transcript last (cut off before
+    it, the chat is still listed, and deleting it again takes the rest): (ok,
+    message)."""
     import accounts
     for path in paths:
         why = accounts.trash_problem(path, home)
@@ -1686,7 +1916,7 @@ def to_trash(paths, home):
             return False, f"Nothing was deleted: {why}"
     done = 0
     try:
-        for path in sorted(paths, key=lambda path: not path.is_symlink()):
+        for path in sorted(paths, key=lambda path: (not path.is_symlink(), path.suffix == ".jsonl")):
             accounts.move_to_trash(path, home)
             done += 1
     except (OSError, ValueError, accounts.subprocess.SubprocessError) as exc:
@@ -1731,7 +1961,7 @@ def delete(profiles, kind, item, name, root, home, describe=False):
             title = td.read_chat_info(src, src.stat().st_size)[0] or item[:8]
         except OSError:
             title = item[:8]
-        busy = open_in(profiles, item)
+        busy = open_on(profiles, item)
         at_work = None if busy else job_at_work(profiles, chat_jobs(profiles, item))
         # (else what it was before Claude moved it to the background comes back as a chat of its own)
         before = moved_before(profiles, src, name, root, home)
@@ -1741,19 +1971,20 @@ def delete(profiles, kind, item, name, root, home, describe=False):
         question = (f"Delete “{title}” on {and_list(labels)}? It goes to the Trash with its subagents and "
                     "checkpoints" + (", and its older copy from before Claude moved it to the background" if before else "")
                     + "; the Recap keeps its numbers.")
-    why = f"It's open on {busy}. Exit it there first." if busy else ""
+    why = exit_first(busy) if busy else ""
     if at_work:
         why = f"It runs in the background on {at_work}. Stop it first."
     if describe:
         # ("folder": a project's plans folder the plan is in, as the question names it)
         return {"ok": not why, "message": why or question, "question": question, "name": title, "accounts": labels,
-                "open": busy or "", "folder": td.short_folder(str(src.parent), home) if kind == "plan" and not labels else ""}
+                "open": busy[0] if busy else "", "folder": td.short_folder(str(src.parent), home) if kind == "plan" and not labels else ""}
     if why:
         return {"ok": False, "message": why}
     if kind == "chat":
         recap_reads(home, profiles)
         paths = as_one_accounts(profiles, [item] + [old for old, _, _ in before], name, root, home, paths)
-    ok, message = to_trash(paths, home)
+    with one_at_a_time(root):
+        ok, message = to_trash(paths, home)
     if ok and kind == "memory":
         try:
             unindex_memory(path)
@@ -1783,7 +2014,8 @@ def main(argv=None):
     --continue, "command"; for it and --unshare "profile" and "account", the
     account the chat is on now. --again: asked before, with the answer lost
     on the way (remote.sharing_answer): --unshare of a chat only that account
-    has is done then."""
+    has is done then, and a --delete of what's gone. --continue with --describe:
+    only whether it could be."""
     args = sys.argv[1:] if argv is None else list(argv)
     action, chat_id, name, extra, remote, end_first, to = None, None, None, [], False, False, None
     describe, into, back, setting, if_exists, again = False, None, False, True, None, False
@@ -1819,7 +2051,7 @@ def main(argv=None):
     deleting = action is not None and action.startswith("--delete-")
     moving = action == "--move-plan"
     if action is None or (action not in ("--share", "--join", "--who", "--share-plan") and not deleting and not moving and not name) \
-            or (describe and not deleting and not moving) \
+            or (describe and not deleting and not moving and action != "--continue") \
             or ((into is not None or back or not setting or if_exists is not None) and not moving) or (into and back):
         sys.exit(USAGE)
     home, command, more = Path.home(), None, {}
@@ -1841,14 +2073,18 @@ def main(argv=None):
         elif deleting:
             more = delete(profiles, action[len("--delete-"):], chat_id, name, root, home, describe)
             ok, message = more.pop("ok"), more.pop("message")
+            if again and not ok and message.endswith(GONE):
+                ok, message = True, "Moved to the Trash"
         elif moving:
             more = move_plan(profiles, home, chat_id, name, into, back, setting, if_exists, describe)
             ok, message = more.pop("ok"), more.pop("message")
+        elif describe:
+            ok, message = could_give(profiles, chat_id, name, root)
         else:
             # A click: the login shell may be asked where claude is
             ok, message, command = continue_command(profiles, chat_id, name, root, home,
                                                     td.find_claude(home, ask_shell=True), end_first)
-        if ok and action in ("--continue", "--unshare"):
+        if ok and action in ("--continue", "--unshare") and not describe:
             # (for the asking computer: the account what it keeps going and has queued goes on with)
             profile = named(profiles, name)
             more = {"profile": profile.key, "account": td.account_title(profiles, profile)}

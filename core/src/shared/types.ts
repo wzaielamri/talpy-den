@@ -141,6 +141,7 @@ export interface Stop {
   at: number | null;
   resetsAt?: number | null; // when that limit resets
   over?: boolean; // it has reset since: the chat can go on
+  moved?: boolean; // (over) it was another account's, before you moved the chat here
 }
 
 // Another chat with a process that changed some of the same files as this one
@@ -535,6 +536,7 @@ export interface RecentChat {
   recap?: { text: string; at: number | null } | null;
   stopped?: Stop | null;
   starred?: boolean; // you starred it
+  model?: string | null; // the model of its last reply, by its id (older backends leave it out)
   changes?: ChangeSummary | null; // the files it changed (older backends leave it out)
   review?: Review | null;
 }

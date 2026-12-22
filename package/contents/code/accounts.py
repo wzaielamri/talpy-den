@@ -672,7 +672,8 @@ def trash_root(home):
 
 
 def device(path):
-    return os.stat(str(path)).st_dev
+    """The filesystem path is on (a link: the link's own, also one to nothing)."""
+    return os.lstat(str(path)).st_dev
 
 
 MOUNTINFO = "/proc/self/mountinfo"

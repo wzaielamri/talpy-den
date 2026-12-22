@@ -85,23 +85,23 @@ export function sharedRef(p: SharedPointer, host?: string): ChatRef {
 // starred chats. One Claude moved to the background under a new id (its terminal closed: the status's "moved") is that
 // one's, movedTo, unless a chat still runs under the old (chatPanes.ts's, and the dashboard's page's for its tiles).
 // profileDir, the chat's own (chatPanes.ts's): another coding agent's chat is a row of that agent's alone, and Claude's
-// never another agent's (a claude-acp chat has the id of the Claude chat it is); none: by its id alone
+// never another agent's (a claude-acp chat has the id of the Claude chat it is); none: by its id alone. Claude can have
+// one chat open on two accounts: profileDir's own row first, then one that runs
 export function findPaneRow(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, follow = true,
                             profileDir?: string): { session?: Session; recent?: RecentChat; movedTo?: string } {
   const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
   const agent = profileDir !== undefined && isAcp(profileDir as AgentId);
   const mine = (x: { profileDir?: string }) => profileDir === undefined || (agent ? x.profileDir === profileDir : !isAcp(x.profileDir as AgentId));
-  for (const g of where?.groups ?? []) {
-    const s = (g.sessions ?? []).find((x) => ((x.chatId || x.sessionId) === chatId || x.sessionId === chatId) && mine(x));
-    if (s && (!follow || agent || s.pid != null || !where?.moved?.[chatId])) return { session: s };
-  }
+  const rows = (where?.groups ?? []).flatMap((g) => (g.sessions ?? []).filter((x) =>
+    ((x.chatId || x.sessionId) === chatId || x.sessionId === chatId) && mine(x) && (!follow || agent || x.pid != null || !where?.moved?.[chatId])));
+  const own = (x: { profileDir?: string }) => x.profileDir === profileDir;
+  const session = rows.find((s) => own(s) && s.pid != null) ?? rows.find((s) => s.pid != null) ?? rows.find(own) ?? rows[0];
+  if (session) return { session };
   const to = follow && !agent ? where?.moved?.[chatId] : undefined;
   if (to && to !== chatId) return { ...findPaneRow(state, host, to, false, profileDir), movedTo: to };
-  for (const g of where?.groups ?? []) {
-    const c = [...(g.recent ?? []), ...(g.starred ?? [])].find((x) => x.sessionId === chatId && mine(x));
-    if (c) return { recent: c };
-  }
-  return {};
+  const listed = (where?.groups ?? []).flatMap((g) => [...(g.recent ?? []), ...(g.starred ?? [])].filter((x) => x.sessionId === chatId && mine(x)));
+  const recent = listed.find(own) ?? listed[0];
+  return recent ? { recent } : {};
 }
 
 // A chat's id where Talpy Den keeps something of it by its id (its colour, Notify me, a hold and a star; its places
@@ -1077,7 +1077,7 @@ export function stateText(s: Pick<Session, "state" | "reason" | "since"> & { sto
     if (s.stopped.kind === "login") return "Login expired";
     if (s.stopped.kind === "network") return "Network blocked";
     if (s.stopped.kind === "update") return "Needs a Claude update";
-    if (s.stopped.over) return "Limit reset · go on";
+    if (s.stopped.over) return s.stopped.moved ? "Moved · go on" : "Limit reset · go on";
     return s.stopped.resetsAt
       ? `Limit · resets in ${s.stopped.resetsAt - now < 60000 ? "<1m" : duration(s.stopped.resetsAt - now)}`
       : "Hit a usage limit";
@@ -1440,6 +1440,7 @@ export function stopText(stop: Stop): string {
     const what = /organization/i.test(stop.text) ? "older than your organization allows" : "too old for this model";
     return `Claude Code is ${what}${needs ? ` (it needs ${needs} or newer)` : ""}: update it (claude update), then tell it to go on.`;
   }
+  if (stop.moved) return "It hit the usage limit of the account it was on before you moved it here: open it and tell Claude to go on.";
   if (stop.over) return "The limit it hit has reset: open it and tell Claude to go on.";
   return stop.text;
 }
@@ -1452,7 +1453,7 @@ export function stopWords(kind: Exclude<Stop["kind"], "limit">): string {
 // The accounts a chat can move to, each with its fullest plan limit, the one that would stop the chat there first (a
 // weekly limit of one model's only for a chat on that model): the most room first, then those with no numbers, those
 // with none left, and those not signed in
-export function moveTargets(s: Pick<Session, "model"> | undefined, accounts: Group[]): { group: Group; fullest: LimitWindow | null }[] {
+export function moveTargets(s: { model?: string | null } | undefined, accounts: Group[]): { group: Group; fullest: LimitWindow | null }[] {
   const model = (s?.model ?? "").toLowerCase();
   const counts = (w: LimitWindow): boolean => {
     const of = /^seven_day_(opus|sonnet|haiku)$/.exec(w.key)?.[1];

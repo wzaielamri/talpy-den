@@ -4895,9 +4895,12 @@ class TestsCache:
 
 
 def transcript_path(profile, session_id):
+    """A chat's transcript in a profile, or None: the newest, where Claude left an older one behind under the project
+    folder the chat was in before."""
     if not valid_id(session_id):
         return None
-    return next(iter(profile.path.glob(f"projects/*/{session_id}.jsonl")), None)
+    found = list(profile.path.glob(f"projects/*/{session_id}.jsonl"))
+    return max(found, key=lambda path: mtime(path) or 0) if len(found) > 1 else found[0] if found else None
 
 
 def chat_folder(path):
@@ -5889,11 +5892,15 @@ def account_title(profiles, profile):
     return f"{named.label} · {plan}" if plan else named.label
 
 
-def chat_changed_account(cache_root, chat, profile_key, account="", host=""):
+def chat_changed_account(cache_root, chat, profile_key, account="", host="", moved_ms=None):
     """A chat (of host's) goes on with another account now: that it keeps
     going, and its queued go-ons and replies, go with it. Left on the old
     one, a go-on would take the chat back there, on that account's plan, and
-    end the Claude that has it open on the new one."""
+    end the Claude that has it open on the new one. moved_ms: you moved it,
+    now: what waited for the old account's limit waits no longer, a message
+    for its turn's end too, nor one its background service there refused (one
+    due while the new account is at its own limit waits for that: jump.py
+    --requeue)."""
     host = host or ""
 
     def keep(data):
@@ -5901,12 +5908,17 @@ def chat_changed_account(cache_root, chat, profile_key, account="", host=""):
         if k is None or k["profile"] == profile_key:
             return False
         k["profile"] = profile_key
+        if moved_ms and k.get("cappedUntil"):
+            k["cappedUntil"] = min(k["cappedUntil"], moved_ms - 60_000)  # (it goes on at once: kept_step)
         return True
 
     def queued(tasks):
         mine = [t for t in tasks if t.get("chat") == chat and (t.get("host") or "") == host and t.get("profile") != profile_key]
         for t in mine:
             t.update(profile=profile_key, account=account or profile_key)
+            if moved_ms and t.get("why") != "retry" and number(t.get("startAt")):
+                t["startAt"] = min(t["startAt"], moved_ms)
+                t.pop("requeuedAt", None)
         return bool(mine)
     # (looked at first: no file written, nor a lock taken, for a chat that neither keeps going nor waits)
     if any(k["chat"] == chat and k["host"] == host for k in load_keep(cache_root)["chats"]):
@@ -6023,7 +6035,7 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
     there are, for "Show N more"), and of those its starred ones (ids in
     starred), however old (group["starred"]). A chat shared across accounts
     shows up under the one it was used on last; of a chat and its copies
-    (same first entry), only the newest (a starred older one under Starred
+    (its id again, where Claude wrote it anew on one account; same first entry), only the newest (a starred older one under Starred
     only); a shared chat that moved on to a
     listed copy, not at all. Past the first limit the chats are only
     counted: the next RECENT_CHECKED of an account by the same rules (what's
@@ -6058,15 +6070,17 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
         if limit <= 0 and not star:
             continue
         inode = (st.st_dev, st.st_ino)
-        if inode in seen:
+        if inode in seen or sid in seen:
             continue
         seen.add(inode)
         if not star and group_of[p.key]["recentCount"] >= checked[id(group_of[p.key])]:
+            seen.add(sid)
             group_of[p.key]["recentCount"] += 1  # (by its file)
             continue
         name, cwd, messages = ctx.links.chat_info(f, st)
         if not messages:
             continue
+        seen.add(sid)
         first = ctx.links.first_uuid(f, st)
         copy = bool(first) and first in firsts  # an older copy of a chat already listed: only under Starred, if starred
         if copy and not star:
@@ -6102,7 +6116,7 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
             "sharedOn": shared["profiles"] if shared else [],
             "starred": star,
             **({"movedAt": noted[1]} if noted else {}),
-            **recent_extras(ctx, f, g, cwd),
+            **recent_extras(ctx, f, g, cwd, noted[1] if noted else None),
         }
         if room:
             g["recent"].append(chat)
@@ -6111,16 +6125,18 @@ def recent_chats(groups, ctx, limit=RECENT_CHATS, starred=frozenset()):
             g["starred"].append(dict(chat, key=f"{home.key}/{sid}/starred"))
 
 
-def recent_extras(ctx, path, group, cwd=""):
+def recent_extras(ctx, path, group, cwd="", moved_at=None):
     """A recent chat's recap and what stopped it, from the end of its
-    transcript; the files it changed and its review (TestsCache.review)."""
+    transcript; the files it changed and its review (TestsCache.review).
+    moved_at: when you moved it to this account (limit_stop)."""
     chats = getattr(ctx, "chats", None)
     peek = (chats.peek(path) if chats is not None else None) or {}
     stopped = peek.get("stopped")
     files = chats.changed_files(path, cwd, ctx.own_folders) if chats is not None else []
     tests = getattr(ctx, "tests", None)
     return {"recap": peek.get("recap"),
-            "stopped": limit_stop(stopped, group.get("limits"), ctx.now_ms) if stopped else None,
+            "stopped": limit_stop(stopped, group.get("limits"), ctx.now_ms, moved_at=moved_at) if stopped else None,
+            "model": peek.get("model"),
             "changes": chats.changes(path, cwd, ctx.home, ctx.own_folders, files) if files else None,
             "review": tests.review(path) if files and tests is not None else None}
 
@@ -6196,7 +6212,7 @@ def new_window_since(stopped, limits):
                 and (stopped.get("at") or 0) < w["resetsAt"] - hours * 3600_000)
 
 
-def limit_stop(stopped, limits, now_ms, shared=True, early=True):
+def limit_stop(stopped, limits, now_ms, shared=True, early=True, moved_at=None):
     """A copy of what stopped a chat (stopped_by), with when the usage limit
     it hit resets ("resetsAt") or whether it has since ("over"): from the
     account's plan window of that limit (a window that started after the
@@ -6206,9 +6222,14 @@ def limit_stop(stopped, limits, now_ms, shared=True, early=True):
     that is the window of the account the chat ran on then, unless this
     account's window of it started since and the chat runs on this account
     only (shared False: not shared between accounts). early False: a window
-    read below its limit doesn't count (a go-on that did hit it again)."""
+    read below its limit doesn't count (a go-on that did hit it again).
+    One it hit before you moved it to this account (moved_at) was the other
+    account's ("moved"): it can go on here."""
     s = dict(stopped, resetsAt=None, over=False)
     if s.get("kind") != "limit":
+        return s
+    if moved_at and (s.get("at") or 0) <= moved_at:
+        s["over"] = s["moved"] = True
         return s
     if isinstance(s.get("resets"), int):
         if s["resets"] <= now_ms or (not shared and new_window_since(s, limits)):
@@ -6246,7 +6267,8 @@ def note_limit_stops(group, now_ms):
     """The account's chats that a usage limit stopped: when it resets."""
     for s in group["sessions"]:
         if s.get("stopped"):
-            s["stopped"] = limit_stop(s["stopped"], group.get("limits"), now_ms, shared=bool(s.get("shared")))
+            s["stopped"] = limit_stop(s["stopped"], group.get("limits"), now_ms, shared=bool(s.get("shared")),
+                                      moved_at=s.get("movedAt"))
 
 
 def note_limit_hits(group):
@@ -10686,16 +10708,16 @@ _attaching = [0.0, []]   # (when looked for, [(pid, what it attaches to)]): once
 STARTING_S = 60  # how long a Claude that opens a chat may take to say so
 
 
-def starting_with(chat_id, profiles):
-    """The profile of a Claude that was just started to open a chat (`claude
-    --resume <id>`) and has no session file yet, by which every other look
-    knows it, or None: two on one chat in that moment would split it."""
+def starting_chats(profiles):
+    """{chat id: [profiles]} of the Claudes that were just started to open a chat (`claude --resume <id>`) and have no
+    session file yet, by which every other look knows them: two on one chat in that moment would split it."""
+    found = {}
     try:
         with open("/proc/uptime", encoding="ascii") as f:
             up = float(f.read().split()[0])
         names, tick = os.listdir("/proc"), os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError):  # (not Linux: not known)
-        return None
+        return found
     for name in names:
         if not name.isdigit():
             continue
@@ -10704,18 +10726,18 @@ def starting_with(chat_id, profiles):
                 argv = [a.decode(errors="replace") for a in f.read().split(b"\0")]
         except OSError:
             continue
+        chats = [i for i in (a[9:] if a.startswith("--resume=") else a for a in argv) if valid_id(i)]
         # (Claude itself, or node with its cli.js: not the terminal or the shell it was started in)
-        if chat_id not in argv and f"--resume={chat_id}" not in argv \
-                or not any(re.search(r"(^|/)(claude|cli\.js)$", a) for a in argv[:2]) and process_name(int(name)) != "claude":
+        if not chats or not any(re.search(r"(^|/)(claude|cli\.js)$", a) for a in argv[:2]) and process_name(int(name)) != "claude":
             continue
         stat = proc_stat(int(name))
         if stat is None or stat[0] in ("Z", "X") or up - int(stat[1]) / tick > STARTING_S or own_session(int(name)):
             continue
         folder = process_config_dir(int(name))
         p = next((p for p in profiles if folder and str(p.real) == os.path.realpath(folder)), None)
-        if p is not None:
-            return p
-    return None
+        for chat in chats if p is not None else ():
+            found.setdefault(chat, []).append(p)
+    return found
 
 
 def attach_clients():

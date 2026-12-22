@@ -4,6 +4,7 @@ with then."""
 import claude_guard  # noqa: F401  (first: no test runs the real claude)
 import json
 import os
+import shutil
 import subprocess
 import time
 import unittest
@@ -116,6 +117,7 @@ class MovedAccountTests(SharedFixture):
         name, row = self.row()
         self.assertEqual(name, "personal")
         self.assertGreater(row["movedAt"], (self.now - 5) * 1000)
+        self.assertEqual({k: row["stopped"].get(k) for k in ("over", "moved")}, {"over": True, "moved": True})
 
     def test_what_waits_for_it_and_keep_going_go_with_it(self):
         at = str(int((self.now + 3600) * 1000))
@@ -130,6 +132,31 @@ class MovedAccountTests(SharedFixture):
         self.assertTrue(ok, message)
         self.assertEqual(td.kept_chats(self.cache_root())[0]["profile"], PERSONAL)
         self.assertEqual(td.load_queue(self.cache_root())[0]["account"], "personal · Pro")
+
+    def test_a_limit_it_waited_for_is_the_other_accounts(self):
+        later = int(self.now * 1000) + 5 * 3_600_000
+        self.queue("--keep-going", self.CHAT, "--profile", WORK)
+        self.queue("--queue-continue", self.CHAT, "--profile", WORK, "--at", str(later))
+        td.change_keep(self.cache_root(), lambda data: data["chats"][0].update(cappedUntil=later) or True)
+        td.chat_changed_account(self.cache_root(), self.CHAT, LAB)   # (reopened there by hand: it goes on as it was to)
+        self.assertEqual(td.load_queue(self.cache_root())[0]["startAt"], later)
+        before = int(time.time() * 1000)
+        self.move(PERSONAL)
+        (task,), (kept,) = td.load_queue(self.cache_root()), td.load_keep(self.cache_root())["chats"]
+        self.assertTrue(before <= task["startAt"] <= time.time() * 1000, task)
+        self.assertLessEqual(kept["cappedUntil"], time.time() * 1000)
+        self.assertEqual(kept["profile"], PERSONAL)
+
+    def test_a_message_for_its_turns_end_goes_after_a_move(self):
+        # (its turn ended at the old account's limit: put back until that resets)
+        later = int(self.now * 1000) + 5 * 3_600_000
+        reply = {"id": "r1", "profile": WORK, "chat": self.CHAT, "prompt": "and the docs", "afterTurn": True,
+                 "startAt": later, "requeuedAt": later - 1000}
+        td.change_queue(self.cache_root(), put_back=reply)
+        self.move(PERSONAL)
+        (task,) = td.load_queue(self.cache_root())
+        self.assertEqual((task["profile"], task.get("requeuedAt")), (PERSONAL, None))
+        self.assertLessEqual(task["startAt"], time.time() * 1000)
 
     def test_keep_going_isnt_ended_by_keeping_it_on_another_account(self):
         self.move(PERSONAL)
@@ -209,6 +236,43 @@ class CopiesApartTests(SharedFixture):
         self.assertEqual(jump.join_copies(self.home, [], self.CHAT), (False, "It's open on work. Exit it there first."))
         self.assertNotIn("more", self.chat(WORK).read_text())
 
+    def test_a_message_that_comes_as_its_read_keeps_the_older_one(self):
+        self.written_anew(PERSONAL, *self.said, self.entry("more", 3))
+        real = sharing.begins_with
+
+        def meanwhile(path, start):  # (a Claude that nothing shows writes to the older one)
+            whole = real(path, start)
+            with open(start, "a") as f:
+                f.write(lines(self.entry("just now", 9)))
+            return whole
+        with mock.patch.object(sharing, "begins_with", meanwhile):
+            self.assertFalse(jump.join_copies(self.home, [], self.CHAT)[0])
+        self.assertIn("just now", self.chat(WORK).read_text())
+
+    def test_deleting_it_takes_the_older_copy_too(self):
+        self.written_anew(PERSONAL, self.said[1], self.entry("more", 3))
+        asked = sharing.delete(self.profiles(), "chat", self.CHAT, PERSONAL, self.root, self.home, describe=True)
+        self.assertEqual(sorted(asked["accounts"]), ["personal", "work"])
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, PERSONAL, self.root, self.home)["ok"])
+        for p in (WORK, PERSONAL):
+            self.assertEqual([f for f in (self.home / p).rglob(f"*{self.CHAT}*")], [], p)
+        self.assertFalse(self.root.exists() and any(self.root.rglob("*")))
+
+    def test_its_listed_once_where_it_goes_on(self):
+        # (its first entry is gone from the newer one: neither the file nor its start tell they're one chat)
+        self.written_anew(PERSONAL, self.said[1], self.entry("more", 3))
+        name, row = self.row(now=self.now + 60)
+        self.assertEqual((name, row["profileDir"]), ("personal", PERSONAL))
+
+    def test_who_loses_it_is_known_before_its_kept_on_one(self):
+        self.move(LAB)
+        self.written_anew(PERSONAL, *self.said, self.entry("more", 3))
+        who = lambda: {h["name"]: (h["copy"], h["joins"]) for h in sharing.who_has(self.profiles(), self.CHAT, self.home)}
+        self.assertEqual(who(), {"work": (0, True), "lab": (0, True), "personal": (1, True)})
+        with open(self.chat(WORK), "a") as f:
+            f.write(lines(self.entry("on work", 4)))
+        self.assertEqual({joins for _, joins in who().values()}, {False})
+
     def went_on_separately(self):
         self.written_anew(PERSONAL, *self.said, self.entry("on personal", 3))
         with open(self.chat(WORK), "a") as f:
@@ -256,6 +320,17 @@ class CopiesApartTests(SharedFixture):
         self.move(WORK)
         self.assert_one_file(PERSONAL, WORK)
         self.assertTrue(os.path.samefile(self.root / "-repos-app" / f"{self.CHAT}.jsonl", self.chat(WORK)))
+
+    def test_of_two_files_an_account_has_the_newest_is_the_chat(self):
+        # (Claude left one behind under the project folder the chat was in before)
+        older = self.home / PERSONAL / "projects/-before" / f"{self.CHAT}.jsonl"
+        write(older, lines(*self.said[:1]))
+        os.utime(older, (self.now - 9000, self.now - 9000))
+        self.move(LAB)
+        self.assert_one_file(PERSONAL, LAB, WORK)
+        ok, message = sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertTrue(ok, message)
+        self.assertIn("personal still has a different copy of it.", message)
 
 
 class PlanComesAlongTests(SharedFixture):
@@ -484,12 +559,231 @@ class StoreTests(SharedFixture):
         self.assertEqual(self.files(self.home / WORK / "projects"), [])
         self.assertIn(aside.name, self.trash())
 
+    def test_a_leftover_of_it_is_no_other_chat(self):
+        # (a folder it had there once, an empty one, a link to what's gone)
+        write(self.beside(PERSONAL, "file-history") / "def@v1", "there\n")
+        (self.beside(LAB, "file-history")).mkdir(parents=True)
+        self.folder_of(LAB).parent.mkdir(parents=True)
+        self.folder_of(LAB).symlink_to(self.home / "gone")
+        ok, message = sharing.share_with_all(self.profiles(), self.CHAT, self.root, home=self.home)
+        self.assertEqual((ok, message), (True, "Chat shared: it's now on main, lab, personal, work."))
+        for p in (WORK, PERSONAL, LAB):
+            self.assertEqual(self.files(self.beside(p, "file-history")), ["abc@v1", "def@v1"])
+            self.assertEqual(self.files(self.folder_of(p)), ["subagents/agent-1.jsonl"])
+
+    def test_a_folder_you_keep_elsewhere_stays_there(self):
+        mine, link = self.home / "disk/undo", self.beside(WORK, "file-history")
+        mine.parent.mkdir()
+        os.rename(link, mine)
+        link.symlink_to(mine)
+        self.move(PERSONAL)
+        self.assertEqual(self.files(self.beside(PERSONAL, "file-history")), ["abc@v1"])
+        sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertEqual((os.readlink(link), self.files(mine)), (str(mine), ["abc@v1"]))
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, None, self.root, self.home)["ok"])
+        self.assertEqual((os.path.lexists(link), self.files(mine)), (False, ["abc@v1"]))
+
+    def test_an_account_whose_projects_folder_is_the_same_still_shows_it(self):
+        os.symlink(self.home / WORK / "projects", self.home / LAB / "projects")
+        self.move(PERSONAL)
+        ok, message = sharing.keep_only_on(self.profiles(), self.CHAT, WORK, self.root, self.home)
+        self.assertEqual((ok, message), (True, "This chat is now a normal chat of work again. Removed from personal. "
+                                               "lab still shows it: the projects folder is the same."))
+
+    def test_one_whose_store_is_gone_can_be_deleted(self):
+        self.move(PERSONAL)
+        shutil.rmtree(self.root)
+        self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, None, self.root, self.home)["ok"])
+        self.assertFalse(any(os.path.lexists(p) for p in (self.chat(WORK), self.chat(PERSONAL), self.folder_of(WORK))))
+
     def test_a_shared_chat_goes_to_the_trash_once(self):
         self.move(PERSONAL)
         self.assertTrue(sharing.delete(self.profiles(), "chat", self.CHAT, PERSONAL, self.root, self.home)["ok"])
         self.assertEqual(sorted(n.partition(".")[0] for n in self.trash()), [self.CHAT] * 3)   # (its file, its folders)
         self.assertFalse(any(os.path.lexists(self.chat(p)) for p in (WORK, PERSONAL)))
         self.assertFalse(self.root.exists() and any(self.root.rglob("*")))
+
+
+class CutOffTests(StoreTests):
+    """A change of who has a chat that was cut off, at whatever step: nothing is lost, and the next one puts it right."""
+
+    CHANGES = ("link", "symlink", "rename", "replace", "unlink", "rmdir", "mkdir")
+    # (what StoreTests tests isn't tested twice)
+    locals().update({name: None for name in dir(StoreTests) if name.startswith("test_")})
+
+    def setUp(self):
+        super().setUp()
+        for what in ("tasks", "uploads"):
+            write(self.beside(WORK, what) / "1.json", f"{what}\n")
+
+    def cut_off(self, act, at):
+        """act() in a process of its own that's killed right after its at-th change; False once it has no more."""
+        pid = os.fork()
+        if pid == 0:
+            try:
+                left = [at]
+
+                def killed(real):
+                    def change(*args, **kw):
+                        done = real(*args, **kw)
+                        left[0] -= 1
+                        if left[0] == 0:
+                            os._exit(9)
+                        return done
+                    return change
+                for name in self.CHANGES:
+                    setattr(os, name, killed(getattr(os, name)))
+                sharing.swap = killed(sharing.swap)
+                act()
+            finally:
+                os._exit(0)
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 9
+
+    def whole_on(self, profile):
+        self.assertEqual([self.files(self.folder_of(profile))] + [self.files(self.beside(profile, what)) for what in
+                                                                 ("file-history", "tasks", "uploads")],
+                         [["subagents/agent-1.jsonl"], ["abc@v1"], ["1.json"], ["1.json"]])
+        self.assertEqual(len(self.chat(profile).read_text().splitlines()), len(self.said))
+
+    def every_step(self, before, act, then):
+        """act cut off at each of its steps in turn, on a chat as before() leaves it; then() after each."""
+        kept = self.home.with_name("kept")
+        before()
+        shutil.copytree(self.home, kept, symlinks=True)
+        self.addCleanup(shutil.rmtree, kept, True)
+        for at in range(1, 80):
+            shutil.rmtree(self.home)
+            shutil.copytree(kept, self.home, symlinks=True)
+            self.linked_again()
+            if not self.cut_off(act, at):
+                return at
+            with self.subTest(at=at):
+                then()
+        self.fail("no end to its steps")
+
+    def linked_again(self):
+        """(a copy of the home has a file for each hard link)"""
+        first = None
+        for path in [self.chat(p) for p in (WORK, PERSONAL, LAB)] + [self.root / "-repos-app" / f"{self.CHAT}.jsonl"]:
+            if path.exists() and first is not None:
+                path.unlink()
+                os.link(first, path)
+            elif path.exists():
+                first = path
+
+    def keep(self, on):
+        ok, message = sharing.keep_only_on(self.profiles(), self.CHAT, on, self.root, self.home)
+        self.assertTrue(ok or message == "This chat isn't shared", message)
+
+    def test_a_move_cut_off_is_whole_when_moved_again(self):
+        self.assertGreater(self.every_step(lambda: None, lambda: self.move(PERSONAL),
+                                           lambda: (self.move(PERSONAL), self.whole_on(PERSONAL), self.whole_on(WORK))), 15)
+
+    def test_kept_on_the_other_account_after_it_was_cut_off(self):
+        for swap in (sharing.swap, mock.Mock(side_effect=OSError(22, "Invalid argument"))):  # (NFS can't exchange two folders)
+            with self.subTest(swap=swap), mock.patch.object(sharing, "swap", swap):
+                def then():
+                    on = WORK if self.chat(WORK).exists() else PERSONAL
+                    self.keep(on)
+                    self.whole_on(on)
+                self.every_step(lambda: self.move(PERSONAL), lambda: self.keep(PERSONAL), then)
+                shutil.rmtree(self.home.with_name("kept"))
+                self.keep(PERSONAL)
+                self.move(WORK)
+                self.keep(WORK)
+
+    def test_deleted_again_after_it_was_cut_off(self):
+        gone = lambda: sharing.delete(self.profiles(), "chat", self.CHAT, None, self.root, self.home)
+
+        def then():
+            if any(self.chat(p).exists() for p in (WORK, PERSONAL)):
+                self.assertTrue(gone()["ok"])
+            for p in (WORK, PERSONAL):
+                self.assertEqual([f for f in (self.home / p).rglob(f"*{self.CHAT}*") if "Trash" not in str(f)], [])
+        self.every_step(lambda: self.move(PERSONAL), gone, then)
+
+
+class OpenTwiceTests(SharedFixture):
+    """A chat Claude has open on two accounts at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.move(PERSONAL)
+        self.open_on(PERSONAL, status="idle")
+
+    def test_neither_loses_it_to_the_other(self):
+        write(self.home / WORK / "sessions/78.json", session(self.CHAT, cwd=str(self.folder), status="idle"))
+        for keep, other in ((WORK, "personal"), (PERSONAL, "work")):
+            self.assertEqual(sharing.keep_only_on(self.profiles(), self.CHAT, keep, self.root, self.home),
+                             (False, f"It's open on {other}. Exit it there first."))
+        with mock.patch.object(td, "end_for_handover") as ended:
+            to, why = sharing.give_to(self.profiles(), self.CHAT, LAB, self.root, end_first=True, home=self.home)
+        self.assertEqual((to, why), (None, "It's open in 2 places, on personal and work. Exit it in all but one first."))
+        ended.assert_not_called()
+
+    def test_a_move_that_cant_be_leaves_its_claude_alone(self):
+        shut = self.home / LAB / "projects"
+        shut.mkdir()
+
+        def refused(to, why):
+            got = sharing.give_to(self.profiles(), self.CHAT, to, self.root, end_first=True, home=self.home)
+            self.assertIsNone(got[0])
+            self.assertIn(why, got[1])
+            self.assertEqual(sharing.could_give(self.profiles(), self.CHAT, to, self.root), (False, got[1]))
+        with mock.patch.object(td, "end_for_handover", return_value=(True, "")) as ended:
+            shut.chmod(0o500)
+            refused(LAB, "can't be written to")
+            shut.chmod(0o700)
+            self.written_anew(PERSONAL, *self.said, self.entry("more", 3))  # (the older copy joins: no reason not to)
+            for to in (WORK, LAB):
+                self.assertEqual(sharing.could_give(self.profiles(), self.CHAT, to, self.root), (True, ""))
+            with open(self.chat(WORK), "a") as f:
+                f.write(lines(self.entry("on work", 4)))
+            for to, why in ((WORK, "went on separately on"), (LAB, "went on separately on"), ("nobody", "No Claude profile")):
+                refused(to, why)
+            ended.assert_not_called()
+
+
+class CleanupTests(SharedFixture):
+    """Talpy Den's own cleanup and a chat that's shared, being opened or was just moved."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = self.now - 60 * 86400
+        write(self.home / WORK / "tasks" / self.CHAT / "1.json", "{}\n")
+
+    def age(self, *profiles):
+        for p in profiles:
+            os.utime(self.chat(p), (self.old, self.old))
+
+    def sweep(self):
+        import cleanup
+        return cleanup.sweep(self.home, self.cache_root(), self.profiles(), 30, [], [], self.now)
+
+    def test_one_just_moved_or_being_opened_stays(self):
+        self.move(PERSONAL)
+        self.age(WORK)
+        self.assertEqual(self.sweep().chats, 0)
+        os.unlink(td.state_dir(self.cache_root()) / td.MOVED_ACCOUNTS_FILE)
+        with mock.patch.object(td, "starting_chats", return_value={self.CHAT: self.profiles()[:1]}):
+            self.assertEqual(self.sweep().chats, 0)
+        # (or since the cleanup began)
+        looks = iter([{}, {self.CHAT: self.profiles()[:1]}])
+        with mock.patch.object(td, "starting_chats", side_effect=lambda profiles: next(looks)):
+            self.assertEqual(self.sweep().chats, 0)
+        self.assertTrue(self.chat(WORK).exists() and self.chat(PERSONAL).exists())
+        self.assertEqual(self.sweep().chats, 2)   # (each account's)
+
+    def test_the_copy_in_use_keeps_its_folders(self):
+        self.move(PERSONAL)
+        os.unlink(td.state_dir(self.cache_root()) / td.MOVED_ACCOUNTS_FILE)
+        self.written_anew(PERSONAL, *self.said, self.entry("more", 3))
+        self.age(WORK)
+        self.sweep()
+        self.assertFalse(self.chat(WORK).exists())
+        for what in ("file-history", "tasks"):
+            self.assertTrue(list((self.home / PERSONAL / what / self.CHAT).iterdir()), what)
+        self.assertFalse(os.path.lexists(self.home / WORK / "file-history" / self.CHAT))
 
 
 class RunsAsItDidTests(SharedFixture):
@@ -536,7 +830,7 @@ class RunsAsItDidTests(SharedFixture):
                          (False, "It's open on personal. Exit it there first."))
         # its session file is there: that says what it has open
         write(self.home / PERSONAL / f"sessions/{claude.pid}.json", dict(session("other"), pid=claude.pid, procStart=None))
-        self.assertIsNone(td.starting_with(self.CHAT, self.profiles()))
+        self.assertNotIn(self.CHAT, td.starting_chats(self.profiles()))
 
 
 if __name__ == "__main__":

@@ -109,8 +109,30 @@
   it.
 - **Turn on Remote Control** asks first in a chat on Claude Code before 2.1.346, which can lose messages typed in a
   terminal once the Claude app opens the same chat.
-- Sharing or moving a chat on an SSH host whose connection drops no longer shows a failure when the host did it: Talpy
-  Den asks the host again, and says so when it can't tell.
+- Talpy Den's own cleanup of old chats no longer deletes one you just moved or are opening. An old chat moved to
+  another account and not used there yet, or one whose Claude was still starting, went for good. And a chat in use on
+  one account keeps its checkpoints, task list and uploads when another account's old copy of it goes.
+- A chat open on two accounts is each account's own: *Allow once* on one row answered the other account's Claude, so
+  nothing happened, and Talpy Chat opened the other account's. *Keep only on …*, *Join with the copy on …* and a move
+  are refused while another account has the chat open; its Claude could lose messages.
+- A move that can't be leaves everything as it was: the idle Claude that had the chat open quit, and its Remote
+  Control was turned off, before Talpy Den found that the chat couldn't move (another disk, copies that each went on,
+  a folder that can't be written).
+- A chat Claude wrote anew on one account is listed once, on the account it goes on with. It was listed on both, and
+  Talpy Chat could open the older copy. Deleting it takes the older copy too, and *Keep only on …* names every account
+  that loses it.
+- A chat moved after it hit a usage limit says *Moved · go on*, not that its limit has reset, and a *Go on at …* or a
+  message queued for it goes there right away; both waited for the other account's reset.
+- Keep only on … names the accounts that really lose the chat, also one you hid: it named every account shown instead,
+  and left the hidden one out. *Share with all accounts* is there again while an account doesn't have the chat.
+- A finished chat is offered the account with the most room for its model: a chat on Sonnet saw an account last
+  because its Opus limit was reached.
+- A move, share or Keep only on … that was cut off, by a crash say, is put right by the next one, or within a day. The
+  chat could be left without its subagents, checkpoints, task list or uploads on one account.
+- A leftover folder no longer stops a move: *work already has a different chat with the same id* was said for a chat's
+  old checkpoints folder, or a broken link. A shared chat whose shared-chat folder is gone can be deleted.
+- Sharing, moving or deleting a chat on an SSH host whose connection drops no longer shows a failure when the host did
+  it: Talpy Den asks the host again, and says so when it can't tell.
 - The Recap opens a chat of every account: a chat of an account whose folder's name has a space or another unusual
   character in it didn't open from the Recap, nor did a chat it shows with no account, which now opens on this
   computer's own.

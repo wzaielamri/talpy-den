@@ -50,6 +50,7 @@
     python3 -I remote.py --delete-memory HOST KEY [--describe]               first, and what goes)
     python3 -I remote.py --agent-run HOST CHAT_ID AGENT_ID [PROFILE] [--no-open]   a subagent's run there, as a Markdown file here
     python3 -I remote.py --share HOST CHAT_ID [PROFILE]    share a chat with every account there (from PROFILE's copy)
+    python3 -I remote.py --continue HOST CHAT_ID PROFILE --describe   whether it could go on on PROFILE there
     python3 -I remote.py --continue HOST CHAT_ID PROFILE [--print-command]   share it with PROFILE there if needed,
                                                     and reopen it there in a terminal (or print the command)
     python3 -I remote.py --unshare HOST CHAT_ID PROFILE    keep a shared chat only on PROFILE there
@@ -2140,8 +2141,11 @@ def delete(host, kind, item, profile=None, describe=False):
     to the host's Trash, or (describe) say what would go (sharing.delete
     there): its answer. Its stars and queued tasks, kept here, forget it
     (a plan's question says its queued tasks go too)."""
-    args = ["--delete-" + kind, item] + (["--profile", profile] if profile else []) + (["--describe"] if describe else [])
-    answer = host_answer(host, args, "sharing.py", also=("accounts.py",))
+    args = ["--delete-" + kind, item] + (["--profile", profile] if profile else [])
+    if describe:
+        answer = host_answer(host, args + ["--describe"], "sharing.py", also=("accounts.py",))
+    else:
+        answer = sharing_answer(host, args, "the list shows whether it's still there")
     if describe and kind == "plan" and isinstance(answer.get("question"), str):
         more = td.plan_tasks_go(td.queued_for_plan(td.cache_dir(Path.home()), item, host))
         if more and answer.get("message") == answer["question"]:
@@ -2203,9 +2207,9 @@ def agent_run(host, chat_id, agent_id, profile=None, open_it=True):
     return True, f"{answer.get('message')} {where(host)}", str(path)
 
 
-def sharing_answer(host, args):
+def sharing_answer(host, args, then="the chat shows the accounts it's on"):
     """sharing.py's answer on host to args, which change the accounts a chat is
-    on. A connection that goes meanwhile takes the answer along, with the
+    on, or delete something (then: how you see later whether it was done). A connection that goes meanwhile takes the answer along, with the
     chat shared or moved all the same: it's asked once more then (--again:
     the same asked twice does it once, and waits till the first is over:
     sharing.one_at_a_time). No answer to that either, or none in time: it
@@ -2218,7 +2222,7 @@ def sharing_answer(host, args):
         unsure = answer.get("timedOut")
     if unsure:
         said = answer["message"].rstrip(".")
-        answer["message"] = f"{said}. It may be done all the same: once {label(host)} answers, the chat shows the accounts it's on."
+        answer["message"] = f"{said}. It may be done all the same: once {label(host)} answers, {then}."
     return answer
 
 
@@ -2249,7 +2253,8 @@ def account_changed(host, chat_id, answer):
     if answer["ok"] and isinstance(profile, str) and profile:
         try:
             td.chat_changed_account(td.cache_dir(Path.home()), chat_id, profile,
-                                    td.clean_text(account, 80) if isinstance(account, str) else "", host)
+                                    td.clean_text(account, 80) if isinstance(account, str) else "", host,
+                                    moved_ms=int(time.time() * 1000))
         except OSError:
             pass  # (it's looked at again at each check: look_after_host_kept)
 
@@ -2278,6 +2283,12 @@ def continue_on(host, chat_id, profile, open_it=True, end_first=False):
     ok, message = open_remote(host, command)
     more = answer["message"].partition(". ")[2]  # (what else it says: a plan's older copy in the Trash there, say)
     return ok, f"{message}. {more}" if ok and more else message, command
+
+
+def could_continue_on(host, chat_id, profile):
+    """Whether continue_on with end_first could be, with nothing done yet (sharing.could_give there): (ok, why not)."""
+    answer = host_answer(host, ["--continue", chat_id, "--profile", profile, "--describe"], "sharing.py")
+    return answer["ok"], answer["message"]
 
 
 def find(host, query):
@@ -2777,6 +2788,9 @@ def main(argv=None):
             out = who_has(*args)
         elif action == "--join" and len(args) == 2:
             ok, message = join_copies(*args)
+            out = {"ok": ok, "message": message}
+        elif action == "--continue" and len(args) == 4 and args[3] == "--describe":
+            ok, message = could_continue_on(*args[:3])
             out = {"ok": ok, "message": message}
         elif action == "--continue" and len([a for a in args if a not in ("--print-command", "--end-first")]) == 3:
             printing = "--print-command" in args

@@ -53,6 +53,7 @@ test("a chat a usage limit stopped: its state, its line, when the limit resets",
   assert.equal(stateText(chat({ stopped: limit(false, null) }), NOW), "Hit a usage limit");
   const freed = chat({ stopped: limit(true, null) });
   assert.equal(stateText(freed, NOW), "Limit reset · go on");
+  assert.equal(stateText({ ...freed, stopped: { ...freed.stopped!, moved: true } }, NOW), "Moved · go on");
   assert.match(peekLine(freed)!.text, /has reset/);
   assert.equal(stateText(chat({ stopped: { kind: "login", window: null, text: "Login expired · Please run /login", at: NOW } }), NOW), "Login expired");
   assert.match(stopText({ kind: "login", window: null, text: "", at: null }), /login expired/i);

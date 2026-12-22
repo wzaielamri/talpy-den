@@ -99,6 +99,21 @@ export interface Answer {
   turnRuns?: boolean;
   refused?: string;
   devices?: PhoneDevice[]; // --phone-devices: the phones KDE Connect paired
+  on?: Holder[]; // --who: the accounts that have a chat
+}
+
+// An account that has a chat (sharing.py who_has): its profile's key and name, whether you hid it, which of the chat's
+// files it has (copy), whether that one and the others' are one chat again before it's kept on one account (joins:
+// copies that came apart), and whether it has its plan
+export interface Holder { profile: string; name: string; hidden: boolean; copy: number; joins?: boolean; plan: boolean }
+
+// The accounts of a helper's answer: each one that is one
+function holders(list: unknown[]): Holder[] {
+  return list.flatMap((h) => {
+    const x = h && typeof h === "object" ? (h as Record<string, unknown>) : {};
+    return typeof x.profile === "string" && typeof x.name === "string"
+      ? [{ profile: x.profile, name: x.name, hidden: x.hidden === true, copy: Number(x.copy) || 0, joins: x.joins === true, plan: x.plan === true }] : [];
+  });
 }
 
 // A phone KDE Connect paired (jump.py --phone-devices): its id, its name, and whether it's reachable now
@@ -471,6 +486,7 @@ export class Backend {
       ...(r.turnRuns === true ? { turnRuns: true } : {}),
       ...(typeof r.refused === "string" ? { refused: r.refused } : {}),
       ...(Array.isArray(r.devices) ? { devices: phoneDevices(r.devices) } : {}),
+      ...(Array.isArray(r.on) ? { on: holders(r.on) } : {}),
     };
   }
 

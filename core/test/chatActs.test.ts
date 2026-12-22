@@ -433,6 +433,12 @@ test("share or move to another account: the machine's other accounts to move it 
   assert.deepEqual(offered.slice(-3), [["Share with all accounts", "adds team · Max"], ["Keep only on personal · Max…", undefined], ["Keep only on work · Max…", undefined]]);
   assert.deepEqual(shared.helpers, [["jump.py", ["--who", "c1"]], ["jump.py", ["--who", "c1"]]]);
   assert.equal(shared.fake.recorded.messages[0].options?.detail, "Removes it from personal · Max, old (hidden). Its plan stays there.");
+  // (copies that came apart are one chat again before it's kept: who has the other one loses it too)
+  const copies = [on("personal", "work", "old")].map((a) => ({ ...a, on: a.on!.map((h, i) => ({ ...h, copy: i, joins: i < 2 })) }));
+  const joined = realActions(stateOf(groups), [...copies, ...copies] as unknown as Partial<Answer>[]);
+  joined.fake.answer.pick = (items) => items.find((i) => i.label.startsWith("Keep only on work"));
+  await runChatAct(joined.deps, { ...chat, shared: true } as ChatRef, { act: "moveAccount" });
+  assert.match(joined.fake.recorded.messages[0].options?.detail ?? "", /^Removes it from personal · Max\./);
   // (it couldn't be asked: each account offered, as before)
   const unasked = realActions(stateOf(groups), [{ ok: false }]);
   unasked.fake.answer.pick = (items) => ((offered = items.map((i) => [i.label, i.description])), undefined);
@@ -464,6 +470,13 @@ test("a moved chat opens where chats open, on the account it was moved to; a cop
   await term.actions.handOver(chat, "work");
   assert.deepEqual(term.terminals.runs.map((r) => [r.name, r.command]), [["Fix it", said.command]]);
   assert.deepEqual(infos, ["Moved “Fix it” to work · Max. Its plan came along; the older one on work is in the Trash."]);
+  // a Go on at … queued for it goes along, and goes on there
+  const state = stateOf(groups);
+  Object.assign(state.status!, { queue: [{ id: "q1", chat: "c1", startAt: Date.now() + 3_600_000 }] });
+  const waits = realActions(state, [{ ...said, message: "Continuing it on work" }]);
+  waits.deps.dash.setActionInfo = (m: string) => void infos.push(m);
+  await waits.actions.handOver(chat, "work");
+  assert.equal(infos[1], "Moved “Fix it” to work · Max. It goes on by itself there.");
   // Talpy Chat: its tab, a chat of work's that isn't running
   const talpy = realActions(stateOf(groups), [said]);
   const opened: ChatRef[] = [];
@@ -488,16 +501,22 @@ test("a move turns Remote Control off first; one that won't go off moves all the
   const chat = { key: rc.key, sessionId: "c1", chatId: "c1", profileDir: ".claude-personal", name: "Fix it", kind: "bg", pid: 4242 } as ChatRef;
   const moved = ["jump.py", ["--continue", "c1", "--profile", "work", "--end-first", "--print-command"]];
   const off = ["pane.py", ["--remote-control", "c1", "--off", "--profile", ".claude-personal"]];
+  const could = ["jump.py", ["--continue", "c1", "--profile", "work", "--describe"]];
   const { fake, helpers, deps } = realActions(stateOf([account("personal", 97, { sessions: [rc] }), account("work", 10)]));
   fake.answer.pick = (items) => items[0];
   await runChatAct(deps, chat, { act: "moveAccount" });
   assert.equal(fake.recorded.picks[0].options?.placeHolder, "Move “Fix it” to which account? (turns off Remote Control)");
-  assert.deepEqual(helpers, [off, moved]);
+  assert.deepEqual(helpers, [could, off, moved]);
+  // It can't move: Remote Control stays on
+  const cant = realActions(stateOf([account("personal", 97, { sessions: [rc] }), account("work", 10)]), [{ ok: false, message: "It's open in 2 places" }]);
+  cant.fake.answer.pick = (items) => items[0];
+  await runChatAct(cant.deps, chat, { act: "moveAccount" });
+  assert.deepEqual([cant.helpers, cant.errors], [[could], ["Couldn't continue it there: It's open in 2 places"]]);
   // Remote Control won't go off: said in the log, and the chat moves (its process ending ends it)
-  const stuck = realActions(stateOf([account("personal", 97, { sessions: [rc] }), account("work", 10)]), [{ ok: false, message: "Its prompt has text in it" }]);
+  const stuck = realActions(stateOf([account("personal", 97, { sessions: [rc] }), account("work", 10)]), [{}, { ok: false, message: "Its prompt has text in it" }]);
   stuck.fake.answer.pick = (items) => items[0];
   await runChatAct(stuck.deps, chat, { act: "moveAccount" });
-  assert.deepEqual(stuck.helpers, [off, moved]);
+  assert.deepEqual(stuck.helpers, [could, off, moved]);
   assert.ok(stuck.fake.recorded.logs.some((l) => l.includes("Move to another account: Remote Control: Its prompt has text in it")), stuck.fake.recorded.logs.join("\n"));
   // Remote Control off already, or a chat no Claude has open: nothing typed
   const plain = realActions(stateOf([account("personal", 97, { sessions: [{ ...rc, remoteControl: null }] }), account("work", 10)]));

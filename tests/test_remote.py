@@ -834,6 +834,10 @@ class SharingTests(TwoAccountHost):
         (ok, _message, command), opened = self.continue_there(".claude-work")
         self.assertTrue(ok and command.endswith(f"--resume {self.CHAT}"), command)
         self.assertEqual(len(opened), 1)
+        self.lose_the_answer()
+        gone = remote.delete("lab", "chat", self.CHAT)
+        self.assertEqual((gone["ok"], gone["message"]), (True, "Moved to the Trash"))
+        self.assertFalse(os.path.lexists(self.there) or os.path.lexists(self.chat))
         # what the host refuses it refuses again
         self.lose_the_answer()
         self.assertEqual(remote.unshare("lab", self.CHAT, ".claude-nope"), (False, "No Claude profile called .claude-nope"))

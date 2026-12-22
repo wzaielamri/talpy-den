@@ -151,14 +151,15 @@ interface Fresh {
   options?: ChatStartOptions; // the model, effort and mode it starts with (the app's New chat dialog's; none: the settings')
 }
 
-// The account a tab's chat is on, to start another chat there (Continue in a new chat): the group
-// that lists it, else the one of its profile
-export function paneGroup(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, profileDir: string): Group | undefined {
+// The account a tab's chat is on (its name and its ⋯ in the header; Continue in a new chat starts there): the group its
+// own row is in (findPaneRow: Claude may have it open on two accounts), else the one of its profile
+export function paneGroup(state: Pick<ViewState, "status" | "hosts">, host: string, chatId: string, profileDir: string, follow = true): Group | undefined {
   const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
   const groups = where?.groups ?? [];
-  const has = (g: Group) => [...(g.sessions ?? []), ...(g.recent ?? []), ...(g.starred ?? [])]
-    .some((x) => x.sessionId === chatId || ("chatId" in x && x.chatId === chatId));
-  const found = groups.find(has) ?? groups.find((g) => g.chatProfile === profileDir);
+  const { session, recent } = findPaneRow(state, host, chatId, follow, profileDir);
+  const row: Session | RecentChat | undefined = session ?? recent;
+  const found = groups.find((g) => !!row && [...(g.sessions ?? []), ...(g.recent ?? []), ...(g.starred ?? [])].includes(row))
+    ?? groups.find((g) => g.chatProfile === profileDir);
   return found && host ? { ...found, host } : found;
 }
 
@@ -464,6 +465,7 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     if (reveal) this.dash.opened(chat);
     // (another agent's chat that isn't open: opened again as you open it, not for a restore)
     if (pane) {
+      if (reveal) pane.turnTo(chat);
       if (where) pane.moveTo(where, dropped);
       else if (reveal) pane.reveal(tab);
       if (reveal && isAgentChat(chat)) this.agentOpen(chat);
@@ -1479,14 +1481,14 @@ class Pane implements Disposable, ReadPlace {
   // The account the chat goes on with, by its title, where its machine has more than one ("" else, and another agent's)
   private accountOf(state: ViewState): string {
     if (this.fresh || isAcp(this.chat.profileDir as AgentId) || shareAccounts(machineStatus(state, this.host || undefined)).length < 2) return "";
-    return paneGroup(state, this.host, this.chatId, this.chat.profileDir)?.title ?? "";
+    return paneGroup(state, this.host, this.chatId, this.chat.profileDir, !this.original)?.title ?? "";
   }
 
   // What the ⋯ in its header offers: its row's menu (the account that lists it), else a chat no list shows (bare); a
   // new chat's has nothing yet
   private menuOf(state: ViewState, session: Session | undefined, recent: RecentChat | undefined): PaneChat["menu"] {
     if (this.fresh) return { ...bareMenuFacts(this.chat, state), fresh: true };
-    const group = session || recent ? paneGroup(state, this.host, this.chatId, this.chat.profileDir) : undefined;
+    const group = session || recent ? paneGroup(state, this.host, this.chatId, this.chat.profileDir, !this.original) : undefined;
     if (group && session) return chatMenuFacts({ session }, group, this.host || undefined, state);
     if (group && recent) return chatMenuFacts({ recent }, group, this.host || undefined, state);
     return bareMenuFacts(this.chat, state);
@@ -1502,6 +1504,15 @@ class Pane implements Disposable, ReadPlace {
     if (this.host) this.owner.watchesChanged();   // (its host's watcher watches the new id)
     else this.owner.openChanged();
     this.rejoin();
+    void this.load();
+  }
+
+  // The chat opened again from another account's row: Claude has it open on two (its question is asked on one), or its
+  // copies came apart. It's that row's from now on
+  turnTo(chat: ChatRef): void {
+    if (this.fresh || this.disposed || isAgentChat(chat) || !chat.profileDir || chat.profileDir === this.chat.profileDir) return;
+    this.chat = { ...chat, chatId: this.chatId };
+    void this.pushChat();
     void this.load();
   }
 

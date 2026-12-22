@@ -82,6 +82,7 @@ HEAD_BYTES = 16384  # read of a transcript's start, for its entrypoint
 DESKTOP = re.compile(rb'"entrypoint"\s*:\s*"(?:claude-desktop[^"]*|local[-_]agent)"')
 LEAD_ID = re.compile(r"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 # A chat's id is a UUID: what else is in a project's folder (its memory/, …) is never taken for a chat
+LOOK_AGAIN_S = 1  # how old a look at what's running may be when a chat is about to go
 CHAT_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 # The account folders Claude empties of what's older than its cleanupPeriodDays, and Talpy Den in its
 # place: (folder, whether its entries are folders). An entry named after a chat (a chat's undo history,
@@ -324,6 +325,7 @@ def running(profiles):
             chats.add(entry["sessionId"])
         if isinstance(entry.get("jobId"), str):
             jobs.add(entry["jobId"])
+    chats.update(td.starting_chats(profiles))  # (one just starting has no session yet)
     for p in profiles:
         roster = td.read_json(p.path / "daemon" / "roster.json")
         workers = roster.get("workers") if isinstance(roster, dict) else None
@@ -331,6 +333,27 @@ def running(profiles):
             if isinstance(w, dict) and isinstance(w.get("pid"), int) and td.pid_alive(w["pid"]):
                 jobs.add(job)
     return chats, jobs
+
+
+class Used:
+    """The chats in use, looked at again as the cleanup goes: one opened, or moved to another account, since it began
+    stays too. A chat goes under the same lock as sharing.py's changes (gone)."""
+
+    def __init__(self, home, cache_root, profiles, cutoff):
+        import sharing  # (on an SSH host it's loaded before this file)
+        self.cache_root, self.profiles, self.cutoff = cache_root, profiles, cutoff
+        self.lock = lambda: sharing.one_at_a_time(sharing.store_root(Path(home)))
+        self.at, self.chats = 0, set()
+
+    def now(self, chat):
+        """Is it open, just starting, or moved within the days kept (not used there yet: its file is as old as it was)?"""
+        if time.monotonic() - self.at > LOOK_AGAIN_S or not self.at:
+            self.chats = running(self.profiles)[0] | self.moved()
+            self.at = time.monotonic()
+        return chat in self.chats
+
+    def moved(self):
+        return {chat for chat, m in td.load_moved_accounts(self.cache_root).items() if m["at"] / 1000 >= self.cutoff}
 
 
 def lead_id(name):
@@ -414,7 +437,8 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     cutoff = now - days * 86400
     live_chats, live_jobs = running(profiles)  # (of every account: a chat shared with a hidden one stays too)
     everyone, profiles = profiles, td.shown_profiles(profiles, cache_root)
-    keep = set(keep_chats) | live_chats
+    used = Used(home, cache_root, everyone, cutoff)
+    keep = set(keep_chats) | live_chats | used.moved()
     roots, seen = [], set()
     for p in profiles:
         real = str(p.real)
@@ -423,7 +447,7 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
             roots.append(real)
     gone, stays = {}, set()  # chat id -> its project folder's name; the chats that stay
     for root in roots:
-        sweep_chats(root, cutoff, keep, gone, stays, t, dry)
+        sweep_chats(root, cutoff, keep, gone, stays, t, dry, used)
     sweep_shared(home, everyone, cutoff, keep, gone, stays, t, dry)
     for root in roots:
         sweep_jobs(root, cutoff, keep | stays, live_jobs, t, dry)  # (a background chat's folder stays with its chat)
@@ -437,8 +461,8 @@ def sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry=Fal
     return t
 
 
-def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
-    """An account's chats (projects/<project>/<id>.jsonl), with what's beside them."""
+def sweep_chats(root, cutoff, keep, gone, stays, t, dry, used):
+    """An account's chats (projects/<project>/<id>.jsonl), with what's beside them. used: asked right before one goes."""
     for d in entries(os.path.join(root, "projects")):
         if not d.is_dir(follow_symlinks=False):
             continue
@@ -466,8 +490,13 @@ def sweep_chats(root, cutoff, keep, gone, stays, t, dry):
                 size = sum(size_of(x) for x in parts)
                 try:
                     if not dry:
-                        for x in parts:
-                            remove(x)
+                        with used.lock():
+                            if used.now(chat) or (td.mtime(Path(e.path)) or 0) >= cutoff:
+                                keep.add(chat)
+                                stays.add(chat)
+                                continue
+                            for x in parts:
+                                remove(x)
                     gone[chat] = d.name
                     went = True
                     t.chats += 1
@@ -579,6 +608,11 @@ def sweep_jobs(root, cutoff, keep, live_jobs, t, dry):
             t.error(f"background chat {e.name}: {exc.strerror or exc}")
 
 
+def has_chat(root, chat):
+    """Has the account still a transcript of the chat (another copy of it than the one that went)?"""
+    return next(Path(root).glob(f"projects/*/{chat}.jsonl"), None) is not None
+
+
 def sweep_aged(root, cutoff, stays, gone, t, dry):
     """The other folders Claude's cleanup empties (AGED): what's named after
     a chat goes with it and stays with it; the rest by its own date."""
@@ -587,8 +621,8 @@ def sweep_aged(root, cutoff, stays, gone, t, dry):
             if name == "debug" and e.name == "latest":
                 continue
             chat = lead_id(e.name)
-            if e.is_symlink():  # (a shared chat's undo history in the store: its link goes with the chat)
-                if chat in gone and not dry:
+            if e.is_symlink():  # (a shared chat's undo history in the store: its link goes with this account's copy)
+                if chat in gone and not dry and not has_chat(root, chat):
                     try:
                         os.unlink(e.path)
                     except OSError:

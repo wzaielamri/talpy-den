@@ -27,7 +27,7 @@ import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
-import { ACP_OPTION, type AskShown, type ChatRef, type Group, type RecentChat } from "../src/shared/types";
+import { ACP_OPTION, type AskShown, type ChatRef, type Group, type RecentChat, type Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { askOf, FakeAgents, offersWith } from "./support/fakeAgents";
 import type { FakeScenario } from "./support/fakeAcpAgent";
@@ -2566,6 +2566,41 @@ test("findPaneRow: an agent's chat finds its own row, never a Claude chat's of t
   assert.equal(findPaneRow(state, "", id, true, "acp:claude-acp").session, agent);
   assert.equal(findPaneRow(state, "", id, true, claude.profileDir).session, claude);
   assert.equal(findPaneRow(state, "", id, true, "acp:gemini").session, undefined);
+});
+
+// Claude has one chat open on two accounts (its question is asked on one): each row's own answer goes to its own Claude,
+// and Talpy Chat shows the account whose row you opened it from
+test("a chat open on two accounts: a row's answer is its own, and its tab shows its account", async () => {
+  const demo = demoState(NOW);
+  const [first] = demo.status!.groups;
+  const idle = { ...first.sessions[0], key: "main/c1", sessionId: "c1", chatId: "c1", profileDir: ".claude", profile: "main", pid: 11, state: "idle" as const, permission: null };
+  const ask = { id: "r1", tool: "Bash", request: "r1", answer: "hook" as const, toolUse: "t1", text: "npm run deploy" } as unknown as NonNullable<Session["permission"]>;
+  const asks = { ...idle, key: "work/c1", profileDir: ".claude-work", profile: "work", pid: 12, state: "waiting" as const, permission: ask };
+  const groups = [{ ...first, id: "a", title: "main · Max", chatProfile: ".claude", shareProfile: ".claude", sessions: [idle] },
+                  { ...first, id: "b", title: "work · Team", chatProfile: ".claude-work", shareProfile: ".claude-work", sessions: [asks] }];
+  const state = { ...demo, status: { ...demo.status!, canShare: true, groups } };
+  const rows = (dir?: string) => findPaneRow(state, "", "c1", true, dir).session;
+  assert.deepEqual([rows(".claude"), rows(".claude-work"), rows(), rows(".claude-lab")], [idle, asks, idle, idle]);
+  const over = { ...state, status: { ...state.status, groups: [{ ...groups[0], sessions: [{ ...idle, pid: null }] }, groups[1]] } };
+  assert.equal(findPaneRow(over, "", "c1", true, ".claude").session, asks, "one that runs before one that doesn't");
+  const sent: string[][] = [];
+  const { surfaces, panes, dash } = setup([], (args) => (sent.push(args), { ok: true }));
+  dash.state = () => state as unknown as ReturnType<Dashboard["state"]>;
+  try {
+    assert.equal((await panes.answer(chatRefOf(asks), "allow", { request: "r1", toolUse: "t1" } as unknown as AskShown)).ok, true);
+    assert.deepEqual(sent[0].slice(0, 2), ["--answer", "r1"]);
+    panes.open(chatRefOf(idle));
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    await tick();
+    panes.open(chatRefOf(asks));
+    await tick();
+    assert.equal(surfaces.opened.length, 1);
+    const shown = page.posts.flatMap((m) => (m.type === "chat" ? [[m.chat.profileDir, m.chat.account]] : []));
+    assert.deepEqual([shown[0], shown.at(-1)], [[".claude", "main · Max"], [".claude-work", "work · Team"]]);
+  } finally {
+    panes.dispose();
+  }
 });
 
 // What waits for an agent's turn to end shows as Claude's queued reply does, Cancel puts it back in the box (never sent

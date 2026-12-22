@@ -16,7 +16,7 @@ import { CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost } from "./agents/acp/host";
 import type { SearchDeps } from "./agents/acp/offers";
 import { stateDirOf } from "./agents/acp/recordsPath";
-import { helperEnv, type Answer, type Backend, type FindAnswer } from "./agents/claudeCode/backend";
+import { helperEnv, type Answer, type Backend, type FindAnswer, type Holder } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
 import type { AgentChats, ClaudeWays, DialogAgents, SetUpOther } from "./agents/newChat";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
@@ -52,6 +52,7 @@ import {
   hostLabel,
   hostWhere,
   findPaneRow,
+  queuedChat,
   hasTurn,
   HIDDEN_NOUNS,
   hiddenCount,
@@ -252,10 +253,6 @@ const NOT_DONE: ActResult = { ok: false, message: "" };
 // An act a chat pane's header asked for (its chat menu: chatPanes.ts runs it inside paneAsked.run): its failure is said
 // under that pane's box, so not in a message box too while the dashboard is out of sight (fail)
 export const paneAsked = new AsyncLocalStorage<boolean>();
-
-// An account that has a chat (sharing.py who_has): its profile's key and name, whether you hid it, which of the chat's
-// files it has, and whether it has its plan
-interface Holder { profile: string; name: string; hidden: boolean; copy: number; plan: boolean }
 
 export class Actions {
   private lastNext: { id: string; at: number } | null = null;
@@ -857,6 +854,10 @@ export class Actions {
     // process (the row as it is now: on since the menu opened, say). One that won't go off ends with the process all the same
     const row = machineStatus(this.dash.state(), host)?.groups.flatMap((g) => g.sessions ?? []).find((s) => s.key === chat.key);
     if (endFirst.length && row?.pid != null && row.remoteControl && row.remoteSwitch) {
+      // (one that can't move keeps it: asked first, with nothing done)
+      const could = await this.backend.action(host ? "remote.py" : "jump.py", host ? ["--continue", host, id, profile, "--describe"]
+        : ["--continue", id, "--profile", profile, "--describe", ...this.settings.configDirArgs()]);
+      if (!could.ok) return void this.report(could, "Couldn't continue it there");
       const off = await this.remoteControl(chatRefOf(row, host), false, false);
       if (!off.ok) this.host.log.warn(`Move to another account: ${off.message}`);
     }
@@ -867,7 +868,9 @@ export class Actions {
       // (said with what else came of it: an older copy of the chat or its plan in the Trash, a plan that didn't come along)
       const more = answer.message.includes(". ") ? answer.message.slice(answer.message.indexOf(". ") + 1) : "";
       const to = shareAccounts(machineStatus(this.dash.state(), host)).find((g) => g.shareProfile === profile)?.title ?? profile;
-      this.dash.setActionInfo(`Moved “${chat.name}” to ${to}.${more}`);
+      // (a Go on at … it had waited for the other account's limit: it goes on there now)
+      const waited = queuedChat(this.dash.state().status, id, host) ? " It goes on by itself there." : "";
+      this.dash.setActionInfo(`Moved “${chat.name}” to ${to}.${more}${waited}`);
       if (answer.command) await this.open({ ...(host ? { host } : {}), key: `${profile}/${id}/moved`, sessionId: id, chatId: id, profileDir: profile, name: chat.name,
                                             kind: "chat", pid: null, openCommand: answer.command, shared: true, ...(chat.cwd ? { cwd: chat.cwd } : {}) });
     }
@@ -893,7 +896,7 @@ export class Actions {
     const listed = findPaneRow(this.dash.state(), host ?? "", chat.chatId || chat.sessionId, true, chat.profileDir);
     const apart = (listed.session ?? listed.recent)?.apart ?? [];
     type Item = PickItem & { kind2?: "move" | "share" | "keeponly" | "join"; group?: Group };
-    const items: Item[] = moveTargets(row, others).map(({ group: g, fullest }) => {
+    const items: Item[] = moveTargets(row ?? listed.recent, others).map(({ group: g, fullest }) => {
       const said = g.loggedOut ? "not signed in" : fullest ? `${fullest.label} limit ${Math.round(fullest.pct)}% used` : "";
       return { label: `Move to ${g.title}`, ...(said ? { description: said } : {}), kind2: "move" as const, group: g };
     });
@@ -930,11 +933,11 @@ export class Actions {
   }
 
   private async keepOnlyOn(chat: ChatRef, group: Group, accounts: Group[]): Promise<void> {
-    // (those that have the file it keeps, one you hid too, by its name; not known: every other account shown)
+    // (those that have the file it keeps, or a copy that joins it first, one you hid too, by its name; not known: every other account shown)
     const on = await this.whoHas(chat);
     const mine = (key: string) => (group.profileKeys ?? []).includes(key);
-    const copy = on?.find((h) => mine(h.profile))?.copy;
-    const lose = on?.filter((h) => !mine(h.profile) && (copy === undefined || h.copy === copy));
+    const kept = on?.find((h) => mine(h.profile));
+    const lose = on?.filter((h) => !mine(h.profile) && (!kept || h.copy === kept.copy || (!!kept.joins && !!h.joins)));
     const nameOf = (h: Holder) => accounts.find((g) => (g.profileKeys ?? []).includes(h.profile))?.title ?? `${h.name}${h.hidden ? " (hidden)" : ""}`;
     const rest = [...new Set(lose ? lose.map(nameOf) : accounts.filter((g) => g !== group).map((g) => g.title))].join(", ");
     const planToo = lose?.some((h) => h.plan) ? " Its plan stays there." : "";
@@ -950,8 +953,7 @@ export class Actions {
     const id = chat.chatId || chat.sessionId;
     const answer = await (chat.host ? this.backend.action("remote.py", ["--who", chat.host, id])
       : this.backend.action("jump.py", ["--who", id, ...this.settings.configDirArgs()]));
-    const on = (answer as { on?: unknown }).on;
-    return answer.ok && Array.isArray(on) && on.length ? (on as Holder[]) : null;
+    return answer.ok && answer.on?.length ? answer.on : null;
   }
 
   // jump.py's (remote.py's, on an SSH host) --share, --unshare or --join of a chat: profile, the account it stays on, or

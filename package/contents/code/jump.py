@@ -3310,6 +3310,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --resume SESSION_ID [--profile PROFILE] --print-command   (the command that reopens it)\n"
          "       jump.py --continue SESSION_ID --profile PROFILE [--end-first] [--print-command]\n"
          "               (share it and reopen it there, or print the command; --end-first: quit an idle Claude that has it open first)\n"
+         "       jump.py --continue SESSION_ID --profile PROFILE --describe   (whether it could be)\n"
          "       jump.py --open-plan|--edit-plan|--share-plan|--unshare-plan SLUG [--profile PROFILE] [--to PROFILE]\n"
          "       jump.py --remote-edit HOST PATH   (a file of an SSH host, in VS Code)\n"
          "       jump.py --open-memory|--edit-memory PATH\n"
@@ -3628,7 +3629,7 @@ def main(argv=None):
         sys.exit(USAGE)
     if not open_it and action is not show_agent_run:
         sys.exit(USAGE)
-    if describe and action not in ("--delete-chat", "--delete-plan", "--delete-memory", move_plan):
+    if describe and action not in ("--delete-chat", "--delete-plan", "--delete-memory", move_plan, continue_on):
         sys.exit(USAGE)
     if (into is not None or back or not setting or if_exists is not None) and action is not move_plan or (into and back):
         sys.exit(USAGE)
@@ -3644,6 +3645,9 @@ def main(argv=None):
             ok, message, extra_out = send_plan_feedback(Path.home(), extra, feedback_plan, profile_dir, session_id,
                                                         comments, print_command)
             command = extra_out.pop("command", None)
+        elif describe and action is continue_on:
+            home = Path.home()
+            ok, message = sharing.could_give(td.discover_profiles(home, extra), session_id, profile_dir, sharing.store_root(home))
         elif print_command and action is resume:
             ok, message, command = resume_command_of(Path.home(), extra, session_id, profile_dir)
         elif print_command:
