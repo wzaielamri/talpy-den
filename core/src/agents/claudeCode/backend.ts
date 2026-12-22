@@ -9,6 +9,7 @@ import { isComparison, type Comparison } from "../../comparisons";
 import { absolutePath } from "../../platform/linux/searchPath";
 import { cleanupSettingOf, cleanupStatusOf, type CleanupSetting, type CleanupStatus } from "./oldChats";
 import { hostLabel, onHour12, shellQuote } from "../../shared/model";
+import type { ProjectFolder } from "../../shared/projects";
 import type { ContainerInfo, ContainerNote, FoundChat, FoundMemory, FoundPlan, FoundProject, HostProjects, LimitHistory, PermsData, ProjectRow, ProjectsData, Status, WeekRecap } from "../../shared/types";
 import type { WorkerPool } from "./worker";
 
@@ -228,6 +229,12 @@ export function attachCommandLine(python: string, codeDir: string, host: string,
   return [python, "-I", path.join(codeDir, "remote.py"), forwarding ? "--attach" : "--attach-agent", host, command].map(shellQuote).join(" ");
 }
 
+// What week.py --projects says of the folders asked about (--also): the project each is in; an older one says nothing
+export interface ProjectFolders {
+  folders?: Record<string, ProjectFolder>;
+}
+const alsoFolders = (folders: readonly string[]): string[] => folders.flatMap((f) => ["--also", f]);
+
 export class Backend {
   private pythonChecked = "";
 
@@ -441,19 +448,21 @@ export class Backend {
     return this.json(["week.py", "--monday-recap", ...args], 180000);
   }
 
-  // The Projects tab's data (week.py --projects)
-  async projects(args: string[]): Promise<{ data?: ProjectsData; error?: string }> {
-    const r = await this.json(["week.py", "--projects", ...args], 180000);
-    if (r?.ok && Array.isArray(r.projects)) return { data: r as ProjectsData };
+  // The Projects tab's data (week.py --projects); folders: those other agents' chats ran in, whose projects it says too
+  async projects(args: string[], folders: readonly string[] = []): Promise<{ data?: ProjectsData & ProjectFolders; error?: string }> {
+    const r = await this.json(["week.py", "--projects", ...args, ...alsoFolders(folders)], 180000);
+    if (r?.ok && Array.isArray(r.projects)) return { data: r as ProjectsData & ProjectFolders };
     return { error: String(r?.error ?? r?.message ?? "the helper gave no answer") };
   }
 
   // An SSH host's (or a container's) projects, read there (week.py --projects --on HOST)
-  async hostProjects(host: string): Promise<{ data?: Omit<HostProjects, "busy">; error?: string }> {
-    const r = await this.json(["week.py", "--projects", "--on", host], 180000);
+  async hostProjects(host: string, folders: readonly string[] = []): Promise<{ data?: Omit<HostProjects, "busy"> & ProjectFolders; error?: string }> {
+    const argv = ["week.py", "--projects", "--on", host];
+    const r = await this.json([...argv, ...alsoFolders(folders)], 180000);
     if (r?.ok && Array.isArray(r.projects))
       return { data: { host, ok: true, error: "", projects: r.projects as ProjectRow[], hidden: Number(r.hidden) || 0,
-                       hiddenPaths: Array.isArray(r.hiddenPaths) ? r.hiddenPaths.filter((p: unknown) => typeof p === "string") : [] } };
+                       hiddenPaths: Array.isArray(r.hiddenPaths) ? r.hiddenPaths.filter((p: unknown) => typeof p === "string") : [],
+                       ...(r.folders && typeof r.folders === "object" ? { folders: r.folders as Record<string, ProjectFolder> } : {}) } };
     return { error: String(r?.error ?? r?.message ?? "the helper gave no answer") };
   }
 

@@ -9,18 +9,18 @@ import { MachineCount } from "./MachineBody";
 // (Hide This Computer: the hosts alone, and of this computer only its chats that run or wait for you) or, hidden, shows
 // it again. lead: the first thing in the list (no Remote-SSH window's host above it), so no line sets it off from
 // what's above; demo: the demo's made-up machines, no eye (nothing to hide there); groups, filter: how many of its chats
-// a filter keeps
-export function ThisComputerHead({ machine, hidden, lead, demo, groups, filter }:
-    { machine: string; hidden: boolean; lead: boolean; demo: boolean; groups: Group[]; filter: ChatFilter }) {
+// a filter keeps. tab "projects": over its projects, where hidden its own line has the way back (ProjectsView), no eye here
+export function ThisComputerHead({ machine, hidden, lead, demo, groups, filter, tab }:
+    { machine: string; hidden: boolean; lead: boolean; demo: boolean; groups?: Group[]; filter?: ChatFilter; tab?: "projects" }) {
   return (
     <div class={"host this-computer" + (lead ? " lead" : "")}>
       <div class="host-head">
         <Icon name={I.computer} class="host-icon" />
         <h2 class="host-name">This computer</h2>
         {machine ? <span class="host-machine small muted">{machine}</span> : null}
-        <MachineCount groups={groups} filter={filter} />
+        {groups && filter ? <MachineCount groups={groups} filter={filter} /> : null}
         <span class="spacer" />
-        {demo ? null : hidden ? (
+        {demo || (hidden && tab) ? null : hidden ? (
           <IconButton
             icon={I.showHidden}
             label="Show This Computer"
@@ -31,7 +31,7 @@ export function ThisComputerHead({ machine, hidden, lead, demo, groups, filter }
           <IconButton
             icon={I.hide}
             label="Hide This Computer"
-            title={"Hide This Computer\nShows the SSH hosts and containers alone. This computer's chats that run or wait for you still show here, and still notify and count; nothing on it changes."}
+            title={`Hide This Computer\nShows the SSH hosts and containers alone. This computer's chats that run or wait for you still show ${tab ? "in the Chats tab" : "here"}, and still notify and count; nothing on it changes.`}
             onClick={() => post({ type: "hideThisComputer" })}
           />
         )}

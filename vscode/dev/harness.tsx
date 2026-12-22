@@ -5,8 +5,8 @@ import "../webview/main";
 import { demoHostProjects, demoLimits, demoPerms, demoProjects, demoState, demoWeek } from "../../core/src/shared/demo";
 import { limitsAsked } from "../webview/util/stores";
 import type { AgentId } from "../../core/src/agents";
-import type { ChatColor, HostMessage } from "../../core/src/shared/types";
-import { CHAT_STATES, machineKeyOf, NO_FILTER } from "../../core/src/shared/machine";
+import { CHAT_COLORS, type ChatColor, type HostMessage } from "../../core/src/shared/types";
+import { CHAT_STATES, machineKeyOf } from "../../core/src/shared/machine";
 import { projectKey, setFilter, setFocus, setTab, toggleAgentDetail, toggleAgents, toggleProject, toggleRecent, toggleStarred, toggleWorkflows, uiState, workflowRunKey } from "../webview/util/ui";
 import { rowKeyOf } from "../webview/util/chat";
 import { agentDetailKey } from "../../core/src/shared/model";
@@ -176,8 +176,12 @@ function sendState(): void {
   }
   if (params.get("stars") === "1" && params.get("open") === "1")
     for (const fold of ["|chats", "|plans", "|instructions"]) if (!uiState.get().starred[here + fold]) toggleStarred(here + fold);
-  // ?filter=waiting,working: the filter's states ticked
-  if (params.get("filter")) setFilter({ ...NO_FILTER, states: CHAT_STATES.filter((x) => params.get("filter")!.split(",").includes(x)) });
+  // ?filter=waiting,working: the filter's states ticked; ?of=acp:gemini,claude|work its agents, ?on=build-server its
+  // machines (@: this computer), ?colored=red its colours
+  const ticked = (name: string) => params.get(name)?.split(",") ?? [];
+  if (["filter", "of", "on", "colored"].some((x) => params.get(x)))
+    setFilter({ states: CHAT_STATES.filter((x) => ticked("filter").includes(x)), agents: ticked("of"), machines: ticked("on").map((x) => (x === "@" ? "" : x)),
+                colors: CHAT_COLORS.filter((x) => ticked("colored").includes(x)) });
   // ?run=1, ?dig=1: no chat needs you (else he shows his sign, not the game)
   if (params.get("run") === "1" || params.get("dig") === "1")
     for (const s of groups.flatMap((g) => g.sessions).filter((s) => s.state === "waiting")) {
@@ -279,7 +283,7 @@ setTimeout(() => {
   // ?tab=projects: that tab (&project=webapp: that project opened)
   if (params.get("tab") === "projects") {
     setTab("projects");
-    send({ type: "projects", data: demoProjects(Date.now()), error: "", hosts: demoHostProjects(Date.now()) });   // (at once: a screenshot doesn't wait)
+    send({ type: "projects", ...projectsOf() });   // (at once: a screenshot doesn't wait)
   }
   const project = demoProjects(Date.now()).projects.find((p) => p.name === params.get("project"));
   if (project && !uiState.get().projects[project.path]) toggleProject(project.path);
@@ -417,6 +421,14 @@ if (params.get("dialog") === "find")
 
 // The Recap tab asks for its days, the Permissions tab for what it shows: the made-up ones (&permsLong=1: first, a
 // rule with a long command of no spaces to break it at, as one a chat approved can be)
+// The Projects tab's data; ?one=1 (one account, no other machine): no other agent's chats and no hosts' projects either
+function projectsOf() {
+  const data = demoProjects(Date.now());
+  if (params.get("one") !== "1") return { data, error: "", hosts: demoHostProjects(Date.now()) };
+  const mine = data.projects.map((p) => ({ ...p, chats: p.chats.filter((c) => !c.profileDir.startsWith("acp:")), accounts: p.accounts.slice(0, 1) }));
+  return { data: { ...data, projects: mine.filter((p) => p.chats.length || p.plans.length) }, error: "", hosts: [] };
+}
+
 function permsOf() {
   const data = demoPerms(Date.now());
   if (params.get("permsLong") !== "1") return data;
@@ -429,7 +441,7 @@ function permsOf() {
 window.addEventListener("harness-post", (event) => {
   const m = (event as CustomEvent).detail as { type: string; back?: number; account?: string; span?: "day" | "week" | "all"; machine?: string };
   if (m.type === "perms") send({ type: "perms", data: permsOf(), error: "" });
-  if (m.type === "projects") send({ type: "projects", data: demoProjects(Date.now()), error: "", hosts: demoHostProjects(Date.now()) });
+  if (m.type === "projects") send({ type: "projects", ...projectsOf() });
   if (m.type === "limits") send({ type: "limits", account: m.account ?? "", data: demoLimits(Date.now(), m.account ?? ""), error: "" });
   // (Move to project…: a made-up answer, as jump.py --move-plan --describe gives one)
   if (m.type === "moveDescribe") {

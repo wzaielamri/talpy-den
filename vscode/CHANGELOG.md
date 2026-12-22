@@ -59,6 +59,7 @@
   hidden chats need you, and takes the place of Filter by Color.
 - **Instructions** lists every agent's file, not only Claude's: GitHub Copilot's `copilot-instructions.md`, OpenCode's
   `AGENTS.md`, Gemini CLI's `GEMINI.md` and so on, to read or edit, with **Create…** for one that isn't there yet.
+- The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
 - Plan usage stands once at the top, a line for each account, and folds to one line. An account on several machines
   shows once: `talpyDen.sshUsage` no longer has `all`.
 - **Keep only on …** is in a shared chat's ⋯ menu, also while the chat runs.

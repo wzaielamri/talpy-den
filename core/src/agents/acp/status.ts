@@ -289,6 +289,12 @@ function recentOf(machine: string, agent: AcpAgentId, profile: string, sessionId
   };
 }
 
+/** An open chat's row as a line of its agent's recent chats, last used at lastActive (none said: since it's in its state) */
+export function lineOf(s: Session, lastActive = s.since ?? s.startedAt ?? 0): RecentChat {
+  return { key: s.key, sessionId: s.chatId, name: s.name, cwd: s.cwd, cwdShort: s.cwdShort, lastActive, profile: s.profile,
+           profileDir: s.profileDir, shared: false, ...(s.starred ? { starred: true } : {}) };
+}
+
 /** The chats of a machine's agents' groups (host: "" this computer) you starred or hid, as this computer's status lists
  * them (agentStars, agentHidden: by profile and id, markIdOf, a host's or a container's Hide with its machine after an
  * "@", hiddenIdOf; a Claude chat's by its id alone are never these): rows and recent lines starred; a row hidden while
@@ -312,10 +318,7 @@ export function agentMarksOn(groups: Group[], host: string, status: Pick<Status,
     if (!off.length) continue;
     gone += off.length;
     g.sessions = shown;
-    g.recent = [...(g.recent ?? []), ...off.map((s): RecentChat => ({
-      key: s.key, sessionId: s.chatId, name: s.name, cwd: s.cwd, cwdShort: s.cwdShort, lastActive: s.since ?? s.startedAt ?? 0, profile: s.profile,
-      profileDir: s.profileDir, shared: false, ...(s.starred ? { starred: true } : {}),
-    }))].sort((a, b) => b.lastActive - a.lastActive);
+    g.recent = [...(g.recent ?? []), ...off.map((s) => lineOf(s))].sort((a, b) => b.lastActive - a.lastActive);
     g.recentCount = (g.recentCount ?? 0) + off.length;
   }
   return gone;

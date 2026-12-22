@@ -550,9 +550,10 @@ test("Recent chats: a page at a time, the next one asked for before it's wanted,
 test("an opened project: its chats but the running ones, plans and memories a page at a time, tagged when it's on several accounts", () => {
   const project = demoProjects(1_800_000_000_000).projects[0];
   const opened = projectLists(project, new Set(["demo-1"]), {}, 2);
-  assert.deepEqual(opened.chats.map((c) => c.sessionId), ["demo-r1", "demo-6"]);
-  assert.deepEqual([opened.chatsShown, opened.plansShown, opened.memoriesShown, opened.tagged], [2, 0, 1, false]);
-  const big = { ...project, accounts: ["personal", "work"], chats: Array.from({ length: 7 }, (_, i) => ({ ...recentChat(i), account: "work" })) };
+  assert.deepEqual(opened.chats.map((c) => c.sessionId), ["demo-gc1", "demo-r1", "demo-6"]);
+  assert.deepEqual([opened.chatsShown, opened.plansShown, opened.memoriesShown, opened.tagged], [2, 0, 1, true]);
+  assert.equal(projectLists({ ...project, accounts: ["personal"] }, new Set(), {}, 2).tagged, false);
+  const big = { ...project, chats: Array.from({ length: 7 }, (_, i) => ({ ...recentChat(i), account: "work" })) };
   const more = projectLists(big, new Set(), { chats: 2 }, 3);
   assert.deepEqual([more.chats.length, more.chatsShown, more.tagged], [7, 6, true]);
   assert.equal(pagedTitle("Chats", more.chatsShown, more.chats.length), "Chats (6 of 7)");

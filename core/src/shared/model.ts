@@ -1834,8 +1834,9 @@ export function findMemory(status: Status | null, hosts: HostState[], host: unkn
 
 // ---------------------------------------------------------------- the Projects tab's
 // Its chats, plans and memories are this computer's, from week.py
-// --projects, or an SSH host's (week.py --projects --on HOST, read there):
-// the extension finds the one a click names in what it last read of that
+// --projects, or an SSH host's (week.py --projects --on HOST, read there),
+// with the other agents' chats put in (projects.ts withAgentChats): the
+// extension finds the one a click names in what it last read of that
 // machine, and its account in that machine's status
 
 // The account a project's chat, plan or memory is on, in its machine's status
@@ -1875,11 +1876,11 @@ export function folderIn(folder: string, project: string, short: string): string
   return folder.startsWith(project + "/") ? folder.slice(project.length + 1) : short;
 }
 
-// The ids of the chats listed as an account's chats now (open, or kept for
-// the record): not again under a project's Chats
+// The chats listed as an account's or agent's chats now (open, or kept for
+// the record), by their chatIdKey: not again under a project's Chats
 export function listedChats(groups: Pick<Group, "sessions">[]): Set<string> {
   const ids = new Set<string>();
-  for (const g of groups) for (const s of g.sessions) for (const id of [s.chatId, s.sessionId, s.jobSessionId]) if (id) ids.add(id);
+  for (const g of groups) for (const s of g.sessions) for (const id of [s.chatId, s.sessionId, s.jobSessionId]) if (id) ids.add(chatIdKey(s.profileDir, id));
   return ids;
 }
 
@@ -2010,13 +2011,20 @@ export function moreTitle(shown: number, count: number): string {
 }
 
 // What goes on in each project now: each open chat in one project only, the
+// one that lists it (a worktree's folder may be anywhere), else the
 // closest one whose folder holds the chat's (a chat in ~/repos/app is app's,
 // not also ~/repos's and ~'s when chats once ran there too); by project path
-export function openChatsByProject(projects: { path: string }[], sessions: Session[]): Map<string, Session[]> {
+export function openChatsByProject(projects: { path: string; chats?: Pick<RecentChat, "profileDir" | "sessionId">[] }[], sessions: Session[]): Map<string, Session[]> {
   const out = new Map<string, Session[]>();
+  const listing = new Map<string, string>(sessions.map((s) => [markIdOf(s), ""]));
+  for (const p of projects)
+    for (const c of (p.path && p.chats) || []) {
+      const id = chatIdKey(c.profileDir, c.sessionId);
+      if (listing.has(id)) listing.set(id, p.path);
+    }
   for (const s of sessions) {
-    let best = "";
-    for (const p of projects)
+    let best = listing.get(markIdOf(s)) ?? "";
+    if (!best) for (const p of projects)
       if (p.path && p.path.length > best.length && !!s.cwd && (s.cwd === p.path || s.cwd.startsWith(p.path + "/")))
         best = p.path;
     if (best) (out.get(best) ?? out.set(best, []).get(best)!).push(s);
@@ -2025,10 +2033,10 @@ export function openChatsByProject(projects: { path: string }[], sessions: Sessi
 }
 
 // An opened project's lists, pages of each shown: its chats (not the ones
-// listed as an account's chats now), plans and memories; tagged: each line
-// says its account (the project is on several)
+// listed as an account's or agent's chats now), plans and memories; tagged: each line
+// says whose it is (the project is on several accounts or agents)
 export function projectLists(p: ProjectRow, listed: Set<string>, pages: { chats?: number; plans?: number; memories?: number }, size: number) {
-  const chats = (p.chats ?? []).filter((c) => !listed.has(c.sessionId));
+  const chats = (p.chats ?? []).filter((c) => !listed.has(chatIdKey(c.profileDir, c.sessionId)));
   const plans = p.plans ?? [];
   const memories = p.memories ?? [];
   const shown = (n: number, pagesShown = 1) => Math.min(n, size * pagesShown);

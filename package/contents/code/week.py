@@ -51,6 +51,9 @@ off: then it keeps only what the transcripts still have.
     --projects    the Projects tab instead: every project (a chat's git
                   repository, else its folder) with all its chats, plans and
                   memories, newest first, and Claude's last recap of it
+    --also FOLDER (with --projects; again for each, 200 at most) a folder
+                  another coding agent's chat ran in: "folders" in the answer
+                  says which project each is in
     --host HOST   (with --permissions) an SSH host's too; --on HOST: an
                   --allow, --undo or --revoke there, or (with --projects)
                   that host's Projects tab instead, read there
@@ -4253,6 +4256,27 @@ def host_chats(host, back, span="week", since=None, until=None):
 PROJECT_RECAP_CHATS = 3  # how many of a project's newest chats are read for Claude's last recap of it
 
 
+PROJECT_FOLDERS_MAX = 200  # how many folders of other agents' chats are looked up (--also)
+
+
+def project_words(folder, home):
+    """What a project's row says of its folder ("": the plans whose chat is gone)."""
+    return {"name": project_name(folder, home) if folder else "", "path": folder,
+            "short": td.short_path(folder, home) if folder else "", "gone": bool(folder) and not os.path.isdir(folder)}
+
+
+def project_folders(folders, home):
+    """{folder: its project's {"name", "path", "short", "gone"}} for the
+    folders other coding agents' chats ran in (--also: whole paths), as a
+    chat of Claude's there would have it: only this machine can tell which
+    git repository a folder is in. The core puts those chats in."""
+    roots, out = {}, {}
+    for folder in folders:
+        if folder.startswith("/") and folder not in out and len(out) < PROJECT_FOLDERS_MAX:
+            out[folder] = project_words(project_of(os.path.normpath(folder), home, roots), home)
+    return out
+
+
 def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=frozenset(), used=None, moves=None):
     """The Projects tab's rows, the newest first: [{"name", "path", "short",
     "gone" (its folder isn't there any more), "lastAt", "accounts" (the names
@@ -4276,10 +4300,7 @@ def projects(chats, now_ms, home, plans=(), memories=(), accounts=None, starred=
     def row(folder):
         p = out.get(folder)
         if p is None:
-            p = out[folder] = {"name": project_name(folder, home) if folder else "", "path": folder,
-                               "short": td.short_path(folder, home) if folder else "",
-                               "gone": bool(folder) and not os.path.isdir(folder), "lastAt": 0, "accounts": [],
-                               "chats": [], "plans": [], "memories": []}
+            p = out[folder] = dict(project_words(folder, home), lastAt=0, accounts=[], chats=[], plans=[], memories=[])
         return p
 
     def on(p, profile):
@@ -4398,15 +4419,16 @@ def project_commands(rows, home, profiles):
         row["newChatCommand"] = td.in_folder(row["path"], td.new_chat_command(p, home, claude)) if p and row["path"] else None
 
 
-def host_projects(host):
+def host_projects(host, also=()):
     """An SSH host's (or a container's) Projects tab, this file run there:
-    {"host", "ok", "error", "projects", "hidden", "hiddenPaths"}, its times
+    {"host", "ok", "error", "projects", "hidden", "hiddenPaths"} (and
+    "folders", asked for with also: --also there), its times
     moved to this computer's clock when the host's differs, and its chats
     and plans starred as you starred them: a host's stars are kept here
     (talpy_den.py change_stars; remote.status hands them to its check),
     never in the host's own stars.json, which this file read there."""
     import remote
-    answer = remote.host_answer(host, ["--projects"], name="week.py")
+    answer = remote.host_answer(host, ["--projects"] + [a for f in also for a in ("--also", f)], name="week.py")
     if not answer.get("ok") or not isinstance(answer.get("projects"), list):
         return {"host": host, "ok": False, "error": answer.get("message") or answer.get("error") or "no answer",
                 "projects": [], "hidden": 0, "hiddenPaths": []}
@@ -4431,7 +4453,8 @@ def host_projects(host):
             for item in (p.get("plans") or []) + (p.get("memories") or []):
                 moved(item, "updatedAt")
     return {"host": host, "ok": True, "error": "", "projects": rows, "hidden": int(td.number(answer.get("hidden")) or 0),
-            "hiddenPaths": answer.get("hiddenPaths") if isinstance(answer.get("hiddenPaths"), list) else []}
+            "hiddenPaths": answer.get("hiddenPaths") if isinstance(answer.get("hiddenPaths"), list) else [],
+            **({"folders": answer["folders"]} if isinstance(answer.get("folders"), dict) else {})}
 
 
 # ---------------------------------------------------------------- the Monday recap
@@ -4482,6 +4505,7 @@ def main(argv=None):
     back, account, hosts, config_dirs, currency, span, machine = 0, "", [], [], "USD", "week", None
     pretty = remote = data = perms = status = forget = monday = projects_asked = limits_asked = not_here = False
     allow = undo = revoke = history = on = None
+    also = []   # --also: the folders other coding agents' chats ran in
     asked = {}  # --since, --until, --now: the times the computer asking wants (--data)
     while args:
         arg = args.pop(0)
@@ -4530,6 +4554,8 @@ def main(argv=None):
             monday = True
         elif arg == "--projects":
             projects_asked = True
+        elif arg == "--also" and args:
+            also.append(args.pop(0))
         elif arg == "--limits":
             limits_asked = True
         else:
@@ -4577,7 +4603,7 @@ def main(argv=None):
         return emit(result)
     if projects_asked and on:   # (an SSH host's Projects tab: this file run there; each host on its own, so none waits for another)
         try:
-            return emit(host_projects(on))
+            return emit(host_projects(on, also))
         except Exception as exc:
             return emit({"host": on, "ok": False, "error": "{}: {}".format(type(exc).__name__, exc)})
     if projects_asked:   # (the Projects tab: every chat the cache has, plan and memory, by project)
@@ -4591,7 +4617,10 @@ def main(argv=None):
             rows = projects(list(chats.values()), now_ms, home, items["plans"], items["memories"], items["accounts"],
                             items["starred"], items["used"], td.chat_moves(ctx))
             hidden = td.load_hidden(cache_root)["projects"]  # (the ones you hid: jump.py --hide projects FOLDER)
+            folders = project_folders(also, home)
             hidden_paths = [p["path"] for p in rows if p["path"] in hidden]   # (an open chat there is theirs, not shown elsewhere)
+            # (and one only other agents' chats are in: they stay out with it)
+            hidden_paths += sorted({f["path"] for f in folders.values() if f["path"] in hidden}.difference(hidden_paths))
             rows = [p for p in rows if p["path"] not in hidden]
             project_recaps(rows, ctx, items["paths"])
             for saved in (ctx.links, ctx.slugs, ctx.chats, ctx.plan_dirs, ctx.plan_projects, ctx.plan_writes):
@@ -4599,6 +4628,8 @@ def main(argv=None):
             if remote:   # (on an SSH host: what opens its chats there; its clock as it answers)
                 project_commands(rows, home, profiles)
             result = {"ok": True, "generatedAt": now_ms, "projects": rows, "hidden": len(hidden_paths), "hiddenPaths": hidden_paths}
+            if also:
+                result["folders"] = folders
             if remote:
                 result["now"] = int(time.time() * 1000)
         except Exception as exc:
