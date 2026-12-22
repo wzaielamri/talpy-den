@@ -1,10 +1,11 @@
 // A made-up New chat dialog's form (core/src/shared/newChat.ts), as the core would send the app's page one, for the dev
 // pages (harness.tsx's ?dialog=newchat, newChatHarness.tsx): on this computer two Claude accounts, GitHub Copilot (its
 // models and modes known) and a model server of 23 models, two starred; on gpu-lab one Claude account and Gemini CLI,
-// nothing known of it yet; build-box still checked; web on gpu-lab with nothing ready. folders=0: no folder known here
-// yet; accounts=1: one Claude account here and nothing else; plan=1: a plan it carries out; limit=1: the account at its
-// usage limit; effort=ultracode (or another): the effort Claude starts with (Extra high); entry=N: it opens on that one
-// of them; none=1: nothing ready anywhere
+// nothing known of it yet; build-box still checked; web on gpu-lab with nothing ready. stars=a,b: the server's starred
+// models; folders=0: no folder known here yet; accounts=1: one Claude account here and nothing else; plan=1: a plan it
+// carries out; limit=1: the account at its usage limit; effort=ultracode (or another): the effort Claude starts with
+// (Extra high); entry=N: it opens on that one of them; gone=1: that one can't start any more; none=1: nothing ready
+// anywhere
 
 import { CLAUDE_OPTIONS, NOTHING_SET, type AgentOptions, type Choice } from "../../core/src/shared/agentOptions";
 import { entryId, type NewChatAccount, type NewChatEntry, type NewChatFolder, type NewChatForm, type NewChatPlaceOffer } from "../../core/src/shared/newChat";
@@ -54,11 +55,13 @@ export function newChatForm(params: URLSearchParams): NewChatForm {
     claude("", "Claude (work)", here, true), claude("", "Claude (personal)", { ...here, limit: "" }),
     { id: entryId("", "acp:github-copilot-cli"), agent: "acp:github-copilot-cli", name: "GitHub Copilot", machine: "", isDefault: false, command: "/usr/bin/copilot --acp", account: agentHere, options: copilot, starts: NOTHING_SET, starred: [] },
     { id: entryId("", "acp:server-0123456789abcdef"), agent: "acp:server-0123456789abcdef", name: "Work models (OpenCode)", machine: "", isDefault: false, account: agentHere,
-      options: { ...none, models: [{ value: "", label: "Default model", detail: models[0] }, ...list(...models)] }, starts: { ...NOTHING_SET, model: "qwen3-coder" }, starred: ["qwen3-coder", "gpt-oss-120b"] },
+      options: { ...none, models: [{ value: "", label: "Default model", detail: models[0] }, ...list(...models)] }, starts: { ...NOTHING_SET, model: "qwen3-coder" },
+      starred: params.get("stars")?.split(",") ?? ["qwen3-coder", "gpt-oss-120b"] },
     claude("gpu-lab", "Claude (work)", lab, true),
     { id: entryId("gpu-lab", "acp:gemini"), agent: "acp:gemini", name: "Gemini CLI", machine: "gpu-lab", isDefault: false, account: { ...agentHere, folders: [], other: "type" }, options: none, starts: NOTHING_SET, starred: [] },
   ];
   const opens = entries[Number(params.get("entry") ?? 0)];
+  if (opens && params.get("gone") === "1") opens.problem = `${opens.name} isn't installed ${opens.machine ? `on ${opens.machine}` : "on this computer"} any more.`;
   return {
     title: plan ? "Carry out “Split the parser in two”" : "New chat", plan, task: "",
     machines: [{ id: "", label: "This computer", note: "" }, ...(one ? [] : [{ id: "gpu-lab", label: "gpu-lab", note: "" }, { id: "build-box", label: "build-box", note: "Checking…" }, { id: "web", label: "web on gpu-lab", note: "" }])],
