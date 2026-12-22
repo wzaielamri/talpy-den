@@ -126,7 +126,7 @@ test("Enter in the task starts it with what's picked, Shift+Enter is a new line;
   await page.keyboard.type("now");
   await page.keyboard.press("Enter");
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual(await answers(), [{ go: true, machine: "", entry: HERE, task: "Fix it\nnow", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
+  assert.deepEqual(await answers(), [{ go: true, machine: "", entry: HERE, task: "Fix it\nnow", folder: { kind: "listed", path: "/home/alice/projects/webapp" }, place: "talpy", when: "now",
     model: "opus", effort: "xhigh", mode: "auto" }]);
   assert.equal(await on(), "before", "the keyboard back where it was");
   await page.evaluate(() => (window as unknown as Win).showNewChat());
@@ -134,7 +134,7 @@ test("Enter in the task starts it with what's picked, Shift+Enter is a new line;
   await page.keyboard.type("Later");
   await page.keyboard.press("Escape");
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
-  assert.deepEqual((await answers())[1], { go: false, machine: "", entry: HERE, task: "Later", folder: { kind: "listed", index: 0 }, place: "talpy", when: "now",
+  assert.deepEqual((await answers())[1], { go: false, machine: "", entry: HERE, task: "Later", folder: { kind: "listed", path: "/home/alice/projects/webapp" }, place: "talpy", when: "now",
     model: "opus", effort: "xhigh", mode: "auto" });
   assert.deepEqual((await seen()).keys, [], "no key reached the page");
 });
@@ -241,7 +241,7 @@ test("the agent and the machine: what's ready there; another agent starts with i
   await page.keyboard.press("Enter");
   await page.locator(".new-chat").waitFor({ state: "detached", timeout: 5000 });
   assert.deepEqual(await answers(), [{ go: true, machine: "", entry: entryId("", "acp:github-copilot-cli"), task: "Fix the flaky test",
-    folder: { kind: "listed", index: 0 }, place: "talpy", when: "now", model: "gpt-5-mini", effort: "", mode: "" }]);
+    folder: { kind: "listed", path: "/home/alice/projects/webapp" }, place: "talpy", when: "now", model: "gpt-5-mini", effort: "", mode: "" }]);
   assert.deepEqual((await seen()).keys, [], "no key reached the page");
 });
 

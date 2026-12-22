@@ -658,6 +658,7 @@ export interface Group {
   // Not logged in to an account (a new one, or logged out): loginCommand runs
   // Claude's own login on it (`claude auth login`). Older backends leave them out.
   loggedOut?: boolean;
+  noLogin?: boolean; // (with loggedOut: its chats start all the same, on an API key, Bedrock or Vertex…)
   loginCommand?: string | null;
   // Set by the extension for an SSH host's accounts
   host?: string;

@@ -58,6 +58,7 @@ export interface AgentChatPorts {
   env(): Readonly<NodeJS.ProcessEnv>;
   find(): SearchDeps["find"];
   lookMs(): number;
+  ollama?(url: string): Promise<{ url: string; models: string[] } | null>; // (a test's own local Ollama)
   stateDir(): string;
   disposed(): boolean;
   talpyChat(): boolean;
@@ -95,11 +96,14 @@ export class AgentChats {
   // that answers: those you added, each listed where it can start; ready unless it said it wants a sign-in there. group:
   // an agent's own (that agent listed on its machine too, why not where it can't start; alone: that agent alone, on
   // that machine, or on every one: host undefined). An agent can start where its own command is found, where your yes
-  // covers its npx or uvx launch and that runner is found, and here with your own command (talpyDen.agentCommands)
-  search(group?: { agent: AcpAgentId; host?: string; alone?: boolean }): AgentSearch {
+  // covers its npx or uvx launch and that runner is found, and here with your own command (talpyDen.agentCommands).
+  // on: one machine alone
+  search(group?: { agent: AcpAgentId; host?: string; alone?: boolean }, on?: string): AgentSearch {
     const code = offersCode();
     const agents = group?.alone ? [group.agent] : code.offeredAgents(settingsOf(this.p.host).agents(), group?.agent);
-    const machines = group?.alone && group.host !== undefined ? [group.host] : ["", ...this.p.dash.answeringHosts()];
+    // (an agent's group's machine too, whether or not it answered the dashboard: you asked for it there)
+    const machines = on !== undefined ? [on] : group?.alone && group.host !== undefined ? [group.host]
+      : [...new Set(["", ...this.p.dash.answeringHosts(), ...(group?.host ? [group.host] : [])])];
     const custom = settingsOf(this.p.host).agentCommands();
     const consent = this.consent();
     const pinned = group && { agent: group.agent, machine: group.host ?? "" };
@@ -126,6 +130,7 @@ export class AgentChats {
 
   // A local Ollama at its address (talpyDen.localModels), its models: asked now (1500 ms at most); null: none answers
   private async localOllama(url: string): Promise<{ url: string; models: string[] } | null> {
+    if (this.p.ollama) return this.p.ollama(url);
     const { fetchJsonWith, findLocalServers } = require("./acp/servers") as typeof import("./acp/servers");
     const found = await findLocalServers({ ollama: url, lmstudio: "", llamacpp: "" }, fetchJsonWith());
     const ollama = found.find((s) => s.local === "ollama");
@@ -156,21 +161,23 @@ export class AgentChats {
   // ---------------------------------------------------------------- VS Code's quick picks
 
   // VS Code's New Chat…: with whom, by machine: each Claude account, each agent ready there, then Add Agent…; filled in
-  // as the machines answer. One Claude account and nothing else ready here: that account at once (alone: its own list
-  // then ends with Add Agent…). Nothing to pick at all: Add Agent… at once. null: done (another agent's chat, or
-  // cancelled)
-  async who(claude: readonly ClaudeRow[]): Promise<{ claude: ClaudeRow; alone: boolean } | null> {
-    const search = this.search();
+  // as the machines answer, the cursor on the default one. One Claude account, nothing else ready and nothing still
+  // looked for: that account at once (alone: its own list then ends with Add Agent…). Nothing to pick at all: Add
+  // Agent… at once. null: done (another agent's chat, or cancelled). here: a project's folder on its machine: that
+  // machine's alone, the default one first; another agent's chat then starts in it, nothing more asked
+  async who(claude: readonly ClaudeRow[], here?: { machine: string; folder: Project }): Promise<{ claude: ClaudeRow; alone: boolean } | null> {
+    const search = this.search(undefined, here?.machine);
     try {
       await search.heard("", this.p.lookMs());
       if (this.p.disposed()) return null;
       const ready = () => search.offers().filter((o) => o.ready && o.id === o.agent);
-      if (claude.length === 1 && !ready().length) return { claude: claude[0], alone: true };
+      if (claude.length === 1 && !ready().length && !search.busy) return { claude: claude[0], alone: true };
       if (!claude.length && !ready().length && !search.busy) {
-        await this.p.addAgent();
+        await this.p.addAgent(here?.machine || undefined);
         return null;
       }
       const settings = settingsOf(this.p.host);
+      const byDefault = (i: Item) => !!i.claude?.isDefault || (!!i.offer && settings.newChatAgent() === agentKeyOf(i.offer.agent));
       type Item = PickItem & { claude?: ClaudeRow; offer?: AgentOffer; add?: true };
       const items = (): Item[] => {
         const list: Item[] = [];
@@ -180,6 +187,7 @@ export class AgentChats {
             ...claude.filter((c) => (c.group.host ?? "") === m).map((c) => ({ label: c.name, description: [c.isDefault ? "Default" : "", c.group.plan ?? ""].filter(Boolean).join(" · "), claude: c })),
             ...ready().filter((o) => o.machine === m).map((o) => ({ label: o.name, ...(settings.newChatAgent() === agentKeyOf(o.agent) ? { description: "Default" } : {}), offer: o })),
           ];
+          if (here) there.sort((a, b) => Number(byDefault(b)) - Number(byDefault(a)));
           const note = search.noteOn(m);
           if (!there.length && !note) continue;
           if (machines.length > 1) list.push({ label: m ? hostLabel(m) : "This computer", separator: true });
@@ -189,11 +197,12 @@ export class AgentChats {
         return [...list, { label: "", separator: true }, { label: `$(add) ${ADD_AGENT}`, add: true }];
       };
       const same = (a: Item, b: Item) => a.label === b.label && a.offer?.machine === b.offer?.machine && a.claude?.group === b.claude?.group;
-      const picked = await this.livePick(search, { placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add));
+      const picked = await this.livePick(search, { placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add), { start: byDefault });
       if (picked === "over" || !picked) return null;
       if (picked.claude) return { claude: picked.claude, alone: false };
-      if (picked.offer) await this.onGroup(picked.offer.agent, picked.offer.machine);
-      else await this.p.addAgent();
+      if (picked.offer && here) await this.start(search, picked.offer, here.folder.path, "", settings.startsWith(agentKeyOf(picked.offer.agent)));
+      else if (picked.offer) await this.onGroup(picked.offer.agent, picked.offer.machine);
+      else await this.p.addAgent(here?.machine || undefined);
       return null;
     } finally {
       search.stop();
@@ -464,17 +473,18 @@ export class AgentChats {
 
   // A pick list kept up to date as the search's machines answer: its items again each time, the cursor kept on the
   // one it was on (same: the same item, a new object; cursor: where it's on none or on one it leaves, it goes to the
-  // first it aims at, once there's one), busy till every machine answered. The item accepted (one pickable: others
+  // first it aims at, once there's one; start: on the first of these, also as it comes in, until you move it), busy till every machine answered. The item accepted (one pickable: others
   // leave the list open), undefined when it's hidden, or "over" once over() (nothing left to pick: it hides, its
   // caller says why)
   private livePick<T extends PickItem>(search: AgentSearch, options: { title?: string; placeHolder: string }, items: () => T[],
                                        same: (a: T, b: T) => boolean, over: () => boolean, pickable: (item: T) => boolean = () => true,
-                                       cursor?: { leave: (item: T) => boolean; aim: (item: T) => boolean }): Promise<T | "over" | undefined> {
+                                       cursor: { leave?: (item: T) => boolean; aim?: (item: T) => boolean; start?: (item: T) => boolean } = {}): Promise<T | "over" | undefined> {
     const qp = this.p.host.quickPick<T>(options);
     qp.keepScrollPosition = true;
     let heard: Disposable | undefined;
     return new Promise<T | "over" | undefined>((resolve) => {
       let ended = false;
+      let put: T | undefined; // (where it's on by itself)
       const build = () => {
         if (over()) {
           ended = true;
@@ -485,8 +495,10 @@ export class AgentChats {
         const list = items();
         qp.items = list;
         const on = was ? list.find((i) => same(i, was)) : undefined;
-        const to = cursor && (!on || cursor.leave(on)) ? list.find(cursor.aim) : undefined;
+        const moved = !!was && !!put && !same(was, put);
+        const to = (cursor.start && !moved ? list.find(cursor.start) : undefined) ?? (cursor.aim && (!on || cursor.leave?.(on)) ? list.find(cursor.aim) : undefined);
         if (to ?? on) qp.activeItems = [(to ?? on)!];
+        if (!moved) put = to ?? on ?? list.find((i) => !i.separator);
         qp.busy = search.busy;
       };
       build();
@@ -506,17 +518,18 @@ export class AgentChats {
 
   // ---------------------------------------------------------------- the app's dialog
 
-  // The agents of the dialog's list, as the search has them now: each where it's ready, on its machine. first: a folder a
-  // project named, first on its machine
-  entries(search: AgentSearch, first?: { host: string; folder: Project }): NewChatEntry[] {
+  // The agents of the dialog's list, as the search has them now: each where it's ready, on its machine; asked: the one
+  // New chat was asked for there, ready or not (why not yet, or why it can't). first: a folder a project named, first on
+  // its machine
+  entries(search: AgentSearch, first?: { host: string; folder: Project }, asked?: { agent: AcpAgentId; machine: string }): NewChatEntry[] {
     const settings = settingsOf(this.p.host);
     const kept = this.options();
     const all = kept.all();
-    return search.offers().filter((o) => o.ready && o.id === o.agent).map((o) => {
+    return search.offers().filter((o) => o.id === o.agent && (o.ready || (o.agent === asked?.agent && o.machine === asked.machine))).map((o) => {
       const key = agentKeyOf(o.agent);
       return {
         id: entryId(o.machine, o.id), agent: o.agent, name: o.name, machine: o.machine, isDefault: settings.newChatAgent() === key,
-        ...(o.command ? { command: commandShown(o.command) } : {}),
+        ...(o.command ? { command: commandShown(o.command) } : {}), ...(o.ready ? {} : { problem: o.looking ? o.why : search.whyNotOn(o.id, o.machine) }),
         account: this.accountOf(o.machine, first?.host === o.machine ? first.folder : undefined),
         options: this.optionsOf(search, o, kept, all), starts: settings.startsWith(key), starred: settings.starredModels(key),
       };
@@ -569,10 +582,11 @@ export class AgentChats {
   // uvx launch you allowed), then the chat, and Talpy Chat opens on it. A command found that may be another program
   // (find.ts askFirst) is asked about first, once per path. A start the agent refuses for a sign-in offers its ways
   // (Sign In…); any other failure is said, never logged (it may hold the agent's words)
-  // w: the model, effort and mode it starts with (goose's of a local Ollama: that model's own launch)
+  // w: the model, effort and mode it starts with (goose's of a local Ollama: that model's own launch, or it doesn't start)
   private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
-    const local = w.model.startsWith(LOCAL.slice(1)) ? search.offers().find((x) => x.id === `${o.agent}#${w.model}` && x.machine === o.machine) : undefined;
+    const local = o.agent === "acp:goose" && w.model.startsWith(LOCAL.slice(1)) ? await search.ollamaOffer(o, w.model.slice(LOCAL.length - 1)) : undefined;
+    if (typeof local === "string") return this.p.fail(`${o.name} wasn't started: ${local}`);
     const starts: StartsWith = { model: local ? "" : w.model, effort: w.effort, mode: w.mode };
     const launch = (local ?? o).launch;
     if (!launch) return this.p.fail(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
