@@ -1917,9 +1917,11 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT):
 # --hook-source) goes the same way: long, and no business of the process list.
 # The chats a host's watcher looks at for Talpy Chat's windows (--chats)
 # go the same way: their ids are no business of the host's process list;
-# and so do the words you search for (--find, --find-replies).
+# and so do the words you search for (--find, --find-replies), and the
+# folders other agents' chats ran in (week.py --also: up to 200 of them,
+# more than one word of a command holds).
 TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--hook-source", "--history", "--chats",
-             "--find", "--find-replies")
+             "--find", "--find-replies", "--also")
 
 
 def with_texts(script, args):

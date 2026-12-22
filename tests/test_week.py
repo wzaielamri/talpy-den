@@ -2444,6 +2444,26 @@ class HostTests(FakeSSH):
         self.assertLessEqual(abs(row["lastAt"] - (t0 + 60_000)), 5000)   # (the same clock here: as it was)
         self.assertEqual((source["hidden"], source["hiddenPaths"]), (0, []))
 
+    def test_the_projects_of_other_agents_folders_on_a_host(self):
+        # (another agent's chats there: only the host can tell which repository a folder is in. 200 long folders fit:
+        # they go on python3's stdin, not in the command, where the host's users could read them)
+        repo, alone = self.fake_home / "srv/api", self.fake_home / "srv/notes"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "web").mkdir()
+        alone.mkdir()
+        many = ["/srv/%03d/" % i + "x" * 2000 for i in range(196)]
+        asked = [str(repo / "web"), str(repo), str(alone), "/srv/gone"] + many
+        source = week.host_projects("lab", asked + ["/srv/one-too-many"])
+        self.assertTrue(source["ok"], source)
+        self.assertEqual(list(source["folders"]), asked)
+        self.assertEqual(source["folders"][str(repo / "web")],
+                         {"path": str(repo), "name": "api", "short": "~/srv/api", "gone": False})
+        self.assertEqual(source["folders"][str(repo)]["path"], str(repo))
+        self.assertEqual(source["folders"][str(alone)], {"path": str(alone), "name": "notes", "short": "~/srv/notes", "gone": False})
+        self.assertEqual(source["folders"]["/srv/gone"], {"path": "/srv/gone", "name": "gone", "short": "/srv/gone", "gone": True})
+        self.assertNotIn("srv/notes", str(self.calls()[-1]))
+        self.assertNotIn("folders", week.host_projects("lab"))   # (none asked: the answer as it was)
+
     def test_a_hosts_projects_follow_its_clock(self):
         import remote
         now = int(time.time() * 1000)
@@ -2572,6 +2592,40 @@ class OutputTests(Home):
         # (a hidden project's folder is said, so its open chats show in no other project)
         self.assertEqual((result["projects"], result["hidden"], result["hiddenPaths"]), ([], 1, [hid]))
 
+    def test_the_projects_other_agents_folders_are_in(self):
+        import io
+        from contextlib import redirect_stdout
+        home = Path(self.tmp.name) / "agents"   # (no Claude folder in it at all)
+        repo, wt, gone = home / "repos/app", home / "wt/fix", home / "repos/app/old"
+        (repo / ".git/worktrees/fix").mkdir(parents=True)
+        (repo / "src").mkdir()
+        wt.mkdir(parents=True)
+        (wt / ".git").write_text("gitdir: %s\n" % (repo / ".git/worktrees/fix"))
+        (repo / ".git/worktrees/fix/commondir").write_text("../..\n")
+        (repo / ".git/worktrees/fix/gitdir").write_text("%s\n" % (wt / ".git"))
+        saved = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
+        os.environ["HOME"], os.environ["XDG_CACHE_HOME"] = str(home), str(self.cache_root)
+
+        def projects(*folders):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                week.main(["--projects"] + [a for f in folders for a in ("--also", str(f))])
+            return json.loads(out.getvalue())
+        self.assertNotIn("folders", projects())
+        asked = [repo / "src", wt, gone, str(home) + "/", "relative", str(repo) + "/"]
+        r = projects(*asked, repo / "src")
+        self.assertEqual((r["ok"], r["projects"], r["hidden"], r["hiddenPaths"]), (True, [], 0, []))
+        app = {"path": str(repo), "name": "app", "short": "~/repos/app", "gone": False}
+        # (a folder below it, a worktree of it, one that's gone, one written with a / at its end; your home is its own)
+        self.assertEqual(r["folders"], {str(repo / "src"): app, str(wt): app, str(gone): app, str(repo) + "/": app,
+                                        str(home) + "/": {"path": str(home), "name": "~", "short": "~", "gone": False}})
+        # a project you hid with no chat of Claude's in it: said, so the other agents' chats stay hidden too
+        td.hide_item(td.cache_dir(home), "projects", str(repo))
+        r = projects(repo / "src", wt)
+        self.assertEqual((r["hidden"], r["hiddenPaths"]), (1, [str(repo)]))
+        self.assertEqual(projects()["hiddenPaths"], [])
+
     def test_a_shared_chat_is_under_the_account_its_on_now(self):
         # on both accounts (one file): under the one it was used on last, or the one it was moved to since, in the
         # Projects tab and the Recap, as in the recent chats
@@ -2605,7 +2659,7 @@ class OutputTests(Home):
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
         os.environ["HOME"], os.environ["XDG_CACHE_HOME"] = str(self.home), str(self.cache_root)
 
-        def host(name):   # (lab answers; far is out of reach)
+        def host(name, also=()):   # (lab answers; far is out of reach)
             if name == "far":
                 raise OSError("no route to far")
             return {"host": name, "ok": True, "error": "", "projects": [{"name": "api", "path": "/srv/api"}],
