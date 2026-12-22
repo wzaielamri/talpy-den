@@ -113,7 +113,8 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
   // (Talpy Chat's new tabs: what each was opened with)
   const opened: unknown[][] = [];
   actions.panes = { openNew: (...args: unknown[]) => void opened.push(args), open: (...args: unknown[]) => void opened.push(["open", ...args]),
-                    openAt: (...args: unknown[]) => void opened.push(["openAt", ...args]) } as unknown as ChatPanesPort;
+                    openAt: (...args: unknown[]) => void opened.push(["openAt", ...args]),
+                    draft: (...args: unknown[]) => void opened.push(["draft", ...args]) } as unknown as ChatPanesPort;
   return { fake, editor, terminals, helpers, errors, watched, refreshed, actions, opened, infos, dash };
 };
 
@@ -990,14 +991,16 @@ const API_KEY: AuthAction = { kind: "env", methodId: "key", label: "Use an API k
 // was asked: the chats it started (each answered with its key, "s1" its session), the sign-ins it ran; made: it's
 // made already; signedOut: the "machine|agent"s whose agent said it isn't signed in; ways: the ways to sign in it
 // offers; refuse: a start's answer (none: started); unsent: why a start's first message wasn't sent;
-// missed: what it started with that the agent didn't take. This computer has
+// missed: what it started with that the agent didn't take (refused: of those, what it said no to; held: its message not
+// sent for that). This computer has
 // Gemini CLI on PATH
-const agentsOf = (actions: Actions, o: { made?: boolean; signedOut?: string[]; ways?: AuthAction[]; refuse?: { ok: false; message: string; signIn?: AuthAction[] }; unsent?: string; missed?: string[] } = {}) => {
+const agentsOf = (actions: Actions, o: { made?: boolean; signedOut?: string[]; ways?: AuthAction[]; refuse?: { ok: false; message: string; signIn?: AuthAction[] }; unsent?: string; missed?: string[]; refused?: string[]; held?: boolean } = {}) => {
   const started: StartChat[] = [];
   const signIns: string[][] = [];
   let made = o.made ? 1 : 0;
   const acp = {
-    start: async (s: StartChat) => (started.push(s), o.refuse ?? { ok: true, key: chatKeyOf(s.machine, s.agent, "s1"), ...(o.unsent ? { unsent: o.unsent } : {}), ...(o.missed ? { missed: o.missed } : {}) }),
+    start: async (s: StartChat) => (started.push(s), o.refuse ?? { ok: true, key: chatKeyOf(s.machine, s.agent, "s1"), ...(o.unsent ? { unsent: o.unsent } : {}), ...(o.missed ? { missed: o.missed } : {}),
+                                                                      ...(o.refused ? { refused: o.refused } : {}), ...(o.held ? { held: true } : {}) }),
     chat: (key: string) => {
       const s = started.at(-1)!;
       return { key, machine: s.machine, agent: s.agent, chatId: "s1", state: newChatState("s1", s.cwd, 0), asks: [], queued: [], process: "running", offers: null };
@@ -1266,18 +1269,41 @@ test("Start with an agent: its host starts the chat there, in the folder picked,
   assert.equal(acp.made(), 4, "made as each starts");
 });
 
-test("Start with an agent: a first message that isn't sent is kept for the next New chat, saying why; a choice it didn't take is said", async () => {
+test("Start with an agent: a first message that isn't sent is kept for the next New chat, saying why; an effort it didn't take is said", async () => {
   const app = setup({ client: "app", groups: [withFolders()] });
   app.fake.values.set("agents", { gemini: true });
-  agentsOf(app.actions, { unsent: "Gemini CLI didn't answer.", missed: ["model", "mode"] });
+  agentsOf(app.actions, { unsent: "Gemini CLI didn't answer.", missed: ["effort"] });
   const { forms, answers } = answering(app.fake);
   answers.push((form) => answer(form, { entry: idOf(form, "acp:gemini"), task: "Fix the flaky test", folder: { kind: "listed", index: 1 } }));
   await app.actions.newChat();
   assert.deepEqual(openedChats(app.opened), [["open", "acp||acp:gemini|s1", "acp:gemini", undefined, "chat"]]);
   assert.deepEqual(app.errors, ["Your message wasn't sent. Gemini CLI didn't answer. It's kept for the next New chat."]);
-  assert.deepEqual(app.fake.recorded.messages.map((m) => m.text), ["Gemini CLI didn't take the model and permission mode picked. The chat started with its own default."]);
+  assert.deepEqual(app.fake.recorded.messages.map((m) => m.text), ["Gemini CLI didn't take the reasoning effort picked. The chat started with its own default."]);
   await app.actions.newChat();
   assert.equal(forms[1].task, "Fix the flaky test");
+});
+
+// The agent hasn't the permission mode or the model picked, or refused it: the chat opens with the message in its reply
+// box, unsent, and one line says so
+test("Start with an agent that doesn't take the permission mode or the model picked: the message is in the reply box, not sent", async () => {
+  const said = async (o: { missed: string[]; refused?: string[] }, starts: Record<string, string>, task = "Fix the flaky test") => {
+    const app = setup({ client: "app", groups: [withFolders()] });
+    app.fake.values.set("agents", { gemini: true });
+    app.fake.values.set("agentStartsWith", { gemini: starts });
+    agentsOf(app.actions, { ...o, ...(task ? { held: true } : {}) });
+    const { forms, answers } = answering(app.fake);
+    answers.push((form) => answer(form, { entry: idOf(form, "acp:gemini"), task }));
+    await app.actions.newChat();
+    await app.actions.newChat();
+    return [app.opened.map((x) => [x[0], (x[1] as ChatRef).key, x[2]]), app.fake.recorded.messages.map((m) => m.text), app.errors, forms[1].task];
+  };
+  const drafted = [["draft", "acp||acp:gemini|s1", "Fix the flaky test"]];
+  assert.deepEqual(await said({ missed: ["mode"] }, { mode: "plan" }), [drafted, ["Gemini CLI has no plan mode here, so your message wasn't sent. It's in the reply box."], [], ""]);
+  assert.deepEqual(await said({ missed: ["model"] }, { model: "flash" }), [drafted, ["Gemini CLI has no flash model here, so your message wasn't sent. It's in the reply box."], [], ""]);
+  assert.deepEqual(await said({ missed: ["model", "effort", "mode"], refused: ["mode"] }, { model: "flash", effort: "high", mode: "plan" }),
+    [drafted, ["Gemini CLI has no flash model here and didn't take plan mode, so your message wasn't sent. It's in the reply box."], [], ""]);
+  assert.deepEqual(await said({ missed: ["mode"] }, { mode: "plan" }, ""),
+    [[["open", "acp||acp:gemini|s1", "chat"]], ["Gemini CLI didn't take the permission mode picked. The chat started with its own default."], [], ""], "nothing to send: said, as an effort is");
 });
 
 // The app and a VS Code window may share one core (one agents' host), each with its own talpyDen.modelServers: a model

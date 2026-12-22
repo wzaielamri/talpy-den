@@ -46,7 +46,8 @@ export const ADD_AGENT = "Add Agent…";
 // for here (env), how a machine is searched (find: findAgents, unless a test's own) and how long this computer's
 // answer is waited for (lookMs: lookHereMs); Talpy Den's state folder, where your yeses to commands are kept
 // (stateDir); Talpy Chat (talpyChat: it's
-// in this window; openChat: on a chat); a failure said (failSaying: logged in other words); an agent's sign-in run;
+// in this window; openChat: on a chat, draft: that
+// text in its reply box, unsent); a failure said (failSaying: logged in other words); an agent's sign-in run;
 // the task typed and not yet started (task)
 export interface AgentChatPorts {
   host: HostServices;
@@ -60,7 +61,7 @@ export interface AgentChatPorts {
   stateDir(): string;
   disposed(): boolean;
   talpyChat(): boolean;
-  openChat(chat: ChatRef): void;
+  openChat(chat: ChatRef, draft?: string): void;
   fail(message: string): void;
   failSaying(message: string, logged: string): void;
   signIn(agent: AcpAgentId, methodId: string, host?: string): Promise<unknown>;
@@ -592,17 +593,32 @@ export class AgentChats {
       if ((await this.p.host.message("warning", noLinks(r.message), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
       return;
     }
-    // (it started with it; a first message that wasn't sent is kept for the next New chat, and said)
+    const chat = this.p.talpyChat() ? acp.chat(r.key) : undefined;
+    // (it started with it; a first message that wasn't sent is in the chat's reply box, or kept for the next New chat, and said)
     if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} It's kept for the next New chat.`);
-    else if (task && task === this.p.task.get()) this.p.task.set("");
-    if (r.missed?.length) {
+    else if (task && task === this.p.task.get() && (chat || !r.held)) this.p.task.set("");
+    if (r.held) {
+      const why = this.missedText(this.optionsOf(search, o), starts, r.missed ?? [], r.refused ?? []);
+      void this.p.host.message("info", noLinks(`${o.name} ${why}, so your message wasn't sent. ${chat ? "It's in the reply box." : "It's kept for the next New chat."}`));
+    } else if (r.missed?.length) {
       const what = wordList(r.missed.map((k) => ({ model: "model", effort: "reasoning effort", mode: "permission mode" })[k]));
       void this.p.host.message("info", noLinks(`${o.name} didn't take the ${what} picked. The chat started with its own default.`));
     }
-    const chat = acp.chat(r.key);
-    if (!chat || !this.p.talpyChat()) return;
+    if (!chat) return;
     const { sessionOf } = require("./acp/status") as typeof import("./acp/status");
-    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined));
+    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held ? task : undefined);
+  }
+
+  // Why a first message was held back: "has no plan mode here", "didn't take the flash model"
+  private missedText(o: AgentOptions, starts: StartsWith, missed: readonly OptionKind[], refused: readonly OptionKind[]): string {
+    const words = (kind: OptionKind) => {
+      const label = shortLine(choiceText(kind, o, starts[kind]), 80);
+      return kind === "model" ? `${label} model` : `${label[0].toLowerCase()}${label.slice(1)}${/\bmode$/i.test(label) ? "" : " mode"}`;
+    };
+    const why = missed.filter((k) => k !== "effort");
+    const none = why.filter((k) => !refused.includes(k)).map((k) => `no ${words(k)}`);
+    const not = why.filter((k) => refused.includes(k)).map((k) => (k === "model" ? `the ${words(k)}` : words(k)));
+    return [none.length ? `has ${wordList(none)} here` : "", not.length ? `didn't take ${wordList(not)}` : ""].filter(Boolean).join(" and ");
   }
 
   // Whether the agent's command found at path may start: yes unless it may be another program (askFirst: a name other

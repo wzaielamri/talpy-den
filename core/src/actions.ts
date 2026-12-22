@@ -275,7 +275,7 @@ export class Actions {
       agents: () => this.agents?.(), agentsIfMade: () => this.agentsIfMade?.(),
       env: () => this.agentEnv ?? helperEnv(process.env), find: () => this.agentFind, lookMs: () => this.agentLookMs ?? lookHereMs(process.env),
       stateDir: () => this.agentStateDir ?? stateDirOf(helperEnv(process.env)),
-      disposed: () => this.disposed, talpyChat: () => !!this.panes, openChat: (chat) => this.openAgentChat(chat),
+      disposed: () => this.disposed, talpyChat: () => !!this.panes, openChat: (chat, draft) => this.openAgentChat(chat, undefined, draft),
       fail: (message) => this.fail(message), failSaying: (message, logged) => this.failSaying(message, logged),
       signIn: (agent, methodId, host) => this.agentSignIn(agent, methodId, host),
       install: (id, name, host) => this.agentInstall(id, name, host),
@@ -360,11 +360,12 @@ export class Actions {
   // ---------------------------------------------------------------- open
 
   // Another coding agent's chat (its rows' profileDir: the agent's id): in Talpy Chat alone, never Claude's ways (find:
-  // its find bar open on those words); a window without Talpy Chat says why nothing opens
-  private openAgentChat(chat: ChatRef, find?: ChatFind): void {
+  // its find bar open on those words; draft: in its reply box, unsent); a window without Talpy Chat says why nothing opens
+  private openAgentChat(chat: ChatRef, find?: ChatFind, draft?: string): void {
     if (!this.panes) return void this.host.message("info", TALPY_CHAT_ONLY);
     this.dash.opened(chat); // (looked at: off the focus view's Finished lines, once it opens)
-    if (find) this.panes.openAt(chat, find);
+    if (draft) this.panes.draft(chat, draft);
+    else if (find) this.panes.openAt(chat, find);
     else this.panes.open(chat, "chat");
   }
 
