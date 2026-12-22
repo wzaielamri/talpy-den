@@ -47,6 +47,8 @@ import { dotClass } from "./SessionRow";
 import { Spinner } from "./Spinner";
 import { ThisComputerHead } from "./ThisComputer";
 
+const NO_MATCH = "No projects match the filter";
+
 export function ProjectsView() {
   const answer = useStore(projectsAnswer);
   const view = useView();
@@ -141,6 +143,8 @@ export function ProjectsView() {
         </>
       ) : null}
       {below.map(section)}
+      {/* (the filter's machines alone, and none of them read: a host that hasn't answered) */}
+      {!here && !above.length && !below.length ? <div class="muted host-empty">{NO_MATCH}</div> : null}
     </div>
   );
 }
@@ -193,7 +197,7 @@ function ProjectList({ projects, hiddenPaths, host = "", groups, now, agents, fi
     });
     return projectKept(view.status, p, here, host || undefined, filter) ?? [];
   });
-  if (!shown.length && filterOn(filter)) return <div class="muted host-empty">No projects match the filter</div>;
+  if (!shown.length && filterOn(filter)) return <div class="muted host-empty">{NO_MATCH}</div>;
   return (
     <>
       {shown.map(({ p, here }) => {

@@ -89,7 +89,7 @@ export function groupOfLine(groups: Group[], x: { profileDir: string; account: s
 export function projectAgents(groups: Group[], projects: readonly ProjectRow[]): Choice[] {
   const unseen = new Map<string, Group>();
   for (const p of projects)
-    if (p.accounts.length) for (const c of p.chats)
+    for (const c of p.chats)
       if (isAcp(c.profileDir as AgentId) && !unseen.has(c.profileDir)) unseen.set(c.profileDir, groupOfLine(groups, c)!);
   return agentChoices([...groups, ...unseen.values()]);
 }
