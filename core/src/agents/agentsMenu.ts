@@ -85,7 +85,7 @@ export class AgentsMenu {
     else if (l.row) {
       const id = l.row.id;
       const [allow, signIn, signOut] = [this.on((h) => this.asksFirst(h, id)), this.signsOn("signIn", id), this.signsOn("signOut", id)];
-      items.push(...(allow.length ? [{ label: "$(shield) Allow…", description: "its command may be another program", go: () => this.allowOn(allow, id) }] : []),
+      items.push(...(allow.length ? [{ label: "$(check) Allow…", description: "its command may be another program", go: () => this.allowOn(allow, id) }] : []),
         ...(signIn.length ? [{ label: "$(sign-in) Sign In…", go: () => this.signs("signIn", id, signIn) }] : []),
         ...(signOut.length ? [{ label: "$(sign-out) Sign Out…", go: () => this.signs("signOut", id, signOut) }] : []),
         { label: "$(trash) Remove", description: "New chat stops offering it; the agent itself stays installed", go: () => this.ask({ type: "agentsPage", act: "remove", host: null, agent: id }) });
@@ -94,7 +94,7 @@ export class AgentsMenu {
       const has = this.p.page.now().servers.servers.find((s) => s.id === server?.id)?.key; // ("": not looked up yet)
       const install = this.on((h) => needsCopy(this.p.page.now(h).agents.opencode));
       if (server) items.push({ label: "$(edit) Edit…", description: server.url, go: () => this.server({ ...server }) },
-        ...(!has || has === "stored" ? [{ label: "$(key) Remove Key", description: "its API key, from the desktop keyring",
+        ...(!has || has === "stored" ? [{ label: "$(circle-slash) Remove Key", description: "its API key, from the desktop keyring",
           go: () => this.askServer({ type: "agentServers", act: "edit", ...server, key: "" }).then((said) => this.say(said)) }] : []),
         ...(install.length ? [{ label: `$(cloud-download) ${INSTALL_COPY}`, description: "of OpenCode, which its chats run through", go: () => this.installOn(install) }] : []),
         { label: "$(trash) Remove…", go: () => this.askServer({ type: "agentServers", act: "remove", id: server.id }).then((said) => this.say(said)) });

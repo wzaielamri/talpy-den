@@ -127,7 +127,7 @@ test("Agents…: a model server's key removed, and Talpy Den's copy of OpenCode 
     await m.menu.open();
     return m.labels(-1).map(([l]) => l).filter((l) => !/Default|Start With|Starred/.test(l));
   };
-  const [EDIT, KEY, INSTALL, REMOVE] = ["$(edit) Edit…", "$(key) Remove Key", "$(cloud-download) Install Talpy Den's Copy…", "$(trash) Remove…"];
+  const [EDIT, KEY, INSTALL, REMOVE] = ["$(edit) Edit…", "$(circle-slash) Remove Key", "$(cloud-download) Install Talpy Den's Copy…", "$(trash) Remove…"];
   const OWN = { own: "/usr/bin/opencode", copy: "" }, OLD = { ...OWN, checked: { version: "1.0.12", usable: false, why: "your OpenCode 1.0.12 is older than 2.5.1" } };
   assert.deepEqual(await listed({ opencode: OWN }), [EDIT, KEY, REMOVE], "not known yet whether it has a key");
   assert.deepEqual(await listed({ opencode: OWN, servers: row("stored") }), [EDIT, KEY, REMOVE]);
