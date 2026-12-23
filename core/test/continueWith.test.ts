@@ -75,6 +75,22 @@ test("Since you last looked's Recap: what you asked last, its tasks, the files a
   assert.ok(recapOf([it("claude", "word ".repeat(1000))], null, { files: [], fileCount: 0 })[0].text.length <= 402);
 });
 
+// An agent's own compact command goes to it as a message of yours: it isn't what you asked, nor is what it says to it a
+// reply to that
+test("Compact Now is neither what was asked nor answered: not in a summary, not in a Recap", () => {
+  const items = [it("you", "Fix the parser"), it("claude", "Fixed."), it("you", "/compact keep the tests"), it("tool", ""), it("claude", "Compacted.")];
+  const line = (list: PaneItem[], last?: { ask: string; reply: string }) => recapOf(list, null, { files: [], fileCount: 0, last }).map((l) => `${l.head}: ${l.text}`);
+  assert.deepEqual(line(items), ["You asked: Fix the parser", "Its last reply: Fixed."]);
+  assert.deepEqual(line([...items, it("you", " /compress"), it("you", "/compactor is what?"), it("claude", "A name.")]), ["You asked: /compactor is what?", "Its last reply: A name."]);
+  const text = continueBrief(chat({ items }));
+  assert.ok(text.includes("What was asked:\n- Fix the parser\n\n") && text.includes("Its last reply:\nFixed.") && !/compact/i.test(text), text);
+  // (what the page doesn't have, from the whole chat; its own newer ask and reply before that)
+  const last = { ask: "Port it", reply: "Started." };
+  assert.deepEqual(line([it("tool", "")], last), ["You asked: Port it", "Its last reply: Started."]);
+  assert.deepEqual(line([it("claude", "Half done.")], last), ["You asked: Port it", "Its last reply: Half done."]);
+  assert.deepEqual(line([it("you", "Stop there")], last), ["You asked: Stop there", "Its last reply: none yet: what it did is on the Steps tab"]);
+});
+
 test("the files a Claude chat changed: each once, from its folder on; not one it only read, or whose edit failed", () => {
   const step = (name: string, input: string, status: PaneItem["status"] = "ok") => it("tool", "", { name, input, status });
   assert.deepEqual(editedFiles([

@@ -288,7 +288,8 @@ test("Since you last looked: what it did from when a window last showed it, told
   shows(place, true, T0 + 3 * MIN);
   const keys = place.last.items.map((it: PaneItem) => it.key);
   assert.deepEqual(place.aways, [{ from: "seen", since: T0 + MIN, key: keys[3], stepKey: keys[3], steps: 3, replies: 2, test: null,
-    files: ["/etc/lab.conf", "src/parse.ts"], fileCount: 2, asks: "question", partial: false }], "the reply it was writing went on: from it on");
+    files: ["/etc/lab.conf", "src/parse.ts"], fileCount: 2, asks: "question", partial: false,
+    last: { ask: "Fix the parser", reply: "Fixed.\n\nShall I **commit it?**" } }], "the reply it was writing went on: from it on");
   read.join(other);
   assert.deepEqual(other.aways, [], "shown while another window shows it");
   read.leave(other);
@@ -324,6 +325,20 @@ test("where you left a long chat, further back than a page: read back to it", ()
   assert.deepEqual([place.aways[0].steps, place.aways[0].fileCount, place.aways[0].files.length], [LIMIT + 20, LIMIT + 20, AWAY_CAPS.AWAY_FILES]);
   assert.ok(place.last.items.some((it: PaneItem) => it.key === place.aways[0].stepKey), view.key);
   read.dispose();
+});
+
+// (its Recap: from the whole chat, what its page starts after too)
+test("what you asked last and the reply to it, before a long task's steps, come with where you left", () => {
+  const state = viewOf((s) => {
+    turnStarted(s, "Fix them all", T0);
+    applyUpdate(s, said("On it: file by file.", "m1"), T0 + 1);
+    for (let i = 0; i < LIMIT + 20; i++) applyUpdate(s, edits(`e${i}`, [`src/${i}.ts`]), T0 + 2 + i);
+  }).state;
+  assert.deepEqual(awayOf(state, null, T0 + 5 * MIN)!.last, { ask: "Fix them all", reply: "On it: file by file." });
+  turnEnded(state, "end_turn", null, T0 + MIN);
+  turnStarted(state, "/compact", T0 + 2 * MIN);
+  for (let i = 0; i < 3; i++) applyUpdate(state, edits(`c${i}`, []), T0 + 2 * MIN + i + 1);
+  assert.deepEqual(awayOf(state, null, T0 + 5 * MIN)!.last, { ask: "Fix them all", reply: "On it: file by file." });
 });
 
 test("a chat longer than a page: the newest page, and Show Earlier brings the rest", async () => {

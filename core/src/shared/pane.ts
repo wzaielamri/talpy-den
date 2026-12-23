@@ -238,6 +238,7 @@ export interface Away {
   test: { command: string; ok: boolean } | null;   // its newest test run since
   asks: "question" | "";  // the question its turn ended with (a prompt it waits on: its row's state, awayParts)
   partial: boolean;       // what was read starts after then: the counts are "at least" (12+ steps)
+  last?: { ask: string; reply: string };   // another agent's chat's: what you asked last and its last reply to that, the start of each (Recap)
 }
 export function awayHead(a: Away): string {
   return a.from === "seen" ? "Since you last looked" : "Since your last message";

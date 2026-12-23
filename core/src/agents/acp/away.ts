@@ -7,13 +7,15 @@
 // - No tests passed or failed: an agent says a command's step ended, not what came of its tests.
 
 import { shortLine } from "../../shared/model";
-import type { Away } from "../../shared/pane";
+import { lastSaid } from "../../shared/continueWith";
+import type { Away, PaneItem } from "../../shared/pane";
 import { EARLIER_ID, type AcpChatState, type AcpEntry } from "./chat";
 import { filesOf, toolKey } from "./items";
 import { fileLabel } from "./status";
 
 export const AWAY_CAPS = Object.freeze({ AWAY_MIN_MS: 60_000, AWAY_STEPS: 3, AWAY_FILES: 8 });
 const FILE_CHARS = 200;
+const SAID_CHARS = 1600; // of what you asked last and of its reply (continueWith.ts's Recap shows less)
 
 interface Looked { at: number; id: string; chars: number } // (when a window last showed it, its newest entry then)
 const LOOKED = new WeakMap<AcpChatState, Looked>();
@@ -66,7 +68,15 @@ export function awayOf(s: AcpChatState, home: string | null, now: number): Away 
     fileCount: files.size,
     asks: asksSomething(s) ? "question" : "",
     partial: first <= 1 && list[0].id === EARLIER_ID, // (what came before the entries kept may be since then too)
+    last: saidLast(list),
   };
+}
+
+// (from the whole chat: its page may hold none of it, after a long task, or an older part)
+function saidLast(list: readonly AcpEntry[]): { ask: string; reply: string } {
+  const { ask, reply } = lastSaid(list.flatMap((e): PaneItem[] =>
+    e.kind === "you" ? [{ kind: "you", key: e.id, text: e.text, at: e.at }] : e.kind === "reply" ? [{ kind: "claude", key: e.id, text: e.text, at: e.at }] : []));
+  return { ask: ask.slice(0, SAID_CHARS), reply: reply.slice(0, SAID_CHARS) };
 }
 
 // Its turn over with a question: the last paragraph of its last reply has a sentence that ends with a question mark

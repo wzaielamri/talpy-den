@@ -28,11 +28,27 @@ function clip(text: string, max: number): string {
 
 const isAsk = (it: PaneItem) => it.kind === "you" && !it.command && !it.answered && !it.queued && !!(it.text ?? "").trim();
 const isReply = (it: PaneItem) => it.kind === "claude" && !it.thinking && !!(it.text ?? "").trim();
+// (an agent's own / command that compacts, as a message of yours, and what the agent says to it: neither says what the
+// chat is about. Claude's items have it as a command)
+const COMPACTS = /^\s*\/(?:compact|compress)(?:\s|$)/;
+function talk(items: readonly PaneItem[]): PaneItem[] {
+  let compacts = false;
+  return items.filter((it) => {
+    if (it.kind === "you") compacts = !it.command && COMPACTS.test(it.text ?? "");
+    return !compacts;
+  });
+}
+
+/** What you asked last in a chat, and its last reply to that ("" each: none here) */
+export function lastSaid(items: readonly PaneItem[]): { ask: string; reply: string } {
+  const said = talk(items), ask = said.filter(isAsk).at(-1);
+  return { ask: ask?.text ?? "", reply: said.slice(ask ? said.indexOf(ask) + 1 : 0).filter(isReply).at(-1)?.text ?? "" };
+}
 
 // The new chat's first message; "" for a chat with nothing said in it yet
 export function continueBrief(c: ContinuedChat): string {
-  const asks = c.items.filter(isAsk).map((it) => it.text!);
-  const reply = c.items.filter(isReply).at(-1)?.text ?? "";
+  const said = talk(c.items), asks = said.filter(isAsk).map((it) => it.text!);
+  const reply = said.filter(isReply).at(-1)?.text ?? "";
   if (!asks.length && !reply) return "";
   // (its name first, alone: a chat is listed under its first message's first line till its agent names it. Without the
   // signs before it, which could make the message a command: "/review…", "!ls")
@@ -56,18 +72,18 @@ export function continueBrief(c: ContinuedChat): string {
 }
 
 // Since you last looked's Recap, a line each: what you asked last, how far its task list is, the files it changed since,
-// and its last reply to that, as plain words
+// and its last reply to that, as plain words. items: the chat's newest, as many as its page has (none in the past view);
+// what isn't among them as away has it, from the whole chat (last)
 export const OWN_RECAP_HEAD = "Recap";
 export const OWN_RECAP_TIP = "From the chat's own messages: no agent is asked.";
 const RECAP_ASK = 200, RECAP_REPLY = 400;
 export interface RecapLine { head: string; text: string }
 export function recapOf(items: readonly PaneItem[], tasks: { done: number; total: number; current: string } | null,
-                        away: { files: readonly string[]; fileCount: number }): RecapLine[] {
-  const ask = items.filter(isAsk).at(-1);
-  const reply = items.slice(ask ? items.indexOf(ask) + 1 : 0).filter(isReply).at(-1)?.text;
+                        away: { files: readonly string[]; fileCount: number; last?: { ask: string; reply: string } }): RecapLine[] {
+  const here = lastSaid(items), ask = here.ask || away.last?.ask, reply = here.reply || (here.ask ? "" : away.last?.reply);
   const more = away.fileCount - away.files.length;
   return [
-    ...(ask ? [{ head: "You asked", text: clip(ask.text!.replace(/\s+/g, " "), RECAP_ASK) }] : []),
+    ...(ask ? [{ head: "You asked", text: clip(ask.replace(/\s+/g, " "), RECAP_ASK) }] : []),
     ...(tasks?.total ? [{ head: "Tasks", text: `${tasks.done} of ${tasks.total} done${tasks.current ? `, now: ${tasks.current}` : ""}` }] : []),
     ...(away.files.length ? [{ head: "Files changed", text: `${away.files.join(", ")}${more > 0 ? ` and ${more} more` : ""}` }] : []),
     { head: "Its last reply", text: reply ? clip(plain(reply), RECAP_REPLY) : "none yet: what it did is on the Steps tab" },

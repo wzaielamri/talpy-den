@@ -4199,7 +4199,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               </button>
               {acp && !ownRecap ? (
                 <button type="button" class="pane-away-recap" title={OWN_RECAP_TIP}
-                  onClick={() => { setOwnRecap(recapOf(items, chat?.tasks ?? null, away)); reply.current?.focus(); }}>
+                  onClick={() => { setOwnRecap(recapOf(past ? [] : items, chat?.tasks ?? null, away)); reply.current?.focus(); }}>
                   {RECAP_BUTTON}
                 </button>
               ) : null}

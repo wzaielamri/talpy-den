@@ -198,6 +198,12 @@ test("another agent's plan: its step's title is there in a row as in the chat", 
   assert.match(box, /const said = shortLine\(ask\.answer === "acp" && questions\.length && !compact \? ask\.line : planTitleOf\(ask\), SAID_CHARS\);/);
 });
 
+// (the core's Recap words are used then: continueWith.ts recapOf)
+test("Recap on the line of what a chat did isn't made from an older part of the chat its page shows", () => {
+  const view = readFileSync(join(__dirname, "..", "..", "webview", "chat", "ChatView.tsx"), "utf8");
+  assert.match(view, /setOwnRecap\(recapOf\(past \? \[\] : items, chat\?\.tasks \?\? null, away\)\)/);
+});
+
 test("an agent's form: no regular expression of its own runs on the page; its words go as typed, the agent checks them", () => {
   const box = readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8");
   // (a required field of your own words goes empty where its form takes that, as the core does: forms.ts)
