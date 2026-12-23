@@ -215,8 +215,7 @@ def read_entries(path):
 
 def queued_text(content):
     """What a message you sent while Claude worked says (pane.py typed_text)."""
-    text = td.typed_part(td.message_text({"content": content})).strip()
-    return "" if text.startswith("<") else text
+    return td.your_words(td.typed_part(td.message_text({"content": content})))
 
 
 def same_text(a, b):

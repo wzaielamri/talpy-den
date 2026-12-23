@@ -183,6 +183,7 @@
 - **Light and high-contrast themes are easier to read:** the green of done and Allow, golden stars, the names under the Talpys, a step's command and the picked row of a list. Plain buttons have the theme's thin frame, and checkboxes the theme's colors.
 - **In a narrow side bar** the counts beside big Talpy and a row's time aren't cut off, and chats, plans and memories keep room for their names.
 - **The Talpys' lights stay inside their stage:** a chat's pet that stood up straight had the top of its antenna cut off.
+- **A long message pasted into Claude's terminal** shows as you wrote it, without the marks Claude Code 2.1.357 puts around it. One that was only a paste was missing from Talpy Chat, the chat's name and *your last message*.
 - **Containers go by their name everywhere** (*web on lab*, *in web*), not by an internal id.
 - **Talpy Chat's ⋯ menu on an older chat has all its actions,** **Rename…**, **Share or Move to Another Account…** and **Hide** too, and the dashboard's headline opens the chat that has waited longest.
 - **A chat you're looking at no longer counts** on the badge, the tray icon or *Go to the Chat That Needs You* when it finishes, and one that ended no longer says *Starting…* for good.

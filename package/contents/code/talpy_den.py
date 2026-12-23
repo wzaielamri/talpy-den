@@ -2300,7 +2300,7 @@ def starts_a_run(e):
     if not text or text.startswith("[Request interrupted"):
         return False
     origin = e.get("origin") if isinstance(e.get("origin"), dict) else {}
-    return origin.get("kind") == "coordinator" or not (e.get("isMeta") or text.startswith("<"))
+    return origin.get("kind") == "coordinator" or bool(not e.get("isMeta") and your_words(text))
 
 
 AGENT_PENDING_MAX = 64
@@ -3186,7 +3186,9 @@ def agent_run_markdown(path, meta, parent_name="", cwd="", home=None):
                         steps.append(tool_result_md(c))
                 text = message_text(msg).strip()
                 origin = e.get("origin") if isinstance(e.get("origin"), dict) else {}
-                if text and (origin.get("kind") == "coordinator" or not (e.get("isMeta") or text.startswith("<"))):
+                if origin.get("kind") != "coordinator":
+                    text = "" if e.get("isMeta") else your_words(text)
+                if text:
                     steps.append(f"**{clock(ts)} · Message from the main chat**\n\n" + quoted(text))
                 continue
             for c in blocks:
@@ -3374,10 +3376,58 @@ def typed_part(text):
     return text
 
 
+# The marks Claude Code puts around a long paste of yours (2.1.357: from about
+# 900 characters or 8 lines on), in what it sends to Claude and in the chat's
+# file: <pasted_content id="2feb">, the text, </pasted_content id="2feb">, each
+# on a line of its own, an empty line before the first (its end names the id
+# too). Talpy Den's own message to a chat in a terminal is a paste there.
+PASTE_MARK = re.compile(r'<(/?)pasted_content id="([0-9A-Za-z]{1,32})"(?: path="[^"\n]*")?>')
+
+
+def unmarked(text):
+    """text without the marks around what you pasted (PASTE_MARK), each paste on
+    lines of its own. Only a mark and its own end go: one alone, and the marks
+    inside a paste, are text. One walk through it, however many there are."""
+    if "<pasted_content " not in text:
+        return text
+    marks = list(PASTE_MARK.finditer(text))
+    ends = {}
+    for i, m in enumerate(marks):
+        if m.group(1):
+            ends.setdefault(m.group(2), []).append(i)
+    for each in ends.values():
+        each.reverse()   # (the next one last: taken off as the walk passes it)
+    parts, at, i = [], 0, 0
+    while i < len(marks):
+        mark, left = marks[i], ends.get(marks[i].group(2), ())
+        while left and left[-1] <= i:
+            left.pop()
+        if mark.group(1) or not left:
+            i += 1
+            continue
+        end = marks[left[-1]]
+        parts += [text[at:mark.start()].rstrip("\n"), text[mark.end():end.start()].strip("\n")]
+        at, i = end.end(), left[-1] + 1
+    if not parts:
+        return text
+    parts.append(text[at:].lstrip("\n"))
+    return "\n".join(p for p in parts if p)
+
+
+def your_words(text):
+    """What a message of yours says (unmarked), "" for a note of Claude Code's
+    own: one that begins with a tag, which isn't the mark of a paste."""
+    text = text.strip()
+    said = unmarked(text)
+    if text.startswith("<") and (said == text or not PASTE_MARK.match(text)):
+        return ""
+    return said.strip()
+
+
 def human_prompt(e):
-    """What you typed, if this transcript entry is a prompt of yours (not a
-    tool result, a command's output or a note of Claude Code's own); one sent
-    from the Claude Code panel without the editor's notes before it."""
+    """What you typed or pasted, if this transcript entry is a prompt of yours
+    (not a tool result, a command's output or a note of Claude Code's own); one
+    sent from the Claude Code panel without the editor's notes before it."""
     if e.get("type") != "user" or e.get("isMeta") or e.get("isCompactSummary") or e.get("isSidechain"):
         return None
     msg = e.get("message") if isinstance(e.get("message"), dict) else {}
@@ -3385,9 +3435,9 @@ def human_prompt(e):
             isinstance(c, dict) and c.get("type") == "tool_result" for c in msg["content"]):
         return None
     text = typed_part(message_text(msg)).strip()
-    if not text or text.startswith("<") or text.startswith("[Request interrupted"):
+    if text.startswith("[Request interrupted"):
         return None
-    return text
+    return your_words(text) or None
 
 
 def blocks_of(e):
@@ -3470,7 +3520,7 @@ def peek_from(entries):
     complete once your last prompt is among them, or Claude's reply since it
     plus the last-prompt record."""
     convo = [e for e in entries if e["type"] in ("user", "assistant") and not e.get("isSidechain")]
-    last_prompt = next((e["lastPrompt"] for e in entries
+    last_prompt = next((PASTE_MARK.sub("", e["lastPrompt"]) for e in entries   # (its end can be cut off, a mark with it)
                         if e["type"] == "last-prompt" and isinstance(e.get("lastPrompt"), str)), "")
     reply_id, parts, prompt = None, [], None
     for e in convo:
@@ -6440,8 +6490,8 @@ def read_chat_info(path, size):
                                                 and c.get("type") == "text" and isinstance(c.get("text"), str)) if t.strip()), "")
                 elif isinstance(content, str):
                     content = typed_part(content)
-                if isinstance(content, str) and content.strip() and not content.lstrip().startswith("<"):
-                    first_prompt = content
+                if isinstance(content, str):
+                    first_prompt = your_words(content)
     name = next((found[k] for k, _ in TITLE_KINDS if k in found), first_prompt)
     return clean_text(name, 80), cwd, messages
 

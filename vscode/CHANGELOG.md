@@ -123,6 +123,8 @@
 
 ### Fixed
 
+- A long message pasted into Claude's terminal shows as you wrote it, without the marks Claude Code 2.1.357 puts around
+  it. One that was only a paste was missing from Talpy Chat and from the chat's name.
 - *While you were away* no longer names a chat you've already opened, in any VS Code window or the app, since it began to
   need you or finished. As you open or answer the ones it names, they leave its card at the top of the view
 - A shared chat Claude copied on one account (its terminal was closed there) stays the chat it is on the others: the

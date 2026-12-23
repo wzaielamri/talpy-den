@@ -249,6 +249,51 @@ class ConversationTests(PaneFixture):
                          "queued from the panel")
         self.assertEqual(td.typed_part("<ide_opened_file>never closed"), "<ide_opened_file>never closed")
 
+    def test_a_long_paste_shows_without_claude_codes_marks(self):
+        # (Claude Code 2.1.357 puts marks around a long paste, in the chat's file too: a message that is only one
+        # begins with "<", and was left out as a note of its own)
+        def pasted(text, mark="2feb"):
+            return f'\n\n<pasted_content id="{mark}">\n{text}\n</pasted_content id="{mark}">\n'
+        t = self.now - 100
+        long = "Fix these:\n" + "\n".join(f"- point {i}" for i in range(9))
+        page = "<html>\n<body>\n</html>"
+        self.chat(prompt(pasted(long), t, cwd=str(self.folder)),
+                  text_reply("Done.", t + 1, "m1", stop="end_turn"),
+                  prompt("What does this say?" + pasted(page) + "In a word, please.", t + 2),
+                  text_reply('It has <pasted_content id="2feb">\nx\n</pasted_content id="2feb"> in it.', t + 3, "m2", stop="end_turn"),
+                  prompt(pasted(page), t + 4),
+                  prompt("<system-note>" + pasted("not yours") + "</system-note>", t + 5))
+        items, _ = pane.conversation(self.transcript)
+        self.assertEqual([(i["kind"], i["text"]) for i in items],
+                         [("you", long), ("claude", "Done."),
+                          ("you", f"What does this say?\n{page}\nIn a word, please."),
+                          ("claude", 'It has <pasted_content id="2feb">\nx\n</pasted_content id="2feb"> in it.'),   # (Claude's own words)
+                          ("you", page)])
+        self.assertEqual(td.read_chat_info(self.transcript, self.transcript.stat().st_size)[0], td.clean_text(long, 80))
+        # one sent while Claude worked is the one the chat got, not shown twice
+        self.chat({"type": "queue-operation", "operation": "enqueue", "timestamp": iso(t), "content": long},
+                  {"type": "queue-operation", "operation": "dequeue", "timestamp": iso(t + 1)},
+                  prompt(pasted(long), t + 1))
+        self.assertEqual([i["text"] for i in pane.conversation(self.transcript)[0]], [long])
+        self.assertEqual(pane.typed_text(pasted(long)), long)
+        self.assertEqual(side.queued_text([{"type": "text", "text": pasted(long)}]), long)
+
+    def test_only_a_pastes_own_marks_are_taken_off(self):
+        open_, close = '<pasted_content id="2feb">', '</pasted_content id="2feb">'
+        for text in ("no marks", f"{open_} never closed", f"{close} only its end",
+                     f'{open_}\nx\n</pasted_content id="0000">', "about <pasted_content> marks</pasted_content>"):
+            self.assertEqual(td.unmarked(text), text)
+        self.assertEqual(td.unmarked(f'{open_}\na\n<pasted_content id="0001">\nb\n</pasted_content id="0001">\n{close}\n'),
+                         'a\n<pasted_content id="0001">\nb\n</pasted_content id="0001">')   # (what you pasted, as it is)
+        self.assertEqual(td.unmarked(f'{open_}\na\n{close}\n\n\n<pasted_content id="0001">\nb\n</pasted_content id="0001">\n'), "a\nb")
+        self.assertEqual(td.peek_from([{"type": "last-prompt", "lastPrompt": f"{open_} Fix these: - point…"}])[0]["prompt"], "Fix these: - point…")
+        self.assertTrue(td.starts_a_run({"type": "user", "message": {"content": f"\n\n{open_}\n<b>\n{close}\n"}}))   # (typed to an agent)
+        self.assertFalse(td.starts_a_run({"type": "user", "message": {"content": "<system-note>x</system-note>"}}))
+        many = "".join(f'<pasted_content id="{i % 65536:04x}">\n' for i in range(60000)) + "\n" * 300000
+        began = time.perf_counter()
+        self.assertEqual(td.unmarked(many), many)
+        self.assertLess(time.perf_counter() - began, 2)   # (one walk through it, however many marks)
+
     def test_items(self):
         t = self.now - 100
         a = str(self.folder / "a.py")

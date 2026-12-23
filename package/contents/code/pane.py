@@ -390,8 +390,7 @@ def typed_text(content):
     """What a message you sent while Claude worked says (a string, or the
     text blocks of one with pictures), "" for one that isn't yours to read
     (a task notification, a subagent's report)."""
-    text = td.typed_part(td.message_text({"content": content})).strip()  # (the Claude Code panel's: after its editor's notes)
-    return "" if text.startswith("<") else text
+    return td.your_words(td.typed_part(td.message_text({"content": content})))  # (the Claude Code panel's: after its editor's notes)
 
 
 def same_text(a, b):
@@ -672,8 +671,9 @@ def agent_said(e, uid, at, first):
                     "text": clip(re.sub(r"^\s*Your directive:\s*", "", text.split(td.FORK_BOILERPLATE_END, 1)[1]).strip(), TEXT_CHARS, 10 ** 6)}
         if results or (e.get("isMeta") and origin.get("kind") not in ("coordinator", "human")):
             return None
-        if not text or text.startswith(INTERRUPTED) or (text.startswith("<") and not origin):
+        if text.startswith(INTERRUPTED):
             return None
+        text = td.unmarked(text) if origin else td.your_words(text)
     else:
         return None
     if not text:

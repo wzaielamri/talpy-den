@@ -1270,6 +1270,20 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     timer, suggested replies and chat names; or a new note shows as part of your prompt.
   - Test: ConversationTests.test_a_prompt_from_the_claude_code_panel_shows (test_pane.py);
     PeekTests.test_own_notes_are_not_prompts (test_talpy_den.py).
+- [ ] **A long paste's marks.** From about 900 characters or 8 lines on, Claude Code (2.1.357) puts marks around
+  what you paste in its terminal, in the chat's file and in what Claude reads: an empty line,
+  `<pasted_content id="2feb">`, the text, `</pasted_content id="2feb">` (the end names the id too), each on a
+  line of its own. A long message Talpy Den types into a chat's terminal is such a paste. The entry stays a
+  prompt of yours (`promptSource` `typed`, `origin.kind` `human`). Talpy Den takes off a mark and its own end,
+  and leaves one alone, and the marks inside a paste, as text.
+  - Used in: talpy_den.py PASTE_MARK, unmarked, your_words (through human_prompt, starts_a_run, read_chat_info,
+    agent_run_markdown, peek_from's `lastPrompt`); pane.py typed_text, agent_said; side.py queued_text.
+  - Check: `has 'pasted_content id='`. In a throwaway chat, paste 10 lines and send them, then
+    `grep -o '.\{4\}</\?pasted_content[^>]*>' "$T"`.
+  - Breaks: a long paste of yours shows with the marks, or, when it's the whole message, drops out of Talpy
+    Chat, the peek, counts and chat names, and a long message sent to a terminal's chat seems not to arrive.
+  - Test: ConversationTests.test_a_long_paste_shows_without_claude_codes_marks,
+    test_only_a_pastes_own_marks_are_taken_off (test_pane.py).
 - [ ] **Entry flags.** `isMeta` (expanded skills, caveats, Claude's own notes), `isCompactSummary` (the
   compaction summary written as a user entry) and `isSidechain` (a subagent's entry in the main transcript)
   are never shown as yours.
