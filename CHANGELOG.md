@@ -112,6 +112,38 @@
 - **Talpy Chat keeps what you type while a message says Sending…:** a message copied for a chat's terminal or Claude Code panel, or one for when the turn ends, took everything typed after it out of the box once it went.
 - **The settings page's sections list keeps the section you clicked marked** when that section gets shorter, a section above it fills in or the window is resized: with Accounts clicked, removing an account, the Agents section's list coming in or a narrower window marked the section above it instead.
 - **Docs:** [Other coding agents](docs/agents.md) gives each featured agent's command, sign-in and settings, how to give an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost (`ClientAliveInterval`); [Privacy](docs/privacy.md#other-coding-agents) lists what Talpy Den keeps and asks for them.
+- **Messages for when a turn ends wait in line:** the next one, Compact or Recap took the waiting one's place. They go in the order you wrote them, Cancel puts them back in the box, and one that was starting as you logged out is back in the queue and says it may have started.
+- **Sending to a chat in a terminal is safer:** Talpy Den no longer ends Claude there when the chat can't go on in the background (the home folder, a removed folder), reaches a tmux pane that's scrolled back, and never adds your words to a command it had typed into the prompt there.
+- **Talpy Chat sends the box you're in:** Ctrl+Enter in a side question, a subagent's box or the commit message sent the draft in the reply box. A `/` command sent before the chat's commands are read goes as you typed it, a message waits for its picture, and words you type in a subagent's box while the last ones are sent stay.
+- **Files and pictures go into your reply as you attached them:** in their order, every picture of a paste or drop, and words dragged onto the box too.
+- **A file dropped on a chat in the app is named in your reply;** until now only pictures went in.
+- **Talpy Chat keeps your place:** what you unfold at the end of a working chat stays where you clicked it, and switching between Chat, Steps and Review leaves you at the same part of the conversation.
+- **Replies are drawn as written:** tables with one dash per column and their alignment, task lists, line breaks, code and lists in a quote, and a line that starts with code in three backticks, which turned the rest into one code block. Find finds words a reply breaks over two lines.
+- **Talpy Chat in a narrow or short window** keeps every tag, the context and the folder in its header, its working line on one line, and a prompt's buttons and Send in reach.
+- **Talpy Chat's menus work with the keyboard,** and a screen reader is told whose each message is, what the chat asks and what couldn't be sent. The keyboard's focus can be seen on every button.
+- **Pictures, plans and videos far back in a long chat open and are saved,** and a chat whose command printed a long run of base64 no longer makes Talpy Chat lag.
+- **Dictating stops by itself at five minutes** and writes down what you said; it went on counting while nothing more was recorded.
+- **Side questions, Ask from Here and Explain This work once Claude has gone into a subfolder,** and so do a project's own commands and skills in the `/` list. They failed with *No conversation found*.
+- **Commit in Review works when a file was moved or removed with git,** and in a project reached through a linked folder. Review counts what a chat's subagents changed, and tests that ran before a subagent's edit don't count as passed since.
+- **Files Claude makes in a chat started or woken from Talpy Chat have their usual permissions;** they were readable only by you.
+- **Keep Going goes on in more cases:** a chat a usage limit stopped while a command it started runs on, a background chat you ran `/clear` in, a chat whose Claude folder isn't mounted for a moment, and a reset time named in another time zone. Hiding an account turns it off for its chats.
+- **Status checks take less time** with many chats Claude moved to the background, and with Talpy Den open both on the desktop and in VS Code. A row no longer drops out for one check, which notified you twice.
+- **What an action came to is said on every tab;** on Projects, Permissions and Recap it went unseen, as only Chats showed it.
+- **Revoke, Allow and trusting a folder keep what Claude Code writes to its settings at that moment,** and say so when the file can't be read.
+- **The cleanup of old chats keeps more of what you use:** what you starred on an SSH host, whichever computer cleans there, and an old plan whose chat you still use. A `cleanupPeriodDays` of your own comes back when Talpy Den stops cleaning, also when you remove an account whose settings others share.
+- **The Recap counts a chat once** where a Toolbox or Distrobox container, or two hosts, share one home folder, and one that ran a workflow. It works for a host whose home folder can't be written to, and goes back past this computer's first chat.
+- **Sharing and moving take more along:** the checkpoints of a chat of two accounts that share one projects folder, and the task list and uploads of a share that was cut off. A plan Claude changed since can be shared again, and one that fails says why in plain words. **Move to Project…** that fails leaves the project's settings alone.
+- **A link another program put in Talpy Den's folder in `~/.cache`** can't make it delete your own old files any more. Pictures there go after 30 days whether or not you paste another.
+- **The app's notifications no longer put a chat's name and its command on a program's command line,** which other users of the computer could read. A Claude chat's notification closes when you quit the app, as its buttons answered nothing then.
+- **The app brings its windows back:** after **Restart Talpy Den**, also when it was started at login, and a window of a chat started with New Chat where it was. Changing *Title bar* while its window is minimized no longer closes it.
+- **The app follows a `settings.json` that's a link into your dotfiles,** and a color theme you pick in VS Code, at once.
+- **Open works in the app on a video, a page or a PDF a chat made,** and a notification's reply to a chat whose terminal takes no text is in its reply box, not lost.
+- **On GNOME, no sound plays while Do Not Disturb is on.**
+- **Light and high-contrast themes are easier to read:** the green of done and Allow, golden stars, the names under the Talpys, a step's command and the picked row of a list. Plain buttons have the theme's thin frame, and checkboxes the theme's colors.
+- **In a narrow side bar** the counts beside big Talpy and a row's time aren't cut off, and chats, plans and memories keep room for their names.
+- **Containers go by their name everywhere** (*web on lab*, *in web*), not by an internal id.
+- **Talpy Chat's ⋯ menu on an older chat has all its actions,** **Rename…**, **Share or Move to Another Account…** and **Hide** too, and the dashboard's headline opens the chat that has waited longest.
+- **A chat you're looking at no longer counts** on the badge, the tray icon or *Go to the Chat That Needs You* when it finishes, and one that ended no longer says *Starting…* for good.
 
 ## 1.32.0 (2026-12-14)
 
