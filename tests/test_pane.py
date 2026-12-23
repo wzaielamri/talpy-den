@@ -3646,6 +3646,32 @@ class TestsAfterEditTests(PaneFixture):
             self.assertTrue(td.TestsCache(self.cache / "tests.json").review(self.transcript)["tests"]["ok"])
         scanned.assert_not_called()
 
+    def test_what_its_subagents_changed_and_tested_counts(self):
+        # (every entry of a subagent's own transcript is a side chain's; one in the chat's own is older Claude Code's
+        # copy of it)
+        t, a = self.now - 100, str(self.folder / "a.py")
+        edit = lambda tid, at: tool_use(tid, "Edit", {"file_path": a, "old_string": "a", "new_string": "b"}, at, isSidechain=True)
+        ran = [tool_use("t1", "Bash", {"command": "npm test"}, t + 3), tool_result("t1", t + 4)]
+        self.chat(prompt("go", t, cwd=str(self.folder)), *ran, edit("e0", t + 5))
+        cache = td.TestsCache(self.cache / "tests.json")
+        self.assertIsNone(cache.review(self.transcript))
+        sub = self.transcript.with_suffix("") / "subagents/agent-a1.jsonl"
+        write(sub, lines(edit("e1", t + 1)))
+        read = lambda: (cache.review(self.transcript), td.chat_tests(self.transcript))
+        for review, tests in (read(),):
+            self.assertEqual((review["editedAt"], review["tests"]["ok"]), (int((t + 1) * 1000), True))
+            self.assertEqual((tests["editAt"], tests["run"]["ok"]), (int((t + 1) * 1000), True))
+        # it edits again after the chat's test run, then runs the tests itself
+        with open(sub, "a") as f:
+            f.write(lines(edit("e2", t + 6)))
+        for review, tests in (read(),):
+            self.assertEqual((review["tests"], tests["run"]), (None, None))
+        with open(sub, "a") as f:
+            f.write(lines(tool_use("t2", "Bash", {"command": "npm test"}, t + 7, isSidechain=True),
+                          dict(tool_result("t2", t + 8, error=True), isSidechain=True)))
+        for review, tests in (read(),):
+            self.assertEqual((review["tests"]["ok"], tests["run"]["ok"]), (False, False))
+
     def test_no_edits_no_review(self):
         self.chat(prompt("explain", self.now - 5), tool_use("t1", "Bash", {"command": "pytest"}, self.now - 4))
         self.assertIsNone(td.TestsCache(self.cache / "tests.json").review(self.transcript))

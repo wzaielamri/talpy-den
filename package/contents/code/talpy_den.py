@@ -4792,7 +4792,7 @@ def reply_route(row):
 
 REVIEWED = "reviewed.json"
 REVIEWED_KEEP_MS = 60 * 86400_000
-TESTS_CACHE_VERSION = 1
+TESTS_CACHE_VERSION = 2  # bump when scan_tests reads transcripts differently (2: a subagent's own)
 # A test tool run as the command (not one installed, looked up or named):
 # the tool, a tool's test verb ("go test"), a build tool's test target, a
 # package's test script; after cd …&&, env, timeout, uv run, npx, python -m…
@@ -4926,9 +4926,10 @@ def fold_tests(rec, e):
                 rec["run"] = {"command": command, "ok": not c.get("is_error"), "at": at or started}
 
 
-def scan_tests(path, rec, start=0):
+def scan_tests(path, rec, start=0, agent=False):
     """Fold a transcript's lines from byte offset start into rec (new_tests);
-    returns the offset read up to."""
+    returns the offset read up to. agent: it's a subagent's own, whose every
+    entry is a side chain's (one in the chat's own is a copy of that)."""
     offset = start
     try:
         with open(path, "rb") as f:
@@ -4946,7 +4947,7 @@ def scan_tests(path, rec, start=0):
                     e = json.loads(line)
                 except (ValueError, RecursionError):
                     continue
-                if isinstance(e, dict) and not e.get("isSidechain"):
+                if isinstance(e, dict) and (agent or not e.get("isSidechain")):
                     fold_tests(rec, e)
     except OSError:
         pass
@@ -4969,7 +4970,7 @@ def chat_tests(path):
     recs = []
     for p in [path] + subagent_transcripts(path):
         rec = new_tests()
-        scan_tests(p, rec)
+        scan_tests(p, rec, agent=p is not path)
         recs.append(rec)
     return merge_tests(recs)
 
@@ -4986,7 +4987,7 @@ class TestsCache:
         self.data = {"version": TESTS_CACHE_VERSION, "files": {}}
         self.changed = not ok
 
-    def rec(self, path):
+    def rec(self, path, agent=False):
         try:
             st = path.stat()
         except OSError:
@@ -5000,7 +5001,7 @@ class TestsCache:
             size, rec = 0, new_tests()
         if size < st.st_size:
             rec = json.loads(json.dumps(rec))
-            size = scan_tests(path, rec, size)
+            size = scan_tests(path, rec, size, agent)
             self.changed = True
         self.data["files"][key] = [size, rec]
         return rec
@@ -5009,7 +5010,7 @@ class TestsCache:
         """{"editedAt", "tests"} of a chat (merge_tests), or None."""
         if path is None:
             return None
-        merged = merge_tests([self.rec(p) for p in [path] + subagent_transcripts(path)])
+        merged = merge_tests([self.rec(path)] + [self.rec(p, agent=True) for p in subagent_transcripts(path)])
         return {"editedAt": merged["editAt"], "tests": merged["run"]} if merged["editAt"] is not None else None
 
     def save(self):

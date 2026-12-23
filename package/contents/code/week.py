@@ -334,7 +334,8 @@ def new_record(kind, st):
             # of the transcript up to limitResetsTo: backfill_limit_resets; recaps: Claude's recaps of
             # the chat, [ms, text]; tests: its last edit and the tests after it (talpy_den.py
             # new_tests); both and the hours' commits of the transcript up to workTo, the hours'
-            # usage by effort level up to effortTo: backfill_work)
+            # usage by effort level up to effortTo: backfill_work; a subagent's also ownTests: its
+            # own edits and test runs count in its tests)
             "data": {"turns": [], "prompts": [], "limits": [], "limitResets": {}, "limitResetsTo": 0, "hours": {},
                      "names": {}, "folder": "", "prompt": "", "startTokens": None, "recaps": [],
                      "tests": td.new_tests(), "workTo": 0, "effortTo": 0}}
@@ -409,6 +410,9 @@ def scan(profiles, cache, now_ms, keep=True):
         # copy of this file since: their limits' resets, once)
         if rec["data"].get("limitResetsTo", 0) < rec["offset"]:
             backfill_limit_resets(key, rec)
+        if rec["sub"] and not rec["data"].get("ownTests"):
+            # (a subagent's, read when its own edits and test runs weren't counted: read again for them, once)
+            rec["data"].update(ownTests=True, tests=td.new_tests(), workTo=0)
         # (the same for recaps, commits and tests, and the usage by effort level)
         if min(rec["data"].get("workTo", 0), rec["data"].get("effortTo", 0)) < rec["offset"]:
             backfill_work(key, rec, counted)
@@ -523,7 +527,7 @@ def backfill_work(path, rec, counted):
                     take_commits(data, counted, ts, r, call[1])
         else:
             return
-        if not e.get("isSidechain"):
+        if rec["sub"] or not e.get("isSidechain"):
             td.fold_tests(tests, e)
         ids = [i.encode() for i in list(calls) + list(tests["pending"])]
 
@@ -688,8 +692,8 @@ def take_line(line, rec, counted):
     ts = td.to_ms(e.get("timestamp"))
     if ts is None or e.get("type") not in ("assistant", "user", "system"):
         return
-    if e["type"] != "system" and not e.get("isSidechain"):
-        # (its last edit and the tests after it, as the Review tab reads them)
+    if e["type"] != "system" and (rec["sub"] or not e.get("isSidechain")):
+        # (its last edit and the tests after it, as the Review tab reads them: a subagent's own count too)
         td.fold_tests(data.setdefault("tests", td.new_tests()), e)
     if e["type"] == "assistant":
         take_reply(e, ts, rec, counted)

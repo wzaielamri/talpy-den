@@ -1298,6 +1298,29 @@ class DoneTests(Home):
         (project,) = r["projects"]
         self.assertEqual((project["commitCount"], project["files"]), (3, 1))
 
+    def test_a_subagents_edit_after_the_chats_tests_counts(self):
+        # as the Review tab has it (every entry of a subagent's own transcript is a side chain's)
+        t0 = self.t0
+        tr = Transcript().prompt(t0).reply(t0 + 1000, "a", tools=[("T", "Bash", {"command": "python3 -m pytest -q"})])
+        self.write(tr.result(t0 + 6000, "T").duration(t0 + 90_000, 90_000))
+        sub = Transcript().reply(t0 + 20_000, "s", isSidechain=True, tools=[
+            ("E", "Edit", {"file_path": "/w/app/a.py", "old_string": "a", "new_string": "b"}),
+            commit_call("C1", 'git commit -qm "Fix the parser"')])
+        self.write(sub.result(t0 + 21_000, "C1", text=""), sub="agent-1")
+        cache = self.scan()
+        chat = self.chat_of(self.recap_of(cache), "chat-a")
+        self.assertEqual((chat["review"], chat["commitCount"]), ({"editedAt": t0 + 20_000, "tests": None}, 1))
+        # one read before that was so (an older cache) is read again for it, once: nothing else of it changes
+        rec = next(r for r in cache["files"].values() if r["sub"])
+        before = json.loads(json.dumps(rec))
+        rec["data"].update(tests=week.td.new_tests())
+        rec["data"].pop("ownTests")
+        with mock.patch.object(week, "backfill_work", wraps=week.backfill_work) as read:
+            cache = self.scan(cache)
+            self.assertEqual(next(r for r in cache["files"].values() if r["sub"]), before)
+            self.scan(cache)
+        self.assertEqual(read.call_count, 1)
+
     def test_what_git_printed_says_which_commits_were_made(self):
         said = week.commit_messages("git -C ../app commit -qm 'Fix the reader'; git log --format='%h %an %s' -2")
         self.assertEqual(said, ["Fix the reader"])
