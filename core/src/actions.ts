@@ -19,6 +19,7 @@ import type { SearchDeps } from "./agents/acp/offers";
 import { stateDirOf } from "./agents/acp/recordsPath";
 import { helperEnv, type Answer, type Backend, type FindAnswer, type Holder } from "./agents/claudeCode/backend";
 import { filedUnder } from "./agents/claudeCode/claudePanel";
+import { sessionDirs } from "./agents/claudeCode/live";
 import type { AgentChats, ClaudeRow } from "./agents/newChat";
 import type { AgentSearch } from "./agents/acp/offers";
 import { setStarred } from "./agents/choices";
@@ -33,7 +34,7 @@ import { folderOf, tildeFolder, typedFolder, windowFolders } from "./folders";
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
-import { cacheDir, chatOptionArgsOf, type ChatStartOptions, type Settings, settingsOf } from "./settings";
+import { cacheDir, chatOptionArgsOf, type ChatStartOptions, homeOf, type Settings, settingsOf } from "./settings";
 import {
   agentTag,
   ago,
@@ -88,7 +89,7 @@ import {
 import { continueBrief, editedFiles, type ContinuedChat } from "./shared/continueWith";
 import { remoteControlPage, type ChatFind, type PaneItem } from "./shared/pane";
 import type { ChatColor, ChatRef, FoundChat, FoundMemory, FoundPlan, FoundProject, Group, Memory, MoveAnswer, PlanItem, Project, Session } from "./shared/types";
-import { asPaste, attachClients, localAncestors, type Place, terminalLine } from "./terminal";
+import { attachClients, localAncestors, type Place, terminalLine, typeInto } from "./terminal";
 
 const CHAT_LINK = "vscode://anthropic.claude-code/open?session=";
 // (Find a Chat: the pause after a key before it searches; a key typed within it searches once, for all of it)
@@ -1010,13 +1011,13 @@ export class Actions {
       if (chat?.pid && chat.state === "idle" && chat.entrypoint !== "claude-vscode") {
         const terminal = await this.terminals.find(localAncestors(chat.pid), false);
         if (terminal) {
-          // as a paste (Claude takes it in as one), then Enter
-          terminal.sendText(asPaste(text), false);
-          await new Promise((r) => setTimeout(r, 300));
-          terminal.sendText("\r", false);
-          terminal.show();
-          this.dash.setActionInfo("Sent your feedback to the chat");
-          return this.refresh();
+          const typed = await typeInto(terminal, chat.pid, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
+          if (typed !== "asks") { // (it asks something by now: to paste once you've answered, as one that isn't idle)
+            terminal.show();
+            if (typed === "sent") this.dash.setActionInfo("Sent your feedback to the chat");
+            else this.dash.setActionError("It asks something first: your feedback waits in its prompt, to send once you've answered");
+            return this.refresh();
+          }
         }
       }
       await this.host.clipboard.write(text);

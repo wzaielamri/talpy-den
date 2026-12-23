@@ -46,7 +46,7 @@ import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRe
 import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
-import { asPaste, localAncestors } from "./terminal";
+import { asPaste, localAncestors, typeInto } from "./terminal";
 
 export const ASKS_SOMETHING_ELSE = "It asks something else now"; // (pane.py --keys --expect says the same)
 const TEXT_MAX = 100_000; // (as a queued task's prompt may be)
@@ -807,19 +807,11 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     // in one of this window's terminals: typed in, as a paste, then Enter
     const terminal = !afterTurn ? await this.windowTerminal(session, host) : undefined;
     if (terminal && session) {
-      // (its session file read again right before what's typed, and before the Enter, which would pick the Yes of a
-      // dialog that came up meanwhile: then the message waits in its prompt, as pane.py tmux_type leaves it)
-      const asks = () => asksNow(session.pid!, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
-      if (session.state === "waiting" || asks()) return { ok: false, message: "It's asking you something: answer that first" };
-      terminal.sendText(asPaste(text), false);
-      await new Promise((r) => setTimeout(r, 300));
-      if (asks()) {
-        this.refresh(host);
-        return { ok: false, message: ASKS_FIRST };
-      }
-      terminal.sendText("\r", false);
+      const typed = session.state === "waiting" ? "asks"
+        : await typeInto(terminal, session.pid!, text, sessionDirs(homeOf(this.host.environment.variables), this.settings.extraConfigDirs()));
+      if (typed === "asks") return { ok: false, message: "It's asking you something: answer that first" };
       this.refresh(host);
-      return { ok: true, message: "Sent (typed into its terminal)", went: true };
+      return typed === "pasted" ? { ok: false, message: ASKS_FIRST } : { ok: true, message: "Sent (typed into its terminal)", went: true };
     }
     const sid = session?.sessionId ?? (movedTo ? "" : chat.sessionId);
     const r = await this.paneSend(chat, text, how, afterTurn, session, movedTo);
@@ -1081,26 +1073,11 @@ export function renameRun(ran: CommandRun | null): "here" | "terminal" | { why: 
   return { why: ran?.run === "off" && ran.why ? ran.why : "This chat can't take /rename where it runs" };
 }
 
-// A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
-// with a process of its own, not in Claude Code's panel, the background or tmux
 // (pane.py's words for a message left in Claude's prompt as a dialog came up)
 const ASKS_FIRST = "It asks something first: your message waits in its prompt, to send once you've answered";
 
-// Whether the chat of Claude process pid asks something now, by its session file as it is (sessions/<pid>.json in
-// one of the Claude folders' sessions folders, dirs): a few small reads, right before an Enter typed into its terminal
-function asksNow(pid: number, dirs: string[]): boolean {
-  for (const dir of dirs) {
-    let entry: unknown;
-    try {
-      entry = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), "utf8"));
-    } catch {
-      continue;
-    }
-    return !!entry && typeof entry === "object" && (entry as { status?: unknown }).status === "waiting";
-  }
-  return false;
-}
-
+// A chat of this computer that may run in a terminal of this window (windowTerminal asks the window which): one
+// with a process of its own, not in Claude Code's panel, the background or tmux
 function inSomeTerminal(session: Session | undefined, host: string): boolean {
   // (an SSH host's: only its pid is known, not its ancestors here)
   return !!session?.pid && session.entrypoint !== "claude-vscode" && session.kind !== "bg" && !session.tmux && !host;
