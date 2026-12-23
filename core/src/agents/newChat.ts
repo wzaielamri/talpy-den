@@ -15,10 +15,10 @@ import { folderOf, tildeFolder, typedFolder, windowFolders } from "../folders";
 import type { HostServices, PickItem } from "../host";
 import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
-import { choiceText, listOf, menuChoices, modelRows, type AgentOptions, type OptionKind, type StartsWith } from "../shared/agentOptions";
+import { choiceText, goneOf, listOf, menuChoices, modelRows, NOT_OFFERED, type AgentOptions, type OptionKind, type StartsWith } from "../shared/agentOptions";
 import { allGroups, chatRefOf, claudeGroups, hostLabel, hostWhere, shortLine, showControls, wordList } from "../shared/model";
 import {
-  AGENTS_GONE, commandQuestion, entryId, folderPath, runNote, TALPY_CHAT_ONLY, taskWho, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
+  AGENTS_GONE, commandQuestion, entryId, folderPath, opensOnOf, runNote, TALPY_CHAT_ONLY, taskWho, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder,
   type NewChatSetup, type NewChatSetupAct,
 } from "../shared/newChat";
 import type { ContinuedChat } from "../shared/continueWith";
@@ -77,8 +77,9 @@ export interface AgentChatPorts {
   task: { get(): string; set(text: string): void };
 }
 
-// A Claude account New Chat… lists: its name there ("Claude (work)"), whether it's the default on its machine
-export interface ClaudeRow { name: string; group: Group; isDefault: boolean }
+// A Claude account New Chat… lists: its name there ("Claude (work)"), whether New chat starts with it on its machine, and
+// whether it's the default account there (whichever agent New chat starts with)
+export interface ClaudeRow { name: string; group: Group; isDefault: boolean; defaultAccount?: true }
 
 // The other agents' code (acp/offers.ts), loaded as New Chat… first looks for them
 let offers: typeof import("./acp/offers") | undefined;
@@ -164,12 +165,12 @@ export class AgentChats {
   // as the machines answer, the cursor on the default one. One Claude account, nothing else ready and nothing still
   // looked for: that account at once (alone: its own list then ends with Add Agent…). Nothing to pick at all: Add
   // Agent… at once. null: done (another agent's chat, or cancelled). here: a project's folder on its machine: that
-  // machine's alone, the default one first; another agent's chat then starts in it, nothing more asked; draft: a text for
-  // the new chat's reply box, unsent (title: the list's, then)
-  async who(claude: readonly ClaudeRow[], here?: { machine: string; folder: Project; draft?: string; title?: string }): Promise<{ claude: ClaudeRow; alone: boolean } | null> {
+  // machine's alone, the one it opens on first; another agent's chat then starts in it, nothing more asked; draft: a text
+  // for the new chat's reply box, unsent (title: the list's, then); not: the entry it opens on only with no other ready
+  async who(claude: readonly ClaudeRow[], here?: { machine: string; folder: Project; draft?: string; title?: string; not?: string }): Promise<{ claude: ClaudeRow; alone: boolean } | null> {
     const search = this.search(undefined, here?.machine);
     try {
-      await search.heard("", this.p.lookMs());
+      await search.heard(here?.machine ?? "", this.p.lookMs());
       if (this.p.disposed()) return null;
       const ready = () => search.offers().filter((o) => o.ready && o.id === o.agent);
       if (claude.length === 1 && !ready().length && !search.busy) return { claude: claude[0], alone: true };
@@ -178,9 +179,15 @@ export class AgentChats {
         return null;
       }
       const settings = settingsOf(this.p.host);
-      const byDefault = (i: Item) => !!i.claude?.isDefault || (!!i.offer && settings.newChatAgent() === agentKeyOf(i.offer.agent));
       type Item = PickItem & { claude?: ClaudeRow; offer?: AgentOffer; add?: true };
+      const entries = () => [
+        ...claude.map((c) => ({ id: entryId(c.group.host ?? "", c.group.id), machine: c.group.host ?? "", isDefault: c.isDefault, defaultAccount: c.defaultAccount })),
+        ...ready().map((o) => ({ id: entryId(o.machine, o.id), machine: o.machine, isDefault: settings.newChatAgent() === agentKeyOf(o.agent) })),
+      ];
+      const idOf = (i: Item) => (i.claude ? entryId(i.claude.group.host ?? "", i.claude.group.id) : i.offer ? entryId(i.offer.machine, i.offer.id) : "");
+      let opens: string | undefined; // (the one it opens on, as the app's dialog does: opensOnOf)
       const items = (): Item[] => {
+        opens = opensOnOf(entries(), here?.machine, here?.not)?.id;
         const list: Item[] = [];
         const machines = [...new Set([...search.machines, ...claude.map((c) => c.group.host ?? "")])];
         for (const m of machines) {
@@ -188,7 +195,7 @@ export class AgentChats {
             ...claude.filter((c) => (c.group.host ?? "") === m).map((c) => ({ label: c.name, description: [c.isDefault ? "Default" : "", c.group.plan ?? ""].filter(Boolean).join(" · "), claude: c })),
             ...ready().filter((o) => o.machine === m).map((o) => ({ label: o.name, ...(settings.newChatAgent() === agentKeyOf(o.agent) ? { description: "Default" } : {}), offer: o })),
           ];
-          if (here) there.sort((a, b) => Number(byDefault(b)) - Number(byDefault(a)));
+          if (here) there.sort((a, b) => Number(idOf(b) === opens) - Number(idOf(a) === opens));
           const note = search.noteOn(m);
           if (!there.length && !note) continue;
           if (machines.length > 1) list.push({ label: m ? hostLabel(m) : "This computer", separator: true });
@@ -198,7 +205,7 @@ export class AgentChats {
         return [...list, { label: "", separator: true }, { label: `$(add) ${ADD_AGENT}`, add: true }];
       };
       const same = (a: Item, b: Item) => a.label === b.label && a.offer?.machine === b.offer?.machine && a.claude?.group === b.claude?.group;
-      const picked = await this.livePick(search, { ...(here?.title ? { title: here.title } : {}), placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add), { start: byDefault });
+      const picked = await this.livePick(search, { ...(here?.title ? { title: here.title } : {}), placeHolder: "New chat with…" }, items, same, () => false, (i) => !!(i.claude || i.offer || i.add), { start: (i) => !!opens && idOf(i) === opens });
       if (picked === "over" || !picked) return null;
       if (picked.claude) return { claude: picked.claude, alone: false };
       if (picked.offer && here) await this.start(search, picked.offer, here.folder.path, "", settings.startsWith(agentKeyOf(picked.offer.agent)), here.draft);
@@ -369,12 +376,13 @@ export class AgentChats {
     return (await this.p.host.pick<Item>(items, { title: `New chats with ${name} start with ${words}…`, matchOnDescription: true }))?.value;
   }
 
-  // An agent's models starred, or not any more: those ticked
+  // An agent's models starred, or not any more: those ticked; last, those starred that it doesn't offer any more
   async pickStarred(agent: AcpAgentId | typeof CLAUDE_CODE.id, name: string, models: AgentOptions["models"]): Promise<void> {
     const key = agentKeyOf(agent);
     const starred = settingsOf(this.p.host).starredModels(key);
-    const all = models.filter((m) => m.value);
-    const picked = await this.p.host.pickMany(all.map((m) => ({ label: m.label, picked: starred.includes(m.value), value: m.value })),
+    const offered = models.filter((m) => m.value);
+    const all = [...offered.map(({ value, label }) => ({ value, label })), ...goneOf(starred, offered).map((value) => ({ value, label: value, ...(offered.length ? { description: NOT_OFFERED } : {}) }))];
+    const picked = await this.p.host.pickMany(all.map((m) => ({ ...m, picked: starred.includes(m.value) })),
       { title: `Starred models of ${name}`, placeHolder: "Starred models are listed first" });
     if (!picked) return;
     const now = new Set(picked.map((x) => x.value));
@@ -539,12 +547,14 @@ export class AgentChats {
 
   // A machine's folders as an entry offers them, in Talpy Chat alone, now alone
   private accountOf(machine: string, first?: Project): NewChatAccount {
-    const { folders, open, homeDir, canBrowse } = this.folders(machine);
+    const { folders, open, homeDir: known, canBrowse } = this.folders(machine);
+    const atHome = !!first?.path && (first.short === "~" || first.path === known);
+    const homeDir = known || (atHome ? first.path : "");
     const shown = (path: string, short: string, note = ""): NewChatFolder => ({ path, short, talpy: "", background: false, ...(note ? { note } : {}) });
-    const listed = first?.path ? [first, ...folders.filter((f) => f.path !== first.path)] : folders;
+    const listed = first?.path && !atHome ? [first, ...folders.filter((f) => f.path !== first.path)] : folders;
     return {
       folders: listed.map((f) => shown(f.path, f.short, open.includes(f.path) ? "open here" : "")),
-      home: homeDir ? shown(homeDir, "~") : null,
+      home: homeDir ? shown(homeDir, "~") : null, ...(atHome ? { opensHome: true as const } : {}),
       other: canBrowse ? "choose" : "type",
       homeDir, otherTalpy: "", otherBackground: false,
       places: [{ place: "talpy", hint: "It starts now, Talpy Chat open on it", task: "It starts now with the task, Talpy Chat open on it" }],
@@ -606,15 +616,17 @@ export class AgentChats {
   // draft: a text for its reply box, not sent
   private async start(search: AgentSearch, o: AgentOffer, cwd: string, task: string, w: StartsWith, draft?: string): Promise<void> {
     if (!this.p.talpyChat()) return void this.p.host.message("info", TALPY_CHAT_ONLY);
+    // (why nothing started, and that the message it was to start with is still there)
+    const not = (why: string) => (task && task === this.p.task.get() ? `${why}${/[.!?…]$/.test(why) ? "" : "."} Your message is kept for the next New chat.` : why);
     const local = o.agent === "acp:goose" && w.model.startsWith(LOCAL.slice(1)) ? await search.ollamaOffer(o, w.model.slice(LOCAL.length - 1)) : undefined;
-    if (typeof local === "string") return this.p.fail(`${o.name} wasn't started: ${local}`);
+    if (typeof local === "string") return this.p.fail(not(`${o.name} wasn't started: ${local}`));
     const starts: StartsWith = { model: local ? "" : w.model, effort: w.effort, mode: w.mode };
     const launch = (local ?? o).launch;
-    if (!launch) return this.p.fail(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`);
+    if (!launch) return this.p.fail(not(`${o.name} isn't installed ${o.machine ? hostWhere(o.machine) : "on this computer"}.`));
     if (launch.kind === "own" && !(await this.commandAllowed(o, launch.argv[0] ?? ""))) return;
     if (this.p.disposed()) return;
     const acp = this.p.agents();
-    if (!acp) return this.p.fail(AGENTS_GONE);
+    if (!acp) return this.p.fail(not(AGENTS_GONE));
     const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
     const { serverIdOf } = require("./acp/opencode") as typeof import("./acp/opencode");
     // (a model server's agent: this window's servers, as its settings list them now, which its offer came from)
@@ -624,24 +636,26 @@ export class AgentChats {
                         client: this.p.host.environment.client }));
     if (this.p.disposed()) return;
     if (!r.ok) {
-      if (!r.signIn?.length) return this.p.failSaying(r.message, `Couldn't start a chat with ${o.name}.`);
-      if ((await this.p.host.message("warning", noLinks(r.message), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
+      if (!r.signIn?.length) return this.p.failSaying(not(r.message), `Couldn't start a chat with ${o.name}.`);
+      if ((await this.p.host.message("warning", noLinks(not(r.message)), {}, SIGN_IN)) === SIGN_IN) await this.signInWith(o, r.signIn);
       return;
     }
     const chat = this.p.talpyChat() ? acp.chat(r.key) : undefined;
-    // (it started with it; a first message that wasn't sent is in the chat's reply box, or kept for the next New chat, and said)
-    if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} It's kept for the next New chat.`);
-    else if (task && task === this.p.task.get() && (chat || !r.held)) this.p.task.set("");
+    // (it started with it; a first message that wasn't sent is in the chat's reply box, or, with no chat to show, kept for
+    // the next New chat, and said)
+    const where = chat ? "It's in the reply box." : "It's kept for the next New chat.";
+    if (r.unsent) this.p.fail(`Your message wasn't sent. ${r.unsent} ${where}`);
+    if (task && task === this.p.task.get() && (chat || !(r.held || r.unsent))) this.p.task.set("");
     if (r.held) {
       const why = this.missedText(this.optionsOf(search, o), starts, r.missed ?? [], r.refused ?? []);
-      void this.p.host.message("info", noLinks(`${o.name} ${why}, so your message wasn't sent. ${chat ? "It's in the reply box." : "It's kept for the next New chat."}`));
+      void this.p.host.message("info", noLinks(`${o.name} ${why}, so your message wasn't sent. ${where}`));
     } else if (r.missed?.length) {
       const what = wordList(r.missed.map((k) => ({ model: "model", effort: "reasoning effort", mode: "permission mode" })[k]));
       void this.p.host.message("info", noLinks(`${o.name} didn't take the ${what} picked. The chat started with its own default.`));
     }
     if (!chat) return;
     const { sessionOf } = require("./acp/status") as typeof import("./acp/status");
-    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held ? task : draft);
+    this.p.openChat(chatRefOf(sessionOf(chat, Date.now()), o.machine || undefined), r.held || r.unsent ? task : draft);
   }
 
   // Why a first message was held back: "has no plan mode here", "didn't take the flash model" (an effort it didn't start

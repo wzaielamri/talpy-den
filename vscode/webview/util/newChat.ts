@@ -6,7 +6,7 @@ import { isAcp, type AgentId } from "../../../core/src/agents";
 import { choiceText, listOf, menuChoices, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
-  otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
+  defaultOf, otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
   taskWho, tildePath, typedPath,
 } from "../../../core/src/shared/newChat";
 
@@ -82,8 +82,10 @@ const NOWHERE: NewChatAccount = {
 // Where its chat can start (none picked: nowhere)
 export const accountOf = (form: NewChatForm, s: NewChatState): NewChatAccount => entryOf(form, s)?.account ?? NOWHERE;
 
-// The folder an account opens on: its newest one; none known: none (Choose a Folder… and Home are offered)
+// The folder an account opens on: Home where that's the one asked for, else its newest one; none known: none (Choose a
+// Folder… and Home are offered)
 export function defaultFolder(a: NewChatAccount): NewChatFolderAnswer {
+  if (a.opensHome && a.home) return { kind: "home" };
   return a.folders.length ? { kind: "listed", path: a.folders[0].path } : { kind: "none" };
 }
 
@@ -132,7 +134,7 @@ export function withMachine(form: NewChatForm, s: NewChatState, id: string): New
   const was = entryOf(form, s);
   const there = readyOn(form, id);
   const same = there.filter((e) => e.agent === was?.agent);
-  return { ...on(form, s, same.find((e) => e.name === was?.name) ?? same.find((e) => e.isDefault) ?? same[0] ?? there.find((e) => e.isDefault) ?? there[0], id), touched: true };
+  return { ...on(form, s, same.find((e) => e.name === was?.name) ?? defaultOf(same) ?? defaultOf(there), id), touched: true };
 }
 
 // The folder another entry opens on: the one picked, where it's on the same machine and has it too, else its newest
@@ -157,12 +159,11 @@ export function followForm(form: NewChatForm, s: NewChatState, was: NewChatForm)
   }
   if (!now) {
     if (s.entry) return s;
-    const there = readyOn(form, s.machine);
-    const to = s.machine === form.machine ? form.entries.find((e) => e.id === form.entry) : there.find((e) => e.isDefault) ?? there[0];
+    const to = s.machine === form.machine ? form.entries.find((e) => e.id === form.entry) : defaultOf(readyOn(form, s.machine));
     return to ? on(form, s, to, s.machine) : s;
   }
   const f = s.folder;
-  if (f.kind === "none") return now.account.folders.length ? { ...s, folder: defaultFolder(now.account) } : s;
+  if (f.kind === "none") return defaultFolder(now.account).kind === "none" ? s : { ...s, folder: defaultFolder(now.account) };
   if (f.kind !== "listed" || now.account.folders.some((x) => x.path === f.path)) return s;
   if (!s.touched) return { ...s, folder: defaultFolder(now.account) };
   const other = otherFolder(now.account, f.path);
@@ -292,17 +293,19 @@ export function chipsOf(form: NewChatForm, s: NewChatState): { chips: { kind: Op
   return { chips, hint: chips.length ? "" : WORDS.afterFirst };
 }
 
-// A choice of a menu of what it starts with; section: the heading over it ("": a line); star: it can be starred
-export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean }
+// A choice of a menu of what it starts with; section: the heading over it ("": a line); star: it can be starred; gone: a
+// starred model the agent doesn't offer any more, there for its star alone
+export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean; gone?: true }
 
 /** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
- * headings where there are), what new chats start with marked; query: what's typed in its search box */
+ * headings where there are), what new chats start with marked (the agent's own default says so by its name); query:
+ * what's typed in its search box */
 export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
-  const all = menuChoices(kind, e.options, value);
-  const rows = modelRows(all, kind === "model" ? e.starred : [], e.starts[kind], query);
+  const starred = kind === "model" ? e.starred : [];
+  const rows = modelRows(menuChoices(kind, e.options, value, starred), starred, e.starts[kind], query);
   const row = (r: (typeof rows.others)[number], section?: string): OptionRow => ({
-    value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
-    ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}),
+    value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault && r.value ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
+    ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}), ...(r.gone && r.value !== value ? { gone: true as const } : {}),
   });
   return [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...rows.others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];
 }

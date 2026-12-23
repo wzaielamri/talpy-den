@@ -156,17 +156,14 @@ export interface ServerRun {
 
 /** Why a server's agent can't start, in Talpy Den's own words (the server's name, an HTTP status: never a key) */
 const APP_PAGE_TOO = / or in the app's Settings → Agents/g;
-const SERVER_AGAIN = /Add it again in the app's Settings → Agents\./g;
-const APP_PAGE = /the app's Settings → Agents/g;
+const APP_PAGE = /in the app's Settings → Agents/g;
 
 /** A message of the agents' (a server's run, a start's yes to give: host.ts) as a window of this client says it: the
- * app's name its Settings → Agents, which VS Code doesn't have. There New chat alone, where it does the same; your
- * model servers in VS Code's settings; what only the app does (a model server's key, Talpy Den's copy of OpenCode), in
- * the Talpy Den app's */
+ * app's name its Settings → Agents, which VS Code doesn't have. There New chat alone, where it does the same; else (your
+ * model servers, their keys, Talpy Den's copy of OpenCode) VS Code's own Agents… (agentsMenu.ts) */
 export function forClient(text: string, client: ClientKind | undefined): string {
   if (client !== "vscode") return text;
-  return text.replace(APP_PAGE_TOO, "").replace(SERVER_AGAIN, "Add it again in VS Code's settings, under Talpy Den → Agents.")
-    .replace(APP_PAGE, "the Talpy Den app's Settings → Agents");
+  return text.replace(APP_PAGE_TOO, "").replace(APP_PAGE, "with Agents… in Talpy Den's ⋯ menu");
 }
 
 export class ServerRunError extends Error {
@@ -300,7 +297,7 @@ export function ownOpenCode(version: string | null): OwnOpenCode {
 
 /** Why a model server's chat can't start where (on lab, on this computer): your own OpenCode there can't run it (o) and
  * Talpy Den's copy isn't installed there; what to do: your own updated (or, past the range, one before it), which the
- * next start checks again, or Talpy Den's copy installed (the app's alone has that page) */
+ * next start checks again, or Talpy Den's copy installed (in the app's words: forClient has VS Code's) */
 export function ownRefusal(where: string, o: OwnOpenCode): string {
   const newer = !!o.version && compared(numbers(o.version), numbers(OPENCODE_BEFORE)) >= 0;
   return `${o.version ? `Your OpenCode ${where} is ${o.version}.` : `Your OpenCode ${where} didn't report a version.`} Your model ` +

@@ -205,7 +205,7 @@ The ones that pick what Talpy Den runs or reads on this computer (`talpyDen.pyth
 
 ### Agents
 
-These are read only from your own user settings. **Agents…**, **Add Agent…** and **Default Agent…** change them for you, and add a model server's key to the desktop keyring. The app keeps its own copy of them, which its **Settings → Agents** changes.
+These are read only from your own user settings. **Agents…**, **Add Agent…** and **Default Agent…** change them for you, and add a model server's key to the desktop keyring or remove it. The app keeps its own copy of them, which its **Settings → Agents** changes.
 
 | Setting | Default | |
 |---|---|---|
@@ -245,7 +245,7 @@ All in the Command Palette under **Talpy Den:**; the view's title bar and **⋯*
 | Show Hidden Chats Again, … Plans …, … Memories …, Show Hidden Projects Again | | Brings back what you hid, kind by kind (each only while something of that kind is hidden) |
 | Answer Permission Prompts from Talpy Den… | | Turns the permission hook on or off |
 | Live Mode… | | Turns the live hook on or off |
-| Agents… / Add Agent… / Default Agent… | | Your coding agents: what each one's new chats start with, its starred models, its sign-in, or remove it; add an agent, a model server or one more Claude account; pick the one New Chat… starts with. In the view's **⋯** menu under **Agents** |
+| Agents… / Add Agent… / Default Agent… | | Your coding agents: what each one's new chats start with, its starred models, its sign-in, a model server's address and key, or remove it; add an agent, a model server or one more Claude account; pick the one New Chat… starts with. In the view's **⋯** menu under **Agents** |
 | Claude Accounts… / Add Claude Account… / Default Claude Account… | | The accounts of this computer or an SSH host (see *Accounts* above); also **Agents…** → Claude → **Claude Accounts…** |
 | Set Up Plan Usage Bars… / Remove the Plan Usage Status-Line Snippet… | | The status-line snippet (see *Plan usage bars*) |
 | Dictation Models… | | Downloads, deletes or picks a speech model, or removes faster-whisper |

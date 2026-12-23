@@ -8,7 +8,7 @@ import { CLAUDE_OPTIONS, NOTHING_SET } from "../../core/src/shared/agentOptions"
 import type { DialogPageMessage } from "../../core/src/shared/dialogs";
 import { answerOf, entryId, starOf, type NewChatAccount, type NewChatEntry, type NewChatForm } from "../../core/src/shared/newChat";
 import { newChatForm } from "../dev/newChatForm";
-import { choiceRows, rowAt } from "../webview/components/ChoiceMenu";
+import { choiceRows, firstActive, menuKey, rowAt } from "../webview/components/ChoiceMenu";
 import { Shown } from "../webview/util/dialogState";
 import {
   accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, picked, placeHint, placeShown, searchHint, startProblem,
@@ -69,6 +69,17 @@ test("the newest folder is preselected; with none known yet, none, and Start wai
   assert.equal(folderLabel(here, { ...none, folder: { kind: "chosen", path: "/home/me/new" } })?.text, "~/new");
 });
 
+test("asked for in the home folder, it opens on Home, and stays there for another agent of that machine", () => {
+  const f = form({ entries: form().entries.map((e) => (e.machine ? e : { ...e, account: { ...e.account, opensHome: true as const } })) });
+  const s = initialState(f);
+  assert.deepEqual([s.folder, folderLabel(here, s), startProblem(f, s)], [{ kind: "home" }, { text: WORDS.home, home: true }, ""]);
+  assert.deepEqual(withEntry(f, s, COPILOT).folder, { kind: "home" });
+  const first = form({ entries: [], entry: "" });
+  assert.deepEqual(followForm(f, initialState(first), first).folder, { kind: "home" }, "its machine answered after it opened");
+  const bare = only({ ...here, folders: [], opensHome: true });
+  assert.deepEqual([initialState(bare).folder, followForm(bare, { ...initialState(bare), folder: { kind: "none" } }, bare).folder], [{ kind: "home" }, { kind: "home" }]);
+});
+
 test("a typed folder is a full path or one in the host's home; the answer passes the core's check", () => {
   const f = form();
   const s = withMachine(f, initialState(f), "lab");
@@ -121,6 +132,16 @@ test("another machine: the same agent there, else the default one; nothing ready
   assert.deepEqual([add.add, add.machine, add.task], [true, "box", "Fix it"]);
   assert.deepEqual(answerOf(add, f), { ...add, folder: { kind: "none" }, place: "talpy" });
   assert.equal(answerOf({ ...add, go: true }, f), null);
+});
+
+test("another machine where the agent New chat starts with isn't ready: its default Claude account", () => {
+  const two = [claude("lab", "Claude (work)", lab), { ...claude("lab", "Claude (personal)", lab), defaultAccount: true as const }];
+  const f = form({ entries: [copilot, ...two], entry: COPILOT });
+  const s = withMachine(f, initialState(f), "lab");
+  assert.equal(s.entry, entryId("lab", "Claude (personal)"));
+  // (nothing ready there yet as you picked it: once it answers)
+  const before = form({ entries: [copilot], entry: COPILOT });
+  assert.equal(followForm(f, withMachine(before, initialState(before), "lab"), before).entry, entryId("lab", "Claude (personal)"));
 });
 
 test("a newer form: what you picked stays; its default comes in while you picked nothing", () => {
@@ -200,7 +221,7 @@ test("what it starts with: a chip for each kind the agent offers, in its words; 
   const f = form();
   const s = initialState(f);
   const texts = (st = s) => chipsOf(f, st).chips.map((c) => c.text);
-  assert.deepEqual([texts(), texts({ ...s, effort: "ultracode", mode: "auto" })], [["Opus", "Extra high effort", "Claude's default mode"], ["Opus", "Ultracode", "Auto mode"]]);
+  assert.deepEqual([texts(), texts({ ...s, effort: "ultracode", mode: "auto" })], [["Opus", "Extra high effort", "Default mode"], ["Opus", "Ultracode", "Auto mode"]]);
   assert.deepEqual(texts(withEntry(f, s, COPILOT)), ["gpt-5", "Default mode"], "no effort: no chip");
   const g = withEntry(f, withMachine(f, s, "lab"), GEMINI);
   assert.deepEqual(chipsOf(f, g), { chips: [], hint: WORDS.afterFirst });
@@ -220,6 +241,39 @@ test("a long model list: starred first, the default marked, searched by its word
   const f = form();
   assert.deepEqual(starOf({ entry: COPILOT, model: "gpt-5", on: true }, f), { entry: copilot, model: "gpt-5", on: true });
   assert.deepEqual([starOf({ entry: COPILOT, model: "x", on: true }, f), starOf({ entry: "x", model: "gpt-5", on: true }, f)], [null, null]);
+});
+
+// (an agent's own default: "Default" as its mode is called there says nothing under "Default mode")
+test("the agent's own default is first in each list, named alike for Claude and every other, its line saying whose or which", () => {
+  const first = (kind: "model" | "effort" | "mode", e: NewChatEntry, starts = NOTHING_SET) => optionRows(kind, { ...e, starts }, "").map((r) => [r.value, r.label, r.detail])[0];
+  const claudes = form().entries[0];
+  assert.deepEqual((["model", "effort", "mode"] as const).map((k) => first(k, claudes)), [["", "Default model", "Claude's own"], ["", "Default effort", "Claude's own"], ["", "Default mode", "Claude's own"]]);
+  assert.deepEqual((["model", "effort", "mode"] as const).flatMap((k) => optionRows(k, claudes, "").slice(1).filter((r) => !r.value)), []);
+  const modes = (detail: string) => ({ ...copilot, options: { ...copilot.options, modes: [{ value: "", label: "Default mode", detail }, { value: "default", label: "Default" }, { value: "plan", label: "Plan" }] } });
+  assert.deepEqual([first("mode", copilot), first("mode", modes("Default")), first("mode", modes("Plan"))], [["", "Default mode", ""], ["", "Default mode", ""], ["", "Default mode", "Plan"]]);
+  assert.deepEqual(optionRows("mode", { ...copilot, starts: { ...NOTHING_SET, mode: "plan" } }, "").map((r) => [r.label, r.detail]), [["Default mode", ""], ["Plan", "Default"]], "one you set is marked");
+});
+
+test("a starred model the agent doesn't offer any more: last under Starred, saying so, its star there to take off, never picked", () => {
+  const server = { ...copilot, starred: ["old-one", "gpt-5-mini"] };
+  assert.deepEqual(optionRows("model", server, "gpt-5").map((r) => [r.label, r.section, r.starred, r.detail]), [
+    ["gpt-5-mini", "Starred", true, ""], ["old-one", undefined, true, "Not offered any more"], ["Default model", "All models", undefined, ""], ["gpt-5", undefined, false, "Default"],
+  ]);
+  assert.deepEqual(optionRows("model", server, "gpt-5", "old").map((r) => [r.label, r.section]), [["old-one", "Starred"]]);
+  assert.deepEqual(optionRows("model", { ...gemini, starred: ["old-one"] }, "").map((r) => r.label), ["Default model"], "what it offers isn't known yet");
+  const stars: [string, boolean][] = [];
+  const rows = choiceRows("model", server, "gpt-5", "", () => undefined, (model, on) => stars.push([model, on]));
+  assert.deepEqual(rows.map((r) => r.problem), [undefined, "Not offered any more", undefined, undefined]);
+  // (the keyboard gets to it for its star; a search starts on one that can be picked, where there is one)
+  let at = 0;
+  const key = (k: string, more = {}) => menuKey({ key: k, code: "", altKey: false, preventDefault() {}, ...more } as unknown as KeyboardEvent, rows, at, true, { move: (to) => (at = to), pick: () => undefined, close: () => undefined });
+  key("ArrowDown");
+  key("s", { altKey: true, code: "KeyS" });
+  assert.deepEqual([at, stars, firstActive(rows.slice(1), "first"), firstActive(rows.slice(1, 2), "first")], [1, [["old-one", false]], 1, 0]);
+  // (one set, picked now: as before)
+  assert.deepEqual(choiceRows("model", { ...server, starts: { ...NOTHING_SET, model: "old-one" } }, "old-one", "", () => undefined, () => undefined).map((r) => [r.label, r.checked, r.problem]).slice(0, 2),
+    [["gpt-5-mini", false, undefined], ["old-one", true, undefined]]);
+  assert.deepEqual(starOf({ entry: COPILOT, model: "old-one", on: false }, form({ entries: [server] })), { entry: server, model: "old-one", on: false });
 });
 
 test("a menu's ↑ ↓ skip the rows that can't be picked, round", () => {

@@ -1,15 +1,17 @@
 // Agents… and Default Agent…, and Add Agent…'s Model Server…, as pick lists and input boxes: VS Code's (its settings
 // editor has no page for them; the app's Agents… is its Settings → Agents). Claude first, then the agents you added and
 // your model servers, each with the same few acts: Make Default, what its new chats start with, its starred models, its
-// sign-in, Remove. Each act is the Agents page's own (agentsPage.ts), so both ask, check and say the same.
+// command allowed, its sign-in, a server's key and the OpenCode its chats run through, Remove. Each act is the Agents
+// page's own (agentsPage.ts), so both ask, check and say the same.
 
 import { type AcpAgentId, acpId, CLAUDE_CODE, isAcp, type AgentId } from "../agents";
 import type { HostServices, PickItem } from "../host";
 import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
 import { type AgentOptions, choiceText, CLAUDE_OPTIONS, listOf, OPTION_KINDS, type StartsWith } from "../shared/agentOptions";
-import { hostLabel } from "../shared/model";
-import type { AccountsOn, AgentRow, Group, ServerRow } from "../shared/types";
+import { hostLabel, hostWhere } from "../shared/model";
+import { commandQuestion } from "../shared/newChat";
+import type { AccountsOn, AgentRow, Group, OpenCodeThere, ServerRow } from "../shared/types";
 import type { AgentsAsk, AgentsPage, AgentsTold, ServersAsk, ServersTold } from "./agentsPage";
 import { checkUrl } from "./acp/servers";
 import { setDefaultAgent } from "./choices";
@@ -76,19 +78,25 @@ export class AgentsMenu {
       ...(isDefault ? [] : [{ label: "$(star-full) Make Default", description: "New chat starts with it", go: () => setDefaultAgent(host, key) }]),
       ...(known || l.server || !other ? [{ label: "$(settings-gear) New Chats Start With…", description: startsText(l.options, settings.startsWith(key)),
         go: async () => (other ? chats.pickStartsWith(other, l.name, await this.optionsNow(l)) : this.p.claudeStarts()) }] : []),
-      ...(l.options.models.length || l.server ? [{ label: "$(star-empty) Starred Models…", ...(starred ? { description: `${starred} starred` } : {}),
+      ...(l.options.models.length || l.server || starred ? [{ label: "$(star-empty) Starred Models…", ...(starred ? { description: `${starred} starred` } : {}),
         go: async () => chats.pickStarred(other ?? CLAUDE_CODE.id, l.name, (await this.optionsNow(l)).models) }] : []),
     ];
     if (!other) items.push({ label: "$(account) Claude Accounts…", description: "sign in or out, add or remove one", go: () => this.p.accounts() });
     else if (l.row) {
       const id = l.row.id;
-      const [signIn, signOut] = [this.signsOn("signIn", id), this.signsOn("signOut", id)];
-      items.push(...(signIn.length ? [{ label: "$(sign-in) Sign In…", go: () => this.signs("signIn", id, signIn) }] : []),
+      const [allow, signIn, signOut] = [this.on((h) => this.asksFirst(h, id)), this.signsOn("signIn", id), this.signsOn("signOut", id)];
+      items.push(...(allow.length ? [{ label: "$(check) Allow…", description: "its command may be another program", go: () => this.allowOn(allow, id) }] : []),
+        ...(signIn.length ? [{ label: "$(sign-in) Sign In…", go: () => this.signs("signIn", id, signIn) }] : []),
         ...(signOut.length ? [{ label: "$(sign-out) Sign Out…", go: () => this.signs("signOut", id, signOut) }] : []),
         { label: "$(trash) Remove", description: "New chat stops offering it; the agent itself stays installed", go: () => this.ask({ type: "agentsPage", act: "remove", host: null, agent: id }) });
     } else {
       const server = settings.modelServers().find((s) => key.endsWith(s.id));
+      const has = this.p.page.now().servers.servers.find((s) => s.id === server?.id)?.key; // ("": not looked up yet)
+      const install = this.on((h) => needsCopy(this.p.page.now(h).agents.opencode));
       if (server) items.push({ label: "$(edit) Edit…", description: server.url, go: () => this.server({ ...server }) },
+        ...(!has || has === "stored" ? [{ label: "$(circle-slash) Remove Key", description: "its API key, from the desktop keyring",
+          go: () => this.askServer({ type: "agentServers", act: "edit", ...server, key: "" }).then((said) => this.say(said)) }] : []),
+        ...(install.length ? [{ label: `$(cloud-download) ${INSTALL_COPY}`, description: "of OpenCode, which its chats run through", go: () => this.installOn(install) }] : []),
         { label: "$(trash) Remove…", go: () => this.askServer({ type: "agentServers", act: "remove", id: server.id }).then((said) => this.say(said)) });
     }
     const pick = await host.pick<Item>(items, { title: l.name });
@@ -105,25 +113,67 @@ export class AgentsMenu {
     return s?.options ?? l.options;
   }
 
+  // The machines fits is so for, as last known there
+  private on(fits: (host: string | null) => boolean): AccountsOn[] {
+    return this.p.page.now().agents.on.filter((o) => fits(o.host));
+  }
+
+  // The one machine an act fits, or the one picked of them
+  private async machine(on: AccountsOn[], placeHolder: string): Promise<AccountsOn | undefined> {
+    return on.length < 2 ? on[0] : this.p.host.pick(on.map((o) => ({ ...o, description: o.container ? "container" : o.host ? "over ssh" : "" })), { placeHolder });
+  }
+
+  private rowOn(host: string | null, agent: string): AgentRow | undefined {
+    return this.p.page.now(host).agents.agents.find((x) => x.id === agent);
+  }
+
+  // Whether an agent's command found there waits for your OK (as the app's Add Agent… has it: your own command doesn't)
+  private asksFirst(host: string | null, agent: string): boolean {
+    const r = this.rowOn(host, agent);
+    return !!r?.ask && !r.command;
+  }
+
+  // Allow…: its question, in the words New chat asks it with; whether it's allowed (or was never asked about)
+  private async allow(host: string | null, agent: string): Promise<boolean> {
+    if (!this.asksFirst(host, agent)) return true;
+    const r = this.rowOn(host, agent)!;
+    const q = commandQuestion(r.name, r.name, r.found, host ? hostWhere(host) : "", r.askWhy ?? "");
+    if ((await this.p.host.message("warning", noLinks(q.text), { modal: true, detail: noLinks(q.detail) }, "Allow")) !== "Allow") return false;
+    await this.ask({ type: "agentsPage", act: "trust", host, agent });
+    return true;
+  }
+
+  private async allowOn(on: AccountsOn[], agent: string): Promise<void> {
+    const where = await this.machine(on, "Allow it on…");
+    if (where) await this.allow(where.host, agent);
+  }
+
   // The machines where Sign In… or Sign Out… fits, as last known there, as the app's Agents page offers them: Sign Out…
   // where it's signed in and can sign out, Sign In… where it isn't signed in or that isn't known
   private signsOn(act: "signIn" | "signOut", agent: string): AccountsOn[] {
-    return this.p.page.now().agents.on.filter((o) => {
-      const r = this.p.page.now(o.host).agents.agents.find((x) => x.id === agent);
+    return this.on((host) => {
+      const r = this.rowOn(host, agent);
       return act === "signIn" ? r?.signedIn !== true : r?.signedIn === true && r.signOut === true;
     });
   }
 
-  // Sign In… or Sign Out… on the one machine it fits, or on the one picked of them
+  // Sign In… or Sign Out… on one of those, looked at first (whether the agent is there); its command allowed first, where
+  // it waits for that
   private async signs(act: "signIn" | "signOut", agent: string, on: AccountsOn[]): Promise<void> {
-    const where = on.length < 2 ? on[0] : await this.p.host.pick(on.map((o) => ({ ...o, description: o.container ? "container" : o.host ? "over ssh" : "" })), { placeHolder: act === "signIn" ? "Sign in on…" : "Sign out on…" });
-    if (where) await this.ask({ type: "agentsPage", act, host: where.host, agent }, true);
+    const where = await this.machine(on, act === "signIn" ? "Sign in on…" : "Sign out on…");
+    if (!where) return;
+    await this.look(where.host);
+    if (act === "signIn" && !(await this.allow(where.host, agent))) return;
+    await this.ask({ type: "agentsPage", act, host: where.host, agent });
   }
 
-  // An act of the page's, what it came to said. looked: the machine searched first (whether the agent is there)
-  private async ask(ask: AgentsAsk, looked = false): Promise<void> {
-    const title = ask.host ? `Checking ${hostLabel(ask.host)}…` : "Checking this computer…";
-    if (looked) await this.p.host.progress({ where: "window", title }, () => this.p.page.hear({ type: "agentsPage", act: "load", host: ask.host }, () => undefined));
+  // A machine searched, for what's there now
+  private async look(host: string | null, title = host ? `Checking ${hostLabel(host)}…` : "Checking this computer…"): Promise<void> {
+    await this.p.host.progress({ where: "window", title }, () => this.p.page.hear({ type: "agentsPage", act: "load", host }, () => undefined));
+  }
+
+  // An act of the page's, what it came to said
+  private async ask(ask: AgentsAsk): Promise<void> {
     let said = "";
     await this.p.page.hear(ask, (told) => void (said = (told as AgentsTold | ServersTold).said ?? ""));
     this.say(said);
@@ -174,14 +224,54 @@ export class AgentsMenu {
     if (said) return void host.message("warning", noLinks(said));
     if (was) return;
     const label = name.trim() || hostOf(url);
-    await host.progress({ where: "window", title: "Looking for OpenCode…" }, () => this.p.page.hear({ type: "agentsPage", act: "load", host: null }, () => undefined));
+    await this.look(null, "Looking for OpenCode…");
     const there = this.p.page.now().agents.opencode;
-    if (there.copy || there.own) return void host.message("info", noLinks(`${label} is added. New chat lists it.`));
-    const install = "Install Talpy Den's Copy…";
-    if ((await host.message("info", noLinks(`${label} is added. Its chats run through OpenCode, which isn't installed on this computer.`), {}, install)) === install)
-      await this.ask({ type: "agentsPage", act: "installOpenCode", host: null });
+    if (!needsCopy(there)) return void host.message("info", noLinks(`${label} is added. New chat lists it.`));
+    const not = there.own && there.checked ? `, and ${there.checked.why}` : ", which isn't installed on this computer";
+    if ((await host.message("info", noLinks(`${label} is added. Its chats run through OpenCode${not}.`), {}, INSTALL_COPY)) === INSTALL_COPY)
+      await this.install(null);
+  }
+
+  // Install Talpy Den's Copy… from a server's list, on one of the machines whose chats need it, looked at first
+  private async installOn(on: AccountsOn[]): Promise<void> {
+    const where = await this.machine(on, "Install it on…");
+    if (!where) return;
+    await this.look(where.host);
+    const { opencode, problem } = this.p.page.now(where.host).agents;
+    if (problem) return void this.p.host.message("warning", noLinks(problem));
+    if (needsCopy(opencode)) return this.install(where.host);
+    this.say(`${opencode.copy ? "Talpy Den's copy of OpenCode" : "Your OpenCode"} is installed ${where.host ? hostWhere(where.host) : "on this computer"} already.`);
+  }
+
+  // Install Talpy Den's Copy… on a machine: the page's question, then, from your yes on, that it's being installed (a
+  // download of some minutes), and what it came to
+  private async install(host: string | null): Promise<void> {
+    const where = host ? hostWhere(host) : "on this computer";
+    if (this.p.page.now(host).agents.opencode.installing) return this.say(`Talpy Den's copy of OpenCode is being installed ${where} already.`);
+    let last: AgentsTold | undefined;
+    let begun = false;
+    let begin = (): void => undefined;
+    const started = new Promise<void>((resolve) => (begin = resolve));
+    const done = this.p.page.hear({ type: "agentsPage", act: "installOpenCode", host }, (told) => {
+      last = told as AgentsTold;
+      if (!last.opencode.installing) return;
+      begun = true;
+      begin();
+    });
+    await Promise.race([started, done]);
+    if (!begun) return;
+    await this.p.host.progress({ where: "notification", title: "Installing OpenCode…" }, () => done);
+    const wrong = last?.opencode.said || last?.problem;
+    if (wrong) return void this.p.host.message("warning", noLinks(wrong));
+    this.say(`Talpy Den's copy of OpenCode is installed ${where}. New chat lists your model servers.`);
   }
 }
+
+const INSTALL_COPY = "Install Talpy Den's Copy…";
+
+// Whether a machine's server chats need Talpy Den's copy of OpenCode: none of either there, or yours can't run them (as the
+// app's page offers it: webview/util/agentsPage.ts canInstallOpenCode)
+const needsCopy = (o: OpenCodeThere): boolean => !o.copy && (!o.own || o.checked?.usable === false);
 
 const keyOf = (agent: AgentId): string => (isAcp(agent) ? (agent as AcpAgentId).slice("acp:".length) : agent);
 

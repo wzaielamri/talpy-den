@@ -7,8 +7,9 @@
 
 import { CHAT_MODELS, NEW_CHAT_EFFORTS, ULTRACODE, ULTRACODE_DETAIL } from "./pane";
 
-// A choice: its value (as the agent takes it; "": the agent's own default), its words, and what it means
-export interface Choice { value: string; label: string; detail?: string }
+// A choice: its value (as the agent takes it; "": the agent's own default), its words, and what it means; gone: the
+// agent's list doesn't have it any more
+export interface Choice { value: string; label: string; detail?: string; gone?: true }
 
 export type OptionKind = "model" | "effort" | "mode";
 export const OPTION_KINDS: readonly OptionKind[] = ["model", "effort", "mode"];
@@ -20,26 +21,27 @@ export const NOTHING_SET: Readonly<StartsWith> = Object.freeze({ model: "", effo
 // What an agent offers of each (empty: nothing, or not known yet)
 export interface AgentOptions { models: Choice[]; efforts: Choice[]; modes: Choice[] }
 
+// The words of an agent's own default, Claude's as every other's: the first entry of each list
+const DEFAULTS: Record<OptionKind, string> = { model: "Default model", effort: "Default effort", mode: "Default mode" };
+const claudes = (kind: OptionKind): Choice => ({ value: "", label: DEFAULTS[kind], detail: "Claude's own" });
+
 // The models, reasoning efforts and permission modes a new Claude chat can start with (claude --model, --effort,
 // --permission-mode; "": Claude's own default). The efforts are Talpy Chat's ⚙ line's: Ultracode after Max
 export const CLAUDE_OPTIONS: Readonly<AgentOptions> = {
-  models: CHAT_MODELS.map(([value, label]) => ({ value, label })),
-  efforts: NEW_CHAT_EFFORTS.map(([value, label]) => ({ value, label, ...(value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {}) })),
+  models: [claudes("model"), ...CHAT_MODELS.filter(([value]) => value).map(([value, label]) => ({ value, label }))],
+  efforts: [claudes("effort"), ...NEW_CHAT_EFFORTS.filter(([value]) => value).map(([value, label]) => ({ value, label, ...(value === ULTRACODE ? { detail: ULTRACODE_DETAIL } : {}) }))],
   modes: [
+    claudes("mode"),
     { value: "default", label: "Manual", detail: "asks you before it edits files or runs commands" },
     { value: "acceptEdits", label: "Accept edits", detail: "edits files without asking; other actions still ask you" },
     { value: "plan", label: "Plan mode", detail: "looks around and writes a plan, changes nothing until you approve it" },
     { value: "auto", label: "Auto mode", detail: "goes ahead with what it judges safe, asks you about the rest" },
     { value: "dontAsk", label: "Don't ask", detail: "what isn't allowed already is refused, without asking you" },
     { value: "bypassPermissions", label: "Bypass permissions", detail: "runs everything without asking" },
-    { value: "", label: "Claude's default mode" },
   ],
 };
 
 export const listOf = (o: AgentOptions, kind: OptionKind): Choice[] => (kind === "model" ? o.models : kind === "effort" ? o.efforts : o.modes);
-
-// The words of an agent's own default, where nothing is set
-const DEFAULTS: Record<OptionKind, string> = { model: "Default model", effort: "Default effort", mode: "Default mode" };
 
 /** The words a choice shows on its button: an effort's with "effort" (High effort), as its list has it otherwise; one
  * its list doesn't have, as it's set */
@@ -49,13 +51,21 @@ export function choiceText(kind: OptionKind, o: AgentOptions, value: string): st
   return kind === "effort" && value && value !== "ultracode" && !/effort$/i.test(label) ? `${label} effort` : label;
 }
 
-/** An agent's list for a menu: its own default first where the agent's list doesn't have one, and what's set where its
- * list doesn't have that (any more) */
-export function menuChoices(kind: OptionKind, o: AgentOptions, value: string): Choice[] {
-  const list = listOf(o, kind);
-  const out = list.some((c) => c.value === "") ? [...list] : [{ value: "", label: DEFAULTS[kind] }, ...list];
-  return value && !out.some((c) => c.value === value) ? [...out, { value, label: value, detail: "Not offered any more" }] : out;
+/** An agent's list for a menu: its own default first, with which one that is where it's known (one the agent calls
+ * "Default" says nothing there), then, last, the starred models (to take their star off) and what's set where its list
+ * doesn't have them (any more) */
+export function menuChoices(kind: OptionKind, o: AgentOptions, value: string, starred: readonly string[] = []): Choice[] {
+  const own = listOf(o, kind).find((c) => !c.value)?.detail ?? "";
+  const list = listOf(o, kind).filter((c) => c.value);
+  const gone = goneOf([...(list.length ? starred : []), value], list); // (none listed: what it offers isn't known yet)
+  return [{ value: "", label: DEFAULTS[kind], ...(own && !/^default( (model|effort|mode))?$/i.test(own) ? { detail: own } : {}) }, ...list,
+    ...gone.map((v) => ({ value: v, label: v, detail: NOT_OFFERED, gone: true as const }))];
 }
+
+/** Those of values that an agent's list doesn't have, each once */
+export const goneOf = (values: readonly string[], list: readonly Choice[]): string[] =>
+  [...new Set(values)].filter((v) => !!v && !list.some((c) => c.value === v));
+export const NOT_OFFERED = "Not offered any more";
 
 // A model list longer than this has a search box
 export const SEARCH_FROM = 8;
