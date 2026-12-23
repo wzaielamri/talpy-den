@@ -3727,8 +3727,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             onClick={() => post({ type: "openWindow" })}
           />
         ) : (
+          // (its terminal's icon: the window icon is a tile's Open in its own window, beside it; a panel has no terminal)
           <IconButton
-            icon={I.openWindow}
+            icon={chat.where === "claude" ? I.openWindow : I.terminal}
             label="Open its window"
             title={keyed("Open its window", "openWindow") + "\nThe terminal or Claude Code panel the chat runs in; a chat that isn't running reopens in a terminal, or in a Claude Code panel where Click opens says so."}
             onClick={() => post({ type: "openWindow" })}
@@ -4371,7 +4372,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
                 </button>
                 <button
                   type="button"
-                  class="btn"
+                  class={marked ? "btn secondary" : "btn"}
                   title={marked ? "Click to mark it not reviewed." : "Its ±N on the dashboard is no longer highlighted, until it changes files again."}
                   onClick={() => post({ type: "reviewed", on: !marked })}
                 >
