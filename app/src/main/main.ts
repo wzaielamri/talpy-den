@@ -7,8 +7,10 @@
 // In this order:
 // 1. No menu (no menu bar, and none of Electron's keys: reload, devtools, zoom), the sandbox for every page, and talpy:
 //    registered, before any window.
-// 2. Electron's own data in $XDG_CACHE_HOME/talpy-den/electron (0700), before the single-instance lock: a second start
-//    quits at once, and the first brings up its dashboard.
+// 2. Electron's own data in $XDG_STATE_HOME/talpy-den/electron (0700; never ~/.cache, which other programs may write
+//    in: Chromium's lock there says whom a start asks, and which hung program it ends), before the single-instance lock:
+//    a second start quits at once, and the first brings up its dashboard. What a version before 2.0 kept in ~/.cache is
+//    removed a while after the start (oldData.ts).
 // 3. The console (the main process's, and Electron's) goes to the app's log, in memory only.
 // 4. Once ready: the session's protocol and lockdown; the settings, the state, the screen's lock, the desktop's
 //    notifications, the shell and the host; the ports; the session; the dashboard shown, but started with --hidden
@@ -90,6 +92,7 @@ import { AppTiles } from "./tiles";
 import { startKWin } from "./kwin";
 import { updatesFetch } from "./updates";
 import { Log, type LogLevel } from "./log";
+import { removeOldData } from "./oldData";
 import { registerScheme, servePages } from "./pages";
 import { cancelledRequests, hardenContents, hardenSession } from "./security";
 import { joinCoreWhenFree, startAppSession } from "./session";
@@ -106,13 +109,14 @@ Menu.setApplicationMenu(null);
 app.enableSandbox();
 registerScheme();
 
+const OLD_DATA_MS = 30_000;
 const env = process.env;
 const log = new Log();
 const say = (level: LogLevel) => (m: string) => log.line(level, m);
 
-// ---------------------------------------------------------------- 2. one app, its data in the cache
+// ---------------------------------------------------------------- 2. one app, its data with its state
 
-const userData = path.join(cacheDir(env), "electron");
+const userData = path.join(path.dirname(statePath(env)), "electron");
 fs.mkdirSync(userData, { recursive: true, mode: 0o700 });
 fs.chmodSync(userData, 0o700);
 app.setPath("userData", userData);
@@ -349,7 +353,11 @@ if (!app.requestSingleInstanceLock()) {
     if (OFFSCREEN) {
       (globalThis as { talpyDenTest?: unknown }).talpyDenTest = { session, tray, pages: dashboard, chats, tiles, cancelled: () => cancelledRequests(defaultSession) };
     }
-    const made: Disposable[] = [joinCore, shortcut, firstShown, startAtLogin, updates, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
+    // (a while after the start, out of its way)
+    const oldData = setTimeout(() => void removeOldData(cacheDir(env)).then((gone) => {
+      if (gone) log.line("info", "Removed the app's old data in ~/.cache/talpy-den/electron: it's in ~/.local/state now");
+    }), OLD_DATA_MS);
+    const made: Disposable[] = [{ dispose: () => clearTimeout(oldData) }, joinCore, shortcut, firstShown, startAtLogin, updates, session, trayRestyled, tray, viewChanged, restyled, dashboard, chats, tiles, shellPort, host, area, terminals, notifications, lock,
       kwin, trayWatch, panel, settingsFile];
     app.once("will-quit", () => {
       for (const part of made) {

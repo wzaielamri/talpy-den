@@ -266,9 +266,9 @@ test("a test world whose process exits, is killed or loses its parent without di
   }
 });
 
-test("userData follows XDG_CACHE_HOME", skip, async () => {
+test("userData follows XDG_STATE_HOME", skip, async () => {
   const userData = await app.evaluate(({ app: electron }) => electron.getPath("userData"));
-  assert.equal(userData, path.join(world!.env.XDG_CACHE_HOME!, "talpy-den", "electron"));
+  assert.equal(userData, path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "electron"));
   assert.equal((fs.statSync(userData).mode & 0o777).toString(8), "700");
 });
 
