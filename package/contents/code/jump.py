@@ -2829,7 +2829,9 @@ def open_comparison(manifest, allow=False):
     """Open a comparison the app wrote (its manifest: what --changes --list
     gave, as changes.json in the comparison's own folder) in VS Code. The
     manifest must be in the cache's changes folder, and so must its copies,
-    as the VS Code extension takes them (changes.ts readComparison); an SSH
+    and every path a whole one, as the VS Code extension takes them
+    (comparisons.ts isComparison): another program may write there, and `code`
+    takes a file named --install-extension=… for an option. An SSH
     host's or a container's ("host": pane.py --compare made it there) names
     its files and copies there, in a window connected to it
     (hand_over_remote_comparison; allow: as jump_remote_vscode's)."""
@@ -2837,14 +2839,15 @@ def open_comparison(manifest, allow=False):
     if code is None:
         return False, "VS Code isn't installed: a chat's changes open in VS Code's changes view"
     root = td.cache_dir(Path.home()) / "changes"
-    comparison = td.read_json(Path(manifest)) if inside(manifest, root) else None
+    comparison = td.own_json(Path(manifest)) if inside(manifest, root) else None
     items = comparison.get("items") if isinstance(comparison, dict) else None
     host = comparison.get("host") if isinstance(comparison, dict) else None
     import remote
     there = isinstance(host, str) and bool(remote.HOST_NAME.match(host))
     if not (isinstance(items, list) and items and isinstance(comparison.get("title"), str) and (host is None or there) and all(
             isinstance(i, dict) and all(isinstance(i.get(k), str) for k in ("label", "path", "original"))
-            and (td.remote_copy(i["original"]) and i["path"].startswith("/") if there else inside(i["original"], root))
+            and i["path"].startswith("/") and i["original"].startswith("/")
+            and (td.remote_copy(i["original"]) if there else inside(i["original"], root))
             for i in items)):
         return False, "That isn't one of Talpy Den's comparisons (they're kept for a day)"
     if not isinstance(comparison.get("folder"), str):

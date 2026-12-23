@@ -2928,7 +2928,15 @@ class DesktopHandOffTests(unittest.TestCase):
         write(outside, json.loads(Path(manifest).read_text()))
         foreign = Path(manifest).with_name("foreign.json")
         write(foreign, {"title": "x", "folder": "", "items": [dict(items[0], original=str(self.home / "repos/app/parser.py"))]})
-        for other in (self.home / "nothing.json", self.home / "missing.json", outside, foreign):
+        # (nor one another program changed there meanwhile: `code` takes a file whose name starts with -- for an option)
+        options = []
+        for n, changed in enumerate(({"path": "--install-extension=/x.vsix"}, {"path": "notes.md"},
+                                     {"original": os.path.relpath(items[0]["original"], os.getcwd())})):
+            options.append(Path(manifest).with_name(f"option{n}.json"))
+            write(options[-1], {"title": "x", "folder": "", "items": [items[1], dict(items[0], **changed)]})
+        pipe = Path(manifest).with_name("pipe.json")
+        os.mkfifo(str(pipe))
+        for other in (self.home / "nothing.json", self.home / "missing.json", outside, foreign, pipe, *options):
             self.assertEqual(self.jump("--open-comparison", str(other)),
                              {"ok": False, "message": "That isn't one of Talpy Den's comparisons (they're kept for a day)"})
         time.sleep(0.2)
