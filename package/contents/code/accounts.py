@@ -839,6 +839,9 @@ def remove_account(home, extra, key):
     name = move_to_trash(profile.path, home)
     note_logged_out(td.cache_dir(home), profile, False)
     forget_hidden(profile.key, home)
+    words = td.account_removed(td.cache_dir(home), profile, [p for p in profiles if p.real != profile.real])
+    if words:
+        notes.append(words[0].lower() + words[1:])
     message = f"Removed {profile.label}: {short(profile.path, home)} is in the Trash ({name}), without its login"
     if handed:
         notes.insert(0, hand_over_text(handed, True))

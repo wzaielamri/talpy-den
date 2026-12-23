@@ -1915,6 +1915,19 @@ class TokenCachePruneTests(Fixture):
         td.prune_token_caches(self.cache, profiles)
         self.assertEqual(sorted(f.name for f in self.cache.glob("tokens-*.json")), sorted([mine.name, theirs.name]))
 
+    def test_two_versions_keep_a_cache_each(self):
+        # (two computers' copies on one host, one not updated yet: each would read every transcript again after the other)
+        profile = td.discover_profiles(self.home)[0]
+        mine = td.token_cache_path(self.cache, profile)
+        with mock.patch.object(td, "CACHE_VERSION", td.CACHE_VERSION + 1):
+            theirs = td.token_cache_path(self.cache, profile)
+        self.assertNotEqual(mine, theirs)
+        for f in (mine, theirs):
+            write(f, {"version": 0})
+            self.assertRegex(f.name, r"^tokens-.+-[0-9a-f]{8}\.json$")   # (a name earlier versions leave alone too)
+        td.prune_token_caches(self.cache, td.discover_profiles(self.home))
+        self.assertTrue(mine.exists() and theirs.exists())
+
 
 class TokenScanTimeTests(Fixture):
     def test_a_scan_from_the_future_is_due(self):

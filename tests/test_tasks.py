@@ -2573,6 +2573,83 @@ class KeepGoingTests(TaskFixture):
         row = self.open_with(status="shell")
         self.assertEqual((row["state"], row["reason"], row["turnOver"], row["stopped"]), ("working", "background shell", True, None))
 
+    def test_a_message_waits_quietly_for_a_command_that_outlives_the_turn_a_limit_ended(self):
+        # its row is idle, so the front ends send what waits for the turn's end; in a terminal it can't go before
+        # the command ends too: looked at again in a minute, not over and over
+        self.say(self.limit(self.now - 60))
+        self.assertEqual(self.open_with(status="shell")["state"], "idle")
+        td.change_queue(self.cache_root(), add=dict(
+            td.queue_entry(".claude-work", "", "and the docs", 5, chat=self.SID), afterTurn=True, how="background", session=self.SID))
+        (task,) = td.load_queue(self.cache_root())
+        out, before = {}, int(time.time() * 1000)
+        self.assertEqual(jump.start_queued(self.home, [], task["id"], out), (True, ""))
+        (back,) = td.load_queue(self.cache_root())
+        self.assertIs(out.get("turnRuns"), True)
+        self.assertEqual((back["prompt"], back["error"], "refused" in back), ("and the docs", "", False))
+        self.assertGreaterEqual(back["startAt"], before + jump.REFUSED_AGAIN_MS)
+        # (a turn that goes on after all: by the row, as it ends, with no minute of its own)
+        self.say(prompt("wait", self.now - 10))
+        write(self.home / ".claude-work/sessions/77.json", session(self.SID, cwd=str(self.folder), status="busy"))
+        td.change_queue(self.cache_root(), edit=lambda tasks: tasks[0].update(startAt=5) or True)
+        self.assertEqual(jump.start_queued(self.home, [], task["id"]), (True, ""))
+        self.assertEqual(td.load_queue(self.cache_root())[0]["startAt"], 5)
+
+    def test_a_go_on_cut_off_as_it_starts_is_tried_again_by_itself(self):
+        # you log out just as the limit resets: what keeps going isn't left waiting for you
+        self.say(self.limit(self.now - 60))
+        self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")
+        (task,) = self.look(self.now_ms)
+        with mock.patch.object(td, "continue_chat", side_effect=SystemExit(143)), \
+                mock.patch.object(jump, "claude_path", return_value="claude"):
+            with self.assertRaises(SystemExit):
+                jump.start_queued(self.home, [], task["id"])
+        self.assertEqual(td.load_queue(self.cache_root()), [])
+        went = self.kept()[0]["wentOnAt"]
+        self.assertEqual(self.look(went + 60_000), [])
+        (again,) = self.look(went + td.KEEP_TAKE_MS + 60_000)
+        self.assertEqual((again["chat"], again["why"], again["error"]), (self.SID, "retry", ""))
+        # one you wrote something for, or of a chat that doesn't keep going, waits for you with its words
+        for keeps, words in ((True, "go on with the tests"), (False, "")):
+            td.change_queue(self.cache_root(), edit=lambda tasks: tasks.clear() or True)
+            if not keeps:
+                self.queue("--keep-off", self.SID)
+            td.change_queue(self.cache_root(), add=td.queue_entry(".claude-work", str(self.folder), words, 5, chat=self.SID))
+            with mock.patch.object(td, "continue_chat", side_effect=SystemExit(143)), \
+                    mock.patch.object(jump, "claude_path", return_value="claude"):
+                with self.assertRaises(SystemExit):
+                    jump.start_queued(self.home, [], td.load_queue(self.cache_root())[0]["id"])
+            (back,) = td.load_queue(self.cache_root())
+            self.assertEqual((back["prompt"], back["error"]), (words, jump.ENDED_STARTING), keeps)
+
+    def test_a_message_that_failed_holds_up_no_go_on(self):
+        self.say(self.limit(self.now - 60))
+        self.queue("--keep-going", self.SID, "--profile", ".claude-work", "--name", "Fix it")
+        message = dict(td.queue_entry(".claude-work", "", "and the docs", 5, chat=self.SID), afterTurn=True)
+        td.change_queue(self.cache_root(), add=message)
+        self.assertEqual([t["prompt"] for t in self.look(self.now_ms)], ["and the docs"])   # (it goes once the limit resets)
+        td.change_queue(self.cache_root(), edit=lambda tasks: tasks[0].update(error="its terminal is gone") or True)
+        self.assertEqual([(t["prompt"], t["error"], t["startAt"]) for t in self.look(self.now_ms)],
+                         [("and the docs", "its terminal is gone", 5), ("", "", self.reset + 60_000)])
+        self.assertEqual(len(self.look(self.now_ms + 1000)), 2)
+
+    def test_removing_an_account_leaves_no_chat_that_says_it_keeps_going_but_doesnt(self):
+        # one another account has too goes on there; one only that account had is no longer kept
+        other = "0b7e2f64-1111-4a8b-9a51-1f2e3d4c5b6a"
+        self.say(self.limit(self.now - 60))
+        shared = self.home / f".claude-personal/projects/-repos-app/{self.SID}.jsonl"
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        os.link(self.path, shared)
+        write(self.path.with_name(f"{other}.jsonl"), lines(prompt("the site", self.now - 500, cwd=str(self.folder))))
+        for chat in (self.SID, other):
+            self.queue("--keep-going", chat, "--profile", ".claude-work", "--name", "Fix it")
+        self.look(self.now_ms)
+        profiles = td.discover_profiles(self.home, [])
+        gone = next(p for p in profiles if p.key == ".claude-work")
+        self.assertEqual(td.account_removed(self.cache_root(), gone, [p for p in profiles if p is not gone]),
+                         "Its chat that keeps going won't go on by itself anymore: the queued go-on is canceled")
+        self.assertEqual([(k["chat"], k["profile"]) for k in self.kept()], [(self.SID, ".claude-personal")])
+        self.assertEqual([(t["chat"], t["profile"]) for t in td.load_queue(self.cache_root())], [(self.SID, ".claude-personal")])
+
     def test_a_chat_a_limit_stopped_can_be_stopped_with_its_background_command(self):
         # listed as stopped by the limit: the stop button asks nothing about work going on
         self.say(self.limit(self.now - 60))

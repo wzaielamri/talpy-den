@@ -2301,7 +2301,10 @@ def send_now(home, extra_dirs, profile_key, chat_id, text, session_id, how, clau
     state = td.session_state(entry) if entry else "done"
     job = td.live_job(profiles, entry) if entry is not None else None
     if if_turn_over and entry is not None and turn_runs(entry, job, route, path, how):
-        return {"ok": False, "turnRuns": True, "message": TURN_RUNS}
+        # (runsOn: only what it runs in the background goes on, hours with a server; its row can say idle
+        # meanwhile, once a usage limit ended the turn: looked at again later, not at once)
+        runs_on_after = td.turn_over(entry, job, td.transcript_turn_ended(path))
+        return {"ok": False, "turnRuns": True, "message": TURN_RUNS, **({"runsOn": True} if runs_on_after else {})}
     if route == "tmux":
         if state == "waiting":
             return {"ok": False, "message": "It's asking you something: answer that first"}

@@ -2765,6 +2765,38 @@ class SendTests(SendFixture):
         (back,) = td.load_queue(self.cache)
         self.assertEqual((back["error"], "refused" in back, "refusals" in back), ("its terminal is gone", False, False))
 
+    def test_replies_waiting_behind_one_that_goes_on_as_a_copy_go_to_that_copy(self):
+        # A chat open in VS Code's Claude panel goes on here as a copy (or Claude made one as it woke it): the
+        # messages queued behind the one that made it are for that copy, not for another copy each. They were
+        # queued with the original's session, which is still open there: that goes too
+        import jump
+        for host in ("", "box"):
+            with self.subTest(host=host):
+                td.change_queue(self.cache, edit=lambda tasks: tasks.clear() or True)
+                other = "0b7e2f64-1111-4a8b-9a51-1f2e3d4c5b6a"
+                for text, chat, at in (("the tests", SID, host), ("then the docs", SID, host), ("another chat's", other, host),
+                                       ("the same id elsewhere", SID, "lab")):
+                    td.change_queue(self.cache, add=dict(td.queue_entry(".claude-work", "", text, 5, at, chat=chat, name="Fix it"),
+                                                         afterTurn=True, how="background", session=chat))
+                copy = "9d0c5b1e-0000-4000-8000-00000000c0b1"
+                sent = []
+
+                def forward(where, args, *_a, **_kw):
+                    sent.append((where, args[args.index("--send") + 1], args[args.index("--session") + 1] if "--session" in args else None))
+                    return {"ok": True, "how": "background", "message": "Sent", **({"chat": copy} if len(sent) == 1 else {})}
+
+                def send(_home, _dirs, _profile, chat, text, session=None, *_a, **_kw):
+                    return forward("", ["--send", chat] + (["--session", session] if session else []))
+                first, second = [t["id"] for t in td.load_queue(self.cache)][:2]
+                with mock.patch.object(pane, "send", side_effect=send), mock.patch.object(pane, "forward", side_effect=forward), \
+                        mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
+                        mock.patch.object(jump, "claude_path", return_value="claude"):
+                    self.assertEqual(jump.start_queued(self.home, [], first), (True, "Sent"))
+                    self.assertEqual([(t["chat"], t.get("session"), t.get("host") or "") for t in td.load_queue(self.cache)],
+                                     [(copy, None, host), (other, other, host), (SID, SID, "lab")])
+                    self.assertEqual(jump.start_queued(self.home, [], second), (True, "Sent"))
+                self.assertEqual(sent, [(host, SID, SID), (host, copy, None)])
+
     def test_a_refused_reply_of_a_chat_that_keeps_going_waits_for_you_after_a_stop(self):
         # (a refused reply's next try is a try again, as a go-on's) a stop of yours
         # (td.note_user_stop) is you taking over: it isn't sent by itself any more. It carries your text, so it

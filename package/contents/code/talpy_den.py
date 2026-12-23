@@ -6729,6 +6729,12 @@ def load_queue(cache_root):
     return [t for t in tasks if isinstance(t, dict) and valid_id(t.get("id"))] if isinstance(tasks, list) else []
 
 
+def failed_message(task):
+    """Is a queued task a message of yours for when its chat's turn ends
+    that failed? It waits for you alone, and holds up no go-on of the chat."""
+    return bool(task.get("afterTurn") and task.get("error"))
+
+
 def change_queue(cache_root, add=None, take=None, put_back=None, once=False, edit=None, where=None, after=None):
     """Change queue.json under a lock: add a task (once: unless a go-on of
     the same chat is queued already), take one out by its id (returned), or
@@ -6761,7 +6767,8 @@ def change_queue(cache_root, add=None, take=None, put_back=None, once=False, edi
                                                            default=0)
             tasks.insert(place, put_back)
         if add is not None and once and add.get("chat") and any(
-                t.get("chat") == add["chat"] and (t.get("host") or "") == (add.get("host") or "") for t in tasks):
+                t.get("chat") == add["chat"] and (t.get("host") or "") == (add.get("host") or "")
+                and not failed_message(t) for t in tasks):
             add = None
         if add is not None:
             tasks.append(add)
@@ -7063,6 +7070,26 @@ def stop_keeping_account(cache_root, ours, host=""):
         "" if not taken else ": the queued go-on is canceled" if taken == 1 else ": their queued go-ons are canceled")
 
 
+def account_removed(cache_root, gone, others):
+    """What keeps going, and what's queued, for the chats of an account you
+    removed: a chat another account has too (others) goes on there
+    (chat_changed_account); the rest won't go on by itself anymore. A
+    sentence of the latter, or ""."""
+    chats = {k["chat"] for k in load_keep(cache_root)["chats"] if not k["host"] and matches_profile(gone, k["profile"])}
+    chats |= {t["chat"] for t in load_queue(cache_root)
+              if t.get("chat") and not t.get("host") and matches_profile(gone, t.get("profile") or "")}
+    for chat in sorted(chats):
+        there = next((p for p in others if transcript_path(p, chat) is not None), None)
+        if there is not None:
+            chat_changed_account(cache_root, chat, there.key, account_title(others, there))
+    return stop_keeping_account(cache_root, lambda key: matches_profile(gone, key))
+
+
+def keeps_going(cache_root, chat, host=""):
+    """Does this chat (of host's) keep going?"""
+    return any(k["chat"] == chat and k["host"] == (host or "") for k in load_keep(cache_root)["chats"])
+
+
 def kept_chats(cache_root, moves=None):
     """The chats that keep going, as the status lists them (this computer's
     each under the id it goes on under now: moves, chat_moves; a host's
@@ -7099,10 +7126,36 @@ def follow_queue(cache_root, moves, names):
             chat = moved_chat(t["chat"], moves)
             name = clean_text(names.get(chat) or "", 80) or t.get("name") or ""
             if (chat, name) != (t["chat"], t.get("name") or ""):
-                t["chat"], t["name"] = chat, name
+                if chat != t["chat"]:
+                    queued_for(t, chat)
+                t["name"] = name
                 changed = True
         return changed
     change_queue(cache_root, edit=edit)
+
+
+def queued_for(task, chat):
+    """A queued task is for this chat now: also one that goes to the session
+    that had its chat open (a reply, "session"), which stays the one it was
+    (open in VS Code's Claude panel still, say)."""
+    task["chat"] = chat
+    if task.get("session"):
+        task["session"] = None
+
+
+def replies_follow_copy(cache_root, chat, copy, host=""):
+    """The replies queued for when a chat's turn ends, once the one before
+    them went on as a copy (Claude's new chat, or yours of one open in VS
+    Code's Claude panel): they're for that copy, at once, not from the next
+    status on (follow_queue, follow_host_moves), as the next one goes
+    before that and would make a copy of its own."""
+    def edit(tasks):
+        behind = [t for t in tasks if t.get("afterTurn") and t.get("chat") == chat and (t.get("host") or "") == (host or "")]
+        for t in behind:
+            queued_for(t, copy)
+        return bool(behind)
+    if valid_id(copy or "") and copy != chat:
+        change_queue(cache_root, edit=edit)
 
 
 def follow_host_moves(cache_root, host, moved, starred, kept, copies=()):
@@ -7137,7 +7190,7 @@ def follow_host_moves(cache_root, host, moved, starred, kept, copies=()):
         mine = [t for t in tasks if (t.get("host") or "") == host and t.get("chat")]
         changed = False
         for t in [t for t in mine if t["chat"] in moved]:
-            t["chat"] = moved_chat(t["chat"], moved)
+            queued_for(t, moved_chat(t["chat"], moved))
             changed = True
             if not t.get("afterTurn") and any(x is not t and x["chat"] == t["chat"] and not x.get("afterTurn") for x in mine):
                 tasks.remove(t)  # (a go-on of it under its new id is queued already)
@@ -7405,7 +7458,7 @@ def look_after_kept(home, cache_root, extra_dirs, groups, now_ms, cap=0, moves=N
     follow_accounts(cache_root, profiles, groups)
     queued = {}  # {(host, chat): its queued task, a go-on before a reply waiting for its turn's end}
     for t in load_queue(cache_root):
-        if t.get("chat"):
+        if t.get("chat") and not failed_message(t):
             key = (t.get("host") or "", t["chat"])
             if key not in queued or queued[key].get("afterTurn"):
                 queued[key] = t
@@ -13677,8 +13730,9 @@ def transcript_files(profile):
 
 
 def token_cache_path(cache_root, profile):
-    # Named after the real folder: ~/.claude can be switched between profiles
-    return cache_root / f"tokens-{profile.key}-{short_id(str(profile.real))[:8]}.json"
+    # Named after the real folder: ~/.claude can be switched between profiles. A file per CACHE_VERSION: copies of
+    # different versions on one machine would throw each other's away, and read every transcript again each time
+    return cache_root / f"tokens-{profile.key}-v{CACHE_VERSION}-{short_id(str(profile.real))[:8]}.json"
 
 
 TOKEN_CACHE_KEEP_S = 7 * 86400  # another profile's token cache, not updated for this long, goes

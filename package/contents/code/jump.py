@@ -2248,8 +2248,13 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 answer = pane.send(home, extra_dirs, entry["profile"], entry["chat"], task.text, entry.get("session"),
                                    how, claude_path(home), predict=entry.get("suggest") is True, if_turn_over=not now)
             if answer.get("turnRuns"):  # (its turn goes on after all, or it asks you: it waits on, as it was, but no
-                # "Tries again at" from a refusal before: not what happened now; the count stays, for the backoff)
-                td.change_queue(cache_root, put_back={k: v for k, v in entry.items() if k != "refused"}, after=at)
+                # "Tries again at" from a refusal before: not what happened now; the count stays, for the backoff.
+                # Its turn over, and only what it runs in the background going on: in a minute, since its row may
+                # say it's idle all the while)
+                back = {k: v for k, v in entry.items() if k != "refused"}
+                if answer.get("runsOn"):
+                    back["startAt"] = now_ms + REFUSED_AGAIN_MS
+                td.change_queue(cache_root, put_back=back, after=at)
                 out.update(turnRuns=True)
                 return True, ""
             if answer.get("refused") and not now:
@@ -2264,6 +2269,8 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
                 out.update(refused=why)
                 return True, ""
             ok, message = bool(answer.get("ok")) and answer.get("how") != "ask", answer.get("message") or ""
+            if ok and isinstance(answer.get("chat"), str):  # (it went on as a copy: those queued behind it go there)
+                td.replies_follow_copy(cache_root, entry["chat"], answer["chat"], entry.get("host") or "")
             if ok and answer.get("how") == "vscode":
                 ok, message = False, to_panel(home, extra_dirs, cache_root, entry, answer, now)
         elif entry.get("chat") and entry.get("host"):
@@ -2311,6 +2318,11 @@ def start_queued(home, extra_dirs, task_id, out=None, now=False):
     except Exception as exc:  # (it goes back to the queue, saying why)
         ok, message = False, f"{type(exc).__name__}: {exc}"
     except BaseException:  # (ended as it started: stop_on_term, as you log out or a front end gives up on it)
+        # (a go-on of a chat that keeps going isn't put back, to wait for you: that it went on is noted, so it's
+        # tried again by itself once nothing new came of it, td.kept_step; else it would never go on again)
+        if entry.get("chat") and not entry.get("afterTurn") and td.keeps_going(cache_root, entry["chat"], entry.get("host")) \
+                and (entry.get("prompt") or "") in ("", td.RETRY_PROMPT):
+            raise
         td.change_queue(cache_root, put_back=dict({k: v for k, v in entry.items() if k not in td.REFUSED_KEYS},
                                                   error=ENDED_SENDING if entry.get("afterTurn") else ENDED_STARTING), after=at)
         raise
