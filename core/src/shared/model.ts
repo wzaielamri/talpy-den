@@ -2568,3 +2568,14 @@ export function claudeGroups(groups: Group[]): Group[] {
 export function hasClaude(machine: Status): boolean {
   return claudeGroups(machine.groups).length > 0 || (machine.hiddenGroups?.length ?? 0) > 0 || machine.cli?.installed === true;
 }
+
+// What Disconnect's tooltip says of the chats there: Claude's run in its background service there; another agent's in
+// Talpy Den, over a line of its own, which Disconnect leaves open (remote.py's disconnect). until: when a question shows again
+export function chatsGoOn(groups: readonly Group[], until: string): string {
+  const others = groups.some((g) => isAcp(g.agent) && g.sessions.length);
+  const claude = groups.some((g) => !isAcp(g.agent));
+  if (!others && !claude) return "";
+  return (!others ? " Its chats go on there (Claude's background service runs them)."
+    : claude ? " Its chats go on: Claude's in its background service there, the others while Talpy Den runs."
+    : " Its chats go on while Talpy Den runs.") + ` What one asks waits ${until}.`;
+}

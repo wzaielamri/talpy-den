@@ -4,6 +4,7 @@ import { demoProjects, demoState } from "../src/shared/demo";
 import { chatMenuFacts } from "../src/shared/chatMenu";
 import { CHAT_COLORS, type ChatMark, type Group, type HostState, type LimitWindow, type RecentChat, type Session, type Status, type ViewState } from "../src/shared/types";
 import {
+  chatsGoOn,
   highUsage,
   chatIdKey,
   chatMark,
@@ -761,4 +762,16 @@ test("shortLine: never half a character at the start's end, a cut tail always wi
   assert.equal(shortLine(`Quota \u202edexiF\u202c for\u200b\nme`, 10), "Quota dex…");
   assert.equal(shortLine(`ab${emoji}cdefghij`, 4), "ab…");
   assert.equal(shortLine(" one \u2066 two ", 10), "one two");
+});
+
+// (each group names its agent, Claude's too: dashboard.ts withAgent)
+test("Disconnect says what goes on for the chats there: Claude's in its background service, another agent's while Talpy Den runs", () => {
+  const claude = { agent: "claude-code", sessions: [{}] } as unknown as Group;
+  const codex = { agent: "acp:codex-acp", sessions: [{}] } as unknown as Group;
+  const said = (groups: Group[]) => chatsGoOn(groups, "there");
+  assert.equal(said([claude]), " Its chats go on there (Claude's background service runs them). What one asks waits there.");
+  assert.equal(said([claude, { ...codex, sessions: [] }]), said([claude]), "none of Codex's open there");
+  assert.equal(said([codex]), " Its chats go on while Talpy Den runs. What one asks waits there.");
+  assert.equal(said([claude, codex]), " Its chats go on: Claude's in its background service there, the others while Talpy Den runs. What one asks waits there.");
+  assert.equal(said([]), "");
 });
