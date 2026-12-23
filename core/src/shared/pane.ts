@@ -351,7 +351,7 @@ export interface PaneChat {
   reviewed: boolean; // its changes since its last edit marked reviewed, whether it works now or not (the Reviewed ✓ button)
   review: Review | null;
   // a reply waiting for its turn to end (refused: why its chat's service didn't take it; retryAt: when it's tried again;
-  // back: Cancel puts it back in the box, another agent's; count: how many wait, more than one: Cancel takes them all)
+  // back: Cancel puts it back in the box; count: how many wait, more than one: Cancel takes them all)
   queued: { id: string; prompt: string; error: string; refused?: string; retryAt?: number; back?: boolean; count?: number } | null;
   canMove: boolean; // runs in a terminal, on the account Claude Code is on: it can move to a Claude Code panel
   where: ChatWhere;
@@ -1078,9 +1078,12 @@ export function reviewSeen(
   return seen >= edited;
 }
 
-// The reply waiting for a chat's turn to end (pane.py --send --after-turn)
+// Your messages waiting for a chat's turn to end (pane.py --send --after-turn), in the order they go; the first
+export function queuedReplies(status: Status | null | undefined, chatId: string, host?: string): QueuedTask[] {
+  return status?.queue?.filter((t) => t.afterTurn && t.chat === chatId && (t.host || "") === (host || "")) ?? [];
+}
 export function queuedReply(status: Status | null | undefined, chatId: string, host?: string): QueuedTask | null {
-  return status?.queue?.find((t) => t.afterTurn && t.chat === chatId && (t.host || "") === (host || "")) ?? null;
+  return queuedReplies(status, chatId, host)[0] ?? null;
 }
 
 // The tests badge: "Tests ✓", "Tests ✗" or "Not tested" (since the last edit)
@@ -1853,9 +1856,6 @@ export const AGENT_RELAY_NOTE = "Claude Code can't write to a subagent from outs
 export const AGENT_RELAY_WAITS = "The main chat asks you something: your words wait till its turn ends, never as the answer to what it asks, " +
   "and may reach the subagent only once it's done.";
 export const AGENT_NOT_RUNNING = "It isn't running any more: a message would start it again as a new run";
-// (while the main chat asks something your words wait for its turn's end, where one message of yours waits per chat, a
-// new one taking the old one's place: they never take the place of a reply you queued)
-export const AGENT_RELAY_QUEUED = "A message of yours already waits for this turn's end: send this once it went, or cancel that one";
 
 // What the main chat is asked (sent as your message to it, by its own way: agentRelay): your words word for word, for the
 // agent it names, never to act on itself, nor to start one that finished again
@@ -1870,15 +1870,16 @@ export function isAgentRelay(prompt: string, agentId: string): boolean {
   return prompt.startsWith(AGENT_RELAY_START) && prompt.includes(`" (agent id ${agentId}) with SendMessage, word for word`);
 }
 // The panel's note on your words (what the main chat's send said of them, for a while): one saying they wait for its
-// turn's end (waits) holds only while the message waiting there is still them; a reply you queued since took their
-// place, and the queued line under the chat's box says what goes
+// turn's end (waits) holds only while they may still wait there: not once the one message that waits is another (they
+// went), and the queued line under the chat's box says what goes
 export interface AgentRelayNote {
   text: string;
   ok: boolean;
   waits?: boolean;
 }
-export function agentRelayNote(note: AgentRelayNote | null, queued: { prompt: string } | null | undefined, agentId: string): AgentRelayNote | null {
-  return note?.waits && queued && !isAgentRelay(queued.prompt, agentId) ? null : note;
+export function agentRelayNote(note: AgentRelayNote | null, queued: { prompt: string; count?: number } | null | undefined,
+                               agentId: string): AgentRelayNote | null {
+  return note?.waits && queued && (queued.count ?? 1) < 2 && !isAgentRelay(queued.prompt, agentId) ? null : note;
 }
 
 // Whether your words for an agent wait for the main chat's turn to end (pane.py --after-turn, as Compact's do): only

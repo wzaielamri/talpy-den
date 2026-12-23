@@ -27,7 +27,7 @@ import { demoState } from "../src/shared/demo";
 import { bareMenuFacts, chatMenu, chatMenuFacts } from "../src/shared/chatMenu";
 import { chatRefOf, recentRef } from "../src/shared/model";
 import { shownAsk, type PaneItem } from "../src/shared/pane";
-import { ACP_OPTION, type AskShown, type ChatRef, type Group, type RecentChat, type Session } from "../src/shared/types";
+import { ACP_OPTION, type AskShown, type ChatRef, type Group, type QueuedTask, type RecentChat, type Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { askOf, FakeAgents, offersWith } from "./support/fakeAgents";
 import type { FakeScenario } from "./support/fakeAcpAgent";
@@ -2772,6 +2772,43 @@ test("an agent's chat: what waits is shown, Cancel puts it back in the box, and 
     assert.deepEqual(page.of("putBack").at(-1), { type: "putBack", text: "One\nTwo", message: "Your queued messages weren't sent. They're back in the box." });
     await tick();
     assert.equal(page.of("putBack").length, 3, "each once");
+  } finally {
+    panes.dispose();
+  }
+});
+
+// Claude's, the same: the line says how many wait, Cancel takes them all back in one go, into the box in their order; one
+// that went meanwhile (the helper gives the text of those it took) doesn't come back, nor another chat's or a task
+test("a Claude chat's messages for the turn's end: all are counted, and Cancel puts them back in the box", async () => {
+  const { surfaces, panes, state, dash } = setup();
+  const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state === "working")!;
+  const task = (id: string, prompt: string, more = {}) => ({ id, prompt, chat: row.chatId, host: "", afterTurn: true, error: "", startAt: 1, ...more }) as unknown as QueuedTask;
+  state.status!.queue = [task("q1", "A long\nreply"), task("q2", "a task", { afterTurn: false }), task("q3", "/compact"), task("q4", "elsewhere", { host: "lab" })];
+  const asked: string[][] = [];
+  const errors: string[] = [];
+  let answer: Record<string, unknown> = { ok: true, message: "Cancelled your messages", text: "A long\nreply\n/compact" };
+  Object.assign(panes.ext.backend, { action: async (_: string, args: string[]) => (asked.push(args), answer) });
+  Object.assign(panes.ext.actions, { demoOnly: () => false });
+  dash.setActionError = (m: string) => void errors.push(m);
+  try {
+    panes.open(chatRefOf(row));
+    const page = surfaces.opened[0];
+    page.say({ type: "ready" });
+    await tick();
+    const queued = () => page.of("chat").at(-1)!.chat.queued!;
+    assert.deepEqual([queued().id, queued().prompt, queued().count, queued().back], ["q1", "A long reply (and 1 more)", 2, true]);
+    page.say({ type: "unqueue" });
+    await until(() => page.of("putBack").length > 0, 2000);
+    assert.deepEqual(asked.map((a) => a.slice(0, 2)), [["--unqueue", "q1,q3"]]);
+    assert.deepEqual(page.of("putBack").map((b) => [b.text, b.message]), [["A long\nreply\n/compact", ""]]);
+    // (all gone meanwhile; then one that couldn't be cancelled, which says so)
+    answer = { ok: true, message: "It isn't queued any more" };
+    page.say({ type: "unqueue" });
+    await until(() => asked.length > 1, 2000);
+    answer = { ok: false, message: "the helper gave no answer" };
+    page.say({ type: "unqueue" });
+    await until(() => errors.length > 0, 2000);
+    assert.deepEqual([page.of("putBack").length, errors], [1, ["Couldn't cancel it: the helper gave no answer"]]);
   } finally {
     panes.dispose();
   }

@@ -2447,8 +2447,13 @@ def job_chat(profile, job, wait=None):
     return td.job_chat(profile, job, JOB_RECORD_WAIT_S if wait is None else wait)
 
 
+COMMAND_TEXT = re.compile(r"/[A-Za-z][\w:-]*(?:\s|$)")   # a message that's one of Claude's commands (/compact …), not a path
+
+
 def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, how="auto", host="", name=""):
-    """Queue a message for when the chat's turn ends (the widget sends it then: jump.py --start-queued)."""
+    """Queue a message for when the chat's turn ends (the widget sends it
+    then: jump.py --start-queued), after those of the chat that wait already:
+    they go in their order, and none takes another's place."""
     text = (text or "").strip()
     if not text:
         return False, "Write your message first"
@@ -2456,11 +2461,21 @@ def send_later(home, extra_dirs, profile_key, chat_id, text, session_id=None, ho
         return False, f"Not a way to send: {how}"
     entry = td.queue_entry(profile_key, "", text, int(time.time() * 1000), host, chat=chat_id, name=name)
     entry.update(afterTurn=True, how=how, session=session_id if td.valid_id(session_id or "") else None)
-    cache_root = td.cache_dir(home)
-    for old in td.load_queue(cache_root):  # (one message waits per chat: the new one replaces it)
-        if old.get("afterTurn") and old.get("chat") == chat_id and (old.get("host") or "") == (host or ""):
-            td.change_queue(cache_root, take=old["id"])
-    td.change_queue(cache_root, add=entry)
+
+    def join(tasks):
+        # (a command that waits already, /compact picked twice: once, the way picked last. One that failed, and
+        # waits for you, goes for the new one: the same words)
+        same = [t for t in tasks if COMMAND_TEXT.match(text) and t.get("prompt") == text and t.get("afterTurn")
+                and t.get("chat") == chat_id and (t.get("host") or "") == (host or "")]
+        waits = next((t for t in same if not t.get("error")), None)
+        if waits is not None:
+            waits.update(how=how, session=entry["session"])
+            return True
+        for t in same:
+            tasks.remove(t)
+        tasks.append(entry)
+        return True
+    td.change_queue(td.cache_dir(home), edit=join)
     return True, "It's sent when this turn ends"
 
 

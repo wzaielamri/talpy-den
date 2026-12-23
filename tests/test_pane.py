@@ -2118,7 +2118,7 @@ class SendTests(SendFixture):
         self.chat(prompt("fix it", self.now - 100, cwd=str(self.folder)), text_reply("Done.", self.now - 90, "m1", "end_turn"))
         answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "and the docs", "--how", "takeover", "--after-turn")
         self.assertEqual(answer, {"ok": True, "message": "It's sent when this turn ends"})
-        self.assertEqual([e.get("how") for e in td.load_queue(td.cache_dir(self.home))], ["takeover"])
+        self.assertEqual([e.get("how") for e in td.load_queue(td.cache_dir(self.home))], ["background", "takeover"])
         # sent by jump.py: its turn over, a background shell still at work there ("shell"): it waits on
         for status in ("busy", "shell"):
             self.live(entrypoint="claude-vscode", status=status)
@@ -2316,17 +2316,54 @@ class SendTests(SendFixture):
         answer = self.cli("--send", SID, "--profile", ".claude-work", "--text", "next: docs", "--after-turn",
                           "--how", "background", "--session", SID, "--name", "Fix it")
         self.assertEqual(answer, {"ok": True, "message": "It's sent when this turn ends"})
-        self.cli("--send", SID, "--profile", ".claude-work", "--text", "next: the docs", "--after-turn")
-        (task,) = td.queued_tasks(self.cache, int(time.time() * 1000))  # (one waits per chat)
-        self.assertEqual((task["chat"], task["prompt"], task["afterTurn"], task["due"], task["how"]),
-                         (SID, "next: the docs", True, False, "auto"))
+        (task,) = td.queued_tasks(self.cache, int(time.time() * 1000))
+        self.assertEqual((task["chat"], task["prompt"], task["afterTurn"], task["due"], task["how"], task["session"]),
+                         (SID, "next: docs", True, False, "background", SID))
         import jump
         with mock.patch.object(pane, "send", return_value={"ok": True, "how": "typed", "message": "Sent"}) as sent, \
                 mock.patch.object(jump.td, "cache_dir", return_value=self.cache), \
                 mock.patch.object(jump, "claude_path", return_value="claude"):
             self.assertEqual(jump.start_queued(self.home, [], task["id"]), (True, "Sent"))
-        self.assertEqual(sent.call_args[0][1:6], ([], ".claude-work", SID, "next: the docs", None))
+        self.assertEqual(sent.call_args[0][1:6], ([], ".claude-work", SID, "next: docs", SID))
         self.assertEqual(td.load_queue(self.cache), [])
+
+    def test_messages_for_the_turns_end_wait_in_their_order(self):
+        # One queued while another waits joins it: none takes another's place (Compact, Recap and an agent
+        # panel's words go this way too, and a reply you wrote isn't theirs to throw away)
+        queue = lambda text, *more: self.cli("--send", SID, "--profile", ".claude-work", "--text", text, "--after-turn", *more)
+        waits = lambda: [t["prompt"] for t in td.load_queue(self.cache)]
+        for text in ("A long reply", "/compact", "and the docs", "and the docs"):
+            self.assertEqual(queue(text)["message"], "It's sent when this turn ends")
+        self.assertEqual(waits(), ["A long reply", "/compact", "and the docs", "and the docs"])
+        # the same command again waits once, the way picked last; the chat of that id on a host is another one
+        queue("/compact", "--how", "background")
+        queue("/compact", "--host", "lab")
+        self.assertEqual([(t["prompt"], t["host"], t["how"]) for t in td.load_queue(self.cache) if t["prompt"] == "/compact"],
+                         [("/compact", "", "background"), ("/compact", "lab", "auto")])
+        # one that failed waits for you, not for the turn: picked again, it goes with this turn's end
+        td.change_queue(self.cache, edit=lambda tasks: tasks[1].update(error="its terminal is gone") or True)
+        queue("/compact")
+        self.assertEqual([(t["prompt"], t["error"]) for t in td.load_queue(self.cache) if not t["host"]],
+                         [("A long reply", ""), ("and the docs", ""), ("and the docs", ""), ("/compact", "")])
+
+    def test_cancelled_messages_give_their_text_back_in_order(self):
+        # Talpy Chat's Cancel takes back every message that waits; one that went meanwhile isn't given
+        # back (you'd send it twice), and a task's text isn't Talpy Chat's
+        import jump
+        for text in ("A long reply", "/compact", "and the\ndocs"):
+            self.cli("--send", SID, "--profile", ".claude-work", "--text", text, "--after-turn")
+        first, second, third = (t["id"] for t in td.load_queue(self.cache))
+        td.change_queue(self.cache, add=td.queue_entry(".claude-work", "", "a task", 5))
+        td.change_queue(self.cache, take=second)
+        with mock.patch.object(jump.td, "cache_dir", return_value=self.cache):
+            out = {}
+            self.assertEqual(jump.unqueue(self.home, [], ",".join((first, second, third)), out), (True, "Cancelled your messages"))
+            self.assertEqual(out, {"text": "A long reply\nand the\ndocs"})
+            (task,) = td.load_queue(self.cache)
+            out = {}
+            self.assertEqual(jump.unqueue(self.home, [], first, out), (True, "It isn't queued any more"))
+            self.assertEqual(jump.unqueue(self.home, [], task["id"], out), (True, "Cancelled the queued task"))
+            self.assertEqual((out, td.load_queue(self.cache)), ({}, []))
 
     def test_a_reply_after_the_turn_waits_on_while_claudes_turn_goes_on(self):
         # Sent only once Claude's own turn is over (pane.send's if_turn_over, on a host --if-turn-over):
@@ -2359,9 +2396,9 @@ class SendTests(SendFixture):
             td.change_queue(self.cache, take=task["id"])
 
     def test_a_reply_put_back_keeps_its_place_before_one_queued_meanwhile(self):
-        # /compact is taken out to be sent; meanwhile you queue a follow-up (nothing of the chat's is in
-        # the queue then: it's added, not put in its place); /compact's turn runs after all: it's put
-        # back where it was, before the follow-up, as it is when it waits for the chat to be idle
+        # /compact is taken out to be sent; meanwhile you queue a follow-up; /compact's turn runs after
+        # all: it's put back where it was, before the follow-up, as it is when it waits for the chat to
+        # be idle
         import jump
         td.change_queue(self.cache, add=td.queue_entry(".claude-work", "", "a task", 5, chat=None))
         self.cli("--send", SID, "--profile", ".claude-work", "--text", "/compact", "--after-turn")
@@ -2399,7 +2436,7 @@ class SendTests(SendFixture):
                                         afterTurn=True, createdAt=moment, **kw)
         td.change_queue(self.cache, edit=lambda tasks: tasks.insert(0, reply("the tests first", error="its terminal is gone")) or True)
 
-        def queued_meanwhile(*args, **kw):   # (added as it is: send_later would take the chat's others out)
+        def queued_meanwhile(*args, **kw):
             td.change_queue(self.cache, add=reply("and then the docs"))
             return {"ok": False, "turnRuns": True, "message": pane.TURN_RUNS}
         with mock.patch.object(pane, "send", side_effect=queued_meanwhile), \

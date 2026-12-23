@@ -42,8 +42,8 @@ import { bareMenuFacts, chatMenuFacts, isChatAct } from "./shared/chatMenu";
 import { isDialogPageMessage } from "./shared/dialogs";
 import { agentChoices, rowTag } from "./shared/machine";
 import { agentUsageOf, chatRefOf, doingText, duration, findPaneRow, hostLabel, liveOf, modeSwitch, NOT_RUNNING, petKeyOf, placeKeyOf, queuedRetryAt, recentRef, shownState, stateText } from "./shared/model";
-import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
-import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReply, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
+import { AGENT_NOT_RUNNING, agentOf, agentRelayText, agentRelayWaits } from "./shared/pane";
+import { answersOf, askShownOf, canBookmark, canReach, chatWhere, commandRun, copyCut, HOLD_MS, oneLine, PICTURE_TYPES, queuedReplies, remoteControlPage, remoteSwitchCan, reviewPending, reviewSeen, sameAsk, sideAnswerOf, sideKeyOk, sidePartAnswerOf, sidePickOf, sideWidthOf, textScale, unhookedText, type ChatFind, type CommandRun, type Offers, type PaneChat, type PaneHostMessage, type PaneMessage, type SendHow, type SendResult, type SidePick } from "./shared/pane";
 import type { Answers, AskShown, ChatRef, ChatsOpenIn, Decision, Group, OpenChat, PlanItem, RecentChat, Session, ViewState } from "./shared/types";
 import { isDecision } from "./shared/types";
 import { asPaste, localAncestors } from "./terminal";
@@ -1368,9 +1368,8 @@ class Pane implements Disposable, ReadPlace {
 
   // The agent panel's box: your words for a subagent of this chat that runs now, which the main chat is asked to pass on
   // (agentRelayText), sent as your message to it is (send: its route, one at a time), for when its turn ends while it
-  // asks you something (agentRelayWaits: never the answer to what it asks; how "later": they wait). One that ended isn't
-  // offered: a message would start it again. One message of yours waits per chat, a new one in the old one's place
-  // (pane.py send_later): words that would wait while a reply of yours waits aren't sent (AGENT_RELAY_QUEUED)
+  // asks you something (agentRelayWaits: never the answer to what it asks; how "later": they wait, behind what waits
+  // there already). One that ended isn't offered: a message would start it again
   private async relay(agentId: string, words: string): Promise<SendResult & { how?: string }> {
     const text = words.trim();
     if (!text) return { ok: false, message: "Write your message first" };
@@ -1381,7 +1380,6 @@ class Pane implements Disposable, ReadPlace {
     const status = listed?.status ?? read?.status;
     if (!session || status !== "running") return { ok: false, message: AGENT_NOT_RUNNING };
     const waits = agentRelayWaits(session);
-    if (waits && queuedReply(state.status, this.chatId, this.host || undefined)) return { ok: false, message: AGENT_RELAY_QUEUED };
     const r = await this.owner.send(this.chat, agentRelayText(listed?.description || read?.description || listed?.type || read?.type || "",
                                                               agentId, text), "enter", waits);
     await this.read.sent(!!this.host && !!r.went);
@@ -1437,7 +1435,8 @@ class Pane implements Disposable, ReadPlace {
     if (this.disposed) return; // (closed meanwhile)
     const item = session ?? (recent ? { ...recent, chatId: recent.sessionId, state: "done" as const } : undefined);
     const driver = this.agentChat ? this.owner.driverOf(this.chat) : undefined;
-    const queued = driver ? null : queuedReply(state.status, this.chatId, this.host || undefined);
+    const waiting = driver ? [] : queuedReplies(state.status, this.chatId, this.host || undefined);
+    const queued = waiting[0];
     // (a new chat: till it's listed, "Starting…" once your first message went)
     const starting = !!this.starting || (!!this.startedAt && !session && !recent);
     const chat: PaneChat = {
@@ -1472,7 +1471,8 @@ class Pane implements Disposable, ReadPlace {
       reviewed: item ? reviewSeen(item, state.status, this.host || undefined) : true,
       review: session?.review ?? recent?.review ?? null,
       queued: driver ? acpPanes().agentQueued(driver.queued(this.chat), this.chatKey)
-        : queued ? { id: queued.id, prompt: queued.prompt, error: queued.error, refused: queued.refused ?? "", retryAt: queuedRetryAt(queued, Date.now()) } : null,
+        : queued ? { id: queued.id, prompt: waiting.length > 1 ? `${oneLine(queued.prompt)} (and ${waiting.length - 1} more)` : queued.prompt, error: queued.error,
+                     refused: queued.refused ?? "", retryAt: queuedRetryAt(queued, Date.now()), back: true, ...(waiting.length > 1 ? { count: waiting.length } : {}) } : null,
       canMove: !!session && this.owner.ext.actions.canMoveToClaudeCode(this.chat),
       where: starting ? "background" : this.fresh ? "new" : chatWhere(session, this.terminalHere),
       terminalApp: session?.terminalApp ?? "",
@@ -2063,15 +2063,20 @@ class Pane implements Disposable, ReadPlace {
         break;
       }
       case "unqueue": {
-        // (another agent's: every message that waits taken back, into the box, before what's typed there)
+        // (every message that waits taken back, into the box, before what's typed there)
         const driver = this.owner.driverOf(this.chat);
         if (driver) {
           const taken = driver.unqueue(this.chat);
           if (taken.length) this.putBack(taken.join("\n"), "");
           break;
         }
-        const q = queuedReply(this.owner.ext.dash.state().status, this.chatId, this.host || undefined);
-        if (q) await actions.unqueue(q.id);
+        // (Claude's: in one go, so none slips out between them; one that went meanwhile doesn't come back)
+        const waiting = queuedReplies(this.owner.ext.dash.state().status, this.chatId, this.host || undefined);
+        if (!waiting.length || actions.demoOnly()) break;
+        const r = await backend.action("jump.py", ["--unqueue", waiting.map((t) => t.id).join(","), ...this.settings.configDirArgs()]);
+        if (r.text) this.putBack(r.text, "");
+        if (!r.ok) this.owner.ext.dash.setActionError(`Couldn't cancel it: ${r.message}`);
+        this.owner.refresh("");
         break;
       }
       case "answer":

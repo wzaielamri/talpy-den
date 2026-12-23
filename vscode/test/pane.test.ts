@@ -25,7 +25,7 @@ import { chatRefOf, clockText, recentRef, UNSEEN_CHARS } from "../../core/src/sh
 import { awayRecap, RECAP_BUTTON, QUOTE_BUTTON, QUOTE_MENU, quoteOf, withQuote, barY, compactCommand, compactLabel, turnWaits, typedLater, type PaneChat, contextNumbers, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, type Away, awayHead, awayParts, awayTarget, awayTip, shownUpTo, type ChatOptions, pickLabel, withPick, answerFor, answerKind, answersOf, answersTaken,answerText, askedShows, chatWhere, chipsAfterSend, chipsOf, chipsWanted, CHIPS_IGNORED, CHIPS_REST_MS, commandHint, commandRun, completionOf, suggestFor, type Offers, joinAnswer, clipboardCode, HOLD_MS, numberedPictures, oneChoice, pendingTaken, picturesIn, promptHistory, queuedReply, replyAnswers, replyKey, reviewPending, reviewSeen, routeHint, shownAsk, stampFresher, stopOf, testsText, contextText, contextHint, turnText, turnHint, turnTickIn, copyText, copyCut, lastReply, CARD_LINES, cardLines, findCount, findIn, findParts, findStep, FOLD_LINES, FOLD_SHOWN, foldOf, lowOf, nthIn, allIn, plainOf, adoptable, BOOKMARKS_MAX, bookmarkStep, canBookmark, canReach, entryOf, keysOf, snippetOf, stateOf, staysOpen, withBookmark, withoutBookmark, type Bookmark, type PaneItem, dayBreaks, dayLabel, newBelow, newHint, newText, timeText, textScale, TEXT_SCALES, whereTag, withoutPicture, type Asks, type UsualReplies } from "../../core/src/shared/pane";
 import { type BackgroundShell, SHELL_FOLD, shellFold, shellLine, shellsMore, shellsWaiting, costNote, explainQuestion, newerSides, SIDE_ACTIONS, sideAnswerOf, sideModelLabel, sideOf, sidePickLabel, sidePickOf, SIDE_PICKS, sidesOf, sidesShown, sideState, sideWarm, WARM_MS, type AskedSide, type Side, fromKeyOk, fromNote, SIDE_COST_TIP, SIDE_FROM_TIP, sideKeyOk, sideLine, sidePartAnswerOf, sidePartOf, sideSaw, sideWidth, sideWidthOf } from "../../core/src/shared/pane";
 import { askKeyOf, boxAfterSend } from "../../core/src/shared/pane";
-import { AGENT_NOT_RUNNING, AGENT_RELAY_QUEUED, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
+import { AGENT_NOT_RUNNING, agentEndedText, agentFoot, agentHead, agentOf, agentRelayNote, agentRelayText, agentRelayWaits, isAgentRelay } from "../../core/src/shared/pane";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../core/src/shared/pane";
 import type { ChatRef, ViewState } from "../../core/src/shared/types";
 import { ViewHost } from "../src/view";
@@ -2216,10 +2216,9 @@ test("the agent panel reads its agent only while it shows, and its words go to t
   }
 });
 
-// While the main chat asks something, your words for an agent wait for its turn's end, where one
-// message of yours waits per chat (pane.py send_later: a new one takes the old one's place): they never take the place
-// of a reply you queued, and one that waits says so (how "later"), its note holding only while what waits is still them
-test("the agent panel's words never take the place of a reply you queued for the turn's end", async () => {
+// While the main chat asks something, your words for an agent wait for its turn's end, behind a reply you queued
+// (pane.py send_later: none takes another's place), and say so (how "later"), the note holding only while they may wait
+test("the agent panel's words wait behind a reply you queued for the turn's end", async () => {
   const state = demoState(NOW);
   const row = state.status!.groups.flatMap((g) => g.sessions).find((s) => s.agents?.tree.some((a) => a.id === "a2"))!;
   row.state = "waiting";
@@ -2244,12 +2243,6 @@ test("the agent panel's words never take the place of a reply you queued for the
     await tick();
     const mine = { id: "q9", host: "", chat: row.chatId, afterTurn: true, prompt: "Then run the linter" } as never;
     state.status!.queue = [...state.status!.queue!, mine];
-    panel.receive({ type: "agentRelay", agentId: "a2", text: "skip the docs", id: 7 });
-    await tick();
-    assert.equal(calls.length, 0, "not sent: it would take your reply's place");
-    assert.deepEqual(results().at(-1), { type: "result", kind: "agentRelay", ok: false, message: AGENT_RELAY_QUEUED, id: 7 });
-    // none of yours waiting: for the turn's end, and it says it waits
-    state.status!.queue = state.status!.queue!.filter((t) => t !== mine);
     panel.receive({ type: "agentRelay", agentId: "a2", text: "skip the docs", id: 8 });
     await tick();
     assert.ok(calls.at(-1)!.includes("--after-turn"));
@@ -2258,7 +2251,7 @@ test("the agent panel's words never take the place of a reply you queued for the
     panel.dispose();
     p.dispose();
   }
-  // its note: held while its words are what waits (or nothing's listed yet), gone once a reply you queued took their place
+  // its note: held while its words may wait (nothing's listed yet, or several wait), gone once the one that waits is another
   const waits = { text: "It's sent when this turn ends", ok: true, waits: true };
   const relayed = { prompt: agentRelayText("Write tests", "a2", "skip the docs") };
   assert.equal(isAgentRelay(relayed.prompt, "a2"), true);
@@ -2267,6 +2260,7 @@ test("the agent panel's words never take the place of a reply you queued for the
   assert.equal(agentRelayNote(waits, relayed, "a2"), waits);
   assert.equal(agentRelayNote(waits, null, "a2"), waits);
   assert.equal(agentRelayNote(waits, { prompt: "Then run the linter" }, "a2"), null);
+  assert.equal(agentRelayNote(waits, { prompt: "Then run the linter (and 1 more)", count: 2 }, "a2"), waits, "they wait behind it");
   assert.equal(agentRelayNote(waits, relayed, "a1"), null, "another agent's words wait, not these");
   const went = { text: "Sent", ok: true };
   assert.equal(agentRelayNote(went, { prompt: "Then run the linter" }, "a2"), went, "one that went says so whatever waits");

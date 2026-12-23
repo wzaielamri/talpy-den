@@ -2065,13 +2065,28 @@ def user_stopped(home, extra_dirs, chat_id, host=""):
     return True, ""
 
 
-def unqueue(home, extra_dirs, task_id):
+def unqueue(home, extra_dirs, task_id, out=None):
+    """A queued task cancelled: it doesn't start. task_id: its id, or several,
+    a comma between (a chat's messages for when its turn ends). out (a dict)
+    gets the text of your messages taken out, in their order (Talpy Chat's
+    box gets it back): not of one that went meanwhile."""
     cache_root = td.cache_dir(home)
-    taken = td.change_queue(cache_root, take=task_id)
-    if taken and taken.get("afterTurn"):  # (a reply for when its turn ends: keep going stays as it was)
-        return True, "Cancelled your message"
-    if taken and taken.get("chat"):
-        td.keep_chat(cache_root, "", taken["chat"], on=False, host=taken.get("host") or "")  # (else it would be queued again at once)
+    ids, taken = set(task_id.split(",")), []
+
+    def take(tasks):
+        taken.extend(t for t in tasks if t["id"] in ids)
+        for t in taken:
+            tasks.remove(t)
+        return bool(taken)
+    td.change_queue(cache_root, edit=take)
+    replies = [t for t in taken if t.get("afterTurn")]
+    if replies and out is not None:
+        out["text"] = "\n".join(t.get("prompt") or "" for t in replies)
+    if replies and len(replies) == len(taken):  # (a reply for when its turn ends: keep going stays as it was)
+        return True, "Cancelled your messages" if len(replies) > 1 else "Cancelled your message"
+    for t in taken:
+        if t.get("chat") and not t.get("afterTurn"):
+            td.keep_chat(cache_root, "", t["chat"], on=False, host=t.get("host") or "")  # (else it would be queued again at once)
     return True, "Cancelled the queued task" if taken else "It isn't queued any more"
 
 
@@ -3345,7 +3360,7 @@ USAGE = ("usage: jump.py [--stop [--busy] | --interrupt] SESSION_ID [--profile P
          "       jump.py --stop SESSION_ID [--profile PROFILE] [--busy] --and-keep-off CHAT_ID   (and Keep going off)\n"
          "       jump.py --stop|--interrupt|--dismiss SESSION_ID ... --kept CHAT_ID   (of a chat that keeps going)\n"
          "               (a chat goes on by itself after every usage limit, until --keep-off)\n"
-         "       jump.py --unqueue|--start-queued TASK_ID [--now]\n"
+         "       jump.py --unqueue TASK_ID[,TASK_ID]... | --start-queued TASK_ID [--now]\n"
          "               (--now: Start it now; a chat's go-on ends the background commands it waits for at once)\n"
          "       jump.py --star|--unstar CHAT_ID [--host HOST]   (starred: listed under the account's Starred)\n"
          "       jump.py --mark CHAT_ID [--color black|red|green|yellow|blue|magenta|cyan|white|none] [--notify on|off]\n"
@@ -3698,7 +3713,7 @@ def main(argv=None):
         elif action is start_queued:
             ok, message = start_queued(Path.home(), extra, session_id, extra_out, now=start_now)
         elif action is unqueue:
-            ok, message = unqueue(Path.home(), extra, session_id)
+            ok, message = unqueue(Path.home(), extra, session_id, extra_out)
         elif action is requeue:
             ok, message = requeue(Path.home(), extra, session_id, start_at)
         elif action in ("--star", "--unstar", "--star-plan", "--unstar-plan"):
