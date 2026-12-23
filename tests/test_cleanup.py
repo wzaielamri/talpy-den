@@ -81,7 +81,13 @@ class Home(unittest.TestCase):
         path = self.home / (".claude-" + profile) / "projects/-w" / (chat + ".jsonl")
         path.write_text(text or json.dumps({"type": "user", "sessionId": chat, "entrypoint": "cli"}) + "\n")
         aged(path, days, self.now)
+        self.all_seen()
         return path
+
+    def all_seen(self):
+        """As far as the next run knows, what's here was here all along."""
+        path = td.state_dir(self.cache) / cleanup.SEEN_FILE
+        path.unlink() if path.exists() else None
 
     def thing(self, rel, days, folder=False, profile="work"):
         path = self.home / (".claude-" + profile) / rel
@@ -479,9 +485,73 @@ class InUseTests(Home):
         # one shared between accounts is one file: as one link goes, that changes the others' times, not their use
         other = self.home / ".claude-personal/projects/-w" / (A + ".jsonl")
         os.link(str(old), str(other))
+        self.all_seen()
         with mock.patch.object(cleanup.stores, "later", lambda st: st.st_mtime if st.st_nlink == 2 else self.now):
             self.run_here()
         self.assertEqual((old.exists(), other.exists()), (False, False))
+
+
+class PutBackTests(Home):
+    """Files keep their own times as the folder they're in is put back: what the last daily run saw says it."""
+
+    def later(self, days):
+        with mock.patch.object(cleanup, "hosts_to_visit", return_value=[]):
+            r = cleanup.run(self.home, self.cache, now=self.now + days * DAY)["runs"][""]
+        return r["chats"], r.get("back", 0)
+
+    def test_a_projects_or_an_accounts_folder(self):
+        project, account, away = self.work / "projects/-v", self.home / ".claude-personal", self.home / "Trash"
+        self.chat(B, 10), self.chat(A, 10, "personal")
+        project.mkdir()
+        self.chat(S, 10).rename(project / (S + ".jsonl"))
+        self.talpy()
+        self.assertEqual(self.run_here()["chats"], 0)
+        away.mkdir()
+        for folder in (project, account):
+            folder.rename(away / folder.name)
+        self.assertEqual(self.later(0), (0, 0))
+        for folder in (project, account):
+            (away / folder.name).rename(folder)
+        profiles = td.discover_profiles(self.home)
+        with mock.patch.object(cleanup, "hosts_to_visit", return_value=[]):
+            asked = cleanup.stored(self.home, self.cache, profiles, (30, 7), now=self.now + 25 * DAY)["unused"]
+        self.assertEqual([(u["days"], u["chats"], u.get("back")) for u in asked], [(7, 1, 2), (30, 1, 2)])
+        self.assertEqual(self.later(25), (1, 2))   # (B, there all along)
+        self.assertEqual(self.later(54), (0, 2))   # (known as put back from then on)
+        self.assertEqual(self.later(56), (2, 0))
+
+    def test_what_isnt_put_back(self):
+        self.chat(A, 40)
+        self.talpy(90)
+        self.run_here()
+        path = td.state_dir(self.cache) / cleanup.SEEN_FILE
+        seen = json.loads(path.read_text())
+        root = str(self.work)
+        self.assertEqual(seen["claude"]["roots"][root]["chats"], {A: 0})
+        for of in (seen["claude"], seen["claude"]["roots"][root]):
+            of["at"] = int((self.now - 35 * DAY) * 1000)
+        path.write_text(json.dumps(seen))
+        new = self.work / "projects/-w" / (B + ".jsonl")   # (begun after that run, not used since)
+        new.write_text(json.dumps({"type": "user", "entrypoint": "cli"}))
+        aged(new, 33, self.now)
+        self.talpy(30)
+        self.assertEqual(self.later(0), (2, 0))
+
+    def test_a_list_that_cant_be_read_says_all_are_there_since_now(self):
+        path = td.state_dir(self.cache) / cleanup.SEEN_FILE
+        self.talpy()
+        for spoiled in ("", "{", '{"claude": {"at": 1, "roots": {"x": 3}}}', '{"claude": 3}'):
+            old = self.chat(A, 40)
+            path.write_text(spoiled)
+            self.assertEqual((self.later(0), self.later(1), old.exists()), ((0, 1), (0, 1), True), spoiled)
+        self.assertEqual(self.later(31), (1, 0))
+
+    def test_old_chats_whose_files_change_each_day_are_counted(self):
+        self.chat(A, 40), self.chat(S, 40), self.chat(B, 2)
+        td.change_stars(self.cache, "chats", S)
+        with mock.patch.object(cleanup.stores, "later", lambda st: self.now):
+            u = cleanup.stored(self.home, self.cache, td.discover_profiles(self.home), (30,), now=self.now)["unused"][0]
+        self.assertEqual((u["chats"], u["keptChats"], u["back"]), (0, 1, 1))
 
 
 class StoredTests(Home):

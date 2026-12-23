@@ -53,8 +53,8 @@ export interface StoredRow {
   cleans?: number; // (the days after which the agent still deletes chats by itself, though the choice is Talpy Den's to carry out)
 }
 // What a run would delete there of what hasn't been used for days, every agent's counted in; by: how many of each agent's;
-// worktrees: how many of them Mistral Vibe made a worktree for
-export interface StoredUnused extends CleanupCounts { days: number; by?: { name: string; chats: number }[]; worktrees?: number; longer?: LongerChoice }
+// worktrees: how many of them Mistral Vibe made a worktree for; back: how many more would go by their date alone (backText)
+export interface StoredUnused extends CleanupCounts { days: number; by?: { name: string; chats: number }[]; worktrees?: number; back?: number; longer?: LongerChoice }
 
 // ---------------------------------------------------------------- the setting
 
@@ -126,6 +126,13 @@ export function overridesNote(list: readonly CleanupOverride[] | undefined): str
 export function longerText(longer: LongerChoice, place: string): string {
   return `Chats on ${place} are kept ${longer.days >= FOREVER_DAYS ? "until you delete them" : `for ${daysText(longer.days)}`}, as ` +
     `${longer.by === "there" ? "its own Old chats setting" : `the Old chats setting on ${longer.name || "another computer"}`} says.`;
+}
+
+// Why chats stay that weren't used for the days of a limit, where nothing else says it
+export function backText(u: StoredUnused | undefined): string {
+  const one = u?.back === 1;
+  return u?.back ? `${n(u.back, "chat", "chats")} not used for ${daysText(u.days)} ${one ? "is" : "are"} kept: ${one ? "its" : "their"} files were restored, or changed in another way ` +
+    "(their permissions, for example), within that time." : "";
 }
 
 // How many of each agent's: "3 Claude Code, 5 Codex"; one agent alone, or none told: ""

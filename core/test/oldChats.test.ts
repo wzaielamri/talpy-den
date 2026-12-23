@@ -5,10 +5,10 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { test } from "node:test";
-import { askToKeep, cleaningText, OldChats, storedAsk, type StoredTold } from "../src/oldChats";
+import { askToKeep, cleaningText, OldChats, storedAsk, storedOf, type StoredTold } from "../src/oldChats";
 import { settingsOf } from "../src/settings";
 import {
-  type AgentsRun, choiceOf, choiceText, cleanupOf, cleanupText, keepsNotes, oldChatsChoice, overridesNote, rowName, rowsShown, runText, sentence, sizeText, STORES, staysText, totalOf, type StoredRow,
+  type AgentsRun, backText, choiceOf, choiceText, cleanupOf, cleanupText, keepsNotes, oldChatsChoice, overridesNote, rowName, rowsShown, runText, sentence, sizeText, STORES, staysText, totalOf, type StoredRow,
 } from "../src/shared/oldChats";
 import { FakeHost } from "./fakeHost";
 import { repoPath } from "./support/repo";
@@ -83,6 +83,15 @@ test("the table: agents by name, an account named where there are several", () =
     "goose: All chats are in one database. Deleting some makes room for new ones, but the file stays as large."]);
   assert.deepEqual([1, 2].flatMap((undated) => keepsNotes([{ ...rows[3], keeps: undefined, undated }])), [
     "Codex: 1 chat is kept because Talpy Den couldn't read when it was last used.", "Codex: 2 chats are kept because Talpy Den couldn't read when they were last used."]);
+});
+
+test("old chats that stay for their files' times are counted, every agent's", () => {
+  const others = [{ agent: "codex-acp", chats: 0, back: 2 }, { agent: "goose", chats: 1, back: 1 }, { agent: "github-copilot-cli", chats: 0, back: 4 }];
+  const told = storedOf({ ...STORED, unused: [{ days: 90, chats: 0, back: 1, others }, { days: 30, chats: 0, others: others.slice(0, 1) }, { days: 365, chats: 3, others: [] }] }, ["goose"])!;
+  assert.deepEqual(told.unused.map((u) => [u.back, u.by?.length]), [[4, 2], [2, undefined], [0, undefined]]);
+  assert.deepEqual(told.unused.map(backText), [
+    "4 chats not used for 90 days are kept: their files were restored, or changed in another way (their permissions, for example), within that time.",
+    "2 chats not used for 30 days are kept: their files were restored, or changed in another way (their permissions, for example), within that time.", ""]);
 });
 
 // What cleanup.py says of a chat that stays, and the agents it counts, are the words' here too

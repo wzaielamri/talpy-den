@@ -90,11 +90,11 @@ export function storedOf(r: Record<string, any> | null, added: readonly string[]
   });
   const deleted = new Map(rows.filter((x: StoredRow) => !x.keeps && x.name).map((x: StoredRow) => [x.agent, x.name!]));
   const unused = r.unused.filter((u: any) => count(u?.days)).map(({ others, ...u }: any): StoredUnused => {
-    const of = (Array.isArray(others) ? others : []).filter((o: any) => deleted.has(o?.agent) && count(o.chats));
-    if (!of.length) return u;
-    const sum = (key: string) => of.reduce((t: number, o: any) => t + count(o[key]), 0);
-    return { ...u, chats: count(u.chats) + sum("chats"), bytes: count(u.bytes) + sum("bytes"), ...(sum("worktrees") ? { worktrees: sum("worktrees") } : {}),
-      by: [{ name: "Claude Code", chats: count(u.chats) + count(u.backgroundChats) }, ...of.map((o: any) => ({ name: deleted.get(o.agent)!, chats: count(o.chats) }))] };
+    const of = (Array.isArray(others) ? others : []).filter((o: any) => deleted.has(o?.agent));
+    const sum = (key: string) => of.reduce((t: number, o: any) => t + count(o[key]), 0), back = count(u.back) + sum("back");
+    if (!sum("chats")) return { ...u, back };
+    return { ...u, chats: count(u.chats) + sum("chats"), bytes: count(u.bytes) + sum("bytes"), back, ...(sum("worktrees") ? { worktrees: sum("worktrees") } : {}),
+      by: [{ name: "Claude Code", chats: count(u.chats) + count(u.backgroundChats) }, ...of.flatMap((o: any) => (count(o.chats) ? [{ name: deleted.get(o.agent)!, chats: count(o.chats) }] : []))] };
   });
   return { rows, unused, run: r.run && typeof r.run === "object" ? r.run : null, others: agentsRunOf(r.others), setting };
 }

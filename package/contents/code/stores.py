@@ -60,10 +60,10 @@ EARLIEST = 1577836800  # s: 2020, before each of these agents. A time before it 
 CODEX_DELETES = (0, 140, 0)  # (the first version with codex delete)
 CODEX_WAIT_S = 60
 
-# id: as the agent names it. at: last used, s. size: bytes, 0 in a database. files: what it's told by, the ones whose
-# dates count first. rest: what else goes with it. stays: why it's never deleted, "" if it may be ("?": closer says;
-# "undated": when it was last used isn't understood, so it isn't old).
-Chat = collections.namedtuple("Chat", "id at size files rest stays")
+# id: as the agent names it. at: last used, or put there, s. size: bytes, 0 in a database. files: what it's told by, the
+# ones whose dates count first. rest: what else goes with it. stays: why it's never deleted, "" if it may be ("?": closer
+# says; "undated": when it was last used isn't understood, so it isn't old). date: last used, by its own date.
+Chat = collections.namedtuple("Chat", "id at size files rest stays date")
 
 
 class Unread(Exception):
@@ -329,9 +329,9 @@ def codex(store, home, env):
         size = sum(st.st_size for _p, st in found)
         store.size += size
         if chat not in subagents:  # (a subagent's goes with the chat that started it)
-            at = max([later(st) for _p, st in found] + [used.get(chat, 0)])
+            at, date = (max(times + [used.get(chat, 0)]) for times in ([later(st) for _p, st in found], [st.st_mtime for _p, st in found]))
             # (one its database doesn't have is looked at closely: codex_near)
-            store.chats.append(Chat(chat, at, size, [p for p, _st in found], [], "?" if chat not in used else "" if used[chat] else "undated"))
+            store.chats.append(Chat(chat, at, size, [p for p, _st in found], [], "?" if chat not in used else "" if used[chat] else "undated", date))
 
 
 def deep(folder, depth):
@@ -374,17 +374,17 @@ def gemini(store, home, env):
             chat, kind, began = gemini_file(e.path, st.st_size)
             if kind == "subagent":
                 continue
-            one = found.setdefault(chat or e.path, {"files": [], "rest": [], "size": 0, "at": 0, "began": False})
+            one = found.setdefault(chat or e.path, {"files": [], "rest": [], "size": 0, "at": 0, "date": 0, "began": False})
             one["files"].append(e.path)
             one["size"] += st.st_size
-            one["at"] = max(one["at"], later(st))
+            one["at"], one["date"] = max(one["at"], later(st)), max(one["date"], st.st_mtime)
             one["began"] |= began
             one["rest"] += gemini_rest(project.path, chat, beside) if chat else []
     for chat, one in found.items():
         size = one["size"] + sum(size_of(p) for p in one["rest"])
         store.size += size
         (store.chats if one["began"] else store.loose).append(
-            Chat(chat, one["at"], size, one["files"], one["rest"], "unread" if chat in one["files"] else ""))
+            Chat(chat, one["at"], size, one["files"], one["rest"], "unread" if chat in one["files"] else "", one["date"]))
 
 
 def gemini_file(path, size):
@@ -439,7 +439,7 @@ def copilot(store, home, env):
             continue
         size = tree_size(d.path)
         store.size += size
-        store.chats.append(Chat(d.name, later(log), size, [d.path], [], ""))
+        store.chats.append(Chat(d.name, later(log), size, [d.path], [], "", log.st_mtime))
 
 
 def goose(store, home, env):
@@ -452,7 +452,7 @@ def goose(store, home, env):
 
 def in_database(chat, value, stays=""):
     at = seconds(value)
-    return Chat(str(chat), at, 0, [], [], stays if at else "undated")
+    return Chat(str(chat), at, 0, [], [], stays if at else "undated", at)
 
 
 def kimi(store, home, env):
@@ -464,7 +464,7 @@ def kimi(store, home, env):
                 continue
             size = tree_size(d.path)
             store.size += size
-            store.chats.append(Chat(d.name, later(st), size, [state], [d.path], ""))
+            store.chats.append(Chat(d.name, later(st), size, [state], [d.path], "", st.st_mtime))
 
 
 def vibe(store, home, env):
@@ -474,7 +474,7 @@ def vibe(store, home, env):
             continue  # (its plugins, its locks)
         st, size = stat_of(meta), tree_size(d.path)
         if st is not None:
-            store.chats.append(Chat(d.name, later(st), size, [meta], [d.path], ""))
+            store.chats.append(Chat(d.name, later(st), size, [meta], [d.path], "", st.st_mtime))
         if st is not None or d.name.startswith("child-"):  # (a subagent's, of a chat beside it)
             store.size += size
 
@@ -497,7 +497,7 @@ def pi(store, home, env):
         if head.get("type") == "session" and isinstance(head.get("id"), str):
             st = e.stat(follow_symlinks=False)
             store.size += st.st_size
-            store.chats.append(Chat(head["id"], later(st), st.st_size, [e.path], [], ""))
+            store.chats.append(Chat(head["id"], later(st), st.st_size, [e.path], [], "", st.st_mtime))
 
 
 def qwen(store, home, env):
@@ -517,8 +517,8 @@ def qwen(store, home, env):
                         if chat in there]
                 size = sum(e.stat(follow_symlinks=False).st_size for e in found) + sum(size_of(p) for p in rest)
                 store.size += size
-                store.chats.append(Chat(chat, later(log.stat(follow_symlinks=False)), size, [log.path],
-                                        [e.path for e in found if e is not log] + rest, ""))
+                st = log.stat(follow_symlinks=False)
+                store.chats.append(Chat(chat, later(st), size, [log.path], [e.path for e in found if e is not log] + rest, "", st.st_mtime))
 
 
 READ = {"codex-acp": codex, "gemini": gemini, "github-copilot-cli": copilot, "goose": goose, "kimi-code": kimi,
@@ -562,7 +562,7 @@ def one_each(store):
         found.sort(key=lambda c: -c.at)
         out.append(found[0] if len(found) == 1 else found[0]._replace(
             size=sum(c.size for c in found), files=[p for c in found for p in c.files], rest=[p for c in found for p in c.rest],
-            stays=next((c.stays for c in found if c.stays), "")))
+            stays=next((c.stays for c in found if c.stays), ""), date=max(c.date for c in found)))
     return out
 
 
@@ -580,7 +580,7 @@ def closer(store, chat):
     if chat.id not in store.near:
         store.near[chat.id] = LOOK[store.agent](store, chat)
     at, stays = store.near[chat.id]
-    return chat if at <= chat.at and stays == chat.stays else chat._replace(at=max(at, chat.at), stays=stays)
+    return chat if at <= chat.date and stays == chat.stays else chat._replace(at=max(at, chat.at), stays=stays, date=max(at, chat.date))
 
 
 def codex_near(store, chat):

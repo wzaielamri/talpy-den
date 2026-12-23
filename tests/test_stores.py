@@ -48,6 +48,7 @@ class Agents(Home):
         path.write_text(text if isinstance(text, str) else json.dumps(text))
         t = self.now - days * DAY
         os.utime(str(path), (t, t))
+        self.all_seen()
         return path
 
     def iso(self, days):
@@ -553,6 +554,32 @@ class DeleteTests(Agents):
             self.assertNotEqual(stamp, cleanup.kept_stamp(self.cache))
         self.assertFalse(self.command("--delete-chats", "qwen-code", "--days", "30")["ok"])  # (asked itself, never by its files)
         self.assertTrue(self.qwen(1).exists())
+
+    def test_what_is_put_back_isnt_old(self):
+        self.pi(1), self.pi(2)
+        path = self.opencode([(uid(n), None, "/w", self.ago(40), None, None, None) for n in (1, 2)])
+        daily = lambda: {a["agent"]: (a["chats"], a.get("back", 0)) for a in self.command("--others", "30", "--daily")["agents"]}  # noqa: E731
+        self.assertEqual(daily(), {"opencode": (2, 0), "pi-acp": (2, 0)})
+        # one deleted by OpenCode, then the database back as it was before that; pi's folder away for a run
+        before, sessions = path.read_bytes(), self.home / ".pi/agent/sessions"
+        with contextlib.closing(sqlite3.connect(str(path))) as db:
+            db.execute("delete from session_v2 where id = ?", (uid(1),))
+            db.commit()
+        self.assertEqual(self.command("--free", "opencode", "--days", "30", "--chats", uid(1) + "," + uid(2))["gone"], [uid(1)])
+        path.write_bytes(before)
+        sessions.rename(self.home / "away")
+        self.assertEqual(daily(), {"opencode": (1, 1)})
+        (self.home / "away").rename(sessions)
+        self.assertEqual(self.command("--free", "opencode", "--days", "30", "--chats", uid(1))["why"], {uid(1): "back"})
+        self.assertEqual(self.command("--delete-chats", "pi-acp", "--days", "30")["chats"], 0)
+        stored = self.command("--stored", "--days", "30")["unused"][0]["others"]
+        self.assertEqual({o["agent"]: (o["chats"], o.get("back", 0)) for o in stored}, {"opencode": (1, 1), "pi-acp": (0, 2)})
+        self.assertEqual(daily(), {"opencode": (1, 1)})
+        # (one that can't be read for a day keeps what's known of it)
+        path.write_bytes(b"not a database")
+        daily()
+        path.write_bytes(before)
+        self.assertEqual(daily(), {"opencode": (1, 1)})
 
     def test_never_all_of_them_for_want_of_a_word(self):
         self.pi(1)

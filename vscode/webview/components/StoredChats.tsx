@@ -5,7 +5,7 @@
 // shown, and after a delete; never on a timer.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { chatsText, choiceText, cleanupText, daysText, keepsNotes, overridesNote, rowName, rowsShown, runText, sentence, sizeText, totalOf } from "../../../core/src/shared/oldChats";
+import { backText, chatsText, choiceText, cleanupText, daysText, keepsNotes, overridesNote, rowName, rowsShown, runText, sentence, sizeText, totalOf } from "../../../core/src/shared/oldChats";
 import { clockText, dateText, hostLabel } from "../../../core/src/shared/model";
 import type { HostMessage, WebviewMessage } from "../../../core/src/shared/types";
 import { ON_LABEL, THIS_COMPUTER } from "../util/agentsPage";
@@ -54,7 +54,7 @@ export function StoredChats({ shown, post, disabled = false }: { shown: { at: nu
   const limits = now?.unused ?? [];
   const limit = limits.find((u) => u.days === days) ?? limits[0];
   const deletes = limit ? cleanupText(limit) : "";
-  const notes = [...keepsNotes(rows ?? []), runText(now?.run, whenText, now?.others, host ? hostLabel(host) : undefined), overridesNote(now?.run?.overrides)].filter((x) => x);
+  const notes = [...keepsNotes(rows ?? []), backText(limit), runText(now?.run, whenText, now?.others, host ? hostLabel(host) : undefined), overridesNote(now?.run?.overrides)].filter((x) => x);
   return (
     <div ref={section} class="stored-chats" data-key="storedChats">
       <div class="stored-head">
