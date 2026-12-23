@@ -294,7 +294,8 @@ interface AskWatch {
 
 // An agent on a machine, as its processes there had it: the launch (and overrides) it last started with, which a
 // sign-in starts it with; its ways to sign in, as its last initialize offered them; what it says of its sign-in; its
-// own sign-ins that worked, so far (a start's refusal from before one isn't newer than it); logout: it can sign out
+// own sign-ins that worked, so far (a start's refusal from before one isn't newer than it); logout: it can sign out;
+// load: it can give an earlier chat's messages
 interface AgentThere {
   launch: Launch;
   env: Record<string, string>;
@@ -302,6 +303,7 @@ interface AgentThere {
   auth: AuthState;
   signIns: number;
   logout?: boolean;
+  load?: boolean;
 }
 
 // A message waiting for the agent's turn to end: what goes (text, pictures, the files it names) and what you wrote (draft: what Talpy
@@ -994,6 +996,12 @@ export class AcpHost implements Disposable {
     return !!this.there.get(thereKey(machine, agent))?.logout;
   }
 
+  /** Whether the agent gives an earlier chat's messages on the machine as it opens one again (its last initialize there;
+   * undefined: it hasn't started there yet) */
+  givesHistory(machine: Machine, agent: AcpAgentId): boolean | undefined {
+    return this.there.get(thereKey(machine, agent))?.load;
+  }
+
   /** The agent signs out on the machine (its own login there, which its own terminal uses too), its process there
    * started as it last was if it isn't running; then its processes there are retired, so its next start reads that. Not
    * while one of its chats there is at work */
@@ -1199,6 +1207,7 @@ export class AcpHost implements Disposable {
           made.status = "running";
           this.thereOf(machine, agent).actions = authActions(p.init, launch, machine);
           this.thereOf(machine, agent).logout = made.offers.logout;
+          this.thereOf(machine, agent).load = made.offers.load;
           p.onExit((why) => this.ended(made, why));
           if (made.offers.authStatus) void this.readAuth(made, p);
           this.emitter.fire({ type: "agents" });

@@ -148,15 +148,16 @@ export function chatMenuFacts(row: { session: Session } | { recent: RecentChat }
 // its own, is cancelled with its turn), through Talpy Chat (chatActs.ts)
 const agentRenameTitle = (name: string, keeps: boolean) => "Rename…\n" + (keeps ? `${name} keeps the name: its own list shows it too.`
   : `Talpy Den keeps the name and shows it in every list. ${name}'s own list doesn't change.`);
-const CONTINUE_CLOSED = "Open the chat first: Talpy Den reads its messages from its agent.";
-const CONTINUE_REOPEN = "Reopen the chat first: Talpy Den reads its messages from its agent."; // (its Talpy Chat's button)
 function agentMenuFacts(f: ChatMenuFacts, s: Session | null, group: Group, view: ChatMenuView): ChatMenuFacts {
+  // (its messages are in memory while it's open; one that isn't is opened again for them, by an agent that gives them)
+  const noMessages = (!s || s.closed) && group.noHistory;
+  const name = agentNameOf(s?.agentName || !isAcp(group.agent) ? s ?? group : group); // (a Not running row has its group's)
   const turn = s?.state === "working" || s?.state === "waiting";
   return {
-    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(agentNameOf(s ?? group), capabilitiesOf(group).names), share: false, moveAccount: false,
+    ...f, keep: "none", kept: null, goOnAt: null, place: "", rename: true, renameTitle: agentRenameTitle(name, capabilitiesOf(group).names), share: false, moveAccount: false,
     moveWhy: null, keepOnly: null, moveToClaudeCode: false, remote: null, remoteCan: false, go: [], ...clickFacts(view, true), remove: false,
-    stop: turn ? "Interrupt This Chat" : null, continueWith: !s ? CONTINUE_CLOSED : s.closed ? CONTINUE_REOPEN : "",
-    ...(turn ? { stopTitle: agentStopTitle(agentNameOf(s ?? group), s?.state === "waiting") } : {}),
+    stop: turn ? "Interrupt This Chat" : null, continueWith: noMessages ? `${name} can't give an earlier chat's messages.` : "",
+    ...(turn ? { stopTitle: agentStopTitle(name, s?.state === "waiting") } : {}),
   };
 }
 

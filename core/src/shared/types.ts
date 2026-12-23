@@ -646,6 +646,7 @@ export interface Group {
   agentName?: string; // its name, as the core has it (absent: agentNameOf's)
   agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
   capabilities?: Readonly<Capabilities>; // what it can do, as the core has it (absent: capabilitiesOf's)
+  noHistory?: true; // its agent said it can't give an earlier chat's messages: Continue With… has nothing of a closed one
   name: string;
   plan: string | null;
   title: string;

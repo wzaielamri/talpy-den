@@ -205,7 +205,9 @@ export class AgentRows {
     for (const l of this.listed.values()) if (l.machine === m) recents.set(l.agent, l.chats);
     let servers: ModelServer[] | undefined;
     const of = (a: AcpAgentId) => (serverIdOf(a) ? listedAgent(a, stateDirOf(process.env), (servers ??= this.p.settings.modelServers())) : a);
-    return acpGroups(chats, records, recents, m, now, { ...o, of, stars: agentStarsOn(this.p.status(), m) });
+    const host = this.p.peek(), there = machineOf(m);
+    const noHistory = (a: AcpAgentId) => host?.givesHistory(there, a) === false;
+    return acpGroups(chats, records, recents, m, now, { ...o, of, stars: agentStarsOn(this.p.status(), m), noHistory });
   }
 
   // The agents' groups after Claude Code's (made: each machine's, as last made), on copies: the checks' answers stay as

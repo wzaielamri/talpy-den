@@ -326,11 +326,20 @@ export class ChatPanes implements Disposable, ChatPanesPort {
   // Reopen on another agent's chat its page says is closed (a kept tile's, a window's restored): opened as Recent chats
   // opens it (agentOpen; its page says what came of it). None: under way, or open already; else why it can't be
   reopenAgentChat(chat: ChatRef): { ok: boolean; message: string } | null {
+    const no = this.cantReopen(chat);
+    if (!no) this.agentOpen(chat);
+    return no;
+  }
+
+  private cantReopen(chat: ChatRef): { ok: boolean; message: string } | null {
     const host = this.agents?.();
     if (!host) return { ok: false, message: "Coding agents aren't available here." };
     if (!this.agentChatOf({ ...chat, chatId: chat.chatId || chat.sessionId }, host)) return { ok: false, message: "Talpy Den has no record of this chat." };
-    this.agentOpen(chat);
     return null;
+  }
+
+  async openToRead(chat: ChatRef): Promise<{ ok: boolean; message: string }> {
+    return this.cantReopen(chat) ?? (await this.agentOpen(chat)) ?? { ok: true, message: "" };
   }
 
   // A question the agents' host asks before it opens a chat (a Copilot CLI chat VS Code started, while VS Code runs):

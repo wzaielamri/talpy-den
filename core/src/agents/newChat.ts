@@ -216,22 +216,29 @@ export class AgentChats {
   }
 
   // An agent's open chat as Continue With… sums it up (shared/continueWith.ts), from what its agent said here; null: it
-  // isn't open now
-  chatSoFar(chat: ChatRef): (Omit<ContinuedChat, "who"> & { cwd: string }) | null {
+  // isn't open now, or still opening (its history may be coming)
+  chatSoFar(chat: ChatRef): (ContinuedChat & { cwd: string }) | null {
     const id = chat.chatId || chat.sessionId;
     const { machineKey } = require("./acp/machine") as typeof import("./acp/machine");
-    const c = this.p.agentsIfMade()?.chats().find((x) => x.agent === chat.profileDir && x.chatId === id && machineKey(x.machine) === (chat.host ?? "") && x.state.state !== "closed");
+    const c = this.p.agentsIfMade()?.chats().find((x) => x.agent === chat.profileDir && x.chatId === id && machineKey(x.machine) === (chat.host ?? "") && x.state.state !== "closed" && x.state.state !== "starting");
     if (!c) return null;
     const { changedFiles, toPaneItems } = require("./acp/items") as typeof import("./acp/items");
     const { EARLIER } = require("./acp/chat") as typeof import("./acp/chat");
     const { fileLabel } = require("./acp/status") as typeof import("./acp/status");
+    const { agentInfo } = require("./info") as typeof import("./info");
     const s = c.state;
     const items = toPaneItems(s, "");
     return {
-      name: chat.name, items, more: items.some((it) => it.kind === "note" && it.text === EARLIER), cwd: s.cwd,
+      name: chat.name, who: agentInfo(c.agent).name, items, more: items.some((it) => it.kind === "note" && it.text === EARLIER), cwd: s.cwd,
       tasks: s.plan.map((p) => ({ subject: p.content, status: p.status })), files: [...changedFiles(s)].map((f) => fileLabel(f, s.cwd, null)),
       state: s.state === "working" || s.state === "waiting" ? "working" : s.stoppedWhy || s.ended === "error" ? "stopped" : "",
     };
+  }
+
+  // Whether a chat's agent said it can't give an earlier chat's messages: opened again, only what's said since is here
+  givesNoHistory(chat: ChatRef): boolean {
+    const { machineOf } = require("./acp/machine") as typeof import("./acp/machine");
+    return this.p.agentsIfMade()?.givesHistory(machineOf(chat.host ?? ""), chat.profileDir as AcpAgentId) === false;
   }
 
   // A machine's folders for another agent's new chat: those this window has open there, then the recent ones of every

@@ -176,7 +176,7 @@ Claude Code keeps its chats, its backups of the files it changes and its setting
 
 The summary has your first message and your last ones, the chat's task list, the files it changed, its last reply and whether its last turn was broken off. Long texts are cut. You read it before it's sent, and can change it: New Chat opens with the summary as its task, on another agent than the chat's own where one is ready, and **Start** sends it.
 
-The new chat gets the summary, not the conversation, and looks at the files itself. The old chat stays as it is, and nothing links the two. While the old one still works, both change the same files: stop it first. An ACP agent's chat has to be open in Talpy Chat for this, since only its agent has its messages.
+The new chat gets the summary, not the conversation, and looks at the files itself. The old chat stays as it is, and nothing links the two. While the old one still works, both change the same files: stop it first. An ACP agent's messages are read from the agent, so a chat of its that isn't open opens first, as a click on it does. **Continue With…** is grayed out on such a chat only where its agent said it can't give an earlier chat's messages.
 
 ### An agent's instructions
 

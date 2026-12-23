@@ -2331,6 +2331,23 @@ test("an agent's recent chat opened: loaded by its agent, its replayed messages 
   }
 });
 
+// Continue With… on a chat that isn't open: opened once, no Talpy Chat with it, its messages there as it's done; one
+// being opened already is waited for
+test("an agent's chat opened to be read: loaded by its agent, no window shown, done once its messages are here", async () => {
+  const { host, got, surfaces, panes } = reopenSetup({ loadSession: true, history: HISTORY, turns: [[]] });
+  try {
+    const older = recentAgentChat("older-1");
+    assert.deepEqual(await Promise.all([panes.openToRead(older), panes.openToRead(older)]), [{ ok: true, message: "" }, { ok: true, message: "" }]);
+    assert.deepEqual([host.chat(older.key)?.state.state, host.chat(older.key)?.state.entries.map((e) => (e as { text: string }).text)], ["idle", ["Fix the tests", "Fixed them."]]);
+    assert.deepEqual([surfaces.opened.length, got().filter((m) => m.method === "session/load").length], [0, 1]);
+    assert.deepEqual(await panes.openToRead(older), { ok: true, message: "" }, "open already");
+    panes.agents = undefined;
+    assert.deepEqual(await panes.openToRead(older), { ok: false, message: "Coding agents aren't available here." });
+  } finally {
+    panes.dispose();
+  }
+});
+
 // An agent that offers neither session/load nor session/resume (nor its own list): its group lists only Talpy Den's
 // records, and one opened says it can't be reopened, nothing kept of it in the host
 test("an agent that can't reopen chats: its own list is empty, and opening one says so in Talpy Chat", async () => {
@@ -2655,9 +2672,8 @@ test("rename on an agent's chat: Talpy Den keeps the name; nothing is sent to th
   }
 });
 
-// Continue With… is offered on another agent's chat no list shows only while the agents' host has it open (its messages
-// are there); closed, its page's Reopen first
-test("an agent's chat open in Talpy Chat that no list shows: its header has its row's menu, Continue With… once it's open there", async () => {
+// Continue With… is offered on another agent's chat no list shows, open or not, unless its agent gives no earlier messages
+test("an agent's chat open in Talpy Chat that no list shows: its header has its row's menu, Continue With… there too", async () => {
   const agents = new FakeAgents();
   agents.closed = true;
   const { surfaces, panes, state } = setup();
@@ -2676,9 +2692,11 @@ test("an agent's chat open in Talpy Chat that no list shows: its header has its 
   try {
     panes.open(agentRef(agents), "chat", true, true);
     const closed = await menuNow();
-    assert.deepEqual([said(closed, "rename")?.[0], said(closed, "continueWith")], [false, [true, "Reopen the chat first: Talpy Den reads its messages from its agent."]]);
+    assert.deepEqual([said(closed, "rename")?.[0], said(closed, "continueWith")?.[0]], [false, false]);
+    state.status!.groups.at(-1)!.noHistory = true;
+    assert.deepEqual(said(await menuNow(), "continueWith"), [true, "Gemini CLI can't give an earlier chat's messages."]);
     agents.closed = false;
-    assert.equal(said(await menuNow(), "continueWith")?.[0], false);
+    assert.equal(said(await menuNow(), "continueWith")?.[0], false, "open: what was said here is here");
   } finally {
     panes.dispose();
   }

@@ -1266,6 +1266,10 @@ class StubAgents {
   listed: string[] = [];
   running = new Set<string>(); // ("<machine>|<agent>": its process there runs)
   hid: [string, readonly string[]][] = []; // (the chats you hid, as the dashboard tells them)
+  history: Record<string, boolean> = {}; // (a machine -> whether its agents give an earlier chat's messages, once known)
+  givesHistory(machine: Machine): boolean | undefined {
+    return this.history[machineKey(machine)];
+  }
   chats(): AcpChatView[] {
     return this.list;
   }
@@ -1319,6 +1323,7 @@ test("an agent's chats show as its own group after Claude's, on this computer an
   priv.hosts.set("lab", lab(statusOf(NOW, [rowOf("claude-2", "idle", NOW)])));
   const agents = new StubAgents();
   agents.list = [agentChat("g1", "idle"), agentChat("l1", "working", machineOf("lab"))];
+  agents.history = { "": true, lab: false };
   try {
     dash.useAgents(() => agents as unknown as AcpHost);
     const state = dash.state();
@@ -1327,7 +1332,8 @@ test("an agent's chats show as its own group after Claude's, on this computer an
     assert.deepEqual(state.hosts[0].result!.groups.map((g) => [g.agent, g.host, g.sessions.map((s) => s.chatId)]),
                      [["claude-code", undefined, ["claude-2"]], [GEMINI, "lab", ["l1"]]]);
     assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1], "the checks' answers: as they came");
-    dash.state();
+    // (an agent that said it gives no earlier chat's messages, on that machine: Continue With… reads it)
+    assert.deepEqual([state.status!.groups[1].noHistory, state.hosts[0].result!.groups[1].noHistory], [undefined, true]);
     assert.deepEqual([priv.status.groups.length, priv.hosts.get("lab")!.result!.groups.length], [1, 1]);
   } finally {
     dash.dispose();

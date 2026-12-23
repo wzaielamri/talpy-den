@@ -454,10 +454,17 @@ test("another agent's chat: none of Claude Code's own items; its Stop while it w
   // (its row while it's open in Talpy Chat with no process: no Delete either)
   const notRunning = chatMenu(chatMenuFacts({ session: { ...s, state: "idle", notRunning: true } }, gemini, undefined, v), "row", "app", NOW);
   assert.equal(item(notRunning, "delete"), undefined);
-  // (Continue With… is every agent's; one that isn't open has its messages at its agent alone: greyed, and why)
-  assert.deepEqual([menu, idle, old].map((m) => [item(m, "continueWith")?.act, !!item(m, "continueWith")?.disabled]),
-                   [[{ act: "continueWith" }, false], [{ act: "continueWith" }, false], [{ act: "continueWith" }, true]]);
-  assert.match(item(old, "continueWith")!.title!, /Open the chat first/);
+  // (Continue With… is every agent's; one that isn't open is opened for it, but by an agent that gives no earlier messages:
+  // greyed, and why)
+  const goesOn = (row: Parameters<typeof chatMenuFacts>[0], group = gemini) => {
+    const i = item(chatMenu(chatMenuFacts(row, group, undefined, v), "row", "app", NOW), "continueWith")!;
+    return [i.act, !!i.disabled, i.title!.split("\n")[1].slice(0, 58)];
+  };
+  const none = { ...gemini, noHistory: true as const }, closed = { recent: recent({ profileDir: "acp:gemini", openCommand: null }) };
+  const offered = [{ act: "continueWith" }, false, "Starts a new chat in the same folder, with the agent you p"];
+  const greyed = [{ act: "continueWith" }, true, "Gemini CLI can't give an earlier chat's messages."];
+  assert.deepEqual([goesOn({ session: { ...s, state: "idle" } }), goesOn(closed), goesOn({ session: { ...s, state: "idle", closed: true } })], [offered, offered, offered]);
+  assert.deepEqual([goesOn({ session: { ...s, state: "idle" } }, none), goesOn(closed, none), goesOn({ session: { ...s, state: "idle", closed: true } }, none)], [offered, greyed, greyed]);
 });
 
 // A claude-acp chat has the id of the Claude chat it is: its colour and Notify me are its own (marked under its profile

@@ -39,7 +39,6 @@ import { cacheDir, chatOptionArgsOf, type ChatStartOptions, homeOf, type Setting
 import {
   agentTag,
   ago,
-  agentNameOf,
   allGroups,
   clockText,
   duration,
@@ -1479,11 +1478,22 @@ export class Actions {
     const { session, recent } = findPaneRow(state, host, chat.chatId || chat.sessionId, true, chat.profileDir);
     const group = where?.groups.find((g) => (acp ? ofAgent(g, chat.profileDir) : [...(g.sessions ?? []), ...(g.recent ?? []), ...(g.starred ?? [])].some((r) => r === (session ?? recent))))
       ?? (acp ? undefined : where?.groups.find((g) => (g.profileKeys ?? []).includes(chat.profileDir)));
-    const read = acp ? agents.chatSoFar(chat) : await this.claudeSoFar(chat, session);
-    if (!read) return this.fail(acp ? `Open “${chat.name}” first: Talpy Den reads its messages from its agent.` : `Couldn't read “${chat.name}”.`);
-    const who = group ? agentTag({ ...group, ...(host ? { host } : {}) }, claudeGroups(allGroups(state.status, state.hosts))) : acp ? agentNameOf({ agent: chat.profileDir as AgentId }) : "Claude";
+    let read: (Omit<ContinuedChat, "who"> & { who?: string; cwd: string }) | null = acp ? agents.chatSoFar(chat) : await this.claudeSoFar(chat, session);
+    const reopens = !read && acp;
+    if (reopens) {
+      // (its messages are its agent's: the chat opens with it first, as a click on its line opens it)
+      const panes = this.panes;
+      if (!panes) return void this.host.message("info", TALPY_CHAT_ONLY);
+      const opened = await this.host.progress({ where: "window", title: `Opening “${shortLine(chat.name, 60)}”…` }, () => panes.openToRead(chat));
+      if (this.disposed) return;
+      if (!opened.ok) return this.fail(opened.message);
+      read = agents.chatSoFar(chat);
+      if (!read) return this.fail(`“${chat.name}” is still opening. Try again in a moment.`);
+    }
+    if (!read) return this.fail(`Couldn't read “${chat.name}”.`);
+    const who = group ? agentTag({ ...group, ...(host ? { host } : {}) }, claudeGroups(allGroups(state.status, state.hosts))) : read.who ?? "Claude";
     const text = continueBrief({ ...read, who });
-    if (!text) return this.fail(`“${chat.name}” has no messages to go on from yet.`);
+    if (!text) return this.fail(reopens && agents.givesNoHistory(chat) ? `${who} can't give an earlier chat's messages.` : `“${chat.name}” has no messages to go on from yet.`);
     if (!read.cwd) return this.fail(`Couldn't tell which folder “${chat.name}” is in.`);
     const folder: ProjectFolder = { path: read.cwd, short: session?.cwdShort || recent?.cwdShort || read.cwd };
     const title = `Continue “${shortLine(chat.name, 60)}” with…`;

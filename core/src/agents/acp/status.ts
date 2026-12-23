@@ -446,14 +446,15 @@ function rowOrder(a: Session, b: Session): number {
  * first, the open ones left out: at most recentMax, and how many in all), and of those every one starred (stars: by
  * chatIdKey, agentStarsOn), however far down, under ★ Starred chats as Claude's accounts list theirs. of: the agent
  * whose group an agent's chats are in (a model server's at a new address: opencode.ts listedAgent), each its own agent's
- * all the same */
+ * all the same; noHistory: whether an agent said it can't give an earlier chat's messages there */
 export function acpGroups(
   chats: readonly AcpChatView[],
   records: readonly ChatRecord[],
   recents: ReadonlyMap<AcpAgentId, readonly RecentChat[]>,
   machine: string,
   now: number,
-  o: { enabled?: readonly AcpAgentId[]; recentMax?: number; stars?: ReadonlySet<string>; of?: (agent: AcpAgentId) => AcpAgentId } = {},
+  o: { enabled?: readonly AcpAgentId[]; recentMax?: number; stars?: ReadonlySet<string>; of?: (agent: AcpAgentId) => AcpAgentId;
+       noHistory?: (agent: AcpAgentId) => boolean } = {},
 ): Group[] {
   const ofs = new Map<AcpAgentId, AcpAgentId>(); // (each asked once: there may be thousands of records)
   const of = (agent: AcpAgentId): AcpAgentId => {
@@ -506,6 +507,7 @@ export function acpGroups(
       agentName: info.name,
       agentIcon: info.icon,
       capabilities: pictures || names ? Object.freeze({ ...ACP_CAPABILITIES, pictures, names }) : ACP_CAPABILITIES,
+      ...(o.noHistory?.(agent) ? { noHistory: true as const } : {}),
       name: info.name,
       plan: null,
       title: info.name,

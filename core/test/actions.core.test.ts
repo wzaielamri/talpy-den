@@ -2191,10 +2191,39 @@ test("Continue With… on a chat it can't read, or with nothing said in it, says
   await actions.continueWith(parser as unknown as ChatRef);
   readBy(actions, { ok: true, items: [] });
   await actions.continueWith(parser as unknown as ChatRef);
-  await actions.continueWith({ ...parser, profileDir: "acp:gemini", key: "acp||acp:gemini|c1" } as unknown as ChatRef);
-  assert.deepEqual([...errors, ...fake.recorded.messages.map((m) => m.text)], [
-    "Couldn't read “Fix the parser”.", "“Fix the parser” has no messages to go on from yet.", "Open “Fix the parser” first: Talpy Den reads its messages from its agent."]);
+  assert.deepEqual([...errors, ...fake.recorded.messages.map((m) => m.text)], ["Couldn't read “Fix the parser”.", "“Fix the parser” has no messages to go on from yet."]);
   assert.deepEqual([fake.recorded.newChats, opened], [[], []]);
+});
+
+// Another agent's chat that isn't open: opened with its agent first (Talpy Chat's openToRead), then summed up; why it
+// can't be, where its agent can't open it, only goes on with it, or it's in a window with no Talpy Chat
+test("Continue With… on another agent's closed chat opens it first, once; one that can't be opened, or has none of its messages, says why", async () => {
+  const chat = { ...parser, profileDir: "acp:gemini", key: "acp||acp:gemini|c1", name: "Fix the lexer" } as unknown as ChatRef;
+  const go = async (o: { opens?: { ok: boolean; message: string }; gives?: boolean; said?: boolean; open?: boolean; noChat?: boolean }) => {
+    const app = setup({ client: "app", groups: [withFolders()] });
+    app.fake.values.set("agents", { gemini: true });
+    agentsOf(app.actions, { made: true });
+    const state = newChatState("c1", "/w/pay", 0);
+    state.state = "idle";
+    if (o.said !== false) state.entries.push({ kind: "you", id: "a", text: "Fix the lexer", at: 1 } as never, { kind: "reply", id: "b", text: "It reads tabs now.", thinking: "", at: 2 } as never);
+    const asked: string[] = [];
+    const list = o.open ? [{}] : [];
+    Object.assign(app.actions.agentsIfMade!()!, {
+      chats: () => list.map(() => ({ key: chat.key, machine: HERE, agent: "acp:gemini", chatId: "c1", state, asks: [], queued: [], process: "running", offers: null })),
+      givesHistory: () => o.gives,
+    });
+    if (o.noChat) app.actions.panes = undefined;
+    else (app.actions.panes as unknown as { openToRead: unknown }).openToRead = async (c: ChatRef) => (asked.push(c.key), o.opens?.ok !== false && list.push({}), o.opens ?? { ok: true, message: "" });
+    const { forms } = answering(app.fake);
+    await app.actions.continueWith(chat);
+    return [asked.length, forms.map((f) => [f.title, /- Fix the lexer[^]*It reads tabs now\./.test(f.task)]), [...app.errors, ...app.fake.recorded.messages.map((m) => m.text)], app.fake.recorded.progress.map((p) => p.title)];
+  };
+  const form = [["Continue “Fix the lexer” with…", true]], opening = ["Opening “Fix the lexer”…"];
+  assert.deepEqual(await go({}), [1, form, [], opening]);
+  assert.deepEqual(await go({ open: true }), [0, form, [], []], "open already");
+  assert.deepEqual(await go({ opens: { ok: false, message: "Gemini CLI isn't installed on this computer." } }), [1, [], ["Gemini CLI isn't installed on this computer."], opening]);
+  assert.deepEqual(await go({ said: false, gives: false }), [1, [], ["Gemini CLI can't give an earlier chat's messages."], opening]);
+  assert.deepEqual(await go({ noChat: true }), [0, [], ["This chat opens only in Talpy Chat, which isn't available in this window."], []]);
 });
 
 // ---------------------------------------------------------------- a plan's feedback

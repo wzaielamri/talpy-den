@@ -239,11 +239,11 @@ test("Run with npx's check starts the agent once and says its version, or why it
   const go = join(root, "sign-out-go");
   const w = scenario({ loadSession: true, logout: true, authStatus: { state: "authenticated" }, turns: [[{ untilFile: go }, { say: "Done" }]] });
   const { h } = hostOf();
-  assert.equal(h.canSignOut(HERE, GEMINI), false, "not started yet: not known");
+  assert.deepEqual([h.canSignOut(HERE, GEMINI), h.givesHistory(HERE, GEMINI)], [false, undefined], "not started yet: not known");
   assert.deepEqual(await h.signOut(HERE, GEMINI), { ok: false, message: "Gemini CLI doesn't offer to sign out." });
   assert.deepEqual(await h.checkStart(HERE, GEMINI, launchOf(w)), { ok: true, version: "1.0.0" });
   await until(() => h.authState(HERE, GEMINI).signedIn === true);
-  assert.deepEqual([h.canSignOut(HERE, GEMINI), h.chats().length, recordOf(w.record).pids.length], [true, 0, 1], "started once, with no chat");
+  assert.deepEqual([h.canSignOut(HERE, GEMINI), h.givesHistory(HERE, GEMINI), h.chats().length, recordOf(w.record).pids.length], [true, true, 0, 1], "started once, with no chat");
   const r = await h.start({ machine: HERE, agent: GEMINI, cwd: root, launch: launchOf(w), text: "Go" });
   assert.ok(r.ok);
   assert.match((await h.signOut(HERE, GEMINI)).message, /^A chat with Gemini CLI is at work there\. /);
