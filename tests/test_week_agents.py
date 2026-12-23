@@ -77,6 +77,16 @@ class CountTests(Agents):
         self.assertEqual((lane["agent"], lane["claudeMs"], lane["cost"]), (GEMINI, 10 * MIN, None))
         self.assertEqual((r["planUse"], r["tips"], r["tooLittle"], r["models"]), ([], [], True, []))
 
+    def test_the_monday_recap_names_the_one_agent_that_worked(self):
+        def monday():
+            with mock.patch.object(week, "monday_due", return_value="2026-W44"):
+                return self.main("--monday-recap", "--agents")
+        self.turn(self.t0, 10)
+        r = monday()
+        self.assertEqual((r["others"], r["claude"], r["agent"]), (True, False, "Gemini CLI"))
+        self.claude(self.t0, 10)
+        self.assertNotIn("agent", monday())
+
     def test_a_mix_in_one_project_with_overlapping_turns(self):
         t0 = self.t0
         self.claude(t0, 10)

@@ -9,7 +9,7 @@ import { clockText } from "../../core/src/shared/model";
 import { NO_FILTER } from "../../core/src/shared/machine";
 import type { Group, Session, Status, Stop, WeekDay, WeekLane } from "../../core/src/shared/types";
 import {
-  amountOf, claudesNamed, lineFigures, limitsTitle, mondayText, othersNote, planTitle, recapFilter, tipsTitle, weekTag, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
+  amountOf, claudesNamed, lineFigures, oneAgent, whoShort, limitsTitle, mondayText, othersNote, planTitle, recapFilter, tipsTitle, weekTag, tipShareText, tipShareTip, currencyOf, dayTip, deltaText, fillPaths, footText, hoursText, hoverText, moneyText, periodText, planText, promptsText, ruleMeta,
   weekAsked, weekRevokeAsked, weekRuleAsked, weekTiles, RECAP_SECTIONS, windowSpan, workText, claudeShown, grantMeta, grantedIntro, grantOwners, grantShown, grantTag, ownLists, promptsNone, promptsShown, promptsTitle, ruleMeaning, waitText,
   shareText, tipMeaning, tipSource, guessedCostText, guessedModelTip, modelValue, tokensLabel,
   dateText, periodWaiting, rowDay, shortDay, stepText, weekRows, dayLanes, laneNumbers,
@@ -130,10 +130,10 @@ test("the Day, chat by chat: its hours on the axis, and what went on where the m
     { key: "|b", id: "b", host: "", name: "Release notes", project: "app", parts: [[at(10, 30), at(12), "w"]], workedMs: 0, waitedMs: 0 },
   ];
   const day = { you: [[at(10, 40), at(10, 50)]] as [number, number][], limits: [at(11, 45)] };
-  assert.equal(laneHoverText(lanes, day, at(10, 45), 60000), `${clockText(at(10, 45))}: Claude worked in Fix the parser, Release notes · you were at it`);
-  assert.equal(laneHoverText(lanes, day, at(11, 15), 60000), `${clockText(at(11, 15))}: Claude worked in Release notes · waited for you in Fix the parser`);
-  assert.match(laneHoverText(lanes, day, at(11, 46), 60000), /: a usage limit stopped a chat at .* · Claude worked in Release notes$/);
-  assert.equal(laneHoverText(lanes, day, at(12, 30), 60000), `${clockText(at(12, 30))}: nothing went on`);
+  assert.equal(laneHoverText(lanes, day, at(10, 45), 60000, []), `${clockText(at(10, 45))}: Claude worked in Fix the parser, Release notes · you were at it`);
+  assert.equal(laneHoverText(lanes, day, at(11, 15), 60000, []), `${clockText(at(11, 15))}: Claude worked in Release notes · waited for you in Fix the parser`);
+  assert.match(laneHoverText(lanes, day, at(11, 46), 60000, []), /: a usage limit stopped a chat at .* · Claude worked in Release notes$/);
+  assert.equal(laneHoverText(lanes, day, at(12, 30), 60000, []), `${clockText(at(12, 30))}: nothing went on`);
   // a day of the Week's, opened alone: how many days back it is
   assert.equal(daysBack("2026-10-24", NOW), 0);
   assert.equal(daysBack("2026-10-18", NOW), 6);
@@ -223,7 +223,7 @@ test("the tokens used: a tile with its change and trend, and a row's tokens", ()
   assert.match(tile.tip, /^Everything Claude read and wrote: 41\.2k of new input, 612\.0M read from the cache, 11\.9M written to the cache and 2\.3M that Claude wrote\.\nThe 7 days before: 469\.7M\nWeek by week, these 7 days last: .* · 626\.3M$/);
   assert.equal(tile.trend[4], recap.sum.tokenTotal);
   assert.equal(recap.days.reduce((sum, d) => sum + d.tokenTotal!, 0), recap.sum.tokenTotal);
-  assert.match(dayTip(recap.days[5]), /31 prompts · 118\.6M tokens · \$64\.00 at API prices/);
+  assert.match(dayTip(recap.days[5], undefined, recap), /31 prompts · 118\.6M tokens · \$64\.00 at API prices/);
   const day = weekTiles(demoWeek(NOW, 0, "", "day"));
   assert.match(day[3].tip, /\nThe day before: .*\nDay by day, this day last: /);
   const all = demoWeek(NOW, 0, "", "all");
@@ -247,12 +247,12 @@ test("pointing at a day says what went on then", () => {
     day: "2026-10-24", start, end: start + 24 * HOUR, you: [[at(9), at(10)]], work: [[at(9.5), at(11), 2]], wait: [[at(1), at(9)]],
     youMs: HOUR, workedMs: 3 * HOUR, busyMs: 1.5 * HOUR, waitMs: 8 * HOUR, prompts: 3, cost: 4, tokenTotal: 2_500_000, limits: [at(10.5)], chats: [],
   };
-  const px = (24 * HOUR) / 400;
-  assert.match(hoverText(day, at(10.5), NOW, px), /: a usage limit stopped a chat at .* · Claude worked /);
-  assert.match(hoverText(day, at(3), NOW, px), /^Sat 24 Oct, .*: Claude waited for your answer .*–.*$/);
-  assert.match(hoverText(day, at(9.75), NOW, px), /Claude worked .*, 2 chats at once · you were at it /);
-  assert.match(hoverText(day, at(14), NOW, px), /nothing went on$/);
-  assert.match(hoverText(day, at(20), NOW, px), /still to come$/);
+  const px = (24 * HOUR) / 400, alone = demoWeek(NOW);
+  assert.match(hoverText(day, at(10.5), NOW, px, alone), /: a usage limit stopped a chat at .* · Claude worked /);
+  assert.match(hoverText(day, at(3), NOW, px, alone), /^Sat 24 Oct, .*: Claude waited for your answer .*–.*$/);
+  assert.match(hoverText(day, at(9.75), NOW, px, alone), /Claude worked .*, 2 chats at once · you were at it /);
+  assert.match(hoverText(day, at(14), NOW, px, alone), /nothing went on$/);
+  assert.match(hoverText(day, at(20), NOW, px, alone), /still to come$/);
 });
 
 test("amounts in another currency, at the rate week.py sends", () => {
@@ -638,8 +638,8 @@ test("a model's share, a tip's icon and Overall's row tooltip say it as Plasma's
   assert.deepEqual(["waits", "limits", "clear"].map((k) => tipSource(k).split(":")[0]), ["From Talpy Den", "From Talpy Den", "From Claude Code's /usage"]);
   const row = { day: "2026-10-19", to: "2026-10-25", start: 0, end: 1, you: [], work: [], wait: [], limits: [], youMs: 0, workedMs: 0,
     busyMs: 0, waitMs: 0, prompts: 1, cost: 0, tokenTotal: 0, chats: [] };
-  assert.match(dayTip(row as never), /^19 October – 25 October\n/);
-  assert.match(dayTip(row as never), /\n1 prompt · /);
+  assert.match(dayTip(row as never, undefined, demoWeek(NOW)), /^19 October – 25 October\n/);
+  assert.match(dayTip(row as never, undefined, demoWeek(NOW)), /\n1 prompt · /);
 });
 
 test("your plan's limits over time, in words", () => {
@@ -746,18 +746,45 @@ test("with other agents' turns the Recap says Agents, and names Claude's figures
   // (the days before began before the other agents counted: their time, chats and prompts aren't compared, Claude's figures are)
   const [, worked, , tokens] = weekTiles(recap);
   assert.equal(worked.delta, "");
-  assert.match(worked.tip, /The 7 days before can't be compared: other agents count only since 23 Oct\./);
+  assert.match(worked.tip, /The 7 days before can't be compared: agents other than Claude count only since 23 Oct\./);
   assert.match(tokens.delta, /^\+/);
-  assert.equal(othersNote(recap, true), "Other agents count from 23 Oct.");
-  assert.equal(othersNote({ ...recap, othersFrom: "2026-10-01" }, true), "", "all of these days count them");
-  assert.equal(othersNote(demoWeek(NOW), true), "Other agents count from their next turn in Talpy Den.");
-  assert.equal(othersNote(demoWeek(NOW), false), "");
+  assert.equal(othersNote(recap, true, true), "Agents other than Claude count from 23 Oct.");
+  assert.equal(othersNote(recap, true, false), "Counted from 23 Oct.", "no Claude on the dashboard: other than nobody");
+  assert.equal(othersNote({ ...recap, othersFrom: "2026-10-01" }, true, true), "", "all of these days count them");
+  assert.equal(othersNote(demoWeek(NOW), true, true), "Agents other than Claude count from their next turn in Talpy Den.");
+  assert.equal(othersNote(demoWeek(NOW), true, false), "Your agents' turns count from the next one in Talpy Den.");
+  assert.equal(othersNote(demoWeek(NOW), false, true), "");
 
   assert.equal(claudesNamed(recap), true);
   assert.equal(claudesNamed(demoWeek(NOW)), false);
   assert.equal(claudesNamed(demoWeek(NOW), true), true, "one is on the dashboard");
   assert.deepEqual([planTitle(true), tipsTitle(true), limitsTitle(true)], ["Claude's plan", "What could use less of Claude's plan", "Claude's limits over time"]);
   assert.deepEqual([planTitle(false), tipsTitle(false), limitsTitle(false)], ["Your plan", "What could use less of your plan", "Your plan's limits over time"]);
+});
+
+test("one agent alone is named, whichever it is: the tiles, the days and the shared picture", async () => {
+  const both = withOthers(demoWeek(NOW), true);
+  const only = { ...both, accounts: both.accounts.filter((a) => !a.agent || a.id === COPILOT) };
+  assert.equal(oneAgent(demoWeek(NOW)), "Claude");
+  assert.equal(oneAgent(only), "GitHub Copilot");
+  assert.deepEqual([oneAgent(both), oneAgent(withOthers(demoWeek(NOW)))], ["", ""], "two of them, and Claude too");
+  const [you, worked] = weekTiles(only);
+  assert.equal(worked.label, "GitHub Copilot worked");
+  assert.match(you.tip, /writing to GitHub Copilot, reading its replies/);
+  assert.match(worked.tip, /^GitHub Copilot's turns without the time it waited for you, .* it worked .* it waited/);
+  assert.match(dayTip(only.days[0], undefined, only), /GitHub Copilot worked .* it waited/);
+  assert.match(weekTiles(both)[1].tip, /^Your agents' turns without the time they waited/);
+  assert.deepEqual([whoShort(demoWeek(NOW)), whoShort(only), whoShort(both)], ["Claude", "Agent", "Agents"], "over the days' times, in a narrow column");
+  const { drawCard } = await import("../webview/util/card");
+  const texts: string[] = [];
+  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+    get: (t, k) => (k in t ? t[k] : k === "createLinearGradient" || k === "createRadialGradient" ? () => ({ addColorStop() {} })
+      : k === "measureText" ? (x: string) => ({ width: x.length * 14 }) : k === "fillText" ? (x: string) => void texts.push(x) : () => undefined),
+    set: (t, k, v) => ((t[k] = v), true),
+  });
+  const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  drawCard(canvas, only, false);
+  assert.ok(texts.includes("My week with GitHub Copilot") && texts.includes("GitHub Copilot worked"), texts.join(" | "));
 });
 
 test("a chat, a project and a day say an amount only where Claude worked, and whose it is where others did too", () => {
@@ -770,15 +797,15 @@ test("a chat, a project and a day say an amount only where Claude worked, and wh
   assert.equal(laneNumbers({ claudeMs: 0, cost: null }), "<1m");
 
   const both = withOthers(demoWeek(NOW)).days.at(-1)!, theirs = withOthers(demoWeek(NOW), true).days.at(-1)!;
-  assert.match(dayTip(both), /Agents worked .*they waited .*\n8 prompts\nClaude: [\d.]+M tokens · \$[\d.]+ at API prices/);
-  assert.doesNotMatch(dayTip(theirs), /token|\$|Claude|null/);
+  assert.match(dayTip(both, undefined, withOthers(demoWeek(NOW))), /Agents worked .*they waited .*\n8 prompts\nClaude: [\d.]+M tokens · \$[\d.]+ at API prices/);
+  assert.doesNotMatch(dayTip(theirs, undefined, withOthers(demoWeek(NOW), true)), /token|\$|Claude|null/);
   const alone = withOthers(demoWeek(NOW), true);
   assert.doesNotMatch(dayTip(alone.days[0], undefined, alone), /token|\$|Claude/, "a day with nothing in it, only other agents shown");
-  assert.match(dayTip(demoWeek(NOW).days.at(-1)!), /Claude worked .*it waited .*\n\d+ prompts · [\d.]+M tokens · \$/);
-  assert.match(hoverText(both, both.work[0][0], NOW, 1), /Agents worked/);
+  assert.match(dayTip(demoWeek(NOW).days.at(-1)!, undefined, demoWeek(NOW)), /Claude worked .*it waited .*\n\d+ prompts · [\d.]+M tokens · \$/);
+  assert.match(hoverText(both, both.work[0][0], NOW, 1, withOthers(demoWeek(NOW))), /Agents worked/);
 
   const lanes = withOthers(demoWeek(NOW, 0, "", "day")).lanes!, gemini = lanes.find((l) => l.agent === GEMINI)!;
-  assert.match(laneHoverText([gemini], undefined, gemini.parts[0][0] + 1, 1), /Agents worked in build-server: Shard the nightly evaluation/);
+  assert.match(laneHoverText([gemini], undefined, gemini.parts[0][0] + 1, 1, withOthers(demoWeek(NOW)).accounts), /Gemini CLI worked in build-server: Shard the nightly evaluation/);
   // (a share of a plan's week is Claude's accounts' alone: nothing is said to be missing for another agent)
   assert.equal(weekShareTip({ accounts: [COPILOT] }, withOthers(demoWeek(NOW))), "");
 });
@@ -806,8 +833,9 @@ test("the last line says what's read, and that another agent's chat outside Talp
   const alone = demoWeek(NOW);
   assert.match(footText(alone), /^Read from the chats on this computer.*Prices: Claude's API list prices/);
   assert.doesNotMatch(footText(alone), /agent/);
-  assert.match(footText(withOthers(alone), true), /^Read from Claude's chats on .*\nAnother agent's turns are counted as they end in Talpy Den: a chat with it outside Talpy Den isn't counted\./);
-  assert.match(footText(withOthers(alone, true), true), /^Another agent's turns/, "nothing of Claude's shown: not where its figures come from");
+  assert.match(footText(withOthers(alone), true), /^Read from Claude's chats on .*\nThe turns of agents other than Claude are counted as they end in Talpy Den: a chat with one of them outside Talpy Den isn't counted\./);
+  assert.match(footText(withOthers(alone, true), true), /^The turns of agents other than Claude/, "nothing of Claude's shown: not where its figures come from");
+  assert.equal(footText(withOthers(alone, true), true, false).split("\n")[0], "Turns are counted as they end in Talpy Den: a chat outside Talpy Den isn't counted.", "no Claude on the dashboard");
 });
 
 test("the Recap has the header's filter, not chips of its own, and a tag on each chat", async () => {
@@ -822,6 +850,7 @@ test("Monday's message says Claude, or your agents once others worked that week;
   const r = { workedMs: 3 * HOUR, chats: 3, youMs: 30 * MIN, prompts: 1, project: "webapp", workedBefore: 4 * HOUR };
   assert.equal(mondayText(r), "Your week with Claude: Claude worked 3h 0m over 3 chats; you, 30m and 1 prompt. Most of it in webapp. 25% less than the week before.");
   assert.equal(mondayText({ ...r, project: "", workedBefore: null, others: true }), "Your week with your agents: they worked 3h 0m over 3 chats; you, 30m and 1 prompt.");
+  assert.equal(mondayText({ ...r, project: "", workedBefore: null, others: true, agent: "Codex" }), "Your week with Codex: Codex worked 3h 0m over 3 chats; you, 30m and 1 prompt.");
   // hours, as the Recap it opens; a week alike says so; one before with next to nothing in it (a holiday) isn't compared
   const long = { ...r, workedMs: 51 * HOUR, chats: 1234, youMs: 26 * HOUR, prompts: 4321, project: "" };
   const said = "Your week with Claude: Claude worked 51h 0m over 1,234 chats; you, 26h 0m and 4,321 prompts.";
@@ -832,7 +861,7 @@ test("Monday's message says Claude, or your agents once others worked that week;
 test("a tooltip's large counts have their thousands, and the Day's say this day", () => {
   const recap = demoWeek(NOW), day = demoWeek(NOW, 0, "", "day");
   assert.match(modelTip({ ...recap.models[0], requests: 2750 }, recap), / of the amount of these days · 2,750 requests/);
-  assert.match(dayTip({ ...recap.days[5], prompts: 1234 }), /\n1,234 prompts · /);
+  assert.match(dayTip({ ...recap.days[5], prompts: 1234 }, undefined, recap), /\n1,234 prompts · /);
   assert.equal(promptsText({ answered: 1234, refused: 0, waitMs: 0 } as never), "You answered 1,234 permission prompts.");
   const work = { ...recap.planUse![0], weeks: { seven_day: 7 }, weekly: [], fiveFull: 1, fiveUsed: 2 };
   assert.match(planUseTip(work, day), /^How much of your plan's week this day used: .*\n1 of the 2 5-hour windows begun on this day ran full/);

@@ -5385,16 +5385,19 @@ def monday_due(cache_root, now_s):
 
 
 def monday_recap(sources, now_ms, home, others_from=None):
-    """The last 7 days, for the Monday recap's few words (others: other agents' turns are in them)."""
+    """The last 7 days, for the Monday recap's few words (others: other agents' turns are in them; agent: the one that
+    worked, where only one did and it isn't Claude)."""
     r = recap(sources, 0, "", now_ms, home, span="week", others_from=others_from)
     total = r.get("sum") or {}
     previous = r.get("previous") or {}
     top = (r.get("projects") or [{}])[0] if r.get("projects") else {}
+    theirs = [a["name"] for a in r.get("accounts") or [] if a.get("agent")]
     return {"workedMs": total.get("workedMs") or 0, "youMs": total.get("youMs") or 0, "prompts": total.get("prompts") or 0,
             "chats": total.get("chats") or 0, "tokenTotal": total.get("tokenTotal") or 0, "cost": total.get("cost") or 0,
             "project": top.get("name") or "",
             "promptsBefore": previous.get("prompts") or 0, "workedBefore": previous.get("workedMs") or 0,
-            **({"others": True, "claude": r["claudeIn"]} if r.get("othersIn") else {})}
+            **({"others": True, "claude": r["claudeIn"]} if r.get("othersIn") else {}),
+            **({"agent": theirs[0]} if len(theirs) == 1 and not r["claudeIn"] else {})}
 
 
 def main(argv=None):

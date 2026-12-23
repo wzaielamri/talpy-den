@@ -1,11 +1,12 @@
 // The Recap as a card to share (WeekView.tsx: Share…), as the widget's
 // RecapCard.qml draws it: the period shown with Talpy, your agents' and your
 // time, prompts, chats, their work day by day and Claude's tokens, the
-// projects named if you want (Claude alone: it says Claude). 1200 × 630 pixels (twice the widget's size),
+// projects named if you want (one agent alone: it says its name). 1200 × 630 pixels (twice the widget's size),
 // fixed colors: it's a picture, not part of the theme.
 
 import { BOX, LILAC, Talpy } from "../../vendor/talpy/talpy.mjs";
 import { dateText } from "../../../core/src/shared/model";
+import { oneAgent } from "../../../core/src/shared/week";
 import type { WeekRecap } from "../../../core/src/shared/types";
 
 export const CARD_W = 1200;
@@ -59,8 +60,8 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   const s = r.sum;
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ffffff";
-  const all = !!r.othersIn; // (other agents worked in these days too)
-  const who = all ? "my agents" : "Claude";
+  const one = oneAgent(r); // (with others too: what only Claude tells is named Claude's)
+  const who = one || "my agents";
   const title = r.span === "all" ? `Me and ${who}, so far` : `My ${r.span ?? "week"} with ${who}`;
   // (in a font too wide for it, smaller)
   let size = 26;
@@ -69,7 +70,7 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   ctx.fillStyle = "#c9c4ee";
   ctx.font = `${13 * k}px system-ui, sans-serif`;
   ctx.fillText(dates(r), x, 74 * k);
-  const tiles: [string, string][] = [[hours(s.workedMs), all ? "agents worked" : "Claude worked"], [hours(s.youMs), "with me"], [count(s.prompts), "prompts"],
+  const tiles: [string, string][] = [[hours(s.workedMs), `${one || "agents"} worked`], [hours(s.youMs), "with me"], [count(s.prompts), "prompts"],
                                      [count(s.chats ?? 0), "chats"]];
   tiles.forEach(([value, label], i) => {
     const tx = x + (i % 2) * 200 * k, ty = (122 + Math.floor(i / 2) * 58) * k;
@@ -102,7 +103,7 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
   ctx.font = `${12 * k}px system-ui, sans-serif`;
   const tail = projects.length ? `${names ? projects.map((p) => p.name).join(", ") : `${r.projects.length} ${r.projects.length === 1 ? "project" : "projects"}`}` : "";
   // (no other agent says what it used)
-  const tokens = r.claudeIn === false || s.tokenTotal === null ? "" : `${count(s.tokenTotal ?? 0)} ${all ? "Claude tokens" : "tokens"}`;
+  const tokens = r.claudeIn === false || s.tokenTotal === null ? "" : `${count(s.tokenTotal ?? 0)} ${r.othersIn ? "Claude tokens" : "tokens"}`;
   let line = [tokens, tail].filter(Boolean).join(" · ");
   while (line.length > 4 && ctx.measureText(line).width > CARD_W - x - 30 * k) line = line.slice(0, -2) + "…";
   ctx.fillText(line, x, 286 * k);

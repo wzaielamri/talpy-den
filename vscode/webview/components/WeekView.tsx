@@ -15,6 +15,7 @@ import {
   recapFilter,
   tipsTitle,
   weekTag,
+  whoShort,
   whoWorked,
   currencyOf,
   dayTip,
@@ -189,7 +190,8 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
   const onBoard = agents.some((a) => isAcp(a.id as AgentId));
   const named = !!recap && claudesNamed(recap, onBoard);
   const counting = others && (onBoard || !!recap?.othersFrom); // (other agents' turns count here, or will)
-  const note = recap ? othersNote(recap, counting) : "";
+  const claudeOn = groups.some((g) => !isAcp(g.agent));
+  const note = recap ? othersNote(recap, counting, claudeOn) : "";
   const tagOf: TagOf = (c) => (recap ? weekTag(c, agents, groups, recap) : "");
   const claudesIds = groups.filter((g) => !isAcp(g.agent) && accounts.includes(g.id)).map((g) => g.id);
 
@@ -293,7 +295,7 @@ export function WeekView({ hosts, currency, hereHidden = false, filter, choices,
           </div>
           {note ? <div class="week-others small muted">{note}</div> : null}
           {RECAP_SECTIONS.map((k) => <Fragment key={k}>{sections[k]()}</Fragment>)}
-          <div class="week-foot small muted">{footText(recap, counting)}</div>
+          <div class="week-foot small muted">{footText(recap, counting, claudeOn)}</div>
         </>
       ) : null}
     </div>
@@ -410,7 +412,7 @@ function Timeline({ recap, onDay, tagOf }: { recap: WeekRecap; onDay: (day: stri
           ))}
         </span>
         <span class="week-num">You</span>
-        <span class="week-num">{who}</span>
+        <span class="week-num">{whoShort(recap)}</span>
       </div>
       {recap.days.map((d, i) => {
         const shown = open === d.day && !!d.chats?.length;
@@ -467,7 +469,7 @@ function Timeline({ recap, onDay, tagOf }: { recap: WeekRecap; onDay: (day: stri
       })}
       <div class={"week-readout small" + (hover ? "" : " muted")}>
         {weeks ? "Click a week for its chats."
-          : hover ? hoverText(recap.days[hover.row], hover.ms, recap.generatedAt, hover.px)
+          : hover ? hoverText(recap.days[hover.row], hover.ms, recap.generatedAt, hover.px, recap)
             : opensDay ? "Point at a day to see what went on then; click it for its chats, or its name for that day alone."
               : "Point at a day to see what went on then; click it for its chats."}
       </div>
@@ -707,7 +709,7 @@ function Done({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
           const shareTip = weekShareTip(p, recap);
           return [
             <li key={key} class={"opens" + (shown ? " open" : "")} {...opens(shown, () => setOpen(shown ? "" : key))}
-              title={`${p.host ? hostLabel(p.host) + ": " : ""}${p.path}\n${whoWorked(p)} worked ${hoursText(p.workedMs)}${p.cost === null ? "" : ` · ${amountOf(p, cur)} at API prices`}\n` +
+              title={`${p.host ? hostLabel(p.host) + ": " : ""}${p.path}\n${whoWorked(recap, p)} worked ${hoursText(p.workedMs)}${p.cost === null ? "" : ` · ${amountOf(p, cur)} at API prices`}\n` +
                 `${plural(p.prompts, "%1 prompt", "%1 prompts")} · ${plural(p.chatCount ?? chats.length, "%1 chat", "%1 chats")}` +
                 (tip ? `\n${tip}` : "") + (shareTip ? `\n${shareTip}` : "") +
                 `\n\n${shown ? "Click to fold its chats." : "Click for its chats: what each got done."}`}>
@@ -827,7 +829,7 @@ function Lanes({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
         {day && dayParts.length ? (
           <li key="day">
             <span class="week-lane-name small strong">All chats</span>
-            <span class="week-lane week-lane-day" title={`All chats\n${dayTip(day, cur)}`} {...point}>
+            <span class="week-lane week-lane-day" title={`All chats\n${dayTip(day, cur, recap)}`} {...point}>
               {marks}
               {day.wait.map(([a, b]) => <i key={"y" + a} class="lane-y" style={{ left: at(a), width: along(a, b) }} />)}
               {day.work.map(([a, b, n]) => <i key={"w" + a} class={"lane-w" + (n >= 3 ? " many" : n === 2 ? " two" : "")} style={{ left: at(a), width: along(a, b) }} />)}
@@ -860,7 +862,7 @@ function Lanes({ recap, tagOf }: { recap: WeekRecap; tagOf: TagOf }) {
           <span />
         </li>
       </ul>
-      <div class={"week-readout small" + (hover ? "" : " muted")}>{hover ? laneHoverText(lanes, day, hover.ms, hover.px) : LANES_HINT}</div>
+      <div class={"week-readout small" + (hover ? "" : " muted")}>{hover ? laneHoverText(lanes, day, hover.ms, hover.px, recap.accounts) : LANES_HINT}</div>
     </section>
   );
 }
