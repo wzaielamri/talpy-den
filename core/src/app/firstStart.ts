@@ -4,8 +4,9 @@
 // step undoable, and said at the end with how. It has no VS Code twin. The app runs it once its dashboard has first
 // shown (app/src/main/main.ts), and Set Up Talpy Den Again… runs it again (again).
 // 0. Once: the state's app.setUp holds the version that ran it to its end; set, nothing is asked (but again).
-// 1. The first message: what follows (and the settings the import brought over). Not Now (or Escape) changes nothing
-//    and leaves app.setUp unset: it asks at the next start.
+// 1. The first message: what follows (and the settings the import brought over), once the first check has said whether
+//    this computer has Claude (checked: a few seconds at most). Not Now (or Escape) changes nothing and leaves
+//    app.setUp unset: it asks at the next start.
 // 2. The core service (talpy-den-core.socket), from `systemctl --user show` of its socket:
 //    - the app's own unit (under appUnits, where the rpm puts it): turned on without asking (the first message names
 //      it): listening already, nothing; failed (the start limit hit: the socket stops listening), reset-failed and
@@ -73,6 +74,8 @@ export interface SetupDeps {
   // whether the machine has a Claude account at all (its context's talpyDen.claudeHere; undefined while not known): false
   // (another agent alone), steps 3 to 5 are skipped unasked and the first message doesn't list them
   claudeHere?: () => boolean | undefined;
+  // settles once claudeHere is known, or soon after if it isn't (claudeSaid): the first message waits for it
+  checked?: () => Promise<void>;
   // given the summary's message as it shows (closed: it settles), for what waits till setup is over (the app's shortcut)
   onSummary?: (closed: Promise<unknown>) => void;
 }
@@ -352,6 +355,23 @@ export function claudeHereIn(view: { context: Record<string, unknown> } | undefi
   const said = view?.context["talpyDen.claudeHere"];
   return typeof said === "boolean" ? said : undefined;
 }
+// Waits till the window's view says whether there's Claude here (the first check: about a second), ms at most
+export const CHECK_WAIT_MS = 5000;
+export function claudeSaid(window: { readonly view: { context: Record<string, unknown> } | undefined; readonly onDidChangeView: Event<void> },
+                           ms = CHECK_WAIT_MS): Promise<void> {
+  if (claudeHereIn(window.view) !== undefined) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      watch.dispose();
+      resolve();
+    };
+    const watch = window.onDidChangeView(() => {
+      if (claudeHereIn(window.view) !== undefined) done();
+    });
+    const timer = setTimeout(done, ms);
+  });
+}
 // (no Claude account on this computer: nothing of Claude's asked or changed, its settings folder not made)
 const NO_CLAUDE = (what: string, command: string) => `There's no Claude account on this computer, so ${what}. If you add one, choose ${command}`;
 
@@ -535,6 +555,8 @@ export function appSetUp(start: (again: boolean) => Promise<void>, log: (level: 
 export async function firstStart(deps: SetupDeps, again = false): Promise<SetupReport | null> {
   const { host, state } = deps;
   if (!again && state.get<unknown>(SET_UP_KEY, undefined) !== undefined) return null;
+  await deps.checked?.();
+  if (deps.quitting?.aborted) return null;
   const go = await host.message("info", "Set up Talpy Den", { modal: true, detail: firstDetail(deps.imported, deps.usageBarsWanted?.() !== false && deps.claudeHere?.() !== false, deps.claudeHere?.() !== false) }, SET_UP, NOT_NOW);
   if (go !== SET_UP || deps.quitting?.aborted) return null;
   let core: Step, statusLine: Step, relay: Step, live: Step, login: Step, updates: Step;

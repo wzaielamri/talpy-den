@@ -63,7 +63,7 @@ import { AppHost } from "../../../core/src/app/appHost";
 import { AreaKeeper } from "../../../core/src/app/areaState";
 import { colorModeOf, desktopOf, ThemeFollower } from "../../../core/src/app/followTheme";
 import { appActions, runAppCommand } from "../../../core/src/app/commands";
-import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, claudeHereIn, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
+import { APP_ID, APP_UNITS, appSetUp, firstStart, followStartAtLogin, installedApp, claudeHereIn, claudeSaid, planAccountIn, usageBarsWantedIn } from "../../../core/src/app/firstStart";
 import { importCounts, importOnce } from "../../../core/src/app/importSettings";
 import { dashboardCloses, lastWindowCloses, quitWithAgents, restartArgs, startsHidden } from "../../../core/src/app/trayHost";
 import type { AppDesktop } from "../../../core/src/app/schema";
@@ -253,6 +253,7 @@ if (!app.requestSingleInstanceLock()) {
         usageBarsWanted: () => usageBarsWantedIn(shellPort.view),
         planAccount: () => planAccountIn(shellPort.view),
         claudeHere: () => claudeHereIn(shellPort.view),
+        checked: () => claudeSaid(shellPort),
         onSummary: (closed) => void (summary = closed),
       }, again);
       if (report?.core === "done") await joinCore.join();

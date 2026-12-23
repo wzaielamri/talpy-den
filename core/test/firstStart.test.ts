@@ -11,9 +11,10 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, claudeHereIn, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
+import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, claudeHereIn, claudeSaid, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
+import { Emitter } from "../src/events";
 import { settingsOf } from "../src/settings";
 import { MARK_START } from "../src/statusline";
 import { FakeHost } from "./fakeHost";
@@ -374,6 +375,38 @@ test("with no Claude account on this computer, the steps for Claude are skipped 
     "not added. If you add one, choose Answer Permission Prompts from Talpy Den…");
   assert.deepEqual(snapshot(w.home), before, "nothing changed");
   assert.deepEqual([undefined, { context: {} }, { context: { "talpyDen.claudeHere": false } }].map(claudeHereIn), [undefined, undefined, false]);
+});
+
+// The app asks as its dashboard first shows, before the first check of this computer has answered: the first message
+// waits for that word, a few seconds at most, so it lists nothing of Claude's where there's none
+test("the first message waits for the first check's word on Claude", async () => {
+  const w = world();
+  let said: boolean | undefined;
+  const changed = new Emitter<void>();
+  const port = { get view() { return said === undefined ? { context: {} } : { context: { "talpyDen.claudeHere": said } }; }, onDidChangeView: changed.event };
+  w.deps.claudeHere = () => claudeHereIn(port.view);
+  w.deps.checked = () => claudeSaid(port);
+  w.answer(setUpAnd());
+  const running = firstStart(w.deps);
+  changed.fire(); // (a view that doesn't say yet)
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(w.texts(), [], "not asked yet");
+  said = false;
+  changed.fire();
+  await running;
+  assert.ok(!/Claude|Live mode/.test(w.host.recorded.messages[0].options?.detail ?? ""), w.host.recorded.messages[0].options?.detail);
+  await claudeSaid(port); // (known already: at once)
+  // no word in time: asked as before
+  said = undefined;
+  await claudeSaid(port, 20);
+  // the app quits meanwhile: nothing asked
+  w.host.recorded.messages.length = 0;
+  const cut = firstStart(w.deps, true);
+  w.quit();
+  said = true;
+  changed.fire();
+  assert.equal(await cut, null);
+  assert.deepEqual(w.texts(), []);
 });
 
 // The status-line snippet is read only as its step needs it: one that can't be read fails that step alone
