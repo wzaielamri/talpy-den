@@ -297,12 +297,12 @@ export function chipsOf(form: NewChatForm, s: NewChatState): { chips: { kind: Op
 export interface OptionRow { value: string; label: string; detail: string; checked: boolean; section?: string; starred?: boolean }
 
 /** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
- * headings where there are), what new chats start with marked; query: what's typed in its search box */
+ * headings where there are), what new chats start with marked (the agent's own default says so by its name); query: what's typed in its search box */
 export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
   const all = menuChoices(kind, e.options, value);
   const rows = modelRows(all, kind === "model" ? e.starred : [], e.starts[kind], query);
   const row = (r: (typeof rows.others)[number], section?: string): OptionRow => ({
-    value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
+    value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault && r.value ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
     ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}),
   });
   return [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...rows.others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];

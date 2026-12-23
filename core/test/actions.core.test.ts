@@ -963,8 +963,9 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   // Talpy Chat: its tab starts with it (pane.py --start takes chatOptionArgsOf's)
   answers.push(ultracode({ place: "talpy" }));
   await app.actions.newChat("w");
-  assert.deepEqual(forms[0].entries[0].options.efforts.map((e) => e.value), efforts);
-  assert.ok(forms[0].entries[0].options.efforts[5].detail, "it says what it is");
+  const listedEfforts = ["", ...efforts.slice(0, -1)]; // (Claude's own first, as every agent's)
+  assert.deepEqual(forms[0].entries[0].options.efforts.map((e) => e.value), listedEfforts);
+  assert.ok(forms[0].entries[0].options.efforts[6].detail, "it says what it is");
   assert.deepEqual(app.opened[0][5], { model: "opus", effort: "ultracode", mode: "" });
   assert.deepEqual(chatOptionArgsOf(app.opened[0][5] as ChatStartOptions), ["--model", "opus", "--effort", "ultracode"]);
   // a terminal, and a task with no window
@@ -990,8 +991,8 @@ test("Ultracode is an effort after Max, and a new chat starts with claude --effo
   const steps = [item("options"), value("opus"), value("ultracode"), value(""), item("terminal", "/w/app")];
   vscode.fake.answer.pick = (items) => steps.shift()?.(items);
   await vscode.actions.newChat("w");
-  assert.deepEqual(listed[1].map((i) => (i as { value?: string }).value), efforts);
-  assert.equal(listed[1][5].detail, ULTRACODE_DETAIL, "it says what it is");
+  assert.deepEqual(listed[1].map((i) => (i as { value?: string }).value), listedEfforts);
+  assert.equal(listed[1][6].detail, ULTRACODE_DETAIL, "it says what it is");
   assert.ok(vscode.fake.recorded.picks.some((p) => p.options?.title === "…Opus and ultracode, in the permission mode…"), "the mode's pick says it as it is");
   assert.equal(vscode.fake.recorded.updates.find((u) => u.key === "newChatEffort")?.value, "ultracode");
   assert.equal(vscode.terminals.runs.at(-1)?.command, "cd /w/app 2>/dev/null; claude --model opus --effort ultracode");

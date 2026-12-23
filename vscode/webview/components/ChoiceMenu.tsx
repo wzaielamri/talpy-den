@@ -55,7 +55,7 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [flip, setFlip] = useState(!!up);
-  // (over its button when there's no room under it and there is over it; moved left as far as it must to stay in the
+  // (over its button when there's no room under it and more over it, no higher than that room is; moved left as far as it must to stay in the
   // window, its scroll bar left clear, again whenever its size changes: a machine's line that comes in later, say, so
   // the window never scrolls sideways; the active row in sight)
   useLayoutEffect(() => {
@@ -63,13 +63,17 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
     const el = box.current;
     if (!el) return undefined;
     const r = el.getBoundingClientRect();
-    const buttonTop = r.top - (el.parentElement?.offsetHeight ?? 0);
-    if (!up && r.bottom > window.innerHeight - 8 && buttonTop - r.height > 8) setFlip(true);
+    const over = r.top - (el.parentElement?.offsetHeight ?? 0) - 8;
+    const under = window.innerHeight - 8 - r.top;
+    if (!up && r.height > under) {
+      if (over > under) setFlip(true);
+      if (r.height > Math.max(over, under)) el.style.maxHeight = `${Math.max(over, under)}px`;
+    }
     const inside = () => {
       el.style.transform = "";
       const now = el.getBoundingClientRect();
-      const over = now.right - (document.documentElement.clientWidth - 8);
-      if (over > 0) el.style.transform = `translateX(${-Math.min(over, Math.max(0, now.left - 8))}px)`;
+      const past = now.right - (document.documentElement.clientWidth - 8);
+      if (past > 0) el.style.transform = `translateX(${-Math.min(past, Math.max(0, now.left - 8))}px)`;
     };
     inside();
     const sized = new ResizeObserver(inside);

@@ -50,7 +50,7 @@ function menuOf(o: { claude?: ClaudeRow[]; opencode?: { own: string; copy: strin
 test("Agents…: Claude, the agents you added, your model servers, the default said, then Add Agent…; each one's acts", async () => {
   const { fake, menu, asked, did, choose, labels } = menuOf({ saidOn: { signIn: "Codex isn't installed on lab." } });
   await menu.open();
-  assert.deepEqual(labels(0), [["Claude", "Default · Opus · Extra high effort · Claude's default mode"], ["Codex", "Default model"], ["Work models (OpenCode)", ""], ["", ""], ["$(add) Add Agent…", ""]]);
+  assert.deepEqual(labels(0), [["Claude", "Default · Opus · Extra high effort · Default mode"], ["Codex", "Default model"], ["Work models (OpenCode)", ""], ["", ""], ["$(add) Add Agent…", ""]]);
   choose("Codex", "Make Default");
   await menu.open();
   assert.deepEqual(labels(-1).map(([l]) => l), ["$(star-full) Make Default", "$(settings-gear) New Chats Start With…", "$(star-empty) Starred Models…", "$(sign-in) Sign In…", "$(trash) Remove"]);

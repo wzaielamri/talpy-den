@@ -191,6 +191,19 @@ test("at 380 px it and its menus stay in the window", skip, async () => {
 
 // Whatever is picked, the same rows in the same order (where it opens only where there's a choice) and the controls at
 // one place; an agent whose models aren't known says when they come
+// A window as high as a menu fits neither under its button nor over it: where there's more room, as high as that is
+test("a menu higher than the room under and over its button scrolls in itself, the window never", skip, async () => {
+  for (const h of [700, 600, 560, 480, 400]) {
+    await load("", 560, h);
+    await page.locator('[data-menu="mode"]').click();
+    const m = await page.evaluate(() => {
+      const r = document.querySelector(".nc-menu")!.getBoundingClientRect(), page = document.documentElement;
+      return { top: r.top >= 0, bottom: r.bottom <= innerHeight, high: r.height > 120, scrolls: page.scrollHeight > page.clientHeight || page.scrollWidth > page.clientWidth };
+    });
+    assert.deepEqual(m, { top: true, bottom: true, high: true, scrolls: false }, `${h} px high`);
+  }
+});
+
 test("the same rows for every agent, the controls at one place", skip, async () => {
   const rows = () => page.locator(".nc-fields > .nc-label").evaluateAll((ls) => ls.map((l) => [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("")));
   const at = () => page.locator(".nc-fields > .nc-control").first().evaluate((c) => Math.round(c.getBoundingClientRect().left));

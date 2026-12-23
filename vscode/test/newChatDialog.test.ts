@@ -221,7 +221,7 @@ test("what it starts with: a chip for each kind the agent offers, in its words; 
   const f = form();
   const s = initialState(f);
   const texts = (st = s) => chipsOf(f, st).chips.map((c) => c.text);
-  assert.deepEqual([texts(), texts({ ...s, effort: "ultracode", mode: "auto" })], [["Opus", "Extra high effort", "Claude's default mode"], ["Opus", "Ultracode", "Auto mode"]]);
+  assert.deepEqual([texts(), texts({ ...s, effort: "ultracode", mode: "auto" })], [["Opus", "Extra high effort", "Default mode"], ["Opus", "Ultracode", "Auto mode"]]);
   assert.deepEqual(texts(withEntry(f, s, COPILOT)), ["gpt-5", "Default mode"], "no effort: no chip");
   const g = withEntry(f, withMachine(f, s, "lab"), GEMINI);
   assert.deepEqual(chipsOf(f, g), { chips: [], hint: WORDS.afterFirst });
@@ -241,6 +241,17 @@ test("a long model list: starred first, the default marked, searched by its word
   const f = form();
   assert.deepEqual(starOf({ entry: COPILOT, model: "gpt-5", on: true }, f), { entry: copilot, model: "gpt-5", on: true });
   assert.deepEqual([starOf({ entry: COPILOT, model: "x", on: true }, f), starOf({ entry: "x", model: "gpt-5", on: true }, f)], [null, null]);
+});
+
+// (an agent's own default: "Default" as its mode is called there says nothing under "Default mode")
+test("the agent's own default is first in each list, named alike for Claude and every other, its line saying whose or which", () => {
+  const first = (kind: "model" | "effort" | "mode", e: NewChatEntry, starts = NOTHING_SET) => optionRows(kind, { ...e, starts }, "").map((r) => [r.value, r.label, r.detail])[0];
+  const claudes = form().entries[0];
+  assert.deepEqual((["model", "effort", "mode"] as const).map((k) => first(k, claudes)), [["", "Default model", "Claude's own"], ["", "Default effort", "Claude's own"], ["", "Default mode", "Claude's own"]]);
+  assert.deepEqual((["model", "effort", "mode"] as const).flatMap((k) => optionRows(k, claudes, "").slice(1).filter((r) => !r.value)), []);
+  const modes = (detail: string) => ({ ...copilot, options: { ...copilot.options, modes: [{ value: "", label: "Default mode", detail }, { value: "default", label: "Default" }, { value: "plan", label: "Plan" }] } });
+  assert.deepEqual([first("mode", copilot), first("mode", modes("Default")), first("mode", modes("Plan"))], [["", "Default mode", ""], ["", "Default mode", ""], ["", "Default mode", "Plan"]]);
+  assert.deepEqual(optionRows("mode", { ...copilot, starts: { ...NOTHING_SET, mode: "plan" } }, "").map((r) => [r.label, r.detail]), [["Default mode", ""], ["Plan", "Default"]], "one you set is marked");
 });
 
 test("a menu's ↑ ↓ skip the rows that can't be picked, round", () => {
