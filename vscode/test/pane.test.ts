@@ -642,6 +642,11 @@ test("Claude's Markdown: a 20,000-character line takes a few milliseconds, whate
     ["a table's rule after a | line", "a | b\n|--" + " ".repeat(N) + "x"],
     ["a table's rule, spaces first", "a | b\n" + " ".repeat(N) + "|--" + " ".repeat(N) + "x"],
     ["a run of [", "[".repeat(N)],
+    ["a run of `", "`".repeat(N)],
+    ["runs of ` that never end", "`a ``b ```c ".repeat(N / 12)],
+    ["quotes in quotes", "> ".repeat(N / 2)],
+    ["stars in threes", "***a ".repeat(N / 5)],
+    ["links with a title that never ends", '[a](b "'.repeat(N / 7)],
     ["a bullet's spaces, then a line separator", "- " + " ".repeat(N) + "a\u2028b"],
     ["a numbered step's spaces, then a line separator", "1. " + " ".repeat(N) + "a\u2028b"],
   ];
@@ -907,6 +912,29 @@ test("inline code and a step's arguments: framed and set apart; plain words as t
   assert.match(css, /\.pane-tool-args \{[^}]*unicode-bidi: isolate;/);
 });
 
+// What models write that CommonMark reads otherwise than line by line: words that begin with code in three backticks, a
+// table's one-dash rule, a line break asked for, a line across under words, a quote's own blocks, both marks at once
+test("Claude's Markdown: ``` in a line of words, one-dash rules, line breaks, quotes with blocks in them, ***both***", () => {
+  const html = (text: string) => view(Markdown({ text })).replace(/^<div class="md">|<\/div>$/g, "");
+  assert.equal(html("```npm test``` runs the tests\nThen more\n\n## Next"), '<p><code>npm test</code> runs the tests Then more</p><h4 class="md-heading md-h2">Next</h4>');
+  assert.match(html("Do:\n```ts\na`b`\n```"), /^<p>Do:<\/p><div class="md-codeblock">/, "a fence's lines may hold them");
+  assert.match(html("| a | b |\n|-|:-:|\n| 1 | 2 |"), /<th>a<\/th><th class="md-mid">b<\/th>.*<td>1<\/td><td class="md-mid">2<\/td>/);
+  assert.equal(html("a | b\n-"), "<p>a | b -</p>", "a rule has a | too");
+  assert.equal(html("**Name:** x  \n**Date:** y\\\nz\nw"), "<p><strong>Name:</strong> x<br></br><strong>Date:</strong> y<br></br>z w</p>");
+  assert.equal(html("- one  \n  more\n- two"), "<ul><li>one<br></br>more</li><li>two</li></ul>");
+  assert.equal(html("Some text\n---\nmore"), "<p>Some text</p><hr></hr><p>more</p>");
+  assert.match(html("> See:\n> ```ts\n> const a = 1;\n> ```\n> - x"), /^<blockquote><p>See:<\/p><div class="md-codeblock">.*<code>.*const.*<\/code><\/pre><\/div><ul><li>x<\/li><\/ul><\/blockquote>$/s);
+  assert.equal(html("> a\n> > b"), "<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>");
+  assert.ok(html(">".repeat(5000) + " deep").length < 6000, "quotes in quotes: a few deep, then as written");
+  assert.equal(html("***both*** and **bold**"), "<p><strong><em>both</em></strong> and <strong>bold</strong></p>");
+  assert.equal(html('[t](https://a.b/c "Its title") <https://d.e/f>'),
+               '<p><a href="https://a.b/c" title="https://a.b/c">t</a> <a href="https://d.e/f" title="https://d.e/f">https://d.e/f</a></p>');
+  assert.match(html("- [x] Find the bug\n- [ ] Fix it"),
+               /^<ul><li class="md-task"><span class="md-check" role="img" aria-label="Done"><svg.*<\/svg><\/span>Find the bug<\/li><li class="md-task"><span class="md-check" role="img" aria-label="To do"><\/span>Fix it<\/li><\/ul>$/s);
+  // (its hidden characters' note once, after the reply: not in the quote too)
+  assert.equal(notesIn(html("> " + "`a\u202eb` ".repeat(300))).length, 1);
+});
+
 // The same headings and table rules as before, read without a search back over the line
 test("Claude's Markdown: headings and table rules as before", () => {
   assert.deepEqual(headingOf("## Title ##"), { level: 2, text: "Title" });
@@ -917,10 +945,10 @@ test("Claude's Markdown: headings and table rules as before", () => {
   assert.deepEqual(headingOf("# #"), { level: 1, text: "#" });
   assert.deepEqual(headingOf("###\tTabbed"), { level: 3, text: "Tabbed" });
   for (const line of ["#Title", "####### seven", "text # not", " # indented"]) assert.equal(headingOf(line), null, line);
-  for (const line of ["|---|---|", "---|:--:", "| :--- | ---: |", "  |--|  ", "---", "|---"]) assert.equal(tableRule(line), true, line);
-  for (const line of ["|", "||", "|---||---|", "|-|", "| a |", "--- x", "", "|---|---|x"]) assert.equal(tableRule(line), false, line);
+  for (const line of ["|---|---|", "---|:--:", "| :--- | ---: |", "  |--|  ", "---", "|---", "|-|", "|:-:|-:|"]) assert.equal(tableRule(line), true, line);
+  for (const line of ["|", "||", "|---||---|", "| a |", "--- x", "", "|---|---|x"]) assert.equal(tableRule(line), false, line);
   assert.equal(md("## Plan ##"), '<h4 class="md-heading md-h2">Plan</h4>');
-  assert.ok(md("| a | b |\n| :-- | --: |\n| 1 | 2 |").includes("<td>1</td><td>2</td>"));
+  assert.ok(md("| a | b |\n| :-- | --: |\n| 1 | 2 |").includes('<td>1</td><td class="md-end">2</td>'));
   // (a [ inside a link's words ends them: the link is the last [ … ](…), as CommonMark has it)
   assert.equal(md("[a [b](https://example.org)"), '<p>[a <a href="https://example.org" title="https://example.org">b</a></p>');
 });
@@ -2919,7 +2947,7 @@ test("a card's last lines: Claude's last reply, its last four lines as text, cut
   assert.equal(CARD_LINES, 4);
   const reply = (text: string, key = "m1"): PaneItem => ({ kind: "claude", key, text, at: 1 });
   assert.equal(cardLines([reply("Done: **all** tests pass.")]), "Done: all tests pass.");
-  assert.equal(cardLines([reply("one\n\ntwo\nthree\n\nfour\n")]), "one\ntwo\nthree\nfour", "four lines: all of them, no …");
+  assert.equal(cardLines([reply("one\n\ntwo\n\nthree\n\nfour\n")]), "one\ntwo\nthree\nfour", "four lines: all of them, no …");
   assert.equal(cardLines([reply("## Summary\n\n- one\n- two\n\n```\nnpm test\n```\n\nThat's it.")]), "… one\ntwo\nnpm test\nThat's it.", "its last four, as text, cut");
   assert.equal(cardLines([reply("old"), { kind: "you", key: "u2", text: "next?", at: 2 }, reply("new", "m3"), { kind: "tool", key: "t4", name: "Bash", at: 4 }]), "new", "its last reply");
   assert.equal(cardLines([{ kind: "you", key: "u1", text: "hello", at: 1 }]), "", "no reply yet");
@@ -2962,6 +2990,31 @@ test("search reads Markdown as the text it shows: no marks, a link's words, code
   assert.equal(plainOf("| Case | Before |\n|---|---|\n| one | 12 ms |"), "Case Before\n\none 12 ms");
   assert.equal(plainOf("keep snake_case_names and 2 * 3 * 4"), "keep snake_case_names and 2 * 3 * 4");
   assert.equal(plainOf("> quoted *word*"), "quoted word");
+  assert.equal(plainOf("the `_private_` one, ``a ` b`` and *`x`*"), "the _private_ one, a ` b and x");
+  // (a paragraph's lines, and an item's, are one line on the page; code's aren't, at any indentation)
+  assert.equal(plainOf("The date parser\nreads **each\nweek** twice.\n- one\n  more\nafter"), "The date parser reads each week twice.\none more\nafter");
+  assert.equal(plainOf("1. Run:\n    ```\n    a **b** c\n    d\n    ```\n2. Next"), "Run:\n\n    a **b** c\n    d\n\nNext");
+  assert.equal(plainOf("```npm test``` runs\nthe tests"), "npm test runs the tests");
+  assert.equal(plainOf("| a | b |\n|-|:-:|\n| 1 | 2 |\nx"), "a b\n\n1 2\nx");
+  assert.equal(plainOf("> See:\n> ```\n> a_b_c\n> ```\nafter"), "See:\n\na_b_c\n\nafter");
+  assert.equal(plainOf("one  \ntwo\\\nthree\n---\nfour"), "one\ntwo\nthree\n\nfour");
+});
+
+test("a match after a character whose low case is longer is where it is", () => {
+  const text = "\u0130\u0130\u0130 parser and Parser";
+  assert.deepEqual([nthIn(text, "PARSER", 0), allIn(text, "parser").length], [[4, 10], 2]);
+  assert.deepEqual(allIn(text, "parser").map(([a, b]) => text.slice(a, b)), ["parser", "Parser"]);
+  assert.deepEqual(nthIn(text, "\u0130 p", 0), [2, 5]);
+  const it: PaneItem = { kind: "you", key: "u1", text, at: 1 };
+  assert.deepEqual([lowOf(it, false).low.length, lowOf(it, false).cut], [text.length + 1, text.length]);
+});
+
+// The rest of a reply folded inside a code block is code still, as the page draws the whole
+test("what's found in a reply folded within a code block: its rest read as the code it is", () => {
+  const text = "Intro\n```\n" + Array.from({ length: 60 }, (_, i) => `a_b_ line ${i} *x* y`).join("\n") + "\n```\nafter **it**\ngoes on";
+  assert.equal(foldOf(text)!.fence, "```");
+  const [shown, rest] = findParts({ kind: "claude", key: "c1", text, at: 1 } as PaneItem, false);
+  assert.ok(shown.includes("a_b_ line 0 *x* y") && rest.includes("a_b_ line 59 *x* y") && rest.endsWith("\nafter it goes on"), rest.slice(-80));
 });
 
 const conversation = (): PaneItem[] => [

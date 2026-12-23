@@ -8,7 +8,9 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { fenceLanguage, highlight } from "../../vendor/codeview.mjs";
+import { fenceEnds, fenceOf, QUOTES_MAX, tableRule } from "../../vendor/find.mjs";
 import { countingBudget, escapedWith, frameBudget, REORDERS, unmarkedNote, unseenAt, withEscapes, type FrameBudget } from "./escapes";
+import { I, Icon } from "./icons";
 
 // A code block's Copy: framed thin while the pointer is on it (.md-copy:hover),
 // and Copied for a moment after a click, as in the Plasma pane
@@ -59,13 +61,12 @@ function colored(text: string, lang: string, budget: FrameBudget): ComponentChil
 // half a second of the page each time it was drawn). A heading's words and a table's rule are read by string
 // operations; a list item's words to the line's end, a line separator too (s); a line longer than LONG_LINE (the most
 // a reply's item holds: agents/acp/read.ts TEXT_CHARS) is drawn as it is, as plain text
-const FENCE = /^(\s*)(```+|~~~+)\s*([^\s`]*)/;
 const HEADING = /^#{1,6}(?=\s)/;
 const BULLET = /^(\s*)([-*+])\s+(.*)$/s;
 const NUMBERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/s;
 const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const RULE_CELL = /^:?-{2,}:?$/;
+const TASK = /^\[([ xX])\]\s+/;
 export const LONG_LINE = 20000;
 const SAFE_LINK = /^(https?:|mailto:)/i;
 // A link's address as it's opened: a mailto: one to its addresses only (its
@@ -85,59 +86,74 @@ export function headingOf(line: string): { level: number; text: string } | null 
   return { level: marks[0].length, text: closed ? text.slice(0, end).trimEnd() : text };
 }
 
-// A table's rule (|---|:--:|): each cell between its | two or more -, with a : at either end or not; the first and the
-// last | as you like
-export function tableRule(line: string): boolean {
-  const parts = line.split("|");
-  if (parts.length > 1 && !parts[0].trim()) parts.shift();
-  if (parts.length > 1 && !parts[parts.length - 1].trim()) parts.pop();
-  return parts.every((c) => RULE_CELL.test(c.trim()));
+// (a code block's line, a table's rule: find.mjs's, so Ctrl+F reads a reply as it's drawn)
+export { tableRule };
+
+// A paragraph's lines, or a list item's, as one: a space between two, a line break (\n: inline) where one ends with two
+// spaces or a \
+function joined(lines: readonly string[]): string {
+  let text = "";
+  lines.forEach((l, i) => {
+    const said = l.trim(), breaks = i < lines.length - 1 && (l.endsWith("  ") || l.endsWith("\\"));
+    text += (breaks && said.endsWith("\\") ? said.slice(0, -1) : said) + (i === lines.length - 1 ? "" : breaks ? "\n" : " ");
+  });
+  return text;
 }
 
-// Whether the marks around m (a **, __, *, _ or ~~ match ending at end) make
+// Whether the marks around m (a ***, **, __, *, _ or ~~ match ending at end) make
 // emphasis, as in CommonMark: a closing mark comes after text and isn't
 // written \*, no mark sits between punctuation and a word (f(*args, **kw)
 // stays as written), and _ or __ only at words' edges (snake_case_names)
 function emphasis(text: string, m: RegExpExecArray, end: number): boolean {
-  const d = m[2] !== undefined || m[3] !== undefined || m[8] !== undefined ? 2 : 1;
+  const g = m.groups!;
+  const d = g.both !== undefined ? 3 : g.bold !== undefined || g.bold_ !== undefined || g.struck !== undefined ? 2 : 1;
   const before = m.index > 0 ? text[m.index - 1] : " ";
   const after = end < text.length ? text[end] : " ";
   const last = text[end - d - 1];
   if (last === "\\" || (MARK.test(text[m.index + d]) && WORD.test(before)) || (MARK.test(last) && WORD.test(after))) return false;
-  return (m[3] === undefined && m[5] === undefined) || !(WORD.test(before) || WORD.test(after));
+  return (g.bold_ === undefined && g.slant_ === undefined) || !(WORD.test(before) || WORD.test(after));
 }
 
-// Inline Markdown: `code`, **bold**, *italics* / _italics_, ~~struck~~, [links](url), bare web addresses; inline code
-// framed from budget (its reply's: all of a reply's code shares one), set apart (isolated: .md-isolated) only when it
-// holds a hidden character, as other code has nothing in it that could reorder the words around it
+// Inline Markdown: `code` (in two or three backticks too), **bold**, *italics* / _italics_, ***both***, ~~struck~~, [links](url "title"), <addresses> and
+// bare ones, a line break (\n: joined); inline code framed from budget (its reply's: all of a reply's code shares one),
+// set apart (isolated: .md-isolated) only when it holds a hidden character, as other code has nothing in it that could
+// reorder the words around it
 export function inline(text: string, key = "i", budget = frameBudget()): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   const pattern =
-    /`([^`]+)`|\*\*(\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(\S(?:(?:(?!__).)*?\S)?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|_([^_\s](?:[^_]*?[^_\s])?)_|\[([^\][]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|~~(\S(?:(?:(?!~~).)*?\S)?)~~|(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\([\\`*_{}\[\]()#+\-.!|~<>])/g;
+    /```(?!`)(?<code3>(?:[^`]|`{1,2}(?!`))+)```(?!`)|``(?!`)(?<code2>(?:[^`]|`(?!`))+)``(?!`)|`(?<code1>[^`]+)`|\*\*\*(?<both>[^*\s](?:[^*]*?[^*\s])?)\*\*\*|\*\*(?<bold>\S(?:(?:(?!\*\*).)*?\S)?)\*\*|__(?<bold_>\S(?:(?:(?!__).)*?\S)?)__|\*(?<slant>[^*\s](?:[^*]*?[^*\s])?)\*|_(?<slant_>[^_\s](?:[^_]*?[^_\s])?)_|\[(?<label>[^\][]+)\]\((?<to>(?:[^()\s]|\([^()\s]*\))+)(?:\s{1,9}(?:"[^"]{0,300}"|'[^']{0,300}'))?\)|~~(?<struck>\S(?:(?:(?!~~).)*?\S)?)~~|<(?<address>https?:\/\/[^\s<>]+)>|(?<bare>https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\)))|\\(?<mark>[\\`*_{}\[\]()#+\-.!|~<>])/gs;
   let last = 0;
   let n = 0;
+  const words = (t: string) => t.split("\n").forEach((s, i) => {
+    if (i) out.push(<br key={`${key}-${n++}`} />);
+    if (s) out.push(s);
+  });
   for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
-    if (m[1] === undefined && m[6] === undefined && m[9] === undefined && m[10] === undefined && !emphasis(text, m, pattern.lastIndex)) {
+    const g = m.groups!, code = g.code3 ?? g.code2 ?? g.code1;
+    const plain = code ?? g.label ?? g.address ?? g.bare ?? g.mark;   // (the others' marks make emphasis or stay as written)
+    if (plain === undefined && !emphasis(text, m, pattern.lastIndex)) {
       pattern.lastIndex = m.index + 1; // (snake_case_names, *.py and *.js stay as they are)
       continue;
     }
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) words(text.slice(last, m.index));
     const k = `${key}-${n++}`;
-    if (m[1] !== undefined) {
-      const at = unseenAt(m[1]);
-      out.push(<code key={k} class={at.length ? "md-isolated" : undefined}>{withEscapes(m[1], 0, m[1].length, at, budget)}</code>);
+    const bold = g.bold ?? g.bold_, slant = g.slant ?? g.slant_, url = g.address ?? g.bare;
+    if (code !== undefined) {
+      const at = unseenAt(code);
+      out.push(<code key={k} class={at.length ? "md-isolated" : undefined}>{withEscapes(code, 0, code.length, at, budget)}</code>);
     }
-    else if (m[2] !== undefined || m[3] !== undefined) out.push(<strong key={k}>{inline(m[2] ?? m[3], k, budget)}</strong>);
-    else if (m[4] !== undefined || m[5] !== undefined) out.push(<em key={k}>{inline(m[4] ?? m[5], k, budget)}</em>);
-    else if (m[6] !== undefined) {
-      const href = linkHref(m[7]);
-      out.push(SAFE_LINK.test(href) ? <a key={k} href={href} title={href}>{inline(m[6], k, budget)}</a> : <span key={k}>{inline(m[6], k, budget)}</span>);
-    } else if (m[8] !== undefined) out.push(<s key={k}>{inline(m[8], k, budget)}</s>);
-    else if (m[9] !== undefined) out.push(<a key={k} href={m[9]} title={m[9]}>{m[9]}</a>);
-    else out.push(m[10]); // (\*, \_, \| …: the mark itself)
+    else if (g.both !== undefined) out.push(<strong key={k}><em>{inline(g.both, k, budget)}</em></strong>);
+    else if (bold !== undefined) out.push(<strong key={k}>{inline(bold, k, budget)}</strong>);
+    else if (slant !== undefined) out.push(<em key={k}>{inline(slant, k, budget)}</em>);
+    else if (g.label !== undefined) {
+      const href = linkHref(g.to);
+      out.push(SAFE_LINK.test(href) ? <a key={k} href={href} title={href}>{inline(g.label, k, budget)}</a> : <span key={k}>{inline(g.label, k, budget)}</span>);
+    } else if (g.struck !== undefined) out.push(<s key={k}>{inline(g.struck, k, budget)}</s>);
+    else if (url !== undefined) out.push(<a key={k} href={url} title={url}>{url}</a>);
+    else out.push(g.mark); // (\*, \_, \| …: the mark itself)
     last = pattern.lastIndex;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) words(text.slice(last));
   return out;
 }
 
@@ -154,7 +170,12 @@ function cells(line: string): string[] {
   return out.map((c) => c.trim());
 }
 
-type Item = { depth: number; ordered: boolean; start: number; text: string };
+// How a table's column is set, by its cell of the rule (:-:, --:): a class of its cells
+function columns(rule: string): (string | undefined)[] {
+  return cells(rule).map((c) => (!c.endsWith(":") ? undefined : c.startsWith(":") ? "md-mid" : "md-end"));
+}
+
+type Item = { depth: number; ordered: boolean; start: number; lines: string[] };
 
 // List items as nested lists, as the Plasma pane shows them: a run of items
 // at one depth (and of one kind) is an <ol>/<ul>, deeper items under an item
@@ -168,9 +189,14 @@ function lists(items: Item[], key: string, budget: FrameBudget): JSX.Element[] {
       const k = `${key}-${i}`;
       let j = i + 1;
       while (j < items.length && items[j].depth > depth) j++;
+      // (a task's, - [x] or - [ ]: a box where the bullet would be, a check in it once it's done)
+      const text = joined(items[i].lines), task = TASK.exec(text);
       lis.push(
-        <li key={k}>
-          {inline(items[i].text, k, budget)}
+        <li key={k} class={task ? "md-task" : undefined}>
+          {task ? (
+            <span class="md-check" role="img" aria-label={task[1] === " " ? "To do" : "Done"}>{task[1] === " " ? null : <Icon name={I.picked} />}</span>
+          ) : null}
+          {inline(task ? text.slice(task[0].length) : text, k, budget)}
           {j > i + 1 ? lists(items.slice(i + 1, j), k, budget) : null}
         </li>,
       );
@@ -190,20 +216,23 @@ export function Markdown({ text, onCopy }: { text: string; onCopy?: (code: strin
   let reorders = 0;
   if (text.search(REORDERS) >= 0) {
     const counting = countingBudget();
-    blocksOf(lines, counting);
+    blocksOf(lines, counting, { unmarked: 0 });
     reorders = counting.counted!;
   }
-  return <div class="md">{blocksOf(lines, frameBudget(reorders), onCopy)}</div>;
+  const budget = frameBudget(reorders), inBlocks = { unmarked: 0 };
+  const blocks = blocksOf(lines, budget, inBlocks, onCopy);
+  if (budget.unmarked > inBlocks.unmarked) blocks.push(unmarkedNote(budget.unmarked - inBlocks.unmarked, true) as JSX.Element);
+  return <div class="md">{blocks}</div>;
 }
 
-// The reply's blocks, its code framed from budget
-function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) => void): JSX.Element[] {
+// The reply's blocks, or a quote's (depth: how many it's in), its code framed from budget; inBlocks: the hidden
+// characters the code blocks left unmarked, each block's note says its own
+function blocksOf(lines: string[], budget: FrameBudget, inBlocks: { unmarked: number }, onCopy?: (code: string) => void, depth = 0): JSX.Element[] {
   const blocks: JSX.Element[] = [];
-  let inBlocks = 0; // (the hidden characters the code blocks left unmarked)
   let para: string[] = [];
   let list: Item[] | null = null;
   const flushPara = () => {
-    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(" "), `p${blocks.length}`, budget)}</p>);
+    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(joined(para), `p${blocks.length}`, budget)}</p>);
     para = [];
   };
   const flushList = () => {
@@ -212,22 +241,22 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = FENCE.exec(line);
+    const fence = fenceOf(line);
     if (fence) {
       flushPara();
       flushList();
       // (a block in a list item: its lines without the fence's indent)
-      const body: string[] = [];
-      for (i++; i < lines.length && !(lines[i].trim().startsWith(fence[2]) && !lines[i].trim().replace(/[`~]/g, "")); i++)
-        body.push(lines[i].replace(/^[ \t]*/, (w) => w.slice(fence[1].length)));
+      const body: string[] = [], indent = line.indexOf(fence);
+      const lang = /^[^\s`]*/.exec(line.slice(indent + fence.length).trimStart())![0];
+      for (i++; i < lines.length && !fenceEnds(lines[i], fence); i++) body.push(lines[i].replace(/^[ \t]*/, (w) => w.slice(indent)));
       const code = body.join("\n");
       const before = budget.unmarked;
-      const shown = colored(code, fence[3], budget);
-      inBlocks += budget.unmarked - before;
+      const shown = colored(code, lang, budget);
+      inBlocks.unmarked += budget.unmarked - before;
       blocks.push(
         <div key={`c${blocks.length}`} class="md-codeblock">
           <div class="md-code-head">
-            <span>{fence[3]}{unmarkedNote(budget.unmarked - before)}</span>
+            <span>{lang}{unmarkedNote(budget.unmarked - before)}</span>
             {onCopy ? <CopyButton onClick={() => onCopy(code)} /> : null}
           </div>
           <pre class="md-code cv">
@@ -257,15 +286,16 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
       blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading.level}`}>{inline(heading.text, `h${blocks.length}`, budget)}</H>);
       continue;
     }
-    if (RULE.test(line) && !para.length) {
+    if (RULE.test(line)) {
+      flushPara();
       flushList();
       blocks.push(<hr key={`r${blocks.length}`} />);
       continue;
     }
-    if (line.includes("|") && i + 1 < lines.length && tableRule(lines[i + 1]) && lines[i + 1].includes("-")) {
+    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("|") && tableRule(lines[i + 1])) {
       flushPara();
       flushList();
-      const head = cells(line);
+      const head = cells(line), set = columns(lines[i + 1]);
       const rows: string[][] = [];
       for (i += 2; i < lines.length && lines[i].includes("|") && lines[i].trim(); i++) rows.push(cells(lines[i]));
       i--;
@@ -274,11 +304,11 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
         <div key={`t${t}`} class="md-table">
           <table>
             <thead>
-              <tr>{head.map((c, j) => <th key={j}>{inline(c, `t${t}h${j}`, budget)}</th>)}</tr>
+              <tr>{head.map((c, j) => <th key={j} class={set[j]}>{inline(c, `t${t}h${j}`, budget)}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r, k) => (
-                <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `t${t}r${k}c${j}`, budget)}</td>)}</tr>
+                <tr key={k}>{r.map((c, j) => <td key={j} class={set[j]}>{inline(c, `t${t}r${k}c${j}`, budget)}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -286,13 +316,13 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
       );
       continue;
     }
-    const quote = QUOTE.exec(line);
+    const quote = depth < QUOTES_MAX ? QUOTE.exec(line) : null;
     if (quote) {
       flushPara();
       flushList();
       const body = [quote[1]];
       while (i + 1 < lines.length && QUOTE.test(lines[i + 1])) body.push(QUOTE.exec(lines[++i])![1]);
-      blocks.push(<blockquote key={`q${blocks.length}`}>{inline(body.join(" "), `q${blocks.length}`, budget)}</blockquote>);
+      blocks.push(<blockquote key={`q${blocks.length}`}>{blocksOf(body, budget, inBlocks, onCopy, depth + 1)}</blockquote>);
       continue;
     }
     const bullet = BULLET.exec(line);
@@ -303,19 +333,18 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
       const ordered = !!numbered;
       const depth = Math.floor(m[1].replace(/\t/g, "  ").length / 2);
       if (list && list[0].ordered !== ordered && depth === 0) flushList();
-      (list ??= []).push({ depth, ordered, start: numbered ? Number(numbered[2]) : 1, text: m[3] });
+      (list ??= []).push({ depth, ordered, start: numbered ? Number(numbered[2]) : 1, lines: [m[3]] });
       continue;
     }
     if (list && /^\s{2,}\S/.test(line)) {
       // (a list item that goes on on the next line)
-      list[list.length - 1].text += " " + line.trim();
+      list[list.length - 1].lines.push(line);
       continue;
     }
     flushList();
-    para.push(line.trim());
+    para.push(line);
   }
   flushPara();
   flushList();
-  if (budget.unmarked > inBlocks) blocks.push(unmarkedNote(budget.unmarked - inBlocks, true) as JSX.Element);
   return blocks;
 }

@@ -18,6 +18,7 @@ export interface Fold {
     shown: string;
     at: number;
     more: number;
+    fence: string;
 }
 export interface FindHit {
     key: string;
@@ -28,7 +29,12 @@ export interface FindHit {
 export const FOLD_LINES: number;
 export const FOLD_SHOWN: number;
 export function foldOf(text: string | undefined | null, how?: "markdown" | "plain" | "ansi"): Fold | null;
-export function plainOf(md: string | undefined | null): string;
+export function fenceOf(line: string): string;
+export function fenceEnds(line: string, marks: string): boolean;
+export function tableRule(line: string): boolean;
+export const QUOTES_MAX: number;
+export function plainOf(md: string | undefined | null, fence?: string, depth?: number): string;
+export function lowCase(text: string): string;
 export function yoursShown(it: FindItem): string;
 export function findParts(it: FindItem, steps: boolean): [string, string];
 // (an item's text as searched, low case: the one made before for the same text, read again or not)

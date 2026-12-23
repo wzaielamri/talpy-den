@@ -60,6 +60,7 @@ import { shell, titleBar } from "../util/shell";
 import { FieldHold, ViewSeen } from "../util/unseen";
 import { fillAgent, words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
+import { lowCase } from "../../vendor/find.mjs";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
 import { elsewhere as keyElsewhere, asideOf, ownEnter } from "./keys";
 import { type ChatChannel, clearFindMarks, popupOpen, setFindMarks, useViewScope, type ViewPlace } from "./scope";
@@ -584,14 +585,14 @@ function rangesIn(rows: HTMLElement[], query: string, max: number): Range[] {
       { acceptNode: (n) => (n.parentElement?.closest(FIND_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     while (walk.nextNode()) texts.push(walk.currentNode as Text);
   }
-  const q = query.toLowerCase();
+  const q = lowCase(query);
   const starts: number[] = [];
   let length = 0;
   for (const t of texts) {
     starts.push(length);
     length += t.data.length;
   }
-  const whole = texts.map((t) => t.data).join("").toLowerCase();
+  const whole = lowCase(texts.map((t) => t.data).join(""));
   const nodeAt = (pos: number) => {   // (the text node pos is in: the last that starts at or before it)
     let lo = 0, hi = texts.length - 1;
     while (lo < hi) {

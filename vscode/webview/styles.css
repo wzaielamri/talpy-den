@@ -6690,6 +6690,41 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   color: var(--td-muted);
 }
 
+/* A quote stands apart from the lines around it, and what's in it (its paragraphs, a list, code) from each other */
+.md > blockquote:where(:not(:first-child)) {
+  margin-top: 0.7em;
+}
+
+.md > blockquote:where(:not(:last-child)) {
+  margin-bottom: 0.7em;
+}
+
+.md blockquote > :where(:not(:first-child)) {
+  margin-top: 0.4em;
+}
+
+/* A task in a list (- [x], - [ ]): a box where the bullet would be, a check in it once it's done */
+.md li.md-task {
+  list-style: none;
+}
+
+.md-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin: 0 0.45em 0 -1.45em;
+  border: 1px solid var(--td-muted);
+  border-radius: 3px;
+  vertical-align: middle; /* (empty or not, at one height) */
+}
+
+.md-check svg {
+  width: 0.85em;
+  height: 0.85em;
+}
+
 .md hr {
   border: none;
   border-top: 1px solid var(--td-border);
@@ -6715,6 +6750,15 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   text-align: left;
   word-break: normal;
   overflow-wrap: break-word;
+}
+
+/* (a column its rule sets to the right, --:, or the middle, :-:) */
+.md-table .md-end {
+  text-align: right;
+}
+
+.md-table .md-mid {
+  text-align: center;
 }
 
 .md-table th {
