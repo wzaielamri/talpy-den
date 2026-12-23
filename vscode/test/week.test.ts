@@ -561,7 +561,7 @@ test("the Recap's card draws the period shown, the projects named only when aske
   assert.ok(texts.some((t) => t.includes(recap.projects[0].name)));
   // Overall: a row per 7 days, newest first; the card draws its last 20 weeks oldest first, so they fit
   const bars: number[][] = [];
-  ctx.roundRect = (...a: number[]) => void (ctx.fillStyle === "#d97757" && bars.push(a));
+  ctx.roundRect = (...a: number[]) => void (ctx.fillStyle === "#b29ae0" && bars.push(a));
   const weeks = Array.from({ length: 52 }, (_, i) => ({ ...recap.days[0], workedMs: i ? HOUR : 9 * HOUR }));
   drawCard(canvas, { ...recap, span: "all", days: weeks }, false);
   assert.equal(bars.length, 20);

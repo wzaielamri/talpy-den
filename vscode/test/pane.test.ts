@@ -2737,7 +2737,7 @@ test("bookmarks' ribbons: one rule for them all, in place of each one's dot or â
     const css = ribbonCss([m("msg_1"), m("u.2")]);
     assert.ok(css.startsWith('.pane-list>:is([data-key="msg_1"],[data-key="u\\.2"])>.pane-gutter{'), css);
     assert.equal(css.split("{").length, 2, "one rule");
-    assert.ok(css.includes("background:var(--pane-mark,var(--pane-claude))") && css.includes("mask:var(--pane-ribbon) center/.7em .9em no-repeat"));
+    assert.ok(css.includes("background:var(--pane-mark,var(--pane-agent))") && css.includes("mask:var(--pane-ribbon) center/.7em .9em no-repeat"));
     assert.ok(!/content:|position:|::after/.test(css), "no box of its own: nothing to lay out again");
   } finally {
     g.CSS = had;

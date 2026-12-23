@@ -59,7 +59,7 @@ body.vscode-high-contrast-light {
    --td-cap. It scales the colour's channels in linear light, which keeps its hue: darker, as a mix with black; lighter,
    as far as its brightest channel allows, then mixed with white for the rest. A colour already that light or dark is
    kept as it is (a dark theme's green, Light Modern's blue, Light 2026's red), and High Contrast's state colours are
-   its own. Talpy Chat's own colours (bold, code, Claude's orange where it doesn't read as it is) go through
+   its own. Talpy Chat's own colours (bold, code, the agent's lilac where it doesn't read as it is) go through
    --td-ink-own, which in High Contrast moves them too where they read less than that (--td-own-floor, --td-own-cap).
    A light theme's orange starts from a mix with black (on its white it reads about 2.9:1). Worked out on body, for the
    list's grounds, and again on each ground where that isn't enough, the list below */
@@ -4713,15 +4713,15 @@ body.chat-page {
   background: var(--vscode-editor-background, transparent);
 }
 
-/* The chat tab, drawn the way Claude's terminal draws a chat: its orange for
-   Claude's dots and headings, your accent for you, inline
-   code in the blue its terminal uses (the side questions panel too, outside its column) */
+/* The chat tab, drawn the way a terminal draws a chat: the agent's dots and headings in Talpy's lilac, the same for
+   every agent, your accent for you, inline code in a terminal's light blue (the side questions panel too, outside its
+   column) */
 .pane,
 .pane-side {
-  --pane-claude: #d97757;
+  --pane-agent: #b29ae0;
   /* (its words: headings, a list's numbers, the asked question's header; as it is on a dark theme's grounds, where
      it reads; in a light theme through --td-ink-own, as bold and code are in every theme) */
-  --pane-claude-text: var(--pane-claude);
+  --pane-agent-text: var(--pane-agent);
   --pane-code: color(from #b1b9f9 var(--td-ink-own));
   /* bold, as Claude's terminal draws it: the terminal's bright blue */
   --pane-strong: color(from var(--vscode-terminal-ansiBrightBlue, var(--vscode-textLink-foreground, #3daee9)) var(--td-ink-own));
@@ -4784,8 +4784,8 @@ body.vscode-light .pane,
 body.vscode-high-contrast-light .pane,
 body.vscode-light .pane-side,
 body.vscode-high-contrast-light .pane-side {
-  --pane-claude: #c15f3c;
-  --pane-claude-text: color(from var(--pane-claude) var(--td-ink-own));
+  --pane-agent: #6f53ab;
+  --pane-agent-text: color(from var(--pane-agent) var(--td-ink-own));
   --pane-code: color(from #5769f7 var(--td-ink-own));
   --pane-block-bg: color-mix(in srgb, var(--td-fg) 5%, var(--td-bg));
 }
@@ -5207,7 +5207,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-tabs button.on {
-  border-bottom-color: var(--pane-claude);
+  border-bottom-color: var(--pane-agent);
   color: inherit;
   font-weight: 700;
 }
@@ -5365,7 +5365,7 @@ body.vscode-light .chat-bar-state.st-waiting {
 }
 
 .pane-claude .pane-dot {
-  background: var(--pane-claude);
+  background: var(--pane-agent);
 }
 
 /* A thinking line (Claude Code's, thinking shown as updates): dimmed, in italics, after ∴, as in
@@ -5703,7 +5703,7 @@ body.vscode-light .chat-bar-state.st-waiting {
   padding: 0 5px;
   border: 1px solid var(--td-tag-border);
   border-radius: 4px;
-  color: var(--pane-claude-text);
+  color: var(--pane-agent-text);
   font-size: 0.8em;
   line-height: 1.45;
   vertical-align: 0.1em;
@@ -6209,7 +6209,7 @@ body.vscode-light .chat-bar-state.st-waiting {
   height: 6px;
   margin-top: 0.5em;
   border-radius: 50%;
-  background: var(--pane-claude);
+  background: var(--pane-agent);
 }
 
 .pane-bm-who.you {
@@ -6691,12 +6691,12 @@ button.pane-side-from:hover {
   margin-top: 0;
 }
 
-/* (its task and the main chat's words are the main chat's: in Claude's colour, never your accent; their › on its
+/* (its task and the main chat's words are the main chat's: in the agent's colour, never your accent; their › on its
    tint, lighter in a dark theme too, through --td-ink-own) */
 .pane-agent-label.task + .pane-you,
 .pane-agent-label.main + .pane-you {
-  --pane-you: var(--pane-claude);
-  --pane-you-text: color(from var(--pane-claude) var(--td-ink-own));
+  --pane-you: var(--pane-agent);
+  --pane-you-text: color(from var(--pane-agent) var(--td-ink-own));
 }
 
 .pane-agent-earlier,
@@ -6944,7 +6944,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .md li::marker {
-  color: var(--pane-claude-text, inherit);
+  color: var(--pane-agent-text, inherit);
 }
 
 .md strong,
@@ -6955,7 +6955,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .md-heading {
   margin: 0;
-  color: var(--pane-claude-text, inherit);
+  color: var(--pane-agent-text, inherit);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -7079,7 +7079,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .md blockquote {
   padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--pane-claude, var(--td-border));
+  border-inline-start: 3px solid var(--pane-agent, var(--td-border));
   color: var(--td-muted);
 }
 
@@ -11429,7 +11429,7 @@ body.vscode-high-contrast-light .area-tile.waiting .area-frame-edge[data-bar-col
   width: 0.5em;
   height: 0.5em;
   border-radius: 50%;
-  background: var(--pane-claude);
+  background: var(--pane-agent);
 }
 
 .card-reply-body {

@@ -90,7 +90,7 @@ export function drawCard(canvas: HTMLCanvasElement, r: WeekRecap, names: boolean
     days.forEach((d, i) => {
       const h = 4 + (34 * (d.workedMs || 0)) / top;
       ctx.globalAlpha = 0.55 + (0.45 * (d.workedMs || 0)) / top;
-      ctx.fillStyle = "#d97757";
+      ctx.fillStyle = "#b29ae0"; // (Talpy's lilac, as an agent's words in Talpy Chat on a dark theme)
       ctx.beginPath();
       ctx.roundRect(x + i * (w + gap) * k, (262 - h) * k, w * k, h * k, Math.min(3, w / 2) * k);
       ctx.fill();

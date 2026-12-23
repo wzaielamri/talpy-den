@@ -2,7 +2,7 @@
 // draws it, small, and what the chat does now.
 // - Your last message: one line, small and muted, after the › of yours (its whole text its tooltip).
 // - Claude's last reply: its Markdown rendered as in the chat (headings, lists, code, bold, links: util/markdown.tsx, no
-//   Copy buttons), after Claude's dot, from its start, in the room the card has; more than fits fades out at the foot
+//   Copy buttons), after the agent's dot, from its start, in the room the card has; more than fits fades out at the foot
 //   (a mask, only while it's cut), so no line ends cut off unseen.
 // - In the order they came: a message you sent after the reply (it's on that now) comes after it.
 // - What it does now (cardNow.ts): at work, what on; waiting for you, what it asks; a finished turn that

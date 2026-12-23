@@ -2472,9 +2472,9 @@ test("words in the state colours read at 4.5:1 or more on their ground in all te
       "hc-light": [["--td-waiting-text", "--td-waiting"], ["--td-working-text", "--td-working"], ["--td-failed-text", "--td-failed"], ["--td-idle-text", "--td-idle"]],
     };
     const own: Record<string, [string, string][]> = {
-      dark: [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "dark-plus": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]],
-      "dark-vs": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "dark-2026": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]],
-      "hc-black": [["--pane-code", "#b1b9f9"], ["--pane-claude-text", "#d97757"]], "hc-light": [["--pane-strong", "var(--vscode-terminal-ansiBrightBlue)"]],
+      dark: [["--pane-code", "#b1b9f9"], ["--pane-agent-text", "#b29ae0"]], "dark-plus": [["--pane-code", "#b1b9f9"], ["--pane-agent-text", "#b29ae0"]],
+      "dark-vs": [["--pane-code", "#b1b9f9"], ["--pane-agent-text", "#b29ae0"]], "dark-2026": [["--pane-code", "#b1b9f9"], ["--pane-agent-text", "#b29ae0"]],
+      "hc-black": [["--pane-code", "#b1b9f9"], ["--pane-agent-text", "#b29ae0"]], "hc-light": [["--pane-strong", "var(--vscode-terminal-ansiBrightBlue)"]],
     };
     const cv = document.createElement("canvas");
     cv.width = cv.height = 1;
