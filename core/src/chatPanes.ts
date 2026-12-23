@@ -718,12 +718,13 @@ export class ChatPanes implements Disposable, ChatPanesPort {
     }
   }
 
-  // The chat's tab, open with text as its unsent reply (once its place is made, where that waits, as open)
+  // The chat's Talpy Chat, open or opened where chats open (its window, its tab, its tile), with text as its unsent reply
+  // (once its place is made, where that waits, as open)
   draft(chat: ChatRef, text: string): void {
-    const key = paneKeyOf(chat.host ?? "", chat.profileDir, chat.chatId || chat.sessionId);
-    if (!this.panes.has(key) && this.surfaces.openLater(() => this.draft(chat, text))) return;
+    const key = this.keyOf(chat);
+    if (!this.panesOf(key).length && this.surfaces.openLater(() => this.draft(chat, text))) return;
     this.open(chat, "chat");
-    this.panes.get(key)?.draft(text);
+    this.panesOf(key)[0]?.draft(text);
   }
 
   // Your message to a chat: typed into this window's terminal it runs in, or

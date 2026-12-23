@@ -2944,6 +2944,36 @@ test("words back in a box whose Talpy Chat opens once its place is made: an agen
   }
 });
 
+// In the app a chat opens in the chat area: what's promised in its reply box is in its tile's, a Claude chat's and
+// another agent's, before its page is ready and with the tile open; a chat that went on under a new id: its own box
+test("a draft is in the reply box of the tile the app opens the chat in", async () => {
+  const agents = new FakeAgents();
+  const { surfaces, panes, state, fake } = tileSetup();
+  fake.set("chatOpensIn", "full");
+  panes.agents = () => agents.host;
+  const claude = chatRefOf(state.status!.groups.flatMap((g) => g.sessions).find((s) => s.state !== "waiting")!);
+  const drafts = () => surfaces.opened.at(-1)!.of("result").filter((m) => m.kind === "draft").map((m) => m.message);
+  try {
+    for (const [n, chat] of [claude, agentRef(agents)].entries()) {
+      panes.draft(chat, "Run the tests");
+      assert.deepEqual([surfaces.opened.length, surfaces.opened.at(-1)!.page.tile], [n + 1, true]);
+      surfaces.opened.at(-1)!.say({ type: "ready" });
+      await tick();
+      panes.draft(chat, "Then commit");
+      assert.deepEqual([surfaces.opened.length, drafts()], [n + 1, ["Run the tests", "Then commit"]]);
+    }
+    const NEW = "66666666-7777-4888-9999-000000000000";
+    state.status!.moved = { old: NEW };
+    const old = { ...claude, key: "k", sessionId: "old", chatId: "old", name: "Moved" };
+    panes.open({ ...old, sessionId: NEW, chatId: NEW });
+    surfaces.opened.at(-1)!.say({ type: "ready" });
+    panes.draft(old, "Go on");
+    assert.deepEqual([surfaces.opened.length, drafts()], [3, ["Go on"]]);
+  } finally {
+    panes.dispose();
+  }
+});
+
 // Your pictures to an agent: refused before any is read when the agent takes none, one is gone or too big, or all of
 // them together are
 test("an agent's chat: a picture gone, too big, too many together, or to an agent that takes none: refused, nothing sent", async () => {
