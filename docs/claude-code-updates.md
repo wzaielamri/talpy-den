@@ -1172,7 +1172,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
     first_seen, scan; talpy_den.py LinkCache.copied, holds, fold_stats.
   - Check: after a fork or a `--resume` copy of a throwaway chat,
     `grep -o '"uuid":"[^"]*"' OLD.jsonl | head -3 | while read u; do grep -c -F "$u" NEW.jsonl; done`.
-  - Breaks: Copy answers that no entry has that key, items get new keys between reads (bookmarks are lost),
+  - Breaks: Copy Answers that no entry has that key, items get new keys between reads (bookmarks are lost),
     forks are counted twice in Recap, and moved or copied chats aren't recognised.
   - Test: WholeReplyTests.test_none_with_that_key (test_pane.py);
     HistoryTests.test_a_chat_claude_moved_to_another_folder_counts_once,
@@ -1188,7 +1188,7 @@ Then revoke the scratch folder's trust in the Permissions tab. Claude's own clea
   a chat in the middle of a tool call answered too. A resumed chat keeps the context it started with (its
   `session_context` entry), so copies start alike and later questions read the cache; a background chat's
   system prompt names its own job, so its copy doesn't share the chat's cache.
-  - Parts (Ask from here: `--from KEY`): Claude Code reads a chat from its newest
+  - Parts (Ask from Here: `--from KEY`): Claude Code reads a chat from its newest
     `compact_boundary` (a system entry, `parentUuid` null) and the `isCompactSummary` user entry under it, so a
     part is a transcript of its own: such a boundary, a note that the start is left out, and the chat's entries
     from your message that starts the turn on (the first one's `parentUuid` the note's). `claude --resume ID`

@@ -47,7 +47,7 @@ What New Chat found on a machine is kept for 10 minutes. **Check Again** in **Ad
 
 ### Settings → Agents (the app)
 
-The app's settings have an **Agents** section, before **Chats**. **On** picks the machine it shows (this computer, or an SSH host or container the dashboard shows), and **New chat starts with** picks your default agent. Then comes a card for each agent, the same for all of them:
+The app's settings have an **Agents** section, before **Chats**. **On** picks the machine it shows (this computer, or an SSH host or container the dashboard shows), and **New Chat starts with** picks your default agent. Then comes a card for each agent, the same for all of them:
 
 - **Claude** first, with its accounts: each one's plan and folder, **Sign In…** or **Sign Out…**, and a **⋯** menu to make it the default, give it its `claude-NAME` command, hide it or remove it ([Accounts](usage.md#accounts)). **Add Account…** adds one more.
 - **Each agent you added**, with its version, whether it's installed there and whether it's signed in, where the agent says so (its tooltip shows the command it starts with). Its buttons, as they apply: **Set Up…** where something's left to do before it can start there, **Sign In…** or **Sign Out…**, **Don't Run with npx**, **Command…** (this computer only) and **Remove**.
