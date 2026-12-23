@@ -136,9 +136,9 @@ export function NewChatDialog({ n, s, under }: { n: NewChatOpen; s: Shown; under
         const out: MenuRow[] = agentRows(form, st).map((r) => ({
           key: r.id, label: r.name, detail: r.detail || undefined, icon: AGENT_ICON, checked: r.checked, pick: () => setSt((x) => withEntry(form, x, r.id)),
         }));
-        // (the machine still looked at: more may come)
-        const note = out.length ? form.machines.find((m) => m.id === st.machine)?.note : "";
-        if (note) out.push({ key: "note", label: note, problem: "", pick: () => undefined });
+        // (the machine still looked at: more may come; or an agent you added that waits for its adapter)
+        const on = out.length ? form.machines.find((m) => m.id === st.machine) : undefined;
+        for (const note of [on?.note, on?.needs]) if (note) out.push({ key: note, label: note, problem: "", pick: () => undefined });
         return [...out, { key: "add", label: WORDS.addAgent, ...(out.length ? { heading: "" } : {}), pick: addAgent }];
       }
       case "machine":

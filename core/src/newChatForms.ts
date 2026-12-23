@@ -15,6 +15,7 @@ export interface OtherAgents {
   entries(): NewChatEntry[];
   readonly machines: readonly string[];
   noteOn(machine: string): string;
+  adaptersOn(machine: string): string; // (which of its agents wait for their adapters: "Codex needs its adapter…")
 }
 
 // What it opens on: an entry (by its id: a function's, while it isn't known yet, ""), a machine, or (neither) the
@@ -70,7 +71,10 @@ export class NewChatDialogForms implements NewChatForms {
     const shown = opens?.machine ?? machine;
     const waits = on.entry !== undefined && !opens ? "Checking…" : "";
     const machines: NewChatMachine[] = [...new Set([...ids, shown])]
-      .map((id) => ({ id, label: id ? hostLabel(id) : "This computer", note: this.others?.noteOn(id) || (id === shown ? waits : "") }));
+      .map((id) => {
+        const needs = this.others?.adaptersOn(id);
+        return { id, label: id ? hostLabel(id) : "This computer", note: this.others?.noteOn(id) || (id === shown ? waits : ""), ...(needs ? { needs } : {}) };
+      });
     return { ...this.base, machines, entries, entry: opens?.id ?? "", machine: shown };
   }
 

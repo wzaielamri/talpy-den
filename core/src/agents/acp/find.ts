@@ -28,6 +28,7 @@ import { AGENT_DIRS, agentDirs, answerError, homeOf, machineKey } from "./machin
 import type { Machine, MachineDeps } from "./machine";
 import type { LeftThere } from "./left";
 import type { RecordedLaunch } from "./records";
+import { wordList } from "../../shared/model";
 import type { OwnOpenCode } from "../../shared/types";
 import { ownOpenCode, serverIdOf, serverLaunch, versionIn, versionOrder } from "./opencode";
 
@@ -58,6 +59,14 @@ const COPY_BIN = "talpy-den:opencode";
 /** The agentId of the Found that is the program an agent's adapter speaks for (registry.ts ADAPTS: Codex's own `codex`):
  * never what the agent starts with */
 export const adaptedId = (id: string): string => `talpy-den/adapted/${id}`;
+/** Whether what a search found of the agent is that program alone, without the adapter it starts with */
+export const adapterMissing = (found: readonly Found[], id: string): boolean =>
+  !found.some((f) => f.agentId === id) && found.some((f) => f.agentId === adaptedId(id));
+/** Why agents can't start somewhere (where: "on lab"), by name: their adapters aren't there, though they are */
+export function adapterText(names: readonly string[], where: string): string {
+  const [its, them, it] = names.length === 1 ? ["needs its adapter", "it", "it"] : ["need their adapters", "they", "them"];
+  return `${wordList(names)} ${its} before ${them} can start ${where}. Choose Add Agent… to install ${it}.`;
+}
 export const COPY_DIR: readonly string[] = Object.freeze([".local", "share", "talpy-den", "agents", "opencode"]);
 export const OPENCODE_VERSION: string = registryAgent("opencode")?.version ?? "";
 // (your own OpenCode runs your model servers' chats at these versions alone: ownOpenCode.ts)

@@ -87,6 +87,10 @@ test("Add Agent's list: the ones installed there first, the featured agents, mor
   const alone = { ...codex, added: false, adapted: "/home/me/.local/bin/codex" };
   assert.deepEqual([names("", [alone, cline]), addDetail(alone), agentState(alone, null, false)],
     [[["Codex"], [], ["Cline"]], "Installed · Needs its adapter", { text: "Installed · Needs its adapter", tip: alone.adapted, problem: true }]);
+  // (added, by setup say: still first among the ones there, till its adapter is, or your yes to npx starts it)
+  const added = { ...alone, added: true, ready: false };
+  assert.deepEqual([names("", [HERE, added, cline]), addDetail(added)], [[["Codex"], ["Gemini CLI"], ["Cline"]], "Added · Needs its adapter"]);
+  assert.deepEqual([names("", [HERE, { ...added, ready: true }]), addDetail({ ...added, ready: true })], [[[], ["Codex", "Gemini CLI"], []], "Added"]);
   assert.equal(stepWords(alone, null, "install").text, "Codex is installed on this computer. Talpy Den talks to it through its adapter, which isn't there yet.");
 });
 

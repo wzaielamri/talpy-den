@@ -3,7 +3,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { AcpAgentId } from "../../agents";
+import { registryIdOf, type AcpAgentId } from "../../agents";
 import { readBytes } from "../../cacheFile";
 import type { ChatDriver, Picture } from "../../chatDriver";
 import type { Dashboard } from "../../dashboard";
@@ -12,10 +12,12 @@ import { hostWhere } from "../../shared/model";
 import { oneLine, picturesIn, type Offers, type PaneChat, type SendHow, type SendResult } from "../../shared/pane";
 import type { Answers, AskShown, ChatRef, Decision } from "../../shared/types";
 import { agentInfo } from "../info";
+import { adapterMissing, adapterText, foundKept } from "./find";
 import type { AcpHost, SharedQuestion } from "./host";
 import { chatIdOf, chatKeyOf } from "./ids";
 import { fileLinks } from "./links";
 import { machineKey, machineOf } from "./machine";
+import { registryAgent } from "./registry";
 
 // A picture an agent takes: each one this big at most, all of a message's together this big; by their names' endings
 const PICTURE_MAX = 20 * 2 ** 20;
@@ -79,7 +81,12 @@ export class AgentOpens {
   // (open's: how its agent starts there, as the chat started, else as a new chat with it would)
   private async openAgentChat(host: AcpHost, c: AgentChat): Promise<Opened> {
     const launch = await this.p.dash.agentLaunch(c.machine, c.agent, c.sessionId);
-    if (!launch) return { ok: false, message: `${agentInfo(c.agent).name} isn't installed ${c.machine ? hostWhere(c.machine) : "on this computer"}.` };
+    if (!launch) {
+      const { name } = agentInfo(c.agent), where = c.machine ? hostWhere(c.machine) : "on this computer";
+      const a = registryAgent(registryIdOf(c.agent));
+      const bare = !!a && adapterMissing(foundKept(machineOf(c.machine), [a]) ?? [], a.id);
+      return { ok: false, message: bare ? adapterText([name], where) : `${name} isn't installed ${where}.` };
+    }
     const lastAt = this.p.dash.agentChatOf(c.machine, c.agent, chatIdOf(c.sessionId))?.lastAt;
     const r = await host.open(machineOf(c.machine), c.agent, c.sessionId, c.cwd, launch, { ask: (q) => this.p.ask(q), client: this.p.client, ...(lastAt ? { lastAt } : {}) });
     return { ok: r.ok, message: r.message, ...(r.final ? { final: true } : {}) };

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_CODE } from "../src/agents";
-import { findAgents, forgetFound, type Found } from "../src/agents/acp/find";
+import { adaptedId, findAgents, forgetFound, type Found } from "../src/agents/acp/find";
 import { INSTALL_COMMANDS, installCommandOf, installPageOf, ownFolderCommand } from "../src/agents/acp/installs";
 import { AGENT_PATH, HERE, machineKey } from "../src/agents/acp/machine";
 import { AgentSearch, type SearchDeps } from "../src/agents/acp/offers";
@@ -191,4 +191,15 @@ test("an agent is offered where it can start alone: found there, or its npx laun
   const asked = await searchOf(["gemini", "goose"], ["", "lab"], { found: goose, asked: { agent: "acp:gemini", machine: "lab" } });
   assert.deepEqual(offered(asked), [["acp:gemini", "lab", false, undefined], ["acp:goose", "lab", true, "own"]]);
   assert.equal(asked.whyNotOn("acp:gemini", "lab"), "Gemini CLI isn't installed on lab.");
+});
+
+test("Codex or pi there without its adapter: not offered, and said so; nothing to say once something starts it", async () => {
+  const bare = (id: string, bin: string): Found => ({ agentId: adaptedId(id), bin, path: `/home/u/.local/bin/${bin}` });
+  const both = await searchOf(["codex-acp", "pi-acp", "gemini"], ["", "lab"], { found: { "": [bare("codex-acp", "codex"), bare("pi-acp", "pi")] }, asked: { agent: "acp:codex-acp", machine: "" } });
+  assert.deepEqual(offered(both), [["acp:codex-acp", "", false, undefined]], "the one asked for alone");
+  assert.equal(both.whyNotOn("acp:codex-acp", ""), "Codex needs its adapter before it can start on this computer. Choose Add Agent… to install it.");
+  assert.deepEqual([both.adaptersOn(""), both.adaptersOn("lab"), both.whyNotOn("acp:codex-acp", "lab")],
+    ["Codex and pi ACP need their adapters before they can start on this computer. Choose Add Agent… to install them.", "", "Codex isn't installed on lab."]);
+  const npx = await searchOf(["codex-acp"], [""], { found: { "": [bare("codex-acp", "codex")] }, runners: { "": ["npx"] }, allowed: ["codex-acp|npx"] });
+  assert.deepEqual([offered(npx), npx.adaptersOn("")], [[["acp:codex-acp", "", true, "npx"]], ""]);
 });

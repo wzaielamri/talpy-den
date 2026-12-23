@@ -160,6 +160,9 @@ test("a newer form: what you picked stays; its default comes in while you picked
   const empty = form({ entries: [], entry: "" });
   const none = initialState(empty);
   assert.equal(noneReady(empty, none), "No agent is ready on this computer.");
+  const needs = "Codex needs its adapter before it can start on this computer. Choose Add Agent… to install it.";
+  const bare = { ...empty, machines: empty.machines.map((m) => (m.id ? m : { ...m, needs })) };
+  assert.deepEqual([noneReady(bare, none), startProblem(bare, none)], [needs, needs]);
   assert.equal(followForm(empty, none, empty), none);
   assert.deepEqual([followForm(f, none, empty).entry, followForm(f, none, empty).folder], [WORK, { kind: "listed", path: "/home/me/app" }]);
   const typed = picked(none, { task: "Fix it" });

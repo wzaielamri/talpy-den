@@ -183,11 +183,12 @@ export function agentRows(form: NewChatForm, s: NewChatState): { id: string; age
 
 export const machineLabel = (form: NewChatForm, s: NewChatState): string => form.machines.find((m) => m.id === s.machine)?.label ?? "";
 
-// Nothing can start on the machine picked: so (or that it's still looked at, or didn't answer)
+// Nothing can start on the machine picked: so (or that it's still looked at, or didn't answer, or an agent there
+// waits for its adapter)
 export function noneReady(form: NewChatForm, s: NewChatState): string {
   if (entryOf(form, s)) return "";
   const m = form.machines.find((x) => x.id === s.machine);
-  if (m?.note) return m.note;
+  if (m?.note || m?.needs) return m.note || m.needs!;
   return `No agent is ready ${m?.id ? hostWhere(m.id) : "on this computer"}.`;
 }
 

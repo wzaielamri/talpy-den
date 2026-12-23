@@ -19,7 +19,7 @@ import { Emitter } from "../../events";
 import { hostLabel, hostWhere } from "../../shared/model";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo } from "../info";
-import { findAgents, foundKept, launchOf, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
+import { adapterMissing, adapterText, findAgents, foundKept, launchOf, openCodeIn, openCodeShown, runnersKept, type Found } from "./find";
 import { machineOf, type Machine, type MachineDeps } from "./machine";
 import { forClient, gooseOllamaEnv, LOCAL_ADDRESS, serverAgentId, serverAgentName, serverLaunch } from "./opencode";
 import { addedAgents, launch, ownCommand, packageLaunches, registryAgent, type Launch, type RegistryAgent } from "./registry";
@@ -162,6 +162,16 @@ export class AgentSearch {
       : this.answers.get(machine) === null ? `${machine ? hostLabel(machine) : "This computer"} didn't answer.` : "";
   }
 
+  // The agents installed on that machine that can't start there for want of their adapters, in a sentence ("": none)
+  adaptersOn(machine: string): string {
+    const names = this.known.filter((k) => this.needsAdapter(k, machine)).map((k) => k.name);
+    return names.length ? adapterText(names, machine ? hostWhere(machine) : "on this computer") : "";
+  }
+
+  private needsAdapter(k: Known, machine: string): boolean {
+    return !k.server && !k.ollama && adapterMissing(this.answers.get(machine) ?? [], k.a.id) && !this.launchOn(k, machine).launch;
+  }
+
   private tell(): void {
     if (!this.stopped) this.changed.fire(undefined);
   }
@@ -181,8 +191,8 @@ export class AgentSearch {
     return this.known.find((k) => k.id === id)?.name ?? agentInfo(id as AcpAgentId).name;
   }
 
-  // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there, it didn't
-  // answer, it hadn't answered yet, or a sign-in first
+  // Why the agent can't start on that machine, in a sentence ("" where it can): not installed there, there without
+  // its adapter, it didn't answer, it hadn't answered yet, or a sign-in first
   whyNotOn(id: string, machine: string): string {
     const k = this.known.find((x) => x.id === id);
     const name = this.nameOf(id);
@@ -197,6 +207,7 @@ export class AgentSearch {
       : answer === undefined ? `${name} can't start ${where} yet: ${label} hasn't answered.`
       : answer === null ? `${name} can't start ${where}: ${label} didn't answer.`
       : k.server ? forClient(`OpenCode isn't installed ${where}. Install it in the app's Settings → Agents.`, this.deps.client)
+      : this.needsAdapter(k, machine) ? adapterText([name], where)
       : `${name} isn't installed ${where}.`;
   }
 
@@ -314,7 +325,7 @@ export class AgentSearch {
       : answer === undefined ? `Checking ${label}…`
       : answer === null ? `${machine ? label : "This computer"} didn't answer`
       : k.server ? `OpenCode isn't installed ${machine ? hostWhere(machine) : "on this computer"}`
-      : `Not installed ${machine ? hostWhere(machine) : "on this computer"}`;
+      : `${this.needsAdapter(k, machine) ? "Needs its adapter" : "Not installed"} ${machine ? hostWhere(machine) : "on this computer"}`;
     // (a model server's: the OpenCode it most likely runs, Talpy Den's copy where your own can't be used)
     const command = !launch ? "" : k.server ? openCodeShown(answer ?? [], machineOf(machine)) : launch.kind === "own" ? launch.argv[0] : launch.shown;
     return { id: k.id, agent: k.agent, name: k.name, icon: k.icon, machine, ready: !why, signIn, why, looking: !launch && answer === undefined,

@@ -11,6 +11,8 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { Consent } from "../src/agents/acp/consent";
+import { registryAgent } from "../src/agents/acp/registry";
 import { APP_ID, appSetUp, autostartEntry, firstStart, followStartAtLogin, oneAtATime, claudeHereIn, claudeSaid, planAccountIn, type SetupDeps, usageBarsWantedIn } from "../src/app/firstStart";
 import { SettingsFile } from "../src/app/settingsFile";
 import { StateFile } from "../src/app/stateFile";
@@ -416,14 +418,34 @@ test("the coding agents found here are offered in one question, only those not a
   assert.deepEqual(w.deps.settings.agents(), { "codex-acp": true, goose: true, gemini: true });
   assert.equal(fs.existsSync(ran), false, "none started");
 
-  // Codex itself, without the adapter Talpy Den talks to it through: offered all the same (pi's name is other programs' too)
+  // Codex itself, without the adapter Talpy Den talks to it through: offered all the same (pi's name is other programs' too),
+  // and what's left said, the page that installs it one press away
   const own = world();
   write(path.join(own.home, ".local", "bin", "codex"), "#!/bin/sh\n", 0o755);
   write(path.join(own.home, ".local", "bin", "pi"), "#!/bin/sh\n", 0o755);
   own.answer(setUpAnd({ [ADD_AGENTS]: "Yes" }));
   assert.equal((await firstStart(own.deps))?.agents, "done");
-  assert.ok(own.host.recorded.messages.find((m) => m.text === ADD_AGENTS)?.options?.detail?.startsWith("Found: Codex, pi ACP (~/.local/bin/pi). "));
+  const both = "New Chat offers Codex and pi ACP once their adapters, the programs Talpy Den talks to them through, are installed: choose Set Up… there.";
+  assert.equal(own.host.recorded.messages.find((m) => m.text === ADD_AGENTS)?.options?.detail,
+    `Found: Codex, pi ACP (~/.local/bin/pi). New Chat offers the agents you add. You can add or remove them later in Settings → Agents. ${both}`);
+  assert.equal(own.last()?.detail?.split("\n")[1], `• Added: Codex, pi ACP (~/.local/bin/pi). To change this, open Settings → Agents. ${both}`);
+  assert.deepEqual([own.host.recorded.messages.at(-1)?.actions, own.host.recorded.settingsOpened], [["Agents…", "Close"], []]);
   assert.deepEqual(own.deps.settings.agents(), { "codex-acp": true, "pi-acp": true });
+  // again: the adapter still said, till it's there or npx may start it, npx being here
+  const said = async () => {
+    own.answer(setUpAnd({ [LAST]: "Agents…" }));
+    assert.equal((await firstStart(own.deps, true))?.agents, "already");
+    await new Promise((r) => setImmediate(r));
+    return [own.last()?.detail?.split("\n")[1].split("Agents. ")[1] ?? "", own.host.recorded.settingsOpened.splice(0)];
+  };
+  write(path.join(own.home, ".local", "bin", "pi-acp"), "#!/bin/sh\n", 0o755);
+  const codex = "New Chat offers Codex once its adapter, the program Talpy Den talks to it through, is installed: choose Set Up… there.";
+  assert.deepEqual(await said(), [codex, ["agents:"]]);
+  const { id, version } = registryAgent("codex-acp")!;
+  new Consent(path.join(own.home, ".local", "state", "talpy-den", "agent-consent.json")).allow(id, version, "npx", []);
+  assert.deepEqual(await said(), [codex, ["agents:"]], "no npx here");
+  write(path.join(own.root, "bin", "npx"), "#!/bin/sh\n", 0o755);
+  assert.deepEqual([await said(), own.host.recorded.messages.at(-1)?.actions], [["", []], []]);
 
   // none here: not asked, one line
   const none = world();

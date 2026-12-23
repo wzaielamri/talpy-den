@@ -39,13 +39,15 @@
 // 9. New versions (the update check: the app's packages have no repository), only for the installed app, as 8: on
 //    already (the setting updateCheck), not asked; else asked: Yes sets it, No unsets it (its default, off: off means
 //    never). A setting that can't be written fails the step. The app follows it from then on (updateCheck.ts).
-// 10. The last message: what each step did, and how to undo it (or do it later).
+// 10. The last message: what each step did, and how to undo it (or do it later); with an agent added that waits for its
+//    adapter, Agents… opens the page that installs it.
 // A step that fails says so at the end, and the rest goes on. The app quitting while it asks (quitting) ends it at
 // once: its dialogs end as dismissed, which is no answer; nothing more is changed, and app.setUp stays unset. A quit
 // while a step works ends it before its next question and before the next step, so nothing asks during the quit.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { CONSENT_FILE, stateDirOf } from "../agents/acp/recordsPath";
 import { setAdded } from "../agents/choices";
 import { Backend, runProcess } from "../agents/claudeCode/backend";
 import type { Disposable, Event } from "../events";
@@ -53,7 +55,8 @@ import type { HostServices, HostSettings } from "../host";
 import { BUILD } from "../protocol/version";
 import { askToKeep, cleaningText, KEEP_ALL_QUESTION, KEPT_ALL, keepAll, keepAllDetail, keepAsk, keepAsked, type SelfCleaning } from "../oldChats";
 import { homeOf, type Settings, xdgDir } from "../settings";
-import { shortLine, showControls } from "../shared/model";
+import { AT_AGENTS } from "../shared/agentsAt";
+import { shortLine, showControls, wordList } from "../shared/model";
 import { setUpUsageBars } from "../usageBars";
 import { IMPORT_COUNTS_KEY } from "./importSettings";
 import { type StateFile, sweepTemps, tempOf } from "./stateFile";
@@ -104,10 +107,12 @@ const SET_UP = { title: "Set Up…" };
 const NOT_NOW = { title: "Not Now", isCloseAffordance: true };
 const YES = { title: "Yes" };
 const NO = { title: "No", isCloseAffordance: true };
+const AGENTS_PAGE = { title: "Agents…" };
+const CLOSE = { title: "Close", isCloseAffordance: true };
 const TURN_OFF_CORE = `systemctl --user disable --now ${SOCKET}`;
 
-// A step's result, and its line in the last message ("": none of its own)
-interface Step { result: StepResult; line: string }
+// A step's result, and its line in the last message ("": none of its own); agents: the message offers the Agents page
+interface Step { result: StepResult; line: string; agents?: boolean }
 
 // The app quit while it asked: the flow ends where it is (thrown past every step to firstStart)
 class Ended extends Error {}
@@ -338,30 +343,48 @@ async function coreStep(d: SetupDeps): Promise<Step> {
 
 // ---------------------------------------------------------------- the coding agents
 
-// An agent found here: its id in the registry, and its name as the question gives it
-interface AgentFound { id: string; name: string; added: boolean }
+// An agent found here: its id in the registry, and its name as the question gives it; bare: its name, where its own
+// program alone is here and nothing starts it yet: its adapter is to be installed
+interface AgentFound { id: string; name: string; added: boolean; bare?: string }
 
 // The coding agents whose command is on this computer now (searched again each time: one may have been installed since),
 // or whose own program is, without the adapter Talpy Den talks to it through (find.ts adaptedId: Codex's `codex`);
 // where the command may be another program's (find.ts askFirst), its path is in the name. Their code is loaded for it
 // (agentsSplit.mjs), at a setup alone
 async function agentsHere(d: SetupDeps): Promise<AgentFound[]> {
-  const { adaptedId, askFirst, findAgents, forgetFound } = require("../agents/acp/find") as typeof import("../agents/acp/find");
+  const { adaptedId, adapterMissing, askFirst, findAgents, forgetFound, runnersKept } = require("../agents/acp/find") as typeof import("../agents/acp/find");
   const { HERE } = require("../agents/acp/machine") as typeof import("../agents/acp/machine");
-  const { registryAgents } = require("../agents/acp/registry") as typeof import("../agents/acp/registry");
+  const { packageLaunches, registryAgents } = require("../agents/acp/registry") as typeof import("../agents/acp/registry");
+  const { Consent } = require("../agents/acp/consent") as typeof import("../agents/acp/consent");
   forgetFound(HERE);
   const added = d.settings.agents();
   const all = registryAgents();
   const found = await findAgents(HERE, all, { env: d.env, backendJson: () => Promise.reject(new Error("asked of this computer alone")) });
-  return all.flatMap((a) => {
+  const consent = new Consent(path.join(stateDirOf(d.env), CONSENT_FILE));
+  const custom = d.settings.agentCommands();
+  // (as New Chat starts it with no command of its own here: your own command, or npx, once you said yes to it)
+  const starts = (a: (typeof all)[number]) => !!custom[a.id]?.length
+    || packageLaunches(a).some((l) => !!runnersKept(HERE)?.has(l.kind) && consent.allowed(a.id, a.version, l.kind, Object.keys(l.env)));
+  return all.flatMap((a): AgentFound[] => {
     const f = found.find((x) => x.agentId === a.id) ?? found.find((x) => x.agentId === adaptedId(a.id));
-    return f ? [{ id: a.id, added: added[a.id] === true, name: shortLine(a.name, 80) + (askFirst(f.path, HERE, d.env) ? ` (${showControls(tilde(f.path, d.env))})` : "") }] : [];
+    if (!f) return [];
+    const name = shortLine(a.name, 80);
+    return [{ id: a.id, added: added[a.id] === true, name: name + (askFirst(f.path, HERE, d.env) ? ` (${showControls(tilde(f.path, d.env))})` : ""),
+              ...(adapterMissing(found, a.id) && !starts(a) ? { bare: name } : {}) }];
   })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const AGENTS_SETTING = "To change this, open Settings → Agents.";
 const names = (agents: readonly AgentFound[]) => agents.map((a) => a.name).join(", ");
+// (after a sentence that names Settings → Agents: "there")
+function adapterNote(agents: readonly AgentFound[]): string {
+  const bare = agents.flatMap((a) => a.bare ?? []);
+  if (!bare.length) return "";
+  const one = bare.length === 1;
+  return ` New Chat offers ${wordList(bare)} once ${one ? "its adapter, the program" : "their adapters, the programs"} Talpy Den talks to ` +
+    `${one ? "it" : "them"} through, ${one ? "is" : "are"} installed: choose Set Up… there.`;
+}
 
 async function agentsStep(d: SetupDeps, found: AgentFound[] | Error): Promise<Step> {
   if (found instanceof Error) {
@@ -373,12 +396,12 @@ async function agentsStep(d: SetupDeps, found: AgentFound[] | Error): Promise<St
     return { result: "unavailable", line: `${none} To add one, open Settings → Agents and choose Add Agent…` };
   }
   const toAdd = found.filter((a) => !a.added);
-  if (!toAdd.length) return { result: "already", line: `The coding agents found on this computer were already added: ${names(found)}. ${AGENTS_SETTING}` };
+  if (!toAdd.length) return { result: "already", line: `The coding agents found on this computer were already added: ${names(found)}. ${AGENTS_SETTING}${adapterNote(found)}`, agents: found.some((a) => a.bare) };
   const yes = await ask(d, "info", "Add the coding agents found on this computer?",
-    `Found: ${names(toAdd)}. New Chat offers the agents you add. You can add or remove them later in Settings → Agents.`);
+    `Found: ${names(toAdd)}. New Chat offers the agents you add. You can add or remove them later in Settings → Agents.${adapterNote(toAdd)}`);
   if (!yes) return { result: "skipped", line: `Not added: ${names(toAdd)}. To add an agent later, open Settings → Agents and choose Add Agent…` };
   for (const a of toAdd) await setAdded(d.host, a.id, true);
-  return { result: "done", line: `Added: ${names(toAdd)}. ${AGENTS_SETTING}` };
+  return { result: "done", line: `Added: ${names(toAdd)}. ${AGENTS_SETTING}${adapterNote(toAdd)}`, agents: toAdd.some((a) => a.bare) };
 }
 
 // ---------------------------------------------------------------- old chats
@@ -672,7 +695,11 @@ export async function firstStart(deps: SetupDeps, again = false): Promise<SetupR
     host.log.warn(`First start: the state wasn't written (it asks again next time): ${(error as Error).message}`);
   }
   // (not waited for: the app goes on, its core tried again, while it's read)
-  const summary = host.message("info", "Setup complete", { modal: true, detail: [core, agents, oldChats, statusLine, relay, live, login, updates].flatMap((s) => (s.line ? [`• ${s.line}`] : [])).join("\n") });
+  // (an agent added that waits for its adapter: the page that installs it is one press away)
+  const summary = host.message("info", "Setup complete", { modal: true, detail: [core, agents, oldChats, statusLine, relay, live, login, updates].flatMap((s) => (s.line ? [`• ${s.line}`] : [])).join("\n") },
+    ...(agents.agents ? [AGENTS_PAGE, CLOSE] : []));
   deps.onSummary?.(summary);
+  void summary.then((picked) => (picked === AGENTS_PAGE ? host.openSettings(AT_AGENTS) : undefined))
+    .catch((error: unknown) => host.log.warn(`First start: the Agents page: ${(error as Error).message}`));
   return report;
 }

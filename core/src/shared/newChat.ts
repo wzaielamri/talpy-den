@@ -110,8 +110,9 @@ export function opensOnOf<T extends Startable>(ready: readonly T[], machine?: st
   return defaultOf(there.filter((e) => e.id !== not), added) ?? there[0] ?? (machine === undefined ? defaultOf(ready, added) : undefined);
 }
 
-// A machine of the dialog's Machine menu; note: why nothing (more) is listed there yet ("Checking…", "Didn't answer")
-export interface NewChatMachine { id: string; label: string; note: string }
+// A machine of the dialog's Machine menu; note: why nothing (more) is listed there yet ("Checking…", "Didn't answer");
+// needs: which agents you added are there without their adapters, so they aren't listed
+export interface NewChatMachine { id: string; label: string; note: string; needs?: string }
 
 // (no agents' host in this window; a chat of an agent where Talpy Chat isn't)
 export const AGENTS_GONE = "Coding agents aren't available here.";

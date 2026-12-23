@@ -77,6 +77,7 @@ const missing = (r: AgentRow) => !r.found && !r.command;
 const canRun = (r: AgentRow) => missing(r) && !!r.runner && !r.runner.allowed && r.runner.found;
 
 const NEEDS_ADAPTER = "Installed · Needs its adapter";
+const adapterLeft = (r: Pick<AgentRow, "adapted"> & { ready?: boolean }) => !!r.adapted && !r.ready; // (your yes to npx starts it too)
 
 // How an agent is there, in a few words, and what says more on its hover (its command); problem: it can't start there
 // yet, so its Set Up… shows
@@ -152,7 +153,7 @@ export const NO_AGENT_FOUND = "No agent matches";
 
 // An agent as the window lists it: the registry's, or Claude Code (claudeRow); again: what it says once it's added,
 // where there's more of it to add; words: what else a search finds it by
-export type AddRow = Pick<AgentRow, "id" | "name" | "description" | "featured" | "added" | "found" | "ask" | "signedIn" | "adapted"> & { again?: string; words?: string };
+export type AddRow = Pick<AgentRow, "id" | "name" | "description" | "featured" | "added" | "found" | "ask" | "signedIn" | "adapted"> & { ready?: boolean; again?: string; words?: string };
 
 // Claude Code as one of them, from what its accounts there say: added with an account, installed with its command alone
 export function claudeRow(t: AccountsTold | undefined): AddRow {
@@ -163,20 +164,20 @@ export function claudeRow(t: AccountsTold | undefined): AddRow {
 }
 
 // The window's agents for what's typed in its search box: those named so first, then those it's about; nothing typed,
-// the ones installed there and not added yet, the featured ones, then the rest. The window has a model server after the
-// featured ones, found by its words too
+// the ones installed there and not added yet (or added, with their adapter still to install), the featured ones, then the
+// rest. The window has a model server after the featured ones, found by its words too
 export function addRows(rows: readonly AddRow[], query: string): { installed: AddRow[]; first: AddRow[]; more: AddRow[] } {
   const words = wordsOf(query);
   const named = (r: AddRow) => (words.length ? found(`${r.name} ${r.id}`, words) : r.featured);
   const hit = [...byName(rows.filter((r) => r.featured)), ...rows.filter((r) => !r.featured)].filter((r) => found(`${r.name} ${r.id} ${r.description} ${r.words ?? ""}`, words));
-  const there = (r: AddRow) => !words.length && !!(r.found || r.adapted) && !r.added;
+  const there = (r: AddRow) => !words.length && !!(r.found || r.adapted) && (!r.added || adapterLeft(r));
   const rest = hit.filter((r) => !there(r));
   return { installed: byName(hit.filter(there)), first: rest.filter(named), more: rest.filter((r) => !named(r)) };
 }
 export const installedOn = (host: string | null): string => `Installed ${thereOf(host)}`;
 export function addDetail(r: AddRow): string {
-  if (r.added) return r.again ?? "Added";
-  if (!r.found) return r.adapted ? NEEDS_ADAPTER : r.description;
+  if (r.added) return r.again ?? (adapterLeft(r) ? "Added · Needs its adapter" : "Added");
+  if (!r.found) return adapterLeft(r) ? NEEDS_ADAPTER : r.adapted ? "Installed" : r.description;
   return r.ask ? `Found at ${r.found}` : r.signedIn ? "Installed · Signed in" : "Installed";
 }
 export const ADD_SERVER = { label: "Model Server…", detail: "Your own address and key" };

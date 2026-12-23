@@ -1657,6 +1657,7 @@ export class Actions {
       place: !elsewhere && NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
     }, claude, agents && search ? {
       entries: () => agents.entries(search, first && { host: host ?? "", folder: first }, asked), machines: search.machines, noteOn: (m) => search.noteOn(m),
+      adaptersOn: (m) => search.adaptersOn(m),
     } : undefined, this.settings.newChatAgent() ? on : { ...on, last: lastUsed(this.host), added: lastAdded(this.host) }, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
     if (!plan && !going)
       forms.typed = (raw) => {

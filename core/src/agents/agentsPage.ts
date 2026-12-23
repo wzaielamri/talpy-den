@@ -43,7 +43,7 @@ import { DEMO_AGENTS, DEMO_HOST, DEMO_SERVER } from "../shared/demo";
 import { agentUsageOf, containerOf, hasClaude, hostLabel, hostWhere, shortLine, showControls } from "../shared/model";
 import type { AccountsOn, AgentAct, AgentRow, HostMessage, LocalAddresses, OpenCodeThere, ServerRow, ViewState, WebviewMessage } from "../shared/types";
 import { Consent, CONSENT_FILE } from "./acp/consent";
-import { adaptedId, askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
+import { adaptedId, adapterMissing, adapterText, askFirst, askWhy, COPY_ID, copyVersion, findAgents, forgetFound, forgetOwn, foundKept, launchOf, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, runnersKept, type Found } from "./acp/find";
 import type { AcpHost } from "./acp/host";
 import { downloadWith, installOpenCode } from "./acp/install";
 import { KEYRING_GONE, NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
@@ -500,7 +500,7 @@ export class AgentsPage {
 
   private async signIn(a: RegistryAgent, name: string, machine: string, where: string): Promise<string> {
     const launch = this.launchOn(a, machine);
-    if (!launch) return `${name} isn't installed ${where}.`;
+    if (!launch) return adapterMissing(this.foundOn(machine), a.id) ? adapterText([name], where) : `${name} isn't installed ${where}.`;
     if (launch.kind === "own" && askFirst(launch.argv[0] ?? "", machineOf(machine), this.p.env()) && !this.consent().commandAllowed(a.id, launch.argv[0] ?? "")) {
       return `Allow ${name}'s command first.`;
     }
