@@ -4013,7 +4013,12 @@ class HideTests(Fixture):
         self.assertEqual(sorted(td.load_dismissed(self.cache)), ["acp:gemini|g1", "acp:gemini|g3@podman:web@lab", "bgdone"])
         self.assertEqual(self.run_jump("--undismiss-all", "--here")["message"], "Showing 2 hidden chats again")
         self.assertEqual(list(td.load_dismissed(self.cache)), ["acp:gemini|g3@podman:web@lab"])
-        self.assertEqual(self.run_jump("--undismiss-all")["message"], "Showing 1 hidden chat again")
+        # (bare, as the widgets ask it: this computer's; another machine's stay hidden)
+        for ask in (("--undismiss-all",), ("--show-hidden", "chats")):
+            self.assertEqual(self.run_jump(*ask)["message"], "No chat was hidden")
+            td.change_dismissed(self.cache, add="bgdone")
+            self.assertEqual(self.run_jump(*ask)["message"], "Showing 1 hidden chat again")
+            self.assertEqual(list(td.load_dismissed(self.cache)), ["acp:gemini|g3@podman:web@lab"])
 
 
 class DeleteTests(Fixture):

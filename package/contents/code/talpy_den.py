@@ -14813,8 +14813,8 @@ def save_dismissed(cache_root, sessions):
 DISMISSED_KEEP_MS = 30 * 86400_000  # a removed session not seen again for this long is forgotten
 
 
-def change_dismissed(cache_root, add=None, forget=(), clear=False, now_ms=None):
-    """Change dismissed.json (add a session id, forget some, or clear it)
+def change_dismissed(cache_root, add=None, forget=(), now_ms=None):
+    """Change dismissed.json (add a session id, or forget some)
     under a lock: every copy of this script and jump.py write it. The
     sessions removed now."""
     private_dir(cache_root)
@@ -14822,8 +14822,6 @@ def change_dismissed(cache_root, add=None, forget=(), clear=False, now_ms=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         sessions = load_dismissed(cache_root)
         before = dict(sessions)
-        if clear:
-            sessions = {}
         for i in forget:
             sessions.pop(i, None)
         if add is not None:
@@ -14922,7 +14920,7 @@ def hide_item(cache_root, kind, item_id, kept=None):
     return True, f"Hid this {one}"
 
 
-def show_hidden(cache_root, kind, on=None):
+def show_hidden(cache_root, kind, on=""):
     """Show the hidden chats (plans, memories, projects) again: (ok,
     message). on: of the chats, only those of a machine ("" this computer;
     a host or a container: other agents' chats there, which are kept here
@@ -14931,13 +14929,13 @@ def show_hidden(cache_root, kind, on=None):
         return False, "Only chats, plans, memories and projects can be hidden"
     one, many = HIDE_WORDS[kind]
     ids = load_dismissed(cache_root) if kind == "chats" else load_hidden(cache_root)[kind]
-    if on is not None and kind == "chats":
+    if kind == "chats":
         ids = [i for i in ids if (i.partition("@")[2] if AGENT_HIDDEN.fullmatch(i) else "") == on]
     count = len(ids)
     if not count:
         return True, f"No {one} was hidden"
     if kind == "chats":
-        change_dismissed(cache_root, forget=ids, clear=on is None)
+        change_dismissed(cache_root, forget=ids)
     else:
         change_hidden(cache_root, kind, clear=True)
     return True, f"Showing {count} hidden {one if count == 1 else many} again"

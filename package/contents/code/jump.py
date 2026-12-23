@@ -17,8 +17,8 @@ a new chat (used by the Talpy Den widget).
     python3 -I jump.py --remote-new-vscode HOST [--cwd FOLDER_ON_HOST] [--account CONFIG_DIR|-]   (the same on an SSH host;
                                      --account first has VS Code's Claude there run on that account)
     python3 -I jump.py --dismiss SESSION_ID      (hide a finished chat)
-    python3 -I jump.py --undismiss-all [--here | --on HOST]   (show hidden ones again; --here: not other agents'
-                                                  chats on hosts; --on: only those on HOST)
+    python3 -I jump.py --undismiss-all [--here | --on HOST]   (show hidden ones again: this computer's, not other
+                                                  agents' chats on hosts, --here or not; --on: only those on HOST)
     python3 -I jump.py --hide KIND ID            (hide a chat, a plan, a memory or a project: KIND
                                                   chats|plans|memories|projects, ID its id, slug, key or folder)
     python3 -I jump.py --show-hidden KIND        (show the hidden ones of KIND again)
@@ -3325,7 +3325,7 @@ def dismiss(home, extra_dirs, session_id, kept=None):
 
 
 def undismiss_all(home, extra_dirs, _session_id=None):
-    on = _session_id[1:] if _session_id and _session_id.startswith("@") else None
+    on = _session_id[1:] if _session_id and _session_id.startswith("@") else ""
     return td.show_hidden(td.cache_dir(home), "chats", on)
 
 
