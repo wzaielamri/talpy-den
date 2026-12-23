@@ -127,6 +127,95 @@ describe("Show earlier", () => {
   });
 });
 
+// What you type goes where the keyboard is, and a key answers only what's in sight. VS Code (and the app) hand a chat
+// tab's keys on once the page is done with them, as a message: Ctrl+Enter's here from a listener on the window
+describe("a key does what you'd mean by it", () => {
+  type Posted = { type: string; text?: string; question?: string; message?: string; decision?: string };
+  const hostKeys = () => page.evaluate(() => {
+    const posts: unknown[] = ((window as unknown as { posts: unknown[] }).posts = []);
+    addEventListener("harness-post", (e) => posts.push((e as CustomEvent).detail));
+    addEventListener("keydown", (e) => {
+      const key = e.ctrlKey && e.key === "Enter" ? "sendNow" : e.ctrlKey && e.key === "l" ? "clear" : e.altKey && e.key === "y" ? "allow" : "";
+      if (key) setTimeout(() => window.postMessage({ type: "key", key }, "*"), 0);
+    });
+  });
+  const posted = (...types: string[]) => page.evaluate((t) => (window as unknown as { posts: Posted[] }).posts.filter((p) => t.includes(p.type)), types);
+  const reply = () => page.locator("textarea.pane-reply:not(:is(.pane-side, .pane-agent, .commit-box) *)");
+  const key = (k: string) => page.evaluate((name) => window.postMessage({ type: "key", key: name }, "*"), k);
+
+  test("Ctrl+Enter in another box of the chat is that box's own send; the reply box's draft stays, and Ctrl+L clears only it", skip, async () => {
+    await show("idle=1&where=background&sides=1&side=open", 900);
+    await hostKeys();
+    const side = page.locator(".pane-side textarea.pane-reply");
+    await reply().fill("delete the old branch and");
+    await side.fill("What does week 53 mean?");
+    await side.press("Control+l");
+    await awhile(60);
+    assert.deepEqual([await reply().inputValue(), await side.inputValue()], ["delete the old branch and", "What does week 53 mean?"]);
+    await side.press("Control+Enter");
+    assert.ok(await until(async () => (await posted("sideAsk")).length === 1, 3000), "the side question asked");
+    await awhile(60);
+    assert.deepEqual(await posted("send"), []);
+    assert.equal(await reply().inputValue(), "delete the old branch and");
+    // (in the reply box: its own, as ever)
+    await reply().press("Control+Enter");
+    assert.ok(await until(async () => (await posted("send")).length === 1, 3000));
+    assert.equal((await posted("send"))[0].text, "delete the old branch and");
+  });
+
+  test("on Review the reply box isn't shown: no key sends it; in the commit box Ctrl+Enter commits", skip, async () => {
+    await show("idle=1&where=background&review=1", 720, 800, ".review-file");
+    await hostKeys();
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Chat" }).click();
+    await reply().fill("delete the old branch and");
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Review" }).click();
+    await page.locator("button", { hasText: "Commit these files" }).click();
+    for (const k of ["sendNow", "sendLater", "sendBackground", "clear"]) await key(k);
+    const box = page.locator(".commit-box textarea");
+    await box.fill("Fix week 53");
+    await box.press("Control+Enter");
+    assert.ok(await until(async () => (await posted("commit")).length === 1, 3000));
+    assert.equal((await posted("commit"))[0].message, "Fix week 53");
+    await awhile(60);
+    assert.deepEqual(await posted("send"), []);
+    await page.locator(".pane-tabs [role=tab]", { hasText: "Chat" }).click();
+    assert.equal(await reply().inputValue(), "delete the old branch and");
+  });
+
+  test("with something over the chat, no key answers what it asks under it: the keys list, the find bar", skip, async () => {
+    await show("agent=acp:gemini&ask=keys");
+    await hostKeys();
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    await reply().focus();
+    await key("help");
+    await page.locator(".pane-keys").waitFor();
+    await awhile(ASK_SETTLE_MS + 200);
+    // (the list has the keyboard, on its Close; a click in it takes that away; Enter then does nothing)
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".pane-keys") !== null), true);
+    await page.locator(".pane-keys dl").click();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Enter");
+    await key("allow");
+    await awhile(100);
+    assert.deepEqual(await posted("answer"), []);
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await page.locator(".pane-keys").count()) === 0, 2000));
+    assert.deepEqual(await posted("answer"), []);
+    // the find bar over it: Alt+Y answers nothing and says why
+    await key("find");
+    await page.locator(".pane-find").waitFor();
+    await key("allow");
+    assert.ok(await until(async () => /then answer/.test(await page.locator(".pane-info").first().innerText()), 2000));
+    assert.deepEqual(await posted("answer"), []);
+    await page.keyboard.press("Escape");
+    assert.ok(await until(async () => (await page.locator(".pane-find").count()) === 0, 2000));
+    await awhile(60);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Enter");
+    assert.ok(await until(async () => (await posted("answer")).length === 1, 3000), "nothing over it: Enter answers");
+  });
+});
+
 describe("a picture's Open and Save as…", () => {
   // (what the page asked the core for: Open and Save as)
   const listen = () => page.evaluate(() => {

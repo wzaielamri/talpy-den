@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
 import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
 import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
+import { ownEnter } from "../chat/keys";
 import { I, Icon, T } from "../util/icons";
 import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
 import { Markdown } from "../util/markdown";
@@ -257,11 +258,8 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
             value={note}
             onInput={(e) => setNote((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => {
-              // (not the Enter that picks a word in an input method's list)
-              if (e.key === "Enter" && !e.isComposing && !off) {
-                e.preventDefault();
-                deny();
-              }
+              // (Enter, or Ctrl+Enter; not the Enter that picks a word in an input method's list)
+              if (ownEnter(e)) deny();
             }}
           />
           <button type="button" class="btn secondary" disabled={off} onClick={deny}>{plan ? <Icon name={I.edit} /> : <Icon name={I.deny} tone={T.deny} />}{plan ? "Keep planning" : questions.length ? "Decline" : no ? no.label : "Deny"}</button>
@@ -351,7 +349,10 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     if (sendKey && enabled && complete) send();
   }, [sendKey]);
   return (
-    <div class="ask-questions">
+    // (Ctrl+Enter in it: Send Answers, once each question has one; on a button, that button's)
+    <div class="ask-questions" onKeyDown={(e) => {
+      if ((e.ctrlKey || e.metaKey) && !(e.target as Element).closest("button") && ownEnter(e) && enabled && buttons && complete) send();
+    }}>
       {questions.map((q, i) => (
         <div key={i} class="ask-question">
           {q.header && questions.length > 1 ? <div class="ask-question-header muted">{q.header}</div> : null}

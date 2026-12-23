@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { foldedLine, SIDE_ACTIONS, SIDE_AGAIN, SIDE_FOLD_TIP, SIDE_FROM_SHOW, SIDE_UNFOLD_TIP, SIDE_ASK_WHOLE, SIDE_CLEAR, SIDE_CLEAR_ASK, SIDE_CLOSE, SIDE_COPY, SIDE_EMPTY, SIDE_PENDING, SIDE_PICK_TIP, SIDE_PICKS,
          SIDE_PLACEHOLDER, SIDE_QUOTE, SIDE_REMOVE, SIDE_TITLE, SIDE_WHOLE, SIDE_WHOLE_TIP, sideModelLabel, sidePickLabel, sideSaw, sideState, timeText,
          type ShownSide, type SidePick } from "../../../core/src/shared/pane";
+import { ownEnter } from "../chat/keys";
 import { useResized, type ViewScope } from "../chat/scope";
 import { I, Icon, T } from "../util/icons";
 import { Markdown } from "../util/markdown";
@@ -218,11 +219,8 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
               draft.current = v;
             }}
             onKeyDown={(e) => {
-              // (Enter asks, as the reply box sends; Shift+Enter: a new line; Esc closes the panel: ChatApp)
-              if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
-                e.preventDefault();
-                ask();
-              }
+              // (Enter asks, as the reply box sends, Ctrl+Enter too; Shift+Enter: a new line; Esc closes the panel: ChatApp)
+              if (ownEnter(e)) ask();
             }} />
         </div>
       </div>

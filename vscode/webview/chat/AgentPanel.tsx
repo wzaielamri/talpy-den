@@ -26,6 +26,7 @@ import { IconButton } from "../components/IconButton";
 import { I } from "../util/icons";
 import { type Store, useStore } from "../util/store";
 import { ItemRow, rowActsOf, rowView, type RowActs, type RowPage } from "./ItemRow";
+import { ownEnter } from "./keys";
 import { useResized, type ViewScope } from "./scope";
 
 const NONE: ReadonlySet<string> = new Set();
@@ -188,11 +189,8 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, l
               <textarea class="pane-reply" rows={2} ref={box} placeholder={AGENT_PLACEHOLDER} aria-label={AGENT_PLACEHOLDER} value={text}
                 onInput={(e) => typed((e.target as HTMLTextAreaElement).value)}
                 onKeyDown={(e) => {
-                  // (Enter sends, as the reply box does; Shift+Enter: a new line; Esc closes the panel: ChatView)
-                  if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
-                    e.preventDefault();
-                    relay();
-                  }
+                  // (Enter sends, as the reply box does, Ctrl+Enter too; Shift+Enter: a new line; Esc closes the panel: ChatView)
+                  if (ownEnter(e)) relay();
                 }} />
             </div>
           </div>

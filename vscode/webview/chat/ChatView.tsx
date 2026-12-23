@@ -60,7 +60,8 @@ import { FieldHold, ViewSeen } from "../util/unseen";
 import { fillAgent, words } from "../util/words";
 import { NEW_SINCE_READ_MS, NEW_SINCE_SEEN_MS, NEW_SINCE_TIP, newSinceAfterHide, newSinceAfterSend, newSinceInView, newSinceKey, newSinceLooking, newSinceOf, newSinceReading, newSinceSeen, newSinceSeenOn, newSinceText, type NewSince } from "../../../core/src/shared/pane";
 import { bindingMatches, escTarget, KEY_GROUPS, KEYS, keyText } from "../../vendor/keys.mjs";
-import { type ChatChannel, clearFindMarks, setFindMarks, useViewScope, type ViewPlace } from "./scope";
+import { elsewhere as keyElsewhere, asideOf, ownEnter } from "./keys";
+import { type ChatChannel, clearFindMarks, popupOpen, setFindMarks, useViewScope, type ViewPlace } from "./scope";
 import { ItemRow, keyed, MAC, rowActsOf, rowShown, rowView, type RowActs, type RowPage } from "./ItemRow";
 import { reuseItems } from "./sameItems";
 
@@ -360,15 +361,30 @@ const AGENT_ASK_KEYS: [string, string][] = [
   ["Enter", "Its first Allow Once choice, if it offers one (outside the reply box)"],
   ["Esc", "Its first Deny choice, if it offers one (outside the reply box)"],
 ];
+// What lies over the whole view (the list of keys, a picture shown big) has the keyboard while it's open, on its Close:
+// Enter and Esc close it, and no key acts on what's under it; closed, the keyboard is back where it was
+function useOver(): { current: HTMLButtonElement | null } {
+  const close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const was = document.activeElement;
+    close.current?.focus({ preventScroll: true });
+    return () => {
+      if (was instanceof HTMLElement && was !== document.body && was.isConnected) was.focus({ preventScroll: true });
+    };
+  }, []);
+  return close;
+}
+
 function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place: ViewPlace; agent?: { who: string; pictures: boolean } | null }) {
   const shows = (id: string) => !agent || !(AGENT_NO_KEYS.has(id) || (id === "paste" && !agent.pictures));
+  const close = useOver();
   const whatOf = (id: string, what: string) => (agent ? AGENT_KEY_WHAT[id] ?? what.replace(/\bClaude\b/g, agent.who) : what);
   return (
     <div class="pane-keys-at" onClick={onClose}>
       <div class="pane-keys" role="dialog" aria-label="Talpy Chat's keys" onClick={(e) => e.stopPropagation()}>
         <div class="pane-keys-head">
           <strong>Keys</strong>
-          <button type="button" class="icon-btn" title="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name={I.close} /></button>
+          <button type="button" class="icon-btn" ref={close} title="Close (Esc)" aria-label="Close" onClick={onClose}><Icon name={I.close} /></button>
         </div>
         <dl>
           {KEY_GROUPS.map((g) => (
@@ -390,6 +406,24 @@ function KeysHelp({ onClose, place, agent = null }: { onClose: () => void; place
           ))}
         </dl>
         {words(shell).keysNote ? <div class="muted small">{words(shell).keysNote}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+// A picture of yours, big, over the view (its thumbnail clicked): a click, its Close or Esc closes it
+function BigPicture({ src, onOpen, onClose }: { src: string; onOpen: () => void; onClose: () => void }) {
+  const close = useOver();
+  return (
+    <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={onClose}>
+      <img src={src} alt="" />
+      <div class="pane-big-tools" onClick={(e) => e.stopPropagation()}>
+        <button type="button" class="btn secondary small" title={words(shell).openPicture} onClick={onOpen}>
+          <Icon name={I.openRun} />Open
+        </button>
+        <button type="button" class="btn secondary small" ref={close} title="Close (Esc)" aria-label="Close" onClick={onClose}>
+          <Icon name={I.close} />
+        </button>
       </div>
     </div>
   );
@@ -2502,6 +2536,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     setKeep("");
     setCtxMenu(null);
   };
+  // The Review tab's commit box: its button, or Ctrl+Enter in it, as in VS Code's own
+  const canCommit = !!commitText.trim() && !!review?.repos.length;
+  const commitNow = () => { if (canCommit) post({ type: "commit", message: commitText }); };
   const continueNew = () => {
     send("auto", typedLater(chat), HANDOFF_PROMPT);
     setHandoff(true);
@@ -2949,6 +2986,19 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     if (to) el.scrollTop = at(to);
     else if (down) toEnd();
   };
+  // What lies over the view (the list of keys, a picture shown big, a menu, a box of the page's, side questions or an
+  // agent's chat where there's no room beside it): while one does, no key sends, clears or answers what's under it
+  const covered = () => help || !!big || !!chipMenu || !!editMenu || !!ctxMenu || ((sideShows || agentShows) && !sideWide) || popupOpen();
+  // (and what lies over the conversation alone, the find bar and the bookmarks where they cover it: no key answers what it
+  // asks while one is open)
+  const overIt = () => covered() || find.open || !!root.current?.querySelector(".pane-bookmarks:not(.beside, .clear)");
+  const overNow = useRef(overIt);
+  overNow.current = overIt;
+  // (the last key with Ctrl, Alt or Cmd pressed in another box: its command comes a moment later, that box gone by then)
+  const pressedElsewhere = useRef(0);
+  // Whether a key for the reply box is: the box shows (both forms: a card's always does), nothing over it, and the
+  // keyboard isn't in another box, whose key it was
+  const forReply = () => (card || conversation) && !covered() && !keyElsewhere(document.activeElement, reply.current) && Date.now() - pressedElsewhere.current > 1000;
   const onKey = (k: string) => {
     const box = reply.current;
     // (a card draws its row, its last lines, its box and its buttons: a key acts only on those, never sending, allowing
@@ -2961,6 +3011,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       }
       if (!CARD_KEYS.has(k) || (k === "sendNow" && !text.trim())) return;
     }
+    if ((k === "sendNow" || k === "sendLater" || k === "sendBackground" || k === "clear") && !forReply()) return;
     switch (k) {
       case "sendNow": {   // (in an empty box: the message waiting goes now)
         if (text.trim()) send(enterHow, false, undefined, true);
@@ -2989,7 +3040,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       case "allow":
       case "always":
       case "deny":
-        if (chat?.permission && conversation) setAskKey({ key: k, at: Date.now(), ask: askKeyOf(chat.permission) });
+        if (!chat?.permission || !conversation || covered()) return;
+        if (overIt()) setInfo({ ok: false, message: "Close what's open over the conversation (Esc), then answer" });
+        else setAskKey({ key: k, at: Date.now(), ask: askKeyOf(chat.permission) });
         return;
       case "promptUp":
       case "promptDown":
@@ -3046,7 +3099,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         return;
       default: {
         const n = /^(chip|edit)([1-9])$/.exec(k);
-        if (n && chips[Number(n[2]) - 1]) takeChip(chips[Number(n[2]) - 1], n[1] === "edit");
+        if (n && chips[Number(n[2]) - 1] && !covered()) takeChip(chips[Number(n[2]) - 1], n[1] === "edit");
       }
     }
   };
@@ -3267,11 +3320,12 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       if (!scope.isActive()) return;
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
       const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
+      if (e.ctrlKey || e.altKey || e.metaKey) pressedElsewhere.current = keyElsewhere(e.target, reply.current) ? Date.now() : 0;
       if (e.key === "Escape" && plain) {
         if (escapeNow.current()) {
           e.preventDefault();
           e.stopPropagation();
-        } else if (agentAskNow.current.escape && !e.isComposing && !inField(e.target)) {
+        } else if (agentAskNow.current.escape && !e.isComposing && !overNow.current() && !inField(e.target) && !asideOf(e.target)) {
           e.preventDefault();
           e.stopPropagation();
           setAskKey({ key: "escape", at: Date.now(), ask: agentAskNow.current.ask });
@@ -3279,7 +3333,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         return;
       }
       // (a key held down: its repeats never answer, askEnter)
-      if (askEnter(e) && agentAskNow.current.enter && !inField(e.target)
+      if (askEnter(e) && agentAskNow.current.enter && !overNow.current() && !inField(e.target) && !asideOf(e.target)
           && !(e.target as HTMLElement | null)?.closest?.("button, a, video, [role=menuitem], [role=tab]")) {
         e.preventDefault();
         e.stopPropagation();
@@ -3751,19 +3805,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     ) : null}
     <div class={"pane" + (column ? "" : " pane-fill") + (place === "page" ? " pane-grow" : "") + (panelBeside ? " side-beside" : "")} style={textStyle}>
       {ribbons ? <style>{ribbons}</style> : null}
-      {big ? (
-        <div class="pane-big" role="dialog" aria-label="A picture of yours" onClick={() => setBig(null)}>
-          <img src={big.src} alt="" />
-          <div class="pane-big-tools" onClick={(e) => e.stopPropagation()}>
-            <button type="button" class="btn secondary small" title={words(shell).openPicture} onClick={() => post({ type: "openPicture", path: big.path })}>
-              <Icon name={I.openRun} />Open
-            </button>
-            <button type="button" class="btn secondary small" title="Close (Esc)" aria-label="Close" onClick={() => setBig(null)}>
-              <Icon name={I.close} />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {big ? <BigPicture src={big.src} onOpen={() => post({ type: "openPicture", path: big.path })} onClose={() => setBig(null)} /> : null}
       {help ? <KeysHelp onClose={() => setHelp(false)} place={place} agent={acp ? { who, pictures: can.pictures } : null} /> : null}
       <div class="pane-folder">
         {/* whose it is, as its row says it: Claude's with the account it goes on with, where there's more than one agent or
@@ -4075,7 +4117,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <div class="pane-ctx-numbers">{contextNumbers(soFar.context)}</div>
               <input type="text" class="pane-ctx-keep" placeholder={COMPACT_KEEP} value={keep} aria-label={COMPACT_KEEP}
                 onInput={(e) => setKeep(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !text.trim()) { e.preventDefault(); compactNow(); } }} />
+                onKeyDown={(e) => { if (ownEnter(e) && !text.trim()) compactNow(); }} />
               {text.trim() ? <div class="pane-ctx-caption">{BOX_IN_USE}</div> : null}
               <button type="button" role="menuitem" disabled={!!text.trim()} onClick={compactNow}><Icon name={I.compact} />{compactLabel(turnWaits(chat))}</button>
               <div class="pane-menu-sep" />
@@ -4236,15 +4278,17 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
               <textarea
                 class="pane-reply mono"
                 rows={6}
+                aria-label="Commit message"
                 value={commitText}
                 onInput={(e) => {
                   setCommitText((e.target as HTMLTextAreaElement).value);
                   setCommitEdited(true);
                 }}
+                onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && ownEnter(e)) commitNow(); }}
               />
               <div class="pane-buttons">
                 <button type="button" class="btn secondary" onClick={() => setCommitOpen(false)}>Cancel</button>
-                <button type="button" class="btn" disabled={!commitText.trim() || !review.repos.length} onClick={() => post({ type: "commit", message: commitText })}>
+                <button type="button" class="btn" title={`Commit (${MAC ? "Cmd" : "Ctrl"}+Enter)`} disabled={!canCommit} onClick={commitNow}>
                   Commit
                 </button>
               </div>

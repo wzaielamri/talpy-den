@@ -59,6 +59,10 @@ const inPopup = (node: Node | null): boolean => {
   const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
   return !!el && typeof el.closest === "function" && !!el.closest(POPUPS);
 };
+// Whether one of them is open over what's on the page: a menu, a box of the host's (a pick list, a dialog), the command
+// menu. (A toast and the status line, in the dialogs' layer too, lie over nothing you'd answer)
+export const popupOpen = (): boolean =>
+  !!document.querySelector(".chat-menu-layer > *, .chat-popups > *, #commands > *, #dialogs :is(.quick-input, [aria-modal=true])");
 
 // What takes no focus from where it is as it's pressed: a tile frame's buttons (VS Code's action items stop their
 // mousedown: area/Frame.tsx) and a sash (VS Code's cancels its pointerdown). A press there leaves the keyboard, and the
