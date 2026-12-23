@@ -3806,6 +3806,9 @@ body.vscode-high-contrast .top.scrolled {
 }
 
 .btn.secondary {
+  /* (its own frame, not the main button's: that one is blue in VS Code's default themes. A theme that sets none gets
+     the one VS Code draws there) */
+  border-color: var(--vscode-button-secondaryBorder, color-mix(in srgb, var(--td-fg) 15%, transparent));
   background: var(--vscode-button-secondaryBackground, color-mix(in srgb, var(--td-fg) 14%, transparent));
   color: var(--vscode-button-secondaryForeground, inherit);
 }
@@ -4126,23 +4129,6 @@ span.cv-unmarked {
   gap: 6px;
   align-items: center;
   margin-top: 4px;
-}
-
-/* A permission's buttons, a question's and a held message's: framed thin, so
-   they read as buttons (the theme's button border is mostly none), the frame
-   in the focus colour while the pointer is on one, as in the Plasma pane */
-.ask-buttons .btn.secondary,
-.pane-you-queue .btn.secondary,
-.pane-working .btn.secondary,
-.pane-made-tools .btn.secondary {
-  border-color: color-mix(in srgb, var(--td-fg) 30%, transparent);
-}
-
-.ask-buttons .btn.secondary:hover:not(:disabled),
-.pane-you-queue .btn.secondary:hover:not(:disabled),
-.pane-working .btn.secondary:hover:not(:disabled),
-.pane-made-tools .btn.secondary:hover:not(:disabled) {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 /* What Claude made (MadeLine.tsx): a line under its step, folded ("icon.svg · 2 KB"); unfolded,
@@ -6076,12 +6062,7 @@ html.td-side-resizing * {
 
 .pane-side-error .btn.secondary {
   flex: none;
-  border-color: color-mix(in srgb, var(--td-fg) 30%, transparent);
   color: var(--vscode-button-secondaryForeground, var(--td-fg));
-}
-
-.pane-side-error .btn.secondary:hover:not(:disabled) {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .pane-side-meta {
@@ -7678,16 +7659,11 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-color: color-mix(in srgb, var(--td-fg) 30%, transparent);
 }
 
 .pane-chip.btn.secondary.asked {
   color: var(--pane-you-text, var(--pane-you));
   border-color: color-mix(in srgb, var(--pane-you) 55%, transparent);
-}
-
-.pane-chip.btn.secondary:hover:not(:disabled) {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .pane-chip.recommended {
@@ -8469,24 +8445,23 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 /* Its buttons: VS Code's .monaco-text-button (padding 4px 8px, radius 4px, 12/16 px), 4 px apart (.dialog-buttons >
-   .monaco-button: margin 4px), as tall as the row's tallest; their border as VS Code's Button sets it (updateStyles:
-   `1px solid` and button.border, or the secondary's button.secondaryBorder: a colour the theme doesn't set leaves none,
-   as a var() with nothing to give does here); the one with the keyboard in its hover's colour (VS Code's Button shows it
+   .monaco-button: margin 4px), as tall as the row's tallest; the main one's border as VS Code's Button sets it
+   (updateStyles: `1px solid` and button.border: a colour the theme doesn't set leaves none, as a var() with nothing to
+   give does here); the one with the keyboard in its hover's colour (VS Code's Button shows it
    while focused) with a 1 px focusBorder ring outside it (outline-offset: 1px) */
 .dialog-buttons .btn {
   box-sizing: border-box;
   margin: 4px;
   padding: 4px 8px;
   overflow: hidden;
-  border: 1px solid var(--vscode-button-border);
   border-radius: 4px;
   font-size: 12px;
   line-height: 16px;
   text-overflow: ellipsis;
 }
 
-.dialog-buttons .btn.secondary {
-  border: 1px solid var(--vscode-button-secondaryBorder);
+.dialog-buttons .btn:not(.secondary) {
+  border: 1px solid var(--vscode-button-border);
 }
 
 .dialog-buttons .btn:focus {
@@ -8909,10 +8884,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   line-height: 16px;
 }
 
-.new-chat .btn.secondary {
-  border-color: var(--vscode-button-secondaryBorder, transparent);
-}
-
 .new-chat .nc-start.joined {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
@@ -9230,10 +9201,6 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) img.agent-img {
   font-size: 12px;
   line-height: 16px;
   text-overflow: ellipsis;
-}
-
-.dialog-toast-buttons .btn.secondary {
-  border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
 }
 
 .dialog-toast > .dialog-progress {
