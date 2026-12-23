@@ -726,10 +726,22 @@ describe("a picture's Open and Save As…", () => {
       return r.width === all.width && r.height === all.height;
     });
     assert.deepEqual([await fits(), await filled()], [true, false]);
-    await row(0).getByRole("button", { name: "Fill the chat" }).click();
+    const fill = row(0).getByRole("button", { name: "Fill the Chat" });
+    await fill.click();
     assert.equal(await filled(), true);
     await page.keyboard.press("Escape");
     assert.deepEqual([await filled(), (await asked()).length], [false, 3]);
+    // (the chat opened again from the dashboard meanwhile: not in the box under it; and Esc closes it from there too)
+    const inBox = () => page.evaluate(() => document.activeElement?.classList.contains("pane-reply") ?? false);
+    await fill.click();
+    await page.evaluate(() => window.postMessage({ type: "focusReply" }, "*"));
+    await awhile(100);
+    assert.deepEqual([await filled(), await inBox()], [true, false]);
+    await page.locator(".pane-reply").focus();
+    await page.keyboard.press("Escape");
+    assert.deepEqual([await filled(), (await asked()).length], [false, 3]);
+    await page.evaluate(() => window.postMessage({ type: "focusReply" }, "*"));
+    assert.ok(await until(inBox, 2000));
   });
 
   test("an SSH host's picture too big to bring here: they say why, and ask nothing", skip, async () => {
@@ -1471,6 +1483,19 @@ describe("a key pressed for a prompt", () => {
       await awhile(30);
     }
     assert.equal((await posted("answer")).length, 1);
+    // (a keyboard that waits long before it repeats: the next prompt's buttons count by then. The key, then its command)
+    const repeated = (repeat: boolean) => page.evaluate((r) => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", code: "KeyY", altKey: true, repeat: r, bubbles: true, cancelable: true }));
+      if (new URLSearchParams(location.search).get("shell") !== "app") window.postMessage({ type: "key", key: "allow" }, "*");
+    }, repeat);
+    await awhile(ASK_SETTLE_MS);
+    for (let i = 0; i < 5; i++) {
+      await repeated(true);
+      await awhile(150);
+    }
+    assert.equal((await posted("answer")).length, 1);
+    await repeated(false);
+    assert.ok(await until(async () => (await posted("answer")).length === 2, 3000), "pressed anew: it answers");
   });
 
   // (a row whose prompt was answered goes, and another chat's may move up in its place)
@@ -1921,6 +1946,11 @@ describe("Revoke on the Permissions tab", () => {
     await sure.click();
     assert.deepEqual(await page.evaluate(() => (window as unknown as { posted: { type: string; id?: string }[] }).posted
       .filter((m) => m.type === "weekRevoke").map((m) => m.id)), ["9e8d7c6b5a4f"]);
+    // (the core lost before it answered: the next one is asked again, and the tab's buttons are there again)
+    const off = () => page.locator(".week-rule button:disabled").count();
+    assert.ok(await off() > 0);
+    await page.evaluate(() => window.postMessage({ type: "readAgain" }, "*"));
+    assert.ok(await until(async () => await off() === 0, 3000));
   });
 });
 

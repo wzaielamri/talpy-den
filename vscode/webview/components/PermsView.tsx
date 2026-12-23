@@ -58,7 +58,11 @@ export function PermsView({ state }: { state: ViewState }) {
     const timer = setInterval(ask, REFRESH_MS);
     return () => clearInterval(timer);
   }, [visible, hereHidden]);
-  useReadAgain(visible, ask);
+  // (another session took the tab over in the middle of a change, whose end is never told: the list says how it went)
+  useReadAgain(visible, () => {
+    setChange("");
+    ask();
+  });
   // A rule that waited went, or came back: read again (by what's said: each answer brings the waits along)
   const said = useStore(ruleWaits);
   const news = said && JSON.stringify(said.notes);

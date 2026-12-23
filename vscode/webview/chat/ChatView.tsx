@@ -468,7 +468,9 @@ const FIND_MORES = 5;
 const FIND_REACH_MS = 65000;
 // Another agent's setting it took: shown as picked till it says its value, at most this long after its answer
 const PICK_SETTLE_MS = 1500;
-const HELD_KEY_MS = 120; // (a key held down repeats every 25 to 50 ms)
+const HELD_KEY_MS = 120; // (a key held down repeats every 25 to 50 ms, the first time after up to 2 s: heldKey says it then)
+// What has Esc for itself while it's open: a menu of the settings line, a video that fills the chat
+const OWN_ESC = ".pane-options .nc-menu, .pane-made-player.big";
 function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
   const k = CSS.escape(key);
   return [...list.querySelectorAll<HTMLElement>(`:scope > [data-key="${k}"], :scope > [data-of="${k}"]`)];
@@ -1532,7 +1534,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         if (m.message) setInfo({ ok: false, message: m.message });
       }
       else if (m.type === "focusReply")   // (opened: to write in; it asks you something: out of the box, typing won't answer it)
-        window.setTimeout(() => (m.asking ? (focusedHere() as HTMLElement | null)?.blur() : reply.current?.focus()), 0);
+        window.setTimeout(() => {
+          if (m.asking) (focusedHere() as HTMLElement | null)?.blur();
+          else if (!root.current?.querySelector(".pane-made-player.big")) reply.current?.focus(); // (a video fills the chat: not under it)
+        }, 0);
       else if (m.type === "diffLayout") setSplit(m.split);
       else if (m.type === "chatWidth") setColumn(m.column);
       else if (m.type === "still") setStill(m.on);
@@ -3003,7 +3008,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // agent's chat where there's no room beside it): while one does, no key sends, clears or answers what's under it
   const covered = () => help || !!big || !!chipMenu || !!editMenu || !!ctxMenu || ((sideShows || agentShows) && !sideWide) || popupOpen() || ownEsc();
   // (an open menu of its settings, a video over the chat or the whole screen: Esc is theirs)
-  const ownEsc = () => !!document.fullscreenElement || !!root.current?.querySelector(".pane-options .nc-menu, .pane-made-player.big");
+  const ownEsc = () => !!document.fullscreenElement || !!root.current?.querySelector(OWN_ESC);
   // (and what lies over the conversation alone, the find bar and the bookmarks where they cover it: no key answers what it
   // asks while one is open)
   const overIt = () => covered() || find.open || !!root.current?.querySelector(".pane-bookmarks:not(.beside, .clear)");
@@ -3014,6 +3019,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (the last key with Ctrl, Alt or Cmd pressed in another box: its command comes a moment later, that box gone by then)
   const pressedElsewhere = useRef(0);
   const answerKey = useRef(0); // (the last Alt+Y, Alt+A or Alt+N)
+  const heldKey = useRef(0); // (when a key held down last repeated: its command comes a moment later; 0: the last one was pressed)
   // Whether a key for the reply box is: the box shows (both forms: a card's always does), nothing over it, and the
   // keyboard isn't in another box, whose key it was
   const forReply = () => (card || conversation) && !covered() && !keyElsewhere(document.activeElement, reply.current) && Date.now() - pressedElsewhere.current > 1000;
@@ -3059,7 +3065,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       case "always":
       case "deny": {
         // (a key held down: its repeats, a few ms apart, never answer: the next prompt may be there by then)
-        const now = Date.now(), held = now - answerKey.current < HELD_KEY_MS;
+        const now = Date.now(), held = now - answerKey.current < HELD_KEY_MS || now - heldKey.current < 1000;
         answerKey.current = now;
         if (held || !chat?.permission || !conversation || covered()) return;
         if (overIt()) setInfo({ ok: false, message: "Close what's open over the conversation (Esc), then answer" });
@@ -3340,8 +3346,19 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
       const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
       if (e.ctrlKey || e.altKey || e.metaKey) pressedElsewhere.current = keyElsewhere(e.target, reply.current) ? Date.now() : 0;
+      heldKey.current = e.repeat ? Date.now() : 0;
       if (e.key === "Escape" && plain) {
-        if (ownEscNow.current()) return;
+        if (ownEscNow.current()) {
+          // (the keyboard somewhere else, in the reply box under a video say: Esc closes what's open all the same)
+          const open = document.fullscreenElement ? null : root.current?.querySelector(OWN_ESC);
+          const its = open?.closest(".pane-options") ?? open;
+          if (open && !its?.contains(e.target as Node | null)) {
+            e.preventDefault();
+            e.stopPropagation();
+            open.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          }
+          return;
+        }
         if (escapeNow.current()) {
           e.preventDefault();
           e.stopPropagation();

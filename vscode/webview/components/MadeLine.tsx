@@ -40,8 +40,8 @@ export const SAVE_PICTURE_TIP = "Save a copy: in your Downloads folder, or where
 // The app's player goes full screen by its own button; VS Code gives no page of an extension's the screen, so there a
 // video fills the chat instead
 const FULL_SCREEN = shell === "app";
-const BIGGER = "Fill the chat";
-const SMALLER = "Back to the chat";
+const BIGGER = "Fill the Chat";
+const SMALLER = "Back to the Chat";
 const CANT_PLAY = "It can't be played here: Open plays it in your video player.";
 
 // Why a picture or a video can't be opened or saved ("" when it can): this computer's own file can, even one too big to
