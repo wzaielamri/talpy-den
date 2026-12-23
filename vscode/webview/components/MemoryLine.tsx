@@ -48,7 +48,7 @@ export function MemoryLine({ memory: m, group, project, accountTag }: { memory: 
       >
         {m.description || m.name}
       </button>
-      {accountTag ? <Tag text={accountTag} /> : null}
+      {accountTag ? <Tag text={accountTag} title={accountTag} /> : null}
       {folder ? (
         <Elided text={folder} class="recent-folder small muted" title={m.folderGone ? `${m.folder} (not there any more)` : m.folder} />
       ) : (

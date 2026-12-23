@@ -2497,6 +2497,27 @@ body.vscode-high-contrast .top.scrolled {
   }
 }
 
+/* (narrower still, an account's or agent's tag gives way with the name, its words in its tooltip, and an empty star's
+   room goes: the time ends the line inside the page) */
+@container cs (max-width: 380px) {
+  .recent-item > .tag:not(.with-icon):not(.clickable),
+  .focus-who > .tag {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 3.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .recent-item > .star-mark:empty {
+    display: none;
+  }
+
+  .recent-item.tagged > .star-mark:empty + .recent-ago {
+    margin-left: auto;
+  }
+}
+
 /* (and an account's limits under its name, not beside it) */
 @container cs (max-width: 380px) {
   .usage {
@@ -7092,6 +7113,13 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* (narrow: a long name and its tag leave what it does some room) */
+@container cs (max-width: 380px) {
+  .focus-line {
+    grid-template-columns: 3px 8px fit-content(64%) minmax(0, 1fr) auto;
+  }
 }
 
 .focus-line:hover {

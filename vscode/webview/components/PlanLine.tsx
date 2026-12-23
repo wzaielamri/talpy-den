@@ -79,7 +79,7 @@ export function PlanLine({ plan: p, group, project, accountTag, chatGoneCard }:
         </span>
       ) : null}
       {/* (whose it is, first of its tags) */}
-      {accountTag ? <Tag text={accountTag} /> : null}
+      {accountTag ? <Tag text={accountTag} title={accountTag} /> : null}
       {p.edited && p.chatId && !host ? (
         <Tag
           icon={I.send}

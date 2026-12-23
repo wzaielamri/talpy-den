@@ -119,7 +119,7 @@ export function RecentLine({ chat: c, group, how, project, accountTag, where = "
         </span>
       ) : null}
       {/* (whose it is, first of its tags) */}
-      {accountTag ? <Tag text={accountTag} /> : null}
+      {accountTag ? <Tag text={accountTag} title={accountTag} /> : null}
       {goingOn ? (
         <Tag
           icon={I.goOnAt}

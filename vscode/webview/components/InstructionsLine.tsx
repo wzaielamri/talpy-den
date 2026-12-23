@@ -30,7 +30,7 @@ export function InstructionsLine({ memory: m, group, groups, tag }: { memory: Me
       <li class={"recent-item missing" + (tag ? " tagged" : "") + (elsewhere ? " unavailable" : "")}>
         <Icon name={memoryIcon(m.type)} class="line-icon" />
         <span class="recent-name muted" title={`${about}\nThere's none yet${m.instead ? `: ${m.instead} is read in its place` : ""}.\n${m.path}`}>{m.name}</span>
-        {tag ? <Tag text={tag} /> : null}
+        {tag ? <Tag text={tag} title={tag} /> : null}
         <span class="recent-folder small muted">{m.instead ? `uses ${m.instead}` : "none yet"}</span>
         <button type="button" class="link" aria-disabled={elsewhere} title={elsewhere ? fill(words(shell).memoryOnHost, hostLabel(host)) : `Create ${m.name}\n${m.path}`}
           aria-label={`Create ${m.name}`} onClick={() => !elsewhere && open(true)}>
@@ -46,7 +46,7 @@ export function InstructionsLine({ memory: m, group, groups, tag }: { memory: Me
         onClick={() => !elsewhere && open()}>
         {m.name}
       </button>
-      {tag ? <Tag text={tag} /> : null}
+      {tag ? <Tag text={tag} title={tag} /> : null}
       <span class="recent-folder small muted">{shared ? "shared" : ""}</span>
       <span class="star-mark" aria-hidden="true" />
       <span class="recent-ago small muted nowrap">{ago(view.now - m.updatedAt)}</span>
