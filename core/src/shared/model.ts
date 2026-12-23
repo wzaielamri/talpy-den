@@ -2210,12 +2210,14 @@ export function chatsNeedingYou(groups: Group[], unseen: ReadonlyMap<string, num
 }
 
 // Which one a press of the shortcut goes to: the first, or (pressed again
-// soon) the one after the last it went to
-export function nextChatIndex(list: ChatSpot[], last: { id: string; at: number } | null, now: number, againMs = 30000): number {
+// soon) the one after the last it went to; that one off the list (opened, a finished chat is seen): the first one it
+// hasn't gone to in this round of presses (visited)
+export function nextChatIndex(list: ChatSpot[], last: { id: string; at: number } | null, now: number, againMs = 30000,
+                              visited: ReadonlySet<string> = new Set()): number {
   if (!list.length) return -1;
   if (!last || now - last.at > againMs) return 0;
   const i = list.findIndex((c) => c.id === last.id);
-  return i < 0 ? 0 : (i + 1) % list.length;
+  return i < 0 ? Math.max(0, list.findIndex((c) => !visited.has(c.id))) : (i + 1) % list.length;
 }
 
 // ---------------------------------------------------------------- stats

@@ -247,6 +247,7 @@ export class Dashboard implements Disposable {
       host.focus.onDidChangeUse(() => {
         const focused = this.host.focus.focused;
         if (this.looking) this.clearUnseen();
+        else this.seenInFront();
         // (the old-chats settings follow a choice made on Plasma or GNOME meanwhile: once a minute at most)
         if (focused && Date.now() - this.oldChatsSyncedAt > 60000) {
           this.oldChatsSyncedAt = Date.now();
@@ -1181,12 +1182,22 @@ export class Dashboard implements Disposable {
     const looking = this.looking;
     if (!looking)
       for (const f of changes.finished) {
-        if (f.stop || f.took < min) continue;
+        if (f.stop || f.took < min || this.inFront(f.id)) continue;
         this.unseen.set(f.id, f.at);
         this.finishes++;
       }
-    if (!looking) for (const id of changes.waited ?? []) this.unseenWaiting.add(id);
+    if (!looking) for (const id of changes.waited ?? []) if (!this.inFront(id)) this.unseenWaiting.add(id);
     if (changes.finished.length || (!looking && changes.waited?.length)) this.onUnseenEmitter.fire();
+  }
+
+  // A chat in front of you: its Talpy Chat shows it, in a window with the focus
+  private inFront(id: string): boolean {
+    return this.host.focus.focused && this.lookingAt(id);
+  }
+
+  // The chats in front of you now (a Talpy Chat shown, or the focus back at its window): seen
+  private seenInFront(): void {
+    for (const id of new Set([...this.unseen.keys(), ...this.unseenWaiting])) if (this.inFront(id)) this.seen(id);
   }
 
   private clearUnseen(): void {
@@ -1231,7 +1242,9 @@ export class Dashboard implements Disposable {
 
   // You opened a chat: it's looked at
   opened(chat: ChatRef): void {
-    if (this.finishedUnopened.delete(trackKey(chat, chat.host))) this.emit();
+    const id = trackKey(chat, chat.host);
+    this.seen(id);
+    if (this.finishedUnopened.delete(id)) this.emit();
   }
 
   // The finished chats you haven't opened (newest first); one that works
@@ -1697,6 +1710,7 @@ export class Dashboard implements Disposable {
   // The chats Talpy Chat has open (ChatPanes, as they open, close and follow their chat to a new id): the page told, once
   // they changed
   setOpenChats(open: OpenChat[]): void {
+    this.seenInFront(); // (told as a chat's tab is shown too)
     const word = (o: OpenChat) => `${o.host}|${o.chatId}|${o.key}|${o.name}|${o.cwd}|${o.profileDir}|${o.openCommand ?? ""}|${!!o.closed}`;
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;

@@ -26,7 +26,7 @@ import { Notifier } from "../src/notify";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "../src/shared/demo";
-import { allGroups, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
+import { allGroups, chatRefOf, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
 import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
 import { FakeHost } from "./fakeHost";
@@ -369,6 +369,43 @@ test("what finished unseen is cleared once the window has the focus with the vie
     assert.equal(dash.unseenCount(), 0, "seen");
     priv.noteUnseen({ finished: [finished(next, NOW + 3)] });
     assert.deepEqual([dash.unseenCount(), dash.unseenFinishes()], [0, 2], "it finished as you looked");
+  } finally {
+    dash.dispose();
+  }
+});
+
+// A chat in front of you (its Talpy Chat shown, in a window with the focus) that finishes or asks isn't unseen; one
+// whose window lost the focus is, till you're back at it, show its tab or open it
+test("a chat in front of you in Talpy Chat isn't unseen; one you come back to, or open, is seen", () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const priv = dash as unknown as { status: Status; noteUnseen(c: Pick<Changes, "finished" | "waited">): void };
+  try {
+    const status = structuredClone(demoState(NOW).status!);
+    const [chat, asks] = ["fin", "asks"].map((id): Session =>
+      ({ ...status.groups[0].sessions[0], key: id, chatId: id, sessionId: id, state: id === "asks" ? "waiting" : "idle", stopped: null }));
+    status.groups[0].sessions.push(chat, asks);
+    priv.status = status;
+    const happens = () => priv.noteUnseen({ finished: [{ id: petKeyOf(chat), session: chat, took: 600_000, at: NOW, stop: "" }], waited: [petKeyOf(asks)] });
+    const counts = () => [dash.unseenCount(), dash.unseenWaitingCount(), dash.unseenFinishes()];
+    let shown = [petKeyOf(chat), petKeyOf(asks)];
+    dash.lookingAt = (id) => shown.includes(id);
+    fake.setFocused(true);
+    happens();
+    assert.deepEqual(counts(), [0, 0, 0], "in front of you");
+    fake.setFocused(false);
+    happens();
+    assert.deepEqual(counts(), [1, 1, 1], "its window without the focus: unseen");
+    fake.setFocused(true);
+    assert.deepEqual(counts(), [0, 0, 1], "back at it: seen");
+    shown = [];
+    happens();
+    assert.deepEqual(counts(), [1, 1, 2], "in a tab behind another");
+    shown = [petKeyOf(chat)];
+    dash.setOpenChats([]);
+    assert.deepEqual(counts(), [0, 1, 2], "its tab shown: seen");
+    dash.opened(chatRefOf(asks));
+    assert.deepEqual(counts(), [0, 0, 2], "opened: seen");
   } finally {
     dash.dispose();
   }

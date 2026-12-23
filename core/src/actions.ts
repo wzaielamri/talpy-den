@@ -2713,7 +2713,7 @@ export class Actions {
       this.visited.clear();
     }
     const list = this.dash.needingYou();
-    const i = nextChatIndex(list, this.lastNext, now, AGAIN_MS);
+    const i = nextChatIndex(list, this.lastNext, now, AGAIN_MS, this.visited);
     if (i < 0) {
       this.lastNext = null;
       await this.host.showView();
