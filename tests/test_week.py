@@ -494,6 +494,51 @@ class RecapTests(Home):
         # (one machine asked for wins: this computer's own Recap as before)
         self.assertEqual(self.recap(extra=lab, machine="", not_here=True)["sum"]["workedMs"], 5000)
 
+    def test_a_chat_two_machines_have_counts_once(self):
+        # (a container that has your home folder, two login nodes with one home: each reads the same transcripts)
+        import copy
+        t0, now_and_then = self.t0 - 2 * 3600_000, ("sum", "projects", "models", "spend", "lanes")
+        self.write(Transcript().prompt(t0).reply(t0 + 1000, "a", output=1_000_000).duration(t0 + 600_000, 600_000)
+                   .limit(t0 + 700_000), "chat-a", "work")
+        work = week.account_ids(self.profiles())[0][".claude-work"]
+        first, accounts = self.chats(), [{"id": work, "name": "work"}]
+        alone = self.recap(span="day")
+        self.write(Transcript().prompt(t0).reply(t0 + 1000, "a", output=1_000_000).duration(t0 + 600_000, 600_000).limit(t0 + 700_000)
+                   .prompt(t0 + 3600_000).reply(t0 + 3601_000, "b", output=1_000_000).duration(t0 + 3700_000, 100_000), "chat-a", "work")
+        newer = self.chats()   # (the chat went on: one machine read it before that, the other after)
+        ahead = {cid: week.later_by(c, 9000) for cid, c in newer.items()}   # (its clock is set 9 s by this one's)
+
+        def recap(here, *others, **kw):
+            sources = [{"host": h, "chats": copy.deepcopy(c), "accounts": accounts, "shift": shift} for h, c, shift in (("", here, 0), *others)]
+            asked = json.dumps(sources)
+            r = week.recap(sources, 0, "", self.now, self.home, span="day", first_ms=t0, **kw)
+            self.assertEqual(json.dumps(sources), asked)
+            return r
+        r = recap(first, ("docker:dev", first, 0))
+        self.assertEqual([r[k] for k in now_and_then], [alone[k] for k in now_and_then])
+        whole = recap(newer)
+        self.assertEqual((whole["sum"]["workedMs"], whole["sum"]["prompts"], whole["sum"]["chats"]), (700_000, 2, 1))
+        for others in ([("lab", newer, 0)], [("lab", ahead, 9000)], [("lab", first, 0), ("login2", ahead, 9000)]):
+            r = recap(first, *others)
+            self.assertEqual([r[k] for k in now_and_then], [whole[k] for k in now_and_then], others)
+        # two of them, and nothing of it here: it's the first's
+        r = recap({}, ("login1", first, 0), ("login2", newer, 0))
+        self.assertEqual((r["sum"], [p["host"] for p in r["projects"]]), (whole["sum"], ["login1"]))
+        # one machine's Recap, or every one's but this computer's: the chat is as that one has it, and counts
+        # once in what its account used (what the others alone have of it too)
+        readings = {work: {}}
+        with mock.patch.object(week, "account_rises", lambda keys: {"seven_day": (0, [])}), \
+                mock.patch.object(week, "risen", lambda rises, lo, hi: 20.0):
+            for kw in ({"machine": "docker:dev"}, {"not_here": True}):
+                r = recap(first, ("docker:dev", first, 0), readings=readings, **kw)
+                self.assertEqual((r["sum"]["workedMs"], r["projects"][0]["host"]), (600_000, "docker:dev"))
+                self.assertEqual([w["pct"] for w in r["projects"][0]["weekShare"]], [20.0])
+                r = recap(newer, ("docker:dev", first, 0), readings=readings, **kw)
+                self.assertEqual([w["pct"] for w in r["projects"][0]["weekShare"]], [10.0])
+        # a machine whose time zone begins its hours at the half hour: the same tokens under other hours
+        half = {cid: dict(c, hours={week.hour_key(week.hour_ms(h) - 1800_000): a for h, a in c["hours"].items()}) for cid, c in newer.items()}
+        self.assertEqual(recap(newer, ("lab", half, 0))["sum"]["cost"], whole["sum"]["cost"])
+
     def test_limits_hit_by_several_chats_are_one_time(self):
         # (10:00; the limit resets at 19:00, as the message says: every hit before is the plan out once)
         t0, hour = self.t0, 3600_000
@@ -2376,6 +2421,7 @@ class HostTests(FakeSSH):
         source = week.host_chats("lab", 0)
         self.assertTrue(source["ok"], source)
         self.assertEqual(list(source["chats"]), ["chat-r"])
+        self.assertTrue(0 <= t0 - source["first"] < week.HOUR_MS, source)   # (the hour its first chat began in)
         # (the days shown here, not the host's: it sends what's between the times asked for)
         self.assertEqual(week.host_chats("lab", 1, "day", since=now + 7200_000, until=now + 7300_000)["chats"], {})
         r = week.recap([{"host": "", "chats": {}, "accounts": []}, source], 0, "", now, Path(self.tmp.name))
@@ -2566,9 +2612,9 @@ class OutputTests(Home):
         week.time.time = lambda: self.now / 1000
         self.addCleanup(setattr, week.time, "time", real_time)
 
-        def host(name, back, span, since, until):  # (the same chats, as a host's: remote.py would run week.py --data there)
-            cache = week.load_cache(td.cache_dir(self.home))
-            return {"host": name, "chats": week.chats_between(cache, self.profiles(), since, until, self.home), "accounts": []}
+        def host(name, back, span, since, until):  # (as a host's: remote.py would run week.py --data there)
+            chats = week.chats_between(week.load_cache(td.cache_dir(self.home)), self.profiles(), since, until, self.home)
+            return {"host": name, "chats": {"theirs-" + cid: c for cid, c in chats.items()}, "accounts": []}
 
         def monday(*args):
             out = io.StringIO()
@@ -2578,6 +2624,39 @@ class OutputTests(Home):
             return json.loads(out.getvalue())
         self.assertEqual(monday()["chats"], 1)
         self.assertEqual(monday("--host", "lab")["chats"], 2)
+
+    def test_the_recap_goes_back_to_the_first_chat_of_the_machines_shown(self):
+        import io
+        from contextlib import redirect_stdout
+        day = week.DAY_MS
+        saved = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
+        os.environ["HOME"], os.environ["XDG_CACHE_HOME"] = str(self.home), str(self.cache_root)
+        turns = [[self.now - n * day, self.now - n * day + 600_000, 600_000, []] for n in (40, 9, 2)]
+        chat = {"profiles": [".claude"], "accounts": ["x"], "folder": "/srv/x", "project": "/srv/x", "name": "", "turns": turns,
+                "prompts": [], "limits": [], "hours": {}, "startTokens": None}
+
+        def host(name, back, span, since, until):
+            return {"host": name, "chats": {"theirs": dict(chat, turns=[t for t in turns if t[1] >= since])}, "accounts": [], "shift": 0,
+                    "first": turns[0][0] if name == "lab" else None}
+
+        def recap(*args):
+            out = io.StringIO()
+            with mock.patch.object(week, "host_chats", side_effect=host), redirect_stdout(out), \
+                    mock.patch.object(week.time, "time", lambda: self.now / 1000):
+                week.main(list(args))
+            r = json.loads(out.getvalue())
+            return r["backMax"], r["previous"] is not None, [t is not None for t in r["trend"]], r["first"]
+        old = week.date.fromtimestamp(turns[0][0] / 1000).isoformat()
+        for here in (False, True):   # (a computer with no chats yet, then one with a chat of today)
+            if here:
+                self.write(Transcript().prompt(self.t0).reply(self.t0 + 1000, "a").duration(self.t0 + 2000, 2000))
+            for args in (["--host", "lab"], ["--host", "lab", "--not-here"], ["--host", "lab", "--machine", "lab"]):
+                self.assertEqual(recap(*args), (5, True, [True] * 5, old), (here, args))
+            self.assertEqual(recap("--host", "lab", "--span", "all")[3], old)
+        today = week.date.fromtimestamp(self.t0 / 1000).isoformat()
+        self.assertEqual([recap(*a)[::3] for a in (["--host", "lab", "--machine", "here"], ["--host", "new"], ["--host", "new", "--not-here"])],
+                         [(0, today), (0, today), (0, None)])
 
     def test_a_hidden_project_is_left_out_of_the_projects_tab(self):
         import io
