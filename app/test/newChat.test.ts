@@ -293,6 +293,10 @@ test("an agent whose adapter isn't there: said, with Add Agent… to install it,
     await row.click();
     assert.equal(await page.locator(".nc-menu").count(), 1, "nothing to pick");
   }
+  // (a window too low for the box: it scrolls down, never sideways)
+  await load("needs=1", 380, 420);
+  await page.locator('[data-menu="agent"]').click();
+  assert.ok(await page.locator(".new-chat-block").evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollWidth <= e.clientWidth));
 });
 
 // Agents that come in while it's open (a newer form): what's typed and picked stays; nothing picked yet: the default

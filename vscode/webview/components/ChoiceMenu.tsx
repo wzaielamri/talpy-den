@@ -62,15 +62,15 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
   const [flip, setFlip] = useState(!!up);
   // (over its button when there's no room under it and more over it, no higher than that room is; in a chat's view (its
   // tile, which cuts what's past it), over its button wherever it has room there, off the reply box; moved left as far as
-  // it must to stay in the window, its scroll bar left clear, again whenever its size changes: a machine's line that
-  // comes in later, say, so the window never scrolls sideways; the active row in sight)
+  // it must to stay in the window, its scroll bar (or New Chat's, in a low one) left clear, again whenever its size
+  // changes: a machine's line that comes in later, say, so the window never scrolls sideways; the active row in sight)
   useLayoutEffect(() => {
     input.current?.focus();
     const el = box.current;
     if (!el) return undefined;
     const r = el.getBoundingClientRect();
     const view = el.closest(".chat-view");
-    const within = () => view?.getBoundingClientRect() ?? { top: 0, left: 0, bottom: window.innerHeight, right: document.documentElement.clientWidth };
+    const within = () => view?.getBoundingClientRect() ?? { top: 0, left: 0, bottom: window.innerHeight, right: (el.closest(".new-chat-block") ?? document.documentElement).clientWidth };
     const over = r.top - within().top - (el.parentElement?.offsetHeight ?? 0) - 8;
     const under = within().bottom - 8 - r.top;
     if (!up && (view || r.height > under)) {
