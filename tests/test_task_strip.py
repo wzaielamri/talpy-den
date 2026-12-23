@@ -123,7 +123,7 @@ class VsCodeStripTests(unittest.TestCase):
     # (VS Code's and the app's: its tasks' line, its workflows' lines, then its subagents' own line, each only when it
     # has them; what that draws, in real Chromium: app/test/chatPage.test.ts "the strip under a chat's header")
     def test_its_tasks_its_workflows_then_its_subagents_each_a_line_of_its_own(self):
-        header = CHAT[CHAT.index("{chat?.tasks ? (\n        <TaskStrip"):CHAT.index('<div class="pane-tabs"')]
+        header = CHAT[CHAT.index("{chat?.tasks ? (\n          <TaskStrip"):CHAT.index('<div class="pane-tabs"')]
         self.assertLess(header.index("<TaskStrip key={chat.chatId}"), header.index("<WorkflowStrip key={chat.chatId}"))
         self.assertLess(header.index("<WorkflowStrip key={chat.chatId}"), header.index("<AgentStrip key={chat.chatId}"))
         self.assertIn("{can.subagents && chat?.agents && chat.agents.total > 0 ? (", header)   # (a new chat: its details folded again)
