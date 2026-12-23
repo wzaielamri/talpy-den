@@ -1,8 +1,9 @@
 // The session bus's wire, with no dependency: a Unix socket, D-Bus's login and its messages, as much of them as the
-// app's own name on the bus needs (appBus.ts), and a desktop notification with KDE's reply field (notifications.ts).
-// The rest of the core reaches the bus through gdbus (notifications.ts, lock.ts, trayWatch.ts): this is for a name
-// the app owns and answers on, and for a call whose answers come to the connection that made it, after it (Plasma
-// sends a notification's reply to the connection that showed it alone), which a gdbus process can't do.
+// app's own name on the bus needs (appBus.ts), and the desktop's notifications (notifications.ts). The rest of the
+// core reaches the bus through gdbus (lock.ts, trayWatch.ts): this is for a name the app owns and answers on, for a
+// call whose answers come to the connection that made it, after it (Plasma sends a notification's reply to the
+// connection that showed it alone), which a gdbus process can't do, and for one with words of yours, which gdbus's
+// command line would show every user of the computer.
 // - busAddress: the first unix:path= or unix:abstract= entry of DBUS_SESSION_BUS_ADDRESS's ;-list (its guid= and other
 //   keys ignored, %XX undone); unset, $XDG_RUNTIME_DIR/bus, as libdbus and GDBus have it. Any other transport (tcp:,
 //   nonce-tcp:, unixexec:, …) is never used: the app opens no network port and runs nothing to reach the bus.
@@ -12,8 +13,8 @@
 //   (UNIX_FDS, 9, is read and ignored: no fd is ever passed, since none was asked for; a field of a code the spec
 //   doesn't have yet is skipped, as it says). A body's values are read only for the types s, o and g (as strings), u
 //   and i (as numbers), and written for those and for y (a number), b (a boolean), arrays (a list, or a Map for a
-//   dictionary) and variants (BusVariant), as the calls of others' methods the app makes take them (Notify, with KDE's
-//   reply field: notifications.ts); a body of any other type is left unread (body [], its signature kept), so a
+//   dictionary) and variants (BusVariant), as the calls of others' methods the app makes take them (Notify:
+//   notifications.ts); a body of any other type is left unread (body [], its signature kept), so a
 //   message's handler answers it InvalidArgs instead of the connection ending. A message of a type the spec doesn't
 //   have yet (5–255) is skipped, as it says, and so is one over MAX_MESSAGE (up to the spec's 128 MiB): SessionBus
 //   drops its bytes as they come, keeping none, and stays connected, so no program on the bus can end the app's

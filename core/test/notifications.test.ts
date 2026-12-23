@@ -1,8 +1,9 @@
-// The desktop's notifications (core/src/platform/linux/notifications.ts): org.freedesktop.Notifications through
-// gdbus, as the app shows a notification while none of its windows has the focus. A gdbus of the test's own is first
-// on PATH: its call logs its arguments and answers with an id, and its monitor prints what gdbus monitor prints, then
-// each line a test writes into a file it follows. Nothing here reaches the session bus (the test environment's points
-// nowhere) or shows anything on the desktop.
+// The desktop's notifications (core/src/platform/linux/notifications.ts): org.freedesktop.Notifications, as the app
+// shows a notification while none of its windows has the focus, on the app's own connection to the session bus (a
+// FakeBus) or, where there's none to connect to, through gdbus. A gdbus of the test's own is first on PATH: its call
+// logs its arguments and answers with an id, and its monitor prints what gdbus monitor prints, then each line a test
+// writes into a file it follows. Nothing here reaches the session bus (the test environment's points nowhere) or shows
+// anything on the desktop.
 
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -47,10 +48,13 @@ const inside = (notes: DesktopNotifications) => notes as unknown as { open: Map<
 // expiry was heard, in either order
 const expiredOf = (notes: DesktopNotifications, id: number): number => inside(notes).open.get(id)?.expired ?? 0;
 
+// (no session bus to connect to, not said, as SessionBus.connect says it: for a test of what else is said)
+const noBus = async () => null;
+
 test("a notification's action comes back as its index", linuxOnly, async () => {
   const stub = stubGdbus();
   const logs: string[] = [];
-  const notes = new DesktopNotifications(stub.env, (m) => void logs.push(m));
+  const notes = new DesktopNotifications(stub.env, (m) => void logs.push(m), "gdbus", noBus);
   try {
     const answer = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "Notify called");
@@ -215,7 +219,7 @@ test("closed: null; expired: still open, and its action still answers", linuxOnl
 test("a server that sends nothing back: null after 10 minutes, said once, and the monitor ends", linuxOnly, async () => {
   const stub = stubGdbus();
   const logs: string[] = [];
-  const notes = new DesktopNotifications(stub.env, (m) => void logs.push(m));
+  const notes = new DesktopNotifications(stub.env, (m) => void logs.push(m), "gdbus", noBus);
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     const answer = notes.show(notice());
@@ -253,10 +257,10 @@ test("the monitor ending (the session bus gone): what's open answers null, and t
   }
 });
 
-test('no gdbus: "unshown", said once', linuxOnly, async () => {
+test('no session bus and no gdbus: "unshown", said once', linuxOnly, async () => {
   const empty = fs.mkdtempSync(path.join(testEnvironment().root, "no-gdbus-"));
   const logs: string[] = [];
-  const notes = new DesktopNotifications({ ...process.env, PATH: empty }, (m) => void logs.push(m));
+  const notes = new DesktopNotifications({ ...process.env, PATH: empty }, (m) => void logs.push(m), "gdbus", noBus);
   try {
     assert.equal(await notes.show(notice()), "unshown");
     assert.equal(await notes.show(notice()), "unshown");
@@ -268,7 +272,7 @@ test('no gdbus: "unshown", said once', linuxOnly, async () => {
   // a call that fails (no notification server): "unshown" too
   const stub = stubGdbus();
   fs.writeFileSync(path.join(stub.bin, "fail"), "");
-  const failing = new DesktopNotifications(stub.env, (m) => void logs.push(m));
+  const failing = new DesktopNotifications(stub.env, (m) => void logs.push(m), "gdbus", noBus);
   try {
     assert.equal(await failing.show(notice()), "unshown");
     assert.equal(logs.length, 2, "said once for this one");
@@ -623,18 +627,18 @@ test("no inline-reply capability: no reply field, the buttons as given", linuxOn
   // the server has it, but there's no session bus to show it through (the app's own connection): the same, said once
   fs.writeFileSync(path.join(stub.bin, "inline"), "");
   const logs: string[] = [];
-  const noBus = new DesktopNotifications({ ...stub.env, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus" }, (m) => void logs.push(m));
+  const busless = new DesktopNotifications({ ...stub.env, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/bus" }, (m) => void logs.push(m));
   try {
     for (const id of [9, 10]) {
-      const answer = noBus.show(replyNotice());
-      assert.ok(await until(() => inside(noBus).open.has(id), 10000));
+      const answer = busless.show(replyNotice());
+      assert.ok(await until(() => inside(busless).open.has(id), 10000));
       assert.equal(notifyCalls(stub).at(-1)![13], "['0', 'Reply…', '1', 'Open', 'default', '']");
       fs.appendFileSync(stub.signals, invoked(id, "1"));
       assert.equal(await answer, 1);
     }
     assert.equal(logs.filter((l) => /session bus/.test(l)).length, 1, logs.join("\n"));
   } finally {
-    noBus.dispose();
+    busless.dispose();
   }
 });
 
@@ -667,8 +671,11 @@ class FakeBus {
   disposed = false;
   private id = 40;
 
+  // (server: there from the start, started by the bus as it's asked to, or none)
+  constructor(private server: "there" | "startable" | "none" = "there") {}
+
   async nameOwner(name: string): Promise<string | null> {
-    return name === "org.freedesktop.Notifications" ? ":1.2" : null;
+    return name === "org.freedesktop.Notifications" && this.server === "there" ? ":1.2" : null;
   }
 
   onSignal(match: SignalMatch, fn: (m: BusMessage) => void) {
@@ -683,6 +690,11 @@ class FakeBus {
 
   async call(_dest: string, _path: string, _iface: string, member: string, signature: string, body: readonly WireValue[]): Promise<BusMessage> {
     this.calls.push({ member, signature, body });
+    if (member === "StartServiceByName") {
+      if (this.server === "none") return { type: "error", serial: 1, errorName: "org.freedesktop.DBus.Error.ServiceUnknown", signature: "s", body: ["none"] };
+      this.server = "there";
+      return { type: "return", serial: 1, signature: "u", body: [1] };
+    }
     const id = ++this.id;
     this.heardWith?.(id);
     return { type: "return", serial: 1, signature: "u", body: [id] };
@@ -703,6 +715,79 @@ class FakeBus {
     this.disposed = true;
   }
 }
+
+// (the app's own connections a test's notifications open, each to such a server)
+function fakeBuses(server?: "there" | "startable" | "none") {
+  const buses: FakeBus[] = [];
+  const connect = async () => {
+    buses.push(new FakeBus(server));
+    return buses.at(-1)! as unknown as SessionBus;
+  };
+  return { buses, connect, notifies: () => buses.flatMap((b) => b.calls.filter((c) => c.member === "Notify")) };
+}
+
+// A chat's name, the command it asks about, its folder: what a program's command line says can be read by every user
+// of the computer while it runs, so none is run for them where the app can connect to the session bus itself
+test("a notification goes over the app's own connection, its words on no program's command line", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const { buses, connect, notifies } = fakeBuses();
+  const notes = new DesktopNotifications({ ...stub.env, ...dataFolders(true) }, () => undefined, "gdbus", connect);
+  try {
+    const asked = notes.show(notice({ summary: "Payroll needs your permission", body: "Bash: psql -c 'select 1 < 2'", key: "pay" }));
+    assert.ok(await until(() => inside(notes).open.has(41), 10000), "shown");
+    const [app, replaces, icon, summary, text, actions, hints, expire] = notifies()[0].body;
+    assert.deepEqual([app, replaces, icon, summary, text, expire], ["Talpy Den", 0, "talpy-den", "Payroll needs your permission", "Bash: psql -c 'select 1 &lt; 2'", 18000]);
+    assert.deepEqual(actions, ["0", "Allow once", "1", "Deny", "2", "Open", "default", ""]);
+    assert.deepEqual([...(hints as Map<string, BusVariant>).keys()], ["desktop-entry", "urgency"], "no reply field asked for");
+    // its chat's next one in its place, and its answer
+    const next = notes.show(notice({ summary: "Payroll finished", key: "pay" }));
+    assert.equal(await awaited(asked), null);
+    assert.ok(await until(() => inside(notes).open.has(42), 10000));
+    assert.equal(notifies()[1].body[1], 41, "replaces it where it is");
+    buses[0].signal("ActionInvoked", "us", [42, "1"]);
+    assert.equal(await awaited(next), 1);
+    assert.equal(buses.length, 1, "one connection");
+    assert.deepEqual(stub.calls(), [], "nothing through gdbus");
+  } finally {
+    notes.dispose();
+  }
+});
+
+// A server the bus starts as it's first called (D-Bus activation) isn't on it yet: started, then shown the same way.
+// None at all: said so, with no gdbus call that would fail the same, its words on its command line
+test("a notification server the bus can start is started; with none, a notification isn't shown", linuxOnly, async () => {
+  const stub = stubGdbus();
+  const startable = fakeBuses("startable");
+  const notes = new DesktopNotifications(stub.env, () => undefined, "gdbus", startable.connect);
+  const logs: string[] = [];
+  const none = fakeBuses("none");
+  const unshown = new DesktopNotifications(stub.env, (m) => void logs.push(m), "gdbus", none.connect);
+  try {
+    void notes.show(notice());
+    assert.ok(await until(() => inside(notes).open.has(41), 10000), "shown");
+    assert.deepEqual(startable.buses[0].calls[0].body, ["org.freedesktop.Notifications", 0]);
+    assert.equal(await awaited(unshown.show(notice())), "unshown");
+    assert.equal(await awaited(unshown.show(notice())), "unshown");
+    assert.deepEqual(logs, ["Desktop notifications can't be shown (no notification server answered): they show in the dashboard instead"]);
+    assert.deepEqual(stub.calls(), []);
+  } finally {
+    notes.dispose();
+    unshown.dispose();
+  }
+});
+
+// The end just as one is told (the app quits, a window comes for the core's own, the core lets its last chat's host go):
+// it still shows, its connection closed after it; a waiting one closed as they end doesn't
+test("the end cuts off no notification told just before, but one closed then", linuxOnly, async () => {
+  const { buses, connect, notifies } = fakeBuses();
+  const notes = new DesktopNotifications(stubGdbus().env, () => undefined, "gdbus", connect);
+  const told = [notes.show(notice({ summary: "fix-auth finished", key: "fix-auth" })), notes.show(notice({ key: "fix-tests" }))];
+  notes.close("fix-tests", true);
+  notes.dispose();
+  assert.deepEqual(await awaited(Promise.all(told)), [null, null]);
+  assert.deepEqual(notifies().map((c) => c.body[3]), ["fix-auth finished"]);
+  assert.deepEqual(buses.map((b) => b.disposed), [true], "its connection closed once it's through");
+});
 
 // KDE's reply field, where the server has it: the inline-reply action ("Reply") and its hints in place of Reply…,
 // shown through the app's own connection (the server sends the reply to the connection that showed it alone), and
@@ -801,36 +886,36 @@ test("a button's words and the reply field's placeholder show as written, never 
   }
 });
 
-// The two ways a notification is shown (gdbus and its monitor, or the app's own connection for the reply field) each
-// end a minute after the last notification shown that way closed, whichever way the next one goes: a show one way
-// doesn't keep the other up
+// The two ways a notification is shown (the app's own connection, or gdbus and its monitor where there's none: here one
+// that closed as it opened) each end a minute after the last notification shown that way closed, whichever way the next
+// one goes: a show one way doesn't keep the other up
 test("each way ends a minute after its last notification, a show the other way not keeping it up", linuxOnly, async () => {
   const stub = stubGdbus();
-  fs.writeFileSync(path.join(stub.bin, "inline"), "");
-  const buses: FakeBus[] = [];
-  const connect = async () => {
-    buses.push(new FakeBus());
-    return buses.at(-1)! as unknown as SessionBus;
+  const { buses, connect } = fakeBuses();
+  const closing = async () => {
+    const bus = await connect();
+    if (buses.length === 1) Object.assign(bus, { onDidClose: (fn: () => void) => (fn(), { dispose: () => undefined }) });
+    return bus;
   };
-  const notes = new DesktopNotifications(stub.env, () => undefined, "gdbus", connect);
+  const notes = new DesktopNotifications(stub.env, () => undefined, "gdbus", closing);
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    // through gdbus (no reply field): answered, its monitor lingers
+    // through gdbus: answered, its monitor lingers
     const plain = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     const monitor = monitorPid(stub);
     fs.appendFileSync(stub.signals, invoked(7, "0"));
     assert.equal(await plain, 0);
-    // then one with the reply field, through the app's own connection, still open
-    const replying = notes.show(replyNotice({ key: "fix-auth" }));
+    // then one through the app's own connection, still open
+    const next = notes.show(notice({ key: "fix-auth" }));
     assert.ok(await until(() => inside(notes).open.has(41), 10000));
     mock.timers.tick(60000);
     assert.ok(await until(() => !alive(monitor), 5000), "the monitor ends a minute after its last one, the other open");
-    assert.equal(buses[0].disposed, false, "the connection stays while one is open through it");
-    buses[0].signal("NotificationClosed", "uu", [41, 2]);
-    assert.equal(await awaited(replying), null);
+    assert.equal(buses[1].disposed, false, "the connection stays while one is open through it");
+    buses[1].signal("NotificationClosed", "uu", [41, 2]);
+    assert.equal(await awaited(next), null);
     mock.timers.tick(60000);
-    assert.equal(buses[0].disposed, true, "and a minute after its last one");
+    assert.equal(buses[1].disposed, true, "and a minute after its last one");
   } finally {
     mock.timers.reset();
     notes.dispose();
