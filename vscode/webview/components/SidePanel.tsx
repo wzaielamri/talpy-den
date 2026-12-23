@@ -200,7 +200,7 @@ export function SidePanel({ items, wide, anchor, scope, shown, still, loaded, as
           <button type="button" class="btn secondary small" onClick={() => setClearAsk(false)}>Cancel</button>
         </div>
       ) : null}
-      {note ? <div class={note.ok ? "pane-info" : "pane-info bad"}>{note.text}</div> : null}
+      {note ? <div class={note.ok ? "pane-info" : "pane-info bad"} role={note.ok ? "status" : "alert"}>{note.text}</div> : null}
       <div class="pane-side-list" ref={list}
         onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {items.length ? rows : loaded ? <div class="pane-side-empty">{SIDE_EMPTY}</div> : null}

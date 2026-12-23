@@ -438,6 +438,30 @@ describe("the chat's own menus are the dashboard's: their keys, the keyboard bac
   });
 });
 
+describe("what a screen reader is told", () => {
+  test("whose each message is, what the chat asks as it comes, and what couldn't be sent", skip, async () => {
+    await show("idle=1&where=background");
+    assert.ok(await page.getByRole("article", { name: "You", exact: true }).count() > 0);
+    assert.ok(await page.getByRole("article", { name: "Claude", exact: true }).count() > 0);
+    assert.equal(await page.locator(".pane-asks[aria-live=polite]").textContent(), "", "there before a prompt comes");
+    await page.evaluate(() => window.postMessage({ type: "result", kind: "send", ok: false, message: "Couldn't send it: the chat is gone" }, "*"));
+    await page.getByRole("alert").filter({ hasText: "Couldn't send it" }).waitFor({ timeout: 2000 });
+    await show("ask=question");
+    assert.match((await page.locator(".pane-asks").textContent()) ?? "", /^Claude asks you: .+\?$/);
+    assert.equal(await page.getByRole("group", { name: /^Claude asks you/ }).count(), 1);
+  });
+
+  test("a question's options are one set of radio buttons: ↓ goes to the next and picks it", skip, async () => {
+    await show("ask=question");
+    const question = page.locator(".ask-question").filter({ has: page.locator("input[type=radio]") }).first();
+    const radios = question.locator("input[type=radio]");
+    await radios.first().focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual(await radios.evaluateAll((all) => all.slice(0, 2).map((r) => [(r as HTMLInputElement).checked, r === document.activeElement])), [[false, false], [true, true]]);
+  });
+});
+
 describe("where you read stays put", () => {
   // (a list of the test's own: a message, its reply and four steps to each turn, and the last step's output long)
   const turns = (n: number) => page.evaluate((count) => {

@@ -38,6 +38,13 @@ export function askTitleOf(ask: PermissionAsk, who: string): ComponentChildren {
     : ask.command ? `${who} asks to run:` : asksChange(ask) ? <>{who} asks to change {withEscapes(ask.file)}:</> : <>{who} asks: {withEscapes(ask.line)}</>;
 }
 
+// What it asks, in one line, as a screen reader says it when the prompt comes ("Claude asks to run: npm test")
+export function askLine(ask: PermissionAsk, who: string): string {
+  const questions = ask.questions ?? [];
+  return ask.plan ? `${who} has a plan, ready to start` : questions.length ? `${who} asks you: ${questions[0].question}`
+    : ask.command ? `${who} asks to run: ${ask.command}` : asksChange(ask) ? `${who} asks to change ${ask.file}` : `${who} asks: ${ask.line}`;
+}
+
 // The command it would run, and what it asks with when there's no command or change to show (args), what reorders or
 // hides their text framed (util/escapes.tsx: it's what you allow; one budget for them all, its note last); a link's
 // whole address under its "Opens <host>", the host set off in it (a row has the host only)
@@ -129,6 +136,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   const no = choices.length ? ((noFor.k === k ? noFor.c : null) ?? askChoiceFor(choices, "deny") ?? choices.find((c) => c.no) ?? null) : null;
   const pick = (c: AskChoice, words = "") => (c.id ? onAnswer("pick", words, { [ACP_OPTION]: [c.id] }) : onAnswer("deny", words));
   const title = askTitleOf(ask, who);
+  const [titleId] = useState(() => `ask-title-${++boxes}`);
   // (another agent's form: its own words for it, as text, under the title; not where they're its one question's, nor in
   // a row, whose own line says them)
   const said = ask.answer === "acp" && questions.length && !compact ? shortLine(ask.line, SAID_CHARS) : "";
@@ -175,8 +183,9 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
     else noteOut.current = true;
   };
   return (
-    <div class="ask-box">
-      <div class="ask-title">{fresh ? "New prompt · " : ""}{title}</div>
+    // (a group a screen reader names by its title)
+    <div class="ask-box" role="group" aria-labelledby={titleId}>
+      <div class="ask-title" id={titleId}>{fresh ? "New prompt · " : ""}{title}</div>
       {saidShown ? <div class="ask-question-text ask-said">{saidShown}</div> : null}
       <AskWords ask={ask} compact={compact} />
       {plan ? (
@@ -288,6 +297,8 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   );
 }
 
+let boxes = 0;   // (each box's own ids)
+
 // The key that picks an agent's choice (Alt+Y, Alt+A, Alt+N: the first of each kind's)
 function choiceKey(choices: AskChoice[], c: AskChoice): string {
   const first = (kind: "allow" | "always" | "deny") => askChoiceFor(choices, kind) === c;
@@ -320,6 +331,8 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
     if (!q.preset) return [];
     return [[i, q.options.some((o) => o.label === q.preset) ? { labels: [q.preset], text: "" } : { labels: [], text: q.preset }]];
   })));
+  // (each question's options have a name of their own: ↑ ↓ go through a question's, "2 of 3" to a screen reader)
+  const [form] = useState(() => `ask-form-${++boxes}`);
   const stateOf = (i: number): Chosen => chosen[i] ?? { labels: [], text: "" };
   // a click on an option: the one answer (instead of what you typed), or one more of several
   const choose = (i: number, label: string) => {
@@ -354,7 +367,7 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
       if ((e.ctrlKey || e.metaKey) && !(e.target as Element).closest("button") && ownEnter(e) && enabled && buttons && complete) send();
     }}>
       {questions.map((q, i) => (
-        <div key={i} class="ask-question">
+        <div key={i} class="ask-question" role="group" aria-label={q.question}>
           {q.header && questions.length > 1 ? <div class="ask-question-header muted">{q.header}</div> : null}
           <div class="ask-question-text">
             {q.question}
@@ -365,6 +378,7 @@ function QuestionForm({ questions, enabled, buttons, compact, onSend, onDecline,
             <label key={o.label} class="ask-option" title={compact && o.description ? o.description : undefined}>
               <input
                 type={q.multiSelect ? "checkbox" : "radio"}
+                name={`${form}-${i}`}
                 disabled={!enabled}
                 checked={stateOf(i).labels.includes(o.label)}
                 onChange={() => choose(i, o.label)}

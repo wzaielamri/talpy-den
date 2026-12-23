@@ -184,11 +184,11 @@ export function AgentPanel({ agentId, answers, row, chat, wide, anchor, scope, d
           </div>
         ) : null}
         {!answer ? <div class="pane-side-empty" role="status">Reading its conversation…</div>
-          : !answer.ok ? <div class="pane-info bad">{answer.message || "Can't read its conversation"}</div>
+          : !answer.ok ? <div class="pane-info bad" role="alert">{answer.message || "Can't read its conversation"}</div>
           : rows}
         {doing && answer?.ok ? <div class="pane-agent-doing" title={doing}>▸ {doing}</div> : null}
       </div>
-      {said ? <div class={said.ok ? "pane-info" : "pane-info bad"}>{said.text}</div> : null}
+      {said ? <div class={said.ok ? "pane-info" : "pane-info bad"} role={said.ok ? "status" : "alert"}>{said.text}</div> : null}
       {foot === "ended" ? (
         <div class="pane-agent-ended">{agentEndedText(head.status)}</div>
       ) : (

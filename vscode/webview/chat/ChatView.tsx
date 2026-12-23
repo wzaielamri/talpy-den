@@ -32,7 +32,7 @@ import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, ask
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
-import { AskBox, askKey as askKeyOf } from "../components/AskBox";
+import { AskBox, askKey as askKeyOf, askLine } from "../components/AskBox";
 import { BookmarkList } from "../components/BookmarkList";
 import { CardSummary } from "../area/CardSummary";
 import { GoneNote } from "../components/GoneNote";
@@ -3676,6 +3676,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   // (a tile's chat that's gone: its conversation missing and nothing runs it, deleted; not a running chat whose
   // transcript isn't written yet. Its note in either form, with the tile's Close)
   const gone = place === "tile" && loadMissing && (chat?.where ?? "closed") === "closed";
+  // (a screen reader says it as it comes, at once when something failed)
+  const infoLine = info ? (
+    <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"} role={info.ok ? "status" : "alert"}>{info.message}</div>
+  ) : null;
   const goneNote = gone ? <GoneNote onClose={onClose} /> : null;
   // Its bar (chat/ChatBar.tsx): on the chat page, its own, over the view (its name, state, machine, colour, tools and ⋯);
   // in a tile, its frame's (area/Frame.tsx), which has the rest: the view draws its tools into the frame's slot (in
@@ -3805,7 +3809,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           <CardSummary items={items} chat={chat} />
           {/* (its machine out of reach: the tag its window's header has) */}
           {chat?.host && chat.watchTrouble ? <Tag text={hostLabel(chat.host)} caution title={hostTip(chat.host, chat.watchTrouble)} /> : null}
-          {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
+          {infoLine}
           {offersList}
           {editPopup}
           {replyBox}
@@ -3938,8 +3942,10 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           </button>
         ) : null}
       </div>
-      {info ? <div class={info.ok ? "pane-info" : info.warn ? "pane-info caution" : "pane-info bad"}>{info.message}</div> : null}
+      {infoLine}
       {goneNote}
+      {/* (what it asks, said by a screen reader as it comes, on any tab: there before it, so it's heard) */}
+      <div class="dialog-unseen pane-asks" aria-live="polite">{chat?.permission ? askLine(chat.permission, who) : ""}</div>
 
       {conversation ? (
         <>

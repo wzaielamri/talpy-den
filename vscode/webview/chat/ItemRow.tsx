@@ -37,7 +37,7 @@ export interface RowView {
   split: boolean;   // an edit's change side by side
   host: string;   // a made file: where the chat runs ("": this computer, where it can be opened)
   left: number;   // a message of yours held back: its seconds till it goes to Claude (0: none)
-  who: string;   // a message of yours held back or queued: whose chat it goes to (Claude, another agent's name)
+  who: string;   // a reply: whose it is; a message of yours held back or queued: whose chat it goes to (Claude, another agent's name)
 }
 
 // What a row does: the view's own, made once per view (rowActsOf), so it never draws a row again
@@ -98,6 +98,7 @@ export function rowView(it: PaneItem, prev: PaneItem | undefined, last: boolean,
     if (it.command?.output && outFold(it)) v.outWhole = page.whole(`${it.key}/out`, it.at);
     if (it.until) v.left = Math.max(1, Math.ceil((it.until - page.now) / 1000));
   } else if (it.kind === "claude") {
+    v.who = page.who ?? "Claude";
     if (textFold(it)) v.whole = page.whole(it.key, it.at);
   } else if (it.kind === "made" && it.made) {
     v.open = !!page.open[it.key];
@@ -159,7 +160,7 @@ export class ItemRow extends Component<ItemRowProps> {
       const outAll = !outF || v.outWhole;
       return (
         <>
-          <div data-key={it.key} class={`pane-item pane-you ${v.gap}${it.sending ? " sending" : ""}${it.until || it.queued ? " queued" : ""}${it.command ? " command" : ""}`}>
+          <div data-key={it.key} role="article" aria-label="You" class={`pane-item pane-you ${v.gap}${it.sending ? " sending" : ""}${it.until || it.queued ? " queued" : ""}${it.command ? " command" : ""}`}>
             <span class="pane-gutter" aria-hidden="true">{ran ? "$" : "›"}</span>
             <div class="pane-you-main">
               <div class="pane-you-text">{all ? said : fold!.shown}</div>
@@ -200,7 +201,7 @@ export class ItemRow extends Component<ItemRowProps> {
       const fold = textFold(it);
       const all = !fold || v.whole;
       return (
-        <div data-key={it.key} class={`pane-item pane-claude${it.thinking ? " pane-thinking" : ""} ${v.gap}`}>
+        <div data-key={it.key} role="article" aria-label={it.thinking ? `${v.who}, thinking` : v.who} class={`pane-item pane-claude${it.thinking ? " pane-thinking" : ""} ${v.gap}`}>
           {it.thinking ? (
             <span class="pane-gutter pane-thought" title={THINKING_TIP}>∴</span>
           ) : (
