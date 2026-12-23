@@ -12,14 +12,13 @@ import { mock, test } from "node:test";
 import { Emitter } from "../src/events";
 import { type BusMessage, type BusVariant, type SignalMatch, SessionBus, type WireValue } from "../src/platform/linux/dbus";
 import { appIcon, DesktopNotifications, gvariantString, type Notice, type NoticeShown } from "../src/platform/linux/notifications";
-import { callsOf, closeCalls, closesDone, notifyCalls, type Stub, stubGdbus } from "./support/gdbusStub";
+import { callsOf, closeCalls, closesDone, invoked, notifyCalls, plainKeys, type Stub, stubGdbus } from "./support/gdbusStub";
 import { helpers, sleep, testEnvironment, until } from "./support/modes";
 import { noDbusDaemon, privateBus } from "./support/privateBus";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
 
 const SIGNALS = "/org/freedesktop/Notifications: org.freedesktop.Notifications";
-const invoked = (id: number, key: string) => `${SIGNALS}.ActionInvoked (uint32 ${id}, '${key}')\n`;
 const closed = (id: number, reason: number) => `${SIGNALS}.NotificationClosed (uint32 ${id}, uint32 ${reason})\n`;
 
 // (open: the Notifier's own Open, a click on the notification itself)
@@ -60,7 +59,7 @@ test("a notification's action comes back as its index", linuxOnly, async () => {
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "Notify called");
     assert.deepEqual(stub.calls().map((args) => args[0]), ["monitor", "call"], "the monitor first, then Notify");
     // (the click can come before Notify's answer is read: it still counts)
-    fs.appendFileSync(stub.signals, invoked(7, "1") + closed(7, 2));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "1") + closed(7, 2));
     assert.equal(await answer, 1, "Deny");
     assert.deepEqual(logs, []);
   } finally {
@@ -76,25 +75,25 @@ test("the default action is the notice's own Open, never a label's", linuxOnly, 
   try {
     const answer = notes.show(notice({ actions: ["Reply…", "Open"], open: 1 }));
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
-    assert.equal(notifyCalls(stub)[0][13], "['0', 'Reply…', '1', 'Open', 'default', '']", "Open is also the notification's own click");
-    fs.appendFileSync(stub.signals, invoked(7, "default") + closed(7, 2));
+    assert.equal(plainKeys(notifyCalls(stub)[0][13]), "['0', 'Reply…', '1', 'Open', 'default', '']", "Open is also the notification's own click");
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "default") + closed(7, 2));
     assert.equal(await answer, 1, "Open");
     // with no own Open, no default action: not even for a button called Open
     const other = notes.show(notice({ actions: ["Show Chats", "Open"], open: undefined }));
     assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
-    assert.equal(notifyCalls(stub)[1][13], "['0', 'Show Chats', '1', 'Open']");
-    fs.appendFileSync(stub.signals, invoked(8, "default"));
+    assert.equal(plainKeys(notifyCalls(stub)[1][13]), "['0', 'Show Chats', '1', 'Open']");
+    fs.appendFileSync(stub.signals, invoked(stub, 8, "default"));
     assert.equal(await awaited(other), null, "a click on it (a server that sends one all the same) answers nothing");
     // a question with an option named Open: the click on the notification is the Notifier's own Open, wherever it is
     const question = notes.show(notice({ actions: ["Open", "Draft", "Other…", "Open"], open: 3 }));
     assert.ok(await until(() => notifyCalls(stub).length === 3, 10000));
-    fs.appendFileSync(stub.signals, invoked(9, "default"));
+    fs.appendFileSync(stub.signals, invoked(stub, 9, "default"));
     assert.equal(await question, 3);
     // an own Open the actions don't have: none
     const beyond = notes.show(notice({ actions: ["Allow Once"], open: 4 }));
     assert.ok(await until(() => notifyCalls(stub).length === 4, 10000));
-    assert.equal(notifyCalls(stub)[3][13], "['0', 'Allow Once']");
-    fs.appendFileSync(stub.signals, invoked(10, "default"));
+    assert.equal(plainKeys(notifyCalls(stub)[3][13]), "['0', 'Allow Once']");
+    fs.appendFileSync(stub.signals, invoked(stub, 10, "default"));
     assert.equal(await awaited(beyond), null);
   } finally {
     notes.dispose();
@@ -179,8 +178,8 @@ test("control characters in a notification's words show as spaces, and it shows"
   try {
     const answer = notes.show({ summary: "fix\0parser\x1b[31m", body: "rm\0-rf\tbuild\rnext\u009bline", actions: ["Allow\0once", "Deny\x07"], expireMs: 0 });
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "shown");
-    assert.deepEqual(notifyCalls(stub)[0].slice(11, 14), ["'fix parser [31m'", "'rm -rf build next line'", "['0', 'Allow once', '1', 'Deny ']"]);
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.deepEqual(notifyCalls(stub)[0].slice(11, 14).map(plainKeys), ["'fix parser [31m'", "'rm -rf build next line'", "['0', 'Allow once', '1', 'Deny ']"]);
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await answer, 0);
   } finally {
     notes.dispose();
@@ -198,10 +197,10 @@ test("closed: null; expired: still open, and its action still answers", linuxOnl
     const expiring = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     // (another program's notification, and a signal that isn't an answer: not this one's answer)
-    fs.appendFileSync(stub.signals, invoked(3, "0") + closed(3, 2) + `${SIGNALS}.ActivationToken (uint32 7, 'x')\n`);
+    fs.appendFileSync(stub.signals, invoked(stub, 3, "0") + closed(3, 2) + `${SIGNALS}.ActivationToken (uint32 7, 'x')\n`);
     fs.appendFileSync(stub.signals, closed(7, 1));
     assert.equal(await settled(expiring), pending, "expired: still open");
-    fs.appendFileSync(stub.signals, invoked(7, "1"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "1"));
     assert.equal(await expiring, 1, "its action, from the desktop's history");
     for (const [id, reason] of [[8, 2], [9, 3]]) {
       const closing = notes.show(notice());
@@ -249,7 +248,7 @@ test("the monitor ending (the session bus gone): what's open answers null, and t
     assert.equal(await answer, null);
     const next = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
-    fs.appendFileSync(stub.signals, invoked(8, "2"));
+    fs.appendFileSync(stub.signals, invoked(stub, 8, "2"));
     assert.equal(await next, 2);
     assert.deepEqual(stub.calls().map((args) => args[0]), ["monitor", "call", "monitor", "call"]);
   } finally {
@@ -296,7 +295,7 @@ test("the monitor ends when nothing is open, and dispose leaves no child", linux
     const first = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     const monitor = monitorPid(stub);
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await first, 0);
     mock.timers.tick(59000);
     await sleep(200);
@@ -337,7 +336,7 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
     assert.ok(await until(() => expiredOf(notes, 7) > 0, 10000), "Notify answered, its expiry heard");
     mock.timers.tick(60 * 60000);
     assert.equal(await settled(first), pending, "an hour on: still answerable");
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await first, 0, "Allow Once, from the history after lunch");
     // 51 expired: the oldest answers null, the newest 50 stay
     const shown: Promise<NoticeShown>[] = [];
@@ -349,7 +348,7 @@ test("expired, with the server heard: its buttons answer after 10 minutes too, t
     }
     assert.equal(await awaited(shown[0]), null, "the oldest of 51 expired");
     assert.equal(await settled(shown[1]), pending);
-    fs.appendFileSync(stub.signals, invoked(9, "1"));
+    fs.appendFileSync(stub.signals, invoked(stub, 9, "1"));
     assert.equal(await awaited(shown[1]), 1);
   } finally {
     mock.timers.reset();
@@ -375,7 +374,7 @@ test("an id given again: the older one answers null, the newer one keeps its own
     assert.equal(await awaited(older), null, "the older answers null");
     mock.timers.tick(5 * 60000 + 1000); // (the older's 10 minutes over)
     assert.equal(await settled(newer), pending, "the older's timer doesn't answer the newer");
-    fs.appendFileSync(stub.signals, invoked(7, "1"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "1", 1));
     assert.equal(await newer, 1);
   } finally {
     mock.timers.reset();
@@ -395,23 +394,23 @@ test("the server restarting: what it showed answers null, never another program'
   try {
     const shown = notes.show(notice({ expireMs: 0 }));
     assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered: 7");
-    fs.appendFileSync(stub.signals, owner(null) + owner(":1.43") + invoked(7, "0"));
+    fs.appendFileSync(stub.signals, owner(null) + owner(":1.43") + invoked(stub, 7, "0"));
     assert.equal(await awaited(shown), null, "the server went: null, not the other program's click");
     // a new owner straight away (no line for none in between): the same
     const again = notes.show(notice({ expireMs: 0 }));
     assert.ok(await until(() => inside(notes).open.size === 1, 10000), "Notify answered: 8");
-    fs.appendFileSync(stub.signals, owner(":1.44") + invoked(8, "0"));
+    fs.appendFileSync(stub.signals, owner(":1.44") + invoked(stub, 8, "0"));
     assert.equal(await awaited(again), null);
     // a click heard while a Notify was on its way, then the server went: the old server's, not the new notification's
     fs.writeFileSync(path.join(stub.bin, "hold-9"), "");
     const late = notes.show(notice({ expireMs: 0 }));
     assert.ok(await until(() => notifyCalls(stub).length === 3, 10000));
-    fs.appendFileSync(stub.signals, invoked(9, "0") + owner(":1.45"));
+    fs.appendFileSync(stub.signals, invoked(stub, 9, "0") + owner(":1.45"));
     await sleep(300);   // (the monitor's lines read)
     fs.rmSync(path.join(stub.bin, "hold-9"));
     assert.ok(await until(() => inside(notes).open.size === 1, 10000), "open: no answer taken for it");
     // the same owner said again isn't a restart; the new server's click on its own notification answers
-    fs.appendFileSync(stub.signals, owner(":1.45") + invoked(9, "1"));
+    fs.appendFileSync(stub.signals, owner(":1.45") + invoked(stub, 9, "1"));
     assert.equal(await awaited(late), 1);
   } finally {
     notes.dispose();
@@ -429,7 +428,7 @@ test("the monitor runs under setpriv --pdeathsig, in the helpers' environment", 
   try {
     const answer = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await answer, 0);
     const lines = fs.readFileSync(ran, "utf8").split("\n").filter((l) => l.includes(" monitor "));
     assert.equal(lines.length, 1, fs.readFileSync(ran, "utf8"));
@@ -489,7 +488,7 @@ test("expired ones keep the order their expiries came in, Notify's answers in an
     }
     assert.equal(await awaited(first), null, "the first to expire is the oldest of 51");
     assert.equal(expiredOf(notes, 8) > 0, true, "the second still answerable");
-    fs.appendFileSync(stub.signals, invoked(8, "1"));
+    fs.appendFileSync(stub.signals, invoked(stub, 8, "1"));
     assert.equal(await awaited(second), 1);
   } finally {
     notes.dispose();
@@ -513,12 +512,12 @@ test("a chat's next notification replaces its last: the last answers null", linu
     assert.equal(await awaited(last), null, "the last answers null at once");
     assert.ok(await until(() => notifyCalls(stub).length === 2, 10000));
     assert.equal(notifyCalls(stub)[1][9], "uint32 7", "replaced where it shows");
-    fs.appendFileSync(stub.signals, invoked(7, "1")); // (a click on the old one, as the new one comes)
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "1")); // (a click on the old one, as the new one comes)
     assert.ok(await until(() => inside(notes).serverHeard, 10000), "the click heard");
     fs.rmSync(path.join(stub.bin, "hold-7"));
     assert.ok(await until(() => inside(notes).open.has(7), 10000), "the new one's Notify answered: id 7 again");
     assert.equal(await settled(next), pending, "the old one's click isn't the new one's");
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await awaited(next), 0, "the new one's buttons answer");
     // another key: a notification of its own
     const other = notes.show(notice({ key: "fix-tests" }));
@@ -533,7 +532,7 @@ test("a chat's next notification replaces its last: the last answers null", linu
     assert.equal(notifyCalls(stub)[3][9], "uint32 0", "not replaced in the history, where it wouldn't show");
     assert.ok(await until(() => closeCalls(stub).length === 1, 10000));
     assert.deepEqual(closeCalls(stub), ["uint32 8"]);
-    fs.appendFileSync(stub.signals, closed(8, 3) + invoked(9, "2"));
+    fs.appendFileSync(stub.signals, closed(8, 3) + invoked(stub, 9, "2"));
     assert.equal(await awaited(anew), 2);
   } finally {
     notes.dispose();
@@ -612,13 +611,13 @@ test("no inline-reply capability: no reply field, the buttons as given", linuxOn
   try {
     const answer = notes.show(replyNotice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
-    assert.deepEqual(notifyCalls(stub)[0].slice(13), ["['0', 'Reply…', '1', 'Open', 'default', '']",
+    assert.deepEqual(notifyCalls(stub)[0].slice(13).map(plainKeys), ["['0', 'Reply…', '1', 'Open', 'default', '']",
       "{'desktop-entry': <'org.wzaielamri.talpyden.app'>, 'urgency': <byte 1>}", "int32 18000"]);
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await answer, 0, "Reply…, which asks in a box");
     const next = notes.show(replyNotice());
     assert.ok(await until(() => inside(notes).open.has(8), 10000));
-    fs.appendFileSync(stub.signals, invoked(8, "1"));
+    fs.appendFileSync(stub.signals, invoked(stub, 8, "1"));
     assert.equal(await next, 1);
   } finally {
     notes.dispose();
@@ -632,8 +631,8 @@ test("no inline-reply capability: no reply field, the buttons as given", linuxOn
     for (const id of [9, 10]) {
       const answer = busless.show(replyNotice());
       assert.ok(await until(() => inside(busless).open.has(id), 10000));
-      assert.equal(notifyCalls(stub).at(-1)![13], "['0', 'Reply…', '1', 'Open', 'default', '']");
-      fs.appendFileSync(stub.signals, invoked(id, "1"));
+      assert.equal(plainKeys(notifyCalls(stub).at(-1)![13]), "['0', 'Reply…', '1', 'Open', 'default', '']");
+      fs.appendFileSync(stub.signals, invoked(stub, id, "1"));
       assert.equal(await answer, 1);
     }
     assert.equal(logs.filter((l) => /session bus/.test(l)).length, 1, logs.join("\n"));
@@ -737,19 +736,52 @@ test("a notification goes over the app's own connection, its words on no program
     assert.ok(await until(() => inside(notes).open.has(41), 10000), "shown");
     const [app, replaces, icon, summary, text, actions, hints, expire] = notifies()[0].body;
     assert.deepEqual([app, replaces, icon, summary, text, expire], ["Talpy Den", 0, "talpy-den", "Payroll needs your permission", "Bash: psql -c 'select 1 &lt; 2'", 18000]);
-    assert.deepEqual(actions, ["0", "Allow Once", "1", "Deny", "2", "Open", "default", ""]);
+    const keys = actions as string[];
+    assert.deepEqual(keys.map(plainKeys), ["0", "Allow Once", "1", "Deny", "2", "Open", "default", ""]);
     assert.deepEqual([...(hints as Map<string, BusVariant>).keys()], ["desktop-entry", "urgency"], "no reply field asked for");
     // its chat's next one in its place, and its answer
     const next = notes.show(notice({ summary: "Payroll finished", key: "pay" }));
     assert.equal(await awaited(asked), null);
     assert.ok(await until(() => inside(notes).open.has(42), 10000));
     assert.equal(notifies()[1].body[1], 41, "replaces it where it is");
-    buses[0].signal("ActionInvoked", "us", [42, "1"]);
+    buses[0].signal("ActionInvoked", "us", [42, (notifies()[1].body[5] as string[])[2]]);
     assert.equal(await awaited(next), 1);
     assert.equal(buses.length, 1, "one connection");
     assert.deepEqual(stub.calls(), [], "nothing through gdbus");
   } finally {
     notes.dispose();
+  }
+});
+
+// Any program on the bus, a sandboxed one that may only show notifications too, can put one of its own in place of a
+// chat's prompt (Notify takes any id to replace, and they count up): a click on its first button isn't an Allow Once.
+// Nor is another program's text, in a signal of its own, taken for the server's word
+test("a notification another program put in place of a prompt's never answers it: its buttons have the prompt's own keys", linuxOnly, async () => {
+  const { buses, connect, notifies } = fakeBuses();
+  const notes = new DesktopNotifications(stubGdbus().env, () => undefined, "gdbus", connect);
+  try {
+    for (const [i, key] of ["0", "-0", "made-up-0"].entries()) {
+      const asked = notes.show(notice());
+      assert.ok(await until(() => inside(notes).open.has(41 + i), 10000));
+      buses[0].signal("ActionInvoked", "us", [41 + i, key]);
+      assert.equal(await awaited(asked), null, key);
+    }
+    const words = notifies().map((c) => (c.body[5] as string[])[0]);
+    assert.equal(new Set(words).size, 3, "a word of its own each time");
+    assert.ok(words.every((w) => /^[0-9a-f]{16}-0$/.test(w)), String(words));
+  } finally {
+    notes.dispose();
+  }
+  const stub = stubGdbus();
+  const old = new DesktopNotifications(stub.env, () => undefined, "gdbus", noBus);
+  try {
+    const asked = old.show(notice({ expireMs: 0 }));
+    assert.ok(await until(() => inside(old).open.size === 1, 10000));
+    const line = invoked(stub, 7, "0").trimEnd();
+    fs.appendFileSync(stub.signals, `/org/made/up: org.made.Up.Said ("${line}",)\n/org/made/up: ${line}\n${line} \n${invoked(stub, 7, "1")}`);
+    assert.equal(await awaited(asked), 1, "only the server's own line, whole");
+  } finally {
+    old.dispose();
   }
 });
 
@@ -809,7 +841,7 @@ test("the reply field in place of Reply…, through the app's own connection, wh
     assert.equal(signature, "susssasa{sv}i");
     const [app, replaces, icon, summary, text, actions, hints, expire] = body;
     assert.deepEqual([app, replaces, icon, summary, text, expire], ["Talpy Den", 0, "file:///opt/td/pets/notify-trophy.svg", "fix-auth finished", "Took 2m", 18000]);
-    assert.deepEqual(actions, ["1", "Open", "inline-reply", "Reply", "default", ""], "the field in place of Reply…");
+    assert.deepEqual((actions as string[]).map(plainKeys), ["1", "Open", "inline-reply", "Reply", "default", ""], "the field in place of Reply…");
     assert.deepEqual([...(hints as Map<string, BusVariant>)].map(([k, v]) => [k, v.signature, v.value]), [
       ["desktop-entry", "s", "org.wzaielamri.talpyden.app"], ["urgency", "y", 1],
       ["x-kde-reply-placeholder-text", "s", "Reply to fix-auth…"], ["x-kde-reply-submit-button-text", "s", "Send"],
@@ -863,8 +895,8 @@ test("a button's words and the reply field's placeholder show as written, never 
   try {
     const asked = notes.show(notice({ actions: ['<img src="https://example.invalid/x">Yes', "No", "Open"] }));
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
-    assert.equal(notifyCalls(stub)[0][13], "['0', '<\u200bimg src=\"https://example.invalid/x\">Yes', '1', 'No', '2', 'Open', 'default', '']");
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    assert.equal(plainKeys(notifyCalls(stub)[0][13]), "['0', '<\u200bimg src=\"https://example.invalid/x\">Yes', '1', 'No', '2', 'Open', 'default', '']");
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await asked, 0, "its answer as before");
   } finally {
     notes.dispose();
@@ -904,7 +936,7 @@ test("each way ends a minute after its last notification, a show the other way n
     const plain = notes.show(notice());
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000));
     const monitor = monitorPid(stub);
-    fs.appendFileSync(stub.signals, invoked(7, "0"));
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "0"));
     assert.equal(await plain, 0);
     // then one through the app's own connection, still open
     const next = notes.show(notice({ key: "fix-auth" }));

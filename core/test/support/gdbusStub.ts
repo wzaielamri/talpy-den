@@ -55,6 +55,18 @@ export function stubGdbus(): Stub {
 export const callsOf = (stub: Stub, method: string) => stub.calls().filter((args) => args[0] === "call" && args[7] === `org.freedesktop.Notifications.${method}`);
 export const notifyCalls = (stub: Stub) => callsOf(stub, "Notify");
 export const closeCalls = (stub: Stub) => callsOf(stub, "CloseNotification").map((args) => args[8]);
+// A button's click as gdbus monitor says it: key, the button's place ("0": the first), as the keys the last Notify of
+// that id gave its buttons (nth: that Notify's, where the ids started over), each with the notification's own word (any
+// other key, as "default": as it is)
+export const invoked = (stub: Stub, id: number, key: string, nth?: number): string => {
+  let last = 6;
+  const calls = notifyCalls(stub);
+  const of = nth === undefined ? calls.filter((args) => (Number(args[9].slice("uint32 ".length)) || ++last) === id).at(-1) : calls[nth];
+  const own = new RegExp(`'([0-9a-f]{16}-${key})'`).exec(of?.[13] ?? "")?.[1];
+  return `/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 ${id}, '${own ?? key}')\n`;
+};
+// Notify's actions without their keys' words
+export const plainKeys = (actions: string): string => actions.replace(/\b[0-9a-f]{16}-(?=\d)/g, "");
 // (the closes done: each to its end, none cut off on its way)
 export const closesDone = (stub: Stub): string[] => {
   try {

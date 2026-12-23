@@ -19,12 +19,11 @@ import { Emitter } from "../src/events";
 import { DesktopNotifications, type Notice, type Notices, type NoticeShown } from "../src/platform/linux/notifications";
 import { AgentNotices, TAKEOVER_MS } from "../src/service/agentNotices";
 import { holdAsk, holdSaid, markIdOf } from "../src/shared/model";
-import { closeCalls, notifyCalls, stubGdbus } from "./support/gdbusStub";
+import { closeCalls, invoked, notifyCalls, plainKeys, stubGdbus } from "./support/gdbusStub";
 import { testEnvironment, until } from "./support/modes";
 
 const linuxOnly = { skip: process.platform !== "linux" && "the desktop's notifications are Linux's" };
 const SETTINGS = { notifyWaiting: true, notifyDone: true, notifyDoneMinSeconds: 0 };
-const invoked = (id: number, key: string) => `/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 ${id}, '${key}')\n`;
 
 const OPTIONS = [{ id: "yes", label: "Allow", kind: "allow_once" }, { id: "no", label: "Deny", kind: "reject_once" },
                  { id: "always", label: "Always Allow", kind: "allow_always" }] as AcpAsk["options"];
@@ -257,8 +256,8 @@ test("an agent's option called Open is a button, never the click on the notifica
   const told = new AgentNotices(host, notes, SETTINGS, Date.now, 0);
   try {
     assert.ok(await until(() => notifyCalls(stub).length === 1, 10000), "shown");
-    assert.equal(notifyCalls(stub)[0][13], "['0', 'Open', '1', 'Deny']", "no default action");
-    fs.appendFileSync(stub.signals, invoked(7, "default"));
+    assert.equal(plainKeys(notifyCalls(stub)[0][13]), "['0', 'Open', '1', 'Deny']", "no default action");
+    fs.appendFileSync(stub.signals, invoked(stub, 7, "default"));
     assert.ok(await until(() => !(notes as unknown as { open: Map<number, unknown> }).open.size, 10000), "answered");
     await new Promise((done) => setImmediate(done));
     assert.deepEqual(answered, [], "nothing allowed");
