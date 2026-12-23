@@ -516,6 +516,15 @@ class PathsTests(unittest.TestCase):
         self.assertEqual(made.named_paths(text, None), ["/a/b.png", "/g/h.png", "/l.png", "/m.png"])
         self.assertEqual(made.named_paths("nothing here", "/w"), [])
         self.assertEqual(len(made.named_paths(" ".join(f"/p/{n}.png" for n in range(50)), "/w")), made.NAMED_MAX)
+        self.assertEqual(made.named_paths("a.png/b.png-c d.png.jpg:e.gif", "/w"), ["/w/a.png", "/w/d.png.jpg", "/w/e.gif"])
+
+    def test_a_long_unbroken_run_beside_a_name(self):
+        """What a command printed of a page with a font in it: base64 with no end to its words
+        is gone through once (from each of its characters, this took seconds at every read)."""
+        text = "saved shot.png\ndata:font/woff2;base64," + "iVBORw0/Kg+" * 20000
+        start = time.process_time()
+        self.assertEqual(made.named_paths(text, "/w"), ["/w/shot.png"])
+        self.assertLess(time.process_time() - start, 5)   # (some 10 ms; it took minutes)
 
     def test_types(self):
         self.assertEqual([made.type_of(p) for p in ("/a/x.PNG", "/a/x.htm", "/h/.claude/plans/p.md", "/a/README.md", "/a/x.py", "/a/x.MP4", "/a/x.webm")],
