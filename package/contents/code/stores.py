@@ -52,7 +52,7 @@ NEVER = ("github-copilot-cli",)  # (only its own /session command deletes one wh
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(%s)(?:_%s)?\.jsonl(?:\.zst)?$" % (UUID, UUID))
 GEMINI_FILE = re.compile(r"session-.*\.jsonl?$")
-GEMINI_FOLDERS = ("chats", "logs", "tool-outputs")  # (of a project: never a chat's own folder)
+GEMINI_OWN = re.compile(r"\d")  # (what's in the id a folder there is a chat's own by: memory, plans, checkpoints, … have none)
 GEMINI_EMPTY = 1 << 16  # bytes: a larger file is a chat's, whatever is in it
 PLAIN_ID = re.compile(r"[A-Za-z0-9_-]+")
 CHAT_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,79}")
@@ -105,6 +105,13 @@ def folders(folder):
     return [e for e in listed(folder) if e.is_dir(follow_symlinks=False)]
 
 
+def inside(folder, name):
+    """The entries of folder's own folder of that name: none through a link, which may lead out of the agent's."""
+    path = os.path.join(folder, name)
+    st = stat_of(path)
+    return listed(path) if st and stat.S_ISDIR(st.st_mode) else []
+
+
 def stat_of(path):
     try:
         return os.lstat(path)
@@ -149,29 +156,21 @@ def object_in(raw):
 
 
 def first_line(path):
-    """The JSON object of a file's first line ({}: none)."""
-    try:
-        with open(path, "rb") as f:
-            return object_in(f.readline(HEAD))
+    """The JSON object of a plain file's first line ({}: none)."""
+    try:  # (O_NONBLOCK: a pipe isn't waited for)
+        with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as f:
+            return object_in(f.readline(HEAD)) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else {}
     except OSError:
         return {}
 
 
 def json_file(path):
     """A small JSON file's object ({}: none)."""
-    try:
-        with open(path, "rb") as f:
-            return object_in(f.read(HEAD))
-    except OSError:
-        return {}
+    return object_in(td.read_plain(path, HEAD, head=True) or b"")
 
 
 def head_of(path, limit=4096):
-    try:
-        with open(path, "rb") as f:
-            return f.read(limit).decode("utf-8", "replace")
-    except OSError:
-        return ""
+    return (td.read_plain(path, limit, head=True) or b"").decode("utf-8", "replace")
 
 
 STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
@@ -350,10 +349,10 @@ def gemini(store, home, env):
     """The same chat may be in two folders (a project's old name and its new one): it's one, with both files."""
     found = {}
     for project in folders(os.path.join(store.root, "tmp")):
-        chats = listed(os.path.join(project.path, "chats"))
+        chats = inside(project.path, "chats")
         if not chats:
             continue
-        beside = {place: {e.name for e in listed(os.path.join(project.path, place))} for place in ("", "logs", "tool-outputs")}
+        beside = {place: {e.name for e in inside(project.path, place)} for place in ("", "logs", "tool-outputs")}
         beside["chats"] = {e.name for e in chats if e.is_dir(follow_symlinks=False)}
         for e in chats:
             if not GEMINI_FILE.match(e.name) or not e.is_file(follow_symlinks=False):
@@ -415,7 +414,7 @@ def gemini_rest(project, chat, beside):
             out.append(os.path.join(project, "logs", "session-%s.jsonl" % one))
         if "session-" + one in beside["tool-outputs"]:
             out.append(os.path.join(project, "tool-outputs", "session-" + one))
-        if one in beside[""] and one.lower() not in GEMINI_FOLDERS:
+        if one in beside[""] and GEMINI_OWN.search(one):
             out.append(os.path.join(project, one))
     return out
 

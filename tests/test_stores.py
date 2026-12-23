@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -342,6 +343,40 @@ class DeleteTests(Agents):
         (state / "cleanup-kept").mkdir(parents=True)
         (state / "cleanup-kept" / ("a" * 32 + ".json")).write_text(json.dumps({"at": 1, "chats": ["acp:pi-acp|" + uid(1)], "plans": []}))
         self.assertEqual(self.command("--delete-chats", "pi-acp", "--days", "30")["gone"], [])  # (another computer's star)
+
+    def test_geminis_links_are_never_followed(self):
+        other = self.put("elsewhere/session-state/mine.txt").parent
+        self.put("elsewhere/session-mine.jsonl")
+        self.gemini(1)
+        self.put(".gemini/tmp/shop/chats/session-a.jsonl", json.dumps({"sessionId": "state", "kind": "main"}) + '\n{"type": "user", "content": "hi"}\n')
+        self.put(".gemini/tmp/shop/chats/session-b.jsonl", json.dumps({"sessionId": "mine", "kind": "main"}) + '\n{"type": "user", "content": "hi"}\n')
+        for name in ("tool-outputs", "logs"):
+            shutil.rmtree(str(self.home / ".gemini/tmp/shop" / name), ignore_errors=True)
+            (self.home / ".gemini/tmp/shop" / name).symlink_to(self.home / "elsewhere")
+        theirs = self.put("other/chats/session-c.jsonl", json.dumps({"sessionId": "work-1", "kind": "main"}) + '\n{"type": "user", "content": "hi"}\n')
+        self.put("other/chats/work-1/file.txt")
+        (self.home / ".gemini/tmp/linked").mkdir()
+        (self.home / ".gemini/tmp/linked/chats").symlink_to(theirs.parent)
+        r = self.command("--delete-chats", "gemini", "--days", "30")
+        self.assertEqual(set(r["gone"]), {uid(1), "mine", "state"})
+        self.assertTrue(other.exists() and (other.parent / "session-mine.jsonl").exists() and theirs.exists() and (theirs.parent / "work-1").exists())
+
+    def test_what_a_gemini_project_keeps_is_no_chats(self):
+        kept = [self.put(".gemini/tmp/shop/" + p) for p in ("memory/MEMORY.md", "plans/a.md", "checkpoints/undo.json", "shell_history")]
+        own = self.put(".gemini/tmp/shop/%s/todos.json" % uid(1))
+        self.gemini(1)
+        for name in ("memory", "plans", "checkpoints", "shell_history"):
+            self.put(".gemini/tmp/shop/chats/session-%s.jsonl" % name, json.dumps({"sessionId": name, "kind": "main"}) + '\n{"type": "user", "content": "hi"}\n')
+        self.assertEqual(self.command("--delete-chats", "gemini", "--days", "30")["chats"], 5)
+        self.assertEqual([p.exists() for p in kept] + [own.exists()], [True] * 4 + [False])
+
+    def test_a_pipe_isnt_waited_for(self):
+        path = str(self.home / "pipe.jsonl")
+        os.mkfifo(path)
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, lambda *_: self.fail("it waits")))
+        self.addCleanup(signal.alarm, 0)
+        signal.alarm(5)
+        self.assertEqual((stores.json_file(path), stores.first_line(path), stores.head_of(path)), ({}, {}, ""))
 
     def codex_program(self, script, version="0.180.0"):
         path = self.home / "bin/codex"
