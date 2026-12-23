@@ -76,4 +76,7 @@ test("what runs or is read on this computer comes only from your user settings",
   }
   for (const name of ["newChatModel", "newChatEffort", "newChatMode", "usageCap", "agents"])
     assert.equal(properties[`talpyDen.${name}`].scope, "application", name);
+  // (what you turned off stays off: Claude's and gh's usage fetch, the exchange rates' download, the engines' commands)
+  for (const name of ["usageRefreshMinutes", "sshUsage", "recapCurrency", "showContainers"])
+    assert.equal(properties[`talpyDen.${name}`].scope, "application", name);
 });

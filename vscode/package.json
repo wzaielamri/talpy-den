@@ -1397,6 +1397,7 @@
             },
             "talpyDen.usageRefreshMinutes": {
               "type": "integer",
+              "scope": "application",
               "default": 5,
               "minimum": 0,
               "maximum": 60,
@@ -1460,6 +1461,7 @@
             },
             "talpyDen.recapCurrency": {
               "type": "string",
+              "scope": "application",
               "enum": ["USD", "EUR", "GBP", "CHF", "JPY", "CNY", "INR", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "ISK", "TRY", "BRL", "MXN", "ZAR", "KRW", "SGD", "HKD", "ILS", "IDR", "MYR", "PHP", "THB"],
               "enumItemLabels": ["US dollars (USD)", "Euros (EUR)", "Pounds sterling (GBP)", "Swiss francs (CHF)", "Japanese yen (JPY)", "Chinese yuan (CNY)", "Indian rupees (INR)", "Canadian dollars (CAD)", "Australian dollars (AUD)", "New Zealand dollars (NZD)", "Swedish kronor (SEK)", "Norwegian kroner (NOK)", "Danish kroner (DKK)", "Polish złoty (PLN)", "Czech koruny (CZK)", "Hungarian forints (HUF)", "Romanian lei (RON)", "Icelandic krónur (ISK)", "Turkish lira (TRY)", "Brazilian reais (BRL)", "Mexican pesos (MXN)", "South African rand (ZAR)", "South Korean won (KRW)", "Singapore dollars (SGD)", "Hong Kong dollars (HKD)", "Israeli shekels (ILS)", "Indonesian rupiah (IDR)", "Malaysian ringgit (MYR)", "Philippine pesos (PHP)", "Thai baht (THB)"],
               "default": "EUR",
@@ -1515,6 +1517,7 @@
             },
             "talpyDen.sshUsage": {
               "type": "string",
+              "scope": "application",
               "enum": [
                 "once",
                 "none"
@@ -1529,6 +1532,7 @@
             },
             "talpyDen.showContainers": {
               "type": "boolean",
+              "scope": "application",
               "default": true,
               "markdownDescription": "**Talpy Den: Show SSH Hosts and Containers…** lists Docker, Podman and nerdctl containers too (here and on the SSH hosts shown). One you pick shows like a host: Talpy Den works in it with the engine's exec, and it needs `python3` there. Off, Talpy Den never runs `docker`, `podman` or `nerdctl`.",
               "order": 6
