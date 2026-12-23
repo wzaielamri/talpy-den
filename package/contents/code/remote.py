@@ -1758,12 +1758,14 @@ def publish_host_jobs(out):
         pass
 
 
-# What this computer keeps of a host's chats and plans (starred, queued or
-# keeping going: kept here; the chats it had open, and when last; how long it keeps chats: Old chats) is noted on the host
-# too, for the cleanup another computer runs there, or the host itself (talpy_den.note_kept, cleanup.kept_by_all): sent with a
+# What this computer keeps of chats and plans (starred, queued or
+# keeping going: kept here; the chats it had open, and when last; how long it keeps chats: Old chats) is noted on each host
+# too, for the cleanup another computer runs there, or the host itself (talpy_den.note_kept, cleanup.kept_by_all): those of
+# every machine, as one host may be there under two names, and a container may have this computer's chats. It's sent with a
 # status check once it changed, once the host has it no more (a container made anew: --cleanup-noted asks), or after
-# NOTE_AGAIN_S (a note no computer renews goes after a year).
-NOTE_ID_FILE = "computer-id"  # (state folder: a random word, this computer's own; it never leaves it)
+# NOTE_AGAIN_S (how long a computer keeps chats counts there while it renews its note, cleanup.NOTE_HOLDS_DAYS, and one no
+# computer renews goes after a year).
+NOTE_ID_FILE = td.COMPUTER_ID
 NOTE_ID = re.compile(r"^[0-9a-f]{32}$")
 NOTED_DIR = "cleanup-noted"  # (state folder: what each host has noted of this computer)
 NOTE_AGAIN_S = 30 * 86400
@@ -1795,8 +1797,8 @@ def note_for(host, always=False):
     """(cleanup_note's note, whether host should have the one it was sent before)."""
     try:
         cache = td.cache_dir(Path.home())
-        chats, plans = td.kept_on(cache, host)
-        opened = td.opened_on(cache, host)
+        chats, plans = td.kept_on(cache, None)
+        opened = td.opened_on(cache, None)
         path = td.state_dir(cache) / td.CLEANUP_SETTING_FILE
         setting = td.read_json(path)
         if setting is None and os.path.lexists(str(path)):
@@ -1806,13 +1808,14 @@ def note_for(host, always=False):
         noted = td.read_json(noted_file(host))
         noted = noted if isinstance(noted, dict) else {}
         had = noted.get("opened") if isinstance(noted.get("opened"), dict) else {}
-        some = bool(chats or plans or opened or days)
+        some, name = bool(chats or plans or opened or days), os.uname().nodename
         if not always and all(noted.get(k, type(note[k])()) == note[k] for k in note) \
                 and all(at - (td.number(had.get(c)) or 0) < td.OPENED_AGAIN_MS for c, at in opened.items()) \
-                and (not some or 0 <= time.time() - (td.number(noted.get("at")) or 0) < NOTE_AGAIN_S):
+                and (not some or noted.get("name") == name and 0 <= time.time() - (td.number(noted.get("at")) or 0) < NOTE_AGAIN_S):
             return "", some
         note.update({"opened": opened} if opened else {})
-        return json.dumps(dict(note, by=note_by(host), at=int(time.time() * 1000))), False
+        by = note_by(host)
+        return json.dumps(dict(note, by=by, computer=td.computer_word(cache), name=name, at=int(time.time() * 1000))), False
     except (OSError, ValueError):
         return "", False
 
@@ -1825,7 +1828,7 @@ def cleanup_noted(host, note):
             return
         td.private_dir(noted_file(host).parent)
         sent = json.loads(note)
-        td.write_json_atomic(noted_file(host), dict({k: sent[k] for k in ("chats", "plans", "days", "every") if k in sent},
+        td.write_json_atomic(noted_file(host), dict({k: sent[k] for k in ("chats", "plans", "days", "every", "name") if k in sent},
                                                     opened=sent.get("opened", {}), at=time.time()), private=True)
     except (OSError, ValueError):
         pass  # (it goes along with the next check again)

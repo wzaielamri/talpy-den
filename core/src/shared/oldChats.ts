@@ -23,8 +23,8 @@ export interface AgentRun { agent: string; name: string; chats: number; bytes: n
 export interface AgentsRun { ok: boolean; at?: number; message?: string; agents: AgentRun[]; longer?: LongerChoice }
 
 // The daily run on a machine goes by the longest choice for it: whose, where that isn't this computer's: the machine's own
-// ("there"), or that of another computer that shows it
-export interface LongerChoice { days: number; by: "there" | "another" }
+// ("there"), or that of another computer that shows it (name: what it calls itself)
+export interface LongerChoice { days: number; by: "there" | "another"; name?: string }
 
 // A machine's last run
 export interface CleanupRun extends CleanupCounts {
@@ -125,7 +125,7 @@ export function overridesNote(list: readonly CleanupOverride[] | undefined): str
 // (place: "this computer", or a host's name)
 export function longerText(longer: LongerChoice, place: string): string {
   return `Chats on ${place} are kept ${longer.days >= FOREVER_DAYS ? "until you delete them" : `for ${daysText(longer.days)}`}, as ` +
-    `${longer.by === "there" ? "its own Old chats setting" : "the Old chats setting on another computer"} says.`;
+    `${longer.by === "there" ? "its own Old chats setting" : `the Old chats setting on ${longer.name || "another computer"}`} says.`;
 }
 
 // How many of each agent's: "3 Claude Code, 5 Codex"; one agent alone, or none told: ""

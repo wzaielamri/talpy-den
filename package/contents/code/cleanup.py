@@ -147,6 +147,7 @@ LOCK_WAIT_S = 10  # for another computer's part on a host: what stays was told a
 CLOCK_OFF_S = 86400  # a host whose clock is further from the asking computer's: which chats are old isn't known there
 HOST_FRESH_S = 86400  # a host is cleaned when it answered a check in the last day
 KEPT_NOTE_DAYS = 365  # a computer's note of what it keeps here (td.note_kept) goes when it wasn't written anew for so long
+NOTE_HOLDS_DAYS = 60  # ... and how long it keeps chats counts for so long only (remote.NOTE_AGAIN_S: renewed each month)
 ERRORS_KEPT = 5
 HEAD_BYTES = 16384  # read of a transcript's start, for its entrypoint
 # A chat Claude Desktop keeps is Claude's own exception (entrypoint claude-desktop…, local-agent)
@@ -576,10 +577,10 @@ kept_here = td.kept_on  # (cache_root, host): what stays on host ("": this compu
 
 
 def kept_notes(cache_root, now):
-    """[(path, its note, or None: it can't be read)] of what other computers
-    keep of this one's chats and plans (td.note_kept), and the notes' paths
-    that are too old to count (KEPT_NOTE_DAYS). OSError: whether there are
-    any can't be told."""
+    """[(path, its note, or None: it can't be read, when it was written)] of
+    what other computers keep of this one's chats and plans (td.note_kept),
+    and the notes' paths that are too old to count (KEPT_NOTE_DAYS). OSError:
+    whether there are any can't be told."""
     notes, old = [], []
     try:
         with os.scandir(str(td.state_dir(cache_root) / td.KEPT_NOTES_DIR)) as it:
@@ -595,20 +596,28 @@ def kept_notes(cache_root, now):
             continue
         note = td.read_json(Path(e.path))
         good = isinstance(note, dict) and isinstance(note.get("chats"), list) and isinstance(note.get("plans"), list)
-        notes.append((e.path, note if good else None))
+        notes.append((e.path, note if good else None, when))
     return notes, old
 
 
 def noted(cache_root, now):
-    """The notes that count. OSError when one can't be read: what it says stays isn't known then."""
+    """The notes that count, the newest first. How long a computer keeps chats ("days") counts in its newest alone, while
+    it's renewed (NOTE_HOLDS_DAYS), and not in one of this computer's own: a container may share its home folder, and it may
+    show one host under two names. Such a note says nothing more once it isn't renewed. OSError when one can't be read: what
+    it says stays isn't known then."""
     try:
         notes = kept_notes(cache_root, now)[0]
     except OSError as exc:
-        notes = [(exc.filename or td.KEPT_NOTES_DIR, None)]
-    for path, note in notes:
+        notes = [(exc.filename or td.KEPT_NOTES_DIR, None, 0)]
+    known, out = {td.computer_word(cache_root)}, []
+    for path, note, when in sorted(notes, key=lambda n: -n[2]):
         if note is None:
             raise OSError(f"What another computer keeps here can't be read ({path}). No more chats are deleted until it can")
-    return [note for _path, note in notes]
+        who, renewed = note.get("computer") or path, now - when <= NOTE_HOLDS_DAYS * 86400
+        if renewed or who not in known:
+            out.append(note if renewed and who not in known else dict(note, days=0))
+        known.add(who)
+    return out
 
 
 def kept_by_all(cache_root, now, cutoff=0, notes=None):
@@ -626,18 +635,18 @@ def kept_by_all(cache_root, now, cutoff=0, notes=None):
 
 def longest(cache_root, notes, days, every, own):
     """(the days a daily run goes by here, whose they are: {"days", "by": "there", this machine's own choice (own: it
-    counts), or "another", a computer's that shows it}, None when they're the asking computer's own: days): the longest of
-    them all, so that each keeps what it was set to keep. every: for the other agents' chats, of which a choice for
-    Claude's alone says nothing."""
-    found = [(days, "")]
+    counts), or "another", a computer's that shows it, "name"}, None when they're the asking computer's own: days): the
+    longest of them all, so that each keeps what it was set to keep. every: for the other agents' chats, of which a choice
+    for Claude's alone says nothing. notes: noted's."""
+    found = [(days, None)]
     if own:
         s = load_setting(cache_root, strict=True)
-        found += [(s["days"], "there")] if s["mode"] == "talpy" and (s["every"] or not every) else []
+        found += [(s["days"], {"by": "there"})] if s["mode"] == "talpy" and (s["every"] or not every) else []
     for note in notes:
-        theirs = td.cleanup_days({"days": note.get("days")})
-        found += [(theirs, "another")] if theirs and (note.get("every") is True or not every) else []
-    most, by = max(found, key=lambda f: f[0])
-    return most, {"days": most, "by": by} if by else None
+        theirs, name = td.cleanup_days({"days": note.get("days")}), note.get("name")
+        found += [(theirs, {"by": "another", **({"name": name} if name else {})})] if theirs and (note.get("every") is True or not every) else []
+    most, whose = max(found, key=lambda f: f[0])
+    return most, dict(whose, days=most) if whose else None
 
 
 def kept_stamp(cache_root):

@@ -13357,15 +13357,24 @@ def note_opened(cache_root, chat, host="", now_ms=None):
 # or once the machine has it no more (--cleanup-noted).
 # opened: the chats it had open there, and when last (opened_on).
 # days, every: how long it keeps chats (Old chats), and whether every agent's.
+# computer, name: a word for the computer, the same in each of its notes (computer_word), and its name, for whose choice it is.
 KEPT_NOTES_DIR = "cleanup-kept"  # (in the state folder there)
 KEPT_NOTE_BY = re.compile(r"^[0-9a-f]{32}$")  # (a random word: which computer, and which name it has the machine under)
+KEPT_NOTE_NAME = re.compile(r"[\w.-]{1,64}")
 KEPT_NOTE_RACE_MS = 600_000
+COMPUTER_ID = "computer-id"  # (state folder: a random word, this computer's own; it never leaves it)
+
+
+def computer_word(cache_root):
+    """The word this computer's notes have for it, whatever name they have the machine under; "" while it has made none."""
+    own = read_text(state_dir(cache_root) / COMPUTER_ID) or ""
+    return hashlib.sha256(f"{own}|".encode()).hexdigest()[:32] if KEPT_NOTE_BY.match(own) else ""
 
 
 def note_kept(cache_root, text):
     """Keep a computer's note ({"by", "at": its time, "chats", "plans",
-    "opened", "days", "every"}, JSON), in place of its last one; one with
-    nothing in it goes. Whether it's kept."""
+    "opened", "days", "every", "computer", "name"}, JSON), in place of its
+    last one; one with nothing in it goes. Whether it's kept."""
     try:
         note = json.loads(text)
         by, at, chats, plans, opened = note["by"], int(note["at"]), note["chats"], note["plans"], note.get("opened") or {}
@@ -13376,9 +13385,11 @@ def note_kept(cache_root, text):
         if isinstance(last, dict) and 0 < (number(last.get("at")) or 0) - at < KEPT_NOTE_RACE_MS:
             return True  # (a check that began before that one, and got here after it)
         days = cleanup_days({"days": note.get("days")})
+        who = {k: note[k] for k, is_one in (("computer", KEPT_NOTE_BY), ("name", KEPT_NOTE_NAME))
+               if isinstance(note.get(k), str) and is_one.fullmatch(note[k])}
         if chats or plans or opened or days:
             private_dir(path.parent)
-            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans, **({"opened": opened} if opened else {}),
+            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans, **who, **({"opened": opened} if opened else {}),
                                      **({"days": days, "every": note.get("every") is True} if days else {})}, private=True)
         elif os.path.lexists(str(path)):
             os.unlink(str(path))

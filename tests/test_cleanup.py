@@ -810,8 +810,9 @@ class LongestTests(Home):
         r = cleanup.place(self.home, self.cache, td.discover_profiles(self.home), "talpy", days, (), (), self.now, **more)
         return r["chats"], r.get("longer")
 
-    def note(self, days, every=True):
-        td.note_kept(self.cache, json.dumps({"by": "a" * 32, "at": int(time.time() * 1000), "chats": [], "plans": [], "days": days, "every": every}))
+    def note(self, days, every=True, by="a", old=0, chats=(), **more):
+        td.note_kept(self.cache, json.dumps(dict({"by": by * 32, "at": int(time.time() * 1000), "chats": list(chats), "plans": [], "days": days, "every": every}, **more)))
+        aged(td.state_dir(self.cache) / td.KEPT_NOTES_DIR / (by * 32 + ".json"), old, self.now)
 
     def test_whose_choice_counts(self):
         self.chat(A, 40)
@@ -830,18 +831,51 @@ class LongestTests(Home):
         self.assertEqual(self.daily(), (0, there))
         self.assertEqual(self.daily(once=True), (1, None))         # (Delete Old Chats... goes by its question)
 
+    def test_a_computers_newest_note_counts_while_its_renewed(self):
+        self.chat(A, 40)
+        forever = {"days": cleanup.FOREVER, "by": "another"}
+        self.note(cleanup.FOREVER, name="build-server", computer="c" * 32, old=59)
+        self.assertEqual(self.daily(dry=True), (0, dict(forever, name="build-server")))
+        self.note(cleanup.FOREVER, name="[x](http://x)", computer="d", old=59)
+        self.assertEqual(self.daily(dry=True), (0, forever))               # (neither is one)
+        self.note(cleanup.FOREVER, chats=[A], old=61)
+        self.assertEqual(self.daily(dry=True), (0, None))                  # (what it starred stays for a year)
+        # one machine under two names of a computer's: what it says under the newer one
+        self.note(cleanup.FOREVER, computer="c" * 32, old=20)
+        self.note(7, by="b", computer="c" * 32, old=10)
+        self.assertEqual(self.daily(dry=True), (1, None))
+        self.note(cleanup.FOREVER, chats=[A], computer="c" * 32, old=20)
+        self.assertEqual(self.daily(dry=True), (0, None))                  # (starred, as far as is known)
+        self.note(cleanup.FOREVER, chats=[A], computer="c" * 32, old=61)
+        self.assertEqual(self.daily(dry=True), (1, None))
+
+    def test_a_note_of_this_computers_own_keeps_nothing_for_longer(self):
+        """(as a container that shares the home folder has it)"""
+        import remote
+        self.chat(A, 40)
+        self.talpy(cleanup.FOREVER)
+        self.assertTrue(td.note_kept(self.cache, remote.cleanup_note("docker:box")))
+        self.talpy(30)
+        self.assertEqual(self.daily(), (1, None))
+
     def test_what_a_note_says_of_the_choice(self):
         import remote
         self.assertEqual(remote.cleanup_note("lab"), "")
         self.talpy(cleanup.FOREVER)
         note = json.loads(remote.cleanup_note("lab"))              # (nothing starred: the choice alone is worth a note)
-        self.assertEqual((note["days"], note["every"]), (cleanup.FOREVER, False))
+        self.assertEqual((note["days"], note["every"], note["name"]), (cleanup.FOREVER, False, os.uname().nodename))
         remote.cleanup_noted("lab", json.dumps(note))
         self.assertEqual(remote.note_for("lab"), ("", True))
         self.talpy(30)
         self.assertEqual(json.loads(remote.cleanup_note("lab"))["days"], 30)
         cleanup.set_mode(self.home, self.cache, (), "claude", start=False)
         self.assertEqual(json.loads(remote.cleanup_note("lab"))["days"], 0)
+        # (each machine is told what's kept of any: a container may have this computer's chats)
+        td.change_stars(self.cache, "chats", A)
+        td.change_stars(self.cache, "chats", B, "web")
+        self.opened({S: 1})
+        note = json.loads(remote.cleanup_note("lab"))
+        self.assertEqual((note["chats"], list(note["opened"])), ([A, B], [S]))
         cleanup.setting_path(self.cache).write_text("{")
         self.assertEqual(remote.cleanup_note("lab"), "", "nor one that says nothing's chosen")
 
@@ -1100,7 +1134,7 @@ class HostsTests(Home):
         host, args = asked.call_args[0][:2]
         self.assertEqual((host, args[:-3]), ("lab", ["--place", "21", "--keep-chats", A + "," + B, "--keep-plans", "my-plan", "--cleanup-note"]))
         note = json.loads(args[-3])   # (what stays there for the other computers' runs)
-        self.assertEqual((note["chats"], note["plans"]), ([A], ["my-plan"]))
+        self.assertEqual((note["chats"], note["plans"]), ([A, B], ["my-plan"]))
         self.assertEqual((args[-2], json.loads(args[-1])["opened"]), ("--asker", {}))
         self.assertEqual(asked.call_args[1], {"name": "cleanup.py", "also": ("accounts.py", "sharing.py", "stores.py"), "timeout": 600})
 
