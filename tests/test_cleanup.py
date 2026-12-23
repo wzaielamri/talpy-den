@@ -427,6 +427,7 @@ class StoredTests(Home):
         self.assertFalse(ask()["ask"])
         self.assertTrue(cleanup.set_mode(self.home, self.cache, (), "talpy", 30, start=False)["ok"])
         self.assertTrue(cleanup.load_setting(self.cache)["asked"])  # (a choice doesn't lose it)
+        self.assertTrue(ask()["set"])
 
 
 class PlanTests(Home):

@@ -289,6 +289,13 @@ class RunsTests(Agents):
         self.assertEqual(self.runs("node", "/usr/bin/qwen", agent="qwen-code", pid=os.getpid()), {uid(1): "open", uid(2): ""})
         self.assertEqual(self.runs("node", "/usr/bin/qwen", "--acp", agent="qwen-code"), {uid(1): "running", uid(2): "running"})
 
+    def test_kimi_keeps_every_chat(self):
+        """(it deletes one that's open in another of its processes)"""
+        self.kimi(1)
+        self.assertEqual(self.runs("kimi-code", agent="kimi-code"), {"session_" + uid(1): "running"})  # (the name it gives itself)
+        self.assertEqual(self.runs("node", "/usr/bin/kimi", "acp", agent="kimi-code"), {"session_" + uid(1): "running"})
+        self.assertEqual(self.runs("kimi-code", agent="kimi-code", own=("4242",)), {"session_" + uid(1): ""})
+
     def test_a_real_process(self):
         self.pi(1)
         program = self.home / "bin/pi"
@@ -410,8 +417,11 @@ class ChoiceTests(Agents):
         self.assertEqual(self.command("--set", "talpy", "3649", "--every")["every"], True)
         self.assertEqual(self.said()["general"], {"vimMode": True, "sessionRetention": {"enabled": False}})
         self.run_here()
-        self.command("--set", "talpy", "30")  # (another front end's choice, for Claude's chats alone)
-        self.assertEqual((self.said(), self.command("--setting")["every"]), (before, False))
+        self.command("--set", "talpy", "30")  # (another front end's choice, for Claude's chats alone: Gemini CLI's own stays off)
+        self.assertEqual((self.said()["general"]["sessionRetention"], self.command("--setting")["every"]), ({"enabled": False}, False))
+        self.assertEqual(self.command("--status")["geminiRisk"], {"days": 30, "chats": 0})
+        self.command("--set", "claude")
+        self.assertEqual((self.said(), self.command("--status")["geminiRisk"]), (before, None))
         self.settings.write_text(json.dumps({"general": {"sessionRetention": {"enabled": True, "maxAge": "14d"}}}))
         self.command("--set", "talpy", "30", "--every")
         self.command("--set", "claude")

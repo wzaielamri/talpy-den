@@ -638,6 +638,7 @@ SHELL_NAMES = ("sh", "bash", "dash", "zsh")
 PROGRAMS = {  # the names of its program, and what's in the path of the script Node runs
     "gemini": (("gemini",), ("/@google/gemini-cli", "/gemini-cli/", "a2a-server")),
     "goose": (("goose", "goosed"), ()),
+    "kimi-code": (("kimi", "kimi-code"), ("/@moonshot-ai/kimi-code/",)),  # (its session/delete takes one that's open elsewhere too)
     "opencode": (("opencode", ".opencode"), ("/opencode-ai/",)),
     "pi-acp": (("pi", "pi-rpc"), ("/pi-coding-agent/",)),
     "qwen-code": (("qwen",), ("/@qwen-code/",)),

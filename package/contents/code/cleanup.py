@@ -314,13 +314,15 @@ def retention_of(data):
     return found if isinstance(found, dict) else {}
 
 
-def gemini_days(home):
-    """The days Gemini CLI's own cleanup keeps chats for here, None when it deletes none (or isn't used here)."""
+def gemini_days(home, back=False):
+    """The days Gemini CLI's own cleanup keeps chats for here, None when it deletes none (or isn't used here). back: once
+    what Talpy Den turned off is on again."""
     path = gemini_settings(home)
     if path is None:
         return None
     try:
-        rule = {**retention_of(stores.settings_of(str(path))), **retention_of(stores.settings_of(GEMINI_SYSTEM))}
+        own = retention_of(stores.settings_of(str(path)))
+        rule = {**({k: v for k, v in own.items() if k != "enabled"} if back else own), **retention_of(stores.settings_of(GEMINI_SYSTEM))}
     except stores.Unread:
         rule = {}  # (as Gemini goes on without them: by its own)
     if rule.get("enabled") is False:
@@ -990,7 +992,7 @@ def place(home, cache_root, profiles, mode, days, keep_chats, keep_plans, now, d
         store += [] if dry else settle_store(home, profiles)
         return dict(out, ok=not problems, raised=left, errors=problems, message="; ".join(problems), store=store)
     problems = [] if dry or once else keep_claude_from_cleaning(home, cache_root, profiles)
-    problems += [] if dry or once else keep_gemini_from_cleaning(home, cache_root) if every else let_gemini_clean(home, cache_root)
+    problems += keep_gemini_from_cleaning(home, cache_root) if every and not (dry or once) else []
     problems += [] if dry else settle_store(home, profiles)
     t = sweep(home, cache_root, profiles, days, keep_chats, keep_plans, now, dry)
     for p in problems:
@@ -1151,7 +1153,7 @@ def set_mode(home, cache_root, extra_dirs, mode, days=None, start=True, every=Fa
     """Choose who cleans: Claude's own cleanup is kept from cleaning (or put
     back) here at once, the rest in the background run. every: the choice is
     for every agent's chats (else for Claude's alone, whatever it was before),
-    so Gemini CLI's own is kept from cleaning too."""
+    so Gemini CLI's own is kept from cleaning too, till nothing is set again."""
     if mode not in MODES:
         return {"ok": False, "message": f"Claude or Talpy Den, not {mode}"}
     if days is not None and not (isinstance(days, int) and 1 <= days <= MAX_DAYS):
@@ -1166,11 +1168,12 @@ def set_mode(home, cache_root, extra_dirs, mode, days=None, start=True, every=Fa
     s = change_setting(cache_root, change)
     profiles = td.discover_profiles(home, extra_dirs)
     problems = keep_claude_from_cleaning(home, cache_root, profiles) if mode == "talpy" else let_claude_clean(home, cache_root, profiles)[0]
-    problems += keep_gemini_from_cleaning(home, cache_root) if s["every"] else let_gemini_clean(home, cache_root)
+    # (a choice for Claude's chats alone leaves Gemini's as it is: put back, it would delete chats nobody was asked about)
+    problems += let_gemini_clean(home, cache_root) if mode == "claude" else keep_gemini_from_cleaning(home, cache_root) if s["every"] else []
     if start:
         td.start_cleanup(cache_root, extra_dirs)
     if mode == "claude":
-        message = "Talpy Den no longer deletes old chats, and Claude Code's own cleanup is as it was before"
+        message = "Talpy Den no longer deletes old chats, and each agent's own cleanup is as it was before"
     elif s["days"] >= FOREVER:
         message = "All chats are kept"
     else:
@@ -1182,9 +1185,10 @@ def set_mode(home, cache_root, extra_dirs, mode, days=None, start=True, every=Fa
 
 def ask(home, cache_root, profiles):
     """Whether to ask, once, if every chat is to be kept ("ask"): nothing is
-    set ("set"), it wasn't asked before, and an agent used here deletes chats
-    by itself ("agents": which, and after how many days; Claude Code: the
-    soonest of the accounts shown). "days": the soonest of all."""
+    set ("set": whether something is), it wasn't asked before, and an agent
+    used here deletes chats by itself ("agents": which, and after how many
+    days; Claude Code: the soonest of the accounts shown). "days": the soonest
+    of all."""
     s = load_setting(cache_root)
     shown = [p for p in td.shown_profiles(profiles, cache_root) if td.is_dir(p.real)]
     days = min([a["days"] for a in claude_days(home, shown)] or [CLAUDE_KEEPS])
@@ -1233,6 +1237,9 @@ def others_row(home, s):
         row["unread"] = s.unread
     if s.agent in stores.DATABASES:
         row["database"] = True
+    days = gemini_days(home) if s.agent == "gemini" else None
+    if days and days < CLAUDE_KEEPS:
+        row["cleans"] = days  # (by itself, after so many days)
     cant = "never" if s.agent in stores.NEVER else "old" if s.old else \
         "missing" if s.agent in stores.BY_COMMAND and not stores.codex_command(home) else \
         "ask" if s.agent not in stores.BY_FILE + stores.BY_COMMAND else ""
@@ -1389,11 +1396,14 @@ def delete_chats(home, cache_root, agent, days, chats, keep, names):
         command = stores.codex_command(home) if found and agent in stores.BY_COMMAND else None
         problem = stores.codex_problem(command) if found and agent in stores.BY_COMMAND else ""
         end = time.monotonic() + DELETE_FOR_S
-        for i, chat in enumerate(found):
+        for chat in found:
             if time.monotonic() > end:
                 out["more"] = True
                 break
-            why = problem or look.why(chat)
+            try:
+                why = problem or look.why(chat)
+            except (OSError, ValueError, RuntimeError) as exc:  # (what's kept can't be read any more: said with what's gone already)
+                return dict(out, ok=False, message=str(exc))
             said = "" if why else stores.by_command(command, chat) if command else stores.by_file(chat)
             if why or stores.still(chat):
                 out["why"][stores.chat_id_of(chat.id)] = why or "refused"
@@ -1465,6 +1475,11 @@ def status(home, cache_root, extra_dirs=(), now=None, days=None):
         back = claude_days_back(cache_root)
         at = preview if back == days else sweep(home, cache_root, profiles, back, chats, plans, now, dry=True).out()
         risk = {"days": back, "chats": at["chats"] + at["keptChats"], "plans": at["plans"] + at["keptPlans"]}
+    gemini_risk = None  # (as Claude's: what Gemini CLI's own would, starred or not)
+    back = gemini_days(home, True) if load_gemini(cache_root) else None
+    if back:
+        store = stores.store_of("gemini", home)
+        gemini_risk = {"days": back, "chats": sum(c.at < now - back * 86400 for c in store.chats) if store else 0}
     try:
         ran = os.stat(str(td.state_dir(cache_root) / td.CLEANUP_STAMP)).st_mtime
     except OSError:
@@ -1472,7 +1487,7 @@ def status(home, cache_root, extra_dirs=(), now=None, days=None):
     return {"ok": True, "mode": setting["mode"], "days": setting["days"], "defaultDays": DEFAULT_DAYS,
             "maxDays": MAX_DAYS, "pending": setting["pending"], "claudeDays": claude_days(home, profiles),
             "runs": load_runs(cache_root), "checkedAt": int(ran * 1000) if ran else None, "preview": preview,
-            "previewDays": days, "claudeRisk": risk, "overrides": claude_overrides(home, profiles)}
+            "previewDays": days, "claudeRisk": risk, "geminiRisk": gemini_risk, "overrides": claude_overrides(home, profiles)}
 
 
 def claude_days_back(cache_root):
@@ -1568,6 +1583,8 @@ def main(argv=None):
                 result = stored(home, cache_root, td.discover_profiles(home, config_dirs), limits, keep_chats, keep_plans)
             if not remote_run:
                 result["run"], result["others"] = load_runs(cache_root).get(host), load_others(cache_root).get(host)
+                s = load_setting(cache_root)
+                result["setting"] = {"mode": s["mode"], "days": s["days"], "every": s["every"]}
         elif action == "--delete":
             result = delete_once(home, cache_root, td.discover_profiles(home, config_dirs), days, host)
         elif action == "--set":
