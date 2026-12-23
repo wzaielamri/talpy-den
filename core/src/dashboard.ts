@@ -23,6 +23,7 @@ import type { Backend, HostContainers, ProjectFolders, SshHost } from "./agents/
 import { Emitter, type Disposable, type Event } from "./events";
 import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
+import { readable, UNREADABLE } from "./hostAnswer";
 import type { ClientKind } from "./protocol/hello";
 import type { EditorPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
@@ -381,12 +382,26 @@ export class Dashboard implements Disposable {
       return;
     }
     if (this.disposed) return;
+    const shown: HostState[] = [];
     for (const [name, kept] of Object.entries(last)) {
       const h = this.hosts.get(name);
-      if (!h || h.ok || h.result || h.error || !kept.answer?.result) continue; // (it answered meanwhile)
-      Object.assign(h, { result: toLocalClock(kept.answer.result, kept.offset || 0), updatedAt: kept.at || 0, cached: true });
+      if (!h || h.ok || h.result || h.error) continue; // (it answered meanwhile)
+      try {
+        if (!readable(kept?.answer?.result)) continue; // (one that can't be shown: left out, its next check says)
+        Object.assign(h, { result: toLocalClock(kept.answer.result, kept.offset || 0), updatedAt: kept.at || 0, cached: true });
+        shown.push(h);
+      } catch (e) {
+        this.host.log.warn(`${name}: its last answer couldn't be read (${(e as Error).name})`);
+      }
     }
-    this.emit();
+    try {
+      this.emit();
+    } catch (e) {
+      // (none of them, then: they're only shown till the first checks answer)
+      this.host.log.warn(`The hosts' last answers couldn't be shown (${(e as Error).name})`);
+      for (const h of shown) if (h.cached) Object.assign(h, { result: null, cached: false });
+      this.emit();
+    }
   }
 
   // Whether chats are followed as they change (their session files): the checks in between are rarer then
@@ -915,14 +930,23 @@ export class Dashboard implements Disposable {
     if (!h) return;
     this.hostBusy.add(host);
     h.loading = true;
-    this.emit();
     const asked = Date.now();
+    const was = h.result;
+    // (an answer that can't be read, or that nothing here can be worked out with: said on its row, the last good one
+    // kept; it's asked again as ever)
+    const unreadable = (e?: unknown) => {
+      const now = this.hosts.get(host);
+      if (now) Object.assign(now, { ok: false, error: UNREADABLE, result: was, login: false, unreachable: false, stopped: false, gone: false, cached: false });
+      this.host.log.warn(`${host}: ${UNREADABLE}${e instanceof Error ? ` (${e.name})` : ""}`);
+    };
     try {
+      this.emit();
       const answer = await this.backend.hostStatus(host, [...this.settings.statusArgs(), ...this.changedArgs(host)]);
       const now = this.hosts.get(host);
       if (!now) return; // unpicked while it was being checked
-      if (answer.ok && answer.result && !now.ok && !containerOf(host)) void this.loadHostContainers(host); // (it's connected: its containers go in the picker)
-      if (answer.ok && answer.result) {
+      if (answer.ok && answer.result && !readable(answer.result)) unreadable();
+      else if (answer.ok && answer.result) {
+        if (!now.ok && !containerOf(host)) void this.loadHostContainers(host); // (it's connected: its containers go in the picker)
         // on this computer's clock: the host's may be off
         const result = toLocalClock(answer.result, Date.now() - (answer.result.generatedAt || Date.now()));
         // (the chats you put aside there, by their marks here, before anything counts them)
@@ -948,12 +972,23 @@ export class Dashboard implements Disposable {
         Object.assign(now, { loading: false, ok: false, error: answer.error || "no answer", login: !!answer.login, loggedIn: false, unreachable: !!answer.unreachable, stopped: !!answer.stopped, gone: !!answer.gone, cached: false });
         this.host.log.warn(`${host}: ${now.error}`);
       }
+    } catch (e) {
+      unreadable(e);
     } finally {
       this.hostBusy.delete(host);
       const h2 = this.hosts.get(host);
       if (h2) h2.loading = false;
-      if (this.agentRows?.changing(host)) this.acpUpdate(false); // (the files its chats and the agents' both changed)
-      this.emit();
+      const tell = () => {
+        if (this.agentRows?.changing(host)) this.acpUpdate(false); // (the files its chats and the agents' both changed)
+        this.emit();
+      };
+      try {
+        tell();
+      } catch (e) {
+        if (!h2 || h2.result === was) throw e; // (not this answer's doing)
+        unreadable(e);
+        tell();
+      }
       this.updateWatches(); // (its hooked chats at work, or it can't be watched any more)
       if (this.hostAgain.delete(host) && h2) void this.pollHost(host);
     }

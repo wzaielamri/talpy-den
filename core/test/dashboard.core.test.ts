@@ -31,6 +31,7 @@ import { demoState } from "../src/shared/demo";
 import { allGroups, chatRefOf, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
 import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
 import type { Changes } from "../src/transitions";
+import { trayChats } from "../src/windowView";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor } from "./support/fakePorts";
 
@@ -789,6 +790,58 @@ test("a host's chat with Notify me off is silent in the host's poll", async () =
     assert.deepEqual(told[1].finished.map((f) => [f.session.name, f.quiet ?? false]), [["quiet", true], ["loud", false]]);
   } finally {
     dash.dispose();
+  }
+});
+
+// One host's (or container's) answer in a wrong shape, live or kept from before: said on that host's row, the last good
+// one kept, and it's asked again; this computer's chats, the pages, the tray and the badge go on as ever
+test("a host whose answer can't be read has the error on its own row, is asked again, and nothing else stops", async () => {
+  const good = () => statusOf(NOW, [rowOf("ask", "waiting", NOW)]);
+  const group = (o: object) => ({ ...good(), groups: [{ ...good().groups[0], ...o }] });
+  const row = (o: object) => group({ sessions: [{ ...rowOf("ask", "waiting", NOW), ...o }] });
+  const odd: [string, unknown][] = [
+    ["no groups", { ok: true }], ["groups null", { ...good(), groups: null }], ["a group null", { ...good(), groups: [null] }], ["a text", "x"],
+    ["sessions null", group({ sessions: null })], ["a chat null", group({ sessions: [null] })], ["a name that's a number", row({ name: 5 })],
+    ["no ids", group({ sessions: [{ state: "waiting" }] })], ["odd limits", group({ limits: { windows: [null] } })], ["a time that's a text", row({ since: "now" })],
+    // (past the first look: what nothing here can be worked out with)
+    ["an odd part", row({ workflows: { runs: [{ agents: 5 }] }, agents: { tree: 5 } })],
+  ];
+  for (const [how, result] of odd) {
+    for (const kept of [false, true]) {
+      const { fake, editor, notifier } = setup();
+      fake.values.set("sshHosts", ["lab"]);
+      // (a clock that's off: its times are moved to this computer's, all through it)
+      const answers: unknown[] = [typeof result === "object" ? { ...result, generatedAt: Date.now() - 3600_000 } : result, good()];
+      const backend = {
+        hostStatus: async () => ({ ok: true, result: answers.shift() }),
+        lastAnswers: async () => ({ lab: { at: NOW, offset: 3600_000, answer: { result } } }),
+        hostContainers: async () => ({ containers: [] }),
+      } as unknown as Backend;
+      const dash = new Dashboard(fake, editor, backend, notifier);
+      const priv = dash as unknown as { status: Status; hosts: Map<string, HostState>; loadLastAnswers(): Promise<void> };
+      priv.status = statusOf(NOW, [rowOf("here", "working", NOW)]);
+      priv.hosts.set("lab", { ...lab(null), ok: false });
+      let states = 0;
+      dash.onState(() => void states++);
+      const shown = () => {
+        const state = dash.state();
+        return [trayChats(state).map((c) => c.name), state.hosts[0].error, !!state.hosts[0].result];
+      };
+      try {
+        if (kept) {
+          await priv.loadLastAnswers();
+          assert.deepEqual([shown(), states > 0], [[["here"], "", false], true], `${how}, kept`);
+          answers.shift();
+        } else {
+          await dash.pollHost("lab");
+          assert.deepEqual([shown(), states > 0], [[["here"], "Its answer couldn't be read.", false], true], how);
+        }
+        await dash.pollHost("lab");
+        assert.deepEqual(shown(), [["ask", "here"], "", true], `${how}: asked again, answered`);
+      } finally {
+        dash.dispose();
+      }
+    }
   }
 });
 
