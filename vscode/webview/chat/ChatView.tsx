@@ -468,6 +468,7 @@ const FIND_MORES = 5;
 const FIND_REACH_MS = 65000;
 // Another agent's setting it took: shown as picked till it says its value, at most this long after its answer
 const PICK_SETTLE_MS = 1500;
+const HELD_KEY_MS = 120; // (a key held down repeats every 25 to 50 ms)
 function rowsOf(list: HTMLElement, key: string): HTMLElement[] {
   const k = CSS.escape(key);
   return [...list.querySelectorAll<HTMLElement>(`:scope > [data-key="${k}"], :scope > [data-of="${k}"]`)];
@@ -3012,6 +3013,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   ownEscNow.current = ownEsc;
   // (the last key with Ctrl, Alt or Cmd pressed in another box: its command comes a moment later, that box gone by then)
   const pressedElsewhere = useRef(0);
+  const answerKey = useRef(0); // (the last Alt+Y, Alt+A or Alt+N)
   // Whether a key for the reply box is: the box shows (both forms: a card's always does), nothing over it, and the
   // keyboard isn't in another box, whose key it was
   const forReply = () => (card || conversation) && !covered() && !keyElsewhere(document.activeElement, reply.current) && Date.now() - pressedElsewhere.current > 1000;
@@ -3055,11 +3057,15 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
         return;
       case "allow":
       case "always":
-      case "deny":
-        if (!chat?.permission || !conversation || covered()) return;
+      case "deny": {
+        // (a key held down: its repeats, a few ms apart, never answer: the next prompt may be there by then)
+        const now = Date.now(), held = now - answerKey.current < HELD_KEY_MS;
+        answerKey.current = now;
+        if (held || !chat?.permission || !conversation || covered()) return;
         if (overIt()) setInfo({ ok: false, message: "Close what's open over the conversation (Esc), then answer" });
         else setAskKey({ key: k, at: Date.now(), ask: askKeyOf(chat.permission) });
         return;
+      }
       case "promptUp":
       case "promptDown":
         if (conversation) jumpPrompt(k === "promptDown");
@@ -4101,7 +4107,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
           {away && awayRecap(away, claudeRecap, items, recapBefore) ? (
             <div class="pane-away-recap-text"><strong>{RECAP_HEAD}</strong> {awayRecap(away, claudeRecap, items, recapBefore)}</div>
           ) : null}
-          {chat?.permission ? <AskBox ask={chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
+          {chat?.permission ? <AskBox chat={chat.chatId} ask={chat.permission} onAnswer={answer} busy={answering > 0} pressed={askKey} keyed={keyed} who={who} answered={answered}
             onTerminal={chat.where === "background" && !acp ? () => post({ type: "openWindow" }) : undefined}
             onStop={acp ? () => { setStopping(true); post({ type: "stop" }); } : undefined} stopping={stopping} /> : null}
           {chat?.queued ? (

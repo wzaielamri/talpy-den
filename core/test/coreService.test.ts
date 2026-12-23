@@ -33,7 +33,7 @@ import { TAKEOVER_MS } from "../src/service/agentNotices";
 import { type CoreOptions, CoreService, HELD_WAIT_MS, stopService } from "../src/service/core";
 import { startSession } from "../src/session";
 import { demoState } from "../src/shared/demo";
-import { HOLD_MS } from "../src/shared/pane";
+import { ASK_SETTLE_MS, HOLD_MS } from "../src/shared/pane";
 import { FakeHost } from "./fakeHost";
 import { type FakePorts, fakePorts, type FakeSurface } from "./support/fakePorts";
 import { declaredKeys, sleep, testEnvironment, until } from "./support/modes";
@@ -383,8 +383,14 @@ test("no window: the core tells of its agents' chats on the desktop, a permissio
   assert.ok(await until(() => shown.length === 2), "its next ask told");
   const ask = shown[1].n;
   assert.deepEqual([ask.actions, ask.key, closed], [["Allow Once", "Deny", "Always Allow"], taken.key, [taken.key]], "the one answered withdrawn");
+  // (a double click's second, on the next ask's notification in the last one's place: shown again, nothing answered)
   shown[1].answer(0);
-  assert.ok(await until(() => shown.length === 3), "its turn's end told");
+  assert.ok(await until(() => shown.length === 3));
+  assert.deepEqual([shown[2].n, agents.chat(r.key)?.asks.length], [ask, 1]);
+  await sleep(ASK_SETTLE_MS);
+  shown[2].answer(0);
+  assert.ok(await until(() => shown.length === 4), "its turn's end told");
+  shown.splice(1, 1);
   assert.deepEqual([shown[2].n.actions, closed], [[], [taken.key, ask.key]], "the ask's notification withdrawn once answered");
   assert.ok(await until(() => c.core.agentHost === undefined), "the host ended once it was done");
   assert.ok(await until(() => ended === 2), "its notices end with it (the finished one stays on the desktop)");

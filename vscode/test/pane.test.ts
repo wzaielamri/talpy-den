@@ -1346,7 +1346,7 @@ test("the ask box tells two prompts of one line apart, and one prompt whose hook
   assert.notEqual(askKeyOf({ ...ask, toolUse: null }), askKeyOf({ ...next, toolUse: null }), "by the exact call");
   assert.equal(askKeyOf({ ...ask, toolUse: null, key: undefined }), "Edit: config.py", "an older backend's: its line");
   // (another prompt than the one shown: as an answer's check has it)
-  assert.match(readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8"), /changed: sameAsk\(shown\.current\.ask, ask\) \? 0 : Date\.now\(\)/);
+  assert.match(readFileSync(join(__dirname, "..", "..", "webview", "components", "AskBox.tsx"), "utf8"), /another = last\.current \? !sameAsk\(last\.current\.ask, ask\)/);
 });
 
 test("what a page says it showed is taken only in its shape; the chat tab's answer carries it", async () => {

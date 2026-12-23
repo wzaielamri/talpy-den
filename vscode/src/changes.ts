@@ -8,15 +8,16 @@
 // window connected to it (jump.py raises that window and hands it the link;
 // the extension runs here, in every window: extensionKind ui).
 
-import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { readPlain } from "../../core/src/cacheFile";
 import { cacheDir } from "../../core/src/settings";
 import { inside, isComparison, remoteCopy, type Comparison } from "../../core/src/comparisons";
 import { noLinks } from "../../core/src/notify";
 import { hostWhere } from "../../core/src/shared/model";
 import { windowHostFile } from "./remoteHost";
 
+const COMPARISON_MAX = 16 << 20; // bytes of a comparison's file
 const ONE_BY_ONE = 25; // diffs opened one by one where the changes view is missing
 
 // (VS Code: one window to an extension host process, whose environment is the window's: VsCodeHost)
@@ -33,7 +34,7 @@ export function manifestOf(uri: { path: string; query: string }, root = changesR
 
 export function readComparison(file: string, root = changesRoot()): Comparison | null {
   try {
-    const c: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    const c: unknown = JSON.parse(readPlain(file, COMPARISON_MAX) ?? "");
     // its copies come from the same place (a host's: its own cache's changes folder)
     return isComparison(c) && c.items.every((i) => (c.host ? remoteCopy(i.original) : inside(i.original, root))) ? c : null;
   } catch {

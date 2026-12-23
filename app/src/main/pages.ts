@@ -5,7 +5,8 @@
 //   (made.py to_play, in a folder of their own, videosDir): the part its player asks for (Range), as it takes it, so a
 //   long one is never read whole.
 // An address names a file only when it's inside its folder as it is on disk: no "." or ".." segment (escaped or not),
-// no backslash or NUL, nothing a link leads out to (the real path is checked), a regular file; else 404. Every
+// no backslash or NUL, nothing a link leads out to (the real path is checked), a regular file (a picture: no link, of
+// at most PICTURE_MAX, as its folder is in the cache); else 404. Every
 // response carries the content security policy (security.ts CSP), a type by the file's name and no sniffing.
 // talpy: is a standard, secure scheme of its own (so the pages' origin is talpy://ui), with no fetch, CORS or service
 // workers: the pages load from it, they don't talk through it. Its answers may be streams, which a video's player needs.
@@ -13,9 +14,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { protocol, type Session } from "electron";
+import { readBytes } from "../../../core/src/cacheFile";
 import { CSP } from "./security";
 
 export const SCHEME = "talpy";
+const PICTURE_MAX = 64 << 20; // bytes of a picture shown (one pasted is 20 MB at most)
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -152,12 +155,15 @@ async function part(file: string, type: string, range: string | null): Promise<R
 // root: the ui folder; folders: the pictures folder and the videos', as they are now (the app's environment's)
 export function servePages(session: Session, root: string, folders: () => readonly string[]): void {
   session.protocol.handle(SCHEME, async (request) => {
-    const file = uiFile(request.url, root) ?? folders().map((f) => pictureFile(request.url, f)).find((f) => f !== null) ?? null;
+    const ui = uiFile(request.url, root);
+    const file = ui ?? folders().map((f) => pictureFile(request.url, f)).find((f) => f !== null) ?? null;
     if (file === null) return answer(404, "Not found", "text/plain; charset=utf-8");
     try {
       const type = TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
       if (type.startsWith("video/")) return await part(file, type, request.headers.get("range"));
-      return answer(200, await fs.promises.readFile(file), type);
+      if (ui) return answer(200, await fs.promises.readFile(file), type);
+      const picture = await readBytes(file, PICTURE_MAX);
+      return picture ? answer(200, picture, type) : answer(404, "Not found", "text/plain; charset=utf-8");
     } catch {
       return answer(404, "Not found", "text/plain; charset=utf-8");
     }

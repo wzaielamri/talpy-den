@@ -10,7 +10,7 @@ import { hostWhere, shellQuote } from "../../shared/model";
 import type { Place } from "../../terminal";
 import { SHIM_GLOBS, SHIMMED, staleFound } from "./find";
 import { installCommandOf, ownFolderCommand, type InstallCommand } from "./installs";
-import { AGENT_PATH, LOGIN_PATH, machineOf, ownPath } from "./machine";
+import { AGENT_PATH, lineInWindow, LOGIN_PATH, machineOf, ownPath } from "./machine";
 
 // What an install's terminal asks of the window's actions: where a machine's terminal runs (place) and the line for an
 // SSH host's or a container's (sshLine: terminal.ts terminalLine's, without forwarding); this window's terminals; the
@@ -73,10 +73,10 @@ export function installScript(name: string, entry: InstallCommand, where: string
 
 /** Where its terminal runs, and its line: this computer's in a subshell, on the PATH an agent's start looks on (your
  * own variables kept); a host's or a container's there, as a sign-in's (AGENT_PATH: no SSH agent's socket, no X
- * display), closed once its shell there is; the window's own host's in a subshell there */
+ * display), closed once its shell there is; the window's own host's in the home folder there (lineInWindow) */
 export function installLine(place: Place, script: string, sshLine: (place: Place, command: string) => string): { line: string; at: Place } {
   if (place.kind === "ssh") return { line: `${sshLine(place, AGENT_PATH + script)} && exit`, at: { kind: "local" } };
-  return { line: place.kind === "windowHost" ? `(${AGENT_PATH}${script})` : `(${LOGIN_PATH}${script})`, at: place };
+  return { line: place.kind === "windowHost" ? lineInWindow(script) : `(${LOGIN_PATH}${script})`, at: place };
 }
 
 // Where an agent's own install fails on a host, what works from here instead: OpenCode's alone (Talpy Den's copy, sent

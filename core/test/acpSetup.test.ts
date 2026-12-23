@@ -79,6 +79,8 @@ test("Install…'s terminal shows the maker's command first and runs it only onc
   assert.match(line, /^\(td_login=.*\)$/s);
   assert.ok(!line.includes("unset SSH_AUTH_SOCK"), "your own variables kept here");
   assert.equal(runLine(line, "\n").ran, "install -g @google/gemini-cli\n");
+  // the window's own host's: in the home folder there, not the window's (a repository's own .npmrc or packages)
+  assert.deepEqual(installLine({ kind: "windowHost" }, script, () => assert.fail("no ssh here")), { line: `(cd || exit; ${AGENT_PATH}${script})`, at: { kind: "windowHost" } });
   // a machine's or a name's words that aren't plain stay out of the line
   const odd = installScript("x'; rm -rf ~; '", gemini, "on $(boom)");
   assert.ok(!odd.includes("boom") && !odd.includes("rm -rf"), odd);

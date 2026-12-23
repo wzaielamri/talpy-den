@@ -4,6 +4,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AcpAgentId } from "../../agents";
+import { readBytes } from "../../cacheFile";
 import type { ChatDriver, Picture } from "../../chatDriver";
 import type { Dashboard } from "../../dashboard";
 import type { ClientKind } from "../../protocol/hello";
@@ -94,7 +95,7 @@ export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: strin
   if (files.length && !driver.takesPictures(chat)) return { ok: false, message: `${driver.name(chat)} doesn't take pictures.` };
   let total = 0;
   for (const x of files) {
-    const st = await fs.promises.stat(x.file).catch(() => null);
+    const st = await fs.promises.lstat(x.file).catch(() => null); // (the cache's: a link there may lead to any file of yours)
     if (!st?.isFile()) return { ok: false, message: `That picture isn't there anymore: ${path.basename(x.file)}` };
     if (st.size > PICTURE_MAX) return { ok: false, message: `That picture is too big (over ${PICTURE_MAX / 2 ** 20} MB).` };
     total += st.size;
@@ -103,7 +104,7 @@ export async function sendThrough(driver: ChatDriver, chat: ChatRef, text: strin
   const pictures: Picture[] = [];
   let said = text;
   for (const x of files) {
-    const data = await fs.promises.readFile(x.file).catch(() => null);
+    const data = await readBytes(x.file, PICTURE_MAX);
     if (!data) return { ok: false, message: `That picture isn't there anymore: ${path.basename(x.file)}` };
     pictures.push({ mime: x.mime, data: data.toString("base64") });
     said = said.split(x.token).join(`[Image #${pictures.length}]`);

@@ -4,6 +4,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { SessionBus } from "../src/platform/linux/dbus";
+import { pingPhones } from "../src/platform/linux/kdeConnect";
 import { Phone, phoneFinishedText, phoneTexts, phoneWaitingText, type PhoneRules } from "../src/phone";
 import { demoState } from "../src/shared/demo";
 import type { Session, SessionState } from "../src/shared/types";
@@ -143,4 +145,30 @@ test("a send that throws is logged without its message", async () => {
   phone.tell(["Claude: fix\0parser needs you"], "");
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(logged, ["phone: KDE Connect couldn't send it"]);
+});
+
+// A chat's name, what it asks, its reply's line: what a program's command line says can be read by every user of the
+// computer, so the text goes over the session bus itself, to the phones jump.py names (their ids say nothing)
+test("a text goes to KDE Connect over the session bus, to each phone it's for", async () => {
+  const calls: unknown[][] = [];
+  let closed = 0;
+  const phone = (id: string, name: string) => ({ id, name, reachable: true });
+  const connect = (answers: (id: string) => boolean) => (async () => ({
+    call: async (dest: string, path: string, iface: string, member: string, signature: string, body: unknown[]) => {
+      calls.push([dest, path, iface, member, signature, body]);
+      if (path.includes("broken")) throw new Error("no answer to sendPing");
+      return { type: answers(path) ? "return" : "error" };
+    },
+    dispose: () => void closed++,
+  })) as unknown as typeof SessionBus.connect;
+  const text = "Claude: fix parser needs you (Bash: npm test) · ~/src/parser";
+  const targets = async () => ({ ok: true, message: "", devices: [phone("a1", "Pixel"), phone("broken", "Tablet"), phone("b2", "Old phone")] });
+  assert.deepEqual(await pingPhones(text, targets, {}, connect((p) => !p.includes("b2"))), { ok: true, message: "Sent to Pixel" });
+  assert.deepEqual(calls[0], ["org.kde.kdeconnect", "/modules/kdeconnect/devices/a1/ping", "org.kde.kdeconnect.device.ping", "sendPing", "s", [text]]);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(await pingPhones(text, targets, {}, connect(() => false)), { ok: false, message: "KDE Connect couldn't send it" });
+  const none = { ok: false, message: "No paired phone is reachable through KDE Connect right now" };
+  assert.deepEqual(await pingPhones(text, async () => none, {}, connect(() => true)), none);
+  assert.equal(closed, 3, "each connection closed");
+  assert.equal(await pingPhones(text, async () => assert.fail("asked"), {}, async () => null), null, "no session bus: the caller's other way");
 });

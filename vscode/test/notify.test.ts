@@ -38,6 +38,7 @@ test("a permission prompt's notification lists Allow Once, Always Allow, Deny, D
   window.showInputBox = async () => note;
   const answers: [string, string][] = [];
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
+  notifier.clicks.settleMs = 0;
   notifier.panes = { answer: async (_c: unknown, d: string, _shown: unknown, n = "") => (answers.push([d, n]), { ok: true, message: "" }) } as never;
   const ask = (p: Partial<PermissionAsk>): Session => ({
     ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name: "deploy",
@@ -135,6 +136,7 @@ test("a plan's notification: Approve, Accept Edits / Approve / Keep Planning…"
   window.showInputBox = async () => note;
   const answers: [string, string][] = [];
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
+  notifier.clicks.settleMs = 0;
   notifier.panes = { answer: async (_c: unknown, d: string, _shown: unknown, n = "") => (answers.push([d, n]), { ok: true, message: "" }), open() {} } as never;
   const s = {
     ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name: "parser",
@@ -177,6 +179,7 @@ test("a question's notification: its options, Other…; several questions: Answe
   };
   const answers: unknown[] = [];
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
+  notifier.clicks.settleMs = 0;
   notifier.panes = { answer: async (_c: unknown, d: string, _shown: unknown, n: string, a: unknown) => (answers.push([d, n, a]), { ok: true, message: "" }) } as never;
   const crust = { question: "Which crust?", header: "Crust", multiSelect: false,
                   options: [{ label: "Thin", description: "crispy" }, { label: "Deep dish", description: "" }] };
@@ -240,6 +243,7 @@ test("a notification's buttons answer the prompt it shows; when the chat asks so
   const opened: unknown[] = [];
   let result = { ok: true, message: "" };
   const notifier = new Notifier(host, { sound() {} } as never, () => undefined);
+  notifier.clicks.settleMs = 0;
   notifier.panes = { answer: async (_c: unknown, d: string, s: unknown) => (answers.push([d, s]), result), open: (c: unknown) => void opened.push(c) } as never;
   const s = {
     ...demoState(Date.now()).status!.groups[0].sessions[0], state: "waiting", name: "deploy",

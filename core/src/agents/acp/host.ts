@@ -61,11 +61,12 @@ import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
 import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, newChatState, shownOptions, turnEnded, turnStarted, type AcpChatState,
-         type ChatConfigOption, type TurnState } from "./chat";
+         type AcpToolCall, type ChatConfigOption, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst, isCopyOn, staleFound } from "./find";
 import { formOf, type FormQuestion } from "./forms";
 import { chatIdOf, chatKeyOf } from "./ids";
+import { askedWith } from "./asked";
 import { askLines } from "./items";
 import { LEFT_DIR, LeftThere } from "./left";
 import { machineKey, machineOf, type Machine, type MachineDeps } from "./machine";
@@ -167,6 +168,7 @@ export interface AcpAsk {
   options: AcpAskOption[];
   diff: string[];
   command: string;
+  args?: string[]; // what else it asks with, a "key: value" line each, as the agent has it (asked.ts)
   at: number;
   frontAt?: number; // since when it's the chat's first, which its row shows, where another came before it
   questions?: FormQuestion[];
@@ -1993,17 +1995,20 @@ export class AcpHost implements Disposable {
     const toolCallId = isId(call?.toolCallId) ? call.toolCallId : null;
     // (the step it asks about, as the ask has it, into the chat: one the agent didn't send before shows there too)
     if (toolCallId) applyUpdate(chat.state, { ...(call as acp.ToolCallUpdate), sessionUpdate: "tool_call_update" }, now);
-    const step = toolCallId ? chat.state.tools.get(toolCallId) : undefined;
-    const input = objectOf(step?.input);
+    const step = (toolCallId ? chat.state.tools.get(toolCallId) : undefined) ?? stepAsked(call, chat.state.cwd, now);
+    const diff = step ? askLines(step, chat.state.cwd) : [];
+    // (what it asks with as the ask itself has it, whole, where it does: a step's is kept cut)
+    const asked = askedWith(step?.title ?? "", step?.kind ?? "", call?.rawInput ?? step?.input, diff.length > 0);
     const ask: AcpAsk = {
       id: randomUUID(),
       chatKey: chat.key,
       toolCallId,
-      title: cut(step?.title ?? (typeof call?.title === "string" ? call.title : ""), LINE_CHARS),
+      title: cut(step?.title ?? "", LINE_CHARS),
       kind: step?.kind ?? null,
       options: optionsOf(r.options),
-      diff: step ? askLines(step, chat.state.cwd) : [],
-      command: typeof input?.command === "string" ? cut(input.command) : "",
+      diff,
+      command: asked.command,
+      ...(asked.args.length ? { args: asked.args } : {}),
       at: now,
     };
     return new Promise((resolve) =>
@@ -2351,6 +2356,14 @@ function setUp(s: AcpChatState, r: unknown, was?: AcpChatState): void {
   }
   if (Array.isArray(answer?.configOptions)) s.config = configOptionsOf(answer.configOptions);
   else if (was && !s.config.length) s.config = was.config;
+}
+
+// The step an ask is about, from the ask alone: one the chat doesn't keep (an id longer than one, its entry dropped)
+function stepAsked(call: Record<string, any> | null, cwd: string, now: number): AcpToolCall | undefined {
+  if (!call) return undefined;
+  const alone = newChatState("", cwd, now);
+  applyUpdate(alone, { ...(call as acp.ToolCallUpdate), toolCallId: "asked", sessionUpdate: "tool_call_update" }, now);
+  return alone.tools.get("asked");
 }
 
 function optionsOf(list: unknown): AcpAskOption[] {

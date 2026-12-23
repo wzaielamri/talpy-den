@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { ACP_CAPABILITIES, type AcpAgentId } from "../src/agents";
 import { applyUpdate, newChatState, turnEnded, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { noticeChoices } from "../src/agents/acp/askNotice";
 import { AcpHost, type AcpAsk, type AcpChatView, type AgentOffers } from "../src/agents/acp/host";
 import { chatIdOf, chatKeyOf, toolKey } from "../src/agents/acp/ids";
 import { HERE, machineOf, type Machine } from "../src/agents/acp/machine";
@@ -16,9 +17,10 @@ import type { ChatRecord } from "../src/agents/acp/records";
 import type { Launch } from "../src/agents/acp/registry";
 import { acpGroups, agentMarksOn, keptName, LISTED_MAX, listedChats, permissionOf, sessionOf } from "../src/agents/acp/status";
 import { chatIdKey, openRows } from "../src/shared/model";
+import { askChoices, askChoiceTip } from "../src/shared/pane";
 import { groupOfLine } from "../src/shared/projects";
-import type { OpenChat } from "../src/shared/types";
-import { TransitionTracker } from "../src/transitions";
+import type { OpenChat, Session } from "../src/shared/types";
+import { askHead, askText, TransitionTracker } from "../src/transitions";
 import type { FakeScenario } from "./support/fakeAcpAgent";
 
 const NOW = 1_800_000_000_000;
@@ -141,12 +143,30 @@ test("an ask as a row's permission: the agent's choices, answered through the ho
       { id: "no", label: "Deny", kind: "reject_once" },
     ],
   });
+  // what it's asked with, its unseen characters written out; its notification: all of it, or its start and no Always
+  // Allow (askHead), a command's and its arguments' lines together
+  const mcp = permissionOf(askOf({ command: "", title: "slack: send_message", args: ["channel: #other", "text: a\nb\u202e"] }));
+  assert.deepEqual([mcp.command, mcp.args, askHead(mcp)], ["", ["channel: #other", "text: a\nb\\u202e"], { text: "channel: #other · text: a b\\u202e", cut: false }]);
+  assert.equal(askText({ permission: mcp } as Session), "slack: send_message · channel: #other · text: a b\\u202e");
+  assert.deepEqual(askHead(permissionOf(askOf({ command: "create", args: ["path: /x"] }))), { text: "create\npath: /x", cut: false });
+  assert.deepEqual(askHead(permissionOf(askOf({ command: "create", args: ["a: 1", "b: 2", "c: 3"] }))), { text: "create\na: 1\nb: 2 … 1 more line: Open to read it all", cut: true });
   // one wording for every agent where its words say no more than Claude's; one that says more, or two that would say the
   // same, as the agent names them
   const said = (...options: [string, AcpAsk["options"][number]["kind"]][]) => permissionOf(askOf({ options: options.map(([label, kind], i) => ({ id: `o${i}`, label, kind })) })).options!.map((o) => o.label);
   assert.deepEqual(said(["Yes", "allow_once"], ["Allow always", "allow_always"], ["No", "reject_once"], ["Never", "reject_always"]), ["Allow Once", "Always Allow", "Deny", "Always Deny"]);
   assert.deepEqual(said(["Allow for this session", "allow_always"], ["No, and tell it what to do", "reject_once"]), ["Allow for this session", "No, and tell it what to do"]);
   assert.deepEqual(said(["Allow", "allow_once"], ["Yes", "allow_once"], ["Reject", "reject_once"]), ["Allow", "Yes", "Deny"]);
+  // one a button can't show whole: all of it beside, for its tooltip and Talpy Chat (what it lets through stands at its
+  // end); a notification has no such always choice, whose button is all it could show
+  const [npm, once] = ["Yes, and don't ask again for commands that start with `git\u202e`", "Yes, but only for this one command, this time"];
+  const long = permissionOf(askOf({ options: [{ id: "a", label: npm, kind: "allow_always" }, { id: "o", label: once, kind: "allow_once" }, { id: "n", label: "No", kind: "reject_once" }] }));
+  assert.deepEqual(long.options, [
+    { id: "a", label: "Yes, and don't ask again for commands t…", kind: "allow_always", whole: npm.replace("\u202e", "\\u202e") },
+    { id: "o", label: "Yes, but only for this one command, thi…", kind: "allow_once", whole: once },
+    { id: "n", label: "Deny", kind: "reject_once" },
+  ]);
+  assert.deepEqual(askChoices(long).map(askChoiceTip), [`${npm.replace("\u202e", "\\u202e")}: from now on, without asking`, once, "Deny, with a note"]);
+  assert.deepEqual(noticeChoices(long).map((o) => o.id), ["o", "n"]);
   // no kind, no step, an empty or odd label: its kind's words
   const bare = permissionOf(askOf({ kind: null, toolCallId: null, options: [{ id: "y", label: " \u200b", kind: "allow_once" }, { id: "n", label: "No\nway", kind: "reject_always" }] }));
   assert.deepEqual([bare.tool, bare.toolUse, bare.options], ["tool", null, [{ id: "y", label: "Allow Once", kind: "allow_once" }, { id: "n", label: "No way", kind: "reject_always" }]]);

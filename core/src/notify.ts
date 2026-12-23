@@ -14,7 +14,6 @@
 // and a waiting one withdrawn once its chat stops waiting (settle); VS Code's
 // host has none, and its toasts are as they were.
 
-import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isAcp } from "./agents";
@@ -23,12 +22,13 @@ import type { Backend } from "./agents/claudeCode/backend";
 import type { Disposable } from "./events";
 import { type HostServices, type MessageLevel, type NoticeKind, type NoticePose, type PickItem, REPLY_ACTION } from "./host";
 import type { ChatPanesPort } from "./ports";
+import { asideName, dropAside, readNote, writeAside, writeOver } from "./cacheFile";
 import { cacheDir, type Settings, settingsOf } from "./settings";
 import { gnomeSoundTheme } from "./platform/linux/desktop";
 import type { Digest } from "./away";
 import { asWords } from "./shared/dialogs";
 import { agentNameOf, showUnseen } from "./shared/model";
-import { oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
+import { ASK_SETTLE_MS, oneChoice, questionsOf, sameAsk, shownAsk } from "./shared/pane";
 import { ACP_OPTION, answersFrom, ownAnswer, type Answers, type AskShown, type ChatRef, type PermissionAsk, type Question, type Session } from "./shared/types";
 import { askHead, type Changes, type Notice, type SoundKind } from "./transitions";
 
@@ -74,6 +74,7 @@ function pidAlive(pid: number): boolean {
 // (an object's open: the action that opens the chat; reply: Talpy Den's own Reply…, which a reply field stands in for
 // where the host has one: never told by its title, which an agent's or Claude's choice may have too)
 export type Shower = <A extends string | { title: string; open?: true; reply?: true }>(text: string, ...actions: A[]) => Promise<A | undefined>;
+const opens = (a: string | { title: string; open?: true }): boolean => (typeof a === "string" ? a === "Open" : a.open === true);
 
 // Talpy's pose in a chat's notification, as the Plasma widget's (package/contents/pets/notify-<pose>.svg): on call for
 // one that needs you (two chats on the same files too), a trophy for one that finished (or a limit that reset), sad for
@@ -99,10 +100,10 @@ export function poseOf(kind: NoticeKind, s: Session | null): NoticePose {
 // The away digest's key: one at a time, the next in place of the last (the widget's)
 const DIGEST_KEY = "away-digest";
 
-// What a lead's or the app's note's write leaves aside till its rename (claim, release, noteUnfocused, notePresent):
+// What a lead's or the app's note's write (and a mark of use's, away.ts) leaves aside till its rename (cacheFile.ts):
 // <file>.<pid>.<uuid>. Those of a process that ended (between the write and the rename) are swept, once a process for
 // each cache folder, as a notifier starts
-const ASIDE = /^(?:vscode|app)-notify\.json\.(\d+)\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ASIDE = /^(?:(?:vscode|app)-notify|vscode-active)\.json\.(\d+)\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const sweptDirs = new Set<string>();
 function sweepAside(dir: string): void {
   if (sweptDirs.has(dir)) return;
@@ -162,6 +163,28 @@ export function soundOf(notices: readonly Notice[]): SoundKind {
   return notices.some((n) => n.kind === "done") ? "done" : "";
 }
 
+// A click on a button of a prompt's notification (any but Open) this soon after the last one is a double click's
+// second, meant for that one: the next prompt's notification comes in its place, and another chat's moves into it. It
+// answers nothing: its notification is shown again (at most SHOWN_AGAIN times; the prompt waits in its chat anyway)
+const SHOWN_AGAIN = 5;
+export class SettledClicks {
+  private last = 0;
+  settleMs = ASK_SETTLE_MS; // (0: a test that clicks at once)
+
+  // show's answer; answers: whether it is such a click; none: what one that was never taken answers
+  async of<T>(show: () => Promise<T>, answers: (answer: T) => boolean, none: T): Promise<T> {
+    for (let i = 0; i <= SHOWN_AGAIN; i++) {
+      const answer = await show(), at = Date.now();
+      if (!answers(answer)) return answer;
+      if (Math.abs(at - this.last) >= this.settleMs) {
+        this.last = at;
+        return answer;
+      }
+    }
+    return none;
+  }
+}
+
 export class Notifier implements Disposable {
   private leaderFile: string;
   private subscription: Disposable;
@@ -176,6 +199,7 @@ export class Notifier implements Disposable {
   // shows (settle)
   private readonly waitingShown = new Map<string, { ask: AskShown | null }>();
   private readonly poses = new Map<NoticePose, string | null>(); // (each pose's picture, once looked for: none, null)
+  readonly clicks = new SettledClicks(); // (those on its prompts' notifications)
   panes?: ChatPanesPort; // the chats' tabs: replies and answers go through them (set once they're there)
   // The coding agents' host once a window used an agent (never made here): another agent's asks are answered there
   agents?: () => AcpHost | undefined;
@@ -246,14 +270,14 @@ export class Notifier implements Disposable {
   // to replace it); one that can't be read there: gone, as a missing one (free)
   private release(): void {
     if (!this.mine()) return;
-    const aside = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
+    const aside = asideName(this.leaderFile);
     try {
       fs.renameSync(this.leaderFile, aside);
     } catch {
       return; // (gone meanwhile)
     }
     try {
-      const { pid, session } = JSON.parse(fs.readFileSync(aside, "utf8"));
+      const { pid, session } = readNote(aside);
       if (pid === process.pid && session === this.session) return;
       fs.linkSync(aside, this.leaderFile);
     } catch {
@@ -266,7 +290,7 @@ export class Notifier implements Disposable {
   // Whether the lead file names this window (no file, or one that can't be read: not); focused: and says it's focused
   private mine(focused = false): boolean {
     try {
-      const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      const lead: Lead = readNote(this.leaderFile);
       return lead.pid === process.pid && lead.session === this.session && (!focused || lead.focused !== false);
     } catch {
       return false;
@@ -278,19 +302,12 @@ export class Notifier implements Disposable {
   // process too) sees the lead before or after, never one half written or empty, which it would take as no lead
   private claim(): void {
     if (this.disposed) return;
-    const written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
     try {
       fs.mkdirSync(path.dirname(this.leaderFile), { recursive: true, mode: 0o700 });
       const lead = { pid: process.pid, session: this.session, at: Date.now(), client: this.host.environment.client, focused: this.host.focus.focused };
-      fs.writeFileSync(written, JSON.stringify(lead), { mode: 0o600 });
-      fs.renameSync(written, this.leaderFile);
+      writeOver(this.leaderFile, JSON.stringify(lead));
     } catch {
       // without the file every window notifies; still better than none
-      try {
-        fs.rmSync(written, { force: true });
-      } catch {
-        // (nothing more to do)
-      }
     }
   }
 
@@ -308,7 +325,7 @@ export class Notifier implements Disposable {
       return false;
     }
     try {
-      const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      const lead: Lead = readNote(this.leaderFile);
       const { pid, session } = lead;
       if (pid === process.pid) {
         if (typeof session !== "string" || session === this.session) return true;
@@ -337,7 +354,7 @@ export class Notifier implements Disposable {
   // no lead and claims it: one window leads still, though not the one focused last)
   private noteUnfocused(): void {
     if (this.disposed || this.host.focus.focused || !this.mine(true)) return;
-    const aside = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
+    const aside = asideName(this.leaderFile);
     try {
       fs.renameSync(this.leaderFile, aside);
     } catch {
@@ -345,11 +362,10 @@ export class Notifier implements Disposable {
     }
     let written: string | undefined;
     try {
-      const lead: Lead = JSON.parse(fs.readFileSync(aside, "utf8"));
+      const lead: Lead = readNote(aside);
       let back = aside;
       if (lead && typeof lead === "object" && lead.pid === process.pid && lead.session === this.session && lead.focused !== false) {
-        written = `${this.leaderFile}.${process.pid}.${randomUUID()}`;
-        fs.writeFileSync(written, JSON.stringify({ ...lead, client: this.host.environment.client, focused: false }), { mode: 0o600 });
+        written = writeAside(this.leaderFile, JSON.stringify({ ...lead, client: this.host.environment.client, focused: false }));
         back = written;
       }
       fs.linkSync(back, this.leaderFile);
@@ -361,13 +377,7 @@ export class Notifier implements Disposable {
         // (a newer one came just now)
       }
     } finally {
-      for (const file of [aside, written]) {
-        try {
-          if (file) fs.rmSync(file, { force: true });
-        } catch {
-          // (nothing more to do)
-        }
-      }
+      for (const file of [aside, written]) if (file) dropAside(file);
     }
   }
 
@@ -377,24 +387,18 @@ export class Notifier implements Disposable {
     if (this.disposed) return;
     const answers = this.host.answers;
     if (answers && !answers.answering) return;
-    const written = `${this.presentFile}.${process.pid}.${randomUUID()}`;
     try {
       fs.mkdirSync(path.dirname(this.presentFile), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(written, JSON.stringify({ pid: process.pid, session: this.session, at: answers?.lastHeard ?? Date.now() }), { mode: 0o600 });
-      fs.renameSync(written, this.presentFile);
+      writeOver(this.presentFile, JSON.stringify({ pid: process.pid, session: this.session, at: answers?.lastHeard ?? Date.now() }));
     } catch {
-      try {
-        fs.rmSync(written, { force: true });
-      } catch {
-        // (nothing more to do)
-      }
+      // (without it VS Code's windows notify too)
     }
   }
 
   // The app's session closed: its note goes, if it's still its own
   private noteGone(): void {
     try {
-      const { pid, session } = JSON.parse(fs.readFileSync(this.presentFile, "utf8"));
+      const { pid, session } = readNote(this.presentFile);
       if (pid === process.pid && session === this.session) fs.rmSync(this.presentFile, { force: true });
     } catch {
       // (none, or not its own)
@@ -409,7 +413,7 @@ export class Notifier implements Disposable {
   // Where the app's session is, when it's there: in this process or another
   private appAt(): "here" | "elsewhere" | null {
     try {
-      const { pid, session, at } = JSON.parse(fs.readFileSync(this.presentFile, "utf8"));
+      const { pid, session, at } = readNote(this.presentFile);
       if (typeof pid !== "number" || typeof at !== "number" || Math.abs(Date.now() - at) > PRESENT_MS) return null;
       if (pid === process.pid) return sessionsHere.has(session) ? "here" : null;
       return pidAlive(pid) ? "elsewhere" : null;
@@ -436,7 +440,7 @@ export class Notifier implements Disposable {
   // None, or a dead one's: a window here claims it as it asks
   private leadElsewhere(): boolean {
     try {
-      const lead: Lead = JSON.parse(fs.readFileSync(this.leaderFile, "utf8"));
+      const lead: Lead = readNote(this.leaderFile);
       if (lead.pid === process.pid) return lead.client !== "app" && lead.focused === false && this.appAt() === "elsewhere";
       return typeof lead.pid === "number" && pidAlive(lead.pid);
     } catch {
@@ -639,6 +643,10 @@ export class Notifier implements Disposable {
   private shower(level: MessageLevel, title?: string): Shower {
     return (text, ...actions) => this.host.message(level, text, title === undefined ? undefined : { title }, ...actions);
   }
+  private settled(show: Shower, kind: NoticeKind): Shower {
+    if (kind !== "waiting") return show;
+    return (text, ...actions) => this.clicks.of(() => show(text, ...actions), (a) => a !== undefined && !opens(a), undefined);
+  }
 
   // A chat's notification (of key, the digest's too), as a function of the text and its buttons: where the host has
   // notice (the app's), through it: one per key, Talpy in the kind's pose (with Show pet on and the picture there), and
@@ -646,10 +654,10 @@ export class Notifier implements Disposable {
   // does); a waiting one is noted, so settle withdraws it once its chat no longer waits. Else the host's message, as
   // ever (VS Code's toasts)
   private noticeShower(n: { key: string; kind: NoticeKind; session: Session | null }, chat: ChatRef | null, level: MessageLevel, title?: string): Shower {
-    if (!this.host.notice) return this.shower(level, title);
-    return async (text, ...actions) => {
+    if (!this.host.notice) return this.settled(this.shower(level, title), n.kind);
+    return this.settled(async (text, ...actions) => {
       const titles = actions.map((a) => (typeof a === "string" ? a : a.title));
-      const open = actions.findIndex((a) => (typeof a === "string" ? a === "Open" : a.open === true));
+      const open = actions.findIndex(opens);
       const instead = actions.findIndex((a) => typeof a !== "string" && a.reply === true);
       const replies = !!chat && !!n.session && instead >= 0;
       const shown = { ask: shownAsk(n.session?.permission) }; // (this notification, as the latest of its key)
@@ -666,7 +674,7 @@ export class Notifier implements Disposable {
         return undefined;
       }
       return answer && "action" in answer ? actions[answer.action] : undefined;
-    };
+    }, n.kind);
   }
 
   // What was typed in a notification's reply field: sent to the chat once, as Reply…'s box's text is (one that wasn't

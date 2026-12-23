@@ -22,13 +22,11 @@ export interface AgentAskPorts {
 
 // Another coding agent's ask (answer "acp"): its own choices as buttons, as its row and its chat show them: in its
 // order, by its names, a No (a reject kind) with "…" as it asks for your note (noWithNote), an always-allow one with
-// " (always)" where its name doesn't say so (none for a command the notification can't show whole: askHead), then
-// Open; a form's questions as agentQuestions asks them. A click answers that ask (by its id) through the agents' host;
+// " (always)" where its name doesn't say so (noticeChoices), then Open; a form's questions as agentQuestions asks them. A click answers that ask (by its id) through the agents' host;
 // one answered meanwhile (in its chat, another window) is said to be
 export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: ChatRef, s: Session, p: PermissionAsk): void {
   if (questionsOf(p).length) return agentQuestions(o, text, show, chat, s, p);
-  const cut = askHead(p).cut;
-  const choices = (p.options ?? []).filter((x) => !(cut && x.kind === "allow_always"));
+  const choices = noticeChoices(p);
   const once = p.options?.find((x) => x.kind === "allow_once")?.label;
   const items: { title: string; option: string | null; no?: true; label?: string; open?: true }[] = [
     ...choices.map((x) => x.kind.startsWith("reject") ? { title: `${x.label}…`, option: x.id, no: true as const, label: x.label }
@@ -41,6 +39,13 @@ export function agentAsk(o: AgentAskPorts, text: string, show: Shower, chat: Cha
     else if (item.no) await o.noWithNote(chat, s, p, { id: item.option, label: item.label ?? item.title });
     else o.told(chat, answerAgent(o, p, item.option));
   });
+}
+
+/** An agent's choices as a notification has them: no always-allow one it can't show whole, the command it's for
+ * (askHead) or its own words, which end with what it lets through */
+export function noticeChoices(p: PermissionAsk): NonNullable<PermissionAsk["options"]> {
+  const cut = askHead(p).cut;
+  return (p.options ?? []).filter((o) => !(o.kind === "allow_always" && (cut || o.whole)));
 }
 
 /** An agent's choice to always allow, as a notification's button says it (no icon or tone does there): its label, with

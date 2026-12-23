@@ -8,7 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { shortLine } from "../../../core/src/shared/model";
 import { agentStopTitle, askArgs, ASK_SETTLE_MS, askChoiceFor, askChoices, askChoiceTip, askKeyOf, asksChange, emptyAnswerOk, keyTooSoon, linkParts, sameAsk, shownAsk, type AskChoice } from "../../../core/src/shared/pane";
-import { ACP_OPTION, answersFrom, type Answers, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
+import { ACP_OPTION, answersFrom, type Answers, type AskShown, type Decision, type PermissionAsk, type Question } from "../../../core/src/shared/types";
 import { ownEnter } from "../chat/keys";
 import { I, Icon, T } from "../util/icons";
 import { escapedWith, frameBudget, unmarkedNote, withEscapes } from "../util/escapes";
@@ -22,12 +22,23 @@ export function askKey(ask: PermissionAsk): string {
 }
 
 // Another prompt in the place of the one shown (a parallel subagent's, the
-// next one): its buttons wait SETTLE_MS, so a click meant for the one before
-// doesn't answer it, and it says it's new for FRESH_MS (not the hook's request
-// coming for the prompt shown: the same thing asked). Plain Enter waits it on
-// any prompt, a fresh one's too (keyTooSoon)
+// next one), or one that comes at most SETTLE_MS after its chat's last one
+// went (an agent whose step between the two took no time): its buttons wait
+// SETTLE_MS, so a click meant for the one before doesn't answer it, and it
+// says it's new for FRESH_MS (not the hook's request coming for the prompt
+// shown: the same thing asked). Plain Enter waits it on any prompt, a fresh
+// one's too (keyTooSoon)
 const SETTLE_MS = ASK_SETTLE_MS;
 const FRESH_MS = 3000;
+// (each chat's last prompt on this page, as its box went; those of the last SETTLE_MS)
+const went = new Map<string, { at: number; ask: AskShown }>();
+function justWent(chat: string, ask: PermissionAsk): boolean {
+  const last = went.get(chat);
+  return !!last && Date.now() - last.at < SETTLE_MS && !sameAsk(last.ask, ask);
+}
+// (the last click on a prompt's button, in any chat's: a double click's second one answers no other prompt, which came
+// or moved up under the pointer since)
+let clicked = { prompt: "", at: 0 };
 
 // The words over what it asks: who asks, and what (a plan, questions, a command to run, a file an edit changes, else
 // its line: what reorders or hides a name or line framed, util/escapes.tsx)
@@ -80,7 +91,8 @@ const SAID_CHARS = 120;
 
 // What a waiting chat asks, with Allow Once / Always Allow / Deny (a note);
 // Claude's questions: each with its options, Send Answers / Decline (a note)
-export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
+export function AskBox({ chat, ask, onAnswer, onWholePlan, onTerminal, onStop, stopping = false, busy = false, max = 12, compact = false, pressed = null, keyed, who = "Claude", answered }: {
+  chat: string; // the chat that asks, by a key of its own on this page
   ask: PermissionAsk;
   // (Talpy Chat's tab: Alt+Y / Alt+A / Alt+N pressed, as a click on Allow Once / Always Allow / Deny… (a plan: Approve /
   // Approve, Accept Edits / Keep Planning…; questions: Decline…); keyed: a button's tooltip with its key. Another agent's
@@ -103,12 +115,21 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
 }) {
   const k = askKey(ask);
   // (at: when it showed, for the keys: a press before it showed was for another)
-  const shown = useRef({ k, ask: shownAsk(ask)!, changed: 0, at: Date.now() });
-  if (shown.current.k !== k) shown.current = { k, ask: shownAsk(ask)!, changed: sameAsk(shown.current.ask, ask) ? 0 : Date.now(), at: Date.now() };
+  const last = useRef<{ chat: string; k: string; ask: AskShown; changed: number; at: number } | null>(null);
+  if (last.current?.k !== k) {
+    const another = last.current ? !sameAsk(last.current.ask, ask) : justWent(chat, ask);
+    last.current = { chat, k, ask: shownAsk(ask)!, changed: another ? Date.now() : last.current?.changed ?? 0, at: Date.now() };
+  }
+  const shown = last.current;
+  useEffect(() => () => {
+    const now = Date.now();
+    for (const [c, w] of went) if (now - w.at >= SETTLE_MS) went.delete(c);
+    went.set(last.current!.chat, { at: now, ask: last.current!.ask });
+  }, []);
   // (a press acts once, as it comes: used, it never acts again, its answer out or back, failed or not)
   const used = useRef(0);
-  const press = pressed && pressed.ask === k && pressed.at > shown.current.at && pressed.at > used.current ? pressed : null;
-  const since = shown.current.changed ? Date.now() - shown.current.changed : Infinity;
+  const press = pressed && pressed.ask === k && pressed.at > shown.at && pressed.at > used.current ? pressed : null;
+  const since = shown.changed ? Date.now() - shown.changed : Infinity;
   const settling = since < SETTLE_MS;
   const fresh = since < FRESH_MS;
   const [, redraw] = useState(0);
@@ -116,7 +137,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
     if (!fresh) return;
     const timers = [SETTLE_MS, FRESH_MS].filter((ms) => ms > since).map((ms) => setTimeout(() => redraw((n) => n + 1), ms - since));
     return () => timers.forEach(clearTimeout);
-  }, [shown.current.changed]);
+  }, [shown.changed]);
   const off = busy || settling;
   const [denyingFor, setDenyingFor] = useState(""); // (the prompt a Deny… was begun for)
   const denying = denyingFor === k;
@@ -149,7 +170,7 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
   // A key, as its button's click (none while the buttons wait, or where that button doesn't show)
   useEffect(() => {
     if (press) used.current = press.at;
-    if (!press || off || !canAnswer || denying || keyTooSoon(press.key, press.at, shown.current.at)) return;
+    if (!press || off || !canAnswer || denying || keyTooSoon(press.key, press.at, shown.at)) return;
     if (choices.length) {
       const c = askChoiceFor(choices, press.key);
       if (!c) return;
@@ -182,9 +203,18 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
     if (answered === undefined) noteGone();
     else noteOut.current = true;
   };
+  // (clicked, above)
+  const once = (e: MouseEvent) => {
+    if (!(e.target as Element).closest("button")) return;
+    const prompt = `${chat} ${k}`;
+    if (e.detail > 1 && clicked.prompt !== prompt && Date.now() - clicked.at < SETTLE_MS) {
+      e.preventDefault();
+      e.stopPropagation();
+    } else clicked = { prompt, at: Date.now() };
+  };
   return (
     // (a group a screen reader names by its title)
-    <div class="ask-box" role="group" aria-labelledby={titleId}>
+    <div class="ask-box" role="group" aria-labelledby={titleId} onClickCapture={once}>
       <div class="ask-title" id={titleId}>{fresh ? "New prompt · " : ""}{title}</div>
       {saidShown ? <div class="ask-question-text ask-said">{saidShown}</div> : null}
       <AskWords ask={ask} compact={compact} />
@@ -222,11 +252,15 @@ export function AskBox({ ask, onAnswer, onWholePlan, onTerminal, onStop, stoppin
           sendKey={press && press.key === "allow" && !off && canAnswer && !denying ? press.at : 0}
         />
       ) : null}
+      {/* (an always choice whose button can't say all it lets through: in words; in a row, its tooltip has them) */}
+      {canAnswer && !denying && !compact ? choices.filter((c) => c.whole && c.kind === "allow_always").map((c) => (
+        <div key={c.id} class="muted small ask-always">{askChoiceTip(c)}</div>
+      )) : null}
       {canAnswer && !denying && choices.length ? (
         <div class="ask-buttons ask-choices">
           {choices.map((c) => (
             <button key={c.id || "deny"} type="button" class="btn secondary" disabled={off} data-option={c.id} onClick={() => (c.no ? noteFor(c) : pick(c))}
-              title={keyed ? tip(askChoiceTip(c), choiceKey(choices, c)) : c.kind === "allow_always" ? askChoiceTip(c) : undefined}>
+              title={keyed ? tip(askChoiceTip(c), choiceKey(choices, c)) : c.kind === "allow_always" || c.whole ? askChoiceTip(c) : undefined}>
               <Icon name={c.no ? I.deny : c.kind === "allow_always" ? I.always : I.allow} tone={c.no ? T.deny : c.kind === "allow_always" ? T.always : T.allow} />
               {c.no ? `${c.label}…` : c.label}
             </button>

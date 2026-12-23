@@ -266,9 +266,9 @@ test("a test world whose process exits, is killed or loses its parent without di
   }
 });
 
-test("userData follows XDG_CACHE_HOME", skip, async () => {
+test("userData follows XDG_STATE_HOME", skip, async () => {
   const userData = await app.evaluate(({ app: electron }) => electron.getPath("userData"));
-  assert.equal(userData, path.join(world!.env.XDG_CACHE_HOME!, "talpy-den", "electron"));
+  assert.equal(userData, path.join(world!.env.XDG_STATE_HOME!, "talpy-den", "electron"));
   assert.equal((fs.statSync(userData).mode & 0o777).toString(8), "700");
 });
 
@@ -2994,7 +2994,7 @@ describe("end to end", skip, () => {
     const [notice] = e2e!.notices();
     // (VS Code's toast for it, its words and its buttons in their order; a click on the notification itself is Open)
     assert.deepEqual([notice.summary, notice.body], ["Bench turn chat asks for a permission", "npm test -- --grep live-1 · ~/repos/bench-app"]);
-    assert.deepEqual(notice.actions.map((a) => [a.key, a.title]), [["0", "Allow Once"], ["1", "Deny"], ["2", "Deny with a Note…"], ["3", "Open"], ["default", ""]]);
+    assert.deepEqual(notice.actions.map((a) => [a.key.replace(/^[0-9a-f]{16}-/, ""), a.title]), [["0", "Allow Once"], ["1", "Deny"], ["2", "Deny with a Note…"], ["3", "Open"], ["default", ""]]);
     assert.equal(await dash.locator(".dialog-toast").count(), 0, "not a toast in a window nobody looks at");
     e2e!.invoke(notice.id, notice.actions.find((a) => a.title === "Deny")!.key);
     assert.ok(await until(() => e2e!.answers().length > 0, 30000), "answered");

@@ -5,14 +5,14 @@
 // as they are. The dashboard loads this only once a window used an agent, or a record or an added agent is there (it
 // reads the agents' registry).
 // - An agent's words in a row (a title, a reply's line, a step's title, an ask's line and choices) are one line of at
-//   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command keeps its lines, each with them
-//   written out (showControls), as a command to confirm is shown. A form's questions stay as forms.ts made them (its
+//   most ROW_CHARS, their unseen characters (UNSEEN_CHARS) left out; an ask's command and arguments keep their lines,
+//   each with them written out (showLines), as a command to confirm is shown. A form's questions stay as forms.ts made them (its
 //   words one line each, the same characters left out): your answers go back keyed by their words.
 
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ACP_CAPABILITIES, isAcp, registryIdOf, type AcpAgentId } from "../../agents";
-import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls } from "../../shared/model";
+import { chatIdKey, hiddenIdOf, markIdOf, shortLine, showControls, showLines } from "../../shared/model";
 import { linkLine } from "../../shared/pane";
 import type { Group, PermissionAsk, RecentChat, Session, Status, TaskProgress } from "../../shared/types";
 import { agentInfo, serverAgentNameIn } from "../info";
@@ -24,6 +24,7 @@ import { FEATURED } from "./registry";
 
 export const ROW_CHARS = 120; // of an agent's words in a row
 const LABEL_CHARS = 40; // of an ask's choice, a button
+const WHOLE_CHARS = 600; // of a longer one's words, beside its button (what an "always" lets through stands at their end)
 const MODEL_CHARS = 60;
 const RECENT_MAX = 10; // the recent chats a group lists when the dashboard doesn't say
 export const LISTED_MAX = 50; // of an agent's own list of its chats, the newest its group's recent chats take
@@ -50,7 +51,11 @@ const PLAIN: Record<AskChoice["kind"], RegExp> = {
 /** An ask's choices as its row, its chat and its notification name them (two that would say the same keep the agent's
  * words) */
 function choicesOf(ask: AcpAsk): AskChoice[] {
-  const own = ask.options.map((o): AskChoice => ({ id: o.id, label: ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS), kind: o.kind }));
+  const own = ask.options.map((o): AskChoice => {
+    const label = ask.url && o.id === "open" ? "Open Link" : rowText(o.label, LABEL_CHARS);
+    const cut = o.label.length > LABEL_CHARS && label !== rowText(o.label, WHOLE_CHARS);
+    return { id: o.id, label, kind: o.kind, ...(cut ? { whole: shortLine(showControls(o.label), WHOLE_CHARS) } : {}) };
+  });
   const said = own.map((o) => (PLAIN[o.kind].test(o.label) ? CHOICE_WORDS[o.kind] : o.label));
   return own.map((o, i) => ({ ...o, label: said.indexOf(said[i]) === said.lastIndexOf(said[i]) ? said[i] : o.label || said[i] }));
 }
@@ -240,10 +245,10 @@ export function permissionOf(ask: AcpAsk): PermissionAsk {
     tool: rowText(ask.kind, LABEL_CHARS) || "tool",
     line: rowText(ask.title),
     key: ask.id,
-    command: ask.command ? ask.command.split("\n").map(showControls).join("\n") : "",
+    command: showLines(ask.command),
     file: "",
     diff: ask.diff.slice(),
-    ...(ask.url ? { args: [linkLine(ask.url)] } : {}),
+    ...(ask.url ? { args: [linkLine(ask.url)] } : ask.args?.length ? { args: ask.args.map(showLines) } : {}),
     always: "",
     ...(ask.questions ? { questions: ask.questions.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) })) } : {}),
     request: ask.id,

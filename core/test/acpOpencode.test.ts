@@ -18,7 +18,7 @@ import { AcpHost } from "../src/agents/acp/host";
 import { KEYRING_GONE, type Keyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import {
-  CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
+  CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, NOTHING_FETCHED, removeConfig, serverAgentId,
   forClient, listedAgent, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
 import { COPY_ID, copyPath, findAgents, forgetFound, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
@@ -93,6 +93,8 @@ test("a server's config: OpenCode's schema, one provider (the server, OpenAI-com
   const provider = `talpy-${SERVER.id}`;
   assert.deepEqual(JSON.parse(text), {
     $schema: "https://opencode.ai/config.json",
+    share: "disabled",
+    update: "disable",
     enabled_providers: [provider],
     provider: {
       [provider]: {
@@ -148,11 +150,11 @@ test("a server's config: nothing in it that OpenCode would fill in but the key's
   assert.ok(!/[{}][a-z]/.test(configText(v).replace(/\{\n/g, "")), "no { or } of a string's left in the text");
 });
 
-test("a server's launch: OpenCode's argv as it is, a project's own OpenCode config off; its agent acp:server-<id>, named after the server, OpenCode's yeses", () => {
+test("a server's launch: OpenCode's argv as it is, a project's own OpenCode config off, nothing fetched by itself; its agent acp:server-<id>, named after the server, OpenCode's yeses", () => {
   const opencode = launch("own", ["/home/u/.opencode/bin/opencode", "acp"], {});
   const l = serverLaunch(opencode);
-  assert.deepEqual([l.kind, l.argv, l.env], ["own", ["/home/u/.opencode/bin/opencode", "acp"], { OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" }]);
-  assert.deepEqual(NO_PROJECT_CONFIG, l.env);
+  assert.deepEqual([l.kind, l.argv, l.env], ["own", ["/home/u/.opencode/bin/opencode", "acp"], { OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_DISABLE_AUTOUPDATE: "1" }]);
+  assert.deepEqual({ ...NO_PROJECT_CONFIG, ...NOTHING_FETCHED }, l.env);
   assert.equal(CONFIG_ENV, "OPENCODE_CONFIG");
   const agent = serverAgentId(SERVER.id);
   assert.equal(agent, `${SERVER_AGENT_PREFIX}${SERVER.id}`);
@@ -518,8 +520,8 @@ test("New chat: each model server an agent of its own, \"<name> (OpenCode)\", wh
   const of = (id: string) => offers.filter((o) => o.id === id).map((o) => [o.machine, o.name, o.ready, o.launch?.argv, o.launch?.env]);
   assert.deepEqual(of("acp:opencode"), [["lab", "OpenCode", true, ["/home/u/.opencode/bin/opencode", "acp"], {}]], "the agent OpenCode: yours alone, never Talpy Den's copy");
   assert.deepEqual(of(serverAgentId(SERVER.id)), [
-    ["", "Lab models (OpenCode)", true, [copy, "acp"], { ...NO_PROJECT_CONFIG }],
-    ["lab", "Lab models (OpenCode)", true, ["/home/u/.opencode/bin/opencode", "acp"], { ...NO_PROJECT_CONFIG }],
+    ["", "Lab models (OpenCode)", true, [copy, "acp"], { ...NO_PROJECT_CONFIG, ...NOTHING_FETCHED }],
+    ["lab", "Lab models (OpenCode)", true, ["/home/u/.opencode/bin/opencode", "acp"], { ...NO_PROJECT_CONFIG, ...NOTHING_FETCHED }],
   ]);
   assert.deepEqual(of(serverAgentId(other.id)).map(([m]) => m), ["", "lab"]);
   assert.equal(search.whyNotOn(serverAgentId(SERVER.id), "box"), "OpenCode isn't installed on box. Install it in the app's Settings → Agents.");

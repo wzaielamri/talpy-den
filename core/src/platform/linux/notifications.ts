@@ -61,6 +61,7 @@
 
 import type { Disposable } from "../../events";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -104,8 +105,9 @@ const SERVER = ["--session", "--dest", SERVER_NAME, "--object-path", SERVER_PATH
 const METHOD = (name: string) => ["call", ...SERVER, "--method", `${SERVER_NAME}.${name}`];
 const MONITORED = SERVER; // (gdbus monitor's arguments after "monitor")
 const ID = /^\(uint32 (\d+),\)$/;
-const ACTION_INVOKED = /\borg\.freedesktop\.Notifications\.ActionInvoked \(uint32 (\d+), '([^'\\]*)'\)/;
-const CLOSED = /\borg\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)/;
+// (a signal's line from its start: another's own words, quoted in one of its signals, aren't a signal)
+const ACTION_INVOKED = /^\/org\/freedesktop\/Notifications: org\.freedesktop\.Notifications\.ActionInvoked \(uint32 (\d+), '([^'\\]*)'\)$/;
+const CLOSED = /^\/org\/freedesktop\/Notifications: org\.freedesktop\.Notifications\.NotificationClosed \(uint32 (\d+), uint32 (\d+)\)$/;
 // (gdbus monitor's word of the server's name changing hands: its owner, or none)
 const OWNER = /^The name org\.freedesktop\.Notifications (?:is owned by (\S+)|does not have an owner)$/;
 const INLINE_REPLY = "inline-reply"; // (the reply field's action key and the capability, as KDE's KNotification sends them)
@@ -154,10 +156,12 @@ interface NotifyCall {
   replaces: number; icon: string; summary: string; body: string; actions: string[]; hints: [string, "s" | "y", string | number][]; expire: number;
 }
 
-// (field: KDE's reply field shows, in place of the action it stands in for)
-function notifyCall(n: Notice, appIconName: string, replaces: number, field: boolean): NotifyCall {
+// (word: the notification's own, in its buttons' keys: any program, a sandboxed one too, can put a notification of its
+// own in place of one by its id, which it can guess; a click on that one's button never answers this one's.
+// field: KDE's reply field shows, in place of the action it stands in for)
+function notifyCall(n: Notice, word: string, appIconName: string, replaces: number, field: boolean): NotifyCall {
   const instead = field ? n.reply?.instead : undefined;
-  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [String(i), plainLabel(plain(title))]));
+  const actions = n.actions.flatMap((title, i) => (i === instead ? [] : [`${word}-${i}`, plainLabel(plain(title))]));
   const hints: NotifyCall["hints"] = [["desktop-entry", "s", APP_ID], ["urgency", "y", 1]];
   if (field && n.reply) {
     actions.push(INLINE_REPLY, REPLY_LABEL);
@@ -305,10 +309,11 @@ export class DesktopNotifications implements Notices {
     clearTimeout(this.linger);
     this.linger = undefined;
     const keyed: Keyed = {};
+    const word = randomBytes(8).toString("hex");
     let shown: { id: number; via: Via } | "unshown" | null;
     try {
       const replaces = n.key === undefined ? 0 : this.supersede(n.key, keyed);
-      shown = await this.notify(n, keyed, replaces);
+      shown = await this.notify(n, word, keyed, replaces);
     } finally {
       this.calling--;
       if (this.disposed && !this.calling) this.closeChannel(); // (kept past the end for this one: see dispose)
@@ -337,7 +342,7 @@ export class DesktopNotifications implements Notices {
           this.open.delete(id);
         }
         if (n.key !== undefined && this.keyed.get(n.key) === keyed) this.keyed.delete(n.key);
-        resolve(reply === undefined ? this.answerOf(n, key) : { reply });
+        resolve(reply === undefined ? this.answerOf(n, word, key) : { reply });
         this.idle();
       };
       const entry: Open = { answer: answered, quiet: undefined, expired: 0, via };
@@ -460,7 +465,7 @@ export class DesktopNotifications implements Notices {
   // (closed before Notify was called, these notifications ended, or as it failed then). Through the app's own
   // connection, with the reply field if the server has it; gdbus where there's none, once the monitor follows the
   // answers. One begun before the end still goes to Notify, its answers not followed (see the top)
-  private async notify(n: Notice, keyed: Keyed, replaces: number): Promise<{ id: number; via: Via } | "unshown" | null> {
+  private async notify(n: Notice, word: string, keyed: Keyed, replaces: number): Promise<{ id: number; via: Via } | "unshown" | null> {
     const field = !!n.reply && (await this.inlineReply());
     const channel = await this.ownBus();
     if (channel === "no server") return this.disposed ? null : this.unshown("no notification server answered");
@@ -471,7 +476,7 @@ export class DesktopNotifications implements Notices {
     this.icon ??= appIcon(this.env);
     const icon = await this.icon;
     if (this.disposed && keyed.dropped) return null;
-    const call = notifyCall(n, icon, replaces, field && !!channel);
+    const call = notifyCall(n, word, icon, replaces, field && !!channel);
     if (channel) {
       const id = await channel.notify(call);
       if (this.disposed) return id === null ? null : { id, via: "bus" };
@@ -549,12 +554,12 @@ export class DesktopNotifications implements Notices {
     }
   }
 
-  // What an action's key answers: its index (default: the notice's own Open's, never a button's that's only called
-  // so), or null (closed, or a key it doesn't have)
-  private answerOf(n: Notice, key: string | null): number | null {
+  // What an action's key answers: its index (default, whose key is the spec's: the notice's own Open's, never a button's
+  // that's only called so), or null (closed, or a key it doesn't have: its word's another's)
+  private answerOf(n: Notice, word: string, key: string | null): number | null {
     if (key === null) return null;
     if (key === "default") return openOf(n);
-    const index = /^\d+$/.test(key) ? Number(key) : -1;
+    const index = key.startsWith(`${word}-`) && /^\d+$/.test(key.slice(word.length + 1)) ? Number(key.slice(word.length + 1)) : -1;
     return index >= 0 && index < n.actions.length ? index : null;
   }
 

@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { readBytes } from "../../cacheFile";
 import type { LiveView } from "../../shared/types";
 
 // what a live file's last event must be to ask for a check now (live.py's URGENT_EVENTS)
@@ -17,6 +18,7 @@ const URGENT_EVENTS = new Set(["UserPromptSubmit", "Stop", "StopFailure", "Permi
   "SessionEnd", "PreCompact", "SubagentStart", "SubagentStop"]);
 const GATHER_MS = 50; // after a change: what comes with it (a session file and a live file)
 const STEP_GAP_MS = 400; // steps alone are handed on at most this often
+const LIVE_MAX = 256 << 10; // bytes of a live file (the hook writes a few KB)
 const RESCAN_MS = 60000; // a new profile's sessions folder is watched within this
 
 export interface LiveChange {
@@ -141,7 +143,7 @@ export class LiveWatch {
     const views: LiveView[] = [];
     for (const name of names) {
       try {
-        const v: unknown = JSON.parse(await fs.promises.readFile(path.join(liveDir(this.cacheDir), name), "utf8"));
+        const v: unknown = JSON.parse((await readBytes(path.join(liveDir(this.cacheDir), name), LIVE_MAX))?.toString("utf8") ?? "");
         if (isView(v)) views.push(v);
       } catch {
         // (gone, or half there: the next change brings it)

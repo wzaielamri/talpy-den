@@ -24,7 +24,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { alwaysTitle } from "../agents/acp/askNotice";
+import { alwaysTitle, noticeChoices } from "../agents/acp/askNotice";
 import { acpGroups } from "../agents/acp/status";
 import type { AcpHost } from "../agents/acp/host";
 import { machineKey } from "../agents/acp/machine";
@@ -33,13 +33,13 @@ import { applyHolds } from "../holds";
 import { Backend, helperEnv } from "../agents/claudeCode/backend";
 import { gnomeSoundTheme } from "../platform/linux/desktop";
 import type { NoticePose } from "../host";
-import { noLinks, poseOf, soundOf } from "../notify";
-import { DesktopNotifications, type Notices } from "../platform/linux/notifications";
+import { noLinks, poseOf, SettledClicks, soundOf } from "../notify";
+import { DesktopNotifications, type Notices, type NoticeShown } from "../platform/linux/notifications";
 import { TOAST_MS } from "../shared/dialogs";
 import { chatMark, trackKey } from "../shared/model";
 import type { ChatMark } from "../shared/types";
 import { questionsOf } from "../shared/pane";
-import { askHead, type Notice, type NotifyOptions, type SoundKind, TransitionTracker } from "../transitions";
+import { askHead, READ_ALL, type Notice, type NotifyOptions, type SoundKind, TransitionTracker } from "../transitions";
 
 // marks: the chats' marks the window had (Notify me off, a hold), by their chat's mark id and machine; sounds: the
 // window's sounds and their volume (none: Notify sound off; a sound "": none for its kind); showPet: Talpy in a pose
@@ -85,6 +85,7 @@ export class AgentNotices implements Disposable {
   private tracked = new Set<string>(); // (the machines tracked last: one whose chats all closed is tracked once more)
   private seen = ""; // (the chats' states and asks as last tracked: a reply as it comes changes neither)
   private readonly poses = new Map<NoticePose, string | undefined>(); // (each pose's picture, once looked for)
+  private readonly clicks = new SettledClicks();
   private disposed = false;
 
   constructor(private readonly host: AcpHost, private readonly notices: Notices, private readonly settings: AgentNoticeSettings,
@@ -205,9 +206,11 @@ export class AgentNotices implements Disposable {
     const level = n.kind === "done" || n.kind === "reset" ? "info" : "warning";
     const p = n.kind === "waiting" ? n.session.permission : null;
     // (a form, a link: only a window can show them; sessionOf's "question". Its choices in its order, as its row and a
-    // window's notice have them, but a No takes no note here: no window to type it in)
+    // window's notice have them, but a No takes no note here, with no window to type it in, and what it can't show whole
+    // has no yes: there's no Open to read the rest)
+    const cut = !!p && askHead(p).cut;
     const choices = p?.answer === "acp" && p.request && !questionsOf(p).length && n.session.reason !== "question"
-      ? (p.options ?? []).filter((o) => !(o.kind === "allow_always" && askHead(p).cut))
+      ? noticeChoices(p).filter((o) => !cut || o.kind.startsWith("reject"))
       : [];
     const key = n.key;
     if (n.kind !== "waiting") {
@@ -219,7 +222,14 @@ export class AgentNotices implements Disposable {
     else this.waiting.add(key);
     const once = p?.options?.find((o) => o.kind === "allow_once")?.label;
     const actions = choices.map((o) => (o.kind === "allow_always" ? alwaysTitle(o.label, once) : o.label));
-    void this.notices.show({ summary: noLinks(n.title), body: noLinks(n.body), actions, expireMs: TOAST_MS[level], key, icon: this.icon(n) })
+    // (the last one: only the chat's folder comes after it)
+    const at = cut ? n.body.lastIndexOf(READ_ALL) : -1;
+    const body = at < 0 ? n.body : `${n.body.slice(0, at)}open Talpy Den to read it all${n.body.slice(at + READ_ALL.length)}`;
+    const notice = { summary: noLinks(n.title), body: noLinks(body), actions, expireMs: TOAST_MS[level], key, icon: this.icon(n) };
+    // (shown again after a click that came too soon: not once its chat no longer waits, or a window tells)
+    const shown = async (again: boolean): Promise<NoticeShown> => (again && (this.disposed || !this.waiting.has(key)) ? null : this.notices.show(notice));
+    let times = 0;
+    void this.clicks.of(() => shown(times++ > 0), (a) => typeof a === "number" && !!choices[a], null)
       .then((answer) => {
         if (typeof answer !== "number" || !choices[answer] || this.disposed) return;
         this.host.answer(p!.request!, choices[answer].id); // (answered meanwhile, in a window: nothing)

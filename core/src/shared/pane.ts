@@ -2076,10 +2076,11 @@ export interface AskChoice {
   label: string;
   kind: NonNullable<PermissionAsk["options"]>[number]["kind"];
   no: boolean;
+  whole?: string; // (its name, where label is only its start)
 }
 export function askChoices(ask: Pick<PermissionAsk, "answer" | "options" | "questions" | "args"> | null | undefined): AskChoice[] {
   if (!ask || ask.answer !== "acp" || ask.questions?.length) return [];
-  const choices = (ask.options ?? []).map((o): AskChoice => ({ id: o.id, label: o.label, kind: o.kind, no: o.kind.startsWith("reject") }));
+  const choices = (ask.options ?? []).map((o): AskChoice => ({ id: o.id, label: o.label, kind: o.kind, no: o.kind.startsWith("reject"), ...(o.whole ? { whole: o.whole } : {}) }));
   const link = !!ask.args?.[0]?.startsWith(LINK_ARG);
   return link && choices.length && !choices.some((c) => c.no) ? [...choices, { id: "", label: "Deny", kind: "reject_once", no: true }] : choices;
 }
@@ -2109,10 +2110,11 @@ export function linkParts(link: string): { before: string; host: string; rest: s
   while (end < link.length && !"/?#".includes(link[end])) end++;
   return { before: link.slice(0, at + 3), host: link.slice(at + 3, end), rest: link.slice(end) };
 }
-// An agent's choice's tooltip: its own words; a reject one's takes a note; an always-allow one's says what it grants, as
-// its label (the agent's: "Yes", "OK, proceed") may not ("Yes: from now on, without asking")
-export function askChoiceTip(c: Pick<AskChoice, "label" | "kind" | "no">): string {
-  return c.no ? `${c.label}, with a note` : c.kind === "allow_always" ? `${c.label}: from now on, without asking` : c.label;
+// An agent's choice's tooltip: its own words, all of them; a reject one's takes a note; an always-allow one's says what it
+// grants, as its label (the agent's: "Yes", "OK, proceed") may not ("Yes: from now on, without asking")
+export function askChoiceTip(c: Pick<AskChoice, "label" | "kind" | "no" | "whole">): string {
+  const words = c.whole ?? c.label;
+  return c.no ? `${words}, with a note` : c.kind === "allow_always" ? `${words}: from now on, without asking` : words;
 }
 // A required field of your own words in an agent's form that may go empty, as its form takes it (forms.ts): one whose
 // schema asks for no characters (minLength). Claude's questions have none

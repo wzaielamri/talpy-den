@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import { engineStubs } from "../../core/test/support/engines";
 import { asarFiles } from "./support/asar";
+import { fuseWire, notNpmsElectron } from "./support/electronFiles";
 import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
@@ -197,6 +198,31 @@ test("the rpm's depends list python3, jq, glib2, systemd and libsecret", () => {
   for (const name of RPM_NEEDS) assert.ok(depends.includes(name), `it depends on ${name}`);
 });
 
+// (electron-builder's own download of Electron is checked only against a list in the same GitHub release: whoever can
+// change the one changes the other)
+test("the packages take npm's Electron, whose install.js checks it against the npm package's checksums, and run that first", () => {
+  assert.match(builderConfig().text, /^electronDist: node_modules\/electron\/dist$/m);
+  const scripts = JSON.parse(read(path.join(APP, "package.json"))).scripts as Record<string, string>;
+  for (const name of ["rpm", "deb"]) assert.ok(scripts[name].startsWith("node node_modules/electron/install.js && "), `npm run ${name}: ${scripts[name]}`);
+  // what each package is compared with below: a changed, a missing and an added file are found, the binary's fuses and
+  // the app's own files aren't
+  const made = (dir: string, files: Record<string, string>) => {
+    for (const [name, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(temp, dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(temp, dir, name), text);
+    }
+    return path.join(temp, dir);
+  };
+  const binary = (fuses: string, code: string) => `${code}dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX\u0001\u0004${fuses}end`;
+  const dist = made("npms", { electron: binary("1111", "code"), LICENSE: "MIT", "libffmpeg.so": "av", "locales/en-US.pak": "en" });
+  const packaged = { "talpy-den": binary("1010", "code"), "LICENSE.electron.txt": "MIT", "libffmpeg.so": "av", "locales/en-US.pak": "en",
+                     "resources/app.asar": "app", "resources/core/talpy-den-core.js": "core" };
+  assert.deepEqual(notNpmsElectron(made("packaged", packaged), dist, "talpy-den"), []);
+  const { "locales/en-US.pak": _, ...without } = packaged;
+  assert.deepEqual(notNpmsElectron(made("tampered", { ...without, "talpy-den": binary("1010", "evil"), "libffmpeg.so": "ax", "libx.so": "x" }), dist, "talpy-den"),
+    ["libffmpeg.so: changed", "libx.so: not Electron's", "locales/en-US.pak: not there", "talpy-den: changed"]);
+});
+
 test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? false : `systemd-analyze can't run here (${analyze.error?.message ?? analyze.stderr.trim()})` }, () => {
   // copies whose ExecStart names a real file: this Node for the app's Electron, the app's own build of the core
   const units = path.join(temp, "units");
@@ -213,30 +239,19 @@ test("the units pass systemd-analyze verify", { skip: analyze.status === 0 ? fal
 
 // ---------------------------------------------------------------- a built rpm
 
-// The rpm's units, its desktop file, its AppStream file, its Electron, its asar and its licences, taken out of its payload once (into a folder of the
-// test's: path.join(it, file))
+// The rpm's units, its desktop file, its AppStream file and /opt/talpy-den, taken out of its payload once (into a folder
+// of the test's: path.join(it, file))
 let unpacked: string | undefined;
 function payload(rpm: string): string {
   if (unpacked) return unpacked;
   const into = path.join(temp, "payload");
   fs.rmSync(into, { recursive: true, force: true }); // (a try that failed: the next test's says why again)
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" "./usr/share/metainfo/*" ./opt/talpy-den/talpy-den ./opt/talpy-den/resources/app.asar "./opt/talpy-den/resources/licenses/*"',
+  ok("sh", ["-c", 'cd "$1" && rpm2cpio "$2" | cpio -idm --quiet "./usr/lib/systemd/user/*" "./usr/share/applications/*" "./usr/share/metainfo/*" "./opt/talpy-den/*"',
     "sh", into, rpm]);
   return (unpacked = into);
 }
 
-// An Electron binary's fuse wire (@electron/fuses: after its sentinel, the wire's version, 1, its length, then a byte a
-// fuse, "1" on, "0" off, "r" removed), as a string
-const SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
-function fuseWire(binary: string): string {
-  const data = fs.readFileSync(binary);
-  const at = data.indexOf(SENTINEL);
-  assert.ok(at >= 0 && data.indexOf(SENTINEL, at + 1) < 0, `${binary} has one fuse wire`);
-  const wire = at + SENTINEL.length;
-  assert.equal(data[wire], 1, "fuse wire version 1");
-  return data.subarray(wire + 2, wire + 2 + data[wire + 1]).toString("latin1");
-}
 // (@electron/fuses's FuseV1Options: the fuses electron-builder.yml sets)
 const FUSES = { runAsNode: 0, enableNodeOptionsEnvironmentVariable: 2, enableNodeCliInspectArguments: 3, onlyLoadAppFromAsar: 5, grantFileProtocolExtraPrivileges: 7 };
 
@@ -336,6 +351,10 @@ test("its Electron's fuses: Node for the core; no inspector, NODE_OPTIONS or fil
   const others = (wire: string) => [...wire].filter((_, i) => !Object.values(FUSES).includes(i)).join("");
   assert.equal(packaged.length, stock.length);
   assert.equal(others(packaged), others(stock));
+});
+
+test("its Electron is npm's, which was checked as it was installed: every file, byte for byte but the binary's fuses", { skip: RPM ? false : NO_RPM }, () => {
+  assert.deepEqual(notNpmsElectron(path.join(payload(RPM!), "opt", "talpy-den"), path.join(APP, "node_modules", "electron", "dist"), "talpy-den"), []);
 });
 
 test("it needs python3, jq, glib2, systemd and libsecret, and the libraries Electron links", { skip: RPM ? false : NO_RPM }, () => {

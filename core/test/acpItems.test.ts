@@ -4,7 +4,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as acp from "@agentclientprotocol/sdk";
-import { addNote, applyUpdate, formAnswered, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
+import { addNote, applyUpdate, formAnswered, LINE_CHARS, MAX_LIST, MAX_TEXT, newChatState, turnStarted, type AcpChatState } from "../src/agents/acp/chat";
 import { changedFiles, DIFF_CUT, formLead, moreChanges, NO_NEWLINE, reviewOf, toolKey, toPaneItems } from "../src/agents/acp/items";
 
 const T0 = 1_765_000_000_000;
@@ -53,6 +53,11 @@ test("a step's title shows what reorders or hides text as escapes, its lines kep
   // (one with none: as it is, the same text)
   const plain = chat({ sessionUpdate: "tool_call", toolCallId: "t2", title: "npm test", kind: "execute", status: "pending" });
   assert.equal(toPaneItems(plain, NAME)[0].line, "npm test");
+  // (a long one cut as every name is, its escapes counted, since each redraw makes it; what asks about it has it whole)
+  for (const title of ["x".repeat(MAX_TEXT), "\u200b".repeat(5000)]) {
+    const line = toPaneItems(chat({ sessionUpdate: "tool_call", toolCallId: "t3", title }), NAME)[0].line!;
+    assert.deepEqual([line.length, line.slice(-7)], [LINE_CHARS, "… (cut)"]);
+  }
 });
 
 test("a step: its title as its name and line, its kind, status, input, output and locations", () => {
@@ -339,7 +344,7 @@ test("the files a chat changed: its finished steps' changes, and where one that 
     edit("a", "completed", { path: "/home/u/proj/a.txt", oldText: "1", newText: "2" }),
     edit("b", "failed", { path: "/home/u/proj/b.txt", oldText: "1", newText: "2" }),
   );
-  const at = (id: string, kind: string, path: string) => s.tools.set(id, { id, title: "", kind, status: "completed", output: "", diffs: [], locations: [{ path }] });
+  const at = (id: string, kind: string, path: string) => s.tools.set(id, { id, title: "", kind, status: "completed", output: "", diffs: [], locations: [{ path }], chars: 0 });
   at("c", "delete", "sub/../c.txt");
   at("d", "read", "/home/u/proj/d.txt");
   assert.deepEqual([...changedFiles(s)], ["/home/u/proj/a.txt", "/home/u/proj/c.txt"]);

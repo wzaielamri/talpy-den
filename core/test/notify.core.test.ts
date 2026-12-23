@@ -12,6 +12,7 @@ import { Notifier, poseOf } from "../src/notify";
 import { RemoteHost, SharedState } from "../src/remote/remoteHost";
 import { serveHost } from "../src/remote/serveHost";
 import { demoState } from "../src/shared/demo";
+import { ASK_SETTLE_MS } from "../src/shared/pane";
 import type { Question, Session } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { holdablePair } from "./support/pair";
@@ -120,18 +121,18 @@ test("a lead claimed while a window frees its own stays", () => {
   const [one, two] = windowsOfOneProcess("s1", "s2");
   // (node:fs itself, as the notifier's code reads it at each call: the bundle's import of it is a copy of getters)
   const nodeFs = require("node:fs") as typeof fs;
-  const read = nodeFs.readFileSync;
+  const open = nodeFs.openSync;
   // (as the lead's file is read to free it, another window claims the lead: session)
   const claimingAs = (session: string) => {
     let claimed = false;
-    const spy = mock.method(nodeFs, "readFileSync", ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
-      const text = (read as (...a: unknown[]) => unknown)(file, ...rest);
+    const spy = mock.method(nodeFs, "openSync", ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      const fd = (open as (...a: unknown[]) => number)(file, ...rest);
       if (!claimed && typeof file === "string" && file.startsWith(one.lead)) {
         claimed = true;
         claimAs(one.lead, { pid: process.ppid, session, at: Date.now() });
       }
-      return text;
-    }) as typeof fs.readFileSync);
+      return fd;
+    }) as typeof fs.openSync);
     return { claimed: () => claimed, restore: () => spy.mock.restore() };
   };
   one.fake.setFocused(true); // (s1 leads)
@@ -297,6 +298,7 @@ test("a question with an option named Open: its own Open button opens the chat, 
 // default in it), else one question after the other; the answers go to its host, by the ask's id
 test("an agent's form: a button per choice, your own words where it takes them, answered through its host", async () => {
   const { fake, notifier } = setup();
+  notifier.clicks.settleMs = 0;
   const answered: unknown[] = [];
   notifier.agents = () => ({ answer: (id: string, option: string | null, answers?: unknown) => (answered.push([id, option, answers]), { ok: true, message: "" }) }) as never;
   const asking = (questions: Question[]) => ({
@@ -622,14 +624,14 @@ test("the app starting just after VS Code's window lost the focus: exactly one n
 test("a window asking while another's unfocused note is written: exactly one notifies", () => {
   const { windows: [one, two], file, notify, dispose } = appAndVsCode({ app: false, windows: ["one", "two"] });
   const nodeFs = require("node:fs") as typeof fs;
-  const read = nodeFs.readFileSync;
+  const open = nodeFs.openSync;
   let asked: boolean | undefined;
   one.fake.setFocused(true);
-  const spy = mock.method(nodeFs, "readFileSync", ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
-    const text = (read as (...a: unknown[]) => unknown)(f, ...rest);
+  const spy = mock.method(nodeFs, "openSync", ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(f, ...rest);
     if (asked === undefined && typeof f === "string" && f.startsWith(`${file}.`)) asked = two.notifier.isLeader();
-    return text;
-  }) as typeof fs.readFileSync);
+    return fd;
+  }) as typeof fs.openSync);
   try {
     one.fake.setFocused(false);
   } finally {
@@ -696,17 +698,17 @@ test("a window that loses the focus keeps a lead it no longer has to itself: ano
 test("a window's unfocused note never writes over a claim made while it's written", async () => {
   const [one] = windowsOfOneProcess("s1");
   const nodeFs = require("node:fs") as typeof fs;
-  const read = nodeFs.readFileSync;
+  const open = nodeFs.openSync;
   let claimed = false;
   one.fake.setFocused(true);
-  const spy = mock.method(nodeFs, "readFileSync", ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
-    const text = (read as (...a: unknown[]) => unknown)(file, ...rest);
+  const spy = mock.method(nodeFs, "openSync", ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const fd = (open as (...a: unknown[]) => number)(file, ...rest);
     if (!claimed && typeof file === "string" && file.startsWith(`${one.lead}.`)) {
       claimed = true;
       claimAs(one.lead, { pid: process.ppid, session: "elsewhere", at: Date.now(), client: "vscode", focused: true });
     }
-    return text;
-  }) as typeof fs.readFileSync);
+    return fd;
+  }) as typeof fs.openSync);
   try {
     one.fake.setFocused(false);
     assert.ok(await waitFor(() => claimed, 2000), "(the claim came while the note was written)");
@@ -837,13 +839,13 @@ test("after a lock, the app's digest and VS Code's: one shows, VS Code's in its 
 
 // A process that ended between writing a lead (or the app's note, or a lead taken aside) and its rename left the file
 // under its own name: the next notifier sweeps those of processes that have ended, and leaves a live one's
-test("a lead's or the app's note's temp file a process that ended left is swept", () => {
+test("a lead's, the app's note's or a mark of use's temp file a process that ended left is swept", () => {
   const cache = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-notify-core-"));
   caches.push(cache);
   const dir = path.join(cache, "talpy-den");
   fs.mkdirSync(dir, { recursive: true });
   const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
-  const left = [`vscode-notify.json.2147483646.${uuid}`, `app-notify.json.2147483646.${uuid}`];
+  const left = [`vscode-notify.json.2147483646.${uuid}`, `app-notify.json.2147483646.${uuid}`, `vscode-active.json.2147483646.${uuid}`];
   const kept = [`vscode-notify.json.${process.ppid}.${uuid}`, "vscode-notify.json.2147483646.not-a-uuid", "other.json.2147483646." + uuid];
   for (const n of [...left, ...kept]) fs.writeFileSync(path.join(dir, n), "{}");
   const fake = new FakeHost();
@@ -878,8 +880,42 @@ const noticed = (...notices: { key: string; kind: "waiting" | "done" | "stopped"
   ({ notices, petEvents: [], sound: "" as const, finished: [] });
 
 // Deny with a Note…: its box asks what the chat's own agent should do instead (Claude's, or another's by its name)
+// The notification of the next prompt (or of another chat's) shows where the last one was: a double click's second lands
+// on it
+test("a click on a prompt's notification a moment after the last one answers nothing: it's shown again; Open still opens", async () => {
+  const { fake, notifier } = appNotifier();
+  try {
+    const answered: unknown[] = [], opened: string[] = [];
+    notifier.panes = { answer: async (_c: unknown, d: string, s: { request: string }) => (answered.push([d, s.request]), { ok: true, message: "" }),
+                       open: (c: { name: string }) => opened.push(c.name) } as never;
+    const clicks: string[] = ["Allow Once", "Allow Once"];
+    let late: (() => void) | undefined; // (the third click, a while later)
+    fake.answer.notice = (n) => {
+      const next = clicks.shift();
+      return next ? { action: n.actions.indexOf(next) } : new Promise((r) => (late = () => r({ action: n.actions.indexOf("Allow Once") })));
+    };
+    const ask = (request: string) => noticed({ key: "k1", kind: "waiting", title: "fix-docs asks", body: "npm test", session: chatOf({ state: "waiting", name: "fix-docs",
+      permission: { tool: "Bash", line: "Bash", command: "npm test", file: "", diff: [], always: "", request, answer: "hook" } }) });
+    notifier.handle(ask("r1"));
+    assert.ok(await waitFor(() => answered.length === 1));
+    notifier.handle(ask("r2"));
+    assert.ok(await waitFor(() => fake.notices.length === 3));
+    assert.deepEqual([answered, fake.notices[2]], [[["allow", "r1"]], fake.notices[1]]);
+    await new Promise((r) => setTimeout(r, ASK_SETTLE_MS));
+    late!();
+    assert.ok(await waitFor(() => answered.length === 2));
+    assert.deepEqual(answered[1], ["allow", "r2"]);
+    clicks.push("Open");
+    notifier.handle(ask("r3"));
+    assert.ok(await waitFor(() => opened.length === 1));
+  } finally {
+    notifier.dispose();
+  }
+});
+
 test("Deny with a Note… asks what the chat's agent should do instead, by its name", async () => {
   const { fake, notifier } = appNotifier();
+  notifier.clicks.settleMs = 0;
   try {
     const answered: [string, string][] = [];
     notifier.panes = { answer: async (c: { name: string }, _d: string, _s: unknown, note: string) => (answered.push([c.name, note]), { ok: true, message: "" }) } as never;

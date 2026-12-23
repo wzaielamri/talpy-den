@@ -85,6 +85,14 @@ export const LOGIN_PATH =
 export const ownPath = (path: string): string => `PATH=${shellQuote(path.split(":").filter((d) => isAbsolute(d)).join(":"))}; ${DIRS_PATH}`;
 export const AGENT_PATH = "unset SSH_AUTH_SOCK DISPLAY XAUTHORITY; " + LOGIN_PATH;
 
+/** A command for the terminal of a VS Code window's own host or container, which opens in the window's folder: in a
+ * subshell (the terminal's own shell stays where it is, with its variables) that starts in the home folder, as an
+ * agent's process and ssh's line do (npx runs a package's copy in the folder it's in, and reads its .npmrc), on
+ * AGENT_PATH */
+export function lineInWindow(command: string): string {
+  return `(cd || exit; ${AGENT_PATH}${command})`;
+}
+
 /** AGENT_DIRS under home that are there, in order (one with a `*`: each version there, vX.Y.Z, newest first) */
 export async function agentDirs(home: string): Promise<string[]> {
   const each = await Promise.all(

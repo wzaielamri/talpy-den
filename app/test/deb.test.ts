@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import { APP_ID, autostartEntry, EXECUTABLE } from "../../core/src/app/firstStart";
 import { asarFiles } from "./support/asar";
+import { fuseWire, notNpmsElectron } from "./support/electronFiles";
 
 const APP = path.resolve(__dirname, "..", ".."); // (app/: the tests' bundle is app/out/test)
 const ROOT = path.resolve(APP, "..");
@@ -323,7 +324,7 @@ function payload(deb: string): string {
   if (unpacked) return unpacked;
   const into = path.join(temp, "payload");
   fs.mkdirSync(into);
-  ok("sh", ["-c", 'dpkg-deb --fsys-tarfile "$2" | tar -x -C "$1" ./opt/talpy-den/talpy-den ./opt/talpy-den/resources/app.asar ./opt/talpy-den/resources/apparmor-profile ./usr/lib/systemd/user ./usr/share/applications' +
+  ok("sh", ["-c", 'dpkg-deb --fsys-tarfile "$2" | tar -x -C "$1" ./opt/talpy-den ./usr/lib/systemd/user ./usr/share/applications' +
     ' ./usr/share/metainfo',
     "sh", into, deb]);
   return (unpacked = into);
@@ -336,16 +337,7 @@ function control(deb: string): string {
   return (controls = into);
 }
 
-// (rpm.test.ts's: an Electron binary's fuse wire, and the fuses electron-builder.yml sets)
-const SENTINEL = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
-function fuseWire(binary: string): string {
-  const data = fs.readFileSync(binary);
-  const at = data.indexOf(SENTINEL);
-  assert.ok(at >= 0 && data.indexOf(SENTINEL, at + 1) < 0, `${binary} has one fuse wire`);
-  const wire = at + SENTINEL.length;
-  assert.equal(data[wire], 1, "fuse wire version 1");
-  return data.subarray(wire + 2, wire + 2 + data[wire + 1]).toString("latin1");
-}
+// (rpm.test.ts's: the fuses electron-builder.yml sets)
 const FUSES = { runAsNode: 0, enableNodeOptionsEnvironmentVariable: 2, enableNodeCliInspectArguments: 3, onlyLoadAppFromAsar: 5, grantFileProtocolExtraPrivileges: 7 };
 
 function entry(text: string): Map<string, string> {
@@ -469,4 +461,8 @@ test("its Electron's fuses are the rpm's: Node for the core; no inspector, NODE_
   });
   const others = (wire: string) => [...wire].filter((_, i) => !Object.values(FUSES).includes(i)).join("");
   assert.equal(others(packaged), others(stock));
+});
+
+test("its Electron is npm's, as the rpm's is: every file, byte for byte but the binary's fuses", { skip: DEB ? false : NO_DEB }, () => {
+  assert.deepEqual(notNpmsElectron(path.join(payload(DEB!), "opt", "talpy-den"), path.join(APP, "node_modules", "electron", "dist"), "talpy-den"), []);
 });

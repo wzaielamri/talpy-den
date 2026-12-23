@@ -17,6 +17,7 @@ import {
   ID_CHARS,
   KIND_CHARS,
   LINE_CHARS,
+  CHAT_CHARS,
   MAX_ENTRIES,
   MAX_LIST,
   MAX_TEXT,
@@ -157,6 +158,7 @@ test("a step goes pending → in_progress → completed, each update changing on
     output: "",
     diffs: [],
     locations: [{ path: "/home/u/proj/package.json", line: 3 }],
+    chars: t.chars,
   });
   apply(s, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "in_progress" });
   assert.equal(t.status, "in_progress");
@@ -393,6 +395,44 @@ test("bounds: a dropped step leaves the tools map too", () => {
   for (let i = MAX_ENTRIES + 50; i < 2 * MAX_ENTRIES + 100; i++) applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `t${i}`, title: `step ${i}` }, T0 + i);
   assert.equal(s.droppedTools.size, MAX_ENTRIES);
   assert.ok(!s.droppedTools.has("t0") && s.droppedTools.has(`t${2 * MAX_ENTRIES + 100 - MAX_ENTRIES}`));
+});
+
+// Each step as large as it's kept, 2000 of them held some 2.5 GB: the core, with every agent's chats, ran out of memory
+test("bounds: what a chat's entries hold together stays under CHAT_CHARS, the oldest dropped first, the note first", () => {
+  const s = fresh();
+  const big = (i: number, n = MAX_TEXT) => String.fromCharCode(97 + (i % 26)).repeat(n);
+  const held = () => s.entries.slice(1).reduce((n, e) => n + (e.kind === "tool" ? s.tools.get(e.id)!.title.length + s.tools.get(e.id)!.output.length : "text" in e ? e.text.length : 0), 0);
+  const large = (i: number): acp.SessionUpdate => ({ sessionUpdate: "tool_call", toolCallId: `t${i}`, title: big(i), rawInput: { command: big(i, 60_000) },
+    content: [{ type: "content", content: { type: "text", text: big(i) } }] });
+  turnStarted(s, "go", T0);
+  for (let i = 0; i < 600; i++) applyUpdate(s, large(i), T0 + i);
+  assert.ok(s.chars <= CHAT_CHARS && s.chars > CHAT_CHARS - 4 * MAX_TEXT, String(s.chars));
+  assert.ok(held() <= s.chars);
+  assert.deepEqual(s.entries.slice(0, 1).map((e) => e.kind === "note" && e.text), ["Earlier messages aren't kept here."]);
+  assert.ok(s.entries.length > 300 && s.entries.length < 400, String(s.entries.length));
+  assert.equal(s.tools.size, s.entries.length - 1);
+  assert.ok(s.tools.has("t599") && !s.tools.has("t0") && s.droppedTools.has("t0"));
+  // a dropped step's later update doesn't bring it back; a kept one's counts as what it has now
+  const before = s.entries.length;
+  applyUpdate(s, large(0), T0 + 700);
+  assert.equal(s.entries.length, before);
+  const was = s.chars;
+  applyUpdate(s, { sessionUpdate: "tool_call_update", toolCallId: "t599", title: "Done", rawInput: null, content: [] }, T0 + 701);
+  assert.equal(s.tools.get("t599")!.output, "");
+  assert.equal(s.chars, was - (MAX_TEXT - 4) - MAX_TEXT - (60_000 + "command".length + 32));
+  // replies count as they grow, chunk by chunk
+  for (let i = 0; i < 1200; i++) for (let k = 0; k < 2; k++) applyUpdate(s, chunk("agent_message_chunk", big(i, MAX_TEXT / 2), `m${i}`), T0 + 800 + i);
+  assert.ok(s.chars <= CHAT_CHARS && held() <= CHAT_CHARS);
+  assert.equal(s.tools.size, 0, "older than the replies");
+  assert.equal(s.entries.filter((e) => e.kind === "note").length, 1);
+});
+
+test("bounds: an input of thousands of empty lists or objects counts as the memory it takes, not as its few characters", () => {
+  const s = fresh();
+  for (let i = 0; i < 300; i++)
+    applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: `t${i}`, title: "x", rawInput: { x: Array.from({ length: 20_000 }, () => ({})) } }, T0 + i);
+  assert.ok(s.chars <= CHAT_CHARS && s.entries.length < 130, `${s.entries.length}`);
+  assert.ok(s.tools.has("t299"));
 });
 
 test("bounds: a 1 MB tool output and a long reply are cut to MAX_TEXT, ending … (cut)", () => {

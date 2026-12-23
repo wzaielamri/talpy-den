@@ -235,6 +235,23 @@ test("openComparison writes its manifest in the comparison's own folder and hand
   assert.equal(w.ran().length, 3);
 });
 
+// (the cache may be shared with another program, which can see the comparison's folder appear and the app's pid)
+test("openComparison writes nothing through a link put beside its copies", async () => {
+  const w = world();
+  const editor = new DesktopEditor(w.host, w.backend);
+  const cache = cacheDir(w.host.environment.variables);
+  const { comparison, folder } = comparisonIn(cache);
+  const mine = path.join(cache, "mine");
+  fs.writeFileSync(mine, "mine");
+  for (const name of ["changes.json", `.changes.json.${process.pid}.tmp`]) {
+    fs.rmSync(path.join(folder, name), { force: true });
+    fs.symlinkSync(mine, path.join(folder, name));
+  }
+  assert.equal(await editor.openComparison(comparison), "");
+  assert.equal(fs.readFileSync(mine, "utf8"), "mine");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, "changes.json"), "utf8")), comparison);
+});
+
 test("editFile rejects when jump.py fails", async () => {
   const w = world();
   const editor = new DesktopEditor(w.host, w.backend);

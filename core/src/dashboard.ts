@@ -19,10 +19,11 @@ import { CONSENT_FILE, OPTIONS_FILE, recordsPath, stateDirOf } from "./agents/ac
 import type { AgentRules } from "./agents/acp/rules";
 import type { Launch } from "./agents/acp/registry";
 import type { AgentRows, KnownChat } from "./agents/acp/rows";
-import type { Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
+import type { Answer, Backend, HostContainers, ProjectFolders, SshHost } from "./agents/claudeCode/backend";
 import { Emitter, type Disposable, type Event } from "./events";
 import type { LockState } from "./platform/linux/lock";
 import type { HostServices } from "./host";
+import { readable, UNREADABLE } from "./hostAnswer";
 import type { ClientKind } from "./protocol/hello";
 import type { EditorPort } from "./ports";
 import { cacheDir, type Settings, settingsOf } from "./settings";
@@ -51,7 +52,7 @@ const LIVE_WORKING_MS = 6000; // watched, a chat works, live mode (or the window
 const DIGEST_SHOWN_MS = 60 * 60000; // the away card stays this long, unless closed
 const DEMO_STEP_MS = 8000; // (TALPY_DEN_DEMO_STEP_MS in the window's environment: a test's own pace, demoStepMs)
 const MESSAGE_MS = { error: 10000, info: 12000 };
-const PHONE_MS = 60000; // a text to the phone (jump.py --phone: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
+const PHONE_MS = 60000; // a text to the phone (jump.py: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
 const COPILOT: AcpAgentId = "acp:github-copilot-cli"; // (its own list of rules: the Permissions tab)
 const ACP_PACE_MS = 1000; // an agent's chat that changes as it works (its reply as it comes): its row made again this often at most
 
@@ -224,8 +225,7 @@ export class Dashboard implements Disposable {
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
     this.away = new AwayWatch(host, (now, lastUse) => this.cameBack(now, lastUse));
-    this.phone = new Phone((text, device) => this.backend.action("jump.py", ["--phone", text, ...(device ? ["--device", device] : [])], PHONE_MS),
-                           (message) => this.host.log.warn(message));
+    this.phone = new Phone((text, device) => this.sendToPhone(text, device), (message) => this.host.log.warn(message));
     this.live = new LiveWatch(
       ({ urgent, views }) => {
         if (views.length) this.noteLive(views);
@@ -370,6 +370,16 @@ export class Dashboard implements Disposable {
     void this.loadLastAnswers();
   }
 
+  // A text to the phone (device: its id, "" every paired one that's reachable), on no program's command line: over the
+  // session bus (kdeConnect.ts); with none to connect to, jump.py's, on its input (kdeconnect-cli still takes it as an
+  // argument then)
+  private async sendToPhone(text: string, device: string): Promise<Answer> {
+    const to = device ? ["--device", device] : [];
+    const { pingPhones } = require("./platform/linux/kdeConnect") as typeof import("./platform/linux/kdeConnect");
+    return await pingPhones(text, () => this.backend.action("jump.py", ["--phone-targets", ...to], PHONE_MS), this.host.environment.variables)
+      ?? this.backend.action("jump.py", ["--phone", "-", ...to], PHONE_MS, text);
+  }
+
   // Each host's and container's last answer (remote.py --last, kept from its
   // last check): shown at once, dimmed with how old it is, until its first
   // check here answers
@@ -381,12 +391,26 @@ export class Dashboard implements Disposable {
       return;
     }
     if (this.disposed) return;
+    const shown: HostState[] = [];
     for (const [name, kept] of Object.entries(last)) {
       const h = this.hosts.get(name);
-      if (!h || h.ok || h.result || h.error || !kept.answer?.result) continue; // (it answered meanwhile)
-      Object.assign(h, { result: toLocalClock(kept.answer.result, kept.offset || 0), updatedAt: kept.at || 0, cached: true });
+      if (!h || h.ok || h.result || h.error) continue; // (it answered meanwhile)
+      try {
+        if (!readable(kept?.answer?.result)) continue; // (one that can't be shown: left out, its next check says)
+        Object.assign(h, { result: toLocalClock(kept.answer.result, kept.offset || 0), updatedAt: kept.at || 0, cached: true });
+        shown.push(h);
+      } catch (e) {
+        this.host.log.warn(`${name}: its last answer couldn't be read (${(e as Error).name})`);
+      }
     }
-    this.emit();
+    try {
+      this.emit();
+    } catch (e) {
+      // (none of them, then: they're only shown till the first checks answer)
+      this.host.log.warn(`The hosts' last answers couldn't be shown (${(e as Error).name})`);
+      for (const h of shown) if (h.cached) Object.assign(h, { result: null, cached: false });
+      this.emit();
+    }
   }
 
   // Whether chats are followed as they change (their session files): the checks in between are rarer then
@@ -915,14 +939,23 @@ export class Dashboard implements Disposable {
     if (!h) return;
     this.hostBusy.add(host);
     h.loading = true;
-    this.emit();
     const asked = Date.now();
+    const was = h.result;
+    // (an answer that can't be read, or that nothing here can be worked out with: said on its row, the last good one
+    // kept; it's asked again as ever)
+    const unreadable = (e?: unknown) => {
+      const now = this.hosts.get(host);
+      if (now) Object.assign(now, { ok: false, error: UNREADABLE, result: was, login: false, unreachable: false, stopped: false, gone: false, cached: false });
+      this.host.log.warn(`${host}: ${UNREADABLE}${e instanceof Error ? ` (${e.name})` : ""}`);
+    };
     try {
+      this.emit();
       const answer = await this.backend.hostStatus(host, [...this.settings.statusArgs(), ...this.changedArgs(host)]);
       const now = this.hosts.get(host);
       if (!now) return; // unpicked while it was being checked
-      if (answer.ok && answer.result && !now.ok && !containerOf(host)) void this.loadHostContainers(host); // (it's connected: its containers go in the picker)
-      if (answer.ok && answer.result) {
+      if (answer.ok && answer.result && !readable(answer.result)) unreadable();
+      else if (answer.ok && answer.result) {
+        if (!now.ok && !containerOf(host)) void this.loadHostContainers(host); // (it's connected: its containers go in the picker)
         // on this computer's clock: the host's may be off
         const result = toLocalClock(answer.result, Date.now() - (answer.result.generatedAt || Date.now()));
         // (the chats you put aside there, by their marks here, before anything counts them)
@@ -948,12 +981,23 @@ export class Dashboard implements Disposable {
         Object.assign(now, { loading: false, ok: false, error: answer.error || "no answer", login: !!answer.login, loggedIn: false, unreachable: !!answer.unreachable, stopped: !!answer.stopped, gone: !!answer.gone, cached: false });
         this.host.log.warn(`${host}: ${now.error}`);
       }
+    } catch (e) {
+      unreadable(e);
     } finally {
       this.hostBusy.delete(host);
       const h2 = this.hosts.get(host);
       if (h2) h2.loading = false;
-      if (this.agentRows?.changing(host)) this.acpUpdate(false); // (the files its chats and the agents' both changed)
-      this.emit();
+      const tell = () => {
+        if (this.agentRows?.changing(host)) this.acpUpdate(false); // (the files its chats and the agents' both changed)
+        this.emit();
+      };
+      try {
+        tell();
+      } catch (e) {
+        if (!h2 || h2.result === was) throw e; // (not this answer's doing)
+        unreadable(e);
+        tell();
+      }
       this.updateWatches(); // (its hooked chats at work, or it can't be watched any more)
       if (this.hostAgain.delete(host) && h2) void this.pollHost(host);
     }

@@ -34,6 +34,8 @@ const ALLOWED: Record<string, "any" | readonly string[]> = {
   chatPanes: ["picturesDir", "videosDir"],
   // (a widget's link to a plan or a run: whether it's one of Talpy Den's, in the window's runs folder)
   agentRun: ["markdownLinkFile", "agentRunsRoot"],
+  // (a file of the cache read as a plain, small one: a comparison's)
+  cacheFile: ["readPlain"],
   // (the commands the session runs, one table for VS Code's commands and the app's command menu)
   "app/commands": ["SESSION_COMMANDS", "USAGE_PAGE"],
   // (what opens outside: the app's one rule for a web link, VS Code's openExternal by it too)

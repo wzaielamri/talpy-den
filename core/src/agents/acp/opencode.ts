@@ -45,6 +45,11 @@ export const OPENCODE_SCHEMA = "https://opencode.ai/config.json";
 // A project's own OpenCode config turned off: OpenCode 2.5.1 (packages/cli/src/server-process.ts) reads
 // OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG, so both are set (one of yours can't turn it on)
 export const NO_PROJECT_CONFIG: Readonly<Record<string, string>> = Object.freeze({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });
+// And what OpenCode asks of its own servers as it starts, and as it runs, off: a chat with a server of yours goes to that
+// server alone. Its list of every provider's models (models.opencode.ai: with it off, the copy built into the program;
+// your server's models are in its config), and whether there's a newer OpenCode (opencode.ai/update). As OpenCode 2.5.1
+// reads them: packages/cli/src/server-process.ts and packages/cli/src/services/updater.ts
+export const NOTHING_FETCHED: Readonly<Record<string, string>> = Object.freeze({ OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_DISABLE_AUTOUPDATE: "1" });
 // (on a host or in a container: the folder remote.py writes the file in, from the home folder there)
 export const CONFIG_DIR_THERE = "~/.local/state/talpy-den/agents/";
 const SERVER_ID = /^[0-9a-f]{64}$/; // (servers.ts serverId)
@@ -98,13 +103,16 @@ export function configPathOn(m: Machine, stateDir: string, name: string): string
 
 /** OpenCode's config for the server (JSON text, configText's): one provider, the server (OpenAI-compatible:
  * @ai-sdk/openai-compatible, its address, its key from the variable keyVar), the only one enabled; its models; model
- * the one a chat starts on, and the one OpenCode titles chats with. No key in it */
+ * the one a chat starts on, and the one OpenCode titles chats with; no chat of it shared on OpenCode's site, nor
+ * OpenCode updated by itself, whatever your global config says. No key in it */
 export function serverConfig(s: ModelServer, models: string[], model: string, keyVar: string): string {
   if (!/^[A-Z_][A-Z0-9_]*$/.test(keyVar)) throw new Error("not a variable's name");
   const provider = providerOf(s);
   const all = [...new Set([...models, ...(model ? [model] : [])])];
   return configText({
     $schema: OPENCODE_SCHEMA,
+    share: "disabled",
+    update: "disable",
     enabled_providers: [provider],
     provider: {
       [provider]: {
@@ -145,9 +153,9 @@ function jsonOf(v: unknown, indent: string): string {
 }
 
 /** The server's agent's launch: OpenCode's (its argv as it is), a project's own OpenCode config turned off
- * (NO_PROJECT_CONFIG). Its config file (OPENCODE_CONFIG) is named at each start (serverRun) */
+ * (NO_PROJECT_CONFIG), and what it would fetch by itself (NOTHING_FETCHED). Its config file (OPENCODE_CONFIG) is named at each start (serverRun) */
 export function serverLaunch(opencode: Launch): Launch {
-  return launch(opencode.kind, [...opencode.argv], { ...opencode.env, ...NO_PROJECT_CONFIG });
+  return launch(opencode.kind, [...opencode.argv], { ...opencode.env, ...NO_PROJECT_CONFIG, ...NOTHING_FETCHED });
 }
 
 /** How a server's agent's process starts on m, besides its launch: its key (secretEnv: here its environment's, there

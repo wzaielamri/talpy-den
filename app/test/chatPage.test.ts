@@ -1224,6 +1224,14 @@ describe("another coding agent's chat", () => {
                  "Gemini CLI is asking for a permission: your message picks “Reject”, then goes to Gemini CLI as your next message.");
   });
 
+  test("an always choice longer than its button: all it lets through in words over the buttons, and in its tooltip", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&always=long");
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    const whole = "Yes, and don't ask again for commands that start with `npm`: from now on, without asking";
+    assert.deepEqual(await texts(".ask-always"), [whole]);
+    assert.equal(await page.locator('.ask-choices button[data-option="prefix"]').getAttribute("title"), whole);
+  });
+
   test("a permission with no No of its own: Stop, its way out, stops its turn; the line under the box says it waits for you", skip, async () => {
     await show("theme=dark&agent=acp:gemini&ask=allowonly");
     await listen();
@@ -1430,6 +1438,75 @@ describe("a key pressed for a prompt", () => {
       const [answer] = (await posted("answer")) as unknown as { answers: Record<string, string[]> }[];
       assert.deepEqual(answer.answers, { option: [key === "Enter" ? "proceed_once" : "cancel"] });
     });
+
+  // (&next=soon: its step done in no time, the next prompt a moment after the last one went, in its place: the second
+  // click of a double click, or a key held down, isn't for it. Its buttons work once it has shown a moment)
+  for (const [who, query] of [["another agent's", "agent=acp:gemini"], ["Claude's", "ask=hook"]])
+    test(`${who}: the next prompt, a moment after the last one went, takes no click meant for that one`, skip, async () => {
+      await show(`theme=dark&${query}&next=soon`);
+      await listen();
+      const allow = page.locator(".ask-buttons button", { hasText: "Allow Once" });
+      const press = async () => {
+        const b = (await allow.boundingBox())!;
+        await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      };
+      await allow.waitFor({ timeout: 10000 });
+      await press();
+      await page.locator(".ask-command", { hasText: "rm -rf build" }).waitFor({ timeout: 5000 });
+      await press();
+      await awhile(100);
+      assert.equal((await posted("answer")).length, 1);
+      await awhile(ASK_SETTLE_MS);
+      await press();
+      assert.ok(await until(async () => (await posted("answer")).length === 2, 3000));
+    });
+  test("Alt+Y held down: the prompt shown answered, never the ones after it", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&next=soon");
+    await listen();
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    await altY();
+    await awhile(500);
+    for (let i = 0; i < 20; i++) {
+      await altY();
+      await awhile(30);
+    }
+    assert.equal((await posted("answer")).length, 1);
+  });
+
+  // (a row whose prompt was answered goes, and another chat's may move up in its place)
+  test("a double click on a row's Allow Once answers that chat, not another one's prompt in its place by then", skip, async () => {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(460, 1500));
+    await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=440&theme=dark&banner=0`);
+    const allow = page.locator(".ask-buttons button", { hasText: "Allow Once" });
+    await allow.first().waitFor({ timeout: 10000 });
+    await page.evaluate(() => {
+      type Row = { state: string; permission: Record<string, unknown> | null };
+      const told = structuredClone((window as unknown as { told: Record<string, { state: { status: { groups: { sessions: Row[] }[] } } }> }).told.state);
+      const rows = told.state.status.groups.flatMap((g) => g.sessions), asks = rows.find((r) => r.state === "waiting" && r.permission)!;
+      const other = rows.find((r) => r.state === "working")!;
+      Object.assign(other, { state: "waiting", permission: { ...asks.permission, request: "other", key: "other", toolUse: null } });
+      window.postMessage(told, "*");
+    });
+    assert.ok(await until(async () => (await allow.count()) === 2, 3000));
+    await awhile(600); // (the rows have moved to their places)
+    await listen();
+    const press = async (i: number, clickCount: number) => {
+      const b = (await allow.nth(i).boundingBox())!;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down({ clickCount });
+      await page.mouse.up({ clickCount });
+    };
+    await press(0, 1);
+    assert.equal((await posted("answerPermission")).length, 1);
+    await page.evaluate(() => void document.addEventListener("click", (e) => ((window as unknown as { detail: number }).detail = e.detail), { capture: true, once: true }));
+    await press(1, 2);
+    await awhile(100);
+    assert.equal(await page.evaluate(() => (window as unknown as { detail: number }).detail), 2, "(a double click's second)");
+    assert.equal((await posted("answerPermission")).length, 1);
+    await awhile(ASK_SETTLE_MS);
+    await press(1, 1);
+    assert.ok(await until(async () => (await posted("answerPermission")).length === 2, 3000));
+  });
 
   // (one Alt+Y, one answer: never again as its buttons come back, its answer out and back, failed or not)
   const altY = () => page.evaluate(() => window.postMessage({ type: "key", key: "allow" }, "*"));

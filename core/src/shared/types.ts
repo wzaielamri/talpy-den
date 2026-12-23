@@ -443,8 +443,9 @@ export interface PermissionAsk {
   // how it can be answered from here ("": only in the chat; "acp": another coding agent's ask, answered through the
   // agents' host by its request, the ask's id, with one of its options)
   answer: "hook" | "keys" | "acp" | "";
-  // An agent's ask (answer "acp"): its choices, by the agent's names for them; Claude's have none
-  options?: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always" }[];
+  // An agent's ask (answer "acp"): its choices, by the agent's names for them; Claude's have none. whole: all of a name
+  // that a button can't show whole
+  options?: { id: string; label: string; kind: "allow_once" | "allow_always" | "reject_once" | "reject_always"; whole?: string }[];
   frontAt?: number; // an agent's ask that came behind another of its chat's: since when its row shows it
 }
 
