@@ -163,6 +163,43 @@ class OwnFolderTests(unittest.TestCase):
             with td.own_folder(self.cache, "images"):
                 pass
 
+    def test_old_pictures_go_once_a_day_by_themselves(self):
+        # (they went only as you pasted another: those Talpy Chat keeps there itself, of a chat you open or a host's,
+        # stayed for good)
+        now = time.time()
+        images, videos = td.images_dir(self.home), td.videos_dir(self.home)
+        put = {"20261001-101010.png": 60, "chat-uid-1-1.png": 60, "made-" + "a" * 24 + ".png": 60, "yours.png": 60,
+               "20261101-101010.png": 5, "chat-uid-2-1.png": 5}
+
+        def fill():
+            images.mkdir(parents=True, exist_ok=True)
+            for name, days in put.items():
+                (images / name).write_bytes(PNG)
+                os.utime(images / name, (now - days * 86400,) * 2)
+        started = []
+        with mock.patch.object(td, "in_background", side_effect=lambda task: started.append(task)), \
+                mock.patch.object(td, "collect", side_effect=lambda *a, **kw: {"ok": True, "groups": [], "errors": []}), \
+                mock.patch("sys.stdout"):
+            td.main(["--keep-going"])   # (no pictures: nothing to start, nothing made)
+            self.assertEqual((started, images.exists(), videos.exists()), ([], False, False))
+            for args in (["--keep-going"], ["--remote"]):   # (a check of this computer's, and of a host's)
+                os.utime(self.cache / td.TIDY_STAMP, (OLD, OLD))
+                fill()
+                td.main(["--config-dir", str(self.home / ".claude-x")])   # (one that notifies nothing leaves it)
+                self.assertEqual(started, [], args)
+                td.main(args)
+                td.main(args)
+                self.assertEqual(len(started), 1, args)
+                self.assertEqual(len(list(images.iterdir())), len(put), "never within the check")
+                started.pop()()
+                self.assertEqual({p.name for p in images.iterdir()}, {n for n, days in put.items() if days < 30} | {"yours.png"})
+        # a video's name there a day later
+        videos.mkdir(parents=True)
+        (videos / ("made-" + "b" * 24 + ".mp4")).write_bytes(b"film")
+        with mock.patch("time.time", return_value=now + 2 * 86400):
+            td.tidy_pictures(self.home)
+        self.assertEqual(list(videos.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

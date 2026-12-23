@@ -10054,7 +10054,7 @@ def chat_options(model=None, effort=None, mode=None):
 # Outside the chat's folder, Claude would ask before it opens it: a chat whose
 # task names one starts with that folder added. Pictures go after
 # IMAGES_KEEP_DAYS, by when their chats have long read them (a task waits a
-# week at most).
+# week at most): as another is pasted, and once a day (tidy_pictures).
 IMAGES_KEEP_DAYS = 30
 # (pasted here, one pasted elsewhere for a chat on this host: -h2; those in a chat: pane.prompt_pictures; those a chat
 # made: made.keep_copy; a screenshot on its way; and any not whole yet)
@@ -10086,6 +10086,37 @@ def tidy_videos(home):
     if os.path.lexists(str(images_dir(home) / "videos")):
         with own_folder(cache_dir(home), "images") as folder:
             take_out(folder, "videos")
+
+
+TIDY_STAMP = "pictures-tidied"  # (in the cache: touched as a look starts)
+
+
+def tidy_due(home, now):
+    """Is a day's look at the old pictures and videos (tidy_pictures) due? A check that runs by itself asks: one stat,
+    but once a day. Without one, they'd go only as another is pasted or unfolded, and Talpy Chat keeps some there by
+    itself (those of a chat you open, a host's)."""
+    stamp = cache_dir(home) / TIDY_STAMP
+    try:
+        if abs(now - os.stat(str(stamp)).st_mtime) < 86400:
+            return False
+    except OSError:
+        pass
+    try:
+        private_dir(cache_dir(home))
+        os.close(os.open(str(stamp), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+        os.utime(str(stamp), (now, now))
+    except OSError:
+        return False  # (it would be asked every check)
+    return os.path.lexists(str(images_dir(home))) or os.path.lexists(str(videos_dir(home)))
+
+
+def tidy_pictures(home):
+    """Pictures older than IMAGES_KEEP_DAYS go, and the videos' names (tidy_videos)."""
+    if os.path.lexists(str(images_dir(home))):
+        with own_folder(cache_dir(home), "images") as folder:
+            let_go(folder, IMAGES_NAMES, IMAGES_KEEP_DAYS * 86400)
+    if os.path.lexists(str(videos_dir(home))) or os.path.lexists(str(images_dir(home) / "videos")):
+        tidy_videos(home)
 
 
 # A comparison of a chat's changes (VS Code's changes view): the copies of its
@@ -16930,6 +16961,8 @@ def main(argv=None):
                         start_cleanup(cache_root, config_dirs)
                 except Exception as exc:
                     result["errors"].append(f"old chats: {exc}")
+            if (remote or keep_going or cleanup_check or result.get("notifier") is True) and tidy_due(home, time.time()):
+                in_background(lambda: tidy_pictures(home))  # (a process of its own: the check doesn't wait for it)
             if remote and not local and kept_here:  # (how each stands: the computer that asks keeps them going)
                 try:
                     result["keptTurns"] = kept_turns(home, config_dirs, kept_here, result.get("moved") or {})
