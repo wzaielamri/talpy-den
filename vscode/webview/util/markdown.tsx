@@ -9,6 +9,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { fenceLanguage, highlight } from "../../vendor/codeview.mjs";
 import { countingBudget, escapedWith, frameBudget, REORDERS, unmarkedNote, unseenAt, withEscapes, type FrameBudget } from "./escapes";
+import { directionOf } from "./textDirection";
 
 // A code block's Copy: framed thin while the pointer is on it (.md-copy:hover),
 // and Copied for a moment after a click, as in the Plasma pane
@@ -162,6 +163,7 @@ type Item = { depth: number; ordered: boolean; start: number; text: string };
 function lists(items: Item[], key: string, budget: FrameBudget): JSX.Element[] {
   const out: JSX.Element[] = [];
   for (let i = 0; i < items.length; ) {
+    const from = i;
     const { depth, ordered, start } = items[i];
     const lis: JSX.Element[] = [];
     while (i < items.length && items[i].depth === depth && items[i].ordered === ordered) {
@@ -177,7 +179,8 @@ function lists(items: Item[], key: string, budget: FrameBudget): JSX.Element[] {
       i = j;
     }
     const l = `${key}.${out.length}`;
-    out.push(ordered ? <ol key={l} start={start}>{lis}</ol> : <ul key={l}>{lis}</ul>);
+    const dir = directionOf(items[from].text);
+    out.push(ordered ? <ol key={l} dir={dir} start={start}>{lis}</ol> : <ul key={l} dir={dir}>{lis}</ul>);
   }
   return out;
 }
@@ -203,7 +206,10 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
   let para: string[] = [];
   let list: Item[] | null = null;
   const flushPara = () => {
-    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(" "), `p${blocks.length}`, budget)}</p>);
+    if (para.length) {
+      const text = para.join(" ");
+      blocks.push(<p key={`p${blocks.length}`} dir={directionOf(text)}>{inline(text, `p${blocks.length}`, budget)}</p>);
+    }
     para = [];
   };
   const flushList = () => {
@@ -245,7 +251,7 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
     if (line.length > LONG_LINE) {
       flushPara();
       flushList();
-      blocks.push(<p key={`p${blocks.length}`}>{line}</p>);
+      blocks.push(<p key={`p${blocks.length}`} dir={directionOf(line)}>{line}</p>);
       continue;
     }
     const heading = headingOf(line);
@@ -254,7 +260,7 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
       flushList();
       const level = Math.min(6, heading.level + 2); // (smaller than the tab's own heading)
       const H = `h${level}` as "h3";
-      blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading.level}`}>{inline(heading.text, `h${blocks.length}`, budget)}</H>);
+      blocks.push(<H key={`h${blocks.length}`} class={`md-heading md-h${heading.level}`} dir={directionOf(heading.text)}>{inline(heading.text, `h${blocks.length}`, budget)}</H>);
       continue;
     }
     if (RULE.test(line) && !para.length) {
@@ -272,13 +278,13 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
       const t = blocks.length;
       blocks.push(
         <div key={`t${t}`} class="md-table">
-          <table>
+          <table dir={directionOf(head.join(" "))}>
             <thead>
-              <tr>{head.map((c, j) => <th key={j}>{inline(c, `t${t}h${j}`, budget)}</th>)}</tr>
+              <tr>{head.map((c, j) => <th key={j} dir={directionOf(c)}>{inline(c, `t${t}h${j}`, budget)}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r, k) => (
-                <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `t${t}r${k}c${j}`, budget)}</td>)}</tr>
+                <tr key={k}>{r.map((c, j) => <td key={j} dir={directionOf(c)}>{inline(c, `t${t}r${k}c${j}`, budget)}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -292,7 +298,8 @@ function blocksOf(lines: string[], budget: FrameBudget, onCopy?: (code: string) 
       flushList();
       const body = [quote[1]];
       while (i + 1 < lines.length && QUOTE.test(lines[i + 1])) body.push(QUOTE.exec(lines[++i])![1]);
-      blocks.push(<blockquote key={`q${blocks.length}`}>{inline(body.join(" "), `q${blocks.length}`, budget)}</blockquote>);
+      const text = body.join(" ");
+      blocks.push(<blockquote key={`q${blocks.length}`} dir={directionOf(text)}>{inline(text, `q${blocks.length}`, budget)}</blockquote>);
       continue;
     }
     const bullet = BULLET.exec(line);

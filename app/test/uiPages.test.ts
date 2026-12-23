@@ -330,3 +330,14 @@ test("what an empty box says can be read in every theme: 4.5:1", skip, async () 
     }
   }
 });
+
+test("a box you type in goes right to left while it holds Hebrew or Arabic, and in no other language says a direction", skip, async () => {
+  await load("chat.html", "theme=dark-2026&width=500&idle=1", ".pane-reply", 500, 700);
+  const box = page.locator(".pane-reply");
+  await box.fill("Fix parse()");
+  assert.equal(await box.getAttribute("dir"), null);
+  await box.fill("\u05ea\u05e7\u05df parse()");
+  assert.deepEqual(await box.evaluate((e) => [getComputedStyle(e).direction, getComputedStyle(e).unicodeBidi]), ["rtl", "plaintext"]);
+  await box.fill("Fix parse()");
+  assert.deepEqual(await box.evaluate((e) => [getComputedStyle(e).direction, getComputedStyle(e).unicodeBidi]), ["ltr", "normal"]);
+});

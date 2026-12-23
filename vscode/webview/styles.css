@@ -6814,7 +6814,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 
 .md ul,
 .md ol {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
 }
 
 /* (a list item after another: :is(ul, ol) > li weighs as "li + li" did, (0,1,2)) */
@@ -6877,6 +6877,32 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   unicode-bidi: isolate;
 }
 
+/* A block of a language written right to left (dir: util/textDirection.ts): code in it stays left to right, an address
+   too; a line or a cell that starts with another language reads its own way, at the same side */
+.md [dir="rtl"] code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.md [dir="rtl"] a,
+.md [dir="rtl"] :is(li, th, td) {
+  unicode-bidi: plaintext;
+}
+
+.md [dir="rtl"] :is(li, th, td) {
+  text-align: right;
+}
+
+/* (your messages and what's asked, each line by its first letter) */
+.pane-you-text,
+.ask-question-text,
+.ask-question-desc,
+.ask-option > span,
+.ask-option-desc {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
 .md-codeblock {
   overflow: hidden;
   border: 1px solid var(--td-border);
@@ -6926,8 +6952,8 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 }
 
 .md blockquote {
-  padding-left: 10px;
-  border-left: 3px solid var(--pane-claude, var(--td-border));
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--pane-claude, var(--td-border));
   color: var(--td-muted);
 }
 
@@ -6953,7 +6979,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
 .md-table td {
   padding: 4px 10px;
   border: 1px solid var(--td-border);
-  text-align: left;
+  text-align: start;
   word-break: normal;
   overflow-wrap: break-word;
 }

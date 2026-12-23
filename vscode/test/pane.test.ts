@@ -907,6 +907,17 @@ test("inline code and a step's arguments: framed and set apart; plain words as t
   assert.match(css, /\.pane-tool-args \{[^}]*unicode-bidi: isolate;/);
 });
 
+// Hebrew, Arabic, …: a block that starts with a word of one is laid out right to left, code and addresses aside; no other
+// block says a direction
+test("a reply's blocks in a right-to-left language say so, each its own", () => {
+  assert.equal(md("`src/a.ts` \u05ea\u05d5\u05e7\u05df."), '<p dir="rtl"><code>src/a.ts</code> \u05ea\u05d5\u05e7\u05df.</p>');
+  assert.equal(md("## \u0645\u0631\u062d\u0628\u0627"), '<h4 class="md-heading md-h2" dir="rtl">\u0645\u0631\u062d\u0628\u0627</h4>');
+  assert.equal(md("- \u05d0\n- one"), '<ul dir="rtl"><li>\u05d0</li><li>one</li></ul>');
+  assert.equal(md("- one\n- \u05d0"), "<ul><li>one</li><li>\u05d0</li></ul>");
+  assert.match(md("| a | b |\n|---|---|\n| c | \u05d0 |"), /<table><thead>.*<td>c<\/td><td dir="rtl">\u05d0<\/td>/);
+  assert.match(md("> \u05d0"), /<blockquote dir="rtl">/);
+});
+
 // The same headings and table rules as before, read without a search back over the line
 test("Claude's Markdown: headings and table rules as before", () => {
   assert.deepEqual(headingOf("## Title ##"), { level: 2, text: "Title" });
