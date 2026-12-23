@@ -26,18 +26,20 @@ function pickOf(claude: ClaudeRow[] = []) {
   return { fake, did, pick, listed: () => fake.recorded.picks[0].items.map((i) => [i.label, i.description ?? ""]) };
 }
 
-test("Default Agent…: each Claude account, each agent added, each model server; an account picked is made this computer's default too", async () => {
+test("Default Agent…: the one used last, each Claude account, each agent added, each model server; an account picked is made this computer's default too", async () => {
   const claude = (id: string, more: Partial<Group>): ClaudeRow => ({ name: `Claude (${id})`, group: { id, ...more } as Group, isDefault: false });
   const { fake, did, pick, listed } = pickOf([claude("work", { defaultHere: true }), claude("personal", { plan: "Max" }), claude("lab", { host: "lab" })]);
   fake.values.set("newChatAgent", "codex-acp");
   await pick("personal");
-  assert.deepEqual(listed(), [["Claude (work)", ""], ["Claude (personal)", "Max"], ["Codex", "Default"], ["Work models (OpenCode)", ""]]);
-  assert.deepEqual([fake.values.has("newChatAgent"), did], [false, ["default account personal"]]);
+  assert.deepEqual(listed(), [["Last used", ""], ["Claude (work)", ""], ["Claude (personal)", "Max"], ["Codex", "Default"], ["Work models (OpenCode)", ""]]);
+  assert.deepEqual([fake.values.get("newChatAgent"), did], ["claude-code", ["default account personal"]]);
   await pick("Claude (work)");
   assert.equal(did.length, 1, "it's this computer's default already");
   await pick("Work models");
   assert.equal(fake.values.get("newChatAgent"), `server-${ID}`);
+  await pick("Last used");
+  assert.equal(fake.values.has("newChatAgent"), false);
   const none = pickOf();
   await none.pick("Codex");
-  assert.deepEqual([none.listed()[0], none.fake.values.get("newChatAgent")], [["Claude", "Default"], "codex-acp"]);
+  assert.deepEqual([none.listed().slice(0, 2), none.fake.values.get("newChatAgent")], [[["Last used", "Default"], ["Claude", ""]], "codex-acp"]);
 });

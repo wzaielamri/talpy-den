@@ -74,12 +74,16 @@ export interface NewChatEntry {
   options: AgentOptions; // the models, efforts and modes it offers there (none known yet: empty)
   starts: StartsWith; // what its new chats start with
   starred: string[]; // its starred models
+  recent?: string[]; // the models its chats used last, newest first
 }
+
+// What New Chat opens on where no default agent is set, as Default Agent… and the Agents page name it
+export const LAST_USED_AGENT = "Last used";
 
 export const entryId = (machine: string, what: string): string => `${machine}\t${what}`;
 
-// Which of those that can start, in their order, New Chat opens on: the one it starts with; where that agent can't start,
-// the machine's default Claude account; else the first
+// Which of those that can start, in their order, New Chat opens on: the default agent; where that one can't start (or it's
+// the one used last, and there's none yet), the machine's default Claude account; else the first
 type Startable = Pick<NewChatEntry, "id" | "machine" | "isDefault" | "defaultAccount">;
 export function defaultOf<T extends Startable>(ready: readonly T[]): T | undefined {
   return ready.find((e) => e.isDefault) ?? ready.find((e) => e.defaultAccount) ?? ready[0];

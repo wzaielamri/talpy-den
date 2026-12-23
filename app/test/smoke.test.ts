@@ -1875,6 +1875,15 @@ describe("Talpy Chat's windows", skip, () => {
     assert.ok(await until(() => player.evaluate((v) => !(v as Player).seeking && (v as Player).currentTime === 6), 10000), "it goes where you do");
     await player.evaluate((v) => { (v as Player).muted = true; void (v as Player).play(); });
     assert.ok(await until(() => player.evaluate((v) => (v as Player).currentTime > 6.3), 10000), "and plays on from there");
+    // Full screen, as its player's button asks for it: the whole window; Esc comes back, and stops nothing Claude does
+    const full = () => chat.evaluate(() => { const v = document.fullscreenElement, r = v?.getBoundingClientRect(); return !!r && r.width === innerWidth && r.height === innerHeight; });
+    const heard = await chat.evaluateHandle(() => { const esc: boolean[] = []; addEventListener("keydown", (e) => { if (e.key === "Escape") esc.push(true); }); return esc; });
+    await player.focus();
+    await player.evaluate((v) => v.requestFullscreen(), undefined);
+    assert.ok(await until(full, 10000), "full screen");
+    await chat.keyboard.press("Escape");
+    assert.ok(await until(async () => !(await full()), 10000), "and back");
+    assert.deepEqual([await heard.jsonValue(), await player.evaluate((v) => !(v as Player).paused)], [[], true]);
     // Enter on its controls is the player's; folded, it's gone, and stops
     await line.click();
     assert.ok(await until(async () => (await chat.locator("video").count()) === 0, 5000));

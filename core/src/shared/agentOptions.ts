@@ -67,17 +67,27 @@ export const goneOf = (values: readonly string[], list: readonly Choice[]): stri
   [...new Set(values)].filter((v) => !!v && !list.some((c) => c.value === v));
 export const NOT_OFFERED = "Not offered anymore";
 
-// A model list longer than this has a search box
+// Whether a mode goes ahead with everything without asking, by its id (Claude's bypassPermissions, Gemini CLI's yolo,
+// Codex's full access, Copilot's autopilot): New Chat doesn't start the next chat in it because the last one was
+export const asksNothing = (mode: string): boolean => /bypass|yolo|full.?access|autopilot|danger/i.test(mode);
+
+// A model list longer than this has a search box, and the models used last on top
 export const SEARCH_FROM = 8;
+export const RECENT_MAX = 3;
 
 export interface ModelRow extends Choice { starred: boolean; isDefault: boolean }
 
-/** A model menu's rows for what's typed in its search box: the starred ones (in the list's order), then the others.
- * defaultValue: the model new chats start with (marked) */
-export function modelRows(choices: readonly Choice[], starred: readonly string[], defaultValue: string, query = ""): { starred: ModelRow[]; others: ModelRow[] } {
+/** A model menu's rows for what's typed in its search box: the starred ones (in the list's order), the RECENT_MAX used
+ * last of the rest (recent: newest first; a short list has none), then the others. defaultValue: the model new chats
+ * start with (marked) */
+export function modelRows(choices: readonly Choice[], starred: readonly string[], defaultValue: string, query = "",
+                          recent: readonly string[] = []): { starred: ModelRow[]; recent: ModelRow[]; others: ModelRow[] } {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = choices
     .filter((c) => words.every((w) => `${c.label} ${c.value} ${c.detail ?? ""}`.toLowerCase().includes(w)))
     .map((c) => ({ ...c, starred: !!c.value && starred.includes(c.value), isDefault: c.value === defaultValue }));
-  return { starred: rows.filter((r) => r.starred), others: rows.filter((r) => !r.starred) };
+  const others = rows.filter((r) => !r.starred);
+  const long = choices.filter((c) => c.value && !c.gone).length >= SEARCH_FROM;
+  const used = long ? recent.flatMap((v) => others.find((r) => r.value === v && !r.gone) ?? []).slice(0, RECENT_MAX) : [];
+  return { starred: rows.filter((r) => r.starred), recent: used, others: others.filter((r) => !used.includes(r)) };
 }

@@ -1,16 +1,16 @@
-// A menu of choices under its button: the New chat dialog's (NewChatDialog.tsx: agent, machine, folder…) and what an
-// agent's new chats start with, there and in Settings → Agents (OptionChips): one menu for every agent. Its rows are a
+// A menu of choices under its button: the New chat dialog's (NewChatDialog.tsx: agent, machine, folder…), what an
+// agent's new chats start with, there and in Settings → Agents (OptionChips), and what a chat is set to, over its reply
+// box (chat/ChatOptions.tsx): one menu for every agent. Its rows are a
 // list box the keyboard moves through (aria-activedescendant), from the button, or from the search box a long model
 // list has over it. A model has a star: a press on it, or Alt+S on its row, lists it first from then on.
 
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { OptionKind } from "../../../core/src/shared/agentOptions";
 import { choiceText, listOf, OPTION_KINDS } from "../../../core/src/shared/agentOptions";
-import type { NewChatEntry } from "../../../core/src/shared/newChat";
 import { CODICONS } from "../util/dialogs";
 import { I, Icon, type IconName } from "../util/icons";
-import { menuStep, optionRows, searchHint, WORDS } from "../util/newChat";
+import { menuStep, type OptionRow, optionRows, type OptionsEntry, searchHint, WORDS } from "../util/newChat";
 
 // A row: heading, the line over it ("": a plain line); checked: the one picked; problem: why it can't be picked now
 // (shown in its place); star: whether it's starred, and what a press on its star does (on one that can't be picked too);
@@ -60,25 +60,29 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [flip, setFlip] = useState(!!up);
-  // (over its button when there's no room under it and more over it, no higher than that room is; moved left as far as it must to stay in the
-  // window, its scroll bar left clear, again whenever its size changes: a machine's line that comes in later, say, so
-  // the window never scrolls sideways; the active row in sight)
+  // (over its button when there's no room under it and more over it, no higher than that room is; in a chat's view (its
+  // tile, which cuts what's past it), over its button wherever it has room there, off the reply box; moved left as far as
+  // it must to stay in the window, its scroll bar left clear, again whenever its size changes: a machine's line that
+  // comes in later, say, so the window never scrolls sideways; the active row in sight)
   useLayoutEffect(() => {
     input.current?.focus();
     const el = box.current;
     if (!el) return undefined;
     const r = el.getBoundingClientRect();
-    const over = r.top - (el.parentElement?.offsetHeight ?? 0) - 8;
-    const under = window.innerHeight - 8 - r.top;
-    if (!up && r.height > under) {
-      if (over > under) setFlip(true);
+    const view = el.closest(".chat-view");
+    const within = () => view?.getBoundingClientRect() ?? { top: 0, left: 0, bottom: window.innerHeight, right: document.documentElement.clientWidth };
+    const over = r.top - within().top - (el.parentElement?.offsetHeight ?? 0) - 8;
+    const under = within().bottom - 8 - r.top;
+    if (!up && (view || r.height > under)) {
+      if (over > under || (view && over >= r.height)) setFlip(true);
       if (r.height > Math.max(over, under)) el.style.maxHeight = `${Math.max(over, under)}px`;
     }
     const inside = () => {
       el.style.transform = "";
       const now = el.getBoundingClientRect();
-      const past = now.right - (document.documentElement.clientWidth - 8);
-      if (past > 0) el.style.transform = `translateX(${-Math.min(past, Math.max(0, now.left - 8))}px)`;
+      const box = within();
+      const past = now.right - (box.right - 8);
+      if (past > 0) el.style.transform = `translateX(${-Math.min(past, Math.max(0, now.left - box.left - 8))}px)`;
     };
     inside();
     const sized = new ResizeObserver(inside);
@@ -130,80 +134,104 @@ export function ChoiceMenu({ id, label, rows, active, onPick, onHover, up, searc
   );
 }
 
-// The rows of an agent's model, effort or mode menu
-export function choiceRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query: string,
-                           pick: (value: string) => void, star: (model: string, on: boolean) => void): MenuRow[] {
-  return optionRows(kind, e, value, query).map((r) => ({
+// A menu's rows of its choices; star: a model starred, or not any more
+export function menuRows(rows: readonly OptionRow[], pick: (value: string) => void, star: (model: string, on: boolean) => void): MenuRow[] {
+  return rows.map((r) => ({
     key: r.value || "-", label: r.label, ...(r.detail ? { detail: r.detail } : {}), checked: r.checked, ...(r.section !== undefined ? { heading: r.section } : {}), ...(r.gone ? { problem: r.detail } : {}),
     ...(r.starred !== undefined ? { star: { on: r.starred, toggle: () => star(r.value, !r.starred) } } : {}),
     ...(r.rest ? { rest: r.rest } : {}),
     pick: () => pick(r.value),
   }));
 }
+// …of an agent's model, effort or mode menu
+export const choiceRows = (kind: OptionKind, e: OptionsEntry, value: string, query: string, pick: (value: string) => void, star: (model: string, on: boolean) => void): MenuRow[] =>
+  menuRows(optionRows(kind, e, value, query), pick, star);
 
-// What an agent's new chats start with, each a button with its menu (Settings → Agents); the New chat dialog drives the
-// same menus with its own keys. id: unique on the page; none known yet: said (hint)
-export function OptionChips({ id, name, entry, onPick, onStar }: {
-  id: string; name: string; entry: Pick<NewChatEntry, "options" | "starts" | "starred">; onPick(kind: OptionKind, value: string): void; onStar(model: string, on: boolean): void;
-}) {
-  const [menu, setMenu] = useState<{ kind: OptionKind; on: string; query: string } | null>(null);
+// A button with its menu, one of a line of them: its name (what it sets), what it's set to, its tooltip where that says
+// more than the name, and its rows for what's typed in the search box it has (hint)
+export interface Chip { key: string; name: string; text: string; title?: string; hint?: string; rows(query: string): MenuRow[] }
+
+// Such a line, each button's menu driven by the keyboard and the mouse (the New chat dialog drives the same menus with
+// its own keys). id: unique on the page; while a menu is open its keys are its own: none reaches the page (Enter, say,
+// would answer what a chat asks)
+export function MenuChips({ id, label, chips, className = "nc-chips", children }: { id: string; label: string; chips: Chip[]; className?: string; children?: ComponentChildren }) {
+  const [menu, setMenu] = useState<{ key: string; on: string; query: string } | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const rowsOf = (kind: OptionKind, query: string) => choiceRows(kind, entry, entry.starts[kind], query, (v) => onPick(kind, v), onStar);
-  const openAt = (kind: OptionKind, query = "", from: "picked" | "first" = "picked") => {
-    const rows = rowsOf(kind, query);
-    setMenu({ kind, on: keyAt(rows, firstActive(rows, from)), query });
+  const openAt = (chip: Chip, query = "", from: "picked" | "first" = "picked") => {
+    const rows = chip.rows(query);
+    setMenu({ key: chip.key, on: keyAt(rows, firstActive(rows, from)), query });
   };
-  const close = (kind?: OptionKind) => {
+  const close = (key?: string) => {
     setMenu(null);
-    if (kind) root.current?.querySelector<HTMLElement>(`[data-kind="${kind}"]`)?.focus();
+    if (key !== undefined) [...(root.current?.querySelectorAll<HTMLElement>("[data-kind]") ?? [])].find((el) => el.dataset.kind === key)?.focus();
   };
   const pick = (row: MenuRow | undefined) => {
     if (!row || row.problem !== undefined || !menu) return;
-    close(menu.kind);
+    close(menu.key);
     row.pick();
   };
-  // (a press elsewhere closes it)
+  // (a press elsewhere closes it, and so does the keyboard gone elsewhere)
   useEffect(() => {
     if (!menu) return undefined;
-    const away = (e: MouseEvent) => !(e.target instanceof Node && root.current?.contains(e.target)) && setMenu(null);
+    const away = (e: Event) => !(e.target instanceof Node && root.current?.contains(e.target)) && setMenu(null);
     document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
+    document.addEventListener("focusin", away);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("focusin", away);
+    };
   }, [!menu]);
-  const kinds = OPTION_KINDS.filter((k) => listOf(entry.options, k).length || entry.starts[k]);
-  if (!kinds.length) return <div class="nc-hint">{WORDS.afterFirst}</div>;
   return (
-    <div class="nc-chips" ref={root} role="group" aria-label={`New chats with ${name} start with`} onKeyDown={(e) => {
+    <div class={className} ref={root} role="group" aria-label={label} onKeyDown={(e) => {
+      const chip = chips.find((c) => c.key === (menu ? menu.key : (e.target as HTMLElement).dataset?.kind));
+      if (!chip) return;
       if (!menu) {
-        const kind = (e.target as HTMLElement).dataset?.kind as OptionKind | undefined;
-        if (kind && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-          e.preventDefault();
-          openAt(kind);
-        }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        openAt(chip);
         return;
       }
-      const rows = rowsOf(menu.kind, menu.query);
-      if (!menuKey(e, rows, rowAt(rows, menu.on), !!searchHint(menu.kind, entry), { move: (to) => setMenu({ ...menu, on: keyAt(rows, to) }), pick, close: () => close(menu.kind) })) setMenu(null);
-      else if (e.key === "Escape") e.stopPropagation();
+      const rows = chip.rows(menu.query);
+      if (!menuKey(e, rows, rowAt(rows, menu.on), !!chip.hint, { move: (to) => setMenu({ ...menu, on: keyAt(rows, to) }), pick, close: () => close(menu.key) })) setMenu(null);
+      else e.stopPropagation();
     }}>
-      {kinds.map((kind) => {
-        const open = menu?.kind === kind ? menu : null;
-        const list = open ? rowsOf(kind, open.query) : [];
+      {children}
+      {chips.map((chip) => {
+        const open = menu?.key === chip.key ? menu : null;
+        const list = open ? chip.rows(open.query) : [];
         const active = open ? rowAt(list, open.on) : -1;
-        const hint = searchHint(kind, entry);
+        const said = `${chip.name}: ${chip.text}`;
         return (
-          <span class="nc-wrap" key={kind}>
-            <button type="button" class="nc-chip" data-kind={kind} title={WORDS[kind]} aria-label={`${WORDS[kind]}: ${choiceText(kind, entry.options, entry.starts[kind])}`}
-              role="combobox" aria-haspopup="listbox" aria-expanded={!!open} aria-controls={open ? `${id}-${kind}` : undefined}
-              aria-activedescendant={open && !hint && active >= 0 ? `${id}-${kind}-${active}` : undefined}
-              onClick={() => (open ? close() : openAt(kind))}>
-              <span class="nc-text">{choiceText(kind, entry.options, entry.starts[kind])}</span>
+          <span class="nc-wrap" key={chip.key}>
+            <button type="button" class="nc-chip" data-kind={chip.key} title={chip.title ? `${said}\n${chip.title}` : chip.name} aria-label={said}
+              role="combobox" aria-haspopup="listbox" aria-expanded={!!open} aria-controls={open ? `${id}-${chip.key}` : undefined}
+              aria-activedescendant={open && !chip.hint && active >= 0 ? `${id}-${chip.key}-${active}` : undefined}
+              onClick={() => (open ? close() : openAt(chip))}>
+              <span class="nc-text">{chip.text}</span>
               <Icon name={I.unfolded} class="turned nc-chevron" />
             </button>
-            {open ? <ChoiceMenu id={`${id}-${kind}`} label={WORDS[kind]} rows={list} active={active} onPick={pick} onHover={(to) => setMenu({ ...open, on: keyAt(list, to) })}
-              {...(hint ? { search: { hint, text: open.query, onText: (query: string) => openAt(kind, query, "first") } } : {})} /> : null}
+            {open ? <ChoiceMenu id={`${id}-${chip.key}`} label={chip.name} rows={list} active={active} onPick={pick} onHover={(to) => setMenu({ ...open, on: keyAt(list, to) })}
+              {...(chip.hint ? { search: { hint: chip.hint, text: open.query, onText: (query: string) => openAt(chip, query, "first") } } : {})} /> : null}
           </span>
         );
       })}
     </div>
   );
+}
+
+// The chips of a new chat's model, effort and mode, as an agent offers them; tips: their tooltips' second lines
+export function startChips(entry: OptionsEntry, onPick: (kind: OptionKind, value: string) => void, onStar: (model: string, on: boolean) => void, tips?: Record<OptionKind, string>): Chip[] {
+  return OPTION_KINDS.filter((k) => listOf(entry.options, k).length || entry.starts[k]).map((kind) => ({
+    key: kind, name: WORDS[kind], text: choiceText(kind, entry.options, entry.starts[kind]), hint: searchHint(kind, entry), ...(tips ? { title: tips[kind] } : {}),
+    rows: (query: string) => choiceRows(kind, entry, entry.starts[kind], query, (v) => onPick(kind, v), onStar),
+  }));
+}
+
+// What an agent's new chats start with (Settings → Agents); none known yet: said (hint)
+export function OptionChips({ id, name, entry, onPick, onStar }: {
+  id: string; name: string; entry: OptionsEntry; onPick(kind: OptionKind, value: string): void; onStar(model: string, on: boolean): void;
+}) {
+  const chips = startChips(entry, onPick, onStar);
+  if (!chips.length) return <div class="nc-hint">{WORDS.afterFirst}</div>;
+  return <MenuChips id={id} label={`New chats with ${name} start with`} chips={chips} />;
 }

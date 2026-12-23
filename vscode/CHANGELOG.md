@@ -13,8 +13,10 @@
   the box), Stop and your answers; a notification's Reply… sends there too.
 - New Chat… is one small window over the dashboard (or over the chat you were in), the same as in Talpy Den's app: the
   agent and the machine in its title (your Claude accounts, the agents you added and your model servers, each where
-  it's ready), the task, the folder, where it opens, and the model, effort and permission mode for this chat. It took
+  it's ready), the task, the folder, where it opens, and the model, effort and permission mode it starts with. It took
   one list after another. No Claude Code account is needed.
+- New Chat… opens on the agent and account you used last, with the model, reasoning effort and permission mode that chat
+  started with (a mode that asks you nothing isn't kept). Agents… can set one agent it always opens on.
 - New Chat… never sends your first message in another permission mode or to another model than you picked: it waits in
   the reply box, with a line that says why.
 - Agents… opens your agents in an editor tab, a card for each, Claude first with its accounts, then your model servers:
@@ -23,13 +25,15 @@
 - Add Agent… (in New Chat, on that page, and in the view's **⋯** menu under **Agents**) lists the agents, a model server
   and one more Claude account in one place, then goes through what's left to do on that machine: install it, sign in,
   ready.
-- Star the models you use: they come first where you pick a model, and a long list has a search box.
+- Star the models you use: they come first where you pick a model, in New Chat… and over a chat's reply box; a long list
+  has the ones you used last next, and a search box.
 - Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: New Chat opens on
   the same folder with a summary of this one as its task, which you can read and change before you start it.
 - Rename… in every agent's chat's ⋯ menu: Talpy Den keeps the name and shows it in every list and notification; an
   empty name brings the agent's own back.
 - Videos play in Talpy Chat: one Claude made, sent you or names shows as a line, as pictures do, and unfolds to a
-  player; an SSH host's or a container's too, up to 100 MB. VS Code's player shows only H.264 (MP4, MOV), most without
+  player that fits the chat, with a button that fills the tab with it (VS Code gives extensions no full screen); an SSH
+  host's or a container's too, up to 100 MB. VS Code's player shows only H.264 (MP4, MOV), most without
   sound, and says so: **Open** plays any video in your video player.
 - Files Claude sends you (its *SendUserFile* step) show in Talpy Chat: pictures, videos, pages and PDFs.
 - Recent chats of each agent, including ones started in its own terminal when the agent lists them, reopen in Talpy

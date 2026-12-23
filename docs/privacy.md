@@ -67,7 +67,7 @@ The folders are `$XDG_CACHE_HOME`, `$XDG_STATE_HOME`, `$XDG_DATA_HOME` and `$XDG
 | `containers.json` | The containers' users, the hosts' last container lists, and the hosts and containers VS Code may attach to (above) | Until you take them off the dashboard |
 | `cleanup.json`, `cleanup-claude.json`, `cleanup-hosts.json`, `cleanup-kept/`, `computer-id` | The cleanup of old chats: your choice, what each `settings.json` said before, the machines it changed, what other computers keep here, and this computer's own word for that (above) | While it's on; `cleanup-kept/`, a year |
 | `videos/` | The videos you unfolded in Talpy Chat (above) | A day |
-| `app-state.json` | The app's own state: where its windows were and which chats were open in them, what's folded, the commands you ran last, your scores in the games, the update check, the first start's answers | Until you delete it |
+| `app-state.json` | The app's own state: where its windows were and which chats were open in them, what's folded, the commands you ran last, the agents, accounts and models you used last, your scores in the games, the update check, the first start's answers | Until you delete it |
 
 A few empty lock files (`*.lock`) and markers stay beside them. In VS Code, what `app-state.json` holds of this is in VS Code's own state for the extension. The app's log (**Show Log**) stays in memory; VS Code keeps the extension's in its logs folder.
 

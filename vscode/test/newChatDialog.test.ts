@@ -11,7 +11,7 @@ import { newChatForm } from "../dev/newChatForm";
 import { choiceRows, firstActive, menuKey, rowAt } from "../webview/components/ChoiceMenu";
 import { Shown } from "../webview/util/dialogState";
 import {
-  accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, picked, placeHint, placeShown, searchHint, startProblem,
+  accountOf, agentRows, answerFor, chipsOf, entryOf, folderLabel, followForm, initialState, laterChoices, menuStep, noneReady, optionRows, picked, placeHint, placeShown, searchHint, settingRows, startProblem,
   taskHint, withEntry, withMachine, WORDS,
 } from "../webview/util/newChat";
 
@@ -244,6 +244,26 @@ test("a long model list: starred first, the default marked, searched by its word
   const f = form();
   assert.deepEqual(starOf({ entry: COPILOT, model: "gpt-5", on: true }, f), { entry: copilot, model: "gpt-5", on: true });
   assert.deepEqual([starOf({ entry: COPILOT, model: "x", on: true }, f), starOf({ entry: "x", model: "gpt-5", on: true }, f)], [null, null]);
+});
+
+test("the models used last: three of them under the starred ones, a starred one or one gone never there, none over a short list", () => {
+  const server = { ...newChatForm(new URLSearchParams()).entries.find((e) => e.name.startsWith("Work models"))!, recent: ["qwen3-coder", "model-9", "gone", "gemma-4-27b", "deepseek-v3.2", "model-7"] };
+  const sections = (rows: { section?: string; label: string }[]) => {
+    const out: [string, string[]][] = [];
+    for (const r of rows) r.section !== undefined || !out.length ? out.push([r.section ?? "", [r.label]]) : out.at(-1)![1].push(r.label);
+    return out;
+  };
+  const [starred, recent, all] = sections(optionRows("model", server, ""));
+  assert.deepEqual([starred, recent, all[0]], [["Starred", ["qwen3-coder", "gpt-oss-120b"]], ["Recent", ["model-9", "gemma-4-27b", "deepseek-v3.2"]], "All models"]);
+  assert.ok(!recent[1].some((m) => all[1].includes(m)), "each once");
+  assert.deepEqual(optionRows("model", { ...copilot, recent: ["gpt-5"] }, "").map((r) => r.section), Array(optionRows("model", copilot, "").length).fill(undefined));
+  // a running chat's own setting: the same on top, no default; its other settings have neither
+  const model = { id: "m", name: "Model", category: "model", type: "select" as const, value: "m3", options: Array.from({ length: 9 }, (_, i) => ({ value: `m${i}`, name: `Model ${i}` })) };
+  assert.deepEqual(sections(settingRows(model, "m3", { starred: ["m8", "elsewhere"], recent: ["m3", "m8", "m1"] })),
+    [["Starred", ["Model 8"]], ["Recent", ["Model 3", "Model 1"]], ["All models", ["Model 0", "Model 2", "Model 4", "Model 5", "Model 6", "Model 7"]]]);
+  assert.deepEqual(settingRows(model, "m3", undefined).filter((r) => r.checked).map((r) => r.label), ["Model 3"]);
+  assert.deepEqual(settingRows({ ...model, category: "mode", options: model.options.slice(0, 2) }, "other", { starred: ["m1"], recent: [] }).map((r) => [r.label, r.section, r.starred, r.checked]),
+    [["other", undefined, undefined, true], ["Model 0", undefined, undefined, false], ["Model 1", undefined, undefined, false]], "what it's set to is among them");
 });
 
 // (an agent's own default: "Default" as its mode is called there says nothing under "Default mode")

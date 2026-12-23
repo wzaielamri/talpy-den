@@ -22,13 +22,14 @@
 
 import { type ComponentChildren, Fragment, type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, NEW_CHAT_EFFORTS, CHAT_MODELS, CHAT_MODES, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
+import { costNote, EXPLAIN_BUTTON, EXPLAIN_TIP, explainQuestion, newerSides, SIDE_BUTTON, SIDE_TIP, SIDE_WIDE, sidePickOf, sideWidthOf, sidesShown, sideWarm, type AskedSide, type ShownSide, type Side, type SidePick, awayRecap, RECAP_BUTTON, RECAP_HEAD, RECAP_TIP, QUOTE_BUTTON, QUOTE_MENU, withQuote, barY, BOX_IN_USE, COMPACT_KEEP, compactCommand, compactLabel, turnWaits, typedLater, contextNumbers, HANDOFF_CAPTION, HANDOFF_PROMPT, handoffDraft, handoffNote, contextLevel, contextUsed, adoptable, awayHead, awayParts, awayTarget, awayTip, type Away, answerFor, answerKind, answersTaken, answerText, askedShows, attachedTag, bookmarkStep, BOOKMARKS_MAX, canBookmark, canReach, entryOf, keysOf, stateOf, withBookmark, withoutBookmark, type Bookmark, type BookmarkState, findCount, findIn, findStep, type FindHit, chipsAfterSend, chipsOf, chipsWanted, clipboardCode, commandHint, commandRun, completionOf, contextHint, contextText, type ContextLeft, copyText, dayBreaks, dayLabel, lastReply, cardLines, newBelow, newChatHint, newHint, newText, timeText, whereTag, droppedPaths, fileMention, HOLD_MS, pendingTaken, pickerOf, pickLabel, type PendingAnswer, picturesIn, PICTURE_TYPES, promptHistory, REPLY_ANSWERS, replyAnswers, replyKey, routeHint, shownAsk, stopOf, suggestFor, type Asks, type Offers, type PendingSent, type ReplyChip, type Suggestion, testsText, TEXT_SCALES, type ChatOptions, withPick, type TurnEnded, turnHint, turnText, turnTickIn, type TurnSoFar, type BackgroundShell, SHELL_LINES, shellFold, shellLine, shellsMore, shellsWaiting, type UsualReplies, withoutPicture, type Conversation, type PaneChat, type PaneHostMessage, type PaneItem, type PaneMessage, type Made, type ReviewAnswer, fromKeyOk, SIDE_FROM_COMPACTED, SIDE_FROM_GONE, SIDE_FROM_LINE, SIDE_FROM_MENU, SIDE_FROM_TIP, sideLine, type SidePart, REMOTE_CONTROL_TAG, REMOTE_CONTROL_TIP, remoteSwitchTitle, CHAT_KEYS, textScale } from "../../../core/src/shared/pane";
 import { AgentChatOpen, AgentTree } from "../components/AgentTree";
 import { TaskList } from "../components/TaskList";
 import { AgentPanel } from "./AgentPanel";
+import { AgentOptions, NewChatOptions } from "./ChatOptions";
 import { cameIn, type Incoming, putIn } from "./incoming";
 import { agentOf, CLOSED_CHAT, type AgentConversation, type AgentRelayNote, type ChatFind, type PageKept, type SendHow } from "../../../core/src/shared/pane";
-import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, optionPickers, optionValueText, picksAnswered, picksSaid,
+import { agentAnswerHint, agentAnswerSend, agentHint, agentStopOf, agentTag, askChoiceFor, askChoices, askEnter, boxAfterAnswer, boxAfterSend, boxWith, chatAgentOf, picksAnswered, picksSaid,
          type ChatConfigOption, type OptionPicks } from "../../../core/src/shared/pane";
 import { createStore } from "../util/store";
 import { WorkflowLine, WorkflowTree } from "../components/WorkflowTree";
@@ -735,66 +736,6 @@ function WorkflowStrip({ workflows, host, post }: {
   }, [key, host]);
 }
 
-// A new chat's ⚙ line: the model, effort and permission mode it starts with (the new-chat ones,
-// as New Chat… has them; a change is kept for the next new chat)
-function NewChatOptions({ fresh, post }: { fresh: NonNullable<PaneChat["fresh"]>; post: (m: PaneMessage) => void }) {
-  const pick = (label: string, title: string, options: [string, string][], value: string, set: (v: string) => void) => (
-    <select class="pane-option" aria-label={label} title={`${label}\n${title}`} value={value}
-      onChange={(e) => set((e.currentTarget as HTMLSelectElement).value)}>
-      {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-    </select>
-  );
-  const send = (model: string, effort: string, mode: string) => post({ type: "chatOptions", model, effort, mode });
-  return (
-    <div class="pane-options">
-      <Icon name={I.settings} />
-      {pick("Model", "The chat starts with it (claude --model); /model changes it in the chat. The next new chat starts with the same.",
-            CHAT_MODELS, fresh.model, (v) => send(v, fresh.effort, fresh.mode))}
-      {pick("Reasoning effort", "How hard Claude thinks (claude --effort; Ultracode: Extra high effort, with ultracode on); /effort changes it in the chat. The next new chat starts with the same.",
-            NEW_CHAT_EFFORTS, fresh.effort, (v) => send(fresh.model, v, fresh.mode))}
-      {pick("Permission mode", "The chat starts in it (claude --permission-mode). The next new chat starts in the same. A background chat can start in auto mode or bypass permissions only once you turned that on in a terminal: Claude says so then.",
-            CHAT_MODES, fresh.mode, (v) => send(fresh.model, fresh.effort, v))}
-    </div>
-  );
-}
-
-// Another agent's own settings for this chat (its configOptions; the ⚙ line a new chat's has, in the same place): a list
-// for each of its choices, its model first, then its mode, how hard it thinks, then the others, by its own names; a
-// switch for each of its yes/no ones. Each says what it sets only in its tooltip and to a screen reader ("Mode: Plan"):
-// the line stays short. A pick goes to the agent at once (setOption), shown picked till it answers it
-function AgentOptions({ options, who, picked, onPick }: {
-  options: ChatConfigOption[]; who: string; picked: OptionPicks; onPick: (o: ChatConfigOption, value: string | boolean) => void;
-}) {
-  const { selects, toggles } = useMemo(() => optionPickers(options), [options]);
-  return (
-    <div class="pane-options pane-agent-options" role="group" aria-label={`${who}'s settings for this chat`}>
-      <Icon name={I.settings} />
-      {selects.map((o) => {
-        const value = String(picked[o.id]?.value ?? o.value);
-        const choices = o.options ?? [];
-        const said = `${o.name}: ${choices.find((c) => c.value === value)?.name ?? optionValueText(value)}`;
-        return (
-          <select key={o.id} class="pane-option" aria-label={said} title={`${said}\n${who}'s own setting, for this chat`} value={value}
-            onChange={(e) => onPick(o, (e.currentTarget as HTMLSelectElement).value)}>
-            {choices.some((c) => c.value === value) ? null : <option value={value}>{optionValueText(value)}</option>}
-            {choices.map((c) => <option key={c.value} value={c.value} title={c.description || undefined}>{c.name}</option>)}
-          </select>
-        );
-      })}
-      {toggles.map((o) => {
-        const on = (picked[o.id]?.value ?? o.value) === true;
-        const said = `${o.name}: ${on ? "On" : "Off"}`;
-        return (
-          <label key={o.id} class="pane-option-switch" title={`${said}\n${who}'s own setting, for this chat`}>
-            <input type="checkbox" aria-label={said} checked={on} onChange={(e) => onPick(o, (e.currentTarget as HTMLInputElement).checked)} />
-            {o.name}
-          </label>
-        );
-      })}
-    </div>
-  );
-}
-
 // A chat's view (channel: what it says and is told; config: what it starts with; place: the chat page's one, or a
 // tile of the dashboard's chat area). A tile's: form, full or its card (row: the card's row, drawn by the area);
 // onClose: its Close, for a chat that's gone; onFull: shows it in full (Ctrl+F in its card)
@@ -838,7 +779,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
     const seq = ++optionSeq.current;
     const was = saidOptions.current.get(o.id) as string | boolean | undefined;
     setOptionsPicked((picks) => ({ ...picks, [o.id]: { value, seq, was, answered: false } }));
-    post({ type: "setOption", id: o.id, value, seq });
+    post({ type: "setOption", id: o.id, value, seq, ...(o.category === "model" ? { model: true } : {}) });
   };
   useEffect(() => setOptionsPicked((picks) => picksSaid(picks, saidOptions.current)), [agentSaid]);
   // (a pick it answered: its own value shows once it says it, or a moment after the answer, whether or not it changed)
@@ -3059,12 +3000,16 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
   };
   // What lies over the view (the list of keys, a picture shown big, a menu, a box of the page's, side questions or an
   // agent's chat where there's no room beside it): while one does, no key sends, clears or answers what's under it
-  const covered = () => help || !!big || !!chipMenu || !!editMenu || !!ctxMenu || ((sideShows || agentShows) && !sideWide) || popupOpen();
+  const covered = () => help || !!big || !!chipMenu || !!editMenu || !!ctxMenu || ((sideShows || agentShows) && !sideWide) || popupOpen() || ownEsc();
+  // (an open menu of its settings, a video over the chat or the whole screen: Esc is theirs)
+  const ownEsc = () => !!document.fullscreenElement || !!root.current?.querySelector(".pane-options .nc-menu, .pane-made-player.big");
   // (and what lies over the conversation alone, the find bar and the bookmarks where they cover it: no key answers what it
   // asks while one is open)
   const overIt = () => covered() || find.open || !!root.current?.querySelector(".pane-bookmarks:not(.beside, .clear)");
   const overNow = useRef(overIt);
   overNow.current = overIt;
+  const ownEscNow = useRef(ownEsc);
+  ownEscNow.current = ownEsc;
   // (the last key with Ctrl, Alt or Cmd pressed in another box: its command comes a moment later, that box gone by then)
   const pressedElsewhere = useRef(0);
   // Whether a key for the reply box is: the box shows (both forms: a card's always does), nothing over it, and the
@@ -3390,6 +3335,7 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
       const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]");
       if (e.ctrlKey || e.altKey || e.metaKey) pressedElsewhere.current = keyElsewhere(e.target, reply.current) ? Date.now() : 0;
       if (e.key === "Escape" && plain) {
+        if (ownEscNow.current()) return;
         if (escapeNow.current()) {
           e.preventDefault();
           e.stopPropagation();
@@ -4182,9 +4128,9 @@ export function ChatView({ channel, config, place, form = "full", row, onClose, 
             </div>
           ) : null}
           {offersList}
-          {chat?.fresh && !starting ? <NewChatOptions fresh={chat.fresh} post={post} /> : null}
+          {chat?.fresh && !starting ? <NewChatOptions id={scope.id} fresh={chat.fresh} models={chat.models} post={post} /> : null}
           {acp && !chat?.fresh && !agentSaid.closed && agentSaid.configOptions?.length ? (
-            <AgentOptions options={agentSaid.configOptions} who={who} picked={optionsPicked} onPick={pickOption} />
+            <AgentOptions id={scope.id} options={agentSaid.configOptions} who={who} models={chat?.models} picked={optionsPicked} onPick={pickOption} post={post} />
           ) : null}
           {chips.length ? (
             <div class="pane-chips" role="toolbar" aria-label="Suggested replies">

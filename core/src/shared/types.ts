@@ -1535,9 +1535,10 @@ export type WebviewMessage =
   // agents there as last found, then found again; refresh, found again now; an act on one agent, by its registry id
   // (install: Claude Code's too); command, your own command for it (this computer's; [] none); installOpenCode, Talpy
   // Den's copy of OpenCode installed there for your model servers (asked first). By an agent's settings' key (agents.ts
-  // agentKeyOf: Claude's, a registry agent's, a model server's): default, New Chat starts with it; startsWith, what its
-  // new chats start with; star, one of its models starred or not; newChat, New Chat… on it there (account: the Claude
-  // account just added, by its folder's name). VS Code's page never posts it: core/src/agents/agentsPage.ts)
+  // agentKeyOf: Claude's, a registry agent's, a model server's): default, New Chat starts with it ("": with the one used
+  // last); startsWith, what its new chats start with; star, one of its models starred or not; newChat, New Chat… on it
+  // there (account: the Claude account just added, by its folder's name). In VS Code its Agents tab posts it, never the
+  // dashboard: core/src/agents/agentsPage.ts)
   | { type: "agentsPage"; act: "load" | "refresh"; host: string | null }
   | { type: "agentsPage"; act: "installOpenCode"; host: string | null }
   | { type: "agentsPage"; act: AgentAct; host: string | null; agent: string }
@@ -1684,7 +1685,7 @@ export type HostMessage =
   | { type: "accountsPage"; host: string | null; on: AccountsOn[]; accounts: AccountInfo[] | null; linked: boolean; canDefault: boolean;
       canCheck: boolean; version: string; busy: boolean; problem?: string }
   // (the app's settings page's Agents section: the machines it offers, the agents on host (featured first, then the
-  // registry's others by name), the agent New Chat starts with (newChatAgent: its settings' key; "": Claude), what
+  // registry's others by name), the agent New Chat starts with (newChatAgent: its settings' key; "": the one used last), what
   // Claude's new chats start with and its maker's install command, your model servers' names, still checked there (checking), an act under way (busy:
   // its agent's id; doing: what it does now, where that's said), the registry snapshot's version and date, what
   // the last act came to (said) and the agent it was on (saidOn: its row shows it), why the search failed (problem);

@@ -128,6 +128,7 @@ export function agentsAsk(m: unknown): AgentsAsk | null {
   const choice = (v: unknown): v is string => typeof v === "string" && v.length <= CHOICE_MAX && !/[\0\r\n]/.test(v);
   if (r.act === "newChat" && r.account !== undefined)
     return key === CLAUDE_CODE.id && typeof r.account === "string" && ACCOUNT.test(r.account) ? { type: "agentsPage", act: r.act, host, key, account: r.account } : null;
+  if (r.act === "default" && r.key === "") return { type: "agentsPage", act: r.act, host, key: "" };
   if (r.act === "newChat" || r.act === "default") return key ? { type: "agentsPage", act: r.act, host, key } : null;
   const { value, model } = r;
   if (r.act === "startsWith") return key && OPTION_KINDS.includes(r.kind as OptionKind) && choice(value) ? { type: "agentsPage", act: r.act, host, key, kind: r.kind as OptionKind, value } : null;

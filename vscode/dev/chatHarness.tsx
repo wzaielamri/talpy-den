@@ -226,12 +226,14 @@ const agentId = params.get("agent") as AgentId | null;
 const copilot = agentId === "acp:github-copilot-cli";
 const agentName = copilot ? "GitHub Copilot" : "Gemini CLI";
 const agentIcon = copilot ? null : "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#4285f4"/></svg>');
+// (&models=long: a list worth searching, one of them starred, two used last)
+const manyModels = params.get("models") === "long" ? Array.from({ length: 22 }, (_, i) => ({ value: `example-${i + 1}`, name: `Example ${i + 1}` })) : [];
 let agentOptions: Conversation["configOptions"] = copilot ? [
   { id: "model", name: "Model", category: "model", type: "select", value: "gpt-5", options: [{ value: "gpt-5", name: "GPT-5" }, { value: "gpt-5-mini", name: "GPT-5 mini" }] },
   { id: "mode", name: "Mode", category: "mode", type: "select", value: "agent", options: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] },
 ] : [
   { id: "model", name: "Model", category: "model", type: "select", value: "gemini-3-pro",
-    options: [{ value: "gemini-3-pro", name: "Gemini 3 Pro" }, { value: "gemini-3-flash", name: "Gemini 3 Flash" }] },
+    options: [{ value: "gemini-3-pro", name: "Gemini 3 Pro" }, { value: "gemini-3-flash", name: "Gemini 3 Flash" }, ...manyModels] },
   { id: "sandbox", name: "Sandbox", category: "other", type: "boolean", value: true },
   { id: "mode", name: "Approval mode", category: "mode", type: "select", value: "default",
     options: [{ value: "default", name: "Ask first" }, { value: "auto_edit", name: "Accept edits" }, { value: "yolo", name: "Allow everything" }] },
@@ -559,6 +561,10 @@ window.addEventListener("harness-post", (e: Event) => {
       commands: [{ name: "/memory", about: "Show what <b>Gemini</b> remembers about this project", kind: agentName, run: "here" },
                  { name: "/stats", about: "Usage of this session", kind: agentName, run: "here" }],
       files: ["src/parse.ts", "tests/parser.test.ts"], history: ["Fix the date parser"], typed: {} } });
+  } else if (m.type === "starModel") {   // (the settings have it: the chat says so)
+    const { model, on } = m as unknown as { model: string; on: boolean };
+    chat.models = { recent: chat.models?.recent ?? [], starred: [...(chat.models?.starred ?? []).filter((x) => x !== model), ...(on ? [model] : [])] };
+    setTimeout(() => send({ type: "chat", chat }), 50);
   } else if (m.type === "setOption" && agentId) {   // (its driver's: the conversation has the new value next)
     // (&option=keep: it takes the pick and keeps its value, the conversation saying the same as before)
     const o = m as unknown as { id: string; value: string | boolean; seq?: number };

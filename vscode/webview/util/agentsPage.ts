@@ -4,7 +4,7 @@
 // which checks each ask again); here are only the words and which buttons show, the same in the app and VS Code.
 
 import { dayText, hostLabel, hostWhere, limitUsed } from "../../../core/src/shared/model";
-import { commandQuestion, runNote } from "../../../core/src/shared/newChat";
+import { commandQuestion, LAST_USED_AGENT, runNote } from "../../../core/src/shared/newChat";
 import { type AccountInfo, type AccountsOn, type AgentRow, type AgentUsage, type HostMessage, type LocalAddresses, OPENCODE_BEFORE, OPENCODE_FLOOR, type OpenCodeThere, type ServerRow, type WebviewMessage } from "../../../core/src/shared/types";
 
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
@@ -42,18 +42,20 @@ export function machines(told: Record<string, AgentsTold>, host: string | null):
   return (told[host ?? ""] ?? Object.values(told).at(-1))?.on ?? [THIS_COMPUTER];
 }
 
-// New Chat starts with: Claude (with several accounts on this computer, on its default one), each agent added, each
-// model server, by their settings' keys ("": Claude); picked: the one set, Claude for one that's gone
+// New Chat starts with: the agent and account used last (""), Claude (with several accounts on this computer, on its
+// default one), each agent added, each model server, by their settings' keys; picked: the one set, the first for one
+// that's gone
 export function startChoices(told: Pick<AgentsTold, "agents" | "servers" | "newChatAgent"> | undefined, accounts: readonly AccountInfo[]): { picked: string; list: { value: string; label: string }[] } {
   const own = accounts.length > 1 ? accounts.find((a) => a.default) : undefined;
   const list = [
-    { value: "", label: own ? `Claude (${own.label})` : "Claude" },
+    { value: "", label: LAST_USED_AGENT },
+    { value: CLAUDE, label: own ? `Claude (${own.label})` : "Claude" },
     ...(told?.agents ?? []).filter((r) => r.added).map((r) => ({ value: r.id, label: r.name })),
     ...(told?.servers ?? []).map((s) => ({ value: s.key, label: s.name })),
   ];
   return { picked: list.some((c) => c.value === told?.newChatAgent) ? told!.newChatAgent : "", list };
 }
-export const defaultAsk = (host: string | null, value: string): AgentsAsk => ({ type: "agentsPage", act: "default", host, key: value || CLAUDE });
+export const defaultAsk = (host: string | null, value: string): AgentsAsk => ({ type: "agentsPage", act: "default", host, key: value });
 
 // ---------------------------------------------------------------- an agent you added
 

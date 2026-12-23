@@ -97,10 +97,11 @@ export class Settings {
     for (const [k, on] of Object.entries(v)) if (AGENT_KEY.test(k) && typeof on === "boolean") out[k] = on;
     return out;
   }
-  // The agent New Chat starts with, by its key (agents.ts agentKeyOf); "": Claude, on its default account
+  // The agent New Chat starts with, by its key (agents.ts agentKeyOf; Claude: on its default account); "": the agent and
+  // account used last (agents/choices.ts lastUsed)
   newChatAgent(): string {
     const v = this.values.get<unknown>("newChatAgent", "");
-    return typeof v === "string" && AGENT_KEY.test(v) && v !== CLAUDE_CODE.id ? v : "";
+    return typeof v === "string" && AGENT_KEY.test(v) ? v : "";
   }
   // What a new chat with an agent (its key) starts with: Claude's by its own three settings, another's by
   // talpyDen.agentStartsWith ("": the agent's own default)

@@ -379,6 +379,9 @@ export interface PaneChat {
   agent?: AgentId;
   agentName?: string;
   agentIcon?: string | null;
+  // its agent's models you starred and those used last, newest first, for its bar's model menu (another agent's chat, a
+  // new chat of Claude's)
+  models?: { starred: string[]; recent: string[] };
   usage?: AgentUsage; // (how much of its plan is used, where its machine says it)
 }
 
@@ -407,8 +410,6 @@ export const NEW_CHAT_EFFORTS: [string, string][] = [...CHAT_EFFORTS.slice(0, -1
 export function effortWords(value: string, label: string): string {
   return value && value !== ULTRACODE ? `${label} effort` : label;
 }
-export const CHAT_MODES: [string, string][] = [["default", "Manual (asks first)"], ["acceptEdits", "Accept edits"], ["plan", "Plan"], ["auto", "Auto"],
-  ["dontAsk", "Don't ask"], ["bypassPermissions", "Bypass permissions"], ["", "Default mode"]];
 
 // Where a chat runs (the tag under its name, the same words as the rows'):
 // a background session, closed (no process: a reply goes on in the
@@ -661,7 +662,9 @@ export type PaneMessage =
   | { type: "typeIn"; text: string } // a command for Claude's own panel: in its terminal, typed in or on the clipboard (commandRun "terminal")
   | { type: "openPermissions" } // /permissions: Talpy Den's Permissions tab (commandRun "page")
   | { type: "setOptions"; model?: string; effort?: string } // /model, /effort: for this chat alone (commandRun "picker"; result "options")
-  | { type: "setOption"; id: string; value: string | boolean; seq?: number } // another agent's setting (its configOptions' id), for this chat (result "options", its id seq)
+  // another agent's setting (its configOptions' id), for this chat (result "options", its id seq); model: it's its model
+  | { type: "setOption"; id: string; value: string | boolean; seq?: number; model?: boolean }
+  | { type: "starModel"; model: string; on: boolean } // a model of its agent starred in its bar's menu, or not any more
   | { type: "replies" } // your usual replies (answered with "replies")
   | { type: "hideReply"; text: string } // a chip's Don't suggest this
   | { type: "dictate"; action: "toggle" | "cancel" | "getModel" | "setup" } // the microphone (answered with "dictation")
@@ -2033,7 +2036,7 @@ export function optionValueText(value: string): string {
 
 // Another agent's chat settings as its pickers: a list for each "select" with choices, model first, then mode, then
 // thought_level, then the others in the agent's order; then a switch for each "boolean". Its labels are the agent's own
-// names. (Claude's own lists, CHAT_MODELS, CHAT_EFFORTS and CHAT_MODES, are for Claude's chats only)
+// names. (Claude's own lists, CHAT_MODELS and CHAT_EFFORTS, are for Claude's chats only)
 const PICKER_ORDER = ["model", "mode", "thought_level"];
 export function optionPickers(options: readonly ChatConfigOption[] | null | undefined): { selects: ChatConfigOption[]; toggles: ChatConfigOption[] } {
   const all = Array.isArray(options) ? options : [];

@@ -719,6 +719,17 @@ describe("a picture's Open and Save As…", () => {
     assert.match((await row(0).locator(".pane-made-note").textContent()) ?? "", /^VS Code plays most videos without their sound/);
     assert.ok(await until(async () => (await row(1).locator(".pane-made-note").textContent()) === "It can't be played here: Open plays it in your video player.", 10000));
     assert.equal(await row(1).locator("video").count(), 0);
+    // (it fits the list's height with its controls; VS Code gives its pages no full screen: it fills the chat instead)
+    const fits = () => player.evaluate((v) => { const l = document.querySelector(".pane-list")!; return v.getBoundingClientRect().height < l.getBoundingClientRect().height; });
+    const filled = () => row(0).locator(".pane-made-player").evaluate((e) => {
+      const [r, all] = [e, e.closest(".chat-view")!].map((x) => x.getBoundingClientRect());
+      return r.width === all.width && r.height === all.height;
+    });
+    assert.deepEqual([await fits(), await filled()], [true, false]);
+    await row(0).getByRole("button", { name: "Fill the chat" }).click();
+    assert.equal(await filled(), true);
+    await page.keyboard.press("Escape");
+    assert.deepEqual([await filled(), (await asked()).length], [false, 3]);
   });
 
   test("an SSH host's picture too big to bring here: they say why, and ask nothing", skip, async () => {
@@ -1155,6 +1166,13 @@ describe("another coding agent's chat", () => {
   });
   const posted = (type: string) => page.evaluate((t) => (window as unknown as { posts: { type: string }[] }).posts.filter((p) => p.type === t), type);
   const texts = (selector: string) => page.locator(selector).evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText.trim()));
+  // (a setting's button over the reply box, by its id, and a row of its open menu)
+  const setting = (id: string) => page.locator(`.pane-options .nc-chip[data-kind="${id}"]`);
+  const row = (label: string) => page.locator(".pane-options .nc-menu-row", { has: page.getByText(label, { exact: true }) });
+  const pickModel = async (label: string) => {
+    await setting("model").click();
+    await row(label).click();
+  };
 
   test("its name, icon, pickers and choices; Enter allows once; none of Claude Code's own parts; its titles as text", skip, async () => {
     await show("theme=dark&agent=acp:gemini");
@@ -1163,13 +1181,18 @@ describe("another coding agent's chat", () => {
     assert.equal(await page.locator(".pane-folder .tag").first().innerText(), "Gemini CLI");
     assert.match(await page.locator(".chat-bar-agent").first().getAttribute("src") ?? "", /^data:image\/svg\+xml;base64,/);
     // (its model and its mode, in that order, and its switch, each named with its value; none of Claude's lists)
-    assert.deepEqual(await page.locator("select.pane-option").evaluateAll((all) => all.map((e) => (e as HTMLSelectElement).getAttribute("aria-label"))),
+    assert.deepEqual(await page.locator(".pane-options .nc-chip").evaluateAll((all) => all.map((e) => e.getAttribute("aria-label"))),
                      ["Model: Gemini 3 Pro", "Approval mode: Ask first"]);
     assert.equal(await page.locator(".pane-option-switch input[type=checkbox]").count(), 1);
     assert.equal(await page.locator(".pane-option-switch input[type=checkbox]").getAttribute("aria-label"), "Sandbox: On");
-    assert.match(await page.locator("select.pane-option").first().getAttribute("title") ?? "", /^Model: Gemini 3 Pro\n/);
-    const shown = await page.locator("select.pane-option option").evaluateAll((all) => all.map((e) => (e as HTMLElement).innerText));
-    assert.ok(!shown.some((t) => /Opus|Sonnet|Manual/.test(t)), shown.join(", "));
+    assert.match(await setting("model").getAttribute("title") ?? "", /^Model: Gemini 3 Pro\n/);
+    const shown: string[][] = [];
+    for (const id of ["model", "mode"]) {
+      await setting(id).click();
+      shown.push(await texts(".pane-options .nc-menu-label"));
+      await page.keyboard.press("Escape");
+    }
+    assert.deepEqual([shown, await page.locator(".pane-options .nc-menu").count()], [[["Gemini 3 Pro", "Gemini 3 Flash"], ["Ask first", "Accept edits", "Allow everything"]], 0]);
     // (its four choices in its order, its Nos asking a note first; Enter, outside the box, its first allow_once, once the
     // prompt has shown ASK_SETTLE_MS: one pressed sooner, meant for something else, answers nothing)
     assert.deepEqual(await texts(".ask-choices button"), ["Allow Once", "Always allow npm", "Reject…", "Always reject…"]);
@@ -1182,9 +1205,9 @@ describe("another coding agent's chat", () => {
     // (none of Claude Code's own: side questions, Remote Control, its panel)
     assert.equal(await page.locator(".pane-tabs-side").count(), 0);
     // (a pick of its own goes to it)
-    await page.locator("select.pane-option").first().selectOption("gemini-3-flash");
+    await pickModel("Gemini 3 Flash");
     assert.ok(await until(async () => (await posted("setOption")).length === 1, 3000));
-    assert.deepEqual((await posted("setOption")).map((m) => [(m as unknown as { id: string }).id, (m as unknown as { value: string }).value]), [["model", "gemini-3-flash"]]);
+    assert.deepEqual((await posted("setOption")).map((m) => { const o = m as unknown as { id: string; value: string; model?: boolean }; return [o.id, o.value, o.model]; }), [["model", "gemini-3-flash", true]]);
     // (a step titled with HTML: its words, no picture made of them)
     await page.locator(".pane-tabs [role=tab]", { hasText: "Steps" }).click();
     assert.ok(await until(async () => (await page.evaluate(() => document.body.textContent ?? "")).includes("<img src=x onerror=alert(1)>"), 5000));
@@ -1239,13 +1262,38 @@ describe("another coding agent's chat", () => {
 
   test("a setting picked: its own value once it answers, whether it took the pick as a new value or kept its own", skip, async () => {
     await show("theme=dark&agent=acp:gemini");
-    const model = page.locator("select.pane-option").first();
-    await model.selectOption("gemini-3-flash");
+    const model = async () => (await setting("model").innerText()).trim();
+    await pickModel("Gemini 3 Flash");
     await awhile(2500);
-    assert.equal(await model.inputValue(), "gemini-3-flash");
+    assert.equal(await model(), "Gemini 3 Flash");
     await show("theme=dark&agent=acp:gemini&option=keep");
-    await page.locator("select.pane-option").first().selectOption("gemini-3-flash");
-    assert.ok(await until(async () => (await page.locator("select.pane-option").first().inputValue()) === "gemini-3-pro", 4000));
+    await pickModel("Gemini 3 Flash");
+    assert.ok(await until(async () => (await model()) === "Gemini 3 Pro", 4000));
+  });
+
+  // (New Chat's menu, over the reply box: its keys are its own, though the chat asks something Enter and Esc answer)
+  test("a long model list: starred and used last on top, a search box, a star; its keys answer nothing the chat asks", skip, async () => {
+    await show("theme=dark&agent=acp:gemini&models=long");
+    await listen();
+    await page.locator(".ask-choices button").first().waitFor({ timeout: 10000 });
+    await awhile(ASK_SETTLE_MS + 200);
+    await setting("model").focus();
+    await page.keyboard.press("ArrowDown");
+    const search = page.locator(".pane-options .nc-menu-search");
+    assert.equal(await search.getAttribute("placeholder"), "Search 24 models");
+    const box = await page.locator(".pane-options .nc-menu").boundingBox(), bar = await setting("model").boundingBox();
+    assert.ok(box!.y >= 0 && box!.y + box!.height <= bar!.y, "over its button, in the window");
+    await page.keyboard.type("example-7");
+    assert.deepEqual(await texts(".pane-options .nc-menu-label"), ["Example 7"]);
+    await page.keyboard.press("Alt+s");
+    assert.ok(await until(async () => (await texts(".pane-options .nc-menu-heading")).join() === "Starred", 3000));
+    await page.keyboard.press("Enter");
+    assert.ok(await until(async () => (await setting("model").innerText()).trim() === "Example 7", 3000));
+    await setting("model").click();
+    assert.deepEqual([await texts(".pane-options .nc-menu-heading"), (await texts(".pane-options .nc-menu-label")).slice(0, 2)], [["Starred", "All models"], ["Example 7", "Gemini 3 Pro"]]);
+    await page.keyboard.press("Escape");
+    assert.deepEqual([await page.locator(".pane-options .nc-menu").count(), (await posted("answer")).length, (await posted("stop")).length], [0, 0, 0]);
+    assert.deepEqual((await posted("starModel")).map((m) => { const o = m as unknown as { model: string; on: boolean }; return [o.model, o.on]; }), [["example-7", true]]);
   });
 
   // (its form as the agent asks it, chatHarness.tsx agentForm: a pattern for its branch, ^[a-z0-9/._-]+$, and at most
@@ -1838,16 +1886,16 @@ describe("a chat's changes: ±N opens its Review tab", () => {
       await page.goto(`${pathToFileURL(path.join(root, "dev", "harness.html")).href}?width=${width}&theme=dark&banner=0&tab=perms${query}`);
       await summary.waitFor({ state: "attached", timeout: 20000 });
     };
-    // (the narrowest: the dashboard beside the chat area, its tabs icons: no room for even one count, none shown)
-    for (const [width, fit] of [[900, "fit-words"], [420, "fit-dots"], [380, "fit-one"], [170, "fit-none"]] as const) {
+    // (170: VS Code's side bar at its narrowest, its tabs icons; narrower still, no room for even one count: none shown)
+    for (const [width, fit] of [[900, "fit-words"], [420, "fit-dots"], [380, "fit-one"], [170, "fit-one"], [120, "fit-none"]] as const) {
       await show(width);
       const s = await seen();
       assert.ok(s.fits && /need/.test(s.words ?? ""), `${width}: ${JSON.stringify(s)}`);
-      assert.ok(width === 900 || width === 170 ? s.fit === fit : s.fit !== "fit-words", `${width}: ${JSON.stringify(s)}`);
+      assert.ok(width === 900 || width <= 170 ? s.fit === fit : s.fit !== "fit-words", `${width}: ${JSON.stringify(s)}`);
       assert.ok((await summary.ariaSnapshot()).includes(s.words!), `${width}: read out: ${await summary.ariaSnapshot()}`);
     }
     for (const [query, words, dot] of [["&quiet=1", "No chats running", "st-not-running"], ["&unavailable=1", "Status unavailable", "st-failed"]] as const)
-      for (const [width, fit] of [[900, "fit-words"], [380, "fit-dots"], [170, "fit-none"]] as const) {
+      for (const [width, fit] of [[900, "fit-words"], [380, "fit-dots"], [120, "fit-none"]] as const) {
         await show(width, query);
         const s = await seen();
         assert.deepEqual(s, { fit, fits: true, words, dot: fit === "fit-dots" ? `summary-count ${dot}` : "", tip: words }, `${query} ${width}`);

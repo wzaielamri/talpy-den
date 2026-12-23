@@ -11,7 +11,7 @@
 //   (http:, https:; VS Code also opens mailto: and vscode: links, the app's rule doesn't), else nowhere; a middle click
 //   opens nothing, as VS Code's webview prevents it (the preload: preload/links.ts).
 // - The session denies every permission a page asks for or checks (camera, microphone, notifications, the clipboard,
-//   the screen, devices…), has no spellchecker and no spellchecker language (so its dictionaries are never fetched:
+//   the screen, devices…) but full screen, for a video, has no spellchecker and no spellchecker language (so its dictionaries are never fetched:
 //   Chromium's spellchecker service fetches the locale's from Google at a session's start whether it's off or not, outside
 //   webRequest; no language is what stops it, Electron 45, a net log in a sandbox without network), and cancels every request
 //   whose scheme isn't talpy:, data: or devtools: (a page's, or the main process's own), counting them
@@ -59,8 +59,9 @@ export function cancelledRequests(session: Session): number {
 }
 
 export function hardenSession(session: Session): void {
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
+  // (the one a page of ours has: the whole screen, for a video its player shows, which Chromium gives a press alone)
+  session.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === "fullscreen"));
+  session.setPermissionCheckHandler((_contents, permission) => (permission as string) === "fullscreen");
   session.setDevicePermissionHandler(() => false);
   session.setSpellCheckerLanguages([]); // (no dictionary fetched: see above)
   session.setSpellCheckerEnabled(false);

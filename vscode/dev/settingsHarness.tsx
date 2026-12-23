@@ -161,7 +161,7 @@ posts.push = (...ms: unknown[]) => {
         if (params.get("acting") !== "1") setTimeout(() => (copied = true, send(agentsAnswer(host, null))), 400);
       } else if (ask.act === "default" || ask.act === "startsWith" || ask.act === "star") {
         const a = m as { key: string; kind: OptionKind; value: string; model: string; on: boolean };
-        if (ask.act === "default") newChatAgent = a.key === "claude-code" ? "" : a.key;
+        if (ask.act === "default") newChatAgent = a.key;
         else if (ask.act === "startsWith") starts[a.key] = { ...(starts[a.key] ?? NOTHING_SET), [a.kind]: a.value };
         else starred[a.key] = [...(starred[a.key] ?? []).filter((x) => x !== a.model), ...(a.on ? [a.model] : [])];
         setTimeout(() => (send(agentsAnswer(host, null)), send(serversAnswer(false))), 20);

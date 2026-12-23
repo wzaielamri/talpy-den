@@ -18,6 +18,7 @@ import { KEYRING_GONE, NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyr
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
 import { KeptOptions } from "../src/agents/acp/options";
 import { serverId, type FetchJson } from "../src/agents/acp/servers";
+import { lastUsed, modelsUsed, noteModel, noteUsed } from "../src/agents/choices";
 import { agentInfo } from "../src/agents/info";
 import type { HostState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
@@ -825,8 +826,11 @@ test("Remove, an agent's or a model server's, takes what its new chats start wit
   fake.values.set("modelServers", [{ name: "Box", url }]);
   fake.values.set("agentStartsWith", { gemini: { mode: "yolo" }, goose: { model: "g" }, [server]: { mode: "plan" } });
   fake.values.set("starredModels", { gemini: ["x"], goose: ["g"], [server]: ["qwen"] });
+  for (const [key, model] of [["gemini", "x"], ["goose", "g"]]) await noteModel(fake, key, model);
+  for (const id of ["\tacp:goose", "lab\tacp:gemini", "\tacp:gemini"]) await noteUsed(fake, id);
   await hear({ type: "agentsPage", act: "remove", host: null, agent: "gemini" });
   assert.deepEqual([fake.values.get("agentStartsWith"), fake.values.get("starredModels")], [{ goose: { model: "g" }, [server]: { mode: "plan" } }, { goose: ["g"], [server]: ["qwen"] }]);
+  assert.deepEqual([lastUsed(fake), modelsUsed(fake, "gemini"), modelsUsed(fake, "goose")], [["\tacp:goose"], [], ["g"]]);
   await hear({ type: "agentServers", act: "remove", id: serverId(url) });
   assert.deepEqual([fake.values.get("agentStartsWith"), fake.values.get("starredModels")], [{ goose: { model: "g" } }, { goose: ["g"] }]);
 });
@@ -840,6 +844,8 @@ test("model servers: a new address keeps the default, what its new chats start w
   fake.values.set("newChatAgent", was);
   fake.values.set("agentStartsWith", { [was]: { mode: "plan", model: "qwen" }, goose: { model: "g" } });
   fake.values.set("starredModels", { [was]: ["qwen"] });
+  await noteModel(fake, was, "qwen");
+  for (const id of ["\tw", `lab\tacp:${was}`]) await noteUsed(fake, id);
   const chosen = () => [fake.values.get("newChatAgent"), fake.values.get("agentStartsWith"), fake.values.get("starredModels")];
   const before = chosen();
   const store = spy.keyring.store;
@@ -850,6 +856,7 @@ test("model servers: a new address keeps the default, what its new chats start w
   const told = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
   assert.deepEqual(chosen(), [now, { goose: { model: "g" }, [now]: { mode: "plan", model: "qwen" } }, { [now]: ["qwen"] }]);
   assert.deepEqual([told.servers[0].starts, told.servers[0].starred], [{ model: "qwen", effort: "", mode: "plan" }, ["qwen"]]);
+  assert.deepEqual([lastUsed(fake), modelsUsed(fake, was), modelsUsed(fake, now)], [[`lab\tacp:${now}`, "\tw"], [], ["qwen"]]);
 });
 
 // What an edit came to: a note of one that's done (ok: the page's window closes, the note on the page) or why it wasn't

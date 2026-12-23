@@ -122,16 +122,18 @@ test("a middle click on a link is stopped; another button, or a click off a link
   assert.deepEqual(click(1, [{ tagName: "A" }]), [false, false], "an anchor with no href");
 });
 
-test("every permission is denied and other schemes are cancelled", () => {
+test("every permission is denied but a video's full screen, and other schemes are cancelled", () => {
   const session = new StubSession();
   hardenSession(session as never);
   const granted: boolean[] = [];
-  for (const permission of ["media", "geolocation", "notifications", "clipboard-read", "clipboard-sanitized-write", "fullscreen", "openExternal",
+  for (const permission of ["media", "geolocation", "notifications", "clipboard-read", "clipboard-sanitized-write", "openExternal",
     "display-capture", "midi", "pointerLock", "hid", "serial", "usb", "unknown"]) {
     session.permissionRequest!({}, permission, (ok) => void granted.push(ok), {});
     granted.push(session.permissionCheck!({}, permission, "talpy://ui", {}));
   }
-  assert.deepEqual([granted.length, granted.every((ok) => ok === false)], [28, true]);
+  assert.deepEqual([granted.length, granted.every((ok) => ok === false)], [26, true]);
+  session.permissionRequest!({}, "fullscreen", (ok) => void granted.push(ok), {});
+  assert.deepEqual([granted.at(-1), session.permissionCheck!({}, "fullscreen", "talpy://ui", {})], [true, true]);
   assert.equal(session.devicePermission!({ deviceType: "usb" }), false);
   assert.equal(session.spellChecker, false, "no spellchecker");
   assert.deepEqual(session.spellCheckerLanguages, [], "no spellchecker language: its dictionaries are never fetched");

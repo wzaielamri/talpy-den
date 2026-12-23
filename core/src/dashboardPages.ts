@@ -720,7 +720,7 @@ export class DashboardPages implements Disposable {
       }
       case "newChatIn": {
         // (a folder the projects list named, on this computer or the SSH host shown it's on: New Chat on that machine, in
-        // that folder, the default agent first. from: the account it's known from, where one there has it)
+        // that folder. from: the account it's known from, where one there has it)
         const host = this.projectHost(m.host);
         if (host === null || typeof m.path !== "string" || !m.path.startsWith("/")) break;
         const from = this.statusOn(host)?.groups.find((g) => (g.profileKeys ?? []).includes(m.profileDir))?.id;

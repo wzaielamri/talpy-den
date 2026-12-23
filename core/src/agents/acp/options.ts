@@ -36,7 +36,8 @@ export function modelValue(agent: AcpAgentId, model: string): string {
   const id = serverIdOf(agent);
   return id ? `${providerOf({ id })}/${model}` : model;
 }
-function plainModel(agent: AcpAgentId, value: string): string {
+/** The other way: a model's name in New Chat and in your settings, from the agent's */
+export function plainModel(agent: AcpAgentId, value: string): string {
   const id = serverIdOf(agent);
   const prefix = id ? `${providerOf({ id })}/` : "";
   return prefix && value.startsWith(prefix) ? value.slice(prefix.length) : value;

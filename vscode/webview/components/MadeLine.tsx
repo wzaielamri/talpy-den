@@ -1,6 +1,6 @@
 // What Claude made, under the step that made it or the reply that names it (pane.py made.py,
 // Plasma's MadeLine.qml: the same words and rules): "icon.svg · 2 KB", folded, on both tabs.
-// Unfolded: a picture at the tab's width; a video in a player, which starts when you press play; a
+// Unfolded: a picture at the tab's width; a video in a player, which starts when you press play and goes full screen; a
 // plan rendered; a page never drawn here, Open in Browser and Show Source; another file, Open. What it shows is read only then (the
 // extension: pane.py --made, a picture as a data: URL, a video by its file's address in Talpy
 // Den's folder), again at each unfold (the file as it is now; a picture Claude read: what it saw,
@@ -37,6 +37,11 @@ function ask(post: (m: PaneMessage) => void, path: string, step: string | undefi
 const ICONS = { picture: I.madePicture, plan: I.plan, page: I.madePage, video: I.madeVideo, file: I.madeFile } as const;
 
 export const SAVE_PICTURE_TIP = "Save a copy: in your Downloads folder, or where you pick";
+// The app's player goes full screen by its own button; VS Code gives no page of an extension's the screen, so there a
+// video fills the chat instead
+const FULL_SCREEN = shell === "app";
+const BIGGER = "Fill the chat";
+const SMALLER = "Back to the chat";
 const CANT_PLAY = "It can't be played here: Open plays it in your video player.";
 
 // Why a picture or a video can't be opened or saved ("" when it can): this computer's own file can, even one too big to
@@ -67,6 +72,8 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
   const what = madeAsk(m);
   const [shown, setShown] = useState<Shown | null>(null);
   const [source, setSource] = useState(false);   // (a page: its source shown)
+  const [big, setBig] = useState(false);   // (its player over the whole chat, the same one: it plays on)
+  if (!open && big) setBig(false);
   const [unplayed, setUnplayed] = useState("");   // (a video this player can't show, its address: one read again is tried again)
   const asked = useRef(0);
   // (drawn unfolded, its tab shown again, say, not unfolded by you just now: the list's place is kept)
@@ -124,12 +131,26 @@ export function MadeLine({ item, open, onToggle, onGrew, gap, host, post }: {
             ) : null}
             {video && shown?.ok && shown.src && !cantPlay ? (
               // (its sound without its picture, a format the player has only half of, isn't shown as if it played)
-              <video key={shown.src} class="pane-made-video" src={shown.src} controls preload="metadata" playsInline disablePictureInPicture
-                controlsList="nodownload nofullscreen noremoteplayback" aria-label={m.name} onError={() => setUnplayed(shown.src!)}
-                onLoadedMetadata={(e) => {
-                  if (!e.currentTarget.videoWidth) setUnplayed(shown.src!);
-                  grew();
-                }} />
+              <div key={shown.src} class={"pane-made-player" + (FULL_SCREEN ? "" : " no-screen") + (big ? " big" : "")} onClick={(e) => e.target === e.currentTarget && setBig(false)}
+                onKeyDown={(e) => {   // (Esc is the player's then: it stops no turn)
+                  if (e.key !== "Escape" || !(big || document.fullscreenElement)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (big) setBig(false);
+                  else void document.exitFullscreen().catch(() => undefined);
+                }}>
+                <video class="pane-made-video" src={shown.src} controls preload="metadata" playsInline disablePictureInPicture
+                  controlsList={`nodownload noremoteplayback${FULL_SCREEN ? "" : " nofullscreen"}`} aria-label={m.name} onError={() => setUnplayed(shown.src!)}
+                  onLoadedMetadata={(e) => {
+                    if (!e.currentTarget.videoWidth) setUnplayed(shown.src!);
+                    grew();
+                  }} />
+                {FULL_SCREEN ? null : (
+                  <button type="button" class="pane-made-bigger" title={big ? `${SMALLER} (Esc)` : BIGGER} aria-label={big ? SMALLER : BIGGER} aria-pressed={big} onClick={() => setBig((b) => !b)}>
+                    <Icon name={big ? I.close : "screenFull"} />
+                  </button>
+                )}
+              </div>
             ) : null}
             {cantPlay ? <div class="pane-made-note">{CANT_PLAY}</div>
               : video && shown?.ok && shown.sound && words(shell).videoSound ? <div class="pane-made-note">{words(shell).videoSound}</div> : null}

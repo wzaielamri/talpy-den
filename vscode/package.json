@@ -1561,7 +1561,7 @@
               "scope": "application",
               "type": "string",
               "default": "",
-              "markdownDescription": "The agent New Chat starts with, by its registry id. Empty: Claude, on its default account.",
+              "markdownDescription": "The agent New Chat starts with, by its registry id (`claude-code`: Claude, on its default account). Empty: the agent and account you used last.",
               "order": 2
             },
             "talpyDen.agentStartsWith": {

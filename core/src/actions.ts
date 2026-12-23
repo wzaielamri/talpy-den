@@ -22,7 +22,7 @@ import { filedUnder } from "./agents/claudeCode/claudePanel";
 import { sessionDirs } from "./agents/claudeCode/live";
 import type { AgentChats, ClaudeRow } from "./agents/newChat";
 import type { AgentSearch } from "./agents/acp/offers";
-import { setStarred } from "./agents/choices";
+import { keepStarts, lastUsed, modelsUsed, noteModel, noteUsed, setStarred } from "./agents/choices";
 import { NewChatDialogForms, type OpensOn } from "./newChatForms";
 import { CLAUDE_OPTIONS } from "./shared/agentOptions";
 import { allShown, foundLines, showAll, wordsToFind } from "./agents/claudeCode/found";
@@ -1493,7 +1493,7 @@ export class Actions {
     const state = this.dash.state();
     const every = claudeGroups(allGroups(state.status, state.hosts));
     const rows = all ? every : every.filter((g) => !g.loggedOut || !!g.noLogin || g.sessions.length > 0);
-    const claude = this.settings.newChatAgent() === "";
+    const claude = this.settings.newChatAgent() === CLAUDE_CODE.id;
     const defaultOn = new Map([...new Set(rows.map((g) => g.host ?? ""))].map((m) => [m, defaultGroup(rows.filter((g) => (g.host ?? "") === m))]));
     return rows.map((group) => {
       const own = defaultOn.get(group.host ?? "") === group;
@@ -1557,11 +1557,11 @@ export class Actions {
   // New Chat…: one dialog with every choice (shared/newChat.ts; a page of the window draws it, NewChatDialog.tsx): who
   // it's with and on which machine (each Claude account that can start one: its offer, newChatOffer; each other agent
   // ready there: agents/newChat.ts), the task, the folder, where it opens and what it starts with. A Claude account's
-  // answer (dialogStart) starts its chat (startNewChat) with that model, effort and mode for this chat alone; another
-  // agent's starts its own there.
+  // answer (dialogStart) starts its chat (startNewChat) with that model, effort and mode, which the next chat with that
+  // agent starts with too (keepStarts); another agent's starts its own there.
   // A task typed is offered again next time when it's cancelled, or its page goes; where it opened, too: but Claude Code's
-  // tab, whose folder is the window's own (NewChatPlaceOffer), isn't what a dialog for another folder opens on. plan: its
-  // account's alone (given).
+  // tab, whose folder is the window's own (NewChatPlaceOffer), isn't what a dialog for another folder opens on. It opens on
+  // the agent and account the last one started with, unless a default agent is set. plan: its account's alone (given).
   // The agents are looked for as it opens: this computer's answer waited for briefly, each host's told to the dialog as
   // it comes. While it's open it follows the dashboard: an account that comes in, or can't start one any more, and a
   // machine that answers it (again), looked at then. on: what it opens on, else the default; first: a project's folder,
@@ -1593,6 +1593,7 @@ export class Actions {
     const claude = (): NewChatEntry[] => offers.filter((o) => !o.offer.blocked).map(({ id, row, offer }) => ({
       id, agent: CLAUDE_CODE.id, name: row.name, machine: row.group.host ?? "", isDefault: row.isDefault, ...(row.defaultAccount ? { defaultAccount: true as const } : {}),
       account: this.dialogAccount(offer), options: CLAUDE_OPTIONS, starts: starts(), starred: this.settings.starredModels(CLAUDE_CODE.id),
+      recent: modelsUsed(this.host, CLAUDE_CODE.id),
     }));
     // (one it listed that it doesn't have any more)
     const gone = (e: NewChatEntry): string => {
@@ -1615,7 +1616,7 @@ export class Actions {
       place: !elsewhere && NEW_CHAT_PLACES.includes(kept as NewChatPlace) ? (kept as NewChatPlace) : "talpy",
     }, claude, agents && search ? {
       entries: () => agents.entries(search, first && { host: host ?? "", folder: first }, asked), machines: search.machines, noteOn: (m) => search.noteOn(m),
-    } : undefined, on, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
+    } : undefined, this.settings.newChatAgent() ? on : { ...on, last: lastUsed(this.host) }, (e, model, starred) => setStarred(this.host, agentKeyOf(e.agent), model, starred), gone);
     if (!plan && !going)
       forms.typed = (raw) => {
         const text = typedTask({ task: raw });
@@ -1650,7 +1651,16 @@ export class Actions {
       await start;
       if (going && !this.unsentTask) this.unsentTask = before;
     };
-    if (isAcp(entry.agent)) return started(agents?.answered(search!, entry, answer, text));
+    // (a settings file that can't be written keeps nothing: the chat starts all the same)
+    const keepChoices = (): void => {
+      const key = agentKeyOf(entry.agent);
+      Promise.all([...(plan ? [] : [noteUsed(this.host, entry.id)]), noteModel(this.host, key, answer.model), keepStarts(this.host, key, entry.starts, answer)])
+        .catch((e: unknown) => this.host.log.warn(`New chat: what it started with isn't kept: ${e instanceof Error ? e.message : String(e)}`));
+    };
+    if (isAcp(entry.agent)) {
+      if (!entry.problem) keepChoices();
+      return started(agents?.answered(search!, entry, answer, text));
+    }
     const o = entry.problem ? undefined : offers.find((c) => c.id === entry.id)?.offer;
     if (!o) return this.fail(entry.problem || gone(entry));
     const hasTask = !!text || !!plan;
@@ -1659,6 +1669,7 @@ export class Actions {
     if (!elsewhere || answer.place !== this.dialogAccount(o).places[0]?.place) void this.host.state.update(NEW_CHAT_PLACE, answer.place); // (the one it opened on: not picked)
     const start = this.dialogStart(o, answer, hasTask);
     if (typeof start === "string") return this.fail(start);
+    keepChoices();
     return started(this.startNewChat(o, start, text || undefined, plan, { model: answer.model, effort: answer.effort, mode: answer.mode }));
   }
 

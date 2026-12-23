@@ -3,8 +3,9 @@
 // agent ready on the machine picked, the default marked, Add Agent… last) and the machine (a menu where there are
 // several); the task; the folder (the newest preselected; a menu of the others, Home and Choose a Folder… or Type a
 // Folder…; none known yet: those two up front; the window's own, where the place picked always opens there), where it
-// opens (Talpy Chat, Terminal, Claude Code: where there's a choice), and the model, effort and mode it starts with, for
-// this chat alone: those the agent offers, starred models first. Start, or its ▾: a task with no window, now, after the usage limit resets or later (Claude's).
+// opens (Talpy Chat, Terminal, Claude Code: where there's a choice), and the model, effort and mode it starts with
+// (the last chat's with that agent): those the agent offers, starred models first, then those used last. Start, or its ▾:
+// a task with no window, now, after the usage limit resets or later (Claude's).
 // Nothing ready on the machine picked: so, with Add Agent…. The core sent every choice and the words about what happens
 // where; util/newChat.ts keeps what's picked, and the answer goes back once (DialogLayer: Shown).
 // Keys: the layer hands it every key while it shows (none reaches the page): Enter in the task starts (Shift+Enter: a

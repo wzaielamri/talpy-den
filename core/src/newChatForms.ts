@@ -19,8 +19,9 @@ export interface OtherAgents {
 
 // What it opens on: an entry (by its id: a function's, while it isn't known yet, ""), a machine, or (neither) the
 // default. One asked for that isn't listed yet: none, on its machine, till it is (never another in its place)
-// not: the entry it doesn't open on while another is ready there (the chat's own, for Continue With…)
-export interface OpensOn { entry?: string | (() => string); machine?: string; not?: string }
+// not: the entry it doesn't open on while another is ready there (the chat's own, for Continue With…). last: the ones
+// used last, newest first, where the default is that
+export interface OpensOn { entry?: string | (() => string); machine?: string; not?: string; last?: readonly string[] }
 
 export class NewChatDialogForms implements NewChatForms {
   last: NewChatForm;
@@ -78,12 +79,16 @@ export class NewChatDialogForms implements NewChatForms {
     return entries.find((e) => e.id === id);
   }
 
-  // The default agent on the machine asked for (this computer); else the one it opened on (one to leave out: only while
-  // no other is ready); else as opensOnOf says
+  // The default agent on the machine asked for (this computer), or the one used last (on any, none asked for; one that's
+  // ready only later, only where it opened already), with none yet Claude; else the one it opened on (one to leave out:
+  // only while no other is ready); else as opensOnOf says
   private byDefault(entries: readonly NewChatEntry[], was: string | undefined): NewChatEntry | undefined {
-    const { machine, not } = this.opensOn;
-    const on = opensOnOf(entries.filter((e) => !e.problem), machine, not);
-    if (on && ((on.isDefault && on.machine === (machine ?? "")) || was === not)) return on;
+    const { machine, not, last } = this.opensOn;
+    const ready = entries.filter((e) => !e.problem);
+    const used = last?.flatMap((id) => ready.find((e) => e.id === id && id !== not && (machine === undefined || e.machine === machine)) ?? [])[0];
+    if (used && (!was || used.machine === (machine ?? ""))) return used;
+    const on = opensOnOf(ready, machine, not);
+    if (on && (((last ? on.defaultAccount : on.isDefault) && on.machine === (machine ?? "")) || was === not)) return on;
     return entries.find((e) => e.id === was) ?? on;
   }
 }

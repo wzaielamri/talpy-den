@@ -3,7 +3,8 @@
 // (core/src/shared/newChat.ts). The core sent every choice and its words; this only keeps track of what's picked.
 
 import { isAcp, type AgentId } from "../../../core/src/agents";
-import { choiceText, listOf, menuChoices, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
+import { type Choice, choiceText, listOf, menuChoices, type ModelRow, modelRows, OPTION_KINDS, SEARCH_FROM, type OptionKind } from "../../../core/src/shared/agentOptions";
+import { type ChatConfigOption, optionValueText, type PaneChat } from "../../../core/src/shared/pane";
 import { hostWhere } from "../../../core/src/shared/model";
 import {
   defaultOf, otherFolder, type NewChatAccount, type NewChatAnswer, type NewChatChosen, type NewChatEntry, type NewChatFolder, type NewChatFolderAnswer, type NewChatForm, type NewChatPlace, type NewChatWhen,
@@ -51,6 +52,7 @@ export const WORDS = {
   effort: "Reasoning effort",
   mode: "Permission mode",
   starred: "Starred",
+  recent: "Recent",
   allModels: "All models",
   star: "Star",
   unstar: "Remove Star",
@@ -321,20 +323,34 @@ export interface OptionRow { value: string; label: string; detail: string; check
 // A menu's rows at most (a model server may have 1,000 models, slow to draw): its search looks through all of them
 export const ROWS_MAX = 200;
 
-/** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first (section
- * headings where there are), what new chats start with marked (the agent's own default says so by its name); query:
- * what's typed in its search box; the first ROWS_MAX of them, the one picked always among them */
-export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "starts" | "starred">, value: string, query = ""): OptionRow[] {
+/** The rows of the model, effort or mode menu of an agent's options: the models with the starred ones first, then those
+ * used last (section headings where there are), what new chats start with marked (the agent's own default says so by its
+ * name); query: what's typed in its search box; the first ROWS_MAX of them, the one picked always among them */
+export function optionRows(kind: OptionKind, e: OptionsEntry, value: string, query = ""): OptionRow[] {
   const starred = kind === "model" ? e.starred : [];
-  const rows = modelRows(menuChoices(kind, e.options, value, starred), starred, e.starts[kind], query);
-  const row = (r: (typeof rows.others)[number], section?: string): OptionRow => ({
+  return sections(kind === "model", modelRows(menuChoices(kind, e.options, value, starred), starred, e.starts[kind], query, kind === "model" ? e.recent : []), value);
+}
+export type OptionsEntry = Pick<NewChatEntry, "options" | "starts" | "starred" | "recent">;
+
+/** The rows of one of a running chat's own settings (its agent's), its model's as a new chat's: no default of the agent's
+ * among them, as the chat is set to one of them */
+export function settingRows(o: ChatConfigOption, value: string, models: PaneChat["models"], query = ""): OptionRow[] {
+  const model = o.category === "model";
+  const list: Choice[] = (o.options ?? []).map((c) => ({ value: c.value, label: c.name, ...(c.description ? { detail: c.description } : {}) }));
+  if (!list.some((c) => c.value === value)) list.unshift({ value, label: optionValueText(value) });
+  return sections(model, modelRows(list, model ? models?.starred ?? [] : [], "", query, model ? models?.recent : []), value);
+}
+
+function sections(star: boolean, rows: ReturnType<typeof modelRows>, value: string): OptionRow[] {
+  const row = (r: ModelRow, section?: string): OptionRow => ({
     value: r.value, label: r.label, detail: [r.detail ?? "", r.isDefault && r.value ? WORDS.isDefault : ""].filter(Boolean).join(" · "), checked: r.value === value,
-    ...(section !== undefined ? { section } : {}), ...(kind === "model" && r.value ? { starred: r.starred } : {}), ...(r.gone && r.value !== value ? { gone: true as const } : {}),
+    ...(section !== undefined ? { section } : {}), ...(star && r.value ? { starred: r.starred } : {}), ...(r.gone && r.value !== value ? { gone: true as const } : {}),
   });
-  const others = rows.others.slice(0, Math.max(0, ROWS_MAX - rows.starred.length));
+  const top = [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...rows.recent.map((r, i) => row(r, i ? undefined : WORDS.recent))];
+  const others = rows.others.slice(0, Math.max(0, ROWS_MAX - top.length));
   const own = rows.others.slice(others.length).find((r) => r.value === value);
   if (own) others.push(own);
-  const out = [...rows.starred.map((r, i) => row(r, i ? undefined : WORDS.starred)), ...others.map((r, i) => row(r, !i && rows.starred.length ? WORDS.allModels : undefined))];
+  const out = [...top, ...others.map((r, i) => row(r, !i && top.length ? WORDS.allModels : undefined))];
   const rest = rows.others.length - others.length;
   if (rest) out[out.length - 1].rest = rest;
   return out;
@@ -342,9 +358,10 @@ export function optionRows(kind: OptionKind, e: Pick<NewChatEntry, "options" | "
 
 /** The search box's words over a model list worth searching (its models), else "" */
 export function searchHint(kind: OptionKind, e: Pick<NewChatEntry, "options">): string {
-  const n = kind === "model" ? listOf(e.options, "model").filter((c) => c.value).length : 0;
-  return n >= SEARCH_FROM ? WORDS.search(n) : "";
+  return hintFor(kind === "model" ? listOf(e.options, "model").filter((c) => c.value).length : 0);
 }
+export const settingHint = (o: ChatConfigOption): string => hintFor(o.category === "model" ? o.options?.length ?? 0 : 0);
+const hintFor = (n: number): string => (n >= SEARCH_FROM ? WORDS.search(n) : "");
 
 // The next row of a menu ↑ (-1) or ↓ (1) goes to, past those that can't be picked, round; none yet: the first (↓) or
 // the last (↑); -1: none to go to

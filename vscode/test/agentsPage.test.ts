@@ -44,13 +44,13 @@ test("an agent's card: how it is on the machine shown, in a few words, its comma
   assert.match(agentButtons(HERE, null, false).at(-1)!.tip, /on every machine\. The agent itself stays installed\.$/);
 });
 
-test("New Chat starts with: Claude (its default account, with several), each agent added, each model server; one that's gone is Claude", () => {
+test("New Chat starts with: the one used last, Claude (its default account, with several), each agent added, each model server; for one that's gone, the one used last", () => {
   const told = { agents: [HERE, { ...GOOSE, added: false }], servers: [{ key: "server-1", name: "Work models (OpenCode)" }], newChatAgent: "gemini" };
   const work = { label: "work", default: true } as AccountInfo;
   assert.deepEqual(startChoices(told, [work, { label: "personal" } as AccountInfo]),
-    { picked: "gemini", list: [{ value: "", label: "Claude (work)" }, { value: "gemini", label: "Gemini CLI" }, { value: "server-1", label: "Work models (OpenCode)" }] });
-  assert.deepEqual([startChoices({ ...told, newChatAgent: "goose" }, [work]).picked, startChoices(undefined, [work]).list], ["", [{ value: "", label: "Claude" }]]);
-  assert.deepEqual(defaultAsk("lab", ""), { type: "agentsPage", act: "default", host: "lab", key: "claude-code" });
+    { picked: "gemini", list: [{ value: "", label: "Last used" }, { value: "claude-code", label: "Claude (work)" }, { value: "gemini", label: "Gemini CLI" }, { value: "server-1", label: "Work models (OpenCode)" }] });
+  assert.deepEqual([startChoices({ ...told, newChatAgent: "goose" }, [work]).picked, startChoices(undefined, [work]).list], ["", [{ value: "", label: "Last used" }, { value: "claude-code", label: "Claude" }]]);
+  assert.deepEqual(defaultAsk("lab", ""), { type: "agentsPage", act: "default", host: "lab", key: "" });
 });
 
 test("Add Agent's list: the featured agents first, more under them; a search finds names first, then what they're about", () => {

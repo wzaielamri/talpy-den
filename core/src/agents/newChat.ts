@@ -20,6 +20,7 @@ import {
 } from "../shared/newChat";
 import type { ContinuedChat } from "../shared/continueWith";
 import type { ChatRef, Group, Project } from "../shared/types";
+import { modelsUsed } from "./choices";
 import type { AuthAction } from "./acp/auth";
 import type { AcpHost } from "./acp/host";
 import type { Consent } from "./acp/consent";
@@ -179,7 +180,7 @@ export class AgentChats {
         id: entryId(o.machine, o.id), agent: o.agent, name: o.name, machine: o.machine, isDefault: settings.newChatAgent() === key,
         ...(o.command ? { command: commandShown(o.command) } : {}), ...(o.ready ? {} : o.looking ? { problem: o.why, pending: true as const } : { problem: search.whyNotOn(o.id, o.machine) }),
         account: this.accountOf(o.machine, first?.host === o.machine ? first.folder : undefined),
-        options: this.optionsOf(search, o, kept, all), starts: settings.startsWith(key), starred: settings.starredModels(key),
+        options: this.optionsOf(search, o, kept, all), starts: settings.startsWith(key), starred: settings.starredModels(key), recent: modelsUsed(this.p.host, key),
       };
     });
   }

@@ -16,6 +16,7 @@ import { toPaneItems } from "../src/agents/acp/items";
 import { HERE } from "../src/agents/acp/machine";
 import { AcpRead } from "../src/agents/acp/read";
 import type { Launch } from "../src/agents/acp/registry";
+import { modelsUsed } from "../src/agents/choices";
 import type { Backend } from "../src/agents/claudeCode/backend";
 import { ChatPanes, findPaneRow, openPlace, picturesDir } from "../src/chatPanes";
 import { ChatRead } from "../src/chatRead";
@@ -3129,6 +3130,37 @@ test("an agent's chat: a held reply its agent didn't take is said in the journal
   panes.sendHeld(agentRef(agents), "Secret plans", "auto", Date.now() + 60_000);
   await panes.dispose("cut off");
   assert.deepEqual(journal, ["A held reply couldn't be sent: its agent didn't take it"]);
+});
+
+// The models its settings' menu puts on top: those starred and those its chats used last, the same ones New Chat has. A
+// model server's go by its own names there, and with its provider's before them in its chats
+test("a chat's page has its agent's starred models and those used last; one starred or picked there is New Chat's too", async () => {
+  const id = "a".repeat(64);
+  for (const [agent, key, own] of [["acp:gemini", "gemini", (m: string) => m], [`acp:server-${id}`, `server-${id}`, (m: string) => `talpy-${id}/${m}`]] as const) {
+    const agents = new FakeAgents({ agent });
+    agents.state.config = [{ id: "model", name: "Model", category: "model", type: "select", value: own("flash"), options: ["flash", "pro", "ultra"].map((m) => ({ value: own(m), name: m })) }];
+    const { surfaces, panes, fake } = setup();
+    fake.values.set("starredModels", { [key]: ["pro"], "claude-code": ["opus"] });
+    panes.agents = () => agents.host;
+    try {
+      panes.open(agentRef(agents));
+      const page = surfaces.opened[0];
+      page.say({ type: "ready" });
+      const models = () => page.of("chat").at(-1)?.chat.models;
+      await until(() => !!models(), 2000);
+      assert.deepEqual(models(), { starred: [own("pro")], recent: [] });
+      page.say({ type: "setOption", id: "model", value: own("ultra"), seq: 1, model: true });
+      await until(() => models()!.recent.length > 0, 2000);
+      assert.deepEqual([models()!.recent, modelsUsed(fake, key)], [[own("ultra")], ["ultra"]]);
+      page.say({ type: "starModel", model: own("flash"), on: true });
+      page.say({ type: "starModel", model: own("pro"), on: false });
+      page.say({ type: "starModel", model: 5, on: true } as never);
+      await until(() => models()!.starred.join() === own("flash"), 2000);
+      assert.deepEqual(fake.values.get("starredModels"), { [key]: ["flash"], "claude-code": ["opus"] });
+    } finally {
+      panes.dispose();
+    }
+  }
 });
 
 // A setting from the page: an agent's through its driver; a Claude chat has none (its /model and /effort), said

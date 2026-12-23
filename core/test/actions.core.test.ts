@@ -16,6 +16,7 @@ import { findAgents, forgetFound, foundKept } from "../src/agents/acp/find";
 import type { AcpHost, StartChat } from "../src/agents/acp/host";
 import { chatKeyOf } from "../src/agents/acp/ids";
 import { HERE, machineKey, type Machine } from "../src/agents/acp/machine";
+import { KeptOptions } from "../src/agents/acp/options";
 import { registryAgent } from "../src/agents/acp/registry";
 import type { Answer, Backend, FindAnswer } from "../src/agents/claudeCode/backend";
 import { specOf } from "../src/app/schema";
@@ -824,11 +825,11 @@ test("New Chat… is one dialog, the same in the app and in VS Code", async () =
                                               { ...work(), id: "key", title: "key", name: "key", loggedOut: true, noLogin: true } as Group] });
   await two.actions.newChat();
   const both = two.fake.recorded.newChats[0];
-  assert.deepEqual([both.entries.map((e) => [e.name, e.isDefault]), both.entry], [[["Claude (work)", false], ["Claude (personal)", true], ["Claude (key)", false]], both.entries[1].id]);
+  assert.deepEqual([both.entries.map((e) => [e.name, e.defaultAccount]), both.entry], [[["Claude (work)", undefined], ["Claude (personal)", true], ["Claude (key)", undefined]], both.entries[1].id]);
   // the default account on an API key stays the default
   const keyed = setup({ client: "app", groups: [withFolders(), { ...work(), id: "key", title: "key", name: "key", loggedOut: true, noLogin: true, defaultHere: true } as Group] });
   await keyed.actions.newChat();
-  assert.deepEqual(keyed.fake.recorded.newChats[0].entries.map((e) => [e.name, e.isDefault]), [["Claude (work)", false], ["Claude (key)", true]]);
+  assert.deepEqual(keyed.fake.recorded.newChats[0].entries.map((e) => [e.name, e.defaultAccount]), [["Claude (work)", undefined], ["Claude (key)", true]]);
   // a plan: its own account alone
   const planned = setup({ client: "app", groups: [withFolders()], hostGroups: [work("lab")] });
   await planned.actions.newChat("w", undefined, { slug: "p", title: "Split it", profileDir: ".claude-work", cwd: "/w/app" } as never);
@@ -933,10 +934,10 @@ test("with no folder known, the dialog offers Home and Choose a Folder… (Type 
   assert.deepEqual(app.helpers.at(-1), ["remote.py", ["--open", "lab", "cd /home/me 2>/dev/null; claude --model opus --effort xhigh"]]);
 });
 
-// Cancelled: nothing starts, the task typed is offered again next time; where it opened last time is where the next opens;
-// the model, effort and mode picked are this chat's alone; an answer that isn't one it offered starts nothing; a model
-// starred is kept for good
-test("the dialog keeps a cancelled task and where it opened last; its options are the chat's alone", async () => {
+// Cancelled: nothing starts, the task typed is offered again next time; where it opened last time is where the next opens,
+// and the model, effort and mode picked are what it starts with; an answer that isn't one it offered starts nothing; a
+// model starred is kept for good
+test("the dialog keeps a cancelled task, where it opened last and what the last chat started with", async () => {
   const app = setup({ client: "app", groups: [withFolders()] });
   const { forms, answers } = answering(app.fake);
   answers.push((form) => answer(form, { go: false, task: "Fix the flaky test" }));
@@ -946,10 +947,11 @@ test("the dialog keeps a cancelled task and where it opened last; its options ar
   await app.actions.newChat();
   assert.equal(forms[1].task, "Fix the flaky test");
   assert.deepEqual(app.helpers.map(([s, a]) => [s, a.slice(-6)]), [["jump.py", ["--prompt", "Fix the flaky test", "--model", "sonnet", "--permission-mode", "plan"]]]);
-  assert.deepEqual(app.fake.recorded.updates, [], "new chats' settings unchanged");
+  await until(() => app.fake.recorded.updates.length === 3);
+  assert.deepEqual(["newChatModel", "newChatEffort", "newChatMode"].map((k) => app.fake.values.get(k)), ["sonnet", "", "plan"]);
   answers.push((form) => ({ ...answer(form), entry: "nobody" }));
   await app.actions.newChat();
-  assert.deepEqual([forms[2].task, forms[2].place], ["", "terminal"]);
+  assert.deepEqual([forms[2].task, forms[2].place, forms[2].entries[0].starts], ["", "terminal", { model: "sonnet", effort: "", mode: "plan" }]);
   assert.equal(app.helpers.length, 1, "nothing more started");
   let starred: string[] | undefined;
   app.fake.answer.newChat = async (form, later) => {
@@ -1315,18 +1317,64 @@ test("the agent New Chat starts with: the default you set, on its machine; else 
   assert.deepEqual([forms[2].entry, forms[3].machine], [idOf(forms[2], "acp:gemini", "lab"), ""]);
 });
 
+// No default agent set: the agent and account the last chat was started with, wherever that was, on the machine asked for
+// its last one there; one that isn't ready now, the one before it. What it started with comes with it, but never a mode
+// that asks nothing
+test("New Chat opens on the agent and account used last, with what that chat started with; a default you set comes before it", async () => {
+  const second = { ...withFolders(), id: "p", title: "personal", name: "personal" } as Group;
+  const app = setup({ client: "app", groups: [withFolders(), second], hostGroups: [work("lab")], answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } } });
+  app.fake.values.set("agents", { gemini: true });
+  agentsOf(app.actions);
+  const kept = new KeptOptions(stateDir);
+  const option = (id: string, category: string, value: string) => ({ id, name: id, category, type: "select" as const, value: "", options: [{ value, name: value }] });
+  kept.note("lab", "acp:gemini", [option("model", "model", "pro"), option("mode", "mode", "yolo")], false);
+  const { forms, answers } = answering(app.fake);
+  const opened = () => { const e = forms.at(-1)!.entries.find((x) => x.id === forms.at(-1)!.entry)!; return [e.name, e.machine]; };
+  const start = async (entry: (f: NewChatForm) => string, change: Partial<NewChatAnswer> = {}) => {
+    answers.push((f) => answer(f, { entry: entry(f), task: "Go", ...change }));
+    await app.actions.newChat();
+  };
+  await start((f) => f.entries.find((e) => e.name === "Claude (personal)")!.id, { place: "terminal" });
+  await app.actions.newChat();
+  assert.deepEqual([app.errors, opened()], [[], ["Claude (personal)", ""]]);
+  await start((f) => idOf(f, "acp:gemini", "lab"), { model: "pro", mode: "yolo" });
+  await until(() => app.fake.values.has("agentStartsWith"));
+  await app.actions.newChat();
+  assert.deepEqual(opened(), ["Gemini CLI", "lab"]);
+  const gemini = forms.at(-1)!.entries.find((e) => e.agent === "acp:gemini")!;
+  assert.deepEqual([gemini.starts, gemini.recent], [{ model: "pro", effort: "", mode: "" }, ["pro"]], "its mode was that chat's alone");
+  await app.actions.newChat(undefined, "");
+  assert.deepEqual(opened(), ["Claude (personal)", ""], "asked for here");
+  app.fake.values.delete("agents");
+  await app.actions.newChat();
+  assert.deepEqual(opened(), ["Claude (personal)", ""], "Gemini CLI isn't added anymore");
+  app.fake.values.set("newChatAgent", "claude-code");
+  await app.actions.newChat();
+  assert.deepEqual(opened(), ["Claude (work)", ""]);
+  kept.forget(["acp:gemini"]);
+});
+
+test("New Chat starts the chat though what it started with can't be kept", async () => {
+  const app = setup({ client: "app", groups: [withFolders()] });
+  app.fake.settings.update = async () => { throw new Error("read-only file system"); };
+  const { answers } = answering(app.fake);
+  answers.push((form) => answer(form, { task: "Go", place: "terminal", model: "sonnet" }));
+  await app.actions.newChat();
+  assert.deepEqual([app.helpers.length, app.errors], [1, []]);
+});
+
 // The agent New Chat starts with can't start there (not installed): it opens on the machine's default Claude account, not
 // on the first one listed; so on another machine picked in the dialog (its defaultAccount)
 test("the agent New Chat starts with isn't ready: New Chat opens on the machine's default Claude account", async () => {
   const two = (host?: string) => [{ ...work(host), projects: withFolders().projects } as Group, { ...work(host), id: "p", title: "personal", name: "personal", defaultHere: true } as Group];
-  for (const agent of ["", "goose"]) {
+  for (const agent of ["", "claude-code", "goose"]) {
     const app = setup({ client: "app", groups: two(), hostGroups: two("lab"), answering: ["lab"], which: { lab: {} } });
     app.fake.values.set("agents", { goose: true });
     app.fake.values.set("newChatAgent", agent);
     const { forms } = answering(app.fake);
     await app.actions.newChat();
     await app.actions.newChat(undefined, "lab");
-    const isDefault = agent === "";
+    const isDefault = agent === "claude-code";
     assert.deepEqual(forms.map((f) => { const e = f.entries.find((x) => x.id === f.entry); return [e?.name, e?.machine, e?.isDefault, e?.defaultAccount]; }),
       [["Claude (personal)", "", isDefault, true], ["Claude (personal)", "lab", isDefault, true]], agent);
   }

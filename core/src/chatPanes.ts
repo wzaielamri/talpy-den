@@ -22,9 +22,10 @@ import { ChatDrivers, NOTHING_TO_STOP, type ChatDriver } from "./chatDriver";
 import { ChatFinder } from "./chatFind";
 import { ChatRead } from "./chatRead";
 import type { ChatReader, ReadPlace } from "./chatReader";
-import { isAcp, type AcpAgentId, type AgentId } from "./agents";
+import { agentKeyOf, CLAUDE_CODE, isAcp, type AcpAgentId, type AgentId } from "./agents";
 import type { AcpHost, SharedQuestion } from "./agents/acp/host";
 import type { AgentChat, AgentOpens } from "./agents/acp/panes";
+import { modelsUsed, noteModel, setStarred } from "./agents/choices";
 import { agentInfo } from "./agents/info";
 import type { Backend } from "./agents/claudeCode/backend";
 import { sessionDirs } from "./agents/claudeCode/live";
@@ -81,6 +82,11 @@ function acpDriver(): typeof import("./agents/acp/driver") {
 // ... and Talpy Chat's part for them (their opens, sends and answers), as the first one opens or is driven
 function acpPanes(): typeof import("./agents/acp/panes") {
   return require("./agents/acp/panes") as typeof import("./agents/acp/panes");
+}
+
+// ... and its models' names, as its settings are shown
+function acpOptions(): typeof import("./agents/acp/options") {
+  return require("./agents/acp/options") as typeof import("./agents/acp/options");
 }
 
 // Another coding agent's chat (its profile is the agent's id: agents/acp/ids.ts)
@@ -1246,6 +1252,7 @@ class Pane implements Disposable, ReadPlace {
         }
         if (this.fresh && (keys.includes("newChatModel") || keys.includes("newChatEffort") || keys.includes("newChatMode")))
           void this.pushChat();   // (its ⚙ line)
+        if (keys.includes("starredModels") && (this.fresh || this.agentChat)) void this.pushChat();
       }),
       // (the terminal's font and the editor's, which talpyDen.chatFont picks from)
       services.settings.watchOther(CHAT_FONT_KEYS)(() => this.post({ type: "font", family: this.settings.chatFont() })),
@@ -1505,6 +1512,7 @@ class Pane implements Disposable, ReadPlace {
       menu: this.menuOf(state, session, recent),
       // (another agent's: which, its name and icon, for the page to say and draw)
       ...(this.agentChat ? this.agentOf(session, state) : {}),
+      ...(this.agentChat || this.fresh ? { models: this.models() } : {}),
     };
     this.surface.title = chat.name || this.chatId.slice(0, 8);
     if (this.ready) this.post({ type: "chat", chat });
@@ -1592,6 +1600,21 @@ class Pane implements Disposable, ReadPlace {
     const info = agentInfo((session?.agent ?? this.chat.profileDir) as AgentId);
     const usage = agentUsageOf(((this.host ? state.hosts.find((h) => h.name === this.host)?.result : state.status)?.groups ?? []).find((g) => g.agent === info.id));
     return { agent: info.id, agentName: session?.agentName ?? info.name, agentIcon: session?.agentIcon ?? info.icon, ...(usage ? { usage } : {}) };
+  }
+
+  // The name its agent's settings go by, and a model of it a chat was set to: it's among those used last
+  private get agentKey(): string {
+    return this.agentChat ? agentKeyOf(this.chat.profileDir as AgentId) : CLAUDE_CODE.id;
+  }
+  private async usedModel(model: string): Promise<void> {
+    await noteModel(this.owner.ext.host, this.agentKey, this.agentChat ? acpOptions().plainModel(this.chat.profileDir as AcpAgentId, model) : model);
+    void this.pushChat();
+  }
+  // Its agent's starred models and those used last, by the names its chats have for them (a model server's: with its
+  // provider's before it)
+  private models(): NonNullable<PaneChat["models"]> {
+    const named = (models: string[]) => (this.agentChat ? models.map((m) => acpOptions().modelValue(this.chat.profileDir as AcpAgentId, m)) : models);
+    return { starred: named(this.settings.starredModels(this.agentKey)), recent: named(modelsUsed(this.owner.ext.host, this.agentKey)) };
   }
 
   // Its chat's row now: of its own agent (a claude-acp chat has the id of the Claude chat it is: findPaneRow)
@@ -2405,6 +2428,7 @@ class Pane implements Disposable, ReadPlace {
           if (model !== undefined) set = await driver.setOption(this.chat, "model", model);
           if (set.ok && effort !== undefined) set = await driver.setOption(this.chat, "thought_level", effort);
           this.result("options", set);
+          if (set.ok && model) await this.usedModel(model);
           break;
         }
         const r = await backend.pane(["--set-options", this.chatId, ...(model !== undefined ? ["--model", model] : []),
@@ -2421,9 +2445,16 @@ class Pane implements Disposable, ReadPlace {
         const driver = this.owner.driverOf(this.chat);
         // (seq: the page's number for this pick, which its answer carries: each setting picked waits for its own)
         const seq = typeof m.seq === "number" && Number.isSafeInteger(m.seq) ? m.seq : undefined;
-        this.result("options", driver ? await driver.setOption(this.chat, m.id, m.value) : { ok: false, message: SETTING_CLAUDE }, seq);
+        const set = driver ? await driver.setOption(this.chat, m.id, m.value) : { ok: false, message: SETTING_CLAUDE };
+        this.result("options", set, seq);
+        if (set.ok && m.model === true && typeof m.value === "string") await this.usedModel(m.value);
         break;
       }
+      case "starModel":
+        if (typeof m.model !== "string" || !m.model || m.model.length > 200 || typeof m.on !== "boolean" || !(this.agentChat || this.fresh)) break;
+        // (its menu shows it as the setting changes)
+        await setStarred(this.owner.ext.host, this.agentKey, this.agentChat ? acpOptions().plainModel(this.chat.profileDir as AcpAgentId, m.model) : m.model, m.on);
+        break;
       case "replies": {
         // your usual replies, from the chats on its account (a first read can take some seconds: the tab doesn't wait)
         if (!suggests(this.owner.ext.host)) break;

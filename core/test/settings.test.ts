@@ -133,9 +133,9 @@ test("what new chats start with: the default agent, each one's model, effort and
   fake.set("starredModels", { goose: ["a", "a", 5, ""], codex: "a" });
   assert.deepEqual([settings.newChatAgent(), settings.startsWith("goose"), settings.starredModels("goose"), settings.starredModels("codex")], ["goose", { model: "m", effort: "", mode: "" }, ["a"], []]);
   assert.equal(settings.startsWith("claude-code").model, "opus");
-  for (const v of ["claude-code", "-x", 5, "a/b"]) {
+  for (const [v, agent] of [["claude-code", "claude-code"], ["-x", ""], [5, ""], ["a/b", ""]]) {
     fake.set("newChatAgent", v);
-    assert.equal(settings.newChatAgent(), "", JSON.stringify(v));
+    assert.equal(settings.newChatAgent(), agent, JSON.stringify(v));
   }
 });
 
