@@ -168,6 +168,13 @@ test("once a day the others' old chats go, only while a limit is set; a run whos
   w.host.values.set("oldChats", "30");
   await w.chats.daily();
   assert.deepEqual(w.ran, [["", 30]]);
+  // (another choice made while a machine is at it: none after it)
+  let every = true;
+  const two = world({ "--others-due": () => ({ ok: true, due: ["", "lab", "box"], days: 30 }), "--setting": () => ({ ok: true, mode: "talpy", days: 30, every }) },
+    (machine) => ((every = machine !== "lab"), { ok: true, agents: [] }));
+  two.host.values.set("oldChats", "30");
+  await two.chats.daily();
+  assert.deepEqual(two.ran, [["", 30], ["lab", 30]]);
   w.chats["p"].deleter = () => null;
   await w.chats.daily();
   const [name, run] = w.asked.at(-1)!;

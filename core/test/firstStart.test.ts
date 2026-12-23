@@ -685,10 +685,10 @@ test("whether to keep every chat: asked once, only where an agent here deletes c
   assert.equal((await firstStart(w.deps))?.oldChats, "done");
   assert.match(w.host.recorded.messages[0].options!.detail!, /\n• Keeping all your chats\n/);
   assert.equal(w.host.recorded.messages.find((m) => m.text === KEEP)?.options?.detail,
-    "Claude Code deletes chats that haven't been used for 30 days. Talpy Den can turn this off in its settings, so chats are deleted only when you choose to. " +
+    "Claude Code deletes chats that haven't been used for 30 days. Talpy Den can turn this off in its settings and keep every agent's chats until you choose to delete them. " +
     "You can change this later with the Old chats setting.");
-  assert.ok(w.last()?.detail?.includes("• All chats are kept. You can change this with the Old chats setting."));
-  assert.deepEqual(c.calls(), ["--ask", "--asked", "--set talpy 3649"]);
+  assert.ok(w.last()?.detail?.includes("• Every agent's chats are kept. You can change this with the Old chats setting."));
+  assert.deepEqual(c.calls(), ["--ask", "--asked", "--set talpy 3649 --every"]);
   // (set: never asked again)
   assert.equal((await firstStart(w.deps, true))?.oldChats, "already");
   assert.equal(w.texts().filter((t) => t === KEEP).length, 1);

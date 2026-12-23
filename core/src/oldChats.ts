@@ -11,7 +11,7 @@
 //   knows what's open in Talpy Den and asks the agents (agents/acp/deleteChats.ts): as you delete old ones, and once a day
 //   from the window that notifies (daily), on this computer, then on each machine shown that answers.
 // - Whether to keep every chat is asked once (keepAsk: the app's setup, else a notification), while nothing is set and
-//   an agent that deletes chats by itself is here (Claude Code).
+//   an agent that deletes chats by itself is here (Claude Code, Gemini CLI). A yes is for every agent's.
 
 import type { ChatDeleter } from "./agents/acp/deleteChats";
 import type { Backend } from "./agents/claudeCode/backend";
@@ -123,9 +123,9 @@ export function cleaningText(agents: SelfCleaning): string {
 }
 export const KEEP_ALL_QUESTION = "Keep all your chats?";
 export const keepAllDetail = (agents: SelfCleaning): string =>
-  `${cleaningText(agents)}. Talpy Den can turn this off in ${agents.length > 1 ? "their" : "its"} settings, so chats are deleted only when you choose to. ` +
+  `${cleaningText(agents)}. Talpy Den can turn this off in ${agents.length > 1 ? "their" : "its"} settings and keep every agent's chats until you choose to delete them. ` +
   "You can change this later with the Old chats setting.";
-export const KEPT_ALL = "All chats are kept. You can change this with the Old chats setting.";
+export const KEPT_ALL = "Every agent's chats are kept. You can change this with the Old chats setting.";
 
 // The notification, for one whose setup ran before it was asked there (the app), and in VS Code
 export async function askToKeep(host: Pick<HostServices, "message">, backend: Pick<Backend, "cleanup">, dirs: string[]): Promise<void> {
@@ -265,7 +265,12 @@ export class OldChats {
       const hosts = this.p.on().flatMap((o) => (o.host === null ? [] : [o.host]));
       const r = await this.p.backend.cleanup(["--others-due", ...(hosts.length ? ["--hosts", hosts.join(",")] : [])]);
       const due: unknown[] = r?.ok && Array.isArray(r.due) && count(r.days) ? r.due : [];
-      for (const m of due) if (typeof m === "string") await this.deleteOthers(m, count(r!.days));
+      for (const [i, m] of due.entries()) {
+        // (chosen anew while the machine before was at it: no more by the choice of before)
+        const now = i ? cleanupSettingOf(await this.p.backend.cleanup(["--setting"])) : null;
+        if (i && !(now?.mode === "talpy" && now.every && now.days === count(r!.days))) return;
+        if (typeof m === "string") await this.deleteOthers(m, count(r!.days));
+      }
     } catch {
       // (tomorrow again)
     } finally {
