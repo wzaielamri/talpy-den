@@ -2421,7 +2421,7 @@ class NewChatTests(unittest.TestCase):
             self.assertNotIn(key, code)
         memo = chat[chat.index("  const steps = useMemo("):]
         memo = memo[:memo.index("\n  // ")]
-        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who]", memo)
+        self.assertIn("[shownItems, open, allOpen, asking, going, split, tab, held ? now : 0, answeringFor, breaks, today, fromLine, newSinceAt, newSinceLine, rowActs, hour12, who, chat?.host]", memo)
         rows = (webview / "chat/ItemRow.tsx").read_text()   # (a row: drawn again only when its item or its view changed)
         self.assertNotRegex(rows, r"(?i)bookmark|ribbon")
         self.assertIn("ribbonCss(", chat)
@@ -2623,7 +2623,8 @@ class NewChatTests(unittest.TestCase):
         self.assertIn("Quote.withQuote(replyBox.text, selected)", pane)
         self.assertIn("active: pane.quoteAt !== null && pane.conversationTab", pane)
         self.assertIn("text: Quote.QUOTE_MENU", menu)
-        self.assertIn('item("quote", QUOTE_MENU, at.chosen.trim() !== "")', chat)
+        self.assertIn('const some = at.chosen.trim() !== "";', chat)
+        self.assertIn('item("quote", QUOTE_MENU, some)', chat)
         self.assertIn("const q = withQuote(text, selected);", chat)
         vendored = (ROOT.parent.parent / "vscode/esbuild.mjs").read_text()
         self.assertIn("|quote|sides)\\.(mjs|d\\.mts)$", vendored)   # (and the side questions' words: sides.mjs)
