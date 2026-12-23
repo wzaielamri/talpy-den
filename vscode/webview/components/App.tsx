@@ -36,7 +36,7 @@ import { Header } from "./Header";
 import { HeroStage } from "./HeroStage";
 import { HostSection } from "./HostSection";
 import { MachineBody } from "./MachineBody";
-import { Messages } from "./Messages";
+import { ActionLines, Messages } from "./Messages";
 import { PermsView } from "./PermsView";
 import { Reading } from "./Reading";
 import { ThisComputerHead } from "./ThisComputer";
@@ -182,6 +182,7 @@ export function App() {
               <HeroStage input={hero} groups={groups} shown={chatsTab} />
             </Kept>
           ) : null}
+          <ActionLines state={state} />
         </div>
         {week ? (
           <main key="week" {...tabIn}>

@@ -441,6 +441,11 @@ code {
   color: var(--td-muted);
 }
 
+/* (the last action's, in the page's top) */
+.action-lines {
+  padding: 0 var(--td-pad) 1px;
+}
+
 .msg.banner {
   border-left-color: var(--td-link);
   background: color-mix(in srgb, var(--td-link) 10%, transparent);

@@ -3,8 +3,27 @@ import { post } from "../env";
 import { IconButton } from "./IconButton";
 import { I } from "../util/icons";
 
-// What went wrong (or right) outside the list: the status itself, the last
-// action, the platform; and a reminder when the data is made up.
+// What the last action came to: under the header on every tab (a plan is deleted on Projects, a rule revoked on
+// Permissions), where it stays while the page scrolls
+export function ActionLines({ state }: { state: ViewState }) {
+  return state.actionError || state.actionInfo ? (
+    <div class="action-lines">
+      {state.actionError ? (
+        <div class="msg error" role="alert">
+          {state.actionError}
+        </div>
+      ) : null}
+      {state.actionInfo ? (
+        <div class="msg info" role="status">
+          {state.actionInfo}
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+}
+
+// What went wrong outside the list: the status itself, the platform; and a
+// reminder when the data is made up.
 export function Messages({ state }: { state: ViewState }) {
   return (
     <>
@@ -16,16 +35,6 @@ export function Messages({ state }: { state: ViewState }) {
       {state.errorText ? (
         <div class="msg error" role="alert">
           {state.errorText}
-        </div>
-      ) : null}
-      {state.actionError ? (
-        <div class="msg error" role="alert">
-          {state.actionError}
-        </div>
-      ) : null}
-      {state.actionInfo ? (
-        <div class="msg info" role="status">
-          {state.actionInfo}
         </div>
       ) : null}
       {state.platformNote ? <div class="msg muted">{state.platformNote}</div> : null}

@@ -51,6 +51,9 @@ function sendState(): void {
       at: Date.now(),
       first: { key: "demo-2", sessionId: "demo-2", profileDir: ".claude", name: "Release notes for 2.0" },
     };
+  // ?said=fail or done: what the last action came to
+  if (params.get("said") === "fail") state.actionError = "Couldn't delete the plan: it changed meanwhile";
+  if (params.get("said") === "done") state.actionInfo = "Moved the plan to ~/projects/webapp/.claude/plans";
   // ?reopenIn=talpyChat: where recent chats reopen (the Open in switch's half that's on)
   const reopenIn = params.get("reopenIn");
   if (reopenIn === "talpyChat" || reopenIn === "claudeCode" || reopenIn === "terminal") state.settings.reopenIn = reopenIn;
