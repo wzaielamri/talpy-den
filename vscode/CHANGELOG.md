@@ -22,7 +22,7 @@
 - Agents… lists your agents, Claude first: what each one's new chats start with (model, reasoning effort, permission
   mode), its starred models, its sign-in, and Remove. Default Agent… picks the one New Chat… starts with.
 - Star the models you use: they come first where you pick a model.
-- Continue with… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: a new chat in the
+- Continue With… in every chat's ⋯ menu carries its work on with any agent, also after a usage limit: a new chat in the
   same folder, with a summary of this one in its reply box, which you can read and change before you send it.
 - Rename… in every agent's chat's ⋯ menu: Talpy Den keeps the name and shows it in every list and notification; an
   empty name brings the agent's own back.
@@ -52,9 +52,9 @@
 - An agent on this computer ends with the programs it started in its process group, such as the one npx or uvx runs,
   when it's idle or Talpy Den's core ends.
 - A host or container that isn't answering keeps its agents' chats listed, and says so on them.
-- Every agent has the same plain icon, Claude too, on the dashboard, in New chat and in its chat's title bar.
+- Every agent has the same plain icon, Claude too, on the dashboard, in New Chat and in its chat's title bar.
 - The extension ships `THIRD-PARTY-NOTICES.txt`: each package it bundles (Preact, the ACP SDK, zod and jsdiff) with its
-  licence and its NOTICE file, and where and when the agent registry's snapshot was taken.
+  license and its NOTICE file, and where and when the agent registry's snapshot was taken.
 - Docs: Other coding agents (docs/agents.md) gives each featured agent's command, sign-in and settings, how to give
   an agent a key through Talpy Den's environment, and how to have an SSH host end an agent whose connection was lost
   (`ClientAliveInterval`).
@@ -73,7 +73,7 @@
 - The Projects tab has every agent's chats by project, on every machine, with the header's Filter.
 - A project's new chat can be with any agent: pick who, and it starts in the project's folder.
 - **The Permissions tab has every agent's permissions**, each line with whose it is: Claude's, the agents you allowed to
-  start, and GitHub Copilot's own *Always allow* rules, each with Revoke, and a filter by agent and machine.
+  start, and GitHub Copilot's own *Always Allow* rules, each with Revoke, and a filter by agent and machine.
 - **The Recap counts every coding agent** beside Claude, from their first turn after this update; tokens, amounts and
   plan are named Claude's. The filter button picks its agents, accounts and machines, several at once.
 - Permission prompts say exactly what you allow: only an edit says it changes a file, any other tool shows its name, its
@@ -91,7 +91,7 @@
   headers, where GitHub's `gh` command is signed in.
 - **Keep only on …** is in a shared chat's ⋯ menu, also while the chat runs.
 - **Talpy Den: Show SSH Hosts and Containers…** is the new name of Show Claude on SSH Hosts and Containers….
-- Talpy Chat's Show more and Show less point where they go: ⌄ to show more of a long text, a question's options or a
+- Talpy Chat's Show More and Show Less point where they go: ⌄ to show more of a long text, a question's options or a
   plan, ⌃ to show less. The turning arrow stays beside names, such as a group's or a folder's.
 - New Chat… words Claude's choices as the agents' and the app's: its actions in Title Case (**Start with a Task…**,
   **Later, at a Time You Pick…**, **Choose a Folder…**, **Type a Folder…**) and the home folder as **Home (~)**.
@@ -101,7 +101,7 @@
 ### Fixed
 
 - A shared chat Claude copied on one account (its terminal was closed there) stays the chat it is on the others: the
-  original left the lists, lost its star and Keep going, and went to the Trash with the copy. It also left the lists
+  original left the lists, lost its star and Keep Going, and went to the Trash with the copy. It also left the lists
   when you kept it only on its first account again.
 - Delete and the clean-up leave what's still in use: a chat opened or moved meanwhile, the bookmarks and star of a copy
   another account keeps, and undo history, tasks and uploads where the projects folder is a link.
@@ -111,11 +111,11 @@
   moved when an older answer of its host comes in, and an account you hid gets no message.
 - A shared chat keeps its model, effort and permission mode on every account it goes on with: from the other account's
   row it took that account's own effort, or what an older background job there had saved. Ultracode stays on too.
-- A chat you moved to another account stays there: its next message, Keep going, a *Go on at …* or a message that
+- A chat you moved to another account stays there: its next message, Keep Going, a *Go on at …* or a message that
   waited for it could take it back to the account it left, on that account's plan, and end the Claude open on the new
   one. It's listed under the new account at once and opens where your chats open, not always in a terminal.
 - A background chat whose turn is over can be moved to another account: one that finished while its process was still
-  up, and one that says *Needs input* with no permission or question open, had **Move to another account…** greyed.
+  up, and one that says *Needs input* with no permission or question open, had **Move to Another Account…** greyed.
 - A chat's plan comes along each time it's moved or shared, the newest one: after Claude changed a shared plan, the
   other account kept the older one. That one goes to the Trash, and Talpy Den says when the plan couldn't come along.
 - A shared chat whose copies came apart (Claude wrote its file anew on one account) says *Separate copies*; moving or
@@ -129,24 +129,24 @@
 - Find a Chat finds other agents' chats too, by name and folder, and by what was said in one that's open.
 - Hide takes another agent's idle chat off the list; it moves to the recent chats and comes back once it works again.
 - One wording for every agent: an account signs in and out, Claude's too (*Sign In…*, *Sign Out…*), and a permission
-  prompt's choices say *Allow once*, *Always allow* and *Deny* where the agent's own words say no more.
+  prompt's choices say *Allow Once*, *Always Allow* and *Deny* where the agent's own words say no more.
 - Projects gives a chat the time its recent chat's line has, and Projects and the Recap show a shared chat under the
   account it's on now: the one you moved it to, or used it on last.
 - The *Same files* warning covers every agent: a chat of another agent's that changes the same files as one of Claude's,
   or as another agent's, says so on both rows and in a notification, here, on SSH hosts and in containers.
-- Share with all accounts leaves out the accounts you hid, for a plan too. Keep only on … names the accounts that lose
+- Share with All Accounts leaves out the accounts you hid, for a plan too. Keep only on … names the accounts that lose
   the chat, also one you hid, and says when its plan stays there.
-- A chat shared by two of your accounts can be shared with a third: Share with all accounts is there while an account
+- A chat shared by two of your accounts can be shared with a third: Share with All Accounts is there while an account
   doesn't have the chat, Keep only on … offers only the accounts that have it, and its question names no other.
 - Where a chat can move, the account with the most room is always first, each with the limit it has used the most of,
   weekly ones too; one at its limit and one that isn't signed in are last, and say so. Only a chat a limit had stopped
   was sorted, by its 5-hour use.
 - A chat open on two accounts at once is one chat: it counted twice and notified twice, and one account's permission
-  prompt showed on the other's row too, with Allow once. Each row now asks only its own, and says *Also open on …*.
+  prompt showed on the other's row too, with Allow Once. Each row now asks only its own, and says *Also open on …*.
 - Keep only on … also moves a running chat's folders back, to the account it runs on. They stayed in the shared-chat
   folder for good, and deleting that folder lost them.
 - A chat's task list and uploads come along when it's moved or shared. They stayed on the account it left.
-- Shared chats no account has any more leave the shared-chat folder too: with Claude Code's own cleanup of old chats,
+- Shared chats no account has anymore leave the shared-chat folder too: with Claude Code's own cleanup of old chats,
   their transcript, subagents and checkpoints stayed there for good, listed nowhere. Talpy Den looks there once a day,
   on this computer, SSH hosts and containers.
 - Deleting a chat takes the older transcripts Claude Code set aside (`<id>.jsonl.superseded-…`), its task list and its
@@ -158,12 +158,12 @@
 - A chat moved to another account goes on as it was: in the permission mode, on the model (with its 1M context) and at
   the effort it had. And a chat Claude is just starting counts as open, so a second move in that moment no longer splits
   it.
-- **Turn on Remote Control** asks first in a chat on Claude Code before 2.1.346, which can lose messages typed in a
+- **Turn On Remote Control** asks first in a chat on Claude Code before 2.1.346, which can lose messages typed in a
   terminal once the Claude app opens the same chat.
 - Talpy Den's own cleanup of old chats no longer deletes one you just moved or are opening. An old chat moved to
   another account and not used there yet, or one whose Claude was still starting, went for good. And a chat in use on
   one account keeps its checkpoints, task list and uploads when another account's old copy of it goes.
-- A chat open on two accounts is each account's own: *Allow once* on one row answered the other account's Claude, so
+- A chat open on two accounts is each account's own: *Allow Once* on one row answered the other account's Claude, so
   nothing happened, and Talpy Chat opened the other account's. *Keep only on …*, *Join with the copy on …* and a move
   are refused while another account has the chat open; its Claude could lose messages.
 - A move that can't be leaves everything as it was: the idle Claude that had the chat open quit, and its Remote
@@ -210,14 +210,15 @@
   row's *Needs input*, a working chat's *▸ what it's doing* and its time, *Same files*, a done task's *✓*, the context
   tag, Talpy's *1 chat needs you* and a question's answers. High Contrast keeps its own where they read. Talpy Chat's
   bold words, inline code and headings read clearly too, a change's lines show their code in the text's color (only
-  their + and − in green and red), and *Context 95% used · Compact now…* is in the tag's color, not grey.
+  their + and − in green and red), and *Context 95% used · Compact Now…* is in the tag's color, not grey.
 - The dashboard's header counts chats in a narrow view too: where its words don't fit, each count shows with its
   state's dot (an orange dot and *3* for three chats that need input), or the most urgent alone, never one cut
   short; *No chats running* and *Status unavailable* show as a grey or a red dot. Its words stay in the tooltip and a
   screen reader still reads them. It was cut to *3 ne…* and *No…*.
 - A chat's peek line names in its tooltip only what a click shows: it said *your last prompt and Claude's reply*
   where the chat had neither, such as one with only its changed files, and *the tasks* where it had no task listed.
-- Send Answers is in Title Case in Talpy Chat and on the dashboard, as the buttons beside it are.
+- Buttons, menu items and commands are in Title Case throughout, as VS Code's own are: *Allow Once*, *New Chat*,
+  *Move to Another Account…*. Some were, some weren't.
 - A question's field for your own words is named by its question for a screen reader, in Talpy Chat and on the
   dashboard; it had only its placeholder, *Or answer in your own words…*.
 - A snooze ending more than 24.8 days away (the computer's clock set back while it held) no longer redraws the
@@ -241,9 +242,11 @@
   between Chat, Steps and Review leaves you at the same part of the conversation.
 - Replies are drawn as written: tables with one dash per column and their alignment, task lists, line breaks, code and
   lists in a quote, and a line that starts with code in three backticks, which turned the rest into one code block.
-  Find finds words a reply breaks over two lines.
+  Paragraphs, lists and what follows code stand apart. Find finds words a reply breaks over two lines.
+- Hebrew, Arabic and other right-to-left text reads in its own order in Talpy Chat, in messages, in what's asked and in
+  every box you type in; code and addresses stay left to right.
 - Talpy Chat in a narrow or short window keeps every tag, the context and the folder in its header, its working line
-  on one line, and a prompt's buttons and Send in reach.
+  on one line, and a prompt's buttons and Send in reach. A picture or video a chat made shows its whole name there.
 - Talpy Chat's menus work with the keyboard, and a screen reader is told whose each message is, what the chat asks and
   what couldn't be sent. The keyboard's focus can be seen on every button.
 - Pictures, plans and videos far back in a long chat open and are saved, and a chat whose command printed a long run
@@ -275,7 +278,7 @@
 - Sharing and moving take more along: the checkpoints of a chat of two accounts that share one projects folder, and
   the task list and uploads of a share that was cut off. A plan Claude changed since can be shared again, and one that
   fails says why in plain words. **Move to Project…** that fails leaves the project's settings alone.
-- A link another program put in Talpy Den's folder in `~/.cache` can't make it delete your own old files any more.
+- A link another program put in Talpy Den's folder in `~/.cache` can't make it delete your own old files anymore.
   Pictures there go after 30 days whether or not you paste another.
 - A question's text in the box Other… opens is plain text: a link the chat put in it could run a VS Code command.
 - A chat opened in the side bar after another no longer starts with the other chat's unsent words in its box.

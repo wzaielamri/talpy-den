@@ -6806,18 +6806,16 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   line-height: 1.6;
 }
 
+/* (in :where(), so that the gap between two parts, below, outweighs it) */
+.md :where(p, ul, ol, blockquote) {
+  margin: 0;
+}
+
 /* (a part after another: :not(:first-child), not "* + *", in :where() so it weighs as that did. Chromium checks a
    sibling rule whose last part is any element at every element's siblings: each new step of a working chat, a row
    added and the first one gone, restyled every element of the conversation, about 6000 for 500 messages, 60 ms) */
 .md > :where(:not(:first-child)) {
   margin-top: 0.7em;
-}
-
-.md p,
-.md ul,
-.md ol,
-.md blockquote {
-  margin: 0;
 }
 
 .md ul,
@@ -6965,15 +6963,7 @@ body.vscode-high-contrast-light .pane-working .pane-working-meta {
   color: var(--td-muted);
 }
 
-/* A quote stands apart from the lines around it, and what's in it (its paragraphs, a list, code) from each other */
-.md > blockquote:where(:not(:first-child)) {
-  margin-top: 0.7em;
-}
-
-.md > blockquote:where(:not(:last-child)) {
-  margin-bottom: 0.7em;
-}
-
+/* (what's in a quote: its paragraphs, a list, code) */
 .md blockquote > :where(:not(:first-child)) {
   margin-top: 0.4em;
 }

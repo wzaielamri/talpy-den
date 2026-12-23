@@ -352,3 +352,13 @@ test("a narrow chat: a made file's line has its whole name, its Open and Save As
   const [line, button] = [(await page.locator(".pane-made-line").first().boundingBox())!, (await save.boundingBox())!];
   assert.ok(button.x + button.width <= line.x + line.width && button.y >= line.y && button.y + button.height <= line.y + line.height, JSON.stringify([line, button]));
 });
+
+test("a reply's parts stand apart: a paragraph, a list, a quote and code, each from the one before", skip, async () => {
+  await load("chat.html", "theme=dark-2026&width=500&idle=1&agents=0&tasks=0", ".md", 500, 700);
+  await page.evaluate((text) => postMessage({ type: "conversation", answer: { ok: true, more: false, stamp: "parts", items: [{ kind: "claude", key: "parts", text, at: 0 }] } }, "*"),
+    "One.\n\nTwo:\n- a\n- b\n\n1. c\n\n> d\n\n```\ne\n```\n\nThree.");
+  await page.locator(".md ol").waitFor();
+  const gaps = await page.locator(".md").last().evaluate((md) => [...md.children].slice(1).map((e, i) => e.getBoundingClientRect().top - md.children[i].getBoundingClientRect().bottom));
+  assert.equal(gaps.length, 6);
+  assert.ok(gaps.every((g) => g > 6), gaps.join(" "));
+});
