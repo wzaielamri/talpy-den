@@ -1002,7 +1002,8 @@ test("a chat shown in the window you use as it begins to need you counts as open
   const code = w.make().dash;
   const open = (s: Session) => app.setOpenChats([{ host: "", chatId: s.chatId!, key: s.key, name: s.name, cwd: s.cwd, cwdShort: s.cwdShort, profileDir: s.profileDir! }]);
   // (the chats open, for whoever deletes old ones: openedChats.ts)
-  const noted = () => JSON.parse(fs.readFileSync(path.join(stateDir(window.environment.variables), "open-chats", `${process.pid}.json`), "utf8")).open;
+  const folder = path.join(stateDir(window.environment.variables), "open-chats");
+  const noted = () => fs.readdirSync(folder).flatMap((n) => JSON.parse(fs.readFileSync(path.join(folder, n), "utf8")).open);
   try {
     const row = rowOf("front", "waiting", NOW + 10 * MIN);
     const away = rowOf("left", "waiting", NOW + 20 * MIN);

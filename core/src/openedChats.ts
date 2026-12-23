@@ -4,12 +4,15 @@
 //   you or finished. As you come back to one window, "While you were away" says nothing of a chat you've been at in
 //   another (Dashboard.cameBack). Unlike how far a window showed a chat (seen.json: a chat in a window nobody looks at
 //   moves on there too), this says you were there. The newest KEPT; a chat deleted, its mark goes (talpy_den.py forget_seen).
-// - open-chats/<pid>.json: the chats Talpy Chat has open in a process's windows, a file each so that none is written over
-//   another's: as one opens or closes, and once an hour, since a process that ends says no more. What an ended one had is
-//   taken over by the next that begins.
+//   A mark that isn't there a moment later is written again: another window may have written over it.
+// - open-chats/<pid>-<word>.json: the chats Talpy Chat has open in a process's windows, a file each so that none is written
+//   over another's (two containers' processes may have one pid): as one opens or closes, and once an hour, since a process
+//   that ends says no more. What an ended one had is taken over by the next that begins. One that can't be written, on a
+//   full disk, is left empty: what's open isn't known then.
 // No chat of either is deleted as an old one, whichever agent's, while it's open or was within the days kept: cleanup.py
 // reads them right before each (talpy_den.py opened_on), and deletes nothing while one can't be read.
 
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { readPlain, writeOver } from "./cacheFile";
@@ -21,6 +24,8 @@ const KEPT = 5000;
 const WAS_KEPT = 2000;
 const MAX_BYTES = 4 * 1024 * 1024;
 const AGAIN_MS = 3600_000;
+const SOON_MS = 60_000; // (a note that couldn't be written)
+const CHECK_MS = 1000;
 
 const keyOf = (chat: string, host: string | null | undefined): string => (host ? `${host}|${chat}` : chat); // (as review_key)
 const timesOf = (v: unknown): [string, number][] =>
@@ -55,7 +60,8 @@ function writeNote(file: string, note: object): void {
 
 export class OpenedChats {
   private readonly file: string;
-  private own = new Map<string, number>(); // (what this window couldn't write there)
+  private readonly own = new Map<string, number>(); // (this window's marks not seen there yet)
+  private check: NodeJS.Timeout | undefined;
 
   constructor(env: Readonly<NodeJS.ProcessEnv>) {
     this.file = path.join(stateDir(env), "opened.json");
@@ -63,21 +69,23 @@ export class OpenedChats {
 
   /** The chats of these keys (openedKey) are in front of you at at; a mark only moves on */
   note(keys: readonly string[], at: number): void {
-    const marks = this.all();
-    let moved = false;
-    for (const key of keys) {
-      if ((marks.get(key) ?? 0) >= at) continue;
-      marks.set(key, at);
-      moved = true;
-    }
-    if (!moved) return;
-    const kept = newest(marks, KEPT);
+    const marks = this.all(), moved = keys.filter((key) => (marks.get(key) ?? 0) < at);
+    for (const key of moved) this.own.set(key, at);
+    if (moved.length) this.write();
+  }
+
+  private write(): void {
+    clearTimeout(this.check);
+    const there = noteIn(this.file), marks = new Map(timesOf(there?.chats));
+    for (const [key, at] of this.own) if ((marks.get(key) ?? 0) >= at) this.own.delete(key);
+    if (!this.own.size || there === null) return; // (one that isn't as written is left as it is: each window knows its own then)
+    const kept = new Map(newest(this.all(), KEPT));
+    for (const key of this.own.keys()) if (!kept.has(key)) this.own.delete(key);
     try {
-      if (noteIn(this.file) === null) throw new Error("not as written"); // (left as it is: its marks may still be read by hand)
       writeNote(this.file, { chats: Object.fromEntries(kept) });
-      this.own.clear();
+      this.check = setTimeout(() => this.write(), CHECK_MS).unref();
     } catch {
-      this.own = new Map(kept); // (each window knows its own then)
+      // (tried again with the next mark)
     }
   }
 
@@ -95,6 +103,7 @@ export class OpenChats {
   private was: Map<string, number> | null = null; // (when a chat not open any more was last; null: nothing was open here yet)
   private taken: string[] = []; // (the notes of processes that ended, taken over)
   private again: NodeJS.Timeout | undefined;
+  private readonly name = `${process.pid}-${randomBytes(4).toString("hex")}.json`;
 
   constructor(private readonly folder: string) {}
 
@@ -108,8 +117,6 @@ export class OpenChats {
     this.was ??= this.takeOver();
     for (const key of before) if (!now.has(key)) this.was.set(key, Date.now());
     this.write();
-    clearInterval(this.again);
-    this.again = now.size ? setInterval(() => this.write(), AGAIN_MS).unref() : undefined;
   }
 
   private open(): string[] {
@@ -118,13 +125,21 @@ export class OpenChats {
 
   private write(): void {
     this.was = new Map(newest(this.was ?? new Map(), WAS_KEPT));
+    const file = path.join(this.folder, this.name), open = this.open();
+    let next = open.length ? AGAIN_MS : 0;
     try {
-      writeNote(path.join(this.folder, `${process.pid}.json`),
-        { pid: process.pid, start: startOf("self"), at: Date.now(), open: this.open(), was: Object.fromEntries(this.was) });
-      for (const file of this.taken.splice(0)) fs.rmSync(file, { force: true });
+      writeNote(file, { pid: process.pid, start: startOf("self"), at: Date.now(), open, was: Object.fromEntries(this.was) });
+      for (const other of this.taken.splice(0)) fs.rmSync(other, { force: true });
     } catch {
-      // (it's tried again with the next change, and in an hour)
+      next = SOON_MS;
+      try {
+        fs.writeFileSync(file, "", { mode: 0o600 }); // (there's room for that on a full disk)
+      } catch {
+        // (nor that)
+      }
     }
+    clearTimeout(this.again);
+    this.again = next ? setTimeout(() => this.write(), next).unref() : undefined;
   }
 
   // What the processes that ended had open: from when they last said so. One that can't be read stays there
@@ -137,13 +152,13 @@ export class OpenChats {
       // (none yet)
     }
     for (const name of names) {
-      const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
+      const pid = Number(/^(\d+)(-\w+)?\.json$/.exec(name)?.[1]);
       const file = path.join(this.folder, name), note = pid ? noteIn(file) : null;
-      if (!note || !Array.isArray(note.open) || typeof note.at !== "number" || (pid !== process.pid && runs(pid, note.start))) continue;
+      if (!note || !Array.isArray(note.open) || typeof note.at !== "number" || runs(pid, note.start)) continue;
       const at = note.at;
       for (const [key, last] of [...timesOf(note.was), ...note.open.map((k): [string, number] => [String(k), at])])
         if (last > (was.get(key) ?? 0)) was.set(key, last);
-      if (pid !== process.pid) this.taken.push(file);
+      this.taken.push(file);
     }
     return was;
   }
