@@ -1120,6 +1120,8 @@ test("a chat opened again has the mode, model and effort you set before your mes
   assert.deepEqual([same.r, same.sent()], [OK, ["next"]]);
   const its = await again({ loadAnswer: { ...OWN, modes: modes("yolo", "plan", "yolo") } }, [{ mode: "default" }]);
   assert.deepEqual([its.r, its.sent()], [OK, ["small", "high", "next"]]);
+  const saidSo = await again({ loadAnswer: { ...OWN, modes: modes("default", "default", "plan") } }, [{ say: "[MODE_UPDATE] default" }]);   // (Gemini CLI's way: a plan allowed isn't set back to Plan)
+  assert.deepEqual([saidSo.r, saidSo.sent()], [OK, ["small", "high", "next"]]);
   // (one it hasn't any more, or refuses: the message waits, back in its caller's box; sent again, it goes)
   const held = (without: string) => ({ ok: false, queued: false, message: `Gemini CLI started again without ${without}. Your message wasn't sent: check the chat's settings, then send it again.` });
   const none = await again({ loadAnswer: { ...OWN, modes: modes("yolo", "default", "yolo") } });
@@ -1975,6 +1977,24 @@ test("an agent's session modes: a Mode list on the bar, set through session/set_
                           modes, turns: [[]] });
   const key2 = await started(h, both);
   assert.deepEqual(shownOptions(chatOf(h, key2).state).map((o) => o.id), ["model", "mode"]);
+});
+
+// Gemini CLI says its mode's change (a plan you allowed, or one you picked here) as a piece of its reply, "[MODE_UPDATE]
+// <mode>": the chat's mode then, none of its words. Only that, whole, of a mode it has; and only Gemini CLI's
+test("Gemini CLI's change of mode, said in a piece of its reply: the mode follows, the reply doesn't show it", async () => {
+  const modes = { currentModeId: "plan", availableModes: [{ id: "plan", name: "Plan" }, { id: "default", name: "Default" }] };
+  const run = async (says: string[], agent = GEMINI) => {
+    const w = scenario({ modes, turns: [[{ say: "Here is" }, ...says.map((say) => ({ say })), { say: " the plan." }]] });
+    const { h } = hostOf();
+    const key = await started(h, w, { agent });
+    await h.send(key, "go");
+    await until(() => stateOf(h, key) === "idle");
+    return [chatOf(h, key).state.mode, replies(h, key)];
+  };
+  assert.deepEqual(await run(["[MODE_UPDATE] default"]), ["default", ["Here is the plan."]]);
+  const words = [" [MODE_UPDATE] default", "[MODE_UPDATE] default\n", "[MODE_UPDATE] default.", "[MODE_UPDATE] yolo", "[MODE_UPDATE] ", "[mode_update] default"];
+  assert.deepEqual(await run(words), ["plan", [`Here is${words.join("")} the plan.`]], "its own words, all of them");
+  assert.deepEqual(await run(["[MODE_UPDATE] default"], acpId("goose")), ["plan", ["Here is[MODE_UPDATE] default the plan."]], "another agent's words");
 });
 
 // Gemini CLI's models: a list in its answers beside its config options, as the Model list on the bar, first, and in New

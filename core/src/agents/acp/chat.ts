@@ -253,6 +253,15 @@ export function applyUpdate(s: AcpChatState, u: acp.SessionUpdate, now: number):
   if (s.state !== "starting") s.lastAt = now;
 }
 
+const MODE_WORDS = /^\[MODE_UPDATE\] (\S+)$/;
+/** Gemini CLI's update as the change of mode it is, where its text is only "[MODE_UPDATE] <mode>", of a mode the chat
+ * has: how it says each change of its mode (a plan you allowed, a mode you picked). Anything else as it came */
+export function modeSaid(s: AcpChatState, u: acp.SessionUpdate): acp.SessionUpdate {
+  if (u.sessionUpdate !== "agent_message_chunk" || u.content?.type !== "text") return u;
+  const mode = MODE_WORDS.exec(u.content.text)?.[1];
+  return mode !== undefined && s.modes.some((m) => m.id === mode) ? { sessionUpdate: "current_mode_update", currentModeId: mode } : u;
+}
+
 /** You sent a prompt: your message, and the agent at work */
 export function turnStarted(s: AcpChatState, text: string, now: number): void {
   push(s, { kind: "you", id: nextId(), text: cut(text), at: now });

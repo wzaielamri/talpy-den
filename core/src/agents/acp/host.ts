@@ -60,7 +60,7 @@ import type { Answers } from "../../shared/types";
 import type { ClientKind } from "../../protocol/hello";
 import { agentInfo, nameServerAgents } from "../info";
 import { authActions, authStateOf, keyNamesOf, UNKNOWN_AUTH, type AuthAction, type AuthState, type SignInLink } from "./auth";
-import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, MODEL_OPTION, modelOption, newChatState, sessionModels, shownOptions, turnEnded, turnStarted, type AcpChatState,
+import { addNote, applyUpdate, askCame, configOptionsOf, cut, formAnswered, isId, LINE_CHARS, MAX_LIST, MODE_OPTION, MODEL_OPTION, modelOption, modeSaid, newChatState, sessionModels, shownOptions, turnEnded, turnStarted, type AcpChatState,
          type AcpToolCall, type ChatConfigOption, type TurnState } from "./chat";
 import { Consent, CONSENT_FILE, RISKY_ENV } from "./consent";
 import { askFirst, isCopyOn, staleFound } from "./find";
@@ -2095,17 +2095,18 @@ export class AcpHost implements Disposable {
     const now = this.now();
     if (chat.turn) this.heard(chat, chat.turn, now);
     const own = chat.state.title;
-    applyUpdate(chat.state, n.update, now);
+    const update = MODE_IN_WORDS.has(chat.agent) ? modeSaid(chat.state, n.update) : n.update;
+    applyUpdate(chat.state, update, now);
     // (the name you gave the chat, said back: its own title stays, for when you take yours away)
     if (chat.state.yourName && chat.state.title === chat.state.yourName) chat.state.title = own;
     // (its agent works on after its turn: only the time is kept, the idle end looks at it as it comes)
-    if (!chat.prompting && !chat.opening && !chat.unanswered && WORK.has(n.update.sessionUpdate)) {
+    if (!chat.prompting && !chat.opening && !chat.unanswered && WORK.has(update.sessionUpdate)) {
       const first = this.leftOf(chat) <= 0;
       chat.workedAt = performance.now();
       if (first) this.idleCheck(proc); // (its idle time over before, where the process stayed)
     }
-    if (n.update.sessionUpdate === "session_info_update") chat.unrecorded = true;
-    if (n.update.sessionUpdate === "config_option_update") this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
+    if (update.sessionUpdate === "session_info_update") chat.unrecorded = true;
+    if (update.sessionUpdate === "config_option_update") this.options().note(machineKey(chat.machine), chat.agent, shownOptions(chat.state), false);
     this.changed(chat);
   }
 
@@ -2464,6 +2465,10 @@ function startFailed(error: unknown, name: string): string {
 // option of the model kind (chat.ts modelOption); every other agent says its models as ACP has them
 const MODELS_BESIDE: ReadonlySet<string> = new Set(["acp:gemini"]);
 const SET_MODEL = "session/set_model";
+
+// Gemini CLI says a change of its mode as words of its reply, not as ACP does (chat.ts modeSaid). Read for it alone:
+// another agent's words stay its words
+const MODE_IN_WORDS: ReadonlySet<string> = new Set(["acp:gemini"]);
 
 // ACP's stop reasons: an answer's other words (the SDK doesn't check the answers to the client's own requests) are
 // end_turn
