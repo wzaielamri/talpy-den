@@ -2265,7 +2265,7 @@ export class AcpHost implements Disposable {
 // then restart that core (a VS Code window's own: VS Code; the app's own: the app, started from where it's set; else
 // Talpy Den's core service, which the app's restart leaves running)
 function envStep(names: string, runsIn: HostDeps["runsIn"]): string {
-  const see = " (see Agents → A variable for an agent)";
+  const see = " (see Coding agents → A variable for an agent, in the documentation)";
   return runsIn === "vscode" ? `Set ${names} in VS Code's environment, then restart VS Code${see}.`
     : runsIn === "app" ? `Set ${names} in the environment Talpy Den starts from, then quit and reopen Talpy Den${see}.`
     : `Set ${names} in Talpy Den's environment, then restart Talpy Den's core${see}.`;

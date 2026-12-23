@@ -32,6 +32,13 @@ export interface SignInPorts {
   failSaying(message: string, logged: string): void;
 }
 
+// What a terminal's command sets, said before its yes: the variables' names, those that change how programs start apart
+function setsSaid(env: Record<string, string>): string {
+  const names = Object.keys(env), risky = names.filter((k) => RISKY_ENV.test(k));
+  if (!names.length) return "";
+  return `\n\nIt sets ${wordList(names)}.${risky.length ? ` ${wordList(risky)} ${risky.length === 1 ? "changes" : "change"} how programs start.` : ""}`;
+}
+
 export class AgentSignIns {
   private readonly linksShown = new Set<() => void>(); // (a sign-in's link prompts shown: each declined at dispose)
 
@@ -61,14 +68,9 @@ export class AgentSignIns {
       return { ok: false, message };
     }
     if (a.kind === "terminal") {
-      const names = Object.keys(a.env);
-      const risky = names.filter((k) => RISKY_ENV.test(k));
-      const sets = names.length
-        ? `\n\nIt sets ${wordList(names)}.${risky.length ? ` ${wordList(risky)} ${risky.length === 1 ? "changes" : "change"} how programs start.` : ""}`
-        : "";
       const run = "Run";
       const asked = await this.p.host.message("warning", `Sign in to ${name} in a terminal${host ? ` ${hostWhere(host)}` : ""}?`,
-        { modal: true, detail: `It runs:\n${showControls(a.shown)}${sets}` }, run);
+        { modal: true, detail: `It runs:\n${showControls(a.shown)}${setsSaid(a.env)}` }, run);
       if (asked !== run || this.p.disposed()) return { ok: false, message: "" };
       return this.inTerminal(acp, id, machine, a, host);
     }
@@ -76,7 +78,8 @@ export class AgentSignIns {
     if (key) {
       const terminal = "Open Terminal", go = "Continue";
       const asked = await this.p.host.message("info", `Sign in to ${name} with an API key`, {
-        modal: true, detail: `${key.how} (see Agents → A variable for an agent).\n\nIf the key is there already, choose Continue.${key.own ? `\n\nOpen Terminal runs:\n${showControls(key.own.shown)}` : ""}`,
+        modal: true, detail: `${key.how} (see Coding agents → An API key, in the documentation).\n\nIf the key is there already, choose Continue.${
+          key.own ? `\n\nOpen Terminal runs:\n${showControls(key.own.shown)}${setsSaid(key.own.env)}` : ""}`,
       }, ...(key.own ? [terminal] : []), go);
       if (this.p.disposed()) return { ok: false, message: "" };
       if (asked === terminal && key.own) return this.inTerminal(acp, id, machine, key.own, host);

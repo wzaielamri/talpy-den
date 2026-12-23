@@ -471,7 +471,7 @@ test("a terminal's sign-in, or a variable set on a host: the agent's idle proces
   const [, second] = recordOf(w.record).pids;
   // a variable here: Talpy Den's own environment, which its agents' get as it starts (so ending them does nothing): the
   // core's restart (the core service's: the app's leaves it running; a VS Code window's own: VS Code's)
-  const see = " (see Agents → A variable for an agent).";
+  const see = " (see Coding agents → A variable for an agent, in the documentation).";
   assert.deepEqual(await h.signIn(HERE, GEMINI, ways[2]), { ok: true, message: `Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den's core${see}` });
   const own = new AcpHost({ env: { PATH: process.env.PATH ?? "", HOME: root }, backendJson: async () => null, stateDir: join(root, "state-own-window"), log: () => undefined, runsIn: "vscode" });
   assert.deepEqual(await own.signIn(HERE, GEMINI, ways[2]), { ok: true, message: `Set GEMINI_API_KEY in VS Code's environment, then restart VS Code${see}` });
@@ -578,7 +578,7 @@ test("a sign-in with an API key says the agent's own place for it first, its own
   const [asked] = t.fake.recorded.messages;
   assert.deepEqual([asked.text, asked.options, asked.actions], ["Sign in to Gemini CLI with an API key", { modal: true, detail:
     "Run gemini in a terminal once, type /auth, choose Use Gemini API key and paste it. Gemini CLI keeps it in your keychain, and Talpy Den's chats use it. " +
-    "Or set GEMINI_API_KEY (see Agents → A variable for an agent).\n\nIf the key is there already, choose Continue.\n\nOpen Terminal runs:\n/usr/bin/gemini" }, ["Open Terminal", "Continue"]]);
+    "Or set GEMINI_API_KEY (see Coding agents → An API key, in the documentation).\n\nIf the key is there already, choose Continue.\n\nOpen Terminal runs:\n/usr/bin/gemini" }, ["Open Terminal", "Continue"]]);
   assert.deepEqual([t.terminals.runs, t.signIns], [[], []]);
   t.fake.answer.message = () => "Open Terminal";
   assert.deepEqual(await t.actions.agentSignIn(GEMINI, "gemini-api-key"), { ok: true, message: "" });
@@ -759,7 +759,7 @@ test("the agent's own sign-in: a link it asks to open is shown first; a failure 
 });
 
 test("a variable to set: said; a way the agent doesn't offer, or no agents' host: refused", async () => {
-  const said = "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den's core (see Agents → A variable for an agent).";
+  const said = "Set GEMINI_API_KEY in Talpy Den's environment, then restart Talpy Den's core (see Coding agents → A variable for an agent, in the documentation).";
   const t = actionsOf({ ways: { "": [{ kind: "env", methodId: "key", label: "API key", vars: ["GEMINI_API_KEY"] }] }, answer: { ok: true, message: said } });
   assert.equal((await t.actions.agentSignIn(GEMINI, "key")).ok, true);
   assert.deepEqual(t.infos, [said]);
