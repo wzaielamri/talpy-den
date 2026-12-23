@@ -5377,15 +5377,16 @@ def went_on(links, old, new):
         nbytes *= 4
 
 
-def is_itself(links, profiles, old, new, st, note):
+def is_itself(links, profiles, old, new, st, note, find=transcript_path):
     """Is a chat (old: its id) still the chat it was, though Claude copied it
     (new: the copy's transcript, st: its stat): accounts share it and it went
     on since (went_on), or you moved it to an account, or kept it only there,
     after the copy was made (note: load_moved_accounts' of it), and that
-    account doesn't have the copy."""
-    there = [(p, path) for p in profiles for path in [transcript_path(p, old)] if path is not None]
+    account doesn't have the copy. find: where an account has a chat's
+    transcript (a check has them all listed, chat_moves)."""
+    there = [(p, path) for p in profiles for path in [find(p, old)] if path is not None]
     if note is not None and note["at"] > links.moved_at(new, st) and any(
-            p.key == note["profile"] and transcript_path(p, new.stem) is None for p, _ in there):
+            p.key == note["profile"] and find(p, new.stem) is None for p, _ in there):
         return True
     return (len(there) > 1 or any(links_of(path) > 1 for _, path in there)) and any(went_on(links, path, new) for _, path in there)
 
@@ -5426,8 +5427,12 @@ def chat_moves(ctx):
             moves[old] = f.stem
             copies[old] = (f, st)
     notes = load_moved_accounts(cache_dir(ctx.home)) if copies else {}
+    at, wanted = {}, set(copies) | {new.stem for new, _ in copies.values()}
+    for _t, p, f, _st, sid, _folder in transcript_rows(ctx) if copies else ():
+        if sid in wanted:
+            at.setdefault((p.key, sid), f)  # (the newest, as transcript_path)
     for old, (new, st) in copies.items():
-        if is_itself(ctx.links, ctx.profiles, old, new, st, notes.get(old)):
+        if is_itself(ctx.links, ctx.profiles, old, new, st, notes.get(old), lambda p, sid: at.get((p.key, sid))):
             del moves[old]
             itself.add(old)
             if ctx.links.went_its_way(st):

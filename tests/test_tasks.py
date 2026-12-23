@@ -1925,6 +1925,15 @@ class MovedChatTests(TaskFixture):
         self.assertEqual(json.loads(old_job.read_text())["respawnFlags"], ["--model", "haiku"])
         self.assertEqual((stopped.call_count, self.calls()), (0, []))
 
+    def test_a_check_looks_for_no_moved_chat_again(self):
+        # (its transcripts are listed already: a search of every account's folders for each chat that moved made each
+        # check slower with every one)
+        ctx = SimpleNamespace(home=self.home, profiles=td.discover_profiles(self.home), now_ms=int(self.now * 1000),
+                              links=td.LinkCache(self.cache / "links.json"))
+        td.all_transcripts(ctx)
+        with mock.patch.object(Path, "glob", side_effect=AssertionError("searched")):
+            self.assertEqual(td.chat_moves(ctx), {self.OLD: self.NEW})
+
     def test_an_idle_background_process_left_on_the_old_id_isnt_the_chat(self):
         # (2026-11-13: the old id's background process lived on idle for hours after the move: its row stayed
         # beside the chat's, and a Talpy Chat window on it, which follows a move only once nothing runs under the
