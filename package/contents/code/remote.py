@@ -2467,6 +2467,10 @@ def accounts(host, args):
     printing = "--print-command" in args
     args = [a for a in args if a != "--print-command"]
     answer = host_answer(host, args, "accounts.py")
+    if args[0] == "--hide" and len(args) > 1 and answer["ok"]:  # (its chats that keep going are kept here: unkept)
+        words = td.stop_keeping_account(td.cache_dir(Path.home()), lambda key: key == args[1], host)
+        if words:
+            answer["message"] = f"{str(answer.get('message') or 'Hid this account').rstrip('.')}. {words}"
     command = answer.pop("command", None)
     if not answer["ok"] or not isinstance(command, str) or not command:
         return answer

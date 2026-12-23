@@ -769,6 +769,30 @@ class HideTests(LinkedHome):
         self.assertEqual((ok, message), (True, "work shows again"))
         self.assertEqual(self.status()[:2], (["personal", "work"], []))
 
+    def test_its_chats_that_keep_going_dont_any_more(self):
+        # (out of sight, nothing goes on by itself: as a chat you hide)
+        cache_root = td.cache_dir(self.home)
+        mine, other = "5e6f7a8b-1111-4222-8333-94445555666%d", "0a1b2c3d-4e5f-4061-8a7b-9c0d1e2f3a4b"
+        for n, host in ((1, ""), (2, ""), (3, "lab")):   # (a host's of that name is another account)
+            td.keep_chat(cache_root, ".claude-work", mine % n, "Fix it", "/w", host=host)
+        td.keep_chat(cache_root, ".claude-personal", other, "Mine", "/w")
+        for chat, profile in ((mine % 1, ".claude-work"), (other, ".claude-personal")):
+            td.change_queue(cache_root, add=td.queue_entry(profile, "/w", "", 1, chat=chat, name="Fix it"))
+        td.change_queue(cache_root, add=td.queue_entry(".claude-work", "/w", "Your own task", 1))
+        ok, message = accounts.hide_account(self.home, [], ".claude-work", True)
+        self.assertTrue(ok, message)
+        self.assertIn(". Its 2 chats that keep going won't go on by themselves any more: the queued go-on is cancelled", message)
+        self.assertEqual([k["chat"] for k in td.load_keep(cache_root)["chats"]], [mine % 3, other])
+        self.assertEqual([(t.get("chat") or "", t["prompt"]) for t in td.load_queue(cache_root)], [(other, ""), ("", "Your own task")])
+        # a host's account, hidden from here: its chats' Keep going is kept here
+        import remote
+        with mock.patch.object(remote, "host_answer", side_effect=lambda *a, **kw: {"ok": True, "message": "work is hidden"}), \
+                mock.patch.object(remote.td, "cache_dir", return_value=cache_root):
+            self.assertEqual(remote.accounts("lab", ["--show", ".claude-work"])["message"], "work is hidden")
+            self.assertEqual(remote.accounts("lab", ["--hide", ".claude-work"])["message"],
+                             "work is hidden. Its chat that keeps going won't go on by itself any more")
+        self.assertEqual([k["chat"] for k in td.load_keep(cache_root)["chats"]], [other])
+
     def test_not_the_default_nor_the_last_one_shown(self):
         ok, message = accounts.hide_account(self.home, [], ".claude-personal", True)
         self.assertFalse(ok)

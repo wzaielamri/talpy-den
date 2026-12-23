@@ -6946,15 +6946,14 @@ def note_user_stop(cache_root, chats, host="", now_ms=None):
     return bool(noted)
 
 
-def stop_keeping_hidden(cache_root, chats, host=""):
-    """Chats you hid (chats: the ids a chat may be kept under; of host)
-    don't keep going any more, and a go-on of theirs that's queued is
-    cancelled: out of sight, nothing of them goes on by itself. In words
-    ("" when none of them kept going)."""
-    ids, host = {c for c in chats if valid_id(c or "")}, host or ""
-    kept = [k["chat"] for k in load_keep(cache_root)["chats"] if k["chat"] in ids and k["host"] == host]
+def stop_keeping(cache_root, which, host=""):
+    """The chats of host that which picks (by keep.json's entry) don't keep
+    going any more, and a go-on of theirs that's queued is cancelled: (how
+    many kept going, how many go-ons)."""
+    host = host or ""
+    kept = [k["chat"] for k in load_keep(cache_root)["chats"] if k["host"] == host and which(k)]
     if not kept:
-        return ""
+        return 0, 0
     for chat in kept:
         keep_chat(cache_root, "", chat, on=False, host=host)
     taken = []
@@ -6965,7 +6964,27 @@ def stop_keeping_hidden(cache_root, chats, host=""):
             taken.append(t)
         return bool(taken)
     change_queue(cache_root, edit=edit)
-    return "It won't go on by itself any more" + (": its queued go-on is cancelled" if taken else "")
+    return len(kept), len(taken)
+
+
+def stop_keeping_hidden(cache_root, chats, host=""):
+    """A chat you hid (chats: the ids it may be kept under; of host) doesn't
+    keep going any more (stop_keeping): out of sight, nothing of it goes on
+    by itself. In words ("" when it didn't keep going)."""
+    ids = {c for c in chats if valid_id(c or "")}
+    kept, taken = stop_keeping(cache_root, lambda k: k["chat"] in ids, host)
+    return "" if not kept else "It won't go on by itself any more" + (": its queued go-on is cancelled" if taken else "")
+
+
+def stop_keeping_account(cache_root, ours, host=""):
+    """The same for the chats of an account you hid (ours: whether a key of
+    keep.json's is that account's)."""
+    kept, taken = stop_keeping(cache_root, lambda k: ours(k["profile"]), host)
+    if not kept:
+        return ""
+    return ("Its chat that keeps going won't go on by itself any more" if kept == 1
+            else f"Its {kept} chats that keep going won't go on by themselves any more") + (
+        "" if not taken else ": the queued go-on is cancelled" if taken == 1 else ": their queued go-ons are cancelled")
 
 
 def kept_chats(cache_root, moves=None):
