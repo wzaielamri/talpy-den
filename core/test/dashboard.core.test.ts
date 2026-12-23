@@ -1808,6 +1808,23 @@ test("the Projects tab: another agent's chats in their folders' projects, no age
   }
 });
 
+test("New Chat's folders of the other agents' chats: each machine's own, this computer's without those that are gone", async () => {
+  const { fake, editor, notifier } = setup();
+  const dash = new Dashboard(fake, editor, {} as Backend, notifier);
+  const there = fs.mkdtempSync(path.join(os.tmpdir(), "talpy-den-test-folder-"));
+  const file = keep([{ machine: "", sessionId: "g1", cwd: there, title: "Here", lastAt: NOW }, { machine: "", sessionId: "g2", cwd: path.join(there, "gone"), title: "Gone", lastAt: NOW - HOUR },
+                     { machine: "lab", sessionId: "g3", cwd: "/work/lab", title: "Lab's", lastAt: NOW }]);
+  try {
+    dash.useAgents(() => new StubAgents() as unknown as AcpHost);
+    await dash.lookAtAgentFolders();
+    assert.deepEqual([dash.agentFolders("").map((f) => [f.path, f.lastUsed]), dash.agentFolders("lab").map((f) => f.path)], [[[there, NOW]], ["/work/lab"]]);
+  } finally {
+    fs.rmSync(file, { force: true });
+    fs.rmSync(there, { recursive: true, force: true });
+    dash.dispose();
+  }
+});
+
 test("the Projects tab with no other agent ever used: none of theirs asked about, the projects as read", async () => {
   const { fake, editor, notifier } = setup();
   const asked: string[][] = [];

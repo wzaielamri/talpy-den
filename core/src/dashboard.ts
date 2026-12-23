@@ -39,7 +39,7 @@ import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { oldestAsk, type OldestAsk } from "./oldest";
 import { OpenedChats, openedKey, openedSince } from "./openedChats";
-import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, ProjectsData, QueuedTask, RecentChat, RuleNote, RuleWait, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
+import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, Project, ProjectsData, QueuedTask, RecentChat, RuleNote, RuleWait, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
 import { applyHolds, holdKey, type StaleHold } from "./holds";
@@ -56,6 +56,8 @@ const MESSAGE_MS = { error: 10000, info: 12000 };
 const PHONE_MS = 60000; // a text to the phone (jump.py: kdeconnect-cli takes up to 10 s for each list, 15 s a ping)
 const COPILOT: AcpAgentId = "acp:github-copilot-cli"; // (its own list of rules: the Permissions tab)
 const ACP_PACE_MS = 1000; // an agent's chat that changes as it works (its reply as it comes): its row made again this often at most
+const AGENT_FOLDERS_MS = 300; // New Chat waits this long at most to learn which of the agents' folders are gone
+const AGENT_FOLDERS_LOOKED = 24; // (the newest ones: New Chat lists at most half as many)
 
 // How often demo mode's story moves on: DEMO_STEP_MS, or a whole number of ms (1000 or more) the window's
 // environment gives as TALPY_DEN_DEMO_STEP_MS (the tests hold the story still with it, in the window and in its
@@ -137,6 +139,7 @@ export class Dashboard implements Disposable {
   // chat or record is there to show: its code is the agents', loaded then
   private agentRules?: AgentRules; // (the Permissions tab's, of the other agents)
   private agentRows?: AgentRows;
+  private readonly goneFolders = new Set<string>(); // (this computer's folders agents' chats ran in that are gone: lookAtAgentFolders)
   private readonly changedThere = new Map<string, Record<string, string[]>>(); // machine -> the files each of Claude's chats there changed, by its row's key (takeChanged)
   private rowsRefused = false; // (their code couldn't be loaded: tried once, said once)
   rowsCode?: () => typeof import("./agents/acp/rows"); // (how the agents' rows' code is loaded: a test's own)
@@ -1640,6 +1643,27 @@ export class Dashboard implements Disposable {
   private agentChatsOn(machine: string): ProjectChat[] {
     if (!this.acpPeek || (!this.agentRows && !this.acpPeek() && !fs.existsSync(recordsPath(process.env)))) return [];
     return this.loadedRows()?.chatsOn(machine) ?? [];
+  }
+
+  // The folders those chats ran in, each with its chat's time, for New Chat's list of folders (folders.ts recentFolders).
+  // This computer's that are gone are left out, as lookAtAgentFolders found them
+  agentFolders(machine: string): Project[] {
+    return this.agentChatsOn(machine).filter((c) => c.cwd.startsWith("/") && (machine || !this.goneFolders.has(c.cwd)))
+      .map((c) => ({ path: c.cwd, short: c.cwdShort, lastUsed: c.lastActive }));
+  }
+
+  // Which of this computer's newest ones are gone, looked at as New Chat opens; a disk that doesn't answer holds it up
+  // AGENT_FOLDERS_MS at most
+  async lookAtAgentFolders(): Promise<void> {
+    if (this.demoPhase !== null) return;
+    const looked = Promise.all(foldersOf(this.agentChatsOn("")).slice(0, AGENT_FOLDERS_LOOKED).map(async (path) => {
+      const there = await fs.promises.stat(path).then((s) => s.isDirectory(), () => false);
+      if (there) this.goneFolders.delete(path);
+      else this.goneFolders.add(path);
+    }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([looked, new Promise((r) => (timer = setTimeout(r, AGENT_FOLDERS_MS)))]);
+    clearTimeout(timer);
   }
 
   projectsRead(): ProjectsData | null {

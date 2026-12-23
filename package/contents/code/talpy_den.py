@@ -13285,8 +13285,9 @@ def last_prompts(entries):
 
 def recent_projects(histories, home):
     """Folders recently chatted in, newest first, from the profiles' prompt
-    history (for "new chat in…"). Skips folders that are gone and scratch
-    folders inside Claude's own config dirs."""
+    history (for "new chat in…"), each with when that was (lastUsed, ms).
+    Skips folders that are gone and scratch folders inside Claude's own
+    config dirs."""
     last_used = {}
     for entries in histories:
         for e in entries:
@@ -13297,7 +13298,7 @@ def recent_projects(histories, home):
     for folder in sorted(last_used, key=lambda f: -last_used[f]):
         if any(part.startswith(".claude") for part in Path(folder).parts) or not os.path.isdir(folder):
             continue
-        result.append({"path": folder, "short": short_path(folder, home)})
+        result.append({"path": folder, "short": short_path(folder, home), "lastUsed": int(last_used[folder])})
         if len(result) >= RECENT_PROJECTS:
             break
     return result
@@ -17725,6 +17726,7 @@ def main(argv=None):
                 result["cleanupNoted"] = note_kept(cache_root, cleanup_note)
             if remote:
                 result["host"] = os.uname().nodename
+                result["home"] = str(home)
                 # (none here: looked for once, by the check above)
                 add_remote_commands(result, home, config_dirs, claude or ("claude" if "cli" in result else None))
             try:  # (a widget updated since the hooks went on: their copies too, and their commands)

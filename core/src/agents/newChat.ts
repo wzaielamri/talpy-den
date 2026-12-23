@@ -9,7 +9,7 @@
 import * as os from "node:os";
 import { agentKeyOf, type AcpAgentId } from "../agents";
 import type { Dashboard } from "../dashboard";
-import { folderOf, tildeFolder, windowFolders } from "../folders";
+import { homeThere, recentFolders, tildeFolder, windowFolders } from "../folders";
 import type { HostServices } from "../host";
 import { noLinks } from "../notify";
 import { settingsOf } from "../settings";
@@ -174,13 +174,16 @@ export class AgentChats {
     const settings = settingsOf(this.p.host);
     const kept = this.options();
     const all = kept.all();
+    const folders = new Map<string, NewChatAccount>(); // (the same for every agent on a machine: read once)
+    const accountOn = (machine: string): NewChatAccount => folders.get(machine)
+      ?? folders.set(machine, this.accountOf(machine, first?.host === machine ? first.folder : undefined)).get(machine)!;
     return search.offers().filter((o) => o.id === o.agent && (o.ready || (o.agent === asked?.agent && o.machine === asked.machine))).map((o) => {
       const key = agentKeyOf(o.agent);
       const options = this.optionsOf(search, o, kept, all);
       return {
         id: entryId(o.machine, o.id), agent: o.agent, name: o.name, machine: o.machine, isDefault: settings.newChatAgent() === key,
         ...(o.command ? { command: commandShown(o.command) } : {}), ...(o.ready ? {} : o.looking ? { problem: o.why, pending: true as const } : { problem: search.whyNotOn(o.id, o.machine) }),
-        account: this.accountOf(o.machine, first?.host === o.machine ? first.folder : undefined),
+        account: accountOn(o.machine),
         options, starts: kept.startsOn(o.machine, o.agent, settings.startsWith(key), options, all), starred: settings.starredModels(key), recent: modelsUsed(this.p.host, key),
       };
     });
@@ -231,18 +234,17 @@ export class AgentChats {
     };
   }
 
-  // A machine's folders for another agent's new chat: those this window has open there, then Claude's recent ones
-  // there (its accounts', each once), the home folder apart (homeDir: "" where it isn't known); canBrowse: a folder
-  // there can be chosen in the folder dialog (else typed)
+  // A machine's folders for another agent's new chat: those this window has open there, then the recent ones of every
+  // agent there, Claude too, the home folder apart (homeDir: "" where it isn't known); canBrowse: a folder there can be
+  // chosen in the folder dialog (else typed)
   private folders(machine: string): { folders: Project[]; open: string[]; homeDir: string; canBrowse: boolean } {
     const state = this.p.dash.state();
     const host = machine || undefined;
     const groups = claudeGroups(allGroups(state.status, state.hosts)).filter((g) => (g.host ?? "") === machine);
-    const homeDir = host ? (groups.map((g) => folderOf(g.homeChatCommand ?? "")).find((h) => !!h) ?? "") : os.homedir();
+    const homeDir = host ? homeThere(state.hosts.find((h) => h.name === host)?.result, groups) : os.homedir();
     const open = windowFolders(this.p.host.workspaceFolders(), host, this.p.dash.currentHost).map((f) => f.path);
-    const seen = new Set<string>();
-    const folders = [...open.map((path) => ({ path, short: tildeFolder(path, homeDir) })), ...groups.flatMap((g) => g.projects)]
-      .filter((f) => !!f.path && f.short !== "~" && !seen.has(f.path) && (seen.add(f.path), true));
+    const recent = recentFolders([...groups.flatMap((g) => g.projects), ...this.p.dash.agentFolders(machine)], homeDir);
+    const folders = [...open.map((path) => ({ path, short: tildeFolder(path, homeDir) })).filter((f) => f.short !== "~"), ...recent.filter((f) => !open.includes(f.path))];
     return { folders, open, homeDir, canBrowse: !host || host === this.p.dash.currentHost };
   }
 

@@ -193,7 +193,7 @@ test("New Chat… on an SSH host offers Talpy Chat in its folders, or says why n
                { path: "/srv/web", short: "~/web", newChatCommand: "cd /srv/web 2>/dev/null; claude", trusted: true }],
   } as unknown as Group);
   let answered = true;
-  const dash = { opened() {}, demo: false, currentHost: "build-server", answeringHosts: () => (answered ? ["build-server"] : []), hostCheckedAt: () => undefined, onState: () => ({ dispose() {} }),
+  const dash = { opened() {}, demo: false, currentHost: "build-server", answeringHosts: () => (answered ? ["build-server"] : []), hostCheckedAt: () => undefined, agentFolders: () => [], lookAtAgentFolders: async () => undefined, onState: () => ({ dispose() {} }),
     state: () => ({ status: { groups: [group("")], cli: { installed: true } },
                     hosts: [{ name: "build-server", current: true, ok: answered, result: { groups: [group("build-server")], cli: { installed: true } } }] }),
     setActionError: () => undefined, isVisible: () => true };
@@ -240,7 +240,7 @@ test("New Chat… lists the folder this window has open first, also one no chat 
     const backend = { action: async (_script: string, args: string[]) => (helpers.push(args), args[0] === "--pick-folder"
       ? { ok: true, message: "", path: fresh, short: "~/repos/fresh", trusted, ...(trusted ? {} : { trustQuestion: "Do you trust it?" }) }
       : { ok: true, message: "" }) };
-    const dash = { opened() {}, demo: false, currentHost: undefined, answeringHosts: () => [], hostCheckedAt: () => undefined, onState: () => ({ dispose() {} }), setActionError: () => undefined, setActionInfo: () => undefined, isVisible: () => true,
+    const dash = { opened() {}, demo: false, currentHost: undefined, answeringHosts: () => [], hostCheckedAt: () => undefined, agentFolders: () => [], lookAtAgentFolders: async () => undefined, onState: () => ({ dispose() {} }), setActionError: () => undefined, setActionInfo: () => undefined, isVisible: () => true,
       state: () => ({ status: { groups: [group("personal"), group("work", { defaultHere: true })], cli: { installed: true } }, hosts: [] }) };
     const runs: string[] = [];
     const actions = new Actions(host, { run: async (_k: string, _n: string, command: string) => void runs.push(command) } as unknown as Terminals,
@@ -625,7 +625,7 @@ test("with openIn system, a new chat on an SSH host opens in the desktop's termi
       demo: false,
       state: () => ({ status: { groups: [], cli: { installed: true } }, hosts: [{ name: "lab", result: { groups: [lab], cli: { installed: true } } }] }),
       setActionError: () => undefined,
-      isVisible: () => true, answeringHosts: () => ["lab"], hostCheckedAt: () => undefined, onState: () => ({ dispose() {} }),
+      isVisible: () => true, answeringHosts: () => ["lab"], hostCheckedAt: () => undefined, agentFolders: () => [], lookAtAgentFolders: async () => undefined, onState: () => ({ dispose() {} }),
     };
     const actions = new Actions(
       host,

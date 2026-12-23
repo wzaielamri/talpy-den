@@ -1888,7 +1888,7 @@ def readable(result):
             and (limits is None or isinstance(limits, dict) and isinstance(limits.get("windows"), list) and rows(limits["windows"])
                  and all(td.number(w.get("pct")) is not None and figures(w, ("resetsAt",)) for w in limits["windows"]))
     return isinstance(result.get("groups"), list) and rows(result["groups"]) and all(map(account, result["groups"])) \
-        and rows(result.get("hiddenGroups")) and figures(result, ("generatedAt", "dismissed"))
+        and rows(result.get("hiddenGroups")) and figures(result, ("generatedAt", "dismissed")) and words(result, ("home",))
 
 
 def chats_with_ids(result):

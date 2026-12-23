@@ -174,6 +174,7 @@ export function toLocalClock(result: Status, offset: number): Status {
   for (const g of out.groups ?? []) {
     shift(g as unknown as Record<string, unknown>, ["usageFetchAt"]);
     shift(g.cap as unknown as Record<string, unknown>, ["resetsAt"]);
+    for (const p of g.projects ?? []) shift(p as unknown as Record<string, unknown>, ["lastUsed"]);
     for (const s of g.sessions ?? []) {
       shift(s as unknown as Record<string, unknown>, ["since", "startedAt"]);
       shift(s.peek as unknown as Record<string, unknown>, ["at"]);

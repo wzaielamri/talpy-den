@@ -1062,6 +1062,8 @@ class RemoteModeTests(World):
         self.assertTrue(recent["openCommand"].endswith(f"CLAUDE_CONFIG_DIR={cfg} {claude} --resume old"))
         self.assertEqual(work["projects"][0]["newChatCommand"],
                          cd + f"CLAUDE_CODE_DISABLE_AGENT_VIEW=1 CLAUDE_CONFIG_DIR={cfg} {claude}")
+        self.assertEqual(work["projects"][0]["lastUsed"], int(self.now * 1000))
+        self.assertEqual(r["home"], str(self.home))
         self.assertTrue(work["homeChatCommand"].startswith(f"cd {shlex.quote(str(self.home))} 2>/dev/null; "))
 
     def test_marker_after_noisy_login_output(self):

@@ -545,6 +545,7 @@ export interface Project {
   short: string;
   newChatCommand?: string;
   trusted?: boolean; // Claude trusts the folder: a task can start there in the background
+  lastUsed?: number; // when a chat there last had a message (older backends leave it out)
 }
 
 export interface RecentChat {
@@ -712,6 +713,7 @@ export interface Status {
   canShare: boolean;
   errors: string[];
   host?: string;
+  home?: string; // an SSH host's or a container's: your home folder there (older backends leave it out)
   claude?: string;
   // Whether the claude command is on this machine (missing when unsure); hooks: whether a hook
   // given to one chat runs (false where managed settings let only their own run); bundled: the one found is the claude

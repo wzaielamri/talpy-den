@@ -31,7 +31,7 @@ import { readPlain } from "./cacheFile";
 import type { Dashboard } from "./dashboard";
 import type { Disposable } from "./events";
 import type { HostServices, PickButton, PickItem } from "./host";
-import { folderOf, tildeFolder, typedFolder, windowFolders } from "./folders";
+import { folderOf, recentFolders, tildeFolder, typedFolder, windowFolders } from "./folders";
 import { chatRef, noLinks } from "./notify";
 import { canRaiseWindows, isGnome } from "./platform/linux/desktop";
 import type { ChatPanesPort, EditorPort, TerminalHandle, TerminalPort } from "./ports";
@@ -1533,13 +1533,16 @@ export class Actions {
     const home = group.homeChatCommand ?? "";
     const chat = chatCommandOf(home);
     const needsTask = cli && (!home || !chat) ? `Can't start a chat on ${groupLabel(group)} from here.` : "";
-    let folders: Project[] = host ? group.projects.slice() : group.projects.filter((f) => f.short !== "~");
-    if (host && !folders.some((f) => f.short === "~")) folders.push({ path: "", short: "~", newChatCommand: home, trusted: false });
-    // (this computer's, or a Remote-SSH or Dev Containers window's own host's; one no chat ran in yet isn't
-    // the account's: whether Claude trusts it is asked once it's picked, where that's needed)
-    const open = windowFolders(this.host.workspaceFolders(), host, this.dash.currentHost).map((f) => f.path);
-    const unknown = new Set<string>();
     const homeDir = host ? folderOf(home) : os.homedir();
+    // (every agent's recent ones there, as each entry of the list has them; one no chat of this account ran in: whether
+    // Claude trusts it is asked once it's picked, where that's needed)
+    const unknown = new Set<string>();
+    const used = claudeGroups(allGroups(state.status, state.hosts)).filter((g) => (g.host ?? "") === (host ?? "")).flatMap((g) => g.projects);
+    let folders: Project[] = recentFolders([...group.projects, ...used, ...this.dash.agentFolders(host ?? "")], homeDir)
+      .map((f) => group.projects.find((p) => p.path === f.path) ?? (unknown.add(f.path), { path: f.path, short: f.short }));
+    if (host) folders.push(group.projects.find((f) => f.short === "~") ?? { path: "", short: "~", newChatCommand: home, trusted: false });
+    // (this computer's, or a Remote-SSH or Dev Containers window's own host's)
+    const open = windowFolders(this.host.workspaceFolders(), host, this.dash.currentHost).map((f) => f.path);
     if (open.length) {
       folders = [
         ...open.map((p) => folders.find((f) => f.path === p) ?? (unknown.add(p), { path: p, short: tildeFolder(p, homeDir) })),
@@ -1598,6 +1601,7 @@ export class Actions {
         offer: await this.newChatOffer(row.group, plan, first && (row.group.host ?? "") === (host ?? "") ? first : undefined),
       })));
     };
+    await this.dash.lookAtAgentFolders();
     await readClaude();
     if (plan && offers.every((o) => o.offer.blocked)) return this.noClaudeFor(givenNow()?.host);
     const starts = () => this.settings.startsWith(CLAUDE_CODE.id);

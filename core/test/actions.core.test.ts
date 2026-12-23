@@ -31,7 +31,7 @@ import { chatOptionArgsOf, type ChatStartOptions } from "../src/settings";
 import { asksNothing, CLAUDE_OPTIONS, NOTHING_SET } from "../src/shared/agentOptions";
 import { listed as inOrder, type NewChatAnswer, type NewChatForm } from "../src/shared/newChat";
 import { NEW_CHAT_EFFORTS, ULTRACODE_DETAIL } from "../src/shared/pane";
-import type { ChatRef, FoundChat, Group, PlanItem } from "../src/shared/types";
+import type { ChatRef, FoundChat, Group, PlanItem, Project } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 import { FakeEditor, FakeTerminal, FakeTerminals } from "./support/fakePorts";
 import { repoPath } from "./support/repo";
@@ -63,11 +63,11 @@ const LAB_CHECKED_AT = 1_800_000_000_000;
 // is (none: at once). No agent is found on this computer (an empty PATH) unless a test says (agentsOf), nothing
 // found before is known, and New Chat… waits for this computer's answer however long it takes, unless a test says
 // (agentLookMs): a test never depends on how quickly its machine answers; agentChats: the other agents' chats Find a
-// Chat finds on this computer
+// Chat finds on this computer; agentFolders: the folders their chats ran in, by machine
 const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups?: Group[]; canShare?: boolean; found?: FindAnswer; replies?: FindAnswer; visible?: boolean;
                        client?: ClientKind; claudeCode?: boolean; hostGroups?: Group[]; shown?: string[]; cli?: boolean; pickedShown?: boolean;
                        answering?: string[]; which?: Record<string, Record<string, string> | null>; hold?: Promise<unknown>; agentChats?: FoundChat[];
-                       agentChatsOn?: Record<string, FoundChat[]>; agentHidden?: Record<string, number>; hosts?: object[] } = {}) => {
+                       agentFolders?: Record<string, Project[]>; agentChatsOn?: Record<string, FoundChat[]>; agentHidden?: Record<string, number>; hosts?: object[] } = {}) => {
   const fake = new FakeHost({ client: opts.client });
   const terminals = new FakeTerminals();
   const helpers: [string, string[]][] = [];
@@ -110,6 +110,7 @@ const setup = (opts: { currentHost?: string; answers?: Partial<Answer>[]; groups
     refresh: async () => void refreshed.push(""), pollHost: async (host: string) => void refreshed.push(host),
     claudeCodeInfo: () => (opts.claudeCode ? { available: true, profileKey: ".claude-work" } : { available: false, profileKey: null }), answeringHosts: () => opts.answering ?? [],
     hostCheckedAt: (host: string) => (host === "lab" ? checkedAt.lab : undefined), shownHosts: shownNow,
+    lookAtAgentFolders: async () => undefined, agentFolders: (machine: string) => opts.agentFolders?.[machine] ?? [],
     findAgentChats: (machine: string) => (machine ? opts.agentChatsOn?.[machine] ?? [] : opts.agentChats ?? []),
     state: () => ({ status: { ...(opts.agentHidden ? { agentHidden: opts.agentHidden } : {}), groups: opts.groups ?? [work()], cli: { installed: opts.cli ?? true }, canShare: opts.canShare }, hosts }),
   } as unknown as Dashboard;
@@ -1263,6 +1264,33 @@ test("a slow look here: New Chat goes ahead without waiting, and what's found fi
   app.fake.answer.newChat = () => undefined;
   await app.actions.newChat();
   assert.deepEqual(listed(app.fake.recorded.newChats[1]), [["Claude", ""], ["Gemini CLI", ""]]);
+});
+
+test("a machine's recent folders are every agent's there, the newest first, for each agent; a host's home folder is as its status says it", async () => {
+  const project = (name: string, lastUsed: number, more: Partial<Project> = {}): Project => ({ path: `/w/${name}`, short: `~/${name}`, lastUsed, ...more });
+  const work2 = { ...withFolders(), projects: [project("app", 50, { trusted: true }), project("notes", 10, { trusted: false })] } as Group;
+  const personal = { ...work(), id: "p", title: "personal", name: "personal", projects: [project("site", 40, { trusted: true })] } as Group;
+  const agentFolders = {
+    "": [{ path: "/w/go", short: "/w/go", lastUsed: 60 }, { path: "/w/notes", short: "/w/notes", lastUsed: 45 }, { path: os.homedir(), short: "~", lastUsed: 70 },
+         { path: "/w/app/.claude/worktrees/x", short: "", lastUsed: 80 }],
+    lab: [{ path: "/home/me/old", short: "", lastUsed: 1 }, { path: "/home/me/web", short: "", lastUsed: 2 }],
+  };
+  // (lab has no Claude account)
+  const s = setup({ client: "app", groups: [work2, personal], hosts: [{ name: "lab", ok: true, result: { groups: [], home: "/home/me" } }],
+                    answering: ["lab"], which: { lab: { gemini: "/opt/gemini/bin/gemini" } }, agentFolders });
+  s.fake.values.set("agents", { gemini: true });
+  agentsOf(s.actions);
+  const { forms } = answering(s.fake);
+  await s.actions.newChat(undefined, "lab");
+  await until(() => forms.length === 1);
+  const folders = (machine: string) => forms[0].entries.filter((e) => e.machine === machine).map((e) => [e.name, e.account.folders.map((f) => f.path)]);
+  const here = ["/w/go", "/w/app", "/w/notes", "/w/site"];
+  assert.deepEqual(folders(""), [["Claude (work)", here], ["Claude (personal)", here], ["Gemini CLI", here]]);
+  const lab = forms[0].entries.find((e) => e.machine === "lab")!.account;
+  assert.deepEqual([lab.folders.map((f) => f.short), lab.home?.path, lab.homeDir], [["~/web", "~/old"], "/home/me", "/home/me"]);
+  // (a folder Claude never had a chat in: whether it's trusted is asked once it's picked)
+  const [mine, theirs] = forms[0].entries;
+  assert.deepEqual([mine, theirs].map((e) => e.account.folders.map((f) => f.talpy !== "")), [[false, false, true, false], [false, false, false, false]]);
 });
 
 test("two model servers with one name (the settings file's): each an entry of its own, on each machine", async () => {
