@@ -9510,7 +9510,15 @@ body.vscode-light .nc-menu-row.active .nc-menu-star.on {
     max-width: calc(100vw - 34px);
   }
 
-  .nc-menu-label {
+  .new-chat .nc-menu-label {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+/* (the same menu over a chat's reply box: by the chat's own width, a tile's too) */
+@container (max-width: 260px) {
+  .pane-options .nc-menu-label {
     overflow-wrap: anywhere;
     white-space: normal;
   }

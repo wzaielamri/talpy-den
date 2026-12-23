@@ -1241,7 +1241,7 @@ class OneRefreshTests(unittest.TestCase):
         self.assertIn('dash.onUsageCameIn(() => this.broadcast({ type: "readAgain", recap: true }))', pages)
         components = vs / "webview/components"
         self.assertIn("ask();", self.body(r"\n  const again = \(\) => \{(.*?)\n  \};", (components / "WeekView.tsx").read_text()))
-        for name, read in (("WeekView.tsx", "useReadAgain(visible, again, true);"), ("PermsView.tsx", "useReadAgain(visible, ask);"),
+        for name, read in (("WeekView.tsx", "useReadAgain(visible, again, true);"), ("PermsView.tsx", 'useReadAgain(visible, () => {\n    setChange("");\n    ask();\n  });'),
                            ("ProjectsView.tsx", 'useReadAgain(visible, () => post({ type: "projects" }));')):
             with self.subTest(name=name):
                 source = (components / name).read_text()
