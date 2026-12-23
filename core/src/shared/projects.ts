@@ -5,7 +5,7 @@
 
 import { isAcp, type AgentId } from "../agents";
 import { agentChoices, type ChatFilter, type Choice, filterOn, lineShown, type MachineRow, otherShown, sessionShown } from "./machine";
-import { chatIdKey, groupOfProfile } from "./model";
+import { chatIdKey, groupOfProfile, ofAgent } from "./model";
 import type { Group, ProjectRow, RecentChat, Status } from "./types";
 
 // A chat of a project's, with the name of the account or agent it's with
@@ -78,7 +78,7 @@ export function starredNow<C extends RecentChat>(chats: readonly C[], status: Pi
  * alone, so its chats show and open all the same */
 export function groupOfLine(groups: Group[], x: { profileDir: string; account: string }, host = ""): Group | undefined {
   if (!isAcp(x.profileDir as AgentId)) return groupOfProfile({ groups }, x.profileDir) ?? groups.find((g) => !isAcp(g.agent));
-  return groups.find((g) => g.agent === x.profileDir) ?? {
+  return groups.find((g) => ofAgent(g, x.profileDir)) ?? {
     id: x.profileDir, agent: x.profileDir as AgentId, agentName: x.account, name: x.account, title: x.account, plan: null, profiles: [], profileKeys: [],
     sessions: [], limits: null, chatProfile: "", shareProfile: null, projects: [], sharedHere: [], recent: [], ...(host ? { host } : {}),
   };

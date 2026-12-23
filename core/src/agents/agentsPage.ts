@@ -46,6 +46,7 @@ import { downloadWith, installOpenCode } from "./acp/install";
 import { NO_KEY_FOUND, secretToolKeyring, type Keyring } from "./acp/keyring";
 import { machineOf, type Machine } from "./acp/machine";
 import { installCommandOf, installPageOf } from "./acp/installs";
+import { earlierIds, noteMoved } from "./acp/movedServers";
 import { removeConfig, serverAgentId, serverAgentName, versionOrder } from "./acp/opencode";
 import { KeptOptions } from "./acp/options";
 import { vsCodeDataFolders } from "./acp/vscodeCopilot";
@@ -54,6 +55,7 @@ import { stateDirOf } from "./acp/recordsPath";
 import { checkUrl, fetchJsonWith, findLocalServers, isLoopback, listModels, LOCAL_NAMES, serverId, serversOf, type FetchJson, type LocalKind, type ModelServer } from "./acp/servers";
 import { moveChoices, setAdded, setDefaultAgent, setStarred, setStartsWith } from "./choices";
 import { helperEnv } from "./claudeCode/backend";
+import { nameServerAgents } from "./info";
 
 export type AgentsAsk = Extract<WebviewMessage, { type: "agentsPage" }>;
 export type AgentsTold = Extract<HostMessage, { type: "agentsPage" }>;
@@ -725,7 +727,7 @@ export class AgentsPage {
       await this.writeServers((items) => items.filter((item) => itemId(item) !== s.id));
       await moveChoices(this.p.host, agentKeyOf(serverAgentId(s.id)));
       // (its agent's processes hold its key: they end once nothing at work uses them)
-      this.p.agentsIfMade()?.retireServer(s.id);
+      this.retire(s.id);
       await removeConfig(this.p.stateDir(), s.id).catch(() => undefined);
       return removed ? "" : `${name} is removed. ${NO_KEY_FOUND}`;
     }
@@ -762,10 +764,22 @@ export class AgentsPage {
       if (moved) await this.writeServers((items) => items.map((item) => (itemId(item) === id ? { name: was.name, url: was.url } : item))).catch(() => undefined);
       throw e;
     }
-    if (moved) await moveChoices(this.p.host, agentKeyOf(serverAgentId(was.id)), agentKeyOf(serverAgentId(id)));
+    let left = "";
+    if (moved) {
+      await moveChoices(this.p.host, agentKeyOf(serverAgentId(was.id)), agentKeyOf(serverAgentId(id)));
+      // (its chats go by its old address: they go on at the new one, movedServers.ts)
+      try {
+        noteMoved(this.p.stateDir(), was.id, id);
+      } catch (e) {
+        this.p.log?.(`agents: a model server's new address wasn't noted for its chats (${(e as NodeJS.ErrnoException)?.code ?? "it can't be written"})`);
+        left = "Its earlier chats can't go on at the new address: Talpy Den couldn't write to its state folder.";
+      }
+    }
+    nameServerAgents([id, ...earlierIds(this.p.stateDir(), id)].map((x) => ({ id: x, name: label })));
     // (a key stored or cleared, or the address changed: its agent's processes, which hold the key and address they
     // started with, end once nothing at work uses them, and a new chat starts one with them as they are now)
-    if (ask.key !== null || moved) this.p.agentsIfMade()?.retireServer(was.id);
+    if (ask.key !== null || moved) this.retire(was.id);
+    if (moved) this.retire(id);
     if (moved && key) {
       // (its old key: taken out once it's kept at the new address)
       try {
@@ -774,7 +788,13 @@ export class AgentsPage {
         return `Its old key is still in the keyring. ${e instanceof Error ? e.message : String(e)}`;
       }
     }
-    return moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "";
+    return left || (moved && ask.key === null && !had ? `Its key wasn't moved: ${NO_KEY_FOUND[0].toLowerCase()}${NO_KEY_FOUND.slice(1)}` : "");
+  }
+
+  // A server's agent's processes retired, those of its chats from before an address change too: each holds its key
+  private retire(id: string): void {
+    const agents = this.p.agentsIfMade();
+    if (agents) for (const x of [id, ...earlierIds(this.p.stateDir(), id)]) agents.retireServer(x);
   }
 
   // Remove Key: the server's key alone deleted from the keyring, after your yes (it can't be brought back), its name and
@@ -785,7 +805,7 @@ export class AgentsPage {
     if (!was) return "That server isn't listed any more.";
     const sure = await this.question("warning", `Remove the key for ${shortLine(was.name, NAME_MAX) || was.url}?`, "It's deleted from the keyring.", "Remove Key");
     if (sure !== "Remove Key") return "";
-    this.p.agentsIfMade()?.retireServer(was.id);
+    this.retire(was.id);
     try {
       return (await keyring.clear(was.id)) ? "" : NO_KEY_FOUND;
     } catch (e) {
@@ -824,7 +844,7 @@ export class AgentsPage {
       } catch (e) {
         return `${e instanceof Error ? e.message : String(e)} Keys of servers no longer listed are still in the keyring.`;
       }
-      this.p.agentsIfMade()?.retireServer(id);
+      this.retire(id);
     }
     return "";
   }

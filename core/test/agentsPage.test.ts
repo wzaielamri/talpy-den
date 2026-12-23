@@ -11,12 +11,14 @@ import type { AuthAction } from "../src/agents/acp/auth";
 import { Consent, CONSENT_FILE } from "../src/agents/acp/consent";
 import { COPY_ID, forgetFound, keepOwn, OPENCODE_VERSION, type Found } from "../src/agents/acp/find";
 import { machineOf } from "../src/agents/acp/machine";
-import { ownOpenCode } from "../src/agents/acp/opencode";
+import { serverOf } from "../src/agents/acp/movedServers";
+import { ownOpenCode, serverAgentId } from "../src/agents/acp/opencode";
 import type { AcpHost } from "../src/agents/acp/host";
 import { NO_KEY_FOUND, type Keyring } from "../src/agents/acp/keyring";
 import { FEATURED, REGISTRY_FETCHED, REGISTRY_VERSION } from "../src/agents/acp/registry";
 import { KeptOptions } from "../src/agents/acp/options";
 import { serverId, type FetchJson } from "../src/agents/acp/servers";
+import { agentInfo } from "../src/agents/info";
 import type { HostState } from "../src/shared/types";
 import { FakeHost } from "./fakeHost";
 
@@ -696,6 +698,22 @@ test("model servers: a new address keeps the default, what its new chats start w
   const told = lastServers(await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null }));
   assert.deepEqual(chosen(), [now, { goose: { model: "g" }, [now]: { mode: "plan", model: "qwen" } }, { [now]: ["qwen"] }]);
   assert.deepEqual([told.servers[0].starts, told.servers[0].starred], [{ model: "qwen", effort: "", mode: "plan" }, ["qwen"]]);
+});
+
+test("model servers: a new address takes its chats along: they start on the server as it's listed now; the processes of all of them end", async () => {
+  const [a, b, c] = [8000, 9000, 9100].map((port) => `http://127.0.0.1:${port}/v1`);
+  const retired: string[] = [];
+  const { hear, stateDir } = pageOf({ keyring: spyKeyring().keyring, models: { [a]: ["qwen"], [b]: ["qwen"], [c]: ["qwen"] },
+    acp: { retireServer: (id) => void retired.push(id), authState: () => ({ signedIn: null, label: null }), canSignOut: () => false } });
+  await hear({ type: "agentServers", act: "add", name: "Box", url: a, key: KEY });
+  await hear({ type: "agentServers", act: "edit", id: serverId(a), name: "Box", url: b, key: null });
+  await hear({ type: "agentServers", act: "edit", id: serverId(b), name: "Big box", url: c, key: null });
+  const now = { id: serverId(c), name: "Big box" };
+  assert.deepEqual([a, b, c].map((url) => serverOf(stateDir, serverId(url), [now])), [now, now, now]);
+  assert.deepEqual([a, b].map((url) => agentInfo(serverAgentId(serverId(url))).name), ["Big box (OpenCode)", "Big box (OpenCode)"]);
+  retired.length = 0;
+  await hear({ type: "agentServers", act: "edit", id: serverId(c), name: "Big box", url: c, key: "another" });
+  assert.deepEqual(new Set(retired), new Set([a, b, c].map(serverId)), "each holds the key it started with");
 });
 
 test("model servers: one added while a slow one is asked for its models is listed once it's saved, and asked for its own", async () => {

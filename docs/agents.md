@@ -420,7 +420,7 @@ These findings come from OpenCode 2.5.1's source (github.com/anomalyco/opencode,
   - VS Code's settings may list a server whose key is kept here.
 - **When nothing is counted:** while the keyring is locked, when `talpyDen.modelServers` has entries that aren't servers, or when VS Code's settings can't be read.
 - **Removing a server** deletes its key and its OpenCode settings files on this computer. Its agent, which holds the key it started with, ends as soon as none of its chats is at work, here and on hosts and containers; a settings file on a host or in a container is removed as it ends.
-- **A key you save or remove, or an address you change,** reaches the next chat with that server: the agent started with the old one ends as soon as none of its chats is at work, and the next chat starts it again.
+- **A key you save or remove, or an address you change,** reaches the next chat with that server: the agent started with the old one ends as soon as none of its chats is at work, and the next chat starts it again. After an address change (**Edit…**), the server's earlier chats go on at the new address: they stay in the server's list with their stars and marks. An address you change in the settings file by hand counts as another server, and the earlier chats stay with the old one.
 
 ## Goose with a local Ollama
 

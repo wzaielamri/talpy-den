@@ -19,9 +19,10 @@ import type { Keyring } from "../src/agents/acp/keyring";
 import { HERE, machineOf, runLine, type MachineDeps } from "../src/agents/acp/machine";
 import {
   CONFIG_ENV, configName, configPathOn, configText, consentIdOf, gooseOllamaEnv, KEY_ENV_PREFIX, NO_PROJECT_CONFIG, removeConfig, serverAgentId,
-  forClient, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
+  forClient, listedAgent, ownOpenCode, ownRefusal, serverConfig, serverIdOf, serverLaunch, serverRun, SERVER_AGENT_PREFIX, versionIn,
 } from "../src/agents/acp/opencode";
 import { COPY_ID, copyPath, forgetOwn, keepOwn, OPENCODE_BEFORE, OPENCODE_FLOOR, OPENCODE_VERSION, ownKept, type Found } from "../src/agents/acp/find";
+import { earlierIds, noteMoved, serverOf } from "../src/agents/acp/movedServers";
 import { AgentSearch, OLLAMA_MODELS_MAX } from "../src/agents/acp/offers";
 import { commandLine, launch, type Launch } from "../src/agents/acp/registry";
 import { addressIsLocal, listModels, serverId, type FetchJson, type ModelServer } from "../src/agents/acp/servers";
@@ -349,6 +350,32 @@ test("a server's key stored, cleared or removed: its agent's process retired, a 
   assert.equal(new Set(recordOf(w.record).pids).size, 2);
   h.dispose();
   await until(() => !holding(KEY).environ.length);
+});
+
+// Its address changed (Edit…): a chat it had goes on under the agent it started with, on the server where it is now. Its
+// OpenCode session names the provider it started with, so its config offers the new address under that name; the key is
+// the one kept for the new address
+test("a server at a new address: a chat it had starts there with the key kept for that address, OpenCode's provider named as its session has it; one listed at the old address again is its own", async () => {
+  const state = join(root, "state-moved");
+  const [first, second] = ["https://first.example.org/v1", "https://second.example.org/v1"].map((url): ModelServer => ({ id: serverId(url), name: "Old", url }));
+  noteMoved(state, first.id, second.id);
+  noteMoved(state, second.id, SERVER.id);
+  const asked: string[] = [];
+  const run = await serverRun(HERE, first.id, state, serversDeps(asked));
+  assert.deepEqual([asked, Object.values(run.secretEnv), run.model], [[SERVER.id], [KEY], `talpy-${first.id}/qwen3-coder`]);
+  const config = JSON.parse(readFileSync(run.configPath!, "utf8"));
+  assert.deepEqual([config.enabled_providers, config.provider[`talpy-${first.id}`].options.baseURL, config.provider[`talpy-${first.id}`].name], [[`talpy-${first.id}`], URL_, SERVER.name]);
+  await removeConfig(state, SERVER.id);
+  assert.equal(existsSync(run.configPath!), false, "removed with the server");
+  assert.deepEqual([earlierIds(state, SERVER.id).sort(), earlierIds(state, second.id)], [[first.id, second.id].sort(), []]);
+  nameServerAgents([SERVER]);
+  assert.equal(serverOf(state, first.id, [SERVER, first]), first);
+  assert.equal(listedAgent(serverAgentId(second.id), state, [SERVER]), serverAgentId(SERVER.id));
+  assert.equal(listedAgent(serverAgentId(second.id), state, []), serverAgentId(second.id), "neither listed: as it is");
+  // (back at its first address)
+  noteMoved(state, SERVER.id, first.id);
+  assert.deepEqual([serverOf(state, SERVER.id, [first]), serverOf(state, second.id, [first]), earlierIds(state, first.id).length], [first, first, 2]);
+  assert.equal(statSync(join(state, "agent-servers.json")).mode & 0o777, 0o600);
 });
 
 // A folder you open may be a repository someone else wrote: its own OpenCode config (opencode.json, .opencode/ and its

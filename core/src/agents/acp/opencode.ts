@@ -31,6 +31,7 @@ import type { ClientKind } from "../../protocol/hello";
 import { tempOf } from "../../app/stateFile";
 import type { Keyring } from "./keyring";
 import { HERE, type Machine } from "./machine";
+import { serverOf } from "./movedServers";
 import { launch, type Launch } from "./registry";
 import { addressIsLocal, listModels, type FetchJson, type ModelServer } from "./servers";
 
@@ -58,6 +59,14 @@ export function serverAgentId(serverId: string): AcpAgentId {
 export function serverIdOf(agent: string): string | null {
   const id = agent.startsWith(SERVER_AGENT_PREFIX) ? agent.slice(SERVER_AGENT_PREFIX.length) : "";
   return SERVER_ID.test(id) ? id : null;
+}
+
+/** A server's agent as servers list it now: the agent's own, or, where its server's address was changed since
+ * (movedServers.ts), that server's. Any other agent, and a server they don't list: as it is */
+export function listedAgent(agent: AcpAgentId, stateDir: string, servers: readonly ModelServer[]): AcpAgentId {
+  const id = serverIdOf(agent);
+  const s = id && serverOf(stateDir, id, servers);
+  return s ? serverAgentId(s.id) : agent;
 }
 
 /** The agent whose yeses (consent.ts) a server's agent's start counts: OpenCode's, as it runs OpenCode; any other
@@ -180,12 +189,13 @@ export interface ServerRunDeps {
 }
 
 /** Ready to start the server's agent on m: the server (in servers: the window's that starts it, as its settings list
- * them now; else deps.servers()), its key from the keyring (none: it starts without one), its models (asked of the
+ * them now; else deps.servers(); at a new address since: there, OpenCode's provider still named by serverId, as the
+ * agent's chats' sessions name it), its key from the keyring (none: it starts without one), its models (asked of the
  * server now: OpenCode lists only those its config names), its config (here written in stateDir), under a name and
  * with a key variable of this start's own. A server that isn't in those settings, a keyring that can't be read, a
  * model list that didn't come: rejects, saying so */
 export async function serverRun(m: Machine, serverId: string, stateDir: string, deps: ServerRunDeps, servers?: readonly ModelServer[]): Promise<ServerRun> {
-  const s = (servers ?? deps.servers()).find((x) => x.id === serverId);
+  const s = serverOf(stateDir, serverId, servers ?? deps.servers());
   if (!s) throw new ServerRunError("This model server isn't in your settings any more. Add it again in the app's Settings → Agents.");
   // (its address there would be that machine's own: its key and the chat would go to whatever answers there)
   if (m.kind !== "here" && addressIsLocal(s.url)) throw new ServerRunError(LOCAL_ADDRESS);
@@ -205,10 +215,10 @@ export async function serverRun(m: Machine, serverId: string, stateDir: string, 
   const tag = randomBytes(12).toString("hex");
   const keyVar = KEY_ENV_PREFIX + tag.toUpperCase();
   const name = configName(s.id, tag);
-  const text = serverConfig(s, list.models, model, keyVar);
+  const text = serverConfig({ ...s, id: serverId }, list.models, model, keyVar);
   const secretEnv: Record<string, string> = key ? { [keyVar]: key } : {};
   const path = configPathOn(m, stateDir, name);
-  const run: ServerRun = { secretEnv, env: { [CONFIG_ENV]: path }, model: `${providerOf(s)}/${model}` };
+  const run: ServerRun = { secretEnv, env: { [CONFIG_ENV]: path }, model: `${providerOf({ id: serverId })}/${model}` };
   if (m.kind === "here") {
     await writeConfig(path, text).catch((error: unknown) => {
       throw new ServerRunError(`Talpy Den couldn't write OpenCode's settings for ${s.name}: ${error instanceof Error ? error.message : String(error)}`);

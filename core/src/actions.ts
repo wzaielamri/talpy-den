@@ -72,6 +72,7 @@ import {
   modeSwitch,
   modeText,
   nextChatIndex,
+  ofAgent,
   opensInTalpyChat,
   reopensInClaudeCode,
   shareAccounts,
@@ -1555,7 +1556,7 @@ export class Actions {
     const where = host ? state.hosts.find((h) => h.name === host)?.result : state.status;
     const acp = isAcp(chat.profileDir as AgentId);
     const { session, recent } = findPaneRow(state, host, chat.chatId || chat.sessionId, true, chat.profileDir);
-    const group = where?.groups.find((g) => (acp ? g.agent === chat.profileDir : [...(g.sessions ?? []), ...(g.recent ?? []), ...(g.starred ?? [])].some((r) => r === (session ?? recent))))
+    const group = where?.groups.find((g) => (acp ? ofAgent(g, chat.profileDir) : [...(g.sessions ?? []), ...(g.recent ?? []), ...(g.starred ?? [])].some((r) => r === (session ?? recent))))
       ?? (acp ? undefined : where?.groups.find((g) => (g.profileKeys ?? []).includes(chat.profileDir)));
     const read = acp ? agents.chatSoFar(chat) : await this.claudeSoFar(chat, session);
     if (!read) return this.fail(acp ? `Open “${chat.name}” first: Talpy Den reads its messages from its agent.` : `Couldn't read “${chat.name}”.`);

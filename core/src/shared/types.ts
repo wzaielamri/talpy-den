@@ -630,6 +630,7 @@ export interface SharedPointer {
 export interface Group {
   id: string;
   agent?: AgentId; // which coding agent this account is of; absent means "claude-code"
+  earlierAgents?: AgentId[]; // a model server's whose address you changed: the agents its chats from before go by (ofAgent)
   agentName?: string; // its name, as the core has it (absent: agentNameOf's)
   agentIcon?: string | null; // its icon's data URL (drawn only as an <img>); null or absent: none, or Talpy's for Claude
   capabilities?: Readonly<Capabilities>; // what it can do, as the core has it (absent: capabilitiesOf's)
