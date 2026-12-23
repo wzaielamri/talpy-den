@@ -3624,7 +3624,7 @@ class TestsAfterEditTests(PaneFixture):
                   tool_result("e1", t + 2),
                   tool_use("t1", "Bash", {"command": "npm test"}, t + 3),
                   tool_result("t1", t + 4, error=True))
-        cache = td.TestsCache(self.cache / "tests.json")
+        cache = td.TestsCache(self.cache / td.TESTS_CACHE)
         review = cache.review(self.transcript)
         self.assertEqual((review["tests"]["command"], review["tests"]["ok"]), ("npm test", False))
         # edited again since: no run counts
@@ -3636,14 +3636,14 @@ class TestsAfterEditTests(PaneFixture):
         self.assertTrue(cache.review(self.transcript)["tests"]["ok"])
         cache.save()
         # read once: the next check reads only what was added
-        again = td.TestsCache(self.cache / "tests.json")
+        again = td.TestsCache(self.cache / td.TESTS_CACHE)
         with mock.patch.object(td, "scan_tests", wraps=td.scan_tests) as scanned:
             self.assertTrue(again.review(self.transcript)["tests"]["ok"])
         scanned.assert_not_called()
         # another copy that lists other chats (VS Code, say) keeps what this one read
-        td.TestsCache(self.cache / "tests.json").save()
+        td.TestsCache(self.cache / td.TESTS_CACHE).save()
         with mock.patch.object(td, "scan_tests", wraps=td.scan_tests) as scanned:
-            self.assertTrue(td.TestsCache(self.cache / "tests.json").review(self.transcript)["tests"]["ok"])
+            self.assertTrue(td.TestsCache(self.cache / td.TESTS_CACHE).review(self.transcript)["tests"]["ok"])
         scanned.assert_not_called()
 
     def test_what_its_subagents_changed_and_tested_counts(self):
@@ -3653,7 +3653,7 @@ class TestsAfterEditTests(PaneFixture):
         edit = lambda tid, at: tool_use(tid, "Edit", {"file_path": a, "old_string": "a", "new_string": "b"}, at, isSidechain=True)
         ran = [tool_use("t1", "Bash", {"command": "npm test"}, t + 3), tool_result("t1", t + 4)]
         self.chat(prompt("go", t, cwd=str(self.folder)), *ran, edit("e0", t + 5))
-        cache = td.TestsCache(self.cache / "tests.json")
+        cache = td.TestsCache(self.cache / td.TESTS_CACHE)
         self.assertIsNone(cache.review(self.transcript))
         sub = self.transcript.with_suffix("") / "subagents/agent-a1.jsonl"
         write(sub, lines(edit("e1", t + 1)))
@@ -3672,9 +3672,18 @@ class TestsAfterEditTests(PaneFixture):
         for review, tests in (read(),):
             self.assertEqual((review["tests"]["ok"], tests["run"]["ok"]), (False, False))
 
+    def test_an_older_copy_of_talpy_den_keeps_its_own(self):
+        # (a widget not updated yet, next to the app: sharing one file, each would read every transcript again at each check)
+        self.chat(prompt("go", self.now - 9, cwd=str(self.folder)),
+                  tool_use("e1", "Edit", {"file_path": str(self.folder / "a.py"), "old_string": "a", "new_string": "b"}, self.now - 8))
+        write(self.cache / "tests.json", {"version": 1, "files": {}})
+        self.collect()
+        self.assertEqual(json.loads((self.cache / "tests.json").read_text()), {"version": 1, "files": {}})
+        self.assertTrue(json.loads((self.cache / td.TESTS_CACHE).read_text())["files"])
+
     def test_no_edits_no_review(self):
         self.chat(prompt("explain", self.now - 5), tool_use("t1", "Bash", {"command": "pytest"}, self.now - 4))
-        self.assertIsNone(td.TestsCache(self.cache / "tests.json").review(self.transcript))
+        self.assertIsNone(td.TestsCache(self.cache / td.TESTS_CACHE).review(self.transcript))
 
     def test_what_counts_as_a_test_run(self):
         runs = ["python3 -I -m unittest discover -s tests 2>&1 | tail -3", "cd x && npm test", "make -C build test",

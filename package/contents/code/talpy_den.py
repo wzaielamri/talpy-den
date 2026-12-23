@@ -4793,6 +4793,8 @@ def reply_route(row):
 REVIEWED = "reviewed.json"
 REVIEWED_KEEP_MS = 60 * 86400_000
 TESTS_CACHE_VERSION = 2  # bump when scan_tests reads transcripts differently (2: a subagent's own)
+# (a file per version: with one, an older widget next to a newer app would have both read every transcript again at each check)
+TESTS_CACHE = f"tests-{TESTS_CACHE_VERSION}.json"
 # A test tool run as the command (not one installed, looked up or named):
 # the tool, a tool's test verb ("go test"), a build tool's test target, a
 # package's test script; after cd …&&, env, timeout, uv run, npx, python -m…
@@ -4977,7 +4979,7 @@ def chat_tests(path):
 
 class TestsCache:
     """new_tests of the transcripts of listed and recent chats that changed
-    files, kept between polls in tests.json (only what was appended is read)."""
+    files, kept between polls in TESTS_CACHE (only what was appended is read)."""
 
     def __init__(self, path):
         self.path = path
@@ -15230,7 +15232,7 @@ def collect(home, cache_root, extra_dirs=(), with_tokens=True, now=None, keep_do
         agents=AgentCache(cache_root / "agents.json"), workflows=WorkflowCache(cache_root / "workflows.json"),
         links=LinkCache(cache_root / "links.json"),
         chats=ChatCache(cache_root / "chats.json"), slugs=SlugCache(cache_root / "plans.json"), changed={},
-        tests=TestsCache(cache_root / "tests.json"),
+        tests=TestsCache(cache_root / TESTS_CACHE),
         plan_dirs=PlanDirs(cache_root / "plan-dirs.json"), plan_projects=PlanProjects(cache_root),
         own_folders=own_folders(profiles),
         prompts={real: last_prompts(entries) for real, entries in histories.items()},
