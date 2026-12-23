@@ -950,14 +950,20 @@ export function fileMention(path: string): string {
   return /\s/.test(path) ? `@"${path}"` : `@${path}`;
 }
 
-// The files a message names so, in order: each as written, then (where punctuation follows it: "see @src/app.ts.") without it
+// The files a message names so, in order: each as written, then (where punctuation follows it: "see @src/app.ts.") without
+// it; the first MENTIONS_MAX of them (an agent sends messages too)
 export function fileMentions(text: string): string[][] {
-  return [...text.matchAll(/(?:^|[\s([{])@(?:"([^"\n]+)"|([^\s"]+))/g)].map((m) => {
+  const out: string[][] = [];
+  for (const m of text.matchAll(/(?:^|[\s([{])@(?:"([^"\n]+)"|([^\s"]+))/g)) {
     const name = m[1] ?? m[2];
-    const bare = m[1] ? name : name.replace(/[.,;:!?)\]}'’]+$/, "");
-    return bare && bare !== name ? [name, bare] : [name];
-  });
+    let end = name.length;
+    while (!m[1] && end && ".,;:!?)]}'’".includes(name[end - 1])) end--;
+    out.push(end && end < name.length ? [name, name.slice(0, end)] : [name]);
+    if (out.length === MENTIONS_MAX) break;
+  }
+  return out;
 }
+const MENTIONS_MAX = 1000;
 
 // The paths of file:// links (a drop's text/uri-list)
 export function droppedPaths(uriList: string): string[] {

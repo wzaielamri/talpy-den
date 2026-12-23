@@ -36,8 +36,9 @@
 
 import type * as acp from "@agentclientprotocol/sdk";
 import { shortLine, showControls, UNSEEN_CHARS } from "../../shared/model";
-import { answerText, type ChatConfigOption, fileMentions, OPTION_NAME_CHARS } from "../../shared/pane";
+import { answerText, type ChatConfigOption, OPTION_NAME_CHARS } from "../../shared/pane";
 import type { Answers, Question } from "../../shared/types";
+import { isNamed, withoutLinks } from "./links";
 
 export type { ChatConfigOption };
 
@@ -522,20 +523,6 @@ function valueChars(value: unknown): number {
   return n;
 }
 
-// Whether a chunk of your message is the link of a file its words name already (@src/app.ts, links.ts), given back by the
-// agent as it repeats or replays the message: as the link, or as the text an agent makes of it ("[@app.ts](file://…)")
-function namesAlready(text: string, c: acp.ContentBlock): boolean {
-  const uri = c.type === "resource_link" ? c.uri : c.type === "text" ? /^\s*\[@?[^\]\n]*\]\((file:\/\/[^)\s]+)\)\s*$/.exec(c.text)?.[1] : undefined;
-  if (!uri?.startsWith("file://") || !text.includes("@")) return false;
-  let file: string;
-  try {
-    file = decodeURIComponent(new URL(uri).pathname);
-  } catch {
-    return false;
-  }
-  return fileMentions(text).some((names) => names.some((n) => file === n || file.endsWith(`/${n.replace(/^(\.\/)+/, "")}`)));
-}
-
 // A chunk's words: its text; a link or a resource by its address; what isn't shown says so (unshown)
 function chunkText(c: acp.ContentBlock): string {
   switch (c.type) {
@@ -650,12 +637,20 @@ function handedOver(of: { files?: string[] }, c: acp.ContentBlock, md: boolean):
 function said(s: AcpChatState, as: "you" | "reply" | "thinking", u: acp.ContentChunk, now: number): void {
   const picture = as === "reply" ? pictureData(u.content) : null;
   const own = u.content.type !== "text" && !!unshown(u.content); // (in a reply: a paragraph of its own; your own picture, repeated by the agent: none)
-  const text = own && as === "you" ? "" : chunkText(u.content);
+  let text = own && as === "you" ? "" : chunkText(u.content);
   if (!text && picture === null) return;
   const messageId = u.messageId ?? null;
   const last = s.entries[s.entries.length - 1];
   if (as === "you") {
-    if (last?.kind === "you" && namesAlready(last.text, u.content)) return;
+    // (without the links your words name, given back as the agent has them: links.ts)
+    const words = last?.kind === "you" && (last.messageId === undefined || last.messageId === messageId) ? last.text : "";
+    if (u.content.type !== "text") {
+      if (isNamed(text, words, s.cwd)) return;
+    } else {
+      const typed = withoutLinks(text, words, s.cwd);
+      if (!typed) return;
+      if (typed !== text) text = owned(typed);
+    }
     if (last?.kind === "you" && last.messageId === undefined && s.state === "working") {
       const echo = (last.echo ?? "") + text; // (your message, repeated by the agent as it takes it)
       if (last.text.startsWith(echo)) {

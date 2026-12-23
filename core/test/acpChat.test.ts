@@ -145,6 +145,14 @@ test("your own message isn't added to by the agent's chunks; while it works, its
   assert.deepEqual(named.entries.map((e) => "text" in e && e.text), ['See @"src/a b.ts".']);
   applyUpdate(named, { sessionUpdate: "user_message_chunk", content: { ...link, uri: "file:///w/app/other.ts" } }, T0);
   assert.equal(named.entries.length, 2, "a file it doesn't name shows by its address");
+  // read back with an id for each message, a link in one part with its words: a message's own words, nothing of the
+  // one before it
+  const back = newChatState("s", "/w/app", T0);
+  const part = (messageId: string, text: string) => applyUpdate(back, { sessionUpdate: "user_message_chunk", messageId, content: { type: "text", text } }, T0);
+  part("a", "See @app/(auth)/page.tsx[@page.tsx](file:///w/app/app/(auth)/page.tsx)");
+  part("a", "[@page.tsx](file:///w/app/app/(auth)/page.tsx)");
+  part("b", "/w/app/app/(auth)/page.tsx");
+  assert.deepEqual(back.entries.map((e) => "text" in e && e.text), ["See @app/(auth)/page.tsx", "/w/app/app/(auth)/page.tsx"]);
   // the same words when it isn't at work on yours (a history read back): kept
   const idle = fresh();
   turnStarted(idle, "hi", T0 + 1);
