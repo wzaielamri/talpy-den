@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -420,6 +421,27 @@ class MadeItemsTests(MadeFixture):
         made_items = [i for i in got["items"] if i["kind"] == "made"]
         self.assertEqual(made_items, [{"kind": "made", "key": "w1/made/0", "of": "w1", "at": int(self.at(1) * 1000), "text": "icon.svg",
                                        "made": {"path": str(svg), "type": "picture", "name": "icon.svg", "size": len(SVG)}}])
+
+    def test_a_file_system_that_never_answers_keeps_no_chat_waiting(self):
+        # (a mount whose server is gone: a look at a file there never ends)
+        away, there = self.folder / "share", self.folder / "shot.png"
+        there.write_bytes(PNG)
+        released, stat = threading.Event(), os.stat
+        self.addCleanup(released.set)
+
+        def never(path, *a, **kw):
+            if str(path).startswith(str(away)):
+                released.wait(60)
+            return stat(path, *a, **kw)
+        names = " ".join(str(away / f"{n}/a.png") for n in range(20)) + f" {away}/0/b.png {there}"
+        began = time.time()
+        with mock.patch("os.stat", never), mock.patch.object(made, "LOOK_S", 0.2):
+            items = self.items(tool_use("w1", "Write", {"file_path": str(away / "logo.svg"), "content": SVG}, self.at(1)),
+                               tool_result("w1", self.at(2)), text_reply(f"First {there}, then {names}", self.at(3), "m1"),
+                               start=f"Like [Image: {away}/mine.png] and [Image: {there}]")
+        self.assertLess(time.time() - began, 5)
+        self.assertEqual([m[4] for m in self.made(items)], [str(there)])
+        self.assertEqual(items[0]["pictures"], [str(there)])
 
     def test_a_long_chat_reads_as_quickly(self):
         # (nothing is read for a step or a reply that names no such file: one stat a file named)

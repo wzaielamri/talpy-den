@@ -580,13 +580,16 @@ def regular_file(path):
         return False
 
 
-def file_pictures(items):
-    """items with only the pictures that are a regular file (regular_file):
-    looked at for the items sent, one stat each."""
-    for item in items:
-        if item.get("pictures"):
-            item["pictures"] = [p for p in item["pictures"] if regular_file(p)]
-            if not item["pictures"]:
+def file_pictures(items, looks):
+    """items with only the pictures that are a regular file (as regular_file):
+    looked at for the items sent, one stat each, none waited for (looks:
+    made.Looks)."""
+    named = [item for item in items if item.get("pictures")]
+    if named:
+        there = looks.run(lambda: [[p for p in item["pictures"] if looks.look(p)] for item in named])
+        for item, pictures in zip(named, there):
+            item["pictures"] = pictures
+            if not pictures:
                 del item["pictures"]
     return items
 
@@ -1071,7 +1074,7 @@ def conversation(path, limit=PANE_ITEMS, pictures=None, ends=None, so_far=None, 
         if whole or len(items) > limit or nbytes >= furthest:
             # (what was made, placed in the items listed only: their replies alone are looked at)
             shown = found.place(items, max(0, len(items) - limit))
-            return within_budget(file_pictures(shown)), len(items) > limit or not whole
+            return within_budget(file_pictures(shown, found.looks)), len(items) > limit or not whole
         nbytes *= 4
 
 
@@ -1154,7 +1157,7 @@ def conversation_slice(path, key, above, below, pictures=None):
         return None
     lo, hi = max(first, n - above), min(last, n + below + 1)
     shown = found.place(items[:hi], lo)
-    return within_budget(file_pictures(shown)), lo > 0 or start > 0, hi < len(items) or end < size
+    return within_budget(file_pictures(shown, found.looks)), lo > 0 or start > 0, hi < len(items) or end < size
 
 
 def stamp_of(path):

@@ -42,6 +42,8 @@ import json
 import os
 import re
 import stat
+import threading
+import time
 
 import talpy_den as td
 
@@ -79,6 +81,8 @@ DOC_SPAN = re.compile(r"`(~?/[^`\n]+\.(?:md|markdown|html?))(?::\d+(?:[:-]\d+)*)
 NAMED_MAX = 12
 APART = 120   # items: a line that far up is off the page, the newest ones (pane.py PANE_ITEMS)
 LINES_MAX = 200   # of one answer about another agent's chat (lines_of), the newest: an agent can name any number
+LOOK_S = 1.0   # how long a file a chat names is waited for (Looks)
+LOOKS_LOST = 3
 NEW_SLACK_MS = 2000   # (a file a little older than the turn's start: the clocks of the write and the transcript)
 
 PICTURE_SHOW_MAX = 8 << 20   # bytes of a picture shown unfolded (an SVG: SVG_SHOW_MAX; base64, an SSH host's answer stays under remote.ANSWER_MAX)
@@ -174,6 +178,57 @@ def results_of(block, kind):
     return [c for c in content if isinstance(c, dict) and c.get("type") == kind] if isinstance(content, list) else []
 
 
+class Looks:
+    """The files a chat names, looked at (os.stat) without the chat waiting for one: an agent can name any, and a
+    mount whose server is gone never answers. run() does the work that looks at them in a thread, and does it anew
+    without a file (as one that isn't there) once that takes LOOK_S; after LOOKS_LOST of them, or for one beside
+    them, none is waited for. (A thread, as no signal ends such a look; the program's end does.)"""
+
+    def __init__(self):
+        self.known = {}   # path -> os.stat_result, or None: not a plain file, or not there (one stat a file at each read)
+        self.lost = {}    # (those that didn't answer in time -> their folder)
+        self.worker = self.at = None   # (who looks, and at what since when)
+
+    def look(self, path):
+        if path not in self.known:
+            st = None
+            if len(self.lost) < LOOKS_LOST and os.path.dirname(path) not in self.lost.values():
+                self.at = path, time.monotonic()
+                try:
+                    st = os.stat(path)
+                except (OSError, ValueError):
+                    pass
+                if self.worker is not None and self.worker is not threading.current_thread():
+                    raise SystemExit   # (given up on meanwhile: this thread's work is another's now)
+                self.at = None
+            self.known[path] = st if st is not None and stat.S_ISREG(st.st_mode) else None
+        return self.known[path]
+
+    def run(self, work):
+        while True:
+            done = []
+
+            def go(done=done):   # (its own: one given up on may still end)
+                try:
+                    done.append((work(), None))
+                except Exception as exc:
+                    done.append((None, exc))
+            self.at, self.worker = None, threading.Thread(target=go, daemon=True)
+            self.worker.start()
+            while not done and self.worker.is_alive():
+                self.worker.join(LOOK_S / 4)
+                at = self.at
+                if at is not None and time.monotonic() - at[1] >= LOOK_S and not done:
+                    self.known[at[0]] = None
+                    self.lost[at[0]] = os.path.dirname(at[0])
+                    break
+            else:
+                self.worker = None
+                if done[0][1] is not None:
+                    raise done[0][1]
+                return done[0][0]
+
+
 class Collector:
     """What a chat made, gathered as its conversation is read (pane.py
     conversation_items: step() at each tool result that went through, reply()
@@ -187,7 +242,7 @@ class Collector:
         self.sent = {}     # a reply's key -> the same, of the files it hands over (another agent's: lines_of)
         self.titles = {}   # a plan's path -> its title (from a Write of it)
         self.folders = {}  # a step's or a reply's key -> the chat's folder then
-        self.stats = {}    # path -> os.stat_result or None (one stat a file at each read)
+        self.looks = Looks()
 
     def step(self, item, inp, block, result, output, cwd):
         """A tool call that went through (item: its pane item; inp: what it was asked;
@@ -247,13 +302,7 @@ class Collector:
         return self.began
 
     def stat(self, path):
-        if path not in self.stats:
-            try:
-                st = os.stat(path)
-                self.stats[path] = st if stat.S_ISREG(st.st_mode) else None
-            except (OSError, ValueError):
-                self.stats[path] = None
-        return self.stats[path]
+        return self.looks.look(path)
 
     def short_of(self, path, folder):
         """{"short": how a text writes the file but by its whole path: from the chat's folder (docs/a.md), from the
@@ -263,6 +312,10 @@ class Collector:
         return {"short": short} if short else {}
 
     def place(self, items, first=0):
+        """placed(), a file that isn't answered for left out (Looks)."""
+        return self.looks.run(lambda: self.placed(items, first))
+
+    def placed(self, items, first):
         """items[first:] with what was made after each step and reply that made or named it:
         {"kind": "made", "key": "<its key>/made/<n>", "of": its key, "at", "text" (its name, or
         "Plan: " and its title), "made": {"path", "type" (a video's: "file", with "video": True,
@@ -325,6 +378,8 @@ class Collector:
                     line.update(size=size, step=it["key"])
                     continue
                 st = None if seen else self.stat(path)
+                if not seen and path in self.looks.lost:   # (whether it's there nobody can say)
+                    continue
                 if how != "made" and not seen:
                     if st is None:
                         continue
