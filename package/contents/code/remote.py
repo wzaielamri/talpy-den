@@ -1759,7 +1759,7 @@ def publish_host_jobs(out):
 
 
 # What this computer keeps of a host's chats and plans (starred, queued or
-# keeping going: kept here) is noted on the host too, for the cleanup another
+# keeping going: kept here; the chats it had open, and when last) is noted on the host too, for the cleanup another
 # computer runs there (talpy_den.note_kept, cleanup.kept_by_all): sent with a
 # status check once it changed, or after NOTE_AGAIN_S (a note no computer
 # renews goes after a year).
@@ -1767,6 +1767,7 @@ NOTE_ID_FILE = "computer-id"  # (state folder: a random word, this computer's ow
 NOTE_ID = re.compile(r"^[0-9a-f]{32}$")
 NOTED_DIR = "cleanup-noted"  # (state folder: what each host has noted of this computer)
 NOTE_AGAIN_S = 30 * 86400
+OPENED_AGAIN_MS = 86400_000  # (one still open, or opened again: noted anew once a day at most)
 
 
 def note_by(host):
@@ -1790,12 +1791,16 @@ def cleanup_note(host, always=False):
     the same) or it can't be made."""
     try:
         chats, plans = td.kept_on(td.cache_dir(Path.home()), host)
+        opened = td.opened_on(td.cache_dir(Path.home()), host)
         note = {"chats": sorted(chats), "plans": sorted(plans)}
         noted = td.read_json(noted_file(host))
         noted = noted if isinstance(noted, dict) else {}
+        had = noted.get("opened") if isinstance(noted.get("opened"), dict) else {}
         if not always and all(noted.get(k, []) == note[k] for k in note) \
-                and (not (chats or plans) or 0 <= time.time() - (td.number(noted.get("at")) or 0) < NOTE_AGAIN_S):
+                and all(at - (td.number(had.get(c)) or 0) < OPENED_AGAIN_MS for c, at in opened.items()) \
+                and (not (chats or plans or opened) or 0 <= time.time() - (td.number(noted.get("at")) or 0) < NOTE_AGAIN_S):
             return ""
+        note.update({"opened": opened} if opened else {})
         return json.dumps(dict(note, by=note_by(host), at=int(time.time() * 1000)))
     except (OSError, ValueError):
         return ""
@@ -1806,7 +1811,7 @@ def cleanup_noted(host, note):
     try:
         td.private_dir(noted_file(host).parent)
         sent = json.loads(note)
-        td.write_json_atomic(noted_file(host), {"chats": sent["chats"], "plans": sent["plans"], "at": time.time()}, private=True)
+        td.write_json_atomic(noted_file(host), {"chats": sent["chats"], "plans": sent["plans"], "opened": sent.get("opened", {}), "at": time.time()}, private=True)
     except (OSError, ValueError):
         pass  # (it goes along with the next check again)
 
@@ -2095,9 +2100,9 @@ def host_answer(host, args, name="talpy_den.py", also=(), timeout=RUN_TIMEOUT, n
 # and so do the words you search for (--find, --find-replies), and the
 # folders other agents' chats ran in (week.py --also: up to 200 of them,
 # more than one word of a command holds), and what this computer keeps of
-# a host's chats (--cleanup-note).
+# a host's chats (--cleanup-note, --asker).
 TEXT_ARGS = ("--text", "--prompt", "--note", "--answers", "--message", "--hook-source", "--history", "--chats",
-             "--find", "--find-replies", "--also", "--cleanup-note")
+             "--find", "--find-replies", "--also", "--cleanup-note", "--asker")
 
 
 def with_texts(script, args):

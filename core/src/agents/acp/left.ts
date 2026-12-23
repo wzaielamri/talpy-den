@@ -28,6 +28,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { startOf } from "../../processStart";
 import { ENDED_MAX, TOKEN } from "./machine";
 
 export const LEFT_DIR = "agents-left";
@@ -66,13 +67,6 @@ const readText = (file: string): string => {
     return "";
   }
 };
-
-/** A process's start time (/proc/PID/stat's 22nd field); null when there's none (gone, or a zombie) */
-export function startOf(pid: number | "self"): string | null {
-  const stat = readText(`/proc/${pid}/stat`);
-  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  return stat && fields[0] !== "Z" && fields[0] !== "X" && /^\d+$/.test(fields[19] ?? "") ? fields[19] : null;
-}
 
 /** This computer, as a core's owner names it: a hash of its machine id (/etc/machine-id, else D-Bus's), else of its
  * name (the id itself isn't kept) */

@@ -23,11 +23,11 @@ function world(answers: Record<string, (args: string[]) => Record<string, unknow
   host.environment.variables = {};
   const asked: string[][] = [];
   const backend = { cleanup: async (args: string[]) => (asked.push(args), answers[args[0]]?.(args) ?? null) };
-  const ran: [string, number][] = [];
-  const deleter = { old: async (machine: string, days: number) => (ran.push([machine, days]), old?.(machine, days) ?? { ok: true, agents: [] }) };
+  const ran: [string, number][] = [], by: number[] = []; // (by: the choice each went by)
+  const deleter = { old: async (machine: string, days: number, choice: number) => (ran.push([machine, days]), by.push(choice), old?.(machine, days) ?? { ok: true, agents: [] }) };
   const chats = new OldChats({ host, backend, settings: settingsOf(host), demo: () => false, deleter: () => deleter,
     on: () => [{ host: null, label: "This computer", container: false }, { host: "lab", label: "lab", container: false }] });
-  return { host, asked, backend, chats, ran };
+  return { host, asked, backend, chats, ran, by };
 }
 
 test("the setting's choices and cleanup.py's, both ways, an older version's too", () => {
@@ -160,14 +160,14 @@ test("a choice for Claude's chats alone deletes no other agent's till it's appli
 });
 
 test("once a day the others' old chats go, only while a limit is set; a run whose code can't be loaded says so", async () => {
-  const w = world({ "--others-due": () => ({ ok: true, due: [""], days: 30 }) });
+  const w = world({ "--others-due": () => ({ ok: true, due: [""], days: 30, at: 7 }) });
   await w.chats.daily();
   w.host.values.set("oldChats", "forever");
   await w.chats.daily();
   assert.deepEqual([w.asked, w.ran], [[], []]);
   w.host.values.set("oldChats", "30");
   await w.chats.daily();
-  assert.deepEqual(w.ran, [["", 30]]);
+  assert.deepEqual([w.ran, w.by], [[["", 30]], [7]]);
   // (another choice made while a machine is at it: none after it)
   let every = true;
   const two = world({ "--others-due": () => ({ ok: true, due: ["", "lab", "box"], days: 30 }), "--setting": () => ({ ok: true, mode: "talpy", days: 30, every }) },
@@ -179,6 +179,35 @@ test("once a day the others' old chats go, only while a limit is set; a run whos
   await w.chats.daily();
   const [name, run] = w.asked.at(-1)!;
   assert.deepEqual([name, JSON.parse(run).ok, JSON.parse(run).message], ["--others-ran", false, "Only Claude Code's chats were deleted: the code for the other coding agents couldn't be loaded"]);
+});
+
+test("a limit chosen while the others' run goes on has its own once that one has ended", async () => {
+  let days = 30;
+  const w = world({ "--others-due": () => ({ ok: true, due: [""], days, at: days }) }, () => {
+    if (days === 30) void ((days = 90), w.chats.daily(true));
+    return { ok: true, agents: [] };
+  });
+  w.host.values.set("oldChats", "30");
+  await w.chats.daily();
+  assert.deepEqual([w.ran, w.by], [[["", 30], ["", 90]], [30, 90]]);
+});
+
+test("a setting that can't be read isn't taken for Not set: nothing is deleted or changed by it, and you can choose anew", async () => {
+  const unread = { ok: false, unread: true, message: "The Old chats setting can't be read (/x/cleanup.json). Choose it again" };
+  const w = world({ "--setting": () => unread, "--set": () => ({ ok: true, message: "All chats are kept" }) });
+  w.host.values.set("oldChats", "forever");
+  await w.chats.sync();
+  assert.equal(w.host.values.get("oldChats"), "forever");
+  w.host.answer.message = () => "Delete";
+  const told: StoredTold[] = [];
+  await w.chats.hear({ type: "storedChats", act: "delete", host: null, days: 30 }, (m) => told.push(m));
+  assert.deepEqual([told.at(-1)!.problem, w.ran, w.asked.some((a) => a[0] === "--delete")], [`${unread.message}.`, [], false]);
+  for (const [choice, set] of [["forever", ["--set", "talpy", "3649", "--every"]], ["notSet", ["--set", "claude"]]] as const) {
+    w.host.values.set("oldChats", choice);
+    w.chats.changed(["oldChats"]);
+    await settle();
+    assert.deepEqual(w.asked.filter((a) => a[0] === "--set").at(-1), set);
+  }
 });
 
 test("the setting follows cleanup.py's choice, another copy's change and an older version's value too", async () => {
@@ -210,7 +239,7 @@ test("the page's asks are checked, and only a machine shown is read or cleaned",
   let left = 5;
   const w = world({
     "--stored": () => ({ ok: true, rows: [{ agent: "claude", account: "work", chats: left, bytes: 9 }, { x: 1 }], unused: [{ days: 90, chats: left }] }),
-    "--delete": () => ((left = 0), { ok: true, chats: 5, bytes: 1048576 }),
+    "--delete": () => ((left = 0), { ok: true, chats: 5, bytes: 1048576 }), "--setting": () => ({ ok: true, mode: "claude", days: 30, at: 7 }),
   }, () => ({ ok: true, agents: [{ agent: "codex-acp", name: "Codex", chats: 2, bytes: 1048576, stay: { refused: 1 } }] }));
   const told: StoredTold[] = [];
   const hear = (ask: unknown) => w.chats.hear(storedAsk(ask)!, (m) => told.push(m));
@@ -224,10 +253,14 @@ test("the page's asks are checked, and only a machine shown is read or cleaned",
   w.host.answer.message = () => "Delete";
   await hear({ type: "storedChats", act: "delete", host: "lab", days: 90 });
   assert.match(w.host.recorded.messages[0].options!.detail!, /^On lab, this deletes 5 chats/);
-  assert.deepEqual(w.asked[1], ["--delete", "90", "--host", "lab"]);
-  assert.deepEqual([w.ran, w.asked[2][0], w.asked[2].slice(2)], [[["lab", 90]], "--others-ran", ["--host", "lab"]]);
+  assert.deepEqual(w.asked[2], ["--delete", "90", "--choice", "7", "--host", "lab"]);
+  assert.deepEqual([w.ran, w.by, w.asked[3][0], w.asked[3].slice(2)], [[["lab", 90]], [7], "--others-ran", ["--host", "lab"]]);
   assert.equal(w.host.recorded.messages.at(-1)!.text, "Deleted 7 chats (2.0 MB). 1 Codex chat stayed: Codex didn't delete it.");
   assert.deepEqual([told.at(-2)!.busy, told.at(-1)!.busy, told.at(-1)!.rows![0].chats], [true, false, 0]);
+  // (what cleanup.py says, without its exception's name)
+  const no = world({ "--stored": () => ({ ok: false, message: "OSError: stars.json can't be read" }) });
+  await no.chats.hear({ type: "storedChats", act: "load", host: null }, (m) => told.push(m));
+  assert.equal(told.at(-1)!.problem, "stars.json can't be read.");
 });
 
 test("the settings and the command are declared", () => {

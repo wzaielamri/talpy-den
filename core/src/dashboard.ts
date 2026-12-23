@@ -39,7 +39,7 @@ import { afterTurnWaits, allGroups, chatMark, chatsNeedingYou, clockText, contai
 import { foldersOf, withAgentChats, type ProjectChat } from "./shared/projects";
 import { chatRef, noLinks } from "./notify";
 import { oldestAsk, type OldestAsk } from "./oldest";
-import { OpenedChats, openedKey, openedSince } from "./openedChats";
+import { type OpenChats, openChatsIn, OpenedChats, openedKey, openedSince } from "./openedChats";
 import type { ChatMark, ChatRef, ClaudeCodeInfo, ContainerInfo, ContainerNote, DigestCard, Group, HostProjects, HostState, LimitHistory, LiveView, OpenChat, PermissionAsk, PermsData, PetEventKind, Project, ProjectsData, QueuedTask, RecentChat, RuleNote, RuleWait, Status, ViewState, WeekRecap, WeekSpan, FoundChat } from "./shared/types";
 import type { WeekRuleAsk } from "./shared/week";
 import { mergeChanges, TransitionTracker, type Changes, type PetEvent } from "./transitions";
@@ -183,6 +183,7 @@ export class Dashboard implements Disposable {
   private phone: Phone; // (while you're away: phone.ts, the app's session only)
   private digest: { card: DigestCard; told: Digest } | null = null;
   private readonly openedChats: OpenedChats; // (which chats you've been at, in any window)
+  private readonly openNote: OpenChats; // (which are open in this process's windows, for whoever deletes old ones)
   private inFrontAt = ""; // (the chats in front of you, as last noted there)
   private readonly onStateEmitter = new Emitter<ViewState>();
   private readonly onUnseenEmitter = new Emitter<void>();
@@ -241,6 +242,7 @@ export class Dashboard implements Disposable {
     this.windowHost = this.windowHostNow();
     this.polledWith = this.pollSettings();
     this.openedChats = new OpenedChats(host.environment.variables);
+    this.openNote = openChatsIn(host.environment.variables);
     this.away = new AwayWatch(host, (now, lastUse) => this.cameBack(now, lastUse));
     this.phone = new Phone((text, device) => this.sendToPhone(text, device), (message) => this.host.log.warn(message));
     this.live = new LiveWatch(
@@ -455,6 +457,7 @@ export class Dashboard implements Disposable {
   dispose(): void {
     this.disposed = true;
     openEverywhere.delete(this);
+    this.openNote.set(this, []);
     clearTimeout(this.localTimer);
     clearTimeout(this.hostTimer);
     clearTimeout(this.retryTimer);
@@ -1750,6 +1753,7 @@ export class Dashboard implements Disposable {
     if (open.length === this.openChats.length && open.every((o, i) => word(o) === word(this.openChats[i]))) return;
     this.openChats = open;
     openEverywhere.set(this, open);
+    if (this.demoPhase === null) this.openNote.set(this, open.map((o) => openedKey({ ...o, sessionId: o.chatId }, o.host)));
     this.noteInFront();
     this.emit();
   }

@@ -344,6 +344,56 @@ class DeleteTests(Agents):
         (state / "cleanup-kept" / ("a" * 32 + ".json")).write_text(json.dumps({"at": 1, "chats": ["acp:pi-acp|" + uid(1)], "plans": []}))
         self.assertEqual(self.command("--delete-chats", "pi-acp", "--days", "30")["gone"], [])  # (another computer's star)
 
+    def test_what_is_open_in_any_window_or_was_opened_lately_stays(self):
+        """As the state folder says right before each, not only as the core that asks says when it begins."""
+        a, b, c, d = (self.pi(n) for n in (1, 2, 3, 4))
+        self.opened({"acp:pi-acp|" + uid(1): 5, "acp:pi-acp|" + uid(2): 35})
+        self.open_now("acp:pi-acp|" + uid(3))
+        self.assertEqual([x["chats"] for x in self.command("--others", "30")["agents"]], [2])
+        by_file = stores.by_file
+
+        def going(chat):
+            self.open_now(*["acp:pi-acp|" + uid(n) for n in (2, 3, 4) if uid(n) != chat.id])
+            return by_file(chat)
+        with mock.patch.object(cleanup.stores, "LOOK_AGAIN_S", 60), mock.patch.object(cleanup.stores, "by_file", going):
+            r = self.command("--delete-chats", "pi-acp", "--days", "30")
+        self.assertEqual((r["chats"], a.exists(), c.exists(), b.exists() + d.exists()), (1, True, True, 1))
+        # (one you picked goes, open or not: the core closes it first)
+        self.assertEqual(self.command("--delete-chats", "pi-acp", "--chats", uid(3))["gone"], [uid(3)])
+
+    @mock.patch.object(td, "start_cleanup")
+    def test_a_later_choice_stops_it(self, _start):
+        a, b = self.pi(1), self.pi(2)
+        self.command("--set", "talpy", "30", "--every")
+        at = str(self.command("--others-due")["at"])
+        asks = (("--others", "30"), ("--free", "pi-acp", "--days", "30", "--chats", uid(1)), ("--delete-chats", "pi-acp", "--days", "30"))
+        for choice in (("talpy", "90", "--every"), ("talpy", "3649", "--every"), ("claude",), ("talpy", "30")):
+            time.sleep(0.002)
+            self.command("--set", *choice)
+            for ask in asks:
+                r = self.command(*ask, "--choice", at)
+                self.assertEqual((r["ok"], r["message"]), (False, "The Old chats setting was changed, so no more chats are deleted"), (choice, ask))
+        self.command("--set", "talpy", "7", "--every")   # (a shorter one doesn't)
+        by_file = stores.by_file
+
+        def going(chat):
+            self.command("--set", "talpy", "3649", "--every")
+            return by_file(chat)
+        with mock.patch.object(cleanup.stores, "LOOK_AGAIN_S", 60), mock.patch.object(cleanup.stores, "by_file", going):
+            r = self.command("--delete-chats", "pi-acp", "--days", "30", "--choice", at)
+        self.assertEqual((r["ok"], r["chats"], len(r["gone"]), a.exists() + b.exists()), (False, 1, 1, 1))
+
+    def test_claudes_run_holds_no_other_agents_chat_up(self):
+        chat = self.pi(1)
+        with td.own_lock(self.cache, cleanup.LOCK_NAME), mock.patch.object(cleanup, "LOCK_WAIT_S", 0):
+            self.assertEqual(self.command("--delete-chats", "pi-acp", "--chats", uid(1))["gone"], [uid(1)])
+        self.assertFalse(chat.exists())
+        # on a host, where another computer's part goes on, it isn't waited for: what stays was told before
+        self.pi(2)
+        with td.own_lock(self.cache, cleanup.CHATS_LOCK), mock.patch.object(cleanup, "LOCK_WAIT_S", 0):
+            with self.assertRaisesRegex(OSError, "Another computer"):
+                cleanup.others_action(self.home, self.cache, "--delete-chats", "pi-acp", 30, None, set(), set(), remote_run=True)
+
     def test_geminis_links_are_never_followed(self):
         other = self.put("elsewhere/session-state/mine.txt").parent
         self.put("elsewhere/session-mine.jsonl")
@@ -418,6 +468,15 @@ class DeleteTests(Agents):
         self.pi(1)
         with mock.patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit):
             cleanup.main(["--delete-chats", "pi-acp"])
+
+    def test_a_look_for_a_question_forgets_nothing(self):
+        star = "acp:pi-acp|" + uid(1)   # (its folder is on a disk that isn't mounted now)
+        td.change_stars(self.cache, "chats", star)
+        ask = ("--free", "pi-acp", "--chats", uid(1))
+        self.assertEqual(self.command(*ask, "--look")["gone"], [uid(1)])
+        self.assertEqual([i["id"] for i in td.load_stars(self.cache)["chats"]], [star])
+        self.command(*ask)
+        self.assertEqual(td.load_stars(self.cache)["chats"], [])
 
     def test_what_talpy_den_kept_of_it_goes(self):
         td.change_stars(self.cache, "chats", "acp:opencode|ses_a", "lab")
@@ -540,3 +599,13 @@ class OnAHostTests(FakeSSH):
         r = answer("--delete-chats", "gemini", "--days", "30", "--open", uid(2), "--host", "lab")
         self.assertEqual((r["ok"], r["gone"], r["why"]), (True, [uid(3)], {}), r)
         self.assertEqual([p.exists() for p in files], [True, True, False])
+        # (one opened there from here lately, whoever asks)
+        state = td.state_dir(td.cache_dir(Path.home()))
+        td.write_json_atomic(state / td.OPENED, {"chats": {"lab|acp:gemini|" + uid(2): int((now - DAY) * 1000)}})
+        self.assertEqual([(o["chats"], o["kept"]) for o in answer("--stored", "--host", "lab", "--days", "30")["unused"][0]["others"]], [(0, 2)])
+        self.assertEqual(answer("--delete-chats", "gemini", "--days", "30", "--host", "lab")["gone"], [])
+        r = answer("--delete-chats", "gemini", "--days", "30", "--host", "lab", "--choice", "1")
+        self.assertEqual((r["ok"], r["message"].startswith("The Old chats setting was changed")), (False, True), r)
+        with mock.patch.object(cleanup.time, "time", return_value=now - 60 * DAY):
+            r = answer("--delete-chats", "gemini", "--days", "30", "--host", "lab")
+        self.assertEqual((r["ok"], r["message"]), (False, "The clock there is 60 days ahead of this computer's, so no chats are deleted there"))

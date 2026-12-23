@@ -398,6 +398,16 @@ export function cacheDir(env: Readonly<NodeJS.ProcessEnv>): string {
   return path.join(xdgDir(env, "XDG_CACHE_HOME", ".cache"), "talpy-den");
 }
 
+// The state folder of Talpy Den's backend, beside that cache folder as talpy_den.py's state_dir places it:
+// $XDG_STATE_HOME/talpy-den, else ~/.local/state/talpy-den for ~/.cache/talpy-den, and state/talpy-den in the folder of
+// any other cache
+export function stateDir(env: Readonly<NodeJS.ProcessEnv>): string {
+  const caches = path.dirname(cacheDir(env)), set = env.XDG_STATE_HOME;
+  const states = set && path.isAbsolute(set) ? set
+    : path.basename(caches) === ".cache" ? path.join(path.dirname(caches), ".local", "state") : path.join(caches, "state");
+  return path.join(states, "talpy-den");
+}
+
 // Your Downloads folder, where a save dialog starts (a picture's Save As): XDG_DOWNLOAD_DIR in user-dirs.dirs (in
 // $XDG_CONFIG_HOME), as the desktop's file dialogs and browsers take it; else ~/Downloads when it's there; else the
 // home folder

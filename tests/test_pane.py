@@ -5298,7 +5298,8 @@ class AwayTests(PaneFixture):
         td.seen_moved(self.cache, {SID: new})
         self.assertEqual((td.seen_mark(self.cache, SID), td.seen_mark(self.cache, new)), (0, 1000))
         # deleted: gone (a host's of that id stays), and so is when you last opened it (the app and VS Code write that)
-        opened = Path(self.cache) / td.OPENED
+        opened = td.state_dir(self.cache) / td.OPENED
+        opened.parent.mkdir(parents=True, exist_ok=True)
         opened.write_text(json.dumps({"chats": {new: 5, td.review_key(new, "gpu"): 6}}))
         td.forget_seen(self.cache, [new, "not an id"])
         self.assertEqual(json.loads(opened.read_text()), {"chats": {td.review_key(new, "gpu"): 6}})

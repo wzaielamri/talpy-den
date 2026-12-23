@@ -13198,7 +13198,10 @@ def save_shared_settings(cache_root, by, values, now_ms, unless_default=False):
 CLEANUP_SETTING_FILE = "cleanup.json"  # (in the state folder: what's deleted is decided there, never in the cache)
 CLEANUP_CHANGED_FILE = "cleanup-claude.json"  # (there too: what each settings.json said before it, cleanup.load_changed)
 CLEANUP_STAMP = "cleanup-ran"  # (in the state folder: touched as a run starts)
+CLEANUP_FOUND = "cleanup-found"  # (there too: when a run that comes long after the last one was first found due)
 CLEANUP_EVERY_S = 86400
+CLEANUP_LATE_S = 3 * CLEANUP_EVERY_S
+CLEANUP_FOUND_S = 31 * CLEANUP_EVERY_S  # (such a note counts for so long: a computer used once a month cleans up too)
 
 
 KEPT_FILES = ("stars.json", "keep.json", "queue.json", "hidden.json")  # (in the state folder: what the cleanup spares by)
@@ -13218,7 +13221,7 @@ def kept_on(cache_root, host=""):
         else:
             unread = not isinstance(read_json(path), dict)
         if unread and os.path.lexists(path):
-            raise OSError(f"what you starred, hid or keep going can't be read ({path}): nothing was deleted")
+            raise OSError(f"What you starred, hid or keep going can't be read ({path}). No more chats are deleted until it can")
     # (and what an older version beside this one starred since: that can only keep more)
     chats, plans = (set().union(*(starred_of(load_stars(cache_root, older), host)[kind] for older in (False, True)))
                     for kind in STAR_KINDS)
@@ -13235,33 +13238,90 @@ def kept_on(cache_root, host=""):
     return chats, plans
 
 
+# When you last had each chat in front of you, by review_key (opened.json), and the chats Talpy Chat has open, a file for
+# each process that shows some (open-chats/<pid>.json: {"pid", "start": its procStart, "at", "open": [keys], "was": {key:
+# when it was last open}}, as it opens and closes one and once an hour). core/src/openedChats.ts writes both (the app and
+# VS Code), in the state folder: a chat open there, or opened within the days kept, isn't an old one, whichever agent's.
+OPENED = "opened.json"
+OPEN_CHATS = "open-chats"
+CLAUDE_ACP = "acp:claude-acp|"
+
+
+def opened_on(cache_root, host=""):
+    """{chat id: when it was last open in Talpy Den, ms (now: it's open)} of the chats on host ("": this computer).
+    OSError when any of it is there but can't be read: whether a chat may go isn't known then."""
+    state, now, out = state_dir(cache_root), int(time.time() * 1000), {}
+
+    def add(key, at):
+        if isinstance(key, str) and type(at) in (int, float):
+            where, _, chat = ("", "", key) if key.startswith("acp:") or "|" not in key else key.partition("|")
+            if where == host and (AGENT_CHAT.fullmatch(chat) if chat.startswith("acp:") else valid_id(chat) and "," not in chat):
+                chats = [chat, chat[len(CLAUDE_ACP):]] if chat.startswith(CLAUDE_ACP) else [chat]
+                out.update({c: max(int(at), out.get(c, 0)) for c in chats})
+
+    def refuse(path):
+        raise OSError(f"Which chats are open, or were opened last, can't be read ({path}). No more chats are deleted until it can")
+
+    path = state / OPENED
+    data = read_json(path)
+    if isinstance(data, dict) and isinstance(data.get("chats"), dict):
+        for key, at in data["chats"].items():
+            add(key, at)
+    elif os.path.lexists(str(path)):
+        refuse(path)
+    for _again in range(3):
+        try:
+            names = [n for n in os.listdir(str(state / OPEN_CHATS)) if n.endswith(".json")]
+        except FileNotFoundError:
+            return out
+        except OSError:
+            refuse(state / OPEN_CHATS)
+        went = False
+        for path in (state / OPEN_CHATS / n for n in names):
+            data = read_json(path)
+            if data is None and not os.path.lexists(str(path)):
+                went = True  # (a process that began took over what an ended one had: listed again)
+                continue
+            if not (isinstance(data, dict) and isinstance(data.get("open"), list) and isinstance(data.get("was"), dict)
+                    and type(data.get("at")) is int):
+                refuse(path)
+            at = now if may_run({"pid": data.get("pid"), "procStart": data.get("start")}) else data["at"]
+            for key in data["open"]:
+                add(key, at)
+            for key, was in data["was"].items():
+                add(key, was)
+        if not went:
+            return out
+    refuse(state / OPEN_CHATS)
+
+
 # A machine that several computers show (an SSH host, a container) has one
 # note of each: what that computer keeps of the chats and plans there
 # (kept_on), so the cleanup one of them runs there spares what another
 # starred (cleanup.kept_by_all). A computer sends its note with its own
 # cleanup's run, and with a status check once it changed (--cleanup-note).
-CLAUDE_ACP = "acp:claude-acp|"
+# opened: the chats it had open there, and when last (opened_on).
 KEPT_NOTES_DIR = "cleanup-kept"  # (in the state folder there)
 KEPT_NOTE_BY = re.compile(r"^[0-9a-f]{32}$")  # (a random word: which computer, and which name it has the machine under)
 KEPT_NOTE_RACE_MS = 600_000
 
 
 def note_kept(cache_root, text):
-    """Keep a computer's note ({"by", "at": its time, "chats", "plans"},
-    JSON), in place of its last one; one with nothing in it goes. Whether
-    it's kept."""
+    """Keep a computer's note ({"by", "at": its time, "chats", "plans",
+    "opened"}, JSON), in place of its last one; one with nothing in it goes.
+    Whether it's kept."""
     try:
         note = json.loads(text)
-        by, at, chats, plans = note["by"], int(note["at"]), note["chats"], note["plans"]
-        if not KEPT_NOTE_BY.match(by) or not isinstance(chats, list) or not isinstance(plans, list):
+        by, at, chats, plans, opened = note["by"], int(note["at"]), note["chats"], note["plans"], note.get("opened") or {}
+        if not KEPT_NOTE_BY.match(by) or not isinstance(chats, list) or not isinstance(plans, list) or not isinstance(opened, dict):
             return False
         path = state_dir(cache_root) / KEPT_NOTES_DIR / (by + ".json")
         last = read_json(path)
         if isinstance(last, dict) and 0 < (number(last.get("at")) or 0) - at < KEPT_NOTE_RACE_MS:
             return True  # (a check that began before that one, and got here after it)
-        if chats or plans:
+        if chats or plans or opened:
             private_dir(path.parent)
-            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans}, private=True)
+            write_json_atomic(path, {"at": at, "chats": chats, "plans": plans, **({"opened": opened} if opened else {})}, private=True)
         elif os.path.lexists(str(path)):
             os.unlink(str(path))
         return True
@@ -13269,27 +13329,39 @@ def note_kept(cache_root, text):
         return False
 
 
+def cleanup_waits(now, ran, chosen, found):
+    """Whether a daily run that's due waits: one that comes long after the last (ran) looks just as one does once the
+    clock is ahead, when every chat would be old. It waits a day from when that was first found (found; 0: only now). A
+    run right after a choice (chosen) doesn't: what it deletes was shown and confirmed. All in s."""
+    if now - max(ran, chosen) < CLEANUP_LATE_S:
+        return False
+    return not CLEANUP_EVERY_S <= now - found <= CLEANUP_FOUND_S
+
+
 def cleanup_due(cache_root, now):
     """Is a run of cleanup.py due: the setting changed since the last one,
     or a day went by while Talpy Den cleans (or still has Claude Code's own
     cleanup to put back somewhere: "pending"), or while chats are shared
     between accounts (whoever cleans: their store, cleanup.tidy_store)?"""
-    try:
-        changed = os.stat(str(state_dir(cache_root) / CLEANUP_SETTING_FILE)).st_mtime
-    except OSError:
-        changed = 0.0  # (never set: Claude Code's own cleanup)
-    stamp = state_dir(cache_root) / CLEANUP_STAMP
-    try:
-        ran = os.stat(str(stamp)).st_mtime
-    except OSError:
-        ran = 0.0
+    state = state_dir(cache_root)
+    stamp, first = state / CLEANUP_STAMP, state / CLEANUP_FOUND
+    changed = mtime(state / CLEANUP_SETTING_FILE) or 0.0  # (0: never set, Claude Code's own cleanup)
+    changed = changed if changed <= now else 0.0  # (chosen while the clock was ahead: not due at each check till then)
+    ran = mtime(stamp) or 0.0
     if ran >= changed and abs(now - ran) < CLEANUP_EVERY_S:  # (a clock set back doesn't hold it off for long)
         return False
-    data = read_json(state_dir(cache_root) / CLEANUP_SETTING_FILE)
+    data = read_json(state / CLEANUP_SETTING_FILE)
     due = isinstance(data, dict) and (data.get("mode") == "talpy" or data.get("pending") is True) \
         or shares_chats(Path.home()) or bool(names_in(host_answers(cache_root)))  # (a host may: cleanup.has_store)
     try:  # (asked again in a day, or once the setting changes)
-        private_dir(stamp.parent)
+        private_dir(state)
+        found = mtime(first) or 0.0 if due else 0.0
+        if due and cleanup_waits(now, ran, changed, found):
+            if not 0 <= now - found < CLEANUP_EVERY_S:
+                touch_own(first, now)
+            return False
+        if found:
+            os.unlink(str(first))
         touch_own(stamp, now)
     except OSError:
         return False  # (it would be asked every check)
@@ -14473,7 +14545,7 @@ def own_root(root):
 # notifications (marks.json: Notify me), name the claude command to run
 # (claude.json) or what a click runs on a host (hosts/), change the code sent
 # there (packed/), nor take away what keeps a chat from the cleanup (stars.json,
-# hidden.json, cleanup-noted/). STATE_FILES are those an older version kept in the cache, which
+# hidden.json, opened.json, open-chats/, cleanup-noted/). STATE_FILES are those an older version kept in the cache, which
 # the first check moves (move_to_state), STATE_LISTS those moved since 2.0;
 # marks.json was always kept in state, so it's never taken from the cache, and
 # LEFT_BEHIND, what names something to run or is worked out again anyway, is
@@ -15495,8 +15567,6 @@ def forget_sides(cache_root, chat, host=""):
 # newest SEEN_MAX; a chat deleted, its mark goes; moved, it goes along.
 SEEN = "seen.json"
 SEEN_MAX = 500
-# When you last had each chat in front of you, by the same keys: core/src/openedChats.ts writes it (the app and VS Code)
-OPENED = "opened.json"
 
 
 def load_seen(cache_root):
@@ -15561,12 +15631,13 @@ def forget_seen(cache_root, chats, host=""):
 
 
 def forget_opened(cache_root, keys):
-    data = own_json(Path(cache_root) / OPENED)
+    path = state_dir(cache_root) / OPENED
+    data = read_json(path)
     chats = data.get("chats") if isinstance(data, dict) else None
     if not isinstance(chats, dict) or not any(k in chats for k in keys):
         return
     try:
-        write_json_atomic(Path(cache_root) / OPENED, {"chats": {k: v for k, v in chats.items() if k not in keys}}, private=True)
+        write_json_atomic(path, {"chats": {k: v for k, v in chats.items() if k not in keys}}, private=True)
     except OSError:
         pass
 

@@ -8,8 +8,10 @@
 //   nothing of another agent is deleted for it till you apply it to them (the page's Apply to Every Agent…).
 // - The page's asks are checked here (storedAsk); a machine is read as the page asks, never on a timer.
 // - Claude's chats cleanup.py deletes by itself (its daily run, --delete); the other agents' go through the core, which
-//   knows what's open in Talpy Den and asks the agents (agents/acp/deleteChats.ts): as you delete old ones, and once a day
-//   from the window that notifies (daily), on this computer, then on each machine shown that answers.
+//   asks the agents (agents/acp/deleteChats.ts): as you delete old ones, and once a day from the window that notifies
+//   (daily), on this computer, then on each machine shown that answers.
+// - A run goes by the choice it began with ("at", --choice): cleanup.py ends it before the next chat once a later choice
+//   keeps chats longer.
 // - Whether to keep every chat is asked once (keepAsk: the app's setup, else a notification), while nothing is set and
 //   an agent that deletes chats by itself is here (Claude Code, Gemini CLI). A yes is for every agent's.
 
@@ -21,7 +23,7 @@ import { noLinks } from "./notify";
 import type { Settings } from "./settings";
 import {
   type AgentsRun, bothRuns, byAgentText, chatsText, choiceOf, type CleanupCounts, cleanupOf, type CleanupOverride, type CleanupRun, type CleanupSetting, cleanupText, daysText,
-  FOREVER_DAYS, keepsText, overridesNote, plansText, sentence, stayedText, type StoredRow, type StoredUnused,
+  FOREVER_DAYS, keepsText, overridesNote, plansText, saidBy, sentence, stayedText, type StoredRow, type StoredUnused,
 } from "./shared/oldChats";
 import { hostLabel } from "./shared/model";
 import type { AccountsOn, HostMessage, WebviewMessage } from "./shared/types";
@@ -136,7 +138,7 @@ export async function askToKeep(host: Pick<HostServices, "message">, backend: Pi
   if (pick !== "Keep All") return;
   const r = await keepAll(backend, dirs);
   if (r?.ok) void host.message("info", KEPT_ALL);
-  else void host.message("warning", noLinks(`Old chats: ${r?.message || "the setting couldn't be changed"}`));
+  else void host.message("warning", noLinks(`Old chats: ${saidBy(r, "the setting couldn't be changed")}`));
 }
 
 // ---------------------------------------------------------------- the page's asks
@@ -210,7 +212,7 @@ export class OldChats {
     const { host, backend, settings } = this.p;
     const r = await backend.cleanup(["--set", ...(want.mode === "claude" ? ["claude"] : ["talpy", String(want.days), "--every"]), ...settings.configDirArgs()], 120000);
     if (r?.ok) void host.message("info", noLinks(`${r.message}.`));
-    else void host.message("warning", noLinks(`Old chats: ${r?.message || "the setting couldn't be changed"}`));
+    else void host.message("warning", noLinks(`Old chats: ${saidBy(r, "the setting couldn't be changed")}`));
     void this.sync();
     if (r && want.mode === "talpy" && want.days < FOREVER_DAYS) void this.daily(true);
   }
@@ -232,11 +234,12 @@ export class OldChats {
   private async set(choice: boolean): Promise<void> {
     const { host, backend, settings } = this.p;
     if (this.p.demo() || !host.focus.focused) return;
-    const now = cleanupSettingOf(await backend.cleanup(["--setting"]));
+    const kept = await backend.cleanup(["--setting"]), unread = kept?.unread === true; // (cleanup.py's can't be read: any choice is a new one)
+    const now = unread ? cleanupOf("notSet", 0) : cleanupSettingOf(kept);
     if (!now) return;
     if (!choice && (choiceOf(now) === "notSet" || settings.oldChats() !== "custom")) return;
     const want = cleanupOf(settings.oldChats(), settings.oldChatsDays());
-    if (want.mode === now.mode && (want.mode === "claude" || want.days === now.days)) return;
+    if (!unread && want.mode === now.mode && (want.mode === "claude" || want.days === now.days)) return;
     if (want.mode === "claude") {
       const back = await this.status();
       const risks = [
@@ -258,8 +261,10 @@ export class OldChats {
   // The other agents' old chats, once a day (--others-due says where it's due, and notes it, so one window asks for
   // each machine), while a limit is set for every agent. now: the limit was chosen in this window just now
   private dailyRuns = false;
+  private dailyAgain = false; // (chosen while a run went on, which ends by it: what the new limit deletes goes after it)
   async daily(now = false): Promise<void> {
-    if (this.p.demo() || this.dailyRuns || (!now && ["notSet", "forever"].includes(this.p.settings.oldChats()))) return;
+    if (this.p.demo() || (!now && ["notSet", "forever"].includes(this.p.settings.oldChats()))) return;
+    if (this.dailyRuns) return void (this.dailyAgain ||= now);
     this.dailyRuns = true;
     try {
       const hosts = this.p.on().flatMap((o) => (o.host === null ? [] : [o.host]));
@@ -269,18 +274,22 @@ export class OldChats {
         // (chosen anew while the machine before was at it: no more by the choice of before)
         const now = i ? cleanupSettingOf(await this.p.backend.cleanup(["--setting"])) : null;
         if (i && !(now?.mode === "talpy" && now.every && now.days === count(r!.days))) return;
-        if (typeof m === "string") await this.deleteOthers(m, count(r!.days));
+        if (typeof m === "string") await this.deleteOthers(m, count(r!.days), count(r!.at));
       }
     } catch {
       // (tomorrow again)
     } finally {
       this.dailyRuns = false;
     }
+    if (!this.dailyAgain) return;
+    this.dailyAgain = false;
+    await this.daily(true);
   }
 
-  // The other agents' chats not used for days deleted on a machine, and noted there as its last run
-  private async deleteOthers(machine: string, days: number): Promise<AgentsRun> {
-    const run = await this.p.deleter()?.old(machine, days) ?? { ok: false, message: NO_AGENTS, agents: [] };
+  // The other agents' chats not used for days deleted on a machine, and noted there as its last run. at: the choice's, as
+  // the run began
+  private async deleteOthers(machine: string, days: number, at: number): Promise<AgentsRun> {
+    const run = await this.p.deleter()?.old(machine, days, at) ?? { ok: false, message: NO_AGENTS, agents: [] };
     await this.p.backend.cleanup(["--others-ran", JSON.stringify(run), ...on(machine || null)]);
     return run;
   }
@@ -332,18 +341,20 @@ export class OldChats {
       return tell(told(await this.read(null)));
     }
     if (!(await this.sure(ask))) return tell(told());
+    const choice = await this.p.backend.cleanup(["--setting"]);
+    if (!choice?.ok) return tell(told(ended(saidBy(choice, "The Old chats setting couldn't be read, so no chats were deleted"))));
     this.busy.add(id);
     tell(told());
     let problem: string | undefined;
     try {
-      const r = await this.p.backend.cleanup(["--delete", String(ask.days), ...on(ask.host), ...this.p.settings.configDirArgs()], DELETE_MS);
+      const r = await this.p.backend.cleanup(["--delete", String(ask.days), "--choice", String(count(choice.at)), ...on(ask.host), ...this.p.settings.configDirArgs()], DELETE_MS);
       if (r && typeof r.chats === "number") {
         // (then the other agents', a run that says what stayed)
-        const others = await this.deleteOthers(id, ask.days);
+        const others = await this.deleteOthers(id, ask.days, count(choice.at));
         const more = [stayedText(others), ...(!others.ok ? [`${(others.message ?? "").replace(/\.$/, "")}.`] : []), ...(r.ok ? [] : r.errors ?? [])].filter((x) => x);
         void this.p.host.message(more.length ? "warning" : "info", noLinks([sentence(cleanupText(bothRuns(r, others), true)) || "No chats were deleted.", ...more].join(" ")));
       }
-      else problem = r?.message || "The chats couldn't be deleted.";
+      else problem = ended(saidBy(r, "The chats couldn't be deleted"));
       problem = (await this.read(ask.host)) ?? problem;
     } finally {
       this.busy.delete(id);
@@ -359,7 +370,7 @@ export class OldChats {
     const got = storedOf(r, this.added());
     if (got) this.last.set(host ?? "", got);
     if (got?.setting) this.claudeOnly = got.setting.mode === "talpy" && !got.setting.every;
-    return got ? undefined : r?.message || "The stored chats couldn't be read.";
+    return got ? undefined : ended(saidBy(r, "The stored chats couldn't be read"));
   }
 
   private async sure(ask: Extract<StoredAsk, { act: "delete" }>): Promise<boolean> {
@@ -379,4 +390,5 @@ const deletesText = (r: StoredUnused | undefined, place: string, when = ""): str
 };
 const worktreesText = (r: StoredUnused | undefined): string =>
   r?.worktrees ? ` Mistral Vibe may also remove the ${r.worktrees === 1 ? "worktree it made for one of its chats" : `worktrees it made for ${r.worktrees} of its chats`}.` : "";
+const ended = (words: string): string => words.replace(/\.?$/, ".");
 const on = (host: string | null): string[] => (host === null ? [] : ["--host", host]);

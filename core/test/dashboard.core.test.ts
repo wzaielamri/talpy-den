@@ -25,11 +25,11 @@ import { OTHER_BUILD } from "../src/actions";
 import { Dashboard, demoStepMs, keeperName } from "../src/dashboard";
 import { Emitter } from "../src/events";
 import { Notifier } from "../src/notify";
-import { OpenedChats } from "../src/openedChats";
 import type { Notice, Notices } from "../src/platform/linux/notifications";
 import { AgentNotices } from "../src/service/agentNotices";
 import { demoState } from "./support/claudeState";
 import { readable } from "../src/hostAnswer";
+import { stateDir } from "../src/settings";
 import { usageLines } from "../src/shared/machine";
 import { allGroups, chatRefOf, checkAnswered, countStates, headlineText, hiddenCount, holdAsk, holdSaid, hostAnswered, petKeyOf } from "../src/shared/model";
 import type { Answers, Group, HostState, QueuedTask, Session, Status } from "../src/shared/types";
@@ -946,7 +946,7 @@ const digestWorld = () => {
   };
   const priv = (dash: Dashboard) => dash as unknown as {
     status: Status; hosts: Map<string, HostState>; away: { tracker: { leave(now: number): void } };
-    cameBack(now: number, lastUse: number): void; react(c: Partial<Changes>, resets: never[]): void;
+    cameBack(now: number, lastUse: number): void; demoPhase: number | null; react(c: Partial<Changes>, resets: never[]): void;
   };
   return { digests, gone: () => gone, make, priv };
 };
@@ -1001,6 +1001,8 @@ test("a chat shown in the window you use as it begins to need you counts as open
   const { dash: app, fake: window } = w.make(); // (its window has the chat shown)
   const code = w.make().dash;
   const open = (s: Session) => app.setOpenChats([{ host: "", chatId: s.chatId!, key: s.key, name: s.name, cwd: s.cwd, cwdShort: s.cwdShort, profileDir: s.profileDir! }]);
+  // (the chats open, for whoever deletes old ones: openedChats.ts)
+  const noted = () => JSON.parse(fs.readFileSync(path.join(stateDir(window.environment.variables), "open-chats", `${process.pid}.json`), "utf8")).open;
   try {
     const row = rowOf("front", "waiting", NOW + 10 * MIN);
     const away = rowOf("left", "waiting", NOW + 20 * MIN);
@@ -1017,29 +1019,16 @@ test("a chat shown in the window you use as it begins to need you counts as open
     w.priv(code).away.tracker.leave(NOW);
     w.priv(code).cameBack(NOW + HOUR, 0);
     assert.deepEqual(w.digests, [["Needs you: left (waiting 40m)"]]);
+    assert.deepEqual(noted(), [away.chatId]);
+    w.priv(app).demoPhase = 0;
+    open(row);
+    assert.deepEqual(noted(), [away.chatId], "the demo's aren't");
+    app.dispose();
+    assert.deepEqual(noted(), []);
   } finally {
     app.dispose();
     code.dispose();
     mock.timers.reset();
-  }
-});
-
-test("opened.json: the newest 500, only yours to read; one that isn't as written counts for nothing", () => {
-  const dir = fs.mkdtempSync(path.join(home, "opened-"));
-  const file = path.join(dir, "talpy-den", "opened.json");
-  const mine = new OpenedChats({ XDG_CACHE_HOME: dir });
-  for (let i = 0; i < 510; i += 10) mine.note(Array.from({ length: 10 }, (_, k) => `c${i + k}`), NOW + i);
-  const kept = JSON.parse(fs.readFileSync(file, "utf8")).chats as Record<string, number>;
-  assert.equal(Object.keys(kept).length, 500);
-  assert.equal(kept.c9, undefined, "the oldest go");
-  assert.equal(kept.c509, NOW + 500);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  // (another window's come in; a mark never goes back)
-  new OpenedChats({ XDG_CACHE_HOME: dir }).note(["c509", "new"], NOW);
-  assert.deepEqual([mine.all().get("c509"), mine.all().get("new")], [NOW + 500, undefined], "older than the 500 kept: not kept");
-  for (const text of ["[]", "{", '{"chats":[1]}', '{"chats":{"a":"x","b":-1,"c":null}}', "null"]) {
-    fs.writeFileSync(file, text);
-    assert.equal(new OpenedChats({ XDG_CACHE_HOME: dir }).all().size, 0, text);
   }
 });
 

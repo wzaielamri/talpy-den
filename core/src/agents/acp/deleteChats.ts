@@ -1,15 +1,16 @@
 // The chats of the coding agents besides Claude Code, deleted for good: the old ones on a machine (Delete Old Chats…, and
 // once a day where Old chats has a limit: core/src/oldChats.ts), or one you picked (Delete This Chat… in its menu).
 // - What's there, and what may go, cleanup.py says on that machine (--others, --free): never one you starred, one that's
-//   open, at work or used since, nor one whose store or whose list of what's kept can't be read. It looks again right
-//   before each: at most LOOK_MS before the agent is asked.
+//   open (in any window: openedChats.ts), at work, used or opened since, nor one whose store or whose list of what's kept
+//   can't be read. It looks again right before each: at most LOOK_MS before the agent is asked. A run goes by the choice
+//   it began with (--choice): it ends once a later one keeps chats longer.
 // - Gemini CLI's, pi's and Codex's go there too (--delete-chats). The others' only their agent deletes (ACP's
 //   session/delete, on a process of Talpy Den's as its chats have one): one you added, started as you allowed it.
 // - An agent's yes proves nothing: a chat counts once its store no longer has it. Talpy Den's own record of it goes then.
 
 import { acpId, registryIdOf, type AcpAgentId } from "../../agents";
 import { hostLabel } from "../../shared/model";
-import { type AgentRun, type AgentsRun, cantDeleteText, keepsText, staysText, STORES, storeOf, unofferedText } from "../../shared/oldChats";
+import { type AgentRun, type AgentsRun, cantDeleteText, keepsText, saidBy, staysText, STORES, storeOf, unofferedText } from "../../shared/oldChats";
 import { agentInfo } from "../info";
 import type { AcpHost } from "./host";
 import { chatIdOf, chatKeyOf } from "./ids";
@@ -31,7 +32,7 @@ export interface DeleterPorts {
   agentsIfMade(): AcpHost | undefined;
   launch(machine: string, agent: AcpAgentId, sessionId?: string): Promise<Launch | null>; // (Dashboard.agentLaunch)
   added(): readonly AcpAgentId[]; // the agents you added
-  open(machine: string): readonly string[]; // the chats a window of this core shows there
+  open(machine: string): readonly string[]; // the chats a window of this core shows there, or its agents have open
   chatOf(machine: string, agent: AcpAgentId, chatId: string): KnownChat | null;
   forget(machine: string, store: string, chatIds: readonly string[]): void; // Talpy Den's records of chats that are gone
 }
@@ -42,12 +43,10 @@ const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const objectOf = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-// (cleanup.py's, without its exception's name)
-export const saidBy = (r: Json, none: string): string => (typeof r?.message === "string" && r.message ? r.message.replace(/^[A-Za-z]+(Error|Exception|Unread): /, "") : none);
 
 const cantStart = (name: string, machine: string) => `Talpy Den can't start ${name} ${machine ? `on ${hostLabel(machine)}` : "here"} to delete its chats`;
 
-// A run stopped as a whole: what's kept there can't be told any more
+// A run stopped as a whole: what's kept there can't be told any more, or a later choice keeps chats longer
 class Stopped extends Error {}
 
 // (one run, or one chat's delete, on a machine at a time, whichever window asked)
@@ -62,12 +61,13 @@ function inTurn<T>(machine: string, work: () => Promise<T>): Promise<T> {
 export class ChatDeleter {
   constructor(private readonly p: DeleterPorts) {}
 
-  /** The old chats of every such agent on a machine ("": this computer) deleted, those not used for days */
-  old(machine: string, days: number): Promise<AgentsRun> {
+  /** The old chats of every such agent on a machine ("": this computer) deleted, those not used for days. choice: the
+   * setting's as the run began ("at") */
+  old(machine: string, days: number, choice: number): Promise<AgentsRun> {
     return inTurn(machine, async () => {
       const agents: AgentRun[] = [];
       try {
-        const r = await this.ask(["--others", String(days)], machine);
+        const r = await this.ask(["--others", String(days), "--choice", String(choice)], machine);
         const added = new Set(this.p.added());
         for (const a of Array.isArray(r.agents) ? r.agents.map(objectOf) : []) {
           const agent = String(a.agent);
@@ -76,7 +76,7 @@ export class ChatDeleter {
           if (a.unread) run.problem = `The chats can't be read (${String(a.unread)})`;
           else if (keepsText(a.cant as string | undefined, added.has(acpId(agent)))) continue; // (the page says why)
           agents.push(run);
-          if (!run.problem) await (STORES[agent] === "agent" ? this.asked(machine, run, days, a.ids) : this.there(machine, run, days));
+          if (!run.problem) await (STORES[agent] === "agent" ? this.asked(machine, run, days, choice, a.ids) : this.there(machine, run, days, choice));
         }
         return { ok: true, agents };
       } catch (e) {
@@ -107,10 +107,10 @@ export class ChatDeleter {
   }
 
   // Deleted on the machine by cleanup.py, a part at a time
-  private async there(machine: string, run: AgentRun, days: number): Promise<void> {
+  private async there(machine: string, run: AgentRun, days: number, choice: number): Promise<void> {
     const left = new Set<string>();
     for (;;) {
-      const r = await this.ask(["--delete-chats", run.agent, "--days", String(days)], machine, { agent: acpId(run.agent), stays: left });
+      const r = await this.ask(["--delete-chats", run.agent, "--days", String(days), "--choice", String(choice)], machine, { agent: acpId(run.agent), stays: left });
       run.chats += count(r.chats);
       run.bytes += count(r.bytes);
       this.p.forget(machine, run.agent, texts(r.gone));
@@ -126,7 +126,7 @@ export class ChatDeleter {
 
   // Deleted by the agent itself: a look at some, those that may go asked for one by one, and whether they're gone with
   // the next look
-  private async asked(machine: string, run: AgentRun, days: number, ids: unknown): Promise<void> {
+  private async asked(machine: string, run: AgentRun, days: number, choice: number, ids: unknown): Promise<void> {
     const agent = acpId(run.agent);
     const queue = (Array.isArray(ids) ? ids : []).flatMap((x) => (Array.isArray(x) && typeof x[0] === "string" ? [{ sessionId: x[0], cwd: typeof x[1] === "string" ? x[1] : "" }] : []));
     let sent = new Map<string, number>(); // the chats asked for since the last look, and their bytes
@@ -134,7 +134,7 @@ export class ChatDeleter {
     while (queue.length || sent.size) {
       const batch = run.problem ? [] : queue.splice(0, BATCH).map((c) => ({ ...c, id: chatIdOf(c.sessionId) }));
       if (!batch.length && !sent.size) return;
-      const look = await this.ask(["--free", run.agent, "--days", String(days), "--chats", [...sent.keys(), ...batch.map((c) => c.id)].join(",")], machine, { agent });
+      const look = await this.ask(["--free", run.agent, "--days", String(days), "--choice", String(choice), "--chats", [...sent.keys(), ...batch.map((c) => c.id)].join(",")], machine, { agent });
       const at = Date.now(), gone = new Set(texts(look.gone)), free = new Set(texts(look.free)), why = objectOf(look.why), bytes = objectOf(look.bytes);
       for (const [id, size] of sent) {
         if (gone.has(id)) {
@@ -188,7 +188,7 @@ export class ChatDeleter {
     const { store, name } = ChatDeleter.storeOf(chat.agent);
     const no = (message: string) => ({ ok: false, question: "", message });
     if (STORES[store] === undefined || STORES[store] === "never") return no(cantDeleteText(store, name));
-    const look = await this.look(chat, store);
+    const look = await this.look(chat, store, ["--look"]);
     if (look.gone) return { ok: true, question: `Talpy Den didn't find this chat among ${name}'s. Remove it from the lists here?`, message: "" };
     const mine = this.inHost(chat);
     if (look.why && !(mine && (look.why === "open" || look.why === "work"))) return no(staysText(look.why, name));
@@ -202,9 +202,9 @@ export class ChatDeleter {
     const { store, name } = ChatDeleter.storeOf(chat.agent);
     if (STORES[store] === undefined || STORES[store] === "never") return Promise.resolve({ ok: false, message: cantDeleteText(store, name) });
     const stays = (why: string) => ({ ok: false, message: staysText(why, name) });
-    const done = () => {
+    const done = (deleted = true) => {
       this.p.forget(chat.machine, store, [chat.chatId]);
-      return { ok: true, message: "Chat deleted" };
+      return { ok: true, message: deleted ? "Chat deleted" : `Removed from the lists here: the chat wasn't found among ${name}'s` };
     };
     return inTurn(chat.machine, async () => {
       const mine = this.inHost(chat);
@@ -217,11 +217,11 @@ export class ChatDeleter {
         // (Codex keeps a chat its process still has, closed or not: Talpy Den's own ended first, where nothing's at work on it)
         const host = this.p.agentsIfMade(), at = machineOf(chat.machine);
         if (host && objectOf(r.why)[chat.chatId] === "refused") r = (await host.without(at, chat.agent, () => !host.atWorkThere(at, chat.agent).length, go)) ?? r;
-        return texts(r.gone).includes(chat.chatId) ? done() : stays(String(objectOf(r.why)[chat.chatId] ?? "refused"));
+        return texts(r.gone).includes(chat.chatId) ? done(count(r.chats) > 0) : stays(String(objectOf(r.why)[chat.chatId] ?? "refused"));
       }
       for (let looks = 0; looks < LOOKS_MAX; looks++) {
         const look = await this.look(chat, store), at = Date.now();
-        if (look.gone) return done();
+        if (look.gone) return done(looks > 0);
         if (look.why) return stays(look.why);
         const r = await this.askedOf(chat.machine, chat.agent, name, known.sessionId, known.cwd, at, () => true);
         if (r === "stale") continue;
@@ -231,8 +231,8 @@ export class ChatDeleter {
     }).catch((e: unknown) => ({ ok: false, message: `${messageOf(e).replace(/\.$/, "")}.` }));
   }
 
-  private async look(chat: OneChat, store: string): Promise<{ gone: boolean; why: string }> {
-    const r = await this.ask(["--free", store, "--chats", chat.chatId], chat.machine, { agent: chat.agent, one: true });
+  private async look(chat: OneChat, store: string, more: string[] = []): Promise<{ gone: boolean; why: string }> {
+    const r = await this.ask(["--free", store, "--chats", chat.chatId, ...more], chat.machine, { agent: chat.agent, one: true });
     return { gone: texts(r.gone).includes(chat.chatId), why: String(objectOf(r.why)[chat.chatId] ?? "") };
   }
 

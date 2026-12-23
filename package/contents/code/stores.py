@@ -824,17 +824,20 @@ class Open:
 
 class Look:
     """What may go now, asked right before each: what's open and what's kept is looked at again when the last look is
-    LOOK_AGAIN_S old. kept: () -> the ids that stay (kept_ids); it raises when that can't be read."""
+    LOOK_AGAIN_S old. kept: () -> the ids that stay (kept_ids); it raises when that can't be read. stamp: () -> another
+    value once what's kept changed: it's read again at once then."""
 
-    def __init__(self, store, home, cutoff, kept, own=()):
-        self.store, self.home, self.cutoff, self.kept, self.own = store, home, cutoff, kept, own
-        self.at, self.keep, self.open = None, set(), None
+    def __init__(self, store, home, cutoff, kept, stamp, own=()):
+        self.store, self.home, self.cutoff, self.kept, self.stamp, self.own = store, home, cutoff, kept, stamp, own
+        self.at, self.seen, self.keep, self.open = None, None, set(), None
 
     def why(self, chat):
         """Why the chat stays, "" when it may go."""
-        if self.at is None or time.monotonic() - self.at > LOOK_AGAIN_S:
-            self.keep, self.open = self.kept(), Open(self.store, self.home, self.own)
-            self.at = time.monotonic()
+        stamp, again = self.stamp(), self.at is None or time.monotonic() - self.at > LOOK_AGAIN_S
+        if again or stamp != self.seen:
+            self.keep, self.seen = self.kept(), stamp
+        if again:
+            self.open, self.at = Open(self.store, self.home, self.own), time.monotonic()
         if chat.stays:
             return chat.stays
         if chat_id_of(session_of(self.store, chat)) in self.keep:

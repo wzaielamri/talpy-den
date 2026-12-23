@@ -59,6 +59,10 @@ export const FOREVER_DAYS = 3649;
 
 // cleanup.py's choice: "claude", not set (each agent goes by its own rule), or the days; every: for every agent's chats
 // (a choice made before that, or by the Plasma widget: for Claude's alone)
+// cleanup.py's words for what went wrong, without its exception's name
+export const saidBy = (r: { message?: unknown } | null | undefined, none: string): string =>
+  (typeof r?.message === "string" && r.message ? r.message.replace(/^[A-Za-z]+(Error|Exception|Unread): /, "") : none);
+
 export interface CleanupSetting { mode: "claude" | "talpy"; days: number; every?: boolean }
 
 // The setting's value (an older version's "claude" and "talpyDen" too)
