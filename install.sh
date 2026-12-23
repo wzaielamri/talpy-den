@@ -121,7 +121,8 @@ install_core() {
     fi
     return 1
   fi
-  if [ ! -d "$here/core/node_modules" ]; then
+  # (also after an update of the checkout that names other packages: npm notes what it installed in that file)
+  if [ ! -d "$here/core/node_modules" ] || [ "$here/core/package-lock.json" -nt "$here/core/node_modules/.package-lock.json" ]; then
     (cd "$here/core" && npm ci --ignore-scripts) || { core_failed "npm ci" "$was_installed"; return 1; }
   fi
   # (a build that makes nothing must not leave an older build to be installed:
