@@ -37,7 +37,10 @@ export interface FakeScenario {
   loadSession?: boolean;
   history?: FakeStep[]; // what session/load replays, as updates, before it answers
   loadDelayMs?: number; // how long session/load takes
-  loadFails?: string; // session/load answers with this error (after loadDelayMs): an open that fails, the agent still running
+  loadFails?: string; // session/load answers with this error (after loadDelayMs, its history and its ask): an open that fails, the agent still running
+  loadUntil?: string; // session/load, its history and its ask sent, waits till the test writes this file
+  loadEnds?: "never" | "crash"; // instead of an answer to session/load (after its history and its ask): none, or its process ends
+  loadAnswer?: { modes?: unknown; configOptions?: unknown[] }; // what session/load, and session/resume, answer with (unset: nothing in it)
   loadAsk?: { toolCallId: string; options: { optionId: string; name: string; kind: string }[] }; // a permission ask session/load sends before it answers (not waited for), its answer recorded as {answered}
   resume?: boolean;
   close?: boolean; // offers session/close
@@ -189,7 +192,6 @@ function main(): void {
   if (scenario.loadSession)
     app.onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
       await new Promise((done) => setTimeout(done, scenario.loadDelayMs ?? 0));
-      if (scenario.loadFails) throw new acp.RequestError(-32603, scenario.loadFails);
       open(params.sessionId);
       for (const step of scenario.history ?? []) {
         const u = updateOf(step);
@@ -200,10 +202,14 @@ function main(): void {
         void client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId }, options: options as acp.PermissionOption[] })
           .then((r) => record({ answered: r.outcome }));
       }
-      return {};
+      while (scenario.loadUntil && !existsSync(scenario.loadUntil)) await new Promise((done) => setTimeout(done, 20));
+      if (scenario.loadFails) throw new acp.RequestError(-32603, scenario.loadFails);
+      if (scenario.loadEnds === "crash") setTimeout(() => process.exit(1), 50); // (what it sent, on its way out)
+      if (scenario.loadEnds) await new Promise(() => undefined);
+      return (scenario.loadAnswer ?? {}) as acp.LoadSessionResponse;
     });
   if (scenario.close) app.onRequest(acp.methods.agent.session.close, () => ({}));
-  if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), {}));
+  if (scenario.resume) app.onRequest(acp.methods.agent.session.resume, ({ params }) => (open(params.sessionId), (scenario.loadAnswer ?? {}) as acp.ResumeSessionResponse));
   if (scenario.list) app.onRequest(acp.methods.agent.session.list, async () => {
     await new Promise((done) => setTimeout(done, scenario.listDelayMs ?? 0));
     if (scenario.listFails) throw new acp.RequestError(-32603, scenario.listFails);

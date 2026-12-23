@@ -298,9 +298,9 @@ interface AgentThere {
 
 // A message waiting for the agent's turn to end: what goes (text, pictures) and what you wrote (draft: what Talpy
 // Chat's box gets back, should it not go). opening: its send waits for the chat's open, and its caller has it back
-// should that fail (never handed back too); stopped: a Stop came while it waited for that open (its send says so, and
-// its caller has it back)
-interface Queued { text: string; pictures: Picture[]; draft: string; opening?: boolean; stopped?: boolean }
+// should that fail (never handed back too); notSent: why it didn't go, a Stop as it waited for that open, say (its send
+// says so, and its caller has it back)
+interface Queued { text: string; pictures: Picture[]; draft: string; opening?: boolean; notSent?: string }
 
 interface OpenAsk {
   ask: AcpAsk;
@@ -357,6 +357,10 @@ function toGo(chat: Chat): boolean {
 // Whether a chat works, waits (an ask open), starts or has a queued message on its way (toGo)
 function isAtWork(c: Chat): boolean {
   return c.prompting || c.asks.size > 0 || toGo(c) || AT_WORK.has(c.state.state);
+}
+
+function noPictures(chat: Chat): string {
+  return `${nameOf(chat.agent)} doesn't take pictures.`;
 }
 
 // Once a process ended here has exited, EXITED_MS at most
@@ -583,7 +587,7 @@ export class AcpHost implements Disposable {
     const chat = this.chatList.get(key);
     if (!chat || this.disposed) return { ok: false, queued: false, message: GONE };
     if (!text.trim() && !pictures.length) return { ok: false, queued: false, message: "Write a message first." };
-    if (pictures.length && chat.offers && !chat.offers.image) return { ok: false, queued: false, message: `${nameOf(chat.agent)} doesn't take pictures.` };
+    if (pictures.length && chat.offers && !chat.offers.image) return { ok: false, queued: false, message: noPictures(chat) };
     const mine: Queued = { text, pictures, draft };
     chat.queue.push(mine);
     // (an ask of no turn just answered: it waits for the turn that goes on then, while the agent runs)
@@ -604,7 +608,7 @@ export class AcpHost implements Disposable {
         return { ok: false, queued: false, message: forClient(r.message, how.client) };
       }
       if (chat.closed || this.disposed) return { ok: false, queued: false, message: GONE };
-      if (mine.stopped) return { ok: false, queued: false, message: STOPPED_FIRST }; // (Stop and Quit as it opened: no turn starts)
+      if (mine.notSent) return { ok: false, queued: false, message: mine.notSent }; // (Stop and Quit as it opened, say: no turn starts)
     }
     // (said as it is: sent now, the oldest, or by the open's end already; else it waits, behind one sent while the chat
     // opened, say)
@@ -616,19 +620,24 @@ export class AcpHost implements Disposable {
    * session/cancel. The turn ends when the agent says so, stopped ("Stopped.", and a stopped turn to the notifiers,
    * never a finished one), even if the agent says it ended its turn (end_turn: ACP wants cancelled, but an agent may
    * answer the prompt as it was ending) or answers with an error of its own (an aborted call); a message sent before
-   * then goes as it ends. A Stop of an ask of no turn hands back what was queued too. A chat with no turn and no ask
-   * whose message is about to go (it opens, or its ask of no turn was just answered): that message is handed back (one
-   * whose send waits for the open: that send says so), and no turn starts (Stop and Quit) */
+   * then goes as it ends. A Stop of an ask of no turn hands back what was queued too. A chat with no turn whose message
+   * is about to go (it opens, or its ask of no turn was just answered): that message is handed back (one whose send
+   * waits for the open: that send says so), what its agent asked as it opens is cancelled, and no turn starts (Stop and
+   * Quit) */
   async cancel(key: string): Promise<void> {
     const chat = this.chatList.get(key);
     if (!chat) return;
-    if (!chat.prompting && !chat.asks.size) {
-      if (!toGo(chat)) return;
-      for (const q of chat.queue) if (q.opening) q.stopped = true;
+    if (!chat.prompting && (chat.opening || !chat.asks.size)) {
+      if (!toGo(chat) && !chat.asks.size) return;
+      for (const q of chat.queue) if (q.opening) q.notSent = STOPPED_FIRST;
       chat.queue.splice(0, chat.queue.length, ...chat.queue.filter((q) => !q.opening)); // (its send has it back)
       this.handBack(chat);
       if (chat.goingOn) clearImmediate(chat.goingOn);
       chat.goingOn = null;
+      for (const open of [...chat.asks.values()]) {
+        open.settle(null);
+        this.closeAsk(open, "cancelled");
+      }
       this.changed(chat);
       return;
     }
@@ -1458,6 +1467,14 @@ export class AcpHost implements Disposable {
     const proc = chat.proc;
     const p = this.running(chat);
     if (!proc || !p || chat.closed || this.disposed || chat.prompting || chat.opening || chat.asks.size || !chat.queue.length) return;
+    // (its pictures sent as the chat opened, before its agent said it takes none: it doesn't go, nor what came after it)
+    if (chat.queue[0].pictures.length && chat.offers && !chat.offers.image) {
+      if (chat.queue[0].opening) chat.queue.shift()!.notSent = noPictures(chat);
+      else addNote(chat.state, noPictures(chat), true, this.now());
+      this.handBack(chat);
+      this.changed(chat);
+      return;
+    }
     const { text, pictures } = chat.queue.shift()!;
     chat.prompting = true;
     chat.turns++;
@@ -1686,6 +1703,12 @@ export class AcpHost implements Disposable {
     try {
       let p: AcpProcess;
       try {
+    // (what this open began given up: what the agent asked in it, and the history it began to replay. The chat as it was)
+    const putBack = (why: "cancelled" | "ended") => {
+      this.dropAsks(chat, why);
+      kept.yourName = chat.state.yourName; // (Rename… meanwhile)
+      chat.state = kept;
+    };
         p = await proc.ready;
       } catch (error) {
         message = startFailed(error, name);
@@ -1712,7 +1735,7 @@ export class AcpHost implements Disposable {
           loaded = replayed = true;
         } catch (error) {
           if (error instanceof Late || !offers.resume || chat.proc !== proc) throw error;
-          chat.state = kept;
+          putBack("cancelled");
         }
       }
       if (!loaded) {
@@ -1735,8 +1758,7 @@ export class AcpHost implements Disposable {
       }
     } catch (error) {
       if (error instanceof Late) {
-        // (not answered: as it was before this open, and its process ended unless another chat or request uses it)
-        chat.state = kept;
+        // (not answered: its process ended unless another chat or request uses it)
         message = `${name} didn't answer.`;
         this.endUnused(proc, chat);
       }
@@ -1745,8 +1767,12 @@ export class AcpHost implements Disposable {
       } else {
         if (message === null) await this.endOf(proc, error);
         if (this.disposed) return { ok: false, message: GONE, replayed: false };
-        // (its process ended meanwhile: why, as it was said; else the agent's own answer)
-        message ??= chat.state.state === "stopped" && chat.state.stoppedWhy ? chat.state.stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
+        // (its process ended meanwhile: why, as it was said, and noted; else the agent's own answer)
+        const { state, stoppedWhy } = chat.state;
+        const said = state === "stopped" && chat.state !== kept ? chat.state.entries.at(-1) : undefined;
+        message ??= state === "stopped" && stoppedWhy ? stoppedWhy : `${name} couldn't open this chat: ${messageOf(error)}`;
+        putBack("ended");
+        if (said?.kind === "note") addNote(kept, said.text, !!said.error, this.now());
         if (chat.proc === proc) chat.proc = null;
         return { ...this.notOpened(chat, fresh, message), ...(final ? { final: true as const } : {}) };
       }
@@ -1754,8 +1780,7 @@ export class AcpHost implements Disposable {
       this.unclaim(proc);
     }
     if (retry) {
-      // (as it was before this open: the history a load began to replay goes, and comes again)
-      chat.state = kept;
+      putBack("ended");
       if (chat.proc === proc) chat.proc = null;
       this.restart(chat.machine, chat.agent);
       return this.reopen(chat, fresh, how, true);
